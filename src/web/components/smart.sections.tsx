@@ -16,7 +16,7 @@ const CHIP = cn(TAP, "inline-flex min-h-6 cursor-pointer items-center gap-1 roun
 const chip = (on: boolean) => cn(CHIP, on ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS);
 
 /** Zero counts are left out, unless that one is pressed. Pressing the pressed one asks for all (null). */
-export function SmartHead<K extends string>({ label, shown, more, moreLabel, active, onPick }: {
+export function SmartHead<K extends string>({ label, shown, more, moreLabel, active, onPick, end }: {
   label: string;
   /** The names always in view, each with the tone of its part of the bar. */
   shown: readonly (SmartPart<K> & { tone: ToneKey })[];
@@ -24,6 +24,8 @@ export function SmartHead<K extends string>({ label, shown, more, moreLabel, act
   moreLabel: string;
   active: K | null;
   onPick: (key: K | null) => void;
+  /** Sits at the end of the names' line; takes its own line only when there is no room. */
+  end?: ReactNode;
 }) {
   const there = <P extends SmartPart<K>>(parts: readonly P[]) => parts.filter((p) => p.count > 0 || p.key === active);
   const rest = there(more);
@@ -38,13 +40,16 @@ export function SmartHead<K extends string>({ label, shown, more, moreLabel, act
       <div aria-hidden className="flex h-1 min-w-0 gap-px overflow-hidden rounded-full bg-muted">
         {shown.filter((p) => p.count > 0).map((p) => <span key={p.key} className={TONE_CLASSES[p.tone].dot} style={{ flexGrow: p.count }} />)}
       </div>
-      <div role="group" aria-label={label} className={cn("flex min-w-0 flex-wrap gap-1.5", TAP_ROW)}>
-        {there(shown).map(button)}
-        {rest.length > 0 && (
-          <Popover label={moreLabel} trigger={(p) => <button type="button" {...p} className={chip(!!picked)}>{picked ? `${moreLabel}: ${picked.label}` : moreLabel}</button>}>
-            <div role="group" aria-label={moreLabel} className="flex flex-col items-start gap-1.5 p-1">{rest.map(button)}</div>
-          </Popover>
-        )}
+      <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", TAP_ROW)}>
+        <div role="group" aria-label={label} className={cn("flex min-w-0 flex-wrap gap-1.5", TAP_ROW)}>
+          {there(shown).map(button)}
+          {rest.length > 0 && (
+            <Popover label={moreLabel} trigger={(p) => <button type="button" {...p} className={chip(!!picked)}>{picked ? `${moreLabel}: ${picked.label}` : moreLabel}</button>}>
+              <div role="group" aria-label={moreLabel} className="flex flex-col items-start gap-1.5 p-1">{rest.map(button)}</div>
+            </Popover>
+          )}
+        </div>
+        {end && <div className="ml-auto flex">{end}</div>}
       </div>
     </div>
   );

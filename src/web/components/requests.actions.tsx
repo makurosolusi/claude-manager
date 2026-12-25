@@ -60,7 +60,6 @@ export async function runAct({ project, row, tell, onAsk }: Run, act: Act, until
   }
 }
 
-/** The second click of a double click would land on the button that just took the first one's place. */
 /** Accepts every finished result at once, one after another, with one Undo for all that worked. */
 export async function acceptAll(project: string, rows: readonly RequestRow[], tell: Run["tell"]): Promise<void> {
   const outs: Outcome[] = [];
@@ -79,6 +78,7 @@ export async function acceptAll(project: string, rows: readonly RequestRow[], te
   tell({ tone: failed ? "info" : "success", text, undo: () => void undo() });
 }
 
+/** The second click of a double click would land on the button that just took the first one's place. */
 export const once = (e: Pick<MouseEvent, "detail">, run: () => void): void => {
   if (e.detail <= 1) run();
 };

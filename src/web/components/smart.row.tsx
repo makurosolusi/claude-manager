@@ -33,7 +33,7 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, 
   const { Icon } = sentence;
   const body = (
     <>
-      <span aria-hidden className={cn("col-start-1 row-span-4 row-start-1 w-0.5 self-stretch rounded-full @[40rem]:row-span-2", TONE_CLASSES[sentence.tone].dot)} />
+      <span aria-hidden className={cn("col-start-1 col-end-2 row-start-1 row-end-5 w-0.5 self-stretch rounded-full @[40rem]:row-end-3", TONE_CLASSES[sentence.tone].dot)} />
       <span className="col-start-2 row-start-1 flex min-w-0 flex-col">
         <span className="line-clamp-2 text-sm font-medium break-words">{name}</span>
         {sub && <span className="truncate text-xs text-muted-foreground">{sub}</span>}
@@ -49,24 +49,24 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, 
           </Stamp>
         )}
       </span>
-      <span title={sentence.text} className={cn("col-span-2 col-start-2 flex min-w-0 items-start gap-1 text-xs @[40rem]:col-span-1 @[40rem]:row-start-2", sentence.tone === "neutral" ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text)}>
+      <span title={sentence.text} className={cn("col-start-2 col-end-4 flex min-w-0 items-start gap-1 text-xs @[40rem]:col-end-3 @[40rem]:row-start-2", sentence.tone === "neutral" ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text)}>
         <Icon aria-hidden className="mt-0.5 size-3 shrink-0" />
         <span className="line-clamp-2 min-w-0 break-words">{sentence.text}</span>
       </span>
       {progress && (
-        <span className="col-span-2 col-start-2 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums @[40rem]:col-span-1 @[40rem]:col-start-3 @[40rem]:row-start-1">
+        <span className="col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums @[40rem]:col-start-3 @[40rem]:row-start-1">
           <span aria-hidden className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></span>
           {progress.text}
         </span>
       )}
       {asked && (
-        <span className="col-span-2 col-start-2 min-w-0 text-xs text-muted-foreground @[40rem]:col-span-1 @[40rem]:col-start-4 @[40rem]:row-start-1">
+        <span className="col-start-2 col-end-4 min-w-0 text-xs whitespace-nowrap text-muted-foreground @[40rem]:col-start-4 @[40rem]:col-end-5 @[40rem]:row-start-1">
           <Stamp at={asked.at} full={asked.full}>{asked.text}</Stamp>
         </span>
       )}
     </>
   );
-  const box = "grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-2 gap-y-0.5 rounded-md px-1 py-1.5 text-left @[40rem]:grid-cols-[auto_minmax(0,1fr)_6rem_7rem_4.5rem]";
+  const box = "grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-2 gap-y-0.5 rounded-md px-1 py-1.5 text-left @[40rem]:grid-cols-[auto_minmax(0,1fr)_6rem_10rem_4.5rem]";
   return (
     <div className="flex min-w-0 flex-col @[40rem]:flex-row @[40rem]:items-center @[40rem]:gap-x-2">
       {toggle

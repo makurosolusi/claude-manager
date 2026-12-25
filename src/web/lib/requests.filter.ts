@@ -1,7 +1,7 @@
 // Filtering "Your requests" by state: which rows there are, what matches and how many; then reading older pages for the closed ones.
 import type { RequestRow, RequestState } from "../../tasks/requests.types.ts";
 import { sectionOf } from "./requests.smart.ts";
-import { dayOf,loadOlder, patchRequests, requestsState, type RequestsState } from "./requests.store.ts";
+import { dayOf, loadOlder, patchRequests, requestsState, type RequestsState } from "./requests.store.ts";
 
 /** In the order of the chips. */
 export const FILTERS = ["all", "open", "waiting", "checking", "working", "stuck", "idle", "held", "done", "cancelled"] as const;

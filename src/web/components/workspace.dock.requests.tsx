@@ -37,7 +37,7 @@ export interface RequestsViewProps {
 }
 
 /** Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages. */
-export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll }:RequestsViewProps & { scroll?: boolean }) {
+export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll }: RequestsViewProps & { scroll?: boolean }) {
   const s = useRequestsState(project);
   const mode = useRequestsMode();
   const smart = mode === "smart";
@@ -50,7 +50,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   const closeNotice = useCallback(() => setNotice(null), []);
   const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
   const write = !readOnly && !noWrite;
-  const ctx: RowContext = { journeys, hidePaths,now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
   const filtered = s.filter !== "all";
   const earlier = filtered ? [] : openFromEarlier(s);
   const matched = filtered ? shownRows(s, s.filter) : [];
@@ -72,12 +72,10 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && (
-        <>
-          <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
-            shown={[{ ...part("needs"), tone: "warning" }, { ...part("lying"), tone: "danger" }, { ...part("running"), tone: "info" }, { ...part("check"), tone: "success" }]}
-            more={[part("next"), part("held"), part("done"), part("cancelled")]} />
-          <div role="group" aria-label={t.order} className={cn("flex min-w-0 flex-wrap justify-end gap-1", TAP_ROW)}>{order("smart", t.smart)}{order("date", t.byDate)}</div>
-        </>
+        <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
+          shown={[{ ...part("needs"), tone: "warning" }, { ...part("lying"), tone: "danger" }, { ...part("running"), tone: "info" }, { ...part("check"), tone: "success" }]}
+          more={[part("next"), part("held"), part("done"), part("cancelled")]}
+          end={<div role="group" aria-label={t.order} className={cn("flex min-w-0 flex-wrap gap-1", TAP_ROW)}>{order("smart", t.smart)}{order("date", t.byDate)}</div>} />
       )}
       <div className="@container flex min-w-0 flex-col gap-2">
         {!smart && !paged && earlier.length > 0 && (
