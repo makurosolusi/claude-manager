@@ -414,10 +414,10 @@ describe("the toolsmith and the reviewer", () => {
     expect(run("toolsmith", command, open()).decision).not.toBe("deny");
   });
 
-  // A write to such a path is refused by the shell-write rule first, so these are asked about going online only.
-  test.each(["exec 3<>/dev/tcp/a.example/80", "echo x > /dev/udp/a.example/53", "bash -c 'echo > /dev/tcp/a/80'"])("the shell's own network path goes online: %s", (command) => {
+  test.each(["exec 3<>/dev/tcp/a.example/80", "echo x > /dev/udp/a.example/53", "bash -c 'echo > /dev/tcp/a/80'"])("the shell's own network path goes online, and is no file written: %s", (command) => {
     expect(fetchesWeb(input("toolsmith", "Bash", { command }))).toBe(true);
-    expect(run("toolsmith", command, open()).decision).toBe("deny");
+    expect(run("toolsmith", command, open()).rule).toBe("role:toolsmith.web");
+    expect(run("coder", command, snap("off")).decision).toBe("default");
   });
 
   test("long code and nested commands are read quickly", () => {
@@ -621,6 +621,51 @@ describe("no agent writes the store", () => {
   ];
   test.each(innocent)("not a write to the store: %s", (command) => {
     expect(stored(command)).toBe(false);
+  });
+
+  test.each([
+    "mkdir -p /tmp/h/.claude-manager", "rm -rf /tmp/h/.claude-manager", "rm /private/tmp/h/.claude-manager/manifest.json", "rm -rf /var/folders/a/T/x/.claude-manager/toolbox", "echo {} > /private/var/folders/a/.claude-manager/config.json",
+  ])("a test home under a temp folder is not the store: %s", (command) => {
+    expect(stored(command)).toBe(false);
+  });
+
+  test.each([
+    "rm /tmp/../Users/me/.claude-manager/toolbox/a", "rm /System/Volumes/Data/Users/me/.claude-manager/manifest.json", "rm /tmp/$X/.claude-manager/manifest.json",
+  ])("a way out of a temp folder stays caught: %s", (command) => {
+    expect(stored(command)).toBe(true);
+  });
+
+  test("the refusals name a way of reading that works", () => {
+    for (const file of [`${A()}/config.json`, `${S()}/t1/main.ts`]) {
+      const got = answer(`cp x ${file}`);
+      expect([got.decision, got.reason.includes("`cat` or `jq`")]).toEqual(["deny", true]);
+      for (const reader of ["cat", "jq ."]) expect(answer(`${reader} ${file}`).decision).toBe("default");
+    }
+  });
+
+  test("a launcher or a script with nothing behind it changes nothing about what follows", () => {
+    const options: Record<string, string[]> = {
+      sudo: ["-u", "--group"], doas: ["-u", "-C"], env: ["-u", "--chdir"], nohup: [], timeout: ["-s", "--kill-after"], gtimeout: ["-k", "--signal"], nice: ["-n", "--adjustment"],
+      xargs: ["-I", "-d"], command: ["-v"], builtin: [], exec: ["-a"], npx: ["-p"], bunx: [], pnpx: [], caffeinate: [], call: [], wsl: ["-d", "--cd"], stdbuf: ["-o"], setsid: [], ionice: ["-c"],
+      time: ["-f", "-o"], arch: ["-arch"], busybox: [], chronic: [], unbuffer: [], noglob: [], nocorrect: [], watch: ["-n", "--interval"], parallel: ["-j", "--jobs", ":::"],
+      script: ["-c", "--command", "-q"], trap: ["-", "--", "-- --"], "find /tmp/x": ["-exec", "-execdir", "-ok", "-exec --"], for: ["x", "x in"], cp: ["-t", "--target-directory", "-S"],
+      sh: ["-c"], eval: [], start: ["/b"], "cmd /c": [], powershell: ["-Command"], "python3": ["-m", "-c"],
+    };
+    const push = "git push --force";
+    for (const who of ["main", "coder"]) {
+      const alone = run(who, push, snap("ask")).decision;
+      for (const [name, last] of Object.entries(options)) {
+        for (const prefix of [name, `${name} --`, ...last.map((option) => `${name} ${option}`)]) {
+          let got: string;
+          try {
+            got = run(who, `${prefix}; ${push}`, snap("ask")).decision;
+          } catch (cause) {
+            got = `threw: ${String(cause)}`;
+          }
+          expect([who, prefix, got]).toEqual([who, prefix, alone]);
+        }
+      }
+    }
   });
 
   test("long input stays fast", () => {

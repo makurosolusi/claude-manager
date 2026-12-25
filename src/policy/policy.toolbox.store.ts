@@ -73,8 +73,17 @@ export const isToolStore = (path: string, cwd?: string, home?: string, p?: typeo
 /** True when `path` is the app's own settings file. */
 export const isAppConfig: typeof isToolStore = (...where) => place(...where) === "config";
 
+/** Where tests make their throwaway homes. No other folder counts: the home has aliases (`/System/Volumes/Data/…`). */
+const TEMP = /^(?:\/private)?(?:\/tmp|\/var\/folders)\//;
+/** A path that is plainly in a temp folder, outside our own state folder: a `.claude-manager` there is some other one. */
+function inTemp(path: string): boolean {
+  if (!nodePath.isAbsolute(path) || /[$`]/.test(path)) return false;
+  const full = nodePath.resolve(path);
+  return TEMP.test(full) && nodePath.relative(appDir(), full).startsWith("..");
+}
 /** A path through a folder named `.claude-manager`, whatever stands before it (`~bip`, `$X`), as a path in the state folder. */
 function byFolderName(path: string): string | null {
+  if (inTemp(path)) return null;
   const segments = path.split(/[\\/]+/);
   const at = segments.findIndex((s) => couldBe(s.toLowerCase(), ".claude-manager"));
   return at < 0 ? null : nodePath.join(appDir(), ...segments.slice(at + 1).map((s) => s.replace(/:.*$/, "")));
@@ -231,11 +240,11 @@ export function shellWritesStore(input: HookInput, cwd: string | undefined): Kep
 const KEPT: Record<Kept, { rule: string; reason: string }> = {
   store: {
     rule: "agent:tool-store",
-    reason: "claude-manager: the tool store, and the install record its guard rests on, are never written directly. Read it freely; to change a tool, give the need to the toolsmith, who uses `claude-manager tools propose`.",
+    reason: "claude-manager: the tool store, and the install record its guard rests on, are never written directly. Read it with `cat` or `jq`; to change a tool, give the need to the toolsmith, who uses `claude-manager tools propose`.",
   },
   config: {
     rule: "agent:app-config",
-    reason: "claude-manager: the app's config.json is never written directly. Change a setting with `claude-manager config set <key> <value>` or the app operations, which check who may change what; reading the file is free.",
+    reason: "claude-manager: the app's config.json is never written directly. Change a setting with `claude-manager config set <key> <value>` or the app operations, which check who may change what; read the file with `cat` or `jq`.",
   },
 };
 export const storeDeny = (row: string, kept: Kept): PolicyResult => ({ decision: "deny", row, cap: null, ...KEPT[kept] });

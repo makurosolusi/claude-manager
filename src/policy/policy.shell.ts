@@ -21,6 +21,8 @@ const MAX_DEPTH = 20;
 /** Scripts in scripts (`find -exec find -exec …`): each level reads its text again. */
 const SCRIPT_DEPTH = 6;
 const OPERATORS = " \t\n;&|()<>";
+/** A redirect to a host and port opens a connection, no file (bash). */
+const NET_PATH = /^\/dev\/(?:tcp|udp)\/[^/]+\/[^/]+$/;
 const ASSIGN_RE = /^[A-Za-z_]\w*\+?=/;
 const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{"]);
 const TIMEOUT_VALUES = ["-s", "-k", "--signal", "--kill-after"];
@@ -74,7 +76,7 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
       if (word === null) return;
       if (redirect === null) call.raw.push(word);
       else if (redirect === "skip") (call.docs ??= []).push({ text: word, live: false });
-      else call[redirect].push(word);
+      else call[NET_PATH.test(word) ? "ins" : redirect].push(word);
       redirect = word = null;
     };
     const endCall = () => {
@@ -242,7 +244,7 @@ function scriptsOf(call: Call): Call[][] {
   const shell = docs.length > 0 && runsStdin(call) === "shell";
   const out = docs.flatMap((d) => (shell ? [d.text] : d.live ? (d.text.match(/\$\([^)]*|`[^`]*`?/g) ?? []) : [])).map((text) => shellCalls(text));
   const name = baseName(argv[0] ?? "");
-  if (name === "trap" && argv.length > 2) out.push(shellCalls(argv.find((w, i) => i > 0 && w !== "--")!));
+  if (name === "trap" && argv.length > 2) out.push(shellCalls(argv.find((w, i) => i > 0 && w !== "--") ?? ""));
   for (let i = 1; name === "find" && i < argv.length; i++) {
     if (!/^-(?:exec|ok)(?:dir)?$/.test(argv[i]!)) continue;
     const start = i + 1;
@@ -339,7 +341,8 @@ function unwrap(call: Call, depth: number, dialect: Dialect): Call[] {
     if (!values) break;
     const n = operand(a, values) + (values === TIMEOUT_VALUES ? 1 : 0); // the duration
     const report = name === "time" ? a.slice(0, n).indexOf("-o") : -1;
-    if (report > 0) call = { ...call, outs: [...call.outs, a[report + 1]!] };
+    const written = report > 0 ? a[report + 1] : undefined;
+    if (written !== undefined) call = { ...call, outs: [...call.outs, written] };
     a = a.slice(n);
   }
   return [{ ...call, argv: a }];
