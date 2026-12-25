@@ -6,8 +6,9 @@ const FAST_PATHS = [
   "src/cli.ts", "src/policy/policy.hook.env.ts", "src/commands/hook.command.ts", "src/commands/hook.sleep.ts", "src/commands/hook.prompt.ts",
   "src/commands/hook.subagent.ts", "src/statusline/statusline.run.ts", "src/roles/spawn.brief.ts", "src/roles/spawn.context.ts", "src/pack/pack.inject.ts",
 ];
-/** The only such files a fast path may share: pure functions and constants; what they import is still checked. */
-const SHARED = ["src/web/lib/context.level.ts", "src/server/context.window.ts", "src/server/claude.types.ts"]; // claude.types.ts: types and the MASKED constant, no imports (secret.mask.ts needs it)
+/** The only such files a fast path may share: small, without heavy imports; what they import is still checked. */
+/** workspace.atomic.ts: one function on node:fs, which the toolbox history needs. */
+const SHARED = ["src/server/workspace.atomic.ts", "src/web/lib/context.level.ts", "src/server/context.window.ts", "src/server/claude.types.ts"]; // claude.types.ts: types and the MASKED constant, no imports (secret.mask.ts needs it)
 const isHeavy = (f: string) => !SHARED.includes(f) && HEAVY.test(f);
 const HEAVY = /^src\/(guide|control|server|db|web)\/|^src\/commands\/(commands\.registry|dashboard\.command)\.ts$|node_modules\/|^bun:sqlite$/;
 

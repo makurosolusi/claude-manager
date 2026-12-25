@@ -1,4 +1,4 @@
-import { readFileSync, realpathSync } from "node:fs";
+import { readdirSync, readFileSync, realpathSync } from "node:fs";
 import { isAbsolute } from "node:path";
 import { isVaultPath } from "./policy.vault.ts";
 import type { PolicyFs } from "./policy.types.ts";
@@ -42,6 +42,7 @@ function orNull<T>(op: string, path: string, fn: () => T): T | null {
 export const nodePolicyFs: PolicyFs = {
   realpath: (p) => orNull("realpath", p, () => realpathSync.native(p)),
   readText: (p) => orNull("read", p, () => readFileSync(p, "utf8")),
+  listDir: (p) => orNull("list", p, () => readdirSync(p)),
 };
 
 /** `v` when it is an absolute path string, else undefined. */

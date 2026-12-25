@@ -1,0 +1,1 @@
+**Shared tools are better protected.** Only the unchanged reviewer and toolmaker that come with the app may judge or propose shared tools, agents no longer write the tool store or the app's settings file directly, and the usual ways of going online are refused to the toolmaker. [Open Tools](#/tools)

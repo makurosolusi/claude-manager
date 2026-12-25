@@ -9,6 +9,7 @@ import { noteContext } from "../policy/context.nudge.ts";
 import { beatKey, hookBeat, writeBeat } from "../policy/heartbeat.ts";
 import { noteTaskStop } from "../policy/heartbeat.stop.ts";
 import { drainResult } from "../policy/policy.drain.ts";
+import { SHELL_TOOLS } from "../policy/policy.eval.ts";
 import { decideInProcess } from "../policy/policy.eval.process.ts";
 import { judgedPermit, type ToolPermitFacts } from "../policy/policy.toolbox.ts";
 import { type AuditDetail, auditDetail, readLogDetail } from "../policy/audit.detail.ts";
@@ -56,14 +57,16 @@ function managerHasAlerts(input: HookInput): boolean {
   }
 }
 
-/** The one-use permit the host claims for an allowed `tools run|test|propose`; without a known caller there is none. */
-function leavePermit(permits: typeof import("../toolbox/toolbox.permit.ts"), input: HookInput, { words, ...facts }: ToolPermitFacts): void {
+const loadPermits = () => import("../toolbox/toolbox.permit.ts").then((m) => () => m, (err: unknown) => (): never => { throw err; });
+
+/** The one-use permit the host claims for an allowed gated `tools` command; without a known caller there is none. */
+function leavePermit(permits: typeof import("../toolbox/toolbox.permit.ts"), input: HookInput, { words, ...facts }: ToolPermitFacts, asked: boolean): void {
   const managerId = beatKey(input, process.env);
   const { session_id: session, cwd, agent_id: agentId, agent_type: agentType } = input;
   if (!managerId || typeof session !== "string" || typeof cwd !== "string") return;
   permits.writePermit({
     v: 1, session, managerId, cwd, ...facts, argvHash: permits.argvHash(words), at: new Date().toISOString(),
-    ...(typeof agentId === "string" ? { agentId } : {}), ...(typeof agentType === "string" ? { agentType } : {}),
+    ...(typeof agentId === "string" ? { agentId } : {}), ...(typeof agentType === "string" ? { agentType } : {}), ...(asked ? { asked: true as const } : {}),
   });
 }
 
@@ -117,11 +120,17 @@ export async function runPreToolUse(): Promise<number> {
   const tokens = attempt("helper size", () => helperTokens(input));
   const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null);
   const result = early ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
+  // A shell call drops this agent's unclaimed asked permits of before its batch (ASKED_BATCH_MS), so no later script can spend them. One stat until a tool is used.
+  const { session_id: session, agent_id: agentId } = input;
+  if (typeof session === "string" && SHELL_TOOLS.includes(String(input.tool_name)) && existsSync(join(appDir(), "toolbox", ".permits"))) {
+    const permits = await loadPermits();
+    attempt("asked permit drop", () => permits().dropAsked(session, typeof agentId === "string" ? agentId : undefined));
+  }
   // Only a call the policy itself let through: a crashed check, or an answer from before it, leaves no permit.
   const tool = !early && result && result.decision !== "deny" ? judgedPermit(input) : undefined;
   if (tool) {
-    const permits = await import("../toolbox/toolbox.permit.ts").then((m) => () => m, (err: unknown) => (): never => { throw err; });
-    attempt("toolbox permit", () => leavePermit(permits(), input, tool));
+    const permits = await loadPermits();
+    attempt("toolbox permit", () => leavePermit(permits(), input, tool, result?.decision !== "allow")); // silent here, Claude Code may still prompt
   }
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.
