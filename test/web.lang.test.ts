@@ -114,6 +114,11 @@ const DONE: readonly string[] = [
   "components/chat.system.tsx",
   "components/chat.tool.blocks.tsx",
   "components/chat.tool.group.tsx",
+  "components/claude.connection.tsx",
+  "components/claude.connections.backups.tsx",
+  "components/claude.connections.form.tsx",
+  "components/claude.connections.history.tsx",
+  "components/claude.connections.row.tsx",
   "components/claude.list.toolbar.tsx",
   "components/claude.list.tsx",
   "components/claude.md.preview.tsx",
@@ -127,6 +132,7 @@ const DONE: readonly string[] = [
   "components/claude.source.badge.tsx",
   "components/claude.statusline.tsx",
   "components/claude.value.view.tsx",
+  "components/claude.version.card.tsx",
   "components/client.table.tsx",
   "components/code.scroll.tsx",
   "components/companion.subtitle.tsx",
@@ -686,6 +692,11 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 const ALLOWED: Record<string, readonly string[]> = {
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
+  // Names of an API, a company and a field: the same in both languages.
+  "components/claude.connections.form.tsx": ["Anthropic", "Base URL", "Token"],
+  "components/claude.connections.row.tsx": ["OpenAI"],
+  // Env names that are compared, and a menu path (menu names stay English).
+  "components/claude.version.card.tsx": ["DISABLE_UPDATES", "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE", "Settings › System"],
   // Prefixes of Claude Code's setting keys: matched against keys, never shown.
   "components/claude.settings.edit.tsx": ["statusLine."],
   "components/claude.settings.group.tsx": ["hooks.", "enabledPlugins.", "extraKnownMarketplaces."],

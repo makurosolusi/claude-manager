@@ -6,7 +6,8 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { centralText, deadHelp, expiryText, hostOf, HELP, lastCallText, LAST_ACTIVE_NOTE, quotaText, stateChip, usedByText } from "@/lib/claude.connection.ts";
+import { centralText, deadHelp, expiryText, hostOf, lastCallText, quotaText, stateChip, usedByText } from "@/lib/claude.connection.ts";
+import { CONN_SAY } from "@/lib/claude.connection.words.ts";
 
 /** Drag state the card owns: which row is dragged and which edge of which row it is over. */
 export interface RowDrag {
@@ -26,7 +27,7 @@ export interface ConnRowFacts {
 
 const usd = (n: number): string => `$${n.toFixed(2).replace(/\.?0+$/, "")}`;
 /** "≈ $X / $Y per 1M tokens (estimate)": input and output USD per 1M tokens. */
-export const priceText = (p: { input: number; output: number }): string => `≈ ${usd(p.input)} / ${usd(p.output)} per 1M tokens (estimate)`;
+export const priceText = (p: { input: number; output: number }): string => CONN_SAY().price(usd(p.input), usd(p.output));
 
 /** Dims a paused row's quiet parts. Muted text at 85% stays above 4.5:1 on the paused background in both themes (4.68 light, 5.51 dark). */
 const PAUSED_DIM = "opacity-85";
@@ -54,20 +55,21 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
   const [focused, setFocused] = useState(false);
   const off = busy || !canWrite;
   const paused = Boolean(e.paused);
-  const pauseButton = (count > 1 || paused) && <Button size="xs" variant={paused ? "default" : "outline"} disabled={off || lastActive} aria-label={`${paused ? "Resume" : "Pause"} ${e.name}`} className={TAP} onClick={onPause}>{paused ? "Resume" : "Pause"}</Button>;
+  const t = CONN_SAY();
+  const pauseButton = (count > 1 || paused) && <Button size="xs" variant={paused ? "default" : "outline"} disabled={off || lastActive} aria-label={paused ? t.resumeOf(e.name) : t.pauseOf(e.name)} className={TAP} onClick={onPause}>{paused ? t.resume : t.pause}</Button>;
   const meta = (
     <>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-muted-foreground">
-        <span>{e.kind === "login" ? "Claude login" : hostOf(e.baseUrl)}</span>
+        <span>{e.kind === "login" ? t.claudeLogin : hostOf(e.baseUrl)}</span>
         {expiry && <span className={expiry.warn && !paused ? "text-tone-warning-fg" : undefined}>{expiry.warn && "! "}{expiry.text}</span>}
       </div>
       {e.models && Object.keys(e.models).length > 0 && (
-        <p className="break-all text-xs text-muted-foreground">Models: {(["opus", "sonnet", "haiku"] as const).map((t) => `${t} → ${e.models?.[t] ?? "same name"}`).join(" · ")}</p>
+        <p className="break-all text-xs text-muted-foreground">{t.models((["opus", "sonnet", "haiku"] as const).map((tier) => `${tier} → ${e.models?.[tier] ?? t.sameModel}`).join(" · "))}</p>
       )}
       {quota && <p className="text-xs text-muted-foreground">{quota}</p>}
       {central && <p className="text-xs text-muted-foreground">{central}</p>}
       {e.price && <p className="text-xs text-muted-foreground">{priceText(e.price)}</p>}
-      <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)} · {lastCallText(e)}</p>
+      <p className="text-xs text-muted-foreground">{t.usedBy(usedByText(e, usedByKnown))} · {lastCallText(e)}</p>
     </>
   );
   return (
@@ -81,16 +83,16 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
         {canWrite && <GripVertical aria-hidden className={cn("size-4 flex-none cursor-grab text-muted-foreground", paused && PAUSED_DIM)} />}
         <span className={cn("min-w-0 break-words font-medium", paused && "text-muted-foreground")}>{e.name}</span>
         <ToneBadge tone={chip.tone} icon={paused ? Pause : undefined}>{chip.text}</ToneBadge>
-        <FieldHint label="connection states" text={HELP.state} />
+        <FieldHint label={t.states} text={t.helpState} />
         {e.api === "openai" && <ToneBadge tone={paused ? "neutral" : "info"}>OpenAI</ToneBadge>}
-        {e.vision === true && <ToneBadge tone={paused ? "neutral" : "info"}>Reads images</ToneBadge>}
-        {e.vision === false && <ToneBadge tone={paused ? "neutral" : "danger"}>No images</ToneBadge>}
-        {manual && preferred && <ToneBadge tone={paused ? "neutral" : "info"}>Preferred</ToneBadge>}
+        {e.vision === true && <ToneBadge tone={paused ? "neutral" : "info"}>{t.images}</ToneBadge>}
+        {e.vision === false && <ToneBadge tone={paused ? "neutral" : "danger"}>{t.noImages}</ToneBadge>}
+        {manual && preferred && <ToneBadge tone={paused ? "neutral" : "info"}>{t.preferred}</ToneBadge>}
         <span className={cn("ml-auto flex items-center gap-1", paused && "text-muted-foreground")}>
           {canWrite && (
             <>
-              <Button size="xs" variant="ghost" disabled={off || index === 0} aria-label={`Move ${e.name} up`} className={`${TAP} max-sm:w-11`} onClick={() => onMove(-1)}><ArrowUp aria-hidden className="size-4" /></Button>
-              <Button size="xs" variant="ghost" disabled={off || index === count - 1} aria-label={`Move ${e.name} down`} className={`${TAP} max-sm:w-11`} onClick={() => onMove(1)}><ArrowDown aria-hidden className="size-4" /></Button>
+              <Button size="xs" variant="ghost" disabled={off || index === 0} aria-label={t.up(e.name)} className={`${TAP} max-sm:w-11`} onClick={() => onMove(-1)}><ArrowUp aria-hidden className="size-4" /></Button>
+              <Button size="xs" variant="ghost" disabled={off || index === count - 1} aria-label={t.down2(e.name)} className={`${TAP} max-sm:w-11`} onClick={() => onMove(1)}><ArrowDown aria-hidden className="size-4" /></Button>
             </>
           )}
         </span>
@@ -99,11 +101,11 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       {sameNote && <p role="note" className="text-xs text-tone-warning-fg">{sameNote}</p>}
       {e.duplicateOf && (
         <p role="note" className="flex flex-wrap items-center gap-2 text-xs text-tone-warning-fg">
-          <span>Duplicate of {e.duplicateOf.name}: the same {e.kind === "login" ? "Claude login" : "token"}. Keep one.</span>
+          <span>{t.duplicate(e.duplicateOf.name, e.kind === "login")}</span>
           {canWrite && onDedupe && (
             <>
-              <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={() => onDedupe("merge")}>Merge into {e.duplicateOf.name}</Button>
-              <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={() => onDedupe("replace")}>Replace {e.duplicateOf.name}</Button>
+              <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={() => onDedupe("merge")}>{t.mergeInto(e.duplicateOf.name)}</Button>
+              <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={() => onDedupe("replace")}>{t.replaceOther(e.duplicateOf.name)}</Button>
             </>
           )}
         </p>
@@ -113,15 +115,15 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       {canWrite && (
         <div className="flex flex-wrap gap-1.5">
           {paused && pauseButton}
-          {manual && !preferred && !paused && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>Prefer</Button>}
-          {!active && e.health.status !== "dead" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onSwitch}>Switch now</Button>}
-          {e.kind === "token" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onTest}>{e.health.status === "exhausted" ? "Recheck" : "Test"}</Button>}
+          {manual && !preferred && !paused && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>{t.prefer}</Button>}
+          {!active && e.health.status !== "dead" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onSwitch}>{t.switchNow}</Button>}
+          {e.kind === "token" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onTest}>{e.health.status === "exhausted" ? t.recheck : t.test}</Button>}
           {!paused && pauseButton}
-          <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onEdit}>{e.kind === "token" ? "Replace token" : "Edit"}</Button>
-          <Button size="xs" variant="outline" disabled={off || (lastActive && count > 1)} className={TAP} onClick={onRemove}>Remove</Button>
+          <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onEdit}>{e.kind === "token" ? t.replaceToken : t.edit}</Button>
+          <Button size="xs" variant="outline" disabled={off || (lastActive && count > 1)} className={TAP} onClick={onRemove}>{t.remove}</Button>
         </div>
       )}
-      {canWrite && lastActive && count > 1 && <p className="text-xs text-muted-foreground">{LAST_ACTIVE_NOTE}</p>}
+      {canWrite && lastActive && count > 1 && <p className="text-xs text-muted-foreground">{t.lastActiveNote}</p>}
     </li>
   );
 }

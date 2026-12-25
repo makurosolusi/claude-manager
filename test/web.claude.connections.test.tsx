@@ -95,7 +95,7 @@ describe("connection row", () => {
     expect(out).toContain("proxy.example.test");
     expect(out).not.toContain("…7890·1a2b3c4d");
     expect(out).toContain("Active");
-    expect(out).toContain("Used by: new chats on this host, manager Max, worker Dev");
+    expect(out).toContain("Used by: new chats on this host, manager Max, helper Dev");
     expect(out).not.toContain("Quota");
     expect(out).not.toContain(SECRET);
   });
