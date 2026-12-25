@@ -111,7 +111,7 @@ export const REMOTES_SAY = words(
     ],
     addTitle: "Tambah remote", close: "Tutup", sshStep: "1. Alamat SSH", sshAddress: "Alamat SSH", sshPlaceholder: "build-box atau me@10.0.0.5",
     testing: "Mengetes…", test: "Tes koneksi", connecting: "Menghubungkan lewat SSH… bisa sampai satu menit.", connected: "Terhubung.",
-    found: (version) => (version ? `claude-manager v${version} ditemukan` : "claude-manager ditemukan"),
+    found: (version) => (version ? `Ditemukan claude-manager v${version}` : "Ditemukan claude-manager"),
     signedInThere: ", Claude sudah masuk", signedOutThere: ", Claude belum masuk di sana", onPort: (port) => `, dashboard di port ${port}`,
     nameStep: "2. Nama", saving: "Menyimpan…", save: "Simpan", testWhat: "mengetes koneksi", addWhat: "menambah remote", added: (name) => `${name} ditambahkan`,
     lastSeen: "Terakhir terlihat", never: "belum pernah", tunnelBadge: (text) => `Tunnel: ${text}`,
