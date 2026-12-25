@@ -12,9 +12,9 @@ export const SAY = words(
   },
   {
     title: "Rincian chat", loading: "Memuat…", failed: (why) => `Tidak bisa memuat rincian chat. ${why}`, retry: "Coba lagi",
-    overview: "Ringkasan", copy: "Salin perintah lanjutkan", copied: "Tersalin", copyFailed: "Tidak bisa menyalin. Pilih perintah di bawah lalu salin.",
+    overview: "Overview", copy: "Salin perintah lanjutkan", copied: "Tersalin", copyFailed: "Tidak bisa menyalin. Pilih perintah di bawah lalu salin.",
     team: "Tim dan bawaan", first: "Dibuka pertama untuk proyek ini", firstHint: "Manager yang dibuka untuk proyek ini. Ini bukan sematan di list chat.",
-    permissions: "Izin", timeline: "Riwayat", memory: "Ingatan proyek", where: "Tempat chat berjalan",
+    permissions: "Izin", timeline: "Timeline", memory: "Ingatan proyek", where: "Tempat chat berjalan",
     takeOff: "Keluarkan dari list, simpan percakapan", takeOffTitle: "Keluarkan chat ini dari list?", takeOffConfirm: "Keluarkan",
     old: "Buka tampilan teknis",
   },

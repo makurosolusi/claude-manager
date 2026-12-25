@@ -41,7 +41,7 @@ describe("Protection and Agents in Indonesian", () => {
       <CopyButton text="t" label="l" withLabel />,
     ].map((el) => renderToStaticMarkup(el).replaceAll("&#x27;", "'")).join("\n");
     for (const id of ["Protection", "Biarkan manager memutuskan", "Perlu aplikasi yang terpasang", "coder · Push dan publish: ", "Blokir", "Tambah", "Atur ulang semua", "Izin berlaku paling lama", "4 jam", "Risiko tinggi",
-      "Diatur sendiri", "Budget", "coder tidak boleh melakukan push.", "Sesi Anda harus bertanya dulu sebelum menghapus folder.", "perkiraan $1,00 dari $5,00", "1 helper: 1 berjalan", "Ubah di Settings Protection", "Atur ulang", "Kelompok", "Salin"]) expect(out).toContain(id);
+      "Diatur sendiri", "Budget", "coder tidak boleh melakukan push.", "Sesi Anda harus bertanya dulu sebelum menghapus folder.", "perkiraan $1,00 dari $5,00", "1 helper: 1 berjalan", "Ubah di Settings › Protection", "Atur ulang", "Kelompok", "Salin"]) expect(out).toContain(id);
     // Protection and Budget are Settings sections, and "helper" is the Indonesian word too.
     for (const en of ["Let the manager", "Ask me", "Needs the installed", "Push and publish", ">Block<", "may not", "must ask", "Remove", ">Add<", "Reset", "Grants last", "High risk", "Advanced", "Set by hand", "Set for every",
       "spent est.", "It runs on", "Change", "Group", ">Copy<", ">default<"]) expect(out).not.toContain(en);

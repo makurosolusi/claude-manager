@@ -33,7 +33,7 @@ const SAY = words(
     manager: "Manager", managerHint: "Merencanakan pekerjaan dan menyerahkannya ke helper", teamHint: "Tim yang Anda rekrut", plain: "Claude biasa", plainHint: "Satu Claude, tanpa tim", team: "Tim",
     options: "Opsi", all: (list) => `Opsi: ${list}`, role: "Peran", model: "Model", mode: "Mode", fixed: (role, reason) => `Peran: ${role}. ${reason}.`,
     chooseRole: "Pilih siapa yang menjawab", chooseModel: "Pilih model", chooseMode: "Pilih seberapa sering Claude bertanya", now: (name) => `Sekarang: ${name}`, outside: "Diatur di luar dashboard",
-    protection: "Buka Perlindungan", newWith: (name) => `Mulai chat baru dengan ${name ?? "agent ini"}?`, newBody: "Chat ini tetap ada di Terbaru. Chat baru dimulai kosong.", start: "Mulai chat baru",
+    protection: "Buka Protection", newWith: (name) => `Mulai chat baru dengan ${name ?? "agent ini"}?`, newBody: "Chat ini tetap ada di Terbaru. Chat baru dimulai kosong.", start: "Mulai chat baru",
     askTask: "Ganti ke \"Tanpa bertanya\" untuk tugas ini?", askChat: "Ganti ke \"Tanpa bertanya\"?", warn: "Claude akan menjalankan perintah dan mengubah file tanpa bertanya, dan kartu persetujuan tidak muncul lagi.",
     guarded: "Tetap dijaga:", turnOff: "Pengaturan Claude Code Anda bisa mematikan mode ini.", confirm: "Ganti",
   },

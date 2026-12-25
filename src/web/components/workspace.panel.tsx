@@ -55,7 +55,7 @@ const SAY = words(
     noMention: (why) => `Lokasi ini tidak bisa disebut: ${why}.`,
     noPort: (command) => `\`${command}\` tidak melaporkan port, jadi belum ada yang bisa di-preview.`,
     showTerminal: "Buka terminal",
-    previewError: (text) => `Error preview:${text}`,
+    previewError: (text) => `Error preview: ${text}`,
     openLine: (file, line) => `Buka ${file} baris ${line}`,
     aside: "File dan perubahan",
     restoreTerminal: "Kembalikan terminal",

@@ -13,7 +13,11 @@ import { currentLang, type Lang } from "../../lang/lang.ts";
 export interface PageWord { say: string; means: string; not: readonly string[]; id: { say: string; not: readonly string[]; nouns?: readonly string[]; stems?: readonly string[] } }
 
 /** Menu and tab names that hold a banned word: written like this they pass on the Indonesian side; "task" in a sentence does not. */
-const PLACE_NAMES = /(?<![\w-])(?:My requests|Reminders|Tasks|Projects|Notes|Memory)(?![\w-])/g;
+const PLACE_NAMES = /^Note$|(?<![\w-])(?:My requests|Reminders|Costliest tasks|Tasks|Projects|Notes|Memory)(?![\w-])/g;
+
+/** Everyday Indonesian that holds a banned word but is not the term: fallback, sign up, measuring tool, the economy's market, a shop's branch. */
+const ORDINARY =
+  /(?<![\w-])(?:(?:koneksi|model|jalur|rencana|pilihan) cadangan|daftar (?:sekarang|akun|ulang)|alat (?:ukur|bantu)|(?:harga|pangsa|segmen) pasar|pasar (?:kerja|saham|global)|(?:kantor|toko) cabang|cabang (?:toko|kantor|perusahaan|olahraga))(?:nya)?(?![\w-])/gi;
 
 /** A term the Indonesian side says in English; `id` holds what it must not say instead. */
 const term = (say: string, means: string, id: Pick<PageWord["id"], "nouns" | "stems">): PageWord => ({ say, means, not: [], id: { say, not: [], ...id } });
@@ -90,6 +94,6 @@ const banned = (w: PageWord, lang: Lang): { say: string; patterns: RegExp[] } =>
 
 /** The banned twins in `text`, with the word to use instead. */
 export const twinsIn = (text: string, lang: Lang = currentLang()): { found: string; say: string }[] => {
-  const read = lang === "id" ? text.replace(PLACE_NAMES, " ") : text;
+  const read = lang === "id" ? text.replace(PLACE_NAMES, " ").replace(ORDINARY, " ") : text;
   return WORDS.map((w) => banned(w, lang)).flatMap(({ say, patterns }) => patterns.flatMap((p) => [...read.matchAll(p)].map((m) => ({ found: m[0], say }))));
 };

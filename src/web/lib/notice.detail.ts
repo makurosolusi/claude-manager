@@ -80,11 +80,11 @@ const SAY = words(
     outcome: { toManager: "Diteruskan ke managernya", blocked: "Diblokir", asked: "Bertanya kepada Anda", allowed: "Diizinkan", kept: "Disuruh lanjut", failed: "Gagal" },
     rule: {
       role: { by: "Aturan Anda di halaman Protection" },
-      protect: { chip: (cap) => `Perlindungan · ${cap}`, by: "Mode perlindungan (bukan aturan Anda)" },
+      protect: { chip: (cap) => `Protection · ${cap}`, by: "Mode Protection (bukan aturan Anda)" },
       notice: { chip: "Hanya dicatat", by: "Tidak ada yang memutuskan; dicatat untuk Anda" },
       grant: { chip: "Izin dari manager", by: "Izin berbatas waktu dari manager" },
       order: { chip: "Perintah Anda", by: "Anda, lewat chat" },
-      toManager: { chip: "Manager memutuskan", by: "Perlindungan: manager yang memutuskan" },
+      toManager: { chip: "Manager memutuskan", by: "Protection: manager yang memutuskan" },
       unattended: { chip: "Jalan terjadwal", by: "Autopilot: tidak ada yang bisa ditanya saat jalan terjadwal" },
       sleep: { chip: "Mode tidur", by: "Autopilot (mode tidur)" },
       cmTools: { chip: "Tool manager", by: "Bawaan: manager boleh memakai tool-nya sendiri" },

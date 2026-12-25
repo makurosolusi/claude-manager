@@ -20,7 +20,7 @@ const SAY = words(
     close: "Close panel",
   },
   {
-    files: "File", editor: "Editor", changes: "Changes", terminal: "Terminal", browser: "Browser",
+    files: "Files", editor: "Editor", changes: "Changes", terminal: "Terminal", browser: "Browser",
     alt: (n) => `Alt+${n}`,
     back: "Kembali ke chat",
     panel: "Panel",

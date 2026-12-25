@@ -728,6 +728,26 @@ describe("word tables", () => {
     expect(all.flatMap((p) => [...twinsIn(p.en, "en"), ...twinsIn(p.id, "id")].map((t) => `${p.at}: ${t.found} -> ${t.say}`))).toEqual([]);
   });
 
+  test("everyday Indonesian passes; the term it looks like is still stopped", () => {
+    const found = (text: string) => twinsIn(text, "id").map((t) => t.say);
+    for (const [ordinary, term, say] of [
+      ["Pakai koneksi cadangan", "Buat cadangan dulu", "backup"],
+      ["Daftar sekarang", "Daftar file", "list"],
+      ["Butuh alat ukur", "Semua alat", "tool"],
+      ["Mengikuti harga pasar", "Buka pasar agent", "Market"],
+      ["Datang ke kantor cabang", "Pindah cabang", "branch"],
+    ] as const) {
+      expect([ordinary, found(ordinary)]).toEqual([ordinary, []]);
+      expect(found(term)).toContain(say);
+    }
+  });
+
+  test("Indonesian keeps the space before a value wherever English has one", async () => {
+    const glued = /(?:\p{L}{2}|:)Rima/u; // "Rima" is the sample name handed to the functions
+    expect((await allPairs()).filter((p) => glued.test(p.id) && !glued.test(p.en)).map((p) => `${p.at}: ${p.id}`)).toEqual([]);
+    expect(glued.test("masih ada di list:Rima")).toBe(true);
+  });
+
   test("a name the guard stops in English has an Indonesian name it stops too", async () => {
     expect((await allPairs()).flatMap((p) => looser(p).map((who) => `${p.at}: ${who} stops "${p.en}" but not "${p.id}"`))).toEqual([]);
     expect(WORDS.filter((w) => looser({ en: w.say, id: w.id.say }).length).map((w) => w.say)).toEqual([]);

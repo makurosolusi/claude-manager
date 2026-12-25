@@ -74,7 +74,7 @@ const SAY = words(
     actionsFor: (name) => `Aksi untuk ${name}`,
     menu: "Aksi",
     dropChoose: "Lepaskan, lalu pilih folder",
-    dropInto: (dir) => `Lepaskan untuk meng-upload ke${dir || "folder proyek"}`,
+    dropInto: (dir) => `Lepaskan untuk meng-upload ke ${dir || "folder proyek"}`,
     uploadTo: "Upload ke",
     uploadWhat: (name, n) => `Upload ${name ??`${fmtInt(n)} file`} ke:`,
     root: "Folder utama proyek",
