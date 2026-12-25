@@ -30,6 +30,8 @@ interface KeyState {
   forcedAt: Map<string, number>;
   /** Pending retry timer per session, so one session's success never cancels another's retry. */
   retries: Map<string, unknown>;
+  /** Abandoned sessions: a run of one still in flight records nothing and is not retried. */
+  abandoned: Set<string>;
 }
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -81,6 +83,7 @@ export class Checkpointer {
       return { queued: false, reason: "throttled" };
     }
     state.lastAcceptedAt = at;
+    state.abandoned.delete(input.session);
     if (input.trigger === "manual") this.clearRetry(state, input.session); // his Retry takes the pending one's place
     this.dispatch(state, { ...input, attempt: 0 });
     return { queued: true };
@@ -98,7 +101,9 @@ export class Checkpointer {
 
   /** Nothing can save this session's activity any more (chat deleted, transcript gone): no more retries, no failure. */
   abandon(key: string, session: string): void {
-    this.clearRetry(this.state(key), session);
+    const state = this.state(key);
+    state.abandoned.add(session);
+    this.clearRetry(state, session);
     const meta = this.store.readMeta(key);
     if (!meta.failure) return;
     const next = { ...meta };
@@ -126,12 +131,14 @@ export class Checkpointer {
 
   status(key: string): CheckpointStatus {
     const meta = this.store.readMeta(key);
-    return { running: this.state(key).running, lastCheckpointAt: meta.lastCheckpointAt, failure: meta.failure, costWeek: meta.costWeek };
+    const failure = meta.failure && { ...meta.failure };
+    delete failure?.transcriptPath; // goes to the page
+    return { running: this.state(key).running, lastCheckpointAt: meta.lastCheckpointAt, failure, costWeek: meta.costWeek };
   }
 
   private state(key: string): KeyState {
     let s = this.states.get(key);
-    if (!s) this.states.set(key, (s = { chain: Promise.resolve(), running: false, forcedAt: new Map(), retries: new Map() }));
+    if (!s) this.states.set(key, (s = { chain: Promise.resolve(), running: false, forcedAt: new Map(), retries: new Map(), abandoned: new Set() }));
     return s;
   }
 
@@ -164,6 +171,7 @@ export class Checkpointer {
     if (this.closed) return void this.deps.log?.("info", `brain checkpoint for ${job.key} dropped, the host is stopping: ${cause}`);
     const delay = RETRY_DELAYS_MIN[Math.min(job.attempt, RETRY_DELAYS_MIN.length - 1)]!;
     this.deps.log?.("warn", `brain checkpoint for ${job.key} failed (attempt ${job.attempt + 1}): ${cause}`);
+    if (state.abandoned.has(job.session)) return;
     if (isGone(err, job.transcriptPath)) {
       try {
         this.abandon(job.key, job.session);
@@ -177,7 +185,7 @@ export class Checkpointer {
     if (job.attempt < RETRY_DELAYS_MIN.length) return;
     try {
       const meta = this.store.readMeta(job.key);
-      this.save(job.key, meta, { ...meta, failure: { at: meta.failure?.at ?? new Date(this.now()).toISOString(), cause, session: job.session } });
+      this.save(job.key, meta, { ...meta, failure: { at: meta.failure?.at ?? new Date(this.now()).toISOString(), cause, session: job.session, transcriptPath: job.transcriptPath } });
     } catch (metaErr) {
       this.deps.log?.("error", `brain checkpoint failure for ${job.key} could not be recorded: ${msg(metaErr)}`);
     }

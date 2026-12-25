@@ -58,6 +58,32 @@ describe("a failed save left by the previous host", () => {
     expect(store.readMeta(KEY).failure).toBeUndefined();
   });
 
+  test("after /clear, start and Retry save the failed session from its recorded transcript, which no page reads", async () => {
+    for (const run of ["start", "retry"] as const) {
+      const { brain, recs, idle } = setup();
+      const m = rec({ sessionId: "33333333-2222-4333-8444-555555555555" });
+      recs.push(m);
+      const path = transcript(`before-clear-${run}.jsonl`);
+      store.writeMeta(KEY, { ...store.readMeta(KEY), offsets: {}, failure: { at: "x", cause: "old", session: OTHER, transcriptPath: path } });
+      expect(JSON.stringify([brain.status(m), store.readBrain(KEY), brain.healthFacts(m)])).not.toContain("before-clear");
+      if (run === "start") brain.start();
+      else brain.checkpoint(m.id);
+      await idle();
+      expect(store.readMeta(KEY).offsets[OTHER]).toBe(statSync(path).size);
+      expect(store.readMeta(KEY).failure).toBeUndefined();
+    }
+  });
+
+  test("a recorded transcript that is gone clears the failure", async () => {
+    const { brain, recs, idle, calls } = setup();
+    recs.push(rec());
+    store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "x", cause: "old", session: OTHER, transcriptPath: join(home.home, "gone.jsonl") } });
+    brain.start();
+    await idle();
+    expect(calls.summarize).toBe(0);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
   test("Retry from another chat of the project runs the failing one; forgetting that chat clears its failure", async () => {
     const { brain, recs, idle } = setup();
     const mine = rec();

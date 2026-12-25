@@ -247,6 +247,18 @@ describe("Checkpointer", () => {
     expect(told).toEqual(["a", undefined]);
   });
 
+  test("a run in flight when its session is abandoned records nothing and is not retried", async () => {
+    let fail = () => {};
+    const { ck, timers, input } = setup({ summarize: () => new Promise((_, reject) => (fail = () => reject(new Error("claude exited 1")))) });
+    ck.enqueue(input({ session: "a", forced: true }));
+    await Bun.sleep(0);
+    ck.abandon(KEY, "a");
+    fail();
+    await ck.whenIdle(KEY);
+    expect(timers).toHaveLength(0);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
   test("a transcript that is gone ends the job and clears its failure", async () => {
     const gone = () => {
       throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT", path: "/gone.jsonl" });

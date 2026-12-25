@@ -136,7 +136,8 @@ export interface BrainMeta {
   injected?: { etag: string; at: string };
   lastCheckpointAt?: string;
   /** `session`: whose activity is not saved (absent in older files); `at`: when the trouble began. */
-  failure?: { at: string; cause: string; session?: string };
+  /** `transcriptPath` reaches that session after /clear; it stays on this machine, never in what a page reads. */
+  failure?: { at: string; cause: string; session?: string; transcriptPath?: string };
   /** `weekStart` is the Monday (UTC, YYYY-MM-DD) of the week `usd` covers. */
   costWeek: { weekStart: string; usd: number };
 }

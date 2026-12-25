@@ -133,7 +133,10 @@ export class HostBrain {
         const live = recs.filter((m) => m.transcriptPath && existsSync(m.transcriptPath) && (!failure.session || sessionOf(m) === failure.session));
         const unsaved = (m: ManagerRecord) => Number(statSync(m.transcriptPath!).size > (offsets[sessionOf(m)] ?? 0));
         const [pick] = live.sort((a, b) => unsaved(b) - unsaved(a) || (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
-        if (pick) this.checkpointer.enqueue({ key, session: sessionOf(pick), transcriptPath: pick.transcriptPath!, trigger: "turn_end", forced: true });
+        // After /clear no chat carries the failed session, but its transcript is still unsaved.
+        const session = failure.session ?? (pick && sessionOf(pick));
+        const path = pick?.transcriptPath ?? failure.transcriptPath;
+        if (session && path && existsSync(path)) this.checkpointer.enqueue({ key, session, transcriptPath: path, trigger: "turn_end", forced: true });
         else if (failure.session) this.checkpointer.abandon(key, failure.session);
       } catch (err) {
         this.d.log(`brain ${key}: the failed save could not be taken up again: ${msg(err)}`);
@@ -227,7 +230,7 @@ export class HostBrain {
     const sessionId = rec?.sessionId;
     if (rec) {
       try {
-        this.checkpointer.abandon(rec.brainKey, sessionOf(rec));
+        for (const s of new Set([rec.id, sessionOf(rec)])) this.checkpointer.abandon(rec.brainKey, s); // the id is its session before /clear
       } catch (err) {
         this.d.log(`brain ${rec.brainKey}: the forgotten chat's failed save could not be cleared: ${msg(err)}`);
       }
@@ -249,10 +252,11 @@ export class HostBrain {
 
   /** "Retry" shows on every chat of the project: it must reach the one whose save failed. */
   private retryOther(rec: ManagerRecord): void {
-    const session = this.status(rec).failure && store.readMeta(rec.brainKey).failure?.session;
+    const failure = this.status(rec).failure && store.readMeta(rec.brainKey).failure;
+    const session = failure?.session;
     if (!session || session === sessionOf(rec)) return;
-    const other = this.d.managers().find((m) => m.brainKey === rec.brainKey && sessionOf(m) === session);
-    if (other?.transcriptPath && existsSync(other.transcriptPath)) this.checkpointer.checkpointNow(rec.brainKey, session, other.transcriptPath);
+    const path = this.d.managers().find((m) => m.brainKey === rec.brainKey && sessionOf(m) === session)?.transcriptPath ?? failure.transcriptPath;
+    if (path && existsSync(path)) this.checkpointer.checkpointNow(rec.brainKey, session, path);
     else this.checkpointer.abandon(rec.brainKey, session);
   }
 

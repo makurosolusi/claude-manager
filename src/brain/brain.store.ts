@@ -91,6 +91,7 @@ export function readBrain(key: string): BrainView {
   checkBrainKey(key);
   const { brain, etag, updatedAt } = readBrainText(key);
   const meta = readMeta(key);
+  delete meta.failure?.transcriptPath; // the view goes to the page; writers read the file with readMeta
   return { key, ...(meta.cwd ? { cwd: meta.cwd } : {}), ...brain, etag, updatedAt, meta };
 }
 
