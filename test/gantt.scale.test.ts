@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { AHEAD_DAYS, bandsOf, weekendsIn, windowOf, WINDOW_DAYS, xOf, type GanttUnit } from "../src/web/lib/gantt.scale.ts";
-import { clampTableWidth, tableKeyWidth, TABLE_DEFAULT_PX, TABLE_MIN_PX } from "../src/web/lib/gantt.table.width.ts";
+import { clampTableWidth, defaultTableWidth, tableKeyWidth, TABLE_DEFAULT_PX, TABLE_MIN_PX } from "../src/web/lib/gantt.table.width.ts";
 
 const TZ = "Europe/Berlin";
 const HOUR = 3_600_000;
@@ -65,6 +65,11 @@ describe("gantt scale", () => {
       expect(w.to).toBeGreaterThanOrEqual(now + AHEAD_DAYS[unit] * DAY);
       expect((w.to - w.from) / DAY).toBeLessThanOrEqual(WINDOW_DAYS[unit] + 1);
     }
+  });
+
+  test("the undragged table grows with a wide box and leaves the calendar about half", () => {
+    expect([0, 700, 1000].map(defaultTableWidth)).toEqual([TABLE_DEFAULT_PX, TABLE_DEFAULT_PX, TABLE_DEFAULT_PX]);
+    expect([1200, 1600].map(defaultTableWidth)).toEqual([660, 880]);
   });
 
   test("the table width stays between the minimum and 70 % of the box", () => {

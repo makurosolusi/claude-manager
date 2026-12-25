@@ -10,7 +10,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { PX_PER_DAY, xOf, type GanttUnit } from "@/lib/gantt.scale.ts";
-import { clampTableWidth, readTableWidth, saveTableWidth, TABLE_DEFAULT_PX, TABLE_MIN_PX, tableKeyWidth } from "@/lib/gantt.table.width.ts";
+import { clampTableWidth, defaultTableWidth, readTableWidth, saveTableWidth, TABLE_MIN_PX, tableKeyWidth } from "@/lib/gantt.table.width.ts";
 import { useStable } from "@/lib/journey.timeline.client.ts";
 import { Z } from "@/lib/layers.ts";
 import type { Span } from "@/lib/journey.timeline.scale.ts";
@@ -96,8 +96,10 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
   const screenful = useFullScreen();
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState(0);
-  const [asked, setAsked] = useState(TABLE_DEFAULT_PX);
-  const width = box ? clampTableWidth(asked, box) : asked;
+  /** The dragged width; null follows the box. */
+  const [asked, setAsked] = useState<number | null>(null);
+  const wantedWidth = asked ?? defaultTableWidth(box);
+  const width = box ? clampTableWidth(wantedWidth, box) : wantedWidth;
   const screen = box ? Math.max(1, box - width) : UNMEASURED_PX;
   const msPerPx = DAY_MS / PX_PER_DAY[unit];
   const calendar = xOf(view.to, view.from, unit);
@@ -262,7 +264,7 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
           </div>
         </div>
         <div role="separator" aria-orientation="vertical" aria-label={t.resize} aria-valuemin={TABLE_MIN_PX} aria-valuenow={width} tabIndex={0} title={t.resizeHint}
-          onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => resize(TABLE_DEFAULT_PX, true)} style={{ left: width - 4 }}
+          onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => { setAsked(null); saveTableWidth(null); }} style={{ left: width - 4 }}
           className={cn("absolute inset-y-0 w-2 cursor-col-resize touch-none outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none", Z.sticky)} />
       </div>
       {pane && (

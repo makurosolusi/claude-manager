@@ -366,12 +366,13 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           className={`max-h-[200px] min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm ${live ? "text-muted-foreground" : ""}`}
         />
         {/* One row or two, never a wrapped one (the cells below say where each group goes): from 64rem of box one row;
-            narrower, the options and the text actions sit above the buttons. Under 26rem the switch moves up too. */}
+            narrower, the options and the text actions sit above the buttons. Under 26rem the switch moves up too.
+            Under 22rem options, switch and buttons each have a row: a full row spans the 1fr track, so it widens no button column. */}
         <div data-composer-bar="" className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 gap-y-1 pt-1 pr-2 pb-2 pl-2 @max-[22rem]/box:gap-x-0 @[26rem]/box:gap-x-3 @[26rem]/box:pr-4">
           {/* Under 26rem the text actions take a line above the options: the buttons below do not move when it comes. */}
-          <div className="col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-2 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2">
+          <div className="col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-5 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2">
             <div className="flex min-w-0 flex-1 @max-[26rem]/box:flex-none">{options}</div>
-            <div className="flex flex-none items-center justify-end gap-1 empty:hidden @max-[22rem]/box:flex-col @max-[22rem]/box:items-stretch">
+            <div className="flex flex-none items-center justify-end gap-1 empty:hidden">
               {working && canAside && (
                 <Tooltip side="top" content={t.asideTip}>
                   <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>{t.aside}</button>
@@ -385,7 +386,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
               )}
             </div>
           </div>
-          <div className="col-start-1 row-start-2 flex items-center gap-0.5 [&_[role=alert]]:max-w-40 @[64rem]/box:row-start-1">
+          <div className="col-start-1 row-start-2 flex items-center gap-0.5 [&_[role=alert]]:max-w-40 @max-[22rem]/box:row-start-3 @[64rem]/box:row-start-1">
             <input ref={file} type="file" multiple hidden onChange={(e) => { marks.add([...(e.target.files ?? [])]); e.target.value = ""; }} />
             <Popover label={t.add} trigger={(p) => (
               <Tooltip side="top" content={t.addFiles}>
@@ -401,17 +402,17 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
             </Popover>
             <ScreenshotButton onImage={(f) => marks.add([f])} className={`${ICON} rounded-md`} />
           </div>
-          <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @[64rem]/box:row-start-1">
+          {/* Under 22rem a running conversation's label goes above the voice buttons instead of over the camera. */}
+          <div className="col-start-3 row-start-2 flex min-w-0 items-center justify-end @max-[22rem]/box:row-start-3 @max-[22rem]/box:[&>span]:flex-wrap @[64rem]/box:row-start-1">
             <VoiceButton managerId={managerId} canConverse={!!managerId && !blockedReason} canSwitch={!readOnly} working={working} send={(t) => onSend(t, [], false, true)} onLive={setLive}
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
           </div>
           {allowQuestion && (
-            // Under 22rem it spans the voice column too: spanning only the last two widens an empty cell that squeezes the mic onto the camera.
-            <div className="col-span-2 col-start-4 row-start-1 flex justify-end self-end @max-[22rem]/box:col-span-3 @max-[22rem]/box:col-start-3 @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1">
+            <div className="col-span-2 col-start-4 row-start-1 flex justify-end self-end @max-[22rem]/box:col-span-5 @max-[22rem]/box:col-start-1 @max-[22rem]/box:row-start-2 @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1">
               <AskSwitch question={question} onChange={setQuestion} />
             </div>
           )}
-          <div className="col-start-5 row-start-2 flex items-center justify-end gap-1 @[64rem]/box:row-start-1">
+          <div className="col-start-5 row-start-2 flex items-center justify-end gap-1 @max-[22rem]/box:row-start-3 @[64rem]/box:row-start-1">
             {holds && !readOnly && <SaveLater disabled={ideas.busy || why !== null} onSave={ideas.save} className={`${TEXT_ACT} hidden! @[64rem]/box:inline-flex!`} />}
             {working && (
               <Tooltip side="top" content={waiting ? t.stop : t.stopEsc}>
