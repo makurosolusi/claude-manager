@@ -1,10 +1,10 @@
 // The read side of "Your requests" (docs/plans/your-requests-build.md). Plain data, shared by the host and the page.
 
 import type { Journey, JourneyEvent, JourneyState } from "../board/journey.types.ts";
-import type { TaskStatus } from "./tasks.types.ts";
+import type { TaskPriority, TaskStatus } from "./tasks.types.ts";
 
 export type RequestState = JourneyState | "received" | "checking" | "cancelled" | "later" | "kept";
-export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen";
+export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen" | "accept";
 export interface RequestDecision { act: DecisionAct; by: "owner"|"manager"|"host"; at: number; until?: number; why?: string }
 export interface ProjectPlace { root: string; name: string } // root is masked by send()
 export interface RequestRow {
@@ -12,6 +12,8 @@ export interface RequestRow {
   id: number|null; managerId: string|null; chatOpen: boolean;
   title: string; label: string|null; state: RequestState; status: TaskStatus|null;
   askedAt: number; updatedAt: number; closedAt: number|null;
+  movedAt?: number; // at least askedAt: his message, a run, a status change or a decision; absent from an older host
+  priority?: TaskPriority; // filed only
   done: number; total: number; waiting: number; unverified: boolean;
   checked: boolean; // done, not unverified, and a run of it or of a step ended 'verified'
   last: JourneyEvent|null; decision?: RequestDecision; // stage 2

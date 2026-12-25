@@ -46,6 +46,7 @@ function after(row: RequestRow, act: DecisionAct, until: number | undefined, now
   if (act === "later") return to("backlog", "later");
   if (act === "keep") return to("backlog", "kept");
   if (act === "drop") return to("cancelled", "cancelled");
+  if (act === "accept") return to("done", "done");
   if (act === "continue" && (row.status === "in_progress" || row.status === "review")) return { ...row, decision };
   return to("todo", "next");
 }
