@@ -1,1 +1,0 @@
-The Indonesian interface now keeps common English words such as error, file, download and link, and shows menu and tab names in English. The quick search still finds pages by their old Indonesian names.

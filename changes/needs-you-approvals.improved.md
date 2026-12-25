@@ -1,1 +1,0 @@
-**Approvals in "Needs you" are safer to answer.** They say in plain words what will happen, name the action on the button, and ask for a second press when it cannot be undone, for your chats and their helpers alike. [Open Workspace](#/workspace)

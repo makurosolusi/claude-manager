@@ -1,1 +1,0 @@
-**A chat's results stand together.** The Overview's Images card is now Results: beside the pictures it lists the pages and documents this chat made, newest first, and a click opens one beside the chat. [Open Workspace](#/workspace)

@@ -1,1 +1,0 @@
-**Messages from other devices read like a chat.** A request for work is one sentence with Do it and No, one short line says why something waits, and Needs you counts only requests, stops and failed replies. [Open Inbox](#/inbox)

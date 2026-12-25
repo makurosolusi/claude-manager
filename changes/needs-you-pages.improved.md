@@ -1,1 +1,0 @@
-**"Needs you" has pages.** The card beside the chat, the bell and the phone show four things at a time with previous and next, and long texts are folded behind "Show all", so the list no longer pushes everything else down. [Open Workspace](#/workspace)

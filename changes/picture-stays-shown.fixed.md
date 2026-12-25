@@ -1,1 +1,0 @@
-**Pictures stay visible.** A large picture you just sent no longer turns into "This image is in the trash" in the open chat: a picture shows as long as its file is on this computer and you did not delete it.

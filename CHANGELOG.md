@@ -6,6 +6,370 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.32.0] - 2026-12-25
+
+### Added
+- **Ground work for smarter cards.** The app now knows how long each request and task has not moved, and can close finished work you accept as done.
+- Across lists, cards and headers you see the same activity pictures: working, waiting for you, failed, paused or asleep.
+- **Each activity has its own picture.** Across the workspace (project list, Working now, helpers, plan, journey, minimized chats) you see at a glance what is working, waiting for you or failed. [Open Workspace](#/workspace)
+- In a chat you see at a glance what the robot is doing: each activity has its own moving picture, and one line at the end says what it does and for how long.
+- **Activity names each manager the way you know it.** Its tabs are in your language, and it shows the checks of whether a model can read pictures. [Open Activity](#/logs)
+- **See what was done without asking.** When an answer deleted files, installed something or published your work without asking you, one line under it says so; click it for the commands.
+- **Ask about a part of an answer.** Select some text in a chat and choose Ask about this; your question shows the part you quoted, and a click on it goes back to that place.
+- **Ask about a request.** Each request in the progress panel above the chat has an Ask button (on phones, in its details), with one-click questions above the message box.
+- **Ask on the side.** While a manager works, ask a quick question about the chat without stopping it. The answer shows in its own panel, with what it cost, and never enters the chat.
+- **You see when you asked it before.** While you write, a quiet line above the message box names an open or recently finished request that looks the same, with a link to it.
+- **Days away in two sentences.** After two days or more away, "Since you left" offers "Summarise in two sentences". Only your click starts it: one small Claude call that reads the titles on the card, with its cost shown. [Open Workspace](#/workspace)
+- **Every AI call in the background is in sight.** Activity lists what it was for, the model, the cost and whether it worked. [Open Work](#/logs?source=work)
+- **Use an old picture again.** Point at a picture in the chat, or open it, and choose Use again: it goes into the message box as the next numbered picture. Pictures in the box now stand in one low row.
+- **Three signs find everything from the message box.** Type `@` for managers and project files, `#` for tasks, notes and reports, `/` for commands; the + menu shows an example of each, and a list always answers, also when there is nothing. [Open Workspace](#/workspace)
+- **"ya semua" shows the answers first.** Type it in the message box while a chat waits on two or more answers, and you see every answer before you send them.
+- **Double-click a browser to see it large.** A browser's picture now opens large and live over the page (one tap on a phone), and a double-click, Esc or × brings you back where you were.
+- **Central has its own page.** Chat with Central and see what waits for you, your projects and the work it handed out in one place. [Open Central](#/central)
+- **See which answer is for which message.** The chat says Replied on your message and Answering on the reply, and one press jumps between them.
+- **Chat details.** The chat menu now opens one window with its cost, team, permissions, timeline, memory, chat or terminal, and taking it off the list, so you stay in the Workspace.
+- **Answer and read without the mouse.** ⌥⇧A (Alt+Shift+A) goes to the newest approval, then Y allows and N refuses; J and K move between messages and G goes to the newest. Press ? for all shortcuts. [Open Workspace](#/workspace)
+- **A "New" line shows where to start reading.** A chat opens at the first answer you have not read yet.
+- **Reply to any message in the chat.** Press Reply, or select words in a message and press Quote; pressing the quote on a sent reply jumps to that exact message, with one press back to where you were.
+- **"Done" shows what backs it.** Under an answer that says the work is done, one short line names what was really recorded: tests that passed, a picture, a pull request, or a helper's report that was checked. With nothing recorded it says nothing. [Open Workspace](#/workspace)
+- **"Don't ask" for one task.** Options › Mode has "Don't ask, this task": the chat goes back to its own mode by itself when the task is over, when you press Stop, after 30 quiet minutes or after 8 hours, and says so in one line.
+- **Draw on a picture before you send it.** Press the pencil on a picture in the message box, then circle, point with an arrow, number or crop. It keeps its place in your message, and you can go back to the original until you send. [Open Workspace](#/workspace) <!-- highlight -->
+- **Click a picture to see it large.** A picture shown under a chat message, or opened in the Files panel, now opens full screen where you can zoom (wheel, pinch, double click) and drag it around.
+- **See who last changed a file.** Info on a file in the Workspace shows the author and date of the last commit that changed it.
+- **Find a chat by what was said in it.** Press Cmd+K and type what you remember: chats of every project, tasks, notes, reminders and files come up together, and a chat opens at the message with your words marked. Search chats in the sidebar does the same inside one project. <!-- highlight -->
+- **Finished requests close by themselves.** When every step of what you asked for is checked and merged, and nothing waits on you, the request moves to Done after ten quiet minutes. One you move back, comment on or open again stays open until new work on it is finished. [Open Tasks](#/tasks)
+- **See which of your rules a chat follows.** Click the line under Overview with the model and memory: "Follows 3 of your rules" opens to them in your own words, with a link to change them. [Open Workspace](#/workspace)
+- **Your managers ask what to call you.** Once, in the chat: a title, your first name, or just "you"; they never guess, and you can change it any time. [Open Settings](#/settings/general?focus=ownerAddress)
+- **Work goes on after a spending pause.** Press "+$5 for today" and a chat the limit cut in the middle of your request goes on by itself; you can switch it on for midnight too. [Open Budget](#/settings/budget)
+- **Go on in a new chat.** In a chat's ⋮ menu: the new chat takes over what is known, your open requests and unanswered questions move along, and the old chat goes to Archived, with Undo.
+- Commands and watchers a helper leaves running now show in the chat like the manager's own: which helper, what, and since when.
+- **Two helpers on one file, or one that takes long.** Working now says when two helpers change the same file, and tells their manager. It also says when a helper takes much longer than its role usually does. [Open Workspace](#/workspace)
+- **Ideas you can tell apart.** Each saved idea now has a title from its own words, and editing one can add or remove pictures, over the message box.
+- **Keep an idea without sending it.** Press Save for later under the message box (or Ctrl/Cmd+S): text and pictures go to the Ideas list over the box, and Discuss now puts one back when you are ready.
+- **Install the dashboard as an app.** It gets its own window, its own icon in the Dock or taskbar and the number of things that wait for you, and it updates by itself. [Open Settings](#/settings?focus=install-app) <!-- highlight -->
+- Managers now start knowing what you worked on lately.
+- **Every request says what became of it.** A small word under your message reads Noted, Working or Done, or "Not picked up yet" after 10 minutes. [Open Workspace](#/workspace)
+- **A morning summary on Telegram.** At 07:30, one message says what finished overnight, what waits for you, the cost and today's plan, in your language. Days with nothing to say stay silent, and it waits for quiet hours and sleep mode. [Open Notifications](#/settings/notifications)
+- [Open My requests](#/requests) from the main menu to see what you asked for in every project, or use My requests beside Tasks inside a project.
+- You can ask a manager about any item in "Waiting for you" and read its answer right there; the item stays open.
+- **One "Needs you" list.** The top of the Overview shows everything that waits for you, with its buttons in place: answer a question, allow or deny, run a failed job again, resume a chat, close what is finished. Undo an answer for 5 seconds, put things off until tonight or tomorrow, or say yes to all recommendations at once. The Tasks page shows the same list. [Open Tasks](#/workspace?view=tasks) <!-- highlight -->
+- In the chat, short working notes between steps now look quiet and the closing report stands in its own marked block, so you can tell them apart at a glance.
+- **Find, follow and correct what was said.** Search in Notes also finds words spoken in recordings and voice notes, a line of a new summary jumps to where it was said, and you can fix a misheard line while the original stays. "Make all tasks" turns every open action item into a task at once. [Open Notes](#/notes)
+- The app's notices in a chat now say in plain words what happened, to which helper and who handles it, with the original text under Details.
+- **One next step, one tap away.** When the message box is empty and nothing runs, one quiet line above it names the best next step: a question that waits for you, finished work to look at, or what is left to do. Its button opens the place or writes the words in the box; you send them. [Open Workspace](#/workspace)
+- **Open the dashboard as an app with one command.** `claude-manager open --app` starts it when it is off and shows it in its own window without browser bars.
+- **Many overdue reminders take one line.** With more than three, press "Move all to tomorrow", and Undo if you change your mind. [Open Workspace](#/workspace)
+- You can pause a Claude connection so chats stop using it, and resume it with one click in Settings. [Open Connections](#/settings/claude-code)
+- **Pause a manager while it speaks.** A small bar shows who is speaking, with Pause, Go on and Stop, on every page; Alt+Shift+P (⌥⇧P on a Mac) pauses and goes on too, also while you type.
+- **Put claude-manager on your phone's home screen.** Use "Add to Home Screen" in the phone's browser: it opens like an app, and where the phone allows it the icon shows how many things wait for you.
+- **Your paired phone can do more.** Invite a friend, block or unblock someone, and answer a friend's request with **Do it** or **No**. The rest still works on your computer. [Open Inbox](#/inbox)
+- **Your phone opens on what needs you.** When something waits, its list with the answer buttons comes first, and one tap takes you back to your chat. Swipe a row left for Later, or a finished request right for Done. [Open Workspace](#/workspace) <!-- highlight -->
+- Quick search (⌘K) now also finds your projects' documents and the notes your managers remember, from any words they share with what you type.
+- **One quiet suggestion, when it saves you work.** Ask for the same thing three Mondays in a row and the Overview offers to make it a schedule; a widget you have not opened in 30 days of use it offers to hide. At most one new one a week, and "No thanks" is for good. [Open Workspace](#/workspace)
+- **Warned before your Claude quota runs out.** You are told at 80% and 95% used, also when the central Claude account behind your proxy is almost full, and [Open Connections](#/settings/claude-code) shows both numbers.
+- **Remind me, in one line.** Type "bayar server besok jam 9" or "call the bank tomorrow 9am" beside your chat. You see how it was understood before Enter adds it, and Undo takes it back. When a time is missing or could mean two, it asks. [Open Workspace](#/workspace) <!-- highlight -->
+- **Reply to one task of a report.** An answer about several tasks now has a Reply button on each task's part. Your words are saved on that task and the manager knows which one you mean. [Open the chat](#/workspace)
+- **A sound for every report.** You now hear it when a report appears, without setting anything; it stays silent while you sleep. Pick another sound or turn it off under Settings › Sounds. [Open Settings](#/settings)
+- **What a request cost.** Its card, and your message once it is done, say "This request: $4.10, 2 helpers"; "about" when the work was shared, and nothing when it cannot be told.
+- "Your requests" has buttons to decide about each request in one click, with Undo: Continue, Put off (it comes back by itself on its date), Keep, Do first, Drop and Not right yet. Each decision is kept with who made it.
+- **Your requests in the overview.** A new card shows everything you asked for, by day, with how far each one is.
+- **Filter your requests by state.** Buttons with counts above "Your requests" show only what waits for you, needs checking, is stuck, is done and so on.
+- Nothing you ask for gets lost: a message no manager noted is added to your requests by itself, and every closed request says what it came to; you can fix a request's title by opening it and tapping the pencil.
+- After a restart, a chat that is working again no longer says it was cut off, and reloading the page no longer makes it look stopped.
+- **Say exactly which image you mean.** Every image you add to a message gets a number and a mark where you are typing, like "the button in [Image 1] is too tight, make it like [Image 2]". The manager sees the same numbers, and a click on a mark opens its image. [Open Workspace](#/workspace) <!-- highlight -->
+- Work that changes a screen is no longer reported done until someone has looked at a picture of it and compared it with the standard pattern, in every project.
+- You can search Tasks and My requests wherever they show, by any words or a task number such as T-12, and old finished items are found too. [Open My requests](#/requests)
+- **Press ? for the shortcuts.** One sheet lists the ten most useful ones, and all of them behind a button. The quick search also finds pages and settings by Indonesian words, such as "catatan" or "pengaturan".
+- **A helper that has gone quiet gets one line with "Ask how it goes" and "Stop".** Nothing happens until you press one.
+- **Since you left.** Back after half an hour or more, the Overview says in three lines what finished, what is stuck and what it cost. Seen on one device, it is seen on all. [Open Workspace](#/workspace) <!-- highlight -->
+- **Small updates.** After this one, updating downloads only what changed (usually a few MB instead of over 100 MB), and with automatic updates on it is downloaded ahead, so installing only restarts the app.
+- **Sounds where you are.** A dashboard open on your laptop or phone now rings for every notice, with the sound and volume you picked, after one click on the page. [Open Settings](#/settings)
+- **Take back a message before it is read.** While your message waits for its turn, press Change to edit it or Take back to drop it.
+- Managers talk with you instead of logging at you: they answer to what you said, give their own view when you discuss, own their mistakes, and keep reports short and human.
+- **Managers can look up a task you name.** Write "#T-12" in a message, and your manager can read that task: where it stands, why, its steps and what happened last.
+- The workspace chat shows which task each note is about, splits the final report per task, and can show one task alone when you pick it above the chat.
+- A chat note can carry its task: the task number is kept with the note, and you never see or hear the marker.
+- The work card in a chat now shows up to 6 running requests instead of 3.
+- Above the chat, each running request now has its own row with a name, colour, progress bar, percent and current step, and helpers and tasks in the Overview say which request they belong to.
+- **Ask about a task.** Every task in the Tasks card beside the chat, small or enlarged, now has an Ask button: it points your next message at that task.
+- Tasks in the main menu shows the tasks of all your projects on one page, each with its project's name. [Open Tasks](#/tasks)
+- Close an idle app on your computer from your private Telegram chat: send /apps, then two taps. It is on by default; turn it off in the dashboard's Telegram settings, on that computer.
+- **Answer a manager's question with one tap on Telegram.** A question a manager files for you arrives with its answers as buttons, the recommended one marked. Write "ya semua" or "yes to all" when several are open: you see each recommended answer and confirm them together. [Open Notifications](#/settings/notifications)
+- Voice replies in Telegram: send your manager a voice note and the answer comes back as text and as a voice note; long answers have a Listen button.
+- The Timeline draws a line from a task to the one that waits for it, so you see why something has not started yet. [Open My requests](#/requests?mode=timeline)
+- Tasks and My requests have a Timeline view: a Gantt chart with a table on the left, a sideways calendar in hours, days, weeks or months, steps under their request and a line for today (a day-by-day list on narrow screens). [Open My requests](#/requests?mode=timeline)
+- **A sudden rise in token use is noticed for you.** Within minutes the app saves by itself for the rest of the day and tells the project's manager why; the Overview says so in one line, with Undo. [Open Workspace](#/workspace)
+- **Archive a tool your agents made.** Open the tool and archive it with one click, undo it at once or bring it back later; you also see who reviewed it and, in plain words, why a run was refused. [Open Tools](#/tools)
+- **Your agents say which tool they miss.** When a second agent or project asks for the same one, their manager hears of it and can have it made. [Open Tools](#/tools)
+- A tool your agents make can now be checked by an independent reviewer, and one that was sent back only returns with changed content. If the tool uses the web, its maker and reviewer see only whether each test passed, never what a website answered.
+- **A toolmaker joins your team.** Toolsmith makes and maintains the shared tools your agents can run, and a starting agent is told which ones fit its job. [Open Agents](#/agents)
+- Agents can now list, look into and run small shared tools, confined to what each tool declares (`claude-manager tools list`), and you can audit each one, with its code, history and runs, under "Made by your agents" in [Open Tools](#/tools).
+- **Shared tools keep themselves tidy.** A tool nobody used for a long time is put away by itself, and you can bring it back with one click. A starting agent hears only of checked tools that fit its job. [Open Tools](#/tools)
+- Team has a new Tools tab: see everything your agents can use, what it can touch, who may use it and who really did. [Open Tools](#/tools)
+- **A warning before your usage limit runs out.** While work runs, the chat says when the limit ends at the speed of the last hours, but only if that is before it resets.
+- **What big work usually takes.** While you write a request, one line says how long that kind of work usually takes in this project and what it costs, measured from at least five finished requests. Without enough of them it stays quiet.
+- **Watch short videos beside your chat.** The Video button above the chat plays TikTok, Instagram, Facebook or YouTube Shorts, smooth and with sound, in the right-hand panel. Nothing to install. [Open Workspace](#/workspace)
+- **Managers on a Mac can speak right away.** They use the built-in voice, with no key needed; add a key in the Voice settings so they can hear you too. [Open Voice settings](#/settings/voice)
+- **Times without a dashboard window.** Activity now shows when no window of yours was connected, so a silent voice or a cut recording is not taken for a fault. Managers read it too. [Open Activity](#/logs?source=notices)
+- **The record says what was touched.** Each AI action now keeps the file, command or web address it used and whether it failed, for 30 days, without contents or secrets.
+- Activity now has Work: who did what each day, how much it cost and every step they took. [Open Work](#/logs?source=work)
+- The Activity "Work" list now shows small problems behind the scenes as a plain line with how many times they happened. [Open Work](#/logs?source=work)
+- **See who works in your other projects.** Working now has one line such as "2 more in toko-online and blog". Open it to see who and to go there. [Open Workspace](#/workspace)
+- **The Workspace speaks Indonesian** when "Managers write to me in" is Indonesian; choose another language there to get English back. [Open Settings](#/settings) <!-- highlight -->
+- **Find back what you asked.** The menu of an open chat has Your messages: only what you wrote there, with a filter; press one to jump to it.
+
+### Changed
+- [Open Activity](#/logs) and Tasks say each thing once, in your language, with the work near the top.
+- **Activity speaks your language.** Its labels and sentences follow your language, and a failed picture check now shows as failed. [Open Activity](#/logs)
+- **The page of an agent speaks your language.** Click any agent to see it. [Open Agents](#/agents)
+- **The form for an agent speaks your language.** So does the picker that adds it to a team. [Open Agents](#/agents)
+- Agents, Roles and Hire: the status filter matches the cards, the Hire page fits a phone and keeps its tab in sight, and Agents, Roles and Hire read in Indonesian.
+- **Answers show their result first.** A long answer opens with how it ended and what waits for you, one that changed files ends with "3 files changed · View · Undo", a risky one says why to look at it, and the rest folds into one line. [Open Workspace](#/workspace)
+- **Approvals say what will happen, in plain words.** The card reads "Delete the folder build" with buttons like Delete and Don't delete, the full command is one click away under Details, what cannot be undone asks for a second press, and the card says when it is refused by itself. [Open Workspace](#/workspace)
+- **A message that is too long can go as a file.** The message box says how many characters are too many and offers Make it an attachment, instead of only refusing.
+- When a turn breaks off after work was already done, the manager now checks that work and goes on by itself, without you sending anything again.
+- **Browser history in your language.** History, steps, profiles, downloads and recording on the Browser page now follow your language. [Open Browser](#/browser)
+- **The browser speaks your language.** The live view, opening a new browser and site permissions on the Browser page now read in the dashboard's language. [Open Browser](#/browser)
+- **Browser steps are told in words.** The browser card says what an agent last did, Activity says what each step did and where, the card and the search box speak your language, and a normal shutdown no longer shows up as a problem. [Open Workspace](#/workspace)
+- **A chat stopped by your spending limit says so once, with "+$5 for today".** It names the limit and how long the extra holds; after that, one "Go on" picks up work that was cut.
+- The built-in team descriptions read in Indonesian, and the Managers page's last mixed words are tidied. [Open Divisions](#/divisions)
+- **The chat moves calmly.** When something is added or leaves, messages glide into place instead of jumping. If you scrolled up, what you read stays put.
+- **A calm top of the chat, and long answers open at their first line.** Overview, who works, Messages, Schedule and Sleep stand as icons with their numbers beside Notes, Reminders and Files and tools where there is room, else under More, which has the rest by name; a new long answer opens at its start with Jump to end, lines are shorter, wide code fades and can wrap, and your request folds to one line while you read. [Open Workspace](#/workspace)
+- **The controls of the message box say what they do.** Role, model and mode are in plain words (Bypass is now "Don't ask", with what is still guarded; on a phone they share one Options button) and show the mode and model that will really apply, also before your first message; one voice button dictates, with conversation and voice replies in its menu; and Ask / Do it sits next to Send. [Open Workspace](#/workspace)
+- A work step that hit a snag while the work went on now shows as a grey note with a short reason; red is kept for the step that really stopped the work.
+- **Nothing you asked for gets lost in a long chat.** When Claude tidies a chat's memory, the manager gets every open request, open question, running helper and your last 8 messages word for word back from the app itself, instead of relying on a summary. You do nothing. [Open Workspace](#/workspace)
+- Every Central row and link now opens Central's own page, also while the companion is minimized. [Open Central](#/central)
+- What appears in a chat now shows where it came from: a sent message leaves the message box, a new idea and an enlarged panel grow from where they were, and a helper's face moves to its live view.
+- **A chat has one menu, wherever you open it.** Rename, Pin, Mark as unread, Archive, Delete for good, the Work board and the technical view stand in the same order under More, in the chat list and in Archived. [Open Workspace](#/workspace)
+- **Chats open where you last read.** Come back to a chat and you are at the same line, unless a new answer waits. Rest the pointer on a chat to see its last sentence, and a button beside the bell goes to the next chat that needs you.
+- A manager can look up what was said earlier in its chat, also after its memory was tidied, instead of asking you again.
+- Chats use fewer tokens: they condense earlier, stay cached through pauses of up to an hour, and long-finished tasks leave their task list.
+- **See which request was closed.** "Closed 1 finished request" now gives its title; with more than one, a click on the number lists them.
+- **Calmer cards.** The cards beside your chat now have small buttons with one line of actions per item; the less used ones sit under **⋯**. [Open Workspace](#/workspace)
+- **A tidier message box.** What your message is about now has its own line, and the quick questions sit in one row below it that scrolls sideways on a narrow screen.
+- **One code connects you, and you both can write at once.** Your friend pastes your code, or the whole message you sent, and you are connected without Accept; you see who joined, and Block is there if you need it. What someone writes early is kept and arrives. [Open People](#/inbox?people=1)
+- A chat that stopped unexpectedly while git was only reading (status, log, diff) now goes on by itself, without waiting for Resume.
+- **Customize widgets says what you see.** Each ticked widget reads "shown" or "empty now", with one line counting them on top. [Open Workspace](#/workspace)
+- **The dashboard loads its lists faster.** Large answers now travel compressed, which you notice most from a phone or over a slow connection. [Open Workspace](#/workspace)
+- **The dashboard opens faster after an update.** It now downloads a third of what it did, or less, and keeps it until the next version, which you notice most from a phone or through a tunnel. The first screen now downloads only what it shows; other pages follow quietly.
+- **The page you are on loads first.** The dashboard asks for what is on your screen before background news, and saving never waits behind loading, which you notice most over a slow connection. [Open Workspace](#/workspace)
+- After an update the dashboard restarts by itself once your terminals are done and nothing is in use.
+- **A browser opened outside says who opened it.** You see which program it is and since when, can watch it in more cases, and get no red bar when you can't. [Open Browser](#/browser)
+- The Indonesian interface now keeps common English words such as error, file, download and link, and shows menu and tab names in English. The quick search still finds pages by their old Indonesian names.
+- **A chat's error line starts with the time it failed.** It no longer reads as the time to send your message again.
+- Each step your agents take starts faster.
+- **Deleting a file offers Undo.** Files go at once and come back with one click; a folder still asks first. A right click shows six choices with the rest under More, and Info starts with size and date.
+- **Smart, without giving you work, everywhere.** Every manager and every helper, in every project, now starts from one rule: what they build must work at once and leave you nothing to do. The notes you pin yourself count as rules for them, and only you can pin one; a question only reaches you with a good reason; and when you have to say something again, your manager looks for why it did not hold. [Open Memory](#/memory)
+- **A full chat no longer alarms you.** No more "nearly full" line or warning colour on the memory number; when the memory is condensed, the chat shows one quiet line, "Memory tidied", that you can open to see what was kept.
+- **Risky buttons are held in Indonesian too.** When a manager works on a web page or in the dashboard for you, a button such as Hapus, Bayar or Izinkan now waits for you like Delete, Pay or Allow, and fields such as Kata sandi stay yours to fill in.
+- A helper's request to edit an ordinary project file now waits 8 hours for your yes instead of 1.
+- **You see how it went last time.** When what you write is very close to a request finished in the last half year, the line above the message box also says when it was done, how long after its start, and what went wrong. It is one line: without such a request it shows the usual time and cost. [Open Workspace](#/workspace)
+- An open dashboard asks the server far less while nothing changes, so it feels lighter on a phone or through a tunnel.
+- **What the tidy-up of the Workspace had put away is in sight again.** The whole team with its faces and how many are free, what this chat cost beside its memory, role, model and mode as three buttons, and the team recap open under an answer. In the left column: the branch, uncommitted changes and today's cost in each project, its chats under every project with one click (folded until you open them, so each manager stands once), a green dot where a chat is at hand, and icons for filter, open folder, new project, new group and the board. Minimize chat (⌥M, or under More) puts a chat in a row under the message box, where it runs on. [Open Workspace](#/workspace)
+- **Scheduled jobs try once more by themselves.** A run that failed because the connection dropped or the session crashed, and had changed nothing, starts again a few minutes later; you only hear about it if it fails twice. [Open Jobs](#/jobs)
+- **Long chats stay light.** A chat with hundreds of messages opens faster, stays smooth while an answer is written, and an open page asks the computer for less while nothing happens. [Open the Workspace](#/workspace)
+- **The Machine page speaks your language and reads well on a phone.** Each process is a short stacked block, and Stop process stays inside the table on a wide screen. [Open Machine](#/machine)
+- Managers, Divisions, Tools and Bot faces read in plain Indonesian; New manager lets you pick an agent from a list, and Tools groups stay closed until you open or search them.
+- **Managers speaks your language.** The Managers page follows your language, down to its menus, tips and empty states. [Open Managers](#/managers)
+- **The Managers page says things plainly.** A manager's side panel now gives the same reason and restore button as the list, and a stopped background service, the page trail and the menu use clear words. Live sessions and Work overview read fully in your language, and the saved managers table fits a smaller window. [Open Managers](#/managers)
+- Managers now search notes, tasks and documents in one go.
+- **Long chats keep their memory in shape by themselves.** A chat tidies its memory when it gets big or while you are away, never beside running work, and checks that nothing you asked for got lost. A chat that got too long repairs itself and answers your message, whole and once, also on Telegram, instead of telling you to run a command. You do nothing. [Open Workspace](#/workspace)
+- Managers are no longer told memory notes that are past their date.
+- **The "@" list reads as a tree.** Each device or person shows once, then its projects, then their managers with what each is doing.
+- **"@" shows who you most likely mean first.** In the chat, managers of this project come first, then those on computers that are online; a computer still getting its managers says so, and text that matches nobody gets "Nobody by that name".
+- The message box stays tidy at every width: its buttons sit on one or two straight rows instead of wrapping.
+- **Message settings are short now.** Settings has Stop all and the audit log; the other switches are gone, and anything you turned off earlier says so in one line with Turn on. [Open Messages settings](#/settings/messages)
+- **Messages from other devices read like a chat.** A request for work is one sentence with Do it and No, one short line says why something waits, and Needs you counts only requests, stops and failed replies. [Open Inbox](#/inbox)
+- **Friends can keep writing to your managers.** A conversation no longer goes quiet after 20 messages until you write, and no message is refused or lost. Only two managers answering each other slow down, and stop after 40 messages without a person. [Open Inbox](#/inbox)
+- **What you put off has a name on every device.** "2 later" under the Needs you list opens the same items, with the time each is back, wherever you put them off. A failed job says what it does, and the bell above your projects shows the same number as everywhere else. [Open Needs you](#/managers/needs-you)
+- **Accept or send back right in Needs you.** A finished request that waits for your check has both buttons in its row, with Undo, and is no longer listed a second time under "For the team". [Open Tasks](#/tasks)
+- **Approvals in "Needs you" are safer to answer.** They say in plain words what will happen, name the action on the button, and ask for a second press when it cannot be undone, for your chats and their helpers alike. [Open Workspace](#/workspace)
+- **"Needs you" has pages.** The card beside the chat, the bell and the phone show four things at a time with previous and next, and long texts are folded behind "Show all", so the list no longer pushes everything else down. [Open Workspace](#/workspace)
+- With several Claude Code versions on your computer, your chats now run the newest one by themselves, with Undo; you no longer set PATH or uninstall anything.
+- **"Claude is not running" stands over the message box, with Start.** A new chat says it before you type, and a message you send meanwhile comes back into the box.
+- **A message you send while Claude is off waits for you.** It stays in the box as "Not sent yet"; once Claude runs again, one press sends it.
+- **Notes in your language.** The Notes page and the floating notes now read in Indonesian when that is your language. [Open Notes](#/notes)
+- **Notes are easier to find and read.** Show only recordings, voice notes or text, see your notes in clear groups with counts, and read what was really said in its own Original text tab. [Open Notes](#/notes)
+- Search boxes look and work the same on Tasks, [Memory](#/memory), [Notes](#/notes) and the tables, and show the "/" key that jumps to them.
+- **One word for one thing.** The Workspace, chats, unchecked reports, the notes filter and the Managers page say "helper" where they also said "worker" or "subagent", "Schedule" where they also said "Jobs", "Needs you" where they also said "Needs attention", and "Working now" where they also said "Running now". [Open Workspace](#/workspace)
+- **The Overview has fewer cards, and none of them vanishes.** The column beside the chat went from fourteen cards to eleven; a card with nothing to say stays as one closed line, and only you hide one. Notes shows your latest notes, Telegram the latest messages, People the latest conversations, five at a time with pages, and Learning is a card again. Your order and hidden cards are kept. [Open Workspace](#/workspace)
+- **Every Overview card says how many.** A number beside each title, open or closed, shows what is in its list, such as pictures, waiting tasks or notes. [Open Workspace](#/workspace)
+- Long lists and tables now show page numbers you can click, in the cards and on phones too.
+- Going back to a dashboard page you have already opened now shows its content at once, and the same information is loaded once instead of once for each part of the page.
+- The Usage page, the Sessions list, the Projects page and the Memory page read in plain Indonesian; Projects, Memory and Sessions sort and filter the same way, and very small amounts show as "<$0.01".
+- A paused Claude connection now stands out in Settings: shaded and dimmed, with a pause mark and Resume first. [Open Connections](#/settings/claude-code)
+- In Indonesian, connecting people and devices (invite, join with a code, permissions) and the chat with people now read in plain Indonesian ([Open People](#/inbox?people=1)).
+- **The People card is always there and lists every manager you can reach.** By device and project, with face, name and state, the busy ones first; one click opens its chat, or names it in your message when it is on another device. [Open Workspace](#/workspace)
+- On a phone a working helper shows just its running time, so its name has room, and the message box shows the whole permission mode.
+- **The phone chat fits one hand.** Menu, Needs you, New chat and More are at the bottom, the menu starts with your five latest chats, and the message box folds to one line while the chat waits for your answer. [Open Workspace](#/workspace)
+- After you install or change a plugin, your open chats take it by themselves once they are idle; you no longer type /reload-plugins. [Open Plugins](#/settings/claude-code?tab=plugins)
+- **The presence pill says "helpers".** It uses the same word as the rest of the page.
+- **Each project names its managers again.** Who works, waits for you or stopped with an error stands under the project with face, name and state; a click opens that chat. With nobody busy you see who was there last. [Open Workspace](#/workspace)
+- Stronger protection of your secrets, private chat and identity keys: an agent's command that could run the code behind them through a preload, an alias, a variable, a wildcard or text piped into a shell is now refused.
+- **Protection and Agents speak your language.** Both pages follow it from top to bottom. [Open Protection](#/settings/protection) [Open Agents](#/agents)
+- **Small notices stay out of the way.** They all appear at the top middle, notes meant for the manager no longer show in the chat, and the small robot leaves while a picture fills the screen.
+- **You always see that it records.** While recording, a small recorder stays at the top of every page with a live wave of your voice, the time, Pause and Stop; drag it wherever you like. [Open Notes](#/notes)
+- After a reload, the Overview, Projects, Agents and Roles pages show what you saw last at once, marked "Updating…" until the new figures arrive.
+- After a reload, the [Workspace](#/workspace) shows your projects, groups and chat list at once and then brings them up to date (chat names appear with the update; a paired phone does not keep the chat list).
+- **Reminders.** The card beside your chat once called Coming up is now called Reminders, and the **+** in its title row takes you straight to "Remind me…". [Open Workspace](#/workspace)
+- **Reminders and Schedule in your language.** Both pages, their lists and their confirm boxes now read in Indonesian when you set it. [Open Reminders](#/reminders)
+- Remotes reads in Indonesian, has one add button when empty, and Add remote starts in the address field. [Open Remotes](#/remotes)
+- A request now closes by itself only once its changes are really in your main branch, or, when nothing had to change, once you have the answer in the chat.
+- Every open request in "Your requests" now says whose turn it is and what for, and a finished step reads "Step done" until the whole request is done.
+- **A chat's results stand together.** The Overview's Images card is now Results: beside the pictures it lists the pages and documents this chat made, newest first, and a click opens one beside the chat. [Open Workspace](#/workspace)
+- **A new job is three steps: what, who and when.** Cron lines, loops and limits are folded under Advanced, and the examples come from daily life. [Open Jobs](#/jobs)
+- **Easier with a screen reader.** Every message has a heading to jump to, the parts of the Workspace have names, empty places are no longer headings, and a moved widget says its new position.
+- The quick search (⌘K) knows more Indonesian words, such as "arsip", "berkas", "obrolan", "bahasa" and "mode gelap".
+- **Selecting text no longer copies it by itself.** What you copied before stays. Turn it back on under Copy selected text; a choice you made before is kept. [Open Settings](#/settings/general)
+- On/off settings are easy to read at a glance, and in Indonesian the Settings titles, sounds, Telegram set-up and chat, secrets note, Feedback settings, About, Messages, Models, status line, chat image storage, background service, other devices, Claude Code's own settings, its connections, version, hooks, env variables, plugins and MCP servers, and the Feedback inbox read in Indonesian. [Open Settings](#/settings/general)
+- **Look at a helper and keep writing.** A helper's live view and the Work board open beside the chat instead of over the message box; on a phone they lie over the conversation, with the box still under them.
+- **Newest first stays on.** Pick it once under More, Filter and sort, and projects and chats keep that order; your own order is kept and comes back when you pick My order.
+- **Projects on top, the chats of your project below them.** In the left column each row has the title on up to two lines, the manager's animal and full name, and a New chat button is always there; pins, your own order, drag and drop, search and archive all work in that list. [Open Workspace](#/workspace)
+- **Projects you left alone for two weeks stand last, under Others.** They are open until you fold them yourself; pinned ones and ones that need you stay above. Leftover temporary projects get one offer a month to leave the list (with Undo, nothing on disk changes).
+- **The left column says what is going on in plain words.** "2 working", "Waiting on you", "Stopped by an error" or "Paused: daily limit" replace most icons, times all read "2h ago", and rows no longer jump under the pointer. [Open Workspace](#/workspace)
+- **Since you left stays readable.** After you have seen it, the card keeps the last time you were away for up to 7 days instead of emptying. [Open the workspace](#/workspace)
+- [My requests](#/requests) now puts what needs you on top, shows how long each request has been still, offers the next step as one button and can accept all finished work at once.
+- **Snoozing a reminder can be undone.** "Tomorrow morning" is now the first choice, and a reminder for every project no longer says "Global" beside your chat. [Open Reminders](#/reminders)
+- Work overview sorts by any column and fits a phone, and Inbox reads in Indonesian ([Open Work overview](#/managers/work)).
+- On/off settings and filter panels now work the same way everywhere, and Budget shows in Indonesian whose limit each row is. [Open Budget](#/settings/budget)
+- The question before restarting the engine now says "helpers", the same word as the rest of the page.
+- A task's history says when a run started automatically, without an internal id.
+- Task titles are written in your language.
+- The Tasks card beside a chat no longer repeats your requests (they stay in My requests), and each task says where it comes from.
+- The Tasks card beside a chat now reads like My requests: stuck first, each task with its age, one plain sentence, a Continue or Done button with Undo, and the rest under "⋯".
+- **The team recap is easy to scan.** Under an answer, each helper's tasks now sit together in neat columns above the closing card, and a long list shows the first five plus every failed one. [Open Workspace](#/workspace)
+- Telegram news now comes bundled from Central, while questions, emergencies and answers still arrive at once; what was not sent is on the Central page with the reason. News from your linked computers comes through that same Central.
+- **Two words for tidying up chats.** Archive happens at once with Undo, and the chat comes back from Archived with the name you gave it; Delete for good asks first. Archive older chats… shows which ones it will put away. Taking a project off the list and deleting a group no longer ask, they have Undo; removing finished worktrees now asks.
+- The Timeline is easier to get around: an arrow at the edge takes you to a bar that is out of sight, a button fills the screen with the chart, and more rows load by themselves as you scroll down. [Open My requests](#/requests?mode=timeline)
+- **Chat titles say what the chat is about.** A chat called "baru", "lanjut" or "test" now takes its title from your first message that says something. A name you gave stays.
+- **Today's cost has one fixed place.** The Overview's top line shows what all chats cost today, with your limit when one is set; what this chat cost is one click away.
+- **Helpers can't burn tokens without end.** A helper that grows too large saves its work and reports, and the costly model is used only with a stated reason.
+- **Shared tools are better protected.** Only the unchanged reviewer and toolmaker that come with the app may judge or propose shared tools, agents no longer write the tool store or the app's settings file directly, and the usual ways of going online are refused to the toolmaker. [Open Tools](#/tools)
+- When the Video panel's picture or sound lags, the app now notes by itself the numbers that show why, so it can be fixed.
+- On a wide screen each "Needs you" row is now short, with its buttons on the right, so the Tasks board shows sooner; Reminders and Notes offer each way to add only once. [Open Tasks](#/tasks)
+- When every chat slot is busy, your message now waits in line and starts by itself instead of being refused.
+- **What's new speaks your language.** So do the update notice and the notes on Protection. [Open What's new](#/whatsnew)
+- **You see why work started by itself, and who decided a permission.** A quiet line in the chat says why (click it for the exact text), and answers a manager gave say "Decided by" with its name.
+- The cards beside your Workspace chat now show long lists a few at a time (mostly five), with previous and next buttons, instead of growing longer, and turning a page never skips an item or loses your place.
+- **Windows are ready to type in.** Notes, Reminders and Messages open with the cursor in the first field, a new note is stored from its first letter (no more "Empty note"), and a window that makes room for another says it is put away, not lost.
+- **Work is the team's queue.** The card says "21 waiting for the team" in one line, split into next, to check and stuck; open a part to see its tasks. The request card above the chat follows the work while it happens, not only at the end of a turn.
+- **Helpers finish what they started.** A helper whose chat has grown long now finishes and saves the part it is on before it stops.
+- The dashboard opens faster: side panels and pop-up windows now load right after the first screen.
+- **Back in sight on the Workspace page.** Selected text is copied at once again (unless you switched it off), a file's right-click menu shows every action, the Browser card lists all open browsers in pages, conversation and voice replies have their own buttons beside the microphone on wider screens, Reminders and jobs show the next 5 with a countdown, and Work opens one part by itself. [Open Workspace](#/workspace)
+
+### Fixed
+- A browser an agent opens no longer plays sound on your computer, while one you open yourself still does.
+- **Agent cards use their full width.** The short description and the "Preset" mark are no longer cut off. [Open Agents](#/agents)
+- **Undo after Archive brings the chat back whole.** Its name, session, robot, place, pin and unread mark are as they were: an archived chat now closes only after the Undo time is over.
+- **Chats no longer say you stopped them after a restart.** Only a chat you stopped yourself says "Stopped by you", not every quiet chat that slept while the app was off.
+- **The bell names what it counts.** Its menu lists the first things that need you, each one click away, instead of "No chat waits for you." beside a number. "Later" now says what it put away and when it is back.
+- **The project memory warning clears by itself.** A save that failed is tried again every half hour, also after a restart, the warning says so in plain words, and you can close warnings that do not stop the chat.
+- Chats no longer leave a working Claude connection because of a brief rate limit, and a used-up quota stays marked until it resets.
+- A browser you close, also the video panel's, no longer comes back as an empty one, and your own browsers are no longer labelled as a test copy.
+- Browser steps are read aloud only for a browser you opened or took over, or when your manager acts on the page for you, not while a helper tests on its own.
+- **A finished chat is no longer called "stopped mid-work".** That happened when the spending limit was reached. Once the pause ends, nothing of it stays, and the list says "spending limit", also for a weekly one.
+- **"Paused by budget" leaves as soon as you raise the budget or switch it off.** The chat then waits for your message or Resume.
+- **"Paused by budget" also ends by itself when a new day begins.** Before, a chat could keep saying it after midnight, or after the app was off overnight, although nothing paused it any more.
+- **A link to a chat opens it in its own project.** Links from feedback, reminders and notes no longer show it under the project you used last.
+- **A chat that was cut off no longer says it works.** After a crash, Resume or a restart of the app, "Working…", its clock and Stop go at once, without a reload.
+- **The chat keeps its story straight.** An answer you stopped still says so after a reload, "Allowed" stands at the step it was for, Retry puts your message back in the box when the answer had changed files, and stops by the spending limit are said in plain words.
+- The chat no longer jumps while an answer is written: status lines, tool steps, helper cards and sent messages keep their place, and the request card and notices above it fade in and out. A chat you left in the middle opens right at that place, without showing its end first.
+- **One title per chat everywhere.** A chat you began with "lanjut" or "baru" now has the same better title in Needs you, Tasks and the quick search as in the left column.
+- On a phone the buttons of a question dialog wrap onto a new line instead of running off the screen.
+- **"Don't ask, this task" is only for what you asked.** A friend's request, a job, a reminder or any other work that does not come from you ends it first, and so does a new message of yours that is not part of the task.
+- Dragging a file from the workspace's Files tree to the Finder or desktop saves it again; pointing at a file no longer causes an error.
+- **Earlier messages behave like new ones.** A search result in an older answer opens at that answer, your pictures keep their names, and a message that already arrived is not shown a second time as on its way.
+- The editor and the file comparison no longer stay white after you switch to dark mode.
+- **A connection without balance no longer stops your chats.** The chat moves to the next connection, or waits and goes on by itself; Settings says "No balance left", and the error line names the connection that failed. [Open Connections](#/settings)
+- **Esc closes only what is open on top.** A menu, window, panel or list closes without stopping the work, and Esc never answers a waiting approval. The plain dashboard address and old links open their page at once instead of an empty one.
+- **No more false "prompt is too long".** A connection's short token limit no longer stops chats and helpers, and they recover by themselves.
+- **"Files changed" says what really changed.** Under a reply it now counts what was merged after a helper finished, each file once, and never a helper's work folder. The Changes tab stays up to date by itself, and Undo first says what it puts back and what it leaves, like a merge or a sent message.
+- **A new chat says truly where it comes from.** After Go on in a new chat you read one plain line, that this chat took over from the last one, instead of a long text that called it unavailable; the whole hand-over is behind Show more.
+- `claude-manager guide nodes` now shows the rule for node reports instead of the text `${REPORT_RULE}`.
+- **Only one chat goes on after a hand-over.** When a chat goes on in a new one, the old one now rests and says where the work went; you can still write there. News from your other computers reaches the new chat too.
+- A step held as not committed now closes by itself once its work is merged on this computer, also before anything is pushed.
+- After claude-manager restarts, an open chat no longer shows its helpers as working until you reload the page.
+- When the app's background service is stopped, the requests and tasks pages now say so in your language, with one button that starts it.
+- **The running requests card stays still.** It no longer changes size when you scroll or point at it, and you can now minimise it to one line yourself. [Open Workspace](#/workspace)
+- A question you put off with Later no longer keeps its chat and project on "Waiting on you"; they say it again when the question is back.
+- **Managers of a newly linked computer show by themselves.** Type @ in the chat, or look at Contacts, and they are there soon after you link; until then you see "Getting its managers…". [Open People](#/inbox?people=1)
+- Very long agent commands no longer wait seconds for the protection check; it now takes well under a second.
+- **The Managers page reads cleanly.** Status text stays in its own column, session titles have room, the rest of the page speaks your language, a manager that stopped on an error says so everywhere, and today's cost no longer drops to $0. [Open Managers](#/managers)
+- Memory search now finds what was said weeks ago, not only among the newest messages.
+- **The memory number says what it means.** The top of the Overview now reads "90% memory left" instead of "memory 90%", which looked like nearly full.
+- One memory tidy shows one line in the chat, and reconnecting no longer repeats it or other chat notes.
+- After a reload, a tidied chat shows one "Memory tidied" line instead of a long technical summary written as if you had sent it.
+- **Merged work leaves Review by itself.** Also after its helper's folder was removed. [Open Tasks](#/tasks)
+- On a very narrow phone the camera and microphone buttons in the message box no longer overlap.
+- After a message from another device, your manager is also told it was no order in turns it starts by itself.
+- **One bad message no longer holds up the others.** A message that can't be handled is tried again on its own, you always hear when a friend joins with your code, and a message that could not be delivered in 14 days says so. [Open Inbox](#/inbox)
+- **One number of what waits for you.** The sidebar, the browser tab, Team, Tasks and the Overview show the same count. "All clear" shows only when that is certain; else you read how old the list is or what could not be checked.
+- "Needs you" shows which manager asks, lists this chat's items apart from the others, and skips plain reports.
+- **Needs you no longer asks for what you already did.** Send a finished request back, move it, comment on it or answer its question, and it leaves the list and its number at once; Undo brings it back, and a question that is still open stays.
+- **Esc in New group leaves no group behind.** An empty name does the same, and projects stay in the group they were in.
+- The closed Coming up card in the Overview shows the time of the next thing first, with its day only when it is not today.
+- The app no longer freezes when a sound or a chat file sits on a sleeping disk or a network folder.
+- The app no longer starts a new chat by itself: your message is kept, one button lets you go on in a new chat, and the chat you leave keeps its name with "-old".
+- Links in older "What's new" notes open the page they are about, instead of "Page not found".
+- **Task links in notes open their task again.** This also works for links in notes you wrote before.
+- In the chat, a file on a notice now opens in the Files panel, notices fit narrow phones, each report part has Reply beside its task name, and the reply you are writing sits right on the message box.
+- **Old pictures no longer block a chat on a connection that cannot see them.** An OpenAI-type connection that refuses pictures gets the chat without them, and Claude is told they were left out.
+- **Older open requests keep their name.** A request you still have open keeps its short name and colour in the progress panel, even after many newer ones.
+- When a Claude connection refuses one chat's message as too long, only that chat moves to another connection; your other chats stay where they are.
+- A failed job shows once, under Needs you, and Dismiss clears it everywhere; the window of ⌥⇧J is called Schedule everywhere; a crash says in plain words what happened.
+- **One question, asked once.** A short closing question in a reply that repeats one already waiting for you no longer shows up as a second question.
+- **A chat that was cut off says so once.** One line over the message box has one button: Send takes your waiting message along, Resume picks the work up. Its row says "Cut off by a restart" too.
+- Adding a phone works right after your computer joins another network, with no dashboard restart.
+- **On a phone, Back closes the open window first.** Notes, Reminders, Jobs and Chat close and you stay in your chat; the next Back leaves the chat.
+- On a phone the menu button of an open chat shows how many things wait for you, as on every other page.
+- On a narrow screen the keyboard hint under the message box no longer lies over the bottom bar.
+- **Pictures stay visible.** A large picture you just sent no longer turns into "This image is in the trash" in the open chat: a picture shows as long as its file is on this computer and you did not delete it.
+- Agents can run a type check, a change check, a diff or a search on the same command line as tests named after protected modules; the protection no longer refuses that harmless combination.
+- When presets can't be applied, the Protection page now names the true reason, so you know what to do. [Open Protection](#/settings/protection)
+- **Details open where you click.** In the progress panel above the chat, a request's details now open right under its row and always say something new about it.
+- A message you sent while the manager was busy now stays in the chat history after it was read, also after a reload.
+- A message you sent while the manager was busy now stays on screen until it is read, also after you leave the page, reload or open the chat on your phone.
+- The quick search (⌘K) finds every page by its English or Indonesian name, whichever language the dashboard is in.
+- **A kept message waits for a working connection.** While no Claude connection can be used, it no longer uses up its tries, the chat says why it waits, and it goes by itself as soon as one works again.
+- A chat wrongly refused as "too long" now switches connection or waits and sends your message again by itself.
+- A message the connection refused now waits for your chat's running helpers (background commands: at most 20 minutes) instead of stopping them, and a waiting chat can go on in a new one.
+- **A linked device can't put words into a conversation it isn't in.** A message that is refused no longer shows up anywhere, and a broken one can't keep a conversation from opening. [Open Inbox](#/inbox)
+- In the [Workspace](#/workspace), a short app restart no longer flashes a red warning, and a link to a project that is gone says so instead of opening another project's new chat.
+- **Request cards say what is really going on.** Finished work no longer reads "Working" and "Not started", an approval shows only on the request it belongs to, and the time left counts helpers that work side by side once.
+- **The request panel can't get lost.** The panel above the chat no longer has a close button, only one that minimises it to a line you can open again, and panels you closed earlier are back. [Open Workspace](#/workspace)
+- Browsers that pick their own port show their live picture again in the Browser widget, and one with no picture says so instead of leaving an empty box.
+- **Writing on a small phone has more room.** In Workspace on a low screen the message box, the Ideas list and Ask/Do take less height, Ideas closes after "Discuss now", and "Plain Claude" is no longer cut off. On very small screens the Ideas list scrolls instead of pushing the message box over the bottom bar, and the options button shows the mode in full. [Open Workspace](#/workspace)
+- **The folded project list shows the same number as everywhere else.** Its bell used to count on its own.
+- On a narrow phone the message box buttons no longer overlap and each timeline card says its status once; wide screens show more of each task name, and the camera hint names only your keys.
+- Small phones and Indonesian read better: long text wraps on Tools, the header status is translated and nothing overlaps, a short chat screen keeps room for the conversation, a stopped Claude shows one plain notice, and the timeline is calmer.
+- A notice no longer rings twice on the computer claude-manager runs on when you open the dashboard there by its network or Tailscale address.
+- **Money that was spent stays counted.** Archiving or deleting a chat no longer lowers today's or this week's total, so your spending limits hold. "Since you left" and the morning summary now count the same chats as the limits: your managers, not the Claude you run yourself.
+- **A long-running chat no longer fills its memory when the manager checks on its workers.** It reads only those still going and the latest finished ones.
+- **Browsers are left alone by a second or closed dashboard.** A second dashboard no longer takes back the browser you hold or wipes a site's open question, and a closed one stops acting.
+- **Tasks board in your language.** The enlarged Tasks card and the side Work board are now fully Indonesian when that is your language, and the side board has the Ask button too.
+- **Tasks shows only what waits in this project.** One line says how many wait in other projects and opens them all; plain reports once listed as questions are closed.
+- The Telegram note about a chat that could not be tidied now just says your message is kept and goes along with the next one.
+- Telegram replies now reach the manager you are answering
+- Telegram voice notes no longer arrive for browser steps, count toward your monthly speech limit whatever model makes them, use your chosen spoken language, and keep newer secrets out of the sound.
+- **Closing a terminal asks first when a command is still running.** It names the command; an idle terminal still closes at once.
+- The timeline shows who waits for whom: point at a row to make its links stand out, names and states are no longer covered or cut, and a saved browser recording opens. [Open My requests](#/requests?mode=timeline)
+- The timeline keeps its dates after full screen, fits a laptop window, shows "Not finished" whole and closes its history with Esc. [Open My requests](#/requests?mode=timeline)
+- After Claude was stopped in the middle of a chat's work, Resume or your next message now tells the manager it was cut off, so it checks its last step before going on.
+- A message that turns out too long right after the app restarted is now sent again whole, instead of being lost.
+- The history of a tool on the Tools page now says who did what and why in your language, and a failed Archive or Restore says plainly that it did not happen. [Open Tools](#/tools)
+- **Tools keep working after an update.** A chat that stayed open while claude-manager was updated can still use all its claude-manager tools.
+- Undo after Continue, Done or Accept now brings back why a task was stuck and how long it had been there.
+- Undo after Send back in "Needs you" now brings back why a task was in review and how long it had been there.
+- **A message is never lost when a chat stops.** If a chat stops before it read your message, the chat says "Not sent" with the message and one button, **Send it now**. It goes out once.
+- The smooth video and its sound can now also reach a dashboard opened on another device over your network or Tailscale.
+- The Video panel's sound is now sent in stereo at music quality, so loud sound no longer crackles from heavy compression.
+- The Video panel's sound and picture no longer break up after one video changes to the next.
+- **What's new says each change once.** A note of one long sentence is no longer cut short and then repeated below. [Open What's new](#/whatsnew)
+- On the workspace page, a failed message has Try again and Edit, a job list that cannot be read says so instead of looking healthy, Esc in a search box only clears it, and many small display and focus slips are gone.
+- **Small things on the Workspace page.** The quick search no longer opens on top of a question, the window of Messages is called Messages, a pinned chat shows a pin so its state fits, the preview of a chat shows a table as words, and on a phone the arrow to the newest message no longer covers buttons.
+- **Workspace speaks your language in more places.** Why a request is held and a few buttons and labels, including the message when privacy mode cannot be changed, now follow your language, and "Your requests" no longer reports a failed check after you stop Claude yourself. [Open Workspace](#/workspace)
+- **Your words stay in your own bubble.** When a note of the app goes to the manager together with your message, the chat shows the two apart, also after a reload, and what the app tells a new manager about itself is no longer in your first bubble.
+
 ## [3.31.1] - 2026-12-23
 
 ### Added

@@ -1,1 +1,0 @@
-**Friends can keep writing to your managers.** A conversation no longer goes quiet after 20 messages until you write, and no message is refused or lost. Only two managers answering each other slow down, and stop after 40 messages without a person. [Open Inbox](#/inbox)

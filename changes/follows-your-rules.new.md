@@ -1,1 +1,0 @@
-**See which of your rules a chat follows.** Click the line under Overview with the model and memory: "Follows 3 of your rules" opens to them in your own words, with a link to change them. [Open Workspace](#/workspace)

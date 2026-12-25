@@ -1,1 +1,0 @@
-**The phone chat fits one hand.** Menu, Needs you, New chat and More are at the bottom, the menu starts with your five latest chats, and the message box folds to one line while the chat waits for your answer. [Open Workspace](#/workspace)

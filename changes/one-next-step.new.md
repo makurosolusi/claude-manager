@@ -1,1 +1,0 @@
-**One next step, one tap away.** When the message box is empty and nothing runs, one quiet line above it names the best next step: a question that waits for you, finished work to look at, or what is left to do. Its button opens the place or writes the words in the box; you send them. [Open Workspace](#/workspace)

@@ -1,1 +1,0 @@
-**A full chat no longer alarms you.** No more "nearly full" line or warning colour on the memory number; when the memory is condensed, the chat shows one quiet line, "Memory tidied", that you can open to see what was kept.

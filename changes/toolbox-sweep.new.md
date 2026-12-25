@@ -1,1 +1,0 @@
-**Shared tools keep themselves tidy.** A tool nobody used for a long time is put away by itself, and you can bring it back with one click. A starting agent hears only of checked tools that fit its job. [Open Tools](#/tools)

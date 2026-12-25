@@ -1,1 +1,0 @@
-**What big work usually takes.** While you write a request, one line says how long that kind of work usually takes in this project and what it costs, measured from at least five finished requests. Without enough of them it stays quiet.

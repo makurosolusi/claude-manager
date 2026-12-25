@@ -1,1 +1,0 @@
-**A sound for every report.** You now hear it when a report appears, without setting anything; it stays silent while you sleep. Pick another sound or turn it off under Settings › Sounds. [Open Settings](#/settings)

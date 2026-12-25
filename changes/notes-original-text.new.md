@@ -1,1 +1,0 @@
-**Find, follow and correct what was said.** Search in Notes also finds words spoken in recordings and voice notes, a line of a new summary jumps to where it was said, and you can fix a misheard line while the original stays. "Make all tasks" turns every open action item into a task at once. [Open Notes](#/notes)

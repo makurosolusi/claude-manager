@@ -1,1 +1,0 @@
-**A finished chat is no longer called "stopped mid-work".** That happened when the spending limit was reached. Once the pause ends, nothing of it stays, and the list says "spending limit", also for a weekly one.

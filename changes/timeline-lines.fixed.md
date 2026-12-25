@@ -1,1 +1,0 @@
-The timeline shows who waits for whom: point at a row to make its links stand out, names and states are no longer covered or cut, and a saved browser recording opens. [Open My requests](#/requests?mode=timeline)

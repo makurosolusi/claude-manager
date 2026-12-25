@@ -1,1 +1,0 @@
-**Days away in two sentences.** After two days or more away, "Since you left" offers "Summarise in two sentences". Only your click starts it: one small Claude call that reads the titles on the card, with its cost shown. [Open Workspace](#/workspace)

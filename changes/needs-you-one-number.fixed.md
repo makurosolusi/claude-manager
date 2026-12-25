@@ -1,1 +1,0 @@
-**One number of what waits for you.** The sidebar, the browser tab, Team, Tasks and the Overview show the same count. "All clear" shows only when that is certain; else you read how old the list is or what could not be checked.

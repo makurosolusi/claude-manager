@@ -1,1 +1,0 @@
-**Managers of a newly linked computer show by themselves.** Type @ in the chat, or look at Contacts, and they are there soon after you link; until then you see "Getting its managers…". [Open People](#/inbox?people=1)

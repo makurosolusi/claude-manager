@@ -1,1 +1,0 @@
-**Say exactly which image you mean.** Every image you add to a message gets a number and a mark where you are typing, like "the button in [Image 1] is too tight, make it like [Image 2]". The manager sees the same numbers, and a click on a mark opens its image. [Open Workspace](#/workspace) <!-- highlight -->

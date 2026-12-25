@@ -1,1 +1,0 @@
-**A chat has one menu, wherever you open it.** Rename, Pin, Mark as unread, Archive, Delete for good, the Work board and the technical view stand in the same order under More, in the chat list and in Archived. [Open Workspace](#/workspace)

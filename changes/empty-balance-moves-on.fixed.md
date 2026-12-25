@@ -1,1 +1,0 @@
-**A connection without balance no longer stops your chats.** The chat moves to the next connection, or waits and goes on by itself; Settings says "No balance left", and the error line names the connection that failed. [Open Connections](#/settings)

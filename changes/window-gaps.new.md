@@ -1,1 +1,0 @@
-**Times without a dashboard window.** Activity now shows when no window of yours was connected, so a silent voice or a cut recording is not taken for a fault. Managers read it too. [Open Activity](#/logs?source=notices)

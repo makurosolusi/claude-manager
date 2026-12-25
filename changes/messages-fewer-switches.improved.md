@@ -1,1 +1,0 @@
-**Message settings are short now.** Settings has Stop all and the audit log; the other switches are gone, and anything you turned off earlier says so in one line with Turn on. [Open Messages settings](#/settings/messages)

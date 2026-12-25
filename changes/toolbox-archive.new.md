@@ -1,1 +1,0 @@
-**Archive a tool your agents made.** Open the tool and archive it with one click, undo it at once or bring it back later; you also see who reviewed it and, in plain words, why a run was refused. [Open Tools](#/tools)

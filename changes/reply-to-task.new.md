@@ -1,1 +1,0 @@
-**Reply to one task of a report.** An answer about several tasks now has a Reply button on each task's part. Your words are saved on that task and the manager knows which one you mean. [Open the chat](#/workspace)

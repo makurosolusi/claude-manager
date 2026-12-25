@@ -1,1 +1,0 @@
-**The request panel can't get lost.** The panel above the chat no longer has a close button, only one that minimises it to a line you can open again, and panels you closed earlier are back. [Open Workspace](#/workspace)

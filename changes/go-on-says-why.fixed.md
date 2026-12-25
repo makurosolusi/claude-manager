@@ -1,1 +1,0 @@
-**A new chat says truly where it comes from.** After Go on in a new chat you read one plain line, that this chat took over from the last one, instead of a long text that called it unavailable; the whole hand-over is behind Show more.

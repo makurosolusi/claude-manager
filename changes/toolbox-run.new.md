@@ -1,1 +1,0 @@
-Agents can now list, look into and run small shared tools, confined to what each tool declares (`claude-manager tools list`), and you can audit each one, with its code, history and runs, under "Made by your agents" in [Open Tools](#/tools).

@@ -1,1 +1,0 @@
-**Approvals say what will happen, in plain words.** The card reads "Delete the folder build" with buttons like Delete and Don't delete, the full command is one click away under Details, what cannot be undone asks for a second press, and the card says when it is refused by itself. [Open Workspace](#/workspace)

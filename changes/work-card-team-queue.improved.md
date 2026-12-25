@@ -1,1 +1,0 @@
-**Work is the team's queue.** The card says "21 waiting for the team" in one line, split into next, to check and stuck; open a part to see its tasks. The request card above the chat follows the work while it happens, not only at the end of a turn.

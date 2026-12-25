@@ -1,1 +1,0 @@
-**You see how it went last time.** When what you write is very close to a request finished in the last half year, the line above the message box also says when it was done, how long after its start, and what went wrong. It is one line: without such a request it shows the usual time and cost. [Open Workspace](#/workspace)

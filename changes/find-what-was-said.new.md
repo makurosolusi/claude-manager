@@ -1,1 +1,0 @@
-**Find a chat by what was said in it.** Press Cmd+K and type what you remember: chats of every project, tasks, notes, reminders and files come up together, and a chat opens at the message with your words marked. Search chats in the sidebar does the same inside one project. <!-- highlight -->

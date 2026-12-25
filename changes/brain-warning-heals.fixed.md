@@ -1,1 +1,0 @@
-**The project memory warning clears by itself.** A save that failed is tried again every half hour, also after a restart, the warning says so in plain words, and you can close warnings that do not stop the chat.

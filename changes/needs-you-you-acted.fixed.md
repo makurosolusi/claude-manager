@@ -1,1 +1,0 @@
-**Needs you no longer asks for what you already did.** Send a finished request back, move it, comment on it or answer its question, and it leaves the list and its number at once; Undo brings it back, and a question that is still open stays.

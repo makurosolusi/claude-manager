@@ -1,1 +1,0 @@
-**Remind me, in one line.** Type "bayar server besok jam 9" or "call the bank tomorrow 9am" beside your chat. You see how it was understood before Enter adds it, and Undo takes it back. When a time is missing or could mean two, it asks. [Open Workspace](#/workspace) <!-- highlight -->

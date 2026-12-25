@@ -1,1 +1,0 @@
-**One code connects you, and you both can write at once.** Your friend pastes your code, or the whole message you sent, and you are connected without Accept; you see who joined, and Block is there if you need it. What someone writes early is kept and arrives. [Open People](#/inbox?people=1)

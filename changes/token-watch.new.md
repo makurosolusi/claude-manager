@@ -1,1 +1,0 @@
-**A sudden rise in token use is noticed for you.** Within minutes the app saves by itself for the rest of the day and tells the project's manager why; the Overview says so in one line, with Undo. [Open Workspace](#/workspace)

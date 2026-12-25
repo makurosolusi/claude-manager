@@ -1,1 +1,0 @@
-**Answer and read without the mouse.** ⌥⇧A (Alt+Shift+A) goes to the newest approval, then Y allows and N refuses; J and K move between messages and G goes to the newest. Press ? for all shortcuts. [Open Workspace](#/workspace)

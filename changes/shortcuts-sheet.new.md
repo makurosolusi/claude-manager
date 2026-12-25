@@ -1,1 +1,0 @@
-**Press ? for the shortcuts.** One sheet lists the ten most useful ones, and all of them behind a button. The quick search also finds pages and settings by Indonesian words, such as "catatan" or "pengaturan".

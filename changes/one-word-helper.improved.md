@@ -1,1 +1,0 @@
-**One word for one thing.** The Workspace, chats, unchecked reports, the notes filter and the Managers page say "helper" where they also said "worker" or "subagent", "Schedule" where they also said "Jobs", "Needs you" where they also said "Needs attention", and "Working now" where they also said "Running now". [Open Workspace](#/workspace)

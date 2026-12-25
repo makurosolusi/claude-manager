@@ -1,1 +1,0 @@
-**Projects on top, the chats of your project below them.** In the left column each row has the title on up to two lines, the manager's animal and full name, and a New chat button is always there; pins, your own order, drag and drop, search and archive all work in that list. [Open Workspace](#/workspace)

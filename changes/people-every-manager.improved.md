@@ -1,1 +1,0 @@
-**The People card is always there and lists every manager you can reach.** By device and project, with face, name and state, the busy ones first; one click opens its chat, or names it in your message when it is on another device. [Open Workspace](#/workspace)

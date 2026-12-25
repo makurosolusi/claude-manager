@@ -1,1 +1,0 @@
-**Three signs find everything from the message box.** Type `@` for managers and project files, `#` for tasks, notes and reports, `/` for commands; the + menu shows an example of each, and a list always answers, also when there is nothing. [Open Workspace](#/workspace)

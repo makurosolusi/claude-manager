@@ -1,1 +1,0 @@
-**Your managers ask what to call you.** Once, in the chat: a title, your first name, or just "you"; they never guess, and you can change it any time. [Open Settings](#/settings/general?focus=ownerAddress)

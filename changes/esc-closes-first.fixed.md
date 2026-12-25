@@ -1,1 +1,0 @@
-**Esc closes only what is open on top.** A menu, window, panel or list closes without stopping the work, and Esc never answers a waiting approval. The plain dashboard address and old links open their page at once instead of an empty one.

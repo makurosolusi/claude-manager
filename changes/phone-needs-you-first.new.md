@@ -1,1 +1,0 @@
-**Your phone opens on what needs you.** When something waits, its list with the answer buttons comes first, and one tap takes you back to your chat. Swipe a row left for Later, or a finished request right for Done. [Open Workspace](#/workspace) <!-- highlight -->

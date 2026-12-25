@@ -1,1 +1,0 @@
-**Use an old picture again.** Point at a picture in the chat, or open it, and choose Use again: it goes into the message box as the next numbered picture. Pictures in the box now stand in one low row.

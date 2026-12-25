@@ -1,1 +1,0 @@
-**"Files changed" says what really changed.** Under a reply it now counts what was merged after a helper finished, each file once, and never a helper's work folder. The Changes tab stays up to date by itself, and Undo first says what it puts back and what it leaves, like a merge or a sent message.

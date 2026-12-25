@@ -1,1 +1,0 @@
-**The Managers page reads cleanly.** Status text stays in its own column, session titles have room, the rest of the page speaks your language, a manager that stopped on an error says so everywhere, and today's cost no longer drops to $0. [Open Managers](#/managers)

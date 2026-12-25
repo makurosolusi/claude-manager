@@ -1,1 +1,0 @@
-**Answers show their result first.** A long answer opens with how it ended and what waits for you, one that changed files ends with "3 files changed · View · Undo", a risky one says why to look at it, and the rest folds into one line. [Open Workspace](#/workspace)

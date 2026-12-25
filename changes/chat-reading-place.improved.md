@@ -1,1 +1,0 @@
-**Chats open where you last read.** Come back to a chat and you are at the same line, unless a new answer waits. Rest the pointer on a chat to see its last sentence, and a button beside the bell goes to the next chat that needs you.
