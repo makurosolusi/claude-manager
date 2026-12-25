@@ -9,7 +9,7 @@ import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../needs/needs
 import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
-import { answersOnly, ASKS_MAX, exactQuestion, isStoredReport, plainText, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
+import { answersOnly, ASKS_MAX, exactQuestion, isStoredReport, plainText, pointsBackTo, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
 import {
   addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, everyOpenQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, reportBrokenRows, undelivered,
 } from "./questions.store.ts";
@@ -280,13 +280,16 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const m = d.reg.list().find((x) => x.id === managerId);
     // The reply to his question about an item would list that item twice.
     if (!m || silent(m) || d.askTurn?.(m.id) || !Array.isArray(asks)) return [];
-    const known = openQuestions(db, m.id).map((q) => q.text);
+    const open = openQuestions(db, m.id);
+    const known = open.map((q) => q.text);
+    // A reply often closes by repeating, in short, what the manager just filed; after he wrote, such words may mean something new.
+    const justFiled = open.filter((q) => q.source === "tool" && q.passed === 0);
     const over = closedSince(db, m.id, now() - SETTLED_MS);
     let room = OPEN_MAX - known.length;
     const added: OwnerQuestion[] = [];
     for (const x of asks.slice(0, ASKS_MAX) as ({ text?: unknown; recommend?: unknown } | null)[]) {
       const text = typeof x?.text === "string" ? cut(dataLine(x.text), QUESTION_MAX) : "";
-      if (!text || room <= 0 || known.some((k) => sameQuestion(text, k)) || over.some((q) => exactQuestion(text, q.text))) continue;
+      if (!text || room <= 0 || known.some((k) => sameQuestion(text, k)) || justFiled.some((q) => pointsBackTo(text, q.text)) || over.some((q) => exactQuestion(text, q.text))) continue;
       const recommend = typeof x?.recommend === "string" ? cut(dataLine(x.recommend), RECOMMEND_MAX) : "";
       added.push(addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: null, text, recommend: recommend || null, options: [], source: "prose", askedAt: now() }));
       known.push(text);

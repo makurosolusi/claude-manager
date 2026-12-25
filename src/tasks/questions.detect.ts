@@ -170,6 +170,15 @@ export function sameQuestion(a: string, b: string): boolean {
   return exactQuestion(a, b) || (own !== "" && own === contentOf(b.replace(SIZE, " ")));
 }
 
+/** Whether `short` only repeats part of `filed`: all its words beside the polite ones are there, whole and in the same order. */
+export function pointsBackTo(short: string, filed: string): boolean {
+  const words = (t: string) => contentOf(t.replace(SIZE, " ")).split(" ").filter(Boolean);
+  const own = words(short);
+  let found = 0;
+  for (const w of words(filed)) if (w === own[found]) found++;
+  return own.length > 0 && found === own.length;
+}
+
 const YES = new Set(["ya", "iya", "yes", "yep", "yup", "boleh", "setuju", "silakan", "silahkan"]);
 const NO = new Set(["tidak", "tdk", "nggak", "ngga", "enggak", "gak", "ga", "jangan", "no", "nope"]);
 /** May stand beside a yes or a no without changing it. "semua" and "all" count here because only one question is open. */

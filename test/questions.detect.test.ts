@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { acceptAnswer, asksIn, plainText, sameQuestion, typedAnswer } from "../src/tasks/questions.detect.ts";
+import { acceptAnswer, asksIn, plainText, pointsBackTo, sameQuestion, typedAnswer } from "../src/tasks/questions.detect.ts";
 
 const texts = (reply: string) => asksIn(reply).map((a) => a.text);
 
@@ -135,6 +135,14 @@ describe("sameQuestion", () => {
     expect(sameQuestion("Boleh saya rilis versi 3.31?", "Boleh saya rilis versi 3.32?")).toBe(false);
     expect(sameQuestion("Boleh saya hapus folder A?", "Boleh saya hapus folder B?")).toBe(false);
   });
+});
+
+test("pointsBackTo: only whole words of the filed question, in its order", () => {
+  const filed = "Boleh saya hapus 148 salinan uji lama?";
+  for (const short of ["Boleh saya hapus?", "Hapus salinan lama?", "Boleh saya hapus 148 salinan (3 GB)?"]) expect([short, pointsBackTo(short, filed)]).toEqual([short, true]);
+  for (const other of ["Boleh saya hapus semua?", "Hapus di server?", "Boleh saya tidak hapus?", "Hapus lama salinan?", "Boleh saya hap?", "Boleh saya?", filed.replace("lama", "lama dan database")]) {
+    expect([other, pointsBackTo(other, filed)]).toEqual([other, false]);
+  }
 });
 
 describe("typedAnswer", () => {
