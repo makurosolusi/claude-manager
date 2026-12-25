@@ -124,7 +124,7 @@ export function JobRow({ job, run, now, busy, onRun }: { job: JobView; run: JobR
       <div className={cn(LINE, !live && onRun && TAP_ROW)}>
         {live && <><ActMark act="think" size={12} /><span className="sr-only">{t.live}</span></>}
         <span title={why} className={cn("min-w-0 flex-1 truncate tabular-nums", TONE_CLASSES[live ? "info" : "danger"].text)}>{why}</span>
-        {!live && onRun && <Button size="xs" variant="outline" className={TAP}aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
+        {!live && onRun && <Button size="xs" variant="outline" className={TAP} aria-label={t.runAgainOf(job.brief)} disabled={busy} onClick={() => onRun(job)}><RotateCcw aria-hidden />{t.runAgain}</Button>}
       </div>
     </li>
   );

@@ -59,7 +59,7 @@ export function EmptyState({ title, line, bot, icon: Icon, action, secondary, ex
       {line && <p className="max-w-prose text-[13px] text-muted-foreground"><InlineCode text={line} /></p>}
       {actions}
       {examples && examples.length > 0 && (
-        <ul aria-label={SAY().examples}className={cn("mt-1 flex max-w-full flex-wrap justify-center gap-1.5", !page && TAP_ROW)}>
+        <ul aria-label={SAY().examples} className={cn("mt-1 flex max-w-full flex-wrap justify-center gap-1.5", !page && TAP_ROW)}>
           {examples.map((ex) => (
             <li key={ex.label} className="min-w-0">
               <button type="button" onClick={ex.onClick} className={cn("focus-ring inline-flex max-w-full items-center rounded-full border bg-background text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground motion-safe:transition-colors motion-safe:duration-(--motion-press)", page ? "px-3 py-1 max-sm:min-h-touch" : cn("px-2 py-0.5", TAP))}>

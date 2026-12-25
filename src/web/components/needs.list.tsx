@@ -2,7 +2,7 @@ import { useRef, useState, type ReactNode } from "react";
 import type { NeedItem, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
-import { backAt, ClosedLine,useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
+import { backAt, ClosedLine, useNeedsActions, type NeedsActions } from "@/components/needs.act.tsx";
 import { AcceptAllButton } from "@/components/needs.all.tsx";
 import { NeedRowView } from "@/components/needs.row.tsx";
 import { NEEDS_PAGE } from "@/components/needs.peek.tsx";

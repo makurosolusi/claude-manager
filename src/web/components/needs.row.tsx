@@ -140,7 +140,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const own = !readOnly && field && (field.open || writing) && <OwnAnswer id={field.id} title={said.title} busy={busy} focus={writing} onSend={(answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />;
   const detail = row.what || row.details !== undefined || (tasks && tasks.length > 1) ? undefined : said.detail;
   const asking = useNeedAsk({ item, title, detail: row.what ?? said.detail, chats, open, readOnly, onLeave });
-  const long = !!fold &&(title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
+  const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
   const cut = long && !whole && "line-clamp-3";
   const close = row.buttons.find((b) => b.act.kind === "close");
   const swipe: SwipeActs = busy ? {} : {

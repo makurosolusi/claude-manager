@@ -17,7 +17,7 @@ const SAY = words(
   },
   {
     archived: (n, busy) => `${fmtInt(n)} chat diarsipkan.${busy ? ` Claude berhenti bekerja di ${n === 1 ? "chat itu" : busy === n ? "semuanya" : `${fmtInt(busy)} di antaranya`}.` : ""}`,
-    what: { archive: "mengarsipkan chat", del: "menghapus chat", delArchived: "menghapus chat di arsip" },
+    what: { archive: "mengarsipkan chat", del: "menghapus chat", delArchived: "menghapus chat di Archive" },
     nothing: "Tidak ada yang bisa dihapus.", noUndo: (why) => `Tidak bisa dibatalkan: ${why}`,
     idle: (n, days) => `${fmtInt(n)} chat yang diam lebih dari ${days} hari diarsipkan.`,
   },
