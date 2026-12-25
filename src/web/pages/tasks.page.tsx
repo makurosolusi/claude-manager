@@ -8,7 +8,7 @@ export function TasksPage({ params }: { params: URLSearchParams }) {
   const readOnly = useWriteMode() === false;
   const { roots } = useRoots();
   return (
-    <div className="flex min-w-0 flex-1 flex-col">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <TasksView params={params} root={undefined} recents={recents} readOnly={readOnly} roots={roots} global />
     </div>
   );

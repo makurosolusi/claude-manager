@@ -121,6 +121,11 @@ describe("row", () => {
     expect(draw()).toMatch(/data-gantt-name="true"[^>]*class="[^"]*\bscroll-mt-16\b/);
   });
 
+  test("the words in the Start and End columns may wrap, so they are never cut", () => {
+    const html = draw({ row: row({ closedAt: null }) });
+    for (const cell of ["start", "end"]) expect(html).toMatch(new RegExp(`data-cell="${cell}"[^>]*><span class="[^"]*line-clamp-2[^"]*whitespace-normal`));
+  });
+
   test("500 rows render", () => {
     const html = Array.from({ length: 500 }, (_, i) => draw({ row: row({ id: i + 1 }) })).join("");
     expect(html.match(/data-gantt-row=/g)).toHaveLength(500);
@@ -242,6 +247,46 @@ describe("full screen", () => {
     m.change(null); // the browser's own Escape
     expect(chart(m.box)).not.toContain("fixed");
     await m.done();
+  });
+
+  test("Esc closes the docked history, but in full screen it only leaves full screen", async () => {
+    const restore = installTinyDom();
+    const keys = new Set<(e: object) => void>();
+    const page = Object.assign(document, { fullscreenElement: null as Element | null });
+    const [add, remove] = [page.addEventListener, page.removeEventListener];
+    page.addEventListener = ((type: string, run: (e: object) => void) => { if (type === "keydown") keys.add(run); }) as typeof document.addEventListener;
+    page.removeEventListener = ((type: string, run: (e: object) => void) => { if (type === "keydown") keys.delete(run); }) as typeof document.removeEventListener;
+    let closed = 0;
+    const root = createRoot(tinyBox());
+    const draw = (docked: boolean) => flushSync(() => root.render(createElement(GanttFrame, {
+      label: "Timeline", unit: "day", onUnit: () => {}, view: windowOf("day", null, NOW, timeZone()), at: null, now: NOW, hidePaths: true,
+      onOpenAll: () => {}, onCloseAll: () => {}, children: null, pane: docked ? { bar: row({}), onClose: () => { closed++; } } : undefined,
+    })));
+    const esc = (over: object = {}) => {
+      const e = { key: "Escape", defaultPrevented: false, preventDefault() { this.defaultPrevented = true; }, ...over };
+      for (const run of keys) run(e);
+      return e.defaultPrevented;
+    };
+    try {
+      draw(true);
+      await Bun.sleep(20);
+      page.fullscreenElement = document.documentElement;
+      expect(esc()).toBe(false);
+      expect(closed).toBe(0);
+      page.fullscreenElement = null;
+      expect(esc({ defaultPrevented: true })).toBe(true); // an Esc something else already used
+      expect(closed).toBe(0);
+      expect(esc()).toBe(true);
+      expect(closed).toBe(1);
+      draw(false);
+      await Bun.sleep(20);
+      expect(keys.size).toBe(0);
+    } finally {
+      root.unmount();
+      await Bun.sleep(20);
+      Object.assign(page, { addEventListener: add, removeEventListener: remove, fullscreenElement: null });
+      restore();
+    }
   });
 
   test("no button where the browser lacks full screen", async () => {

@@ -47,12 +47,28 @@ import { TOAST_MS, useVoiceClips } from "@/lib/voice.browser.ts";
 import { Toast } from "@/components/toaster.tsx";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
+import { isRequestsTimeline } from "@/components/requests.screen.tsx";
+import { cn } from "@/lib/cn.ts";
+import { filtersOf } from "@/lib/tasks.view.ts";
 import { Z } from "@/lib/layers.ts";
 
 /** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
 /** Pages with the shell around them that speak Indonesian; the others are still English there. */
 const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests"]);
+
+/**
+ * What a timeline page adds to the shell: it keeps the header and footer but, from `sm` up, is as high as the window, so the
+ * chart takes what is left and is the one thing that scrolls. On a window too low for that the page scrolls again.
+ */
+export function tallClasses(path: string, params: URLSearchParams) {
+  const tall = path === "/requests" ? isRequestsTimeline(params) : path === "/tasks" && filtersOf(params).mode === "timeline";
+  return {
+    column: tall && "sm:h-dvh sm:min-h-[40rem]",
+    main: tall && "sm:min-h-0 sm:flex-1 sm:[&>*:not(:last-child)]:shrink-0",
+    footer: tall && "sm:shrink-0",
+  };
+}
 
 /** Dashboard shell: sidebar (drawer on phones), sticky top bar (breadcrumb, presence, range, status), page switch, footer (the cost note only on cost pages). The page scrolls on the window. */
 export function App() {
@@ -87,6 +103,7 @@ export function App() {
   const full = isChatPath(path);
   // The Inbox keeps the shell but fills the rest of the window: its panes scroll, the page does not, so no footer either.
   const fill = path === INBOX_PATH;
+  const tall = tallClasses(path, params);
   const canToggle = sidebar.canToggle && !full;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -116,14 +133,14 @@ export function App() {
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
       {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}
-      <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : "flex min-w-0 flex-1 flex-col"} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
+      <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : cn("flex min-w-0 flex-1 flex-col", tall.column)} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
-        <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : "mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6"}>
+        <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : cn("mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6", tall.main)}>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
           {renderPage(route, { since, range, dataVersion, tiers, roles })}
         </main>
-        {!full && !fill && <footer className="mt-auto border-t">
+        {!full && !fill && <footer className={cn("mt-auto border-t", tall.footer)}>
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
             {showsCost(path, params) ? <span>{costNote()}</span> : <span />}
             <span>{bindNote(location.hostname, location.port)}</span>

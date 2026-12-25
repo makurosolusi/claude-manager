@@ -8,6 +8,7 @@ import { GanttSeen, ganttSeen } from "@/components/gantt.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { takeEscape } from "@/lib/escape.ts";
 import { PX_PER_DAY, xOf, type GanttUnit } from "@/lib/gantt.scale.ts";
 import { clampTableWidth, readTableWidth, saveTableWidth, TABLE_DEFAULT_PX, TABLE_MIN_PX, tableKeyWidth } from "@/lib/gantt.table.width.ts";
 import { useStable } from "@/lib/journey.timeline.client.ts";
@@ -141,7 +142,19 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
     if (was.unit !== unit || (was.at !== at && at !== told.current)) wanted.current = true;
     if (wanted.current) place(at);
     else if (el && was.from !== view.from) el.scrollLeft += xOf(was.from, view.from, unit);
-  }, [unit, at, view.from, view.to, box]);
+    // `page` counts in screens: full screen or another table width changes what a screen is, with no scroll to say so.
+    if (el && box) setPage(Math.floor(el.scrollLeft / screen));
+  }, [unit, at, view.from, view.to, box, screen]);
+
+  // Esc closes the docked history. In full screen that Esc is the browser's, and leaves full screen only.
+  const closePane = useStable(() => pane?.onClose());
+  const docked = !!pane;
+  useEffect(() => {
+    if (!docked) return;
+    const onKey = (e: globalThis.KeyboardEvent) => { if (!document.fullscreenElement && takeEscape(e)) closePane(); };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [docked]);
 
   const show = useStable((moment: number) => {
     // Older than the calendar reaches: asking for that moment makes it reach there, and places it.

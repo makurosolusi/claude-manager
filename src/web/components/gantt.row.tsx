@@ -22,6 +22,8 @@ import { taskText } from "@/lib/workspace.team.ts";
 import { currentLang, type Lang } from "../../lang/lang.ts";
 
 const LINE = "relative flex h-9 border-b [contain-intrinsic-height:36px] [content-visibility:auto]";
+/** Words in a narrow date column take two lines; the column's own `truncate` would otherwise keep them on one and cut them. */
+const CELL_WORDS = "line-clamp-2 leading-3.5 whitespace-normal";
 
 /** Up and down go from name to name across the whole chart; closing from a step first returns to its request. */
 function move(e: KeyboardEvent<HTMLElement>, by: -1 | 1) {
@@ -128,8 +130,8 @@ export const GanttRow = memo(function GanttRow({ bar, taskId, step, open, select
               className={cn("h-7 min-w-0 flex-1 scroll-mt-16 cursor-pointer truncate rounded text-left hover:bg-surface-hover",step ? "text-muted-foreground" : "text-sm font-medium", FOCUS)}>{name}</button>
             {onAsk && <Button type="button" size="xs" variant="outline" className="shrink-0 px-1.5" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(bar.id, bar.title); onAsk(bar); }}>{REQUEST_WORDS().ask}</Button>}
           </span>
-          <span data-cell="start" title={start === null ? startWord : full(start)} className={C.start}><span className="line-clamp-2 leading-3.5">{start === null ? startWord : shortDay(start)}</span></span>
-          <span data-cell="end" title={bar.closedAt === null ? t.notFinished : full(bar.closedAt)} className={C.end}><span className="line-clamp-2 leading-3.5">{bar.closedAt === null ? t.notFinished : shortDay(bar.closedAt)}</span></span>
+          <span data-cell="start" title={start === null ? startWord : full(start)} className={C.start}><span className={CELL_WORDS}>{start === null ? startWord : shortDay(start)}</span></span>
+          <span data-cell="end" title={bar.closedAt === null ? t.notFinished : full(bar.closedAt)} className={C.end}><span className={CELL_WORDS}>{bar.closedAt === null ? t.notFinished : shortDay(bar.closedAt)}</span></span>
           <span data-cell="status" title={barStateWord(bar)} className={C.status}><StateLine bar={bar} /></span>
           <span data-cell="who" title={bar.who?.role} className={C.who}>
             {bar.who && <><AgentAvatar role={bar.who.role} size={16} decorative /><span className="truncate">{bar.who.role}</span></>}
