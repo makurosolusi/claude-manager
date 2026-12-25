@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Bell, Bot, Cpu, MessageSquare, MessageSquareWarning, Mic, Search, Server, Shield, SlidersHorizontal, Sparkles, Store, Wallet, X, type LucideIcon } from "lucide-react";
+import { Bell, Bot, Cpu, MessageSquare, MessageSquareWarning, Mic, Server, Shield, SlidersHorizontal, Sparkles, Store, Wallet, type LucideIcon } from "lucide-react";
+import { SearchField } from "@/components/search.field.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
@@ -15,11 +16,11 @@ const FOCUS = "focus-ring-inset";
 
 const SAY = words(
   {
-    search: "Search settings", clear: "Clear search", sections: "Settings sections", matching: "Matching settings",
+    search: "Search settings", sections: "Settings sections", matching: "Matching settings",
     none: (q: string) => `No setting matches “${q}”.`,
   },
   {
-    search: "Cari pengaturan", clear: "Hapus pencarian", sections: "Bagian Settings", matching: "Pengaturan yang cocok",
+    search: "Cari pengaturan", sections: "Bagian Settings", matching: "Pengaturan yang cocok",
     none: (q) => `Tidak ada pengaturan yang cocok dengan “${q}”.`,
   },
 );
@@ -46,23 +47,8 @@ export function SettingsNav({ active, rows }: Props) {
   };
   return (
     <div className="flex min-w-0 flex-col gap-3 md:sticky md:top-16">
-      <div role="search" className="relative">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input
-          type="search" value={q} placeholder={t.search} aria-label={t.search} aria-controls="settings-results"
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && results[0]) { e.preventDefault(); go(results[0]); }
-            if (e.key === "Escape") setQ("");
-          }}
-          className="h-11 w-full rounded-md border border-input bg-transparent pr-9 pl-8 text-sm outline-hidden placeholder:text-muted-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50 md:h-8 dark:bg-input/30 [&::-webkit-search-cancel-button]:hidden"
-        />
-        {q && (
-          <button type="button" aria-label={t.clear} onClick={() => setQ("")}
-            className={cn("absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground hover:text-foreground md:size-hit", FOCUS)}>
-            <X aria-hidden className="size-4" />
-          </button>
-        )}
+      <div role="search">
+        <SearchField label={t.search} value={q} onChange={setQ} controls="settings-results" onEnter={() => { if (results[0]) go(results[0]); }} />
       </div>
       {q ? <Results q={q} results={results} onPick={go} /> : (
         <ScrollFade keep='[aria-current="page"]' keepKey={active} className="-mx-4 border-b px-4 md:mx-0 md:overflow-visible md:border-0 md:px-0">
