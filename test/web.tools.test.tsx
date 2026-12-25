@@ -1,0 +1,159 @@
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { ToolCall, ToolRow, ToolUse } from "../src/tools/tools.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { ToolDetail, type ToolDetailProps } from "../src/web/components/tools.detail.tsx";
+import { ToolsList } from "../src/web/components/tools.list.tsx";
+import { ToolsSummary } from "../src/web/components/tools.summary.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { filterOf, filterTools, lastUsed, toolSections, toolStats, toolTitle } from "../src/web/lib/tools.view.ts";
+import { ToolsPage } from "../src/web/pages/tools.page.tsx";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
+
+const NOW = Date.parse("2026-12-25T12:00:00");
+const row = (name: string, over: Partial<ToolRow> = {}): ToolRow => ({
+  name, origin: "claude-code", group: "files", does: { en: `Does ${name}`, id: `Kerja ${name}` }, reach: ["reads"], roles: [{ name: "coder", access: "yes" }], isNew: false, ...over,
+});
+const ROWS = [
+  row("Read"),
+  row("mcp__cm__telegram_photo", { origin: "cm", group: "communication", reach: ["reads", "sends"], isNew: true, roles: [{ name: "coder", access: "no" }, { name: "manager", access: "ask" }] }),
+  row("mcp__other__wipe", { origin: "mcp", server: "other", group: "other", does: null, reach: null, roles: [] }),
+];
+const USED: ToolUse = { name: "Read", total: 434, last30: 20, lastAt: new Date(NOW - 3_600_000).toISOString(), byAgent: [{ name: "coder", n: 434 }], byProject: [{ name: "/Users/x/acme/web", n: 434 }] };
+const USE = new Map([[USED.name, USED]]);
+const filter = (q: string) => filterOf(new URLSearchParams(q));
+const names = (q: string) => filterTools(ROWS, filter(q), USE).map((r) => r.name);
+
+afterEach(() => setCurrentLang("en"));
+
+describe("tools view", () => {
+  test("names read as words", () => {
+    expect([toolTitle("mcp__cm__telegram_photo"), toolTitle("WebFetch"), toolTitle("Read")]).toEqual(["Telegram photo", "Web fetch", "Read"]);
+  });
+  test("filters: new, unused, risky, origin, reach, role and search", () => {
+    expect(names("show=new")).toEqual(["mcp__cm__telegram_photo"]);
+    expect(names("show=unused")).toEqual(["mcp__cm__telegram_photo", "mcp__other__wipe"]);
+    expect(filterTools(ROWS, filter("show=unused"), undefined)).toEqual([]); // nothing is called unused before use is known
+    expect(names("show=risky")).toEqual(["mcp__cm__telegram_photo"]);
+    expect(names("origin=mcp")).toEqual(["mcp__other__wipe"]);
+    expect(names("reach=sends")).toEqual(["mcp__cm__telegram_photo"]);
+    expect(names("role=coder")).toEqual(["Read"]); // "no" is not allowed
+    expect(names("q=telegram+photo")).toEqual(["mcp__cm__telegram_photo"]);
+  });
+  test("sections keep the group order, the undescribed last, and newness moves nothing", () => {
+    const ids = (rows: ToolRow[]) => toolSections(rows).map((s) => s.id);
+    expect(ids(ROWS)).toEqual(["files", "communication", "undescribed"]);
+    expect(ids(ROWS.map((r) => ({ ...r, isNew: !r.isNew })))).toEqual(ids(ROWS));
+  });
+  test("the summary numbers; unused is unknown until use arrives", () => {
+    expect(toolStats(ROWS, USE)).toEqual({ all: 3, fresh: 1, unused: 2, risky: 1 });
+    expect(toolStats(ROWS, undefined).unused).toBeUndefined();
+  });
+  test("last use reads today, yesterday or the age", () => {
+    const ago = (h: number) => lastUsed(new Date(NOW - h * 3_600_000).toISOString(), NOW);
+    expect([ago(1), ago(24), ago(72)]).toEqual(["today", "yesterday", "3d ago"]);
+  });
+});
+
+const list = (use: typeof USE | undefined, useFailed = false) =>
+  renderToStaticMarkup(createElement(ToolsList, { rows: ROWS, use, useFailed, now: NOW, hrefOf: (n: string) => `#/tools?tool=${n}` }));
+
+describe("ToolsList", () => {
+  test("rows say name, purpose, reach in words, use and the new mark", () => {
+    const html = list(USE);
+    for (const part of ["Telegram photo", "Does mcp__cm__telegram_photo", "Sends out", "Only looks", "used 434 times, last today", "never used", ">New<", "from other", "Not described yet", "Not checked yet", 'href="#/tools?tool=Read"', "Used by: Cody"]) expect(html).toContain(part);
+    // A tool that sends is not also called "only looks".
+    expect(html.match(/Only looks/g)).toHaveLength(1);
+  });
+  test("before use arrives the same room is held and nothing is called unused", () => {
+    const html = list(undefined);
+    expect(html).not.toContain("never used");
+    expect(html.match(/min-h-14/g)).toHaveLength(3);
+    expect(list(undefined, true)).toContain("use unknown");
+  });
+  test("Indonesian", () => {
+    setCurrentLang("id");
+    const html = list(USE);
+    for (const part of ["Kerja Read", "Mengirim keluar", "dipakai 434 kali, terakhir hari ini", "Belum dijelaskan"]) expect(html).toContain(part);
+  });
+});
+
+describe("ToolsSummary", () => {
+  const summary = (use: typeof USE | undefined) => renderToStaticMarkup(createElement(ToolsSummary, {
+    rows: ROWS, use, since: use ? "2026-10-14T00:00:00" : undefined, useFailed: false, onRetryUse: () => {}, filter: filter("show=new"), onFilter: () => {},
+  }));
+  test("each number is a filter button, the active one pressed", () => {
+    const html = summary(USE);
+    expect(html).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*>New</);
+    expect(html).toContain("Use is recorded since Oct 14.");
+    expect(html.match(/aria-pressed=/g)).toHaveLength(3);
+  });
+  test("unused waits for use", () => {
+    expect(summary(undefined)).toMatch(/disabled=""[^>]*>(?:(?!<\/button>).)*>…</);
+  });
+});
+
+describe("ToolDetail", () => {
+  const calls: ToolCall[] = [{ at: USED.lastAt, agent: "coder", project: "/Users/x/acme/web", session: "s/1" }];
+  const detail = (over: Partial<ToolDetailProps> = {}) => renderToStaticMarkup(createElement(ToolDetail, {
+    row: row("Read", { told: "Reads a file.", inputs: ["file_path"] }), use: USE, useFailed: false, calls, callsFailed: false, onRetryCalls: () => {}, hideProjects: false, now: NOW, ...over,
+  }));
+  test("purpose, reach, who may, who did, the last uses and the raw text", () => {
+    const html = detail();
+    for (const part of ["Does Read", "It only looks; it changes nothing.", "Who may use it", "Asks you first", "By agent", "By project", "acme/web", 'href="#/sessions/s%2F1"', "What the agent is told", "Reads a file.", "file_path", "Copy name"]) expect(html).toContain(part);
+  });
+  test("privacy hides the projects", () => {
+    expect(detail({ hideProjects: true })).not.toContain("acme/web");
+  });
+  test("an unused and undescribed tool says so plainly; failed uses can be retried", () => {
+    const html = detail({ row: ROWS[2]!, calls: undefined, callsFailed: true });
+    for (const part of ["Nobody has described this tool yet.", "treat it as able to do anything", "Nobody has used it", "The last uses did not load.", "Try again"]) expect(html).toContain(part);
+  });
+});
+
+describe("the page", () => {
+  const realFetch = globalThis.fetch;
+  let restore = () => {};
+  let root: Root;
+  let box: HTMLElement;
+  const puts: string[] = [];
+  let seen = false;
+  beforeAll(() => {
+    restore = installTinyDom();
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      const path = String(url).split("?")[0]!;
+      if (init?.method === "PUT") { puts.push(path); seen = true; return Response.json({}); }
+      if (path === "/api/session") return Response.json({ token: "t" });
+      if (path === "/api/tools") return Response.json(ROWS.map((r) => ({ ...r, isNew: r.isNew && !seen })));
+      if (path === "/api/tools/use") return Response.json({ since: null, tools: [USED] });
+      return Response.json({ on: false });
+    }) as typeof fetch;
+  });
+  afterAll(async () => {
+    flushSync(() => root.unmount());
+    await Bun.sleep(20); // React's scheduler still reads `window` after the last unmount
+    globalThis.fetch = realFetch;
+    resetStore();
+    resetSession();
+    restore();
+  });
+
+  test("shows the rows, saves them as seen once, and keeps the marks for this visit", async () => {
+    resetStore();
+    box = tinyBox();
+    root = createRoot(box);
+    flushSync(() => root.render(createElement(ToolsPage, { dataVersion: 0, params: new URLSearchParams() })));
+    await Bun.sleep(60);
+    flushSync(() => root.render(createElement(ToolsPage, { dataVersion: 1, params: new URLSearchParams() })));
+    await Bun.sleep(30);
+    expect(puts).toEqual(["/api/tools/seen"]);
+    const html = markupOf(box);
+    expect(html).toContain("Telegram photo");
+    expect(html).toContain("used 434 times");
+    expect(html).toContain(">New<");
+  });
+});

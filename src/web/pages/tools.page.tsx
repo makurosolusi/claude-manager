@@ -1,0 +1,95 @@
+import { useEffect, useRef, useState } from "react";
+import { Wrench } from "lucide-react";
+import { EmptyState } from "@/components/empty.state.tsx";
+import { PageHeader } from "@/components/page.header.tsx";
+import { SidePanel } from "@/components/side.panel.tsx";
+import { ToolDetail } from "@/components/tools.detail.tsx";
+import { ToolsList } from "@/components/tools.list.tsx";
+import { ToolsSummary } from "@/components/tools.summary.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { SkeletonBar } from "@/components/ui/skeleton.tsx";
+import type { ToolCall, ToolRow, ToolUseReply } from "../../tools/tools.types.ts";
+import { useApi } from "@/lib/api.client.ts";
+import { read } from "@/lib/api.store.ts";
+import { sendJson } from "@/lib/api.write.ts";
+import { withParams } from "@/lib/hash.route.ts";
+import { useNow } from "@/lib/now.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
+import { TOOLS_API, TOOLS_PATH } from "@/components/tools.tab.note.tsx";
+import { filterOf, filterTools, toolTitle, type ToolFilter } from "@/lib/tools.view.ts";
+import { TOOLS_SAY } from "@/lib/tools.words.ts";
+
+const SEEN_API = `${TOOLS_API}/seen`;
+
+/**
+ * Saves the names as seen once the rows are on screen, then reads the list again so the tab and the next visit drop their marks.
+ * The returned names were new at some point of this visit and keep their mark.
+ */
+function useSeen(rows: ToolRow[] | undefined): ReadonlySet<string> {
+  const fresh = useRef(new Set<string>());
+  const sent = useRef(false);
+  rows?.forEach((r) => { if (r.isNew) fresh.current.add(r.name); });
+  useEffect(() => {
+    if (!rows || sent.current) return;
+    sent.current = true;
+    sendJson("PUT", SEEN_API, undefined, "").then(
+      () => read(TOOLS_API, { force: true }),
+      // Nothing for the owner to do: the marks simply come again on the next visit (a read-only dashboard, say).
+      (err: Error) => console.warn(`save seen tools: ${err.message}`),
+    );
+  }, [rows]);
+  return fresh.current;
+}
+
+/** Team › Tools: what every agent can use, what it can touch, who may and who did. */
+export function ToolsPage({ dataVersion, params }: { dataVersion: number; params: URLSearchParams }) {
+  const say = TOOLS_SAY();
+  const [retry, setRetry] = useState(0);
+  const [useRetry, setUseRetry] = useState(0);
+  const [callsRetry, setCallsRetry] = useState(0);
+  const list = useApi<ToolRow[]>(TOOLS_API, {}, dataVersion + retry);
+  // Counting use is the slower read: once per visit, never on a data tick, and the list does not wait for it.
+  const usage = useApi<ToolUseReply>(`${TOOLS_API}/use`, {}, useRetry);
+  const fresh = useSeen(list.data);
+  const hideProjects = usePrivacy(dataVersion) !== false;
+  const now = useNow();
+
+  const rows = list.data?.map((r) => ({ ...r, isNew: fresh.has(r.name) }));
+  const use = usage.data && new Map(usage.data.tools.map((t) => [t.name, t]));
+  const useFailed = !usage.data && !!usage.error;
+  const filter = filterOf(params);
+  const route = { path: TOOLS_PATH, params };
+  const onFilter = (patch: Partial<ToolFilter>) => location.replace(withParams(route, patch));
+  const close = () => location.replace(withParams(route, { tool: undefined }));
+
+  const open = rows?.find((r) => r.name === params.get("tool"));
+  const recent = useApi<ToolCall[]>(open ? `${TOOLS_API}/recent` : null, { name: open?.name }, callsRetry);
+  const shown = rows && filterTools(rows, filter, use);
+  const group = open && (open.does === null ? say.notDescribedTitle : say.groups[open.group][0]);
+
+  return (
+    <div className="flex min-w-0 flex-col gap-4">
+      <PageHeader title={say.title} icon={Wrench} description={say.what} />
+      {!rows ? (list.error
+        ? <div role="alert" className="flex flex-col items-start gap-3 text-sm">
+            <p>{say.failed} <span className="break-words text-muted-foreground">{list.error.message}</span></p>
+            <Button type="button" variant="outline" size="sm" onClick={() => setRetry((n) => n + 1)}>{say.retry}</Button>
+          </div>
+        : <div role="status" aria-label={say.loading} className="flex flex-col gap-3">
+            <SkeletonBar className="h-20 w-full rounded-lg" />
+            {[0, 1, 2, 3].map((n) => <SkeletonBar key={n} className="h-24 w-full rounded-lg" />)}
+          </div>
+      ) : <>
+        <ToolsSummary rows={rows} use={use} since={usage.data?.since} useFailed={useFailed} onRetryUse={() => setUseRetry((n) => n + 1)} filter={filter} onFilter={onFilter} />
+        {!rows.length ? <EmptyState title={say.emptyTitle} icon={Wrench} />
+          : shown!.length ? <ToolsList rows={shown!} use={use} useFailed={useFailed} now={now} hrefOf={(name) => withParams(route, { tool: name })} />
+          : filter.show === "unused" && !use ? <p role="status" className="text-sm text-muted-foreground">{useFailed ? say.useFailed : say.loading}</p>
+          : <EmptyState title={say.noMatchTitle} line={say.noMatch} action={{ label: say.clear, onClick: () => onFilter({ q: "", show: "", origin: [], reach: [], role: [] }) }} />}
+      </>}
+      <SidePanel open={!!open} title={open ? toolTitle(open.name) : ""} description={group} onClose={close}>
+        {open && <ToolDetail key={open.name} row={open} use={use} useFailed={useFailed} calls={recent.stale ? undefined : recent.data} callsFailed={!!recent.error}
+          onRetryCalls={() => setCallsRetry((n) => n + 1)} hideProjects={hideProjects} now={now} />}
+      </SidePanel>
+    </div>
+  );
+}
