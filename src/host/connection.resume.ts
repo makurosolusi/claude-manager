@@ -16,6 +16,8 @@ export interface ResumeDeps extends Pick<FailoverDeps, "registry" | "port" | "lo
   disposed: () => boolean;
   accepted: ReadonlyMap<string, string>;
   resent: Map<string, string>;
+  /** Entry ids the chat's next spawn avoids, so the note names the connection it really runs on. */
+  avoid: (id: string) => string[];
   /** Back to waiting until `until` (null: the next recheck). */
   park: (job: ParkJob, until: string | null) => void;
 }
@@ -27,7 +29,7 @@ export async function resumeJob(d: ResumeDeps, job: ParkJob): Promise<void> {
     const reg = d.registry;
     const rec = reg.list().find((m) => m.id === id);
     if (d.disposed() || !rec || rec.pid !== null || rec.exit?.reason !== "connection") return;
-    const pick = d.port.pick(new Date(d.now()));
+    const pick = d.port.pick(new Date(d.now()), { avoid: d.avoid(id) });
     if (!pick.entry) return d.park(job, pick.waitUntil); // the target was paused or marked while this waited its turn
     const turn = reg.lastTurnUuid(id);
     if (turn && d.accepted.get(id) !== turn && d.resent.get(id) !== turn) {
@@ -36,7 +38,7 @@ export async function resumeJob(d: ResumeDeps, job: ParkJob): Promise<void> {
         return d.log(`manager ${id}: resent its last turn on the next connection`);
       }
     }
-    const to = d.port.pick(new Date(d.now())).entry?.name ?? "the next connection";
+    const to = d.port.pick(new Date(d.now()), { avoid: d.avoid(id) }).entry?.name ?? "the next connection";
     reg.recordExit(id, { exit: rec.exit, note: failoverNote(job.from, job.why, to) });
     await reg.sendNote(id, crypto.randomUUID());
     d.log(`manager ${id}: resumed on connection ${to}`);

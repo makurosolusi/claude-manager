@@ -52,7 +52,7 @@ function host(o: Opts) {
   const timers: (() => void)[] = [];
   const manual = { set: (fn: () => void) => (timers.push(fn), fn), clear: (h: unknown) => void (timers.includes(h as () => void) && timers.splice(timers.indexOf(h as () => void), 1)) };
   const notices: string[] = [];
-  const turns = new ConnectionFailover({ registry: s.reg, port, log: (l) => log.push(l), notify: () => undefined, announce: (e) => void notices.push(e.kind), now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
+  const turns = new ConnectionFailover({ registry: s.reg, port, chats: s.reg, extraAvoid: (id) => s.reg.visionAvoid(id),log: (l) => log.push(l), notify: () => undefined, announce: (e) => void notices.push(e.kind), now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
   if (o.conns) {
     s.reg.useConnections(port);
     turns.useKept({ keeps: (id) => s.reg.keepsRefused(id), send: async (id) => (await s.reg.resume(id), s.reg.resendRefused(id)) });

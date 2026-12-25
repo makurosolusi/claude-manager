@@ -32,6 +32,8 @@ export interface LastTurn {
 /** Settings env names that route or sign requests: one of them in a settings file overrides the picked connection. */
 const OVERRIDE_NAMES = new Set(["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]);
 const RESTARTED_TEXT = "Restarted to use the current Claude connection";
+/** How long a chat stays off an entry that refused its size. */
+const SIZE_REFUSAL_MS = 24 * 60 * 60_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 /** The entry's real API type (missing reads as Anthropic). */
 const apiOf = (e: ConnEntry): ConnApi => e.api ?? "anthropic";
@@ -90,6 +92,65 @@ export abstract class RegistryConnection extends RegistryCondense {
     }
   }
 
+  /** The entries that refused `rec`'s size and still count: same token, not a day old. Oldest first. */
+  private sizeRefusedRec(rec: ManagerRecord): string[] {
+    const port = this.connections;
+    if (!port || !rec.sizeRefused?.length) return [];
+    const now = this.now().getTime();
+    const entries = port.list().entries;
+    return rec.sizeRefused
+      .filter((r) => now - Date.parse(r.at) < SIZE_REFUSAL_MS && entries.some((e) => e.id === r.entry && port.fp(e) === r.fp))
+      .map((r) => r.entry);
+  }
+
+  /**
+   * Entry ids the next spawn of `rec` avoids: vision and size refusals. Never a stuck chat: with no entry left, the oldest
+   * refusals stop counting first, so the latest one stays avoided as long as another entry is usable.
+   */
+  private avoidRec(rec: ManagerRecord): string[] | undefined {
+    const vision = this.visionAvoidRec(rec) ?? [];
+    let size: string[] = [];
+    try {
+      size = this.sizeRefusedRec(rec);
+      while (size.length && !this.connections!.pick(this.now(), { avoid: [...vision, ...size] }).entry) size.shift();
+    } catch (err) {
+      this.log(`manager ${rec.id}: size refusal check failed, ignoring it: ${msg(err)}`);
+      size = [];
+    }
+    const all = [...vision, ...size];
+    return all.length ? all : undefined;
+  }
+
+  /** `entry` refused `id`'s size: this chat alone stays off it, and off every entry on the same token and address. */
+  noteSizeRefusal(id: string, entry: ConnEntry): void {
+    const port = this.connections;
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!port || !rec) return;
+    const same = port.list().entries.filter((e) => port.fp(e) === port.fp(entry) && e.baseUrl === entry.baseUrl);
+    const at = this.now().toISOString();
+    const older = (rec.sizeRefused ?? []).filter((r) => !same.some((e) => e.id === r.entry));
+    rec.sizeRefused = [...older, ...same.map((e) => ({ entry: e.id, fp: port.fp(e), at }))];
+    this.persist();
+  }
+
+  /** True while `id` stays off an entry that refused its size. */
+  detoured(id: string): boolean {
+    const rec = this.state.managers.find((m) => m.id === id);
+    return !!rec && this.sizeRefusedRec(rec).length > 0;
+  }
+
+  /** The owner picked or tested `entryId`: every chat may use it again. */
+  forgetSizeRefusals(entryId: string): void {
+    let changed = false;
+    for (const rec of this.state.managers) {
+      if (!rec.sizeRefused?.some((r) => r.entry === entryId)) continue;
+      rec.sizeRefused = rec.sizeRefused.filter((r) => r.entry !== entryId);
+      if (!rec.sizeRefused.length) delete rec.sizeRefused;
+      changed = true;
+    }
+    if (changed) this.persist();
+  }
+
   /** The wiring's answer: the failover still has a send to make for `id`, which later messages wait behind. */
   owesTurn: (id: string) => boolean = () => false;
 
@@ -107,7 +168,7 @@ export abstract class RegistryConnection extends RegistryCondense {
     const port = this.connections;
     const rec = this.state.managers.find((m) => m.id === id);
     if (!port || !rec || !port.list().entries.length) return true;
-    const avoid = this.visionAvoidRec(rec);
+    const avoid = this.avoidRec(rec);
     return !!port.pick(this.now(), avoid ? { avoid } : undefined).entry;
   }
 
@@ -137,15 +198,15 @@ export abstract class RegistryConnection extends RegistryCondense {
     const port = this.connections;
     const rec = this.state.managers.find((m) => m.id === id);
     if (!port || !rec || this.childRunning(id) || !port.list().entries.some((e) => e.paused)) return false;
-    const avoid = this.visionAvoidRec(rec);
+    const avoid = this.avoidRec(rec);
     return !port.pick(this.now(), { tryExhausted: true, ...(avoid ? { avoid } : {}) }).entry;
   }
 
-  /** Entry ids a chat must not switch to now (its vision avoid); the failover merges this with its model blocks. */
+  /** Entry ids a chat must not switch to now (vision, size refusals); the failover merges this with its model blocks. */
   visionAvoid(id: string): string[] {
     const rec = this.state.managers.find((m) => m.id === id);
     if (!rec) return [];
-    return this.visionAvoidRec(rec) ?? [];
+    return this.avoidRec(rec) ?? [];
   }
 
   /**
@@ -174,7 +235,7 @@ export abstract class RegistryConnection extends RegistryCondense {
       return port.bare(env);
     }
     const owner = this.ownerTries.has(rec.id);
-    const avoid = this.visionAvoidRec(rec);
+    const avoid = this.avoidRec(rec);
     const pick = port.pick(this.now(), { ...(owner ? { tryExhausted: true } : {}), ...(avoid ? { avoid } : {}) });
     if (!pick.entry) throw noConnectionError(pick.waitUntil, port.list().entries.some((x) => x.paused));
     const e = pick.entry;
@@ -226,7 +287,7 @@ export abstract class RegistryConnection extends RegistryCondense {
     if (!port || !c || c.source.startsWith("settings:")) return false;
     try {
       if (!port.list().entries.length) return c.id !== null;
-      const avoid = this.visionAvoidRec(rec);
+      const avoid = this.avoidRec(rec);
       const next = port.pick(this.now(), avoid ? { avoid } : undefined).entry;
       return next !== null && (next.id !== c.id || port.fp(next) !== c.fp || apiOf(next) !== (c.api ?? "anthropic") || routed(next) !== stampRouted(c) || (stampRouted(c) && !!c.gw && c.gw !== port.env({}, next).ANTHROPIC_BASE_URL));
     } catch (err) {

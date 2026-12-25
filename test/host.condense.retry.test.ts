@@ -177,6 +177,7 @@ describe("he goes on in a new chat", () => {
     const rec = () => s.reg.list().find((m) => m.id === next)!;
     await settle(s);
     await s.until(() => (s.fire(), !s.reg.keepsRefused(next) && rec().lastTurnOk && s.reg.quietChild(next) ? true : undefined), "the message there");
-    expect([count(s, MSG), s.rec().pid]).toEqual([2, null]);
+    // The new chat does not take the old one's avoided connection over: it is refused there once and moves by itself.
+    expect([count(s, MSG), s.rec().pid]).toEqual([3, null]);
   }, 20_000);
 });

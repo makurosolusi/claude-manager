@@ -138,6 +138,8 @@ export interface ManagerRecord {
   waitingOn?: WaitingOn | null;
   /** The Claude connection of the current (or last) child; whether its last turn ended without an error, else why. */
   conn?: ConnStamp;
+  /** The entries this chat stays off because they refused its size: id, token fingerprint and when, oldest first. */
+  sizeRefused?: { entry: string; fp: string | null; at: string }[];
   lastTurnOk?: boolean;
   /** Its last turn answered another device's message (manager.message.ts): Drive wakes it again only after its next real turn. */
   afterMessage?: boolean;

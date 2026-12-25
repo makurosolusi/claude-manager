@@ -26,8 +26,10 @@ export { failoverNote } from "./connection.resume.ts";
 type Job = ParkJob;
 /** Messages the host keeps because a chat was refused with them (host.condense.ts): a resume sends these, not the last turn or a note. */
 export interface KeptMessages { keeps(id: string): boolean; send(id: string): Promise<number> }
-/** One failure the chat moves away from: who, its class, the note's word and the history line's cause. */
-interface Failed { from: ConnRef; cls: TurnErrorClass; why: ParkJob["why"]; cause: ConnSwitchCause; detail?: string; limit?: LimitNote; refused?: true }
+/** What one chat alone stays off (manager.connection.ts): an entry that refused its size. */
+export interface ChatRefusals { noteSizeRefusal(id: string, entry: ConnEntry): void; detoured(id: string): boolean }
+/** One failure the chat moves away from: who, its class, the note's word and the history line's cause. `keepPick`: the current pick stays. */
+interface Failed { from: ConnRef; cls: TurnErrorClass; why: ParkJob["why"]; cause: ConnSwitchCause; detail?: string; limit?: LimitNote; refused?: true; keepPick?: true }
 
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -65,7 +67,7 @@ export class ConnectionFailover {
   private readonly probes: ProbeGate;
   private readonly notices: SwitchNotices;
 
-  constructor(private readonly d: FailoverDeps) {
+  constructor(private readonly d: FailoverDeps & { chats?: ChatRefusals }) {
     this.timers = d.timers ?? REAL_TIMERS;
     this.now = d.now ?? Date.now;
     this.probes = new ProbeGate({ probe: d.probe, log: d.log, now: this.now });
@@ -77,7 +79,7 @@ export class ConnectionFailover {
     this.turns = new TurnResults({ registry: noting, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, hold: (id) => this.hold(id, "turn"), unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
-    const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent, park: (job: Job, until: string | null) => this.parking.park(job, until) };
+    const resume = { ...d, now: this.now, avoid: (id: string) => this.extraAvoid(id),disposed: () => this.disposed, accepted: this.accepted, resent: this.resent, park: (job: Job, until: string | null) => this.parking.park(job, until) };
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => (this.leftBehind(job.id) ? Promise.resolve() : job.refused && this.kept?.keeps(job.id) ? this.resumeKept(job) : resumeJob(resume, job)).finally(() => this.handling.delete(job.id)) });
   }
 
@@ -164,13 +166,17 @@ export class ConnectionFailover {
     return this.handling.has(id) || this.parking.has(id);
   }
 
-  /** `id` was refused as "too long" though it is not: move it off this connection, or wait, marking nothing. False: nothing to move. */
+  /**
+   * `id` was refused as "too long" though it is not: move this chat alone off this connection, or wait, marking nothing.
+   * False: nothing to move.
+   */
   refusedTooLong(id: string): boolean {
     if (this.holds(id)) return true;
     const rec = this.running(id);
     const entry = rec?.conn?.id ? this.d.port.list().entries.find((e) => e.id === rec.conn!.id) : undefined;
     if (!rec || !entry || rec.mode === "terminal") return false;
-    this.away(id, rec, entry, { from: fromRef(rec.conn!), cls: "api", why: "failing", cause: "refused", refused: true }, null);
+    this.guard(id, "noting the refusing connection", () => this.d.chats?.noteSizeRefusal(id, entry)); // before the pick: it avoids this one
+    this.away(id, rec, entry, { from: fromRef(rec.conn!), cls: "api", why: "failing", cause: "refused", refused: true, keepPick: true }, null);
     return true;
   }
 
@@ -179,7 +185,7 @@ export class ConnectionFailover {
     const rec = this.d.registry.list().find((m) => m.id === id);
     if (this.disposed || !rec || rec.pid !== null || rec.exit?.reason !== "connection") return;
     try {
-      const pick = this.d.port.pick(new Date(this.now()));
+      const pick = this.d.port.pick(new Date(this.now()), { avoid: this.extraAvoid(id) });
       if (!pick.entry) return this.parking.park(job, pick.waitUntil); // as resumeJob: the target was paused or marked meanwhile
       this.d.log(`manager ${id}: ${await this.kept!.send(id)} refused message(s) sent again`);
     } catch (err) {
@@ -264,12 +270,19 @@ export class ConnectionFailover {
     return this.parking.release(owner, heal);
   }
 
-  /** The released chats: a timed (or `heal`) release announces it, a timed one also makes the pick current; each is queued. */
+  /**
+   * The released chats: a timed (or `heal`) release announces it, a timed one also makes the pick current; each is queued.
+   * A refused chat does neither, and one that stays off a connection never changes the current pick.
+   */
   private resumeParked(jobs: Job[], entry: ConnEntry, owner: boolean, heal: boolean): void {
-    if (!owner) this.guard("-", "saving the current connection", () => this.d.port.setCurrent(entry.id));
-    const ended = this.notices.outageEnded(); // a heal is told only after an announced all-out (not a capped chat's park)
-    if (!owner || (heal && ended)) {
-      this.notices.emit({ kind: this.notices.toTop(entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.notices.ref(entry), managers: jobs.map((j) => j.id), workers: [] });
+    const others = jobs.filter((j) => !j.refused);
+    if (!owner && others.some((j) => !this.d.chats?.detoured(j.id))) this.guard("-", "saving the current connection", () => this.d.port.setCurrent(entry.id));
+    // a heal is told only after an announced all-out (not a capped chat's park)
+    if (others.length) {
+      const ended = this.notices.outageEnded();
+      if (!owner || (heal && ended)) {
+        this.notices.emit({ kind: this.notices.toTop(entry, null) ? "back-to-primary" : "switch", cause: "429", from: null, to: this.notices.ref(entry), managers: others.map((j) => j.id), workers: [] });
+      }
     }
     for (const job of jobs) {
       this.handling.add(job.id);
@@ -317,7 +330,7 @@ export class ConnectionFailover {
     const from = fromRef(conn);
     const f: Failed = { from, cls, why, cause: seen.cause, ...(seen.limit ? { limit: seen.limit } : {}) };
     this.turns.seen(id, { class: cls, message: `Claude connection ${from.name} ${VERB[why]} the request (${seen.cause})` });
-    const saved = cls !== "rate_limit" ? this.notices.usable(port.pick(at)).entry : null;
+    const saved = cls !== "rate_limit" ? this.notices.usable(port.pick(at, { avoid: this.extraAvoid(id) })).entry : null; // as its next spawn
     if (saved !== null && (saved.id !== conn.id || port.fp(saved) !== conn.fp)) { // replaced meanwhile: nothing to mark
       if (conn.id) this.limits.forget(conn.id); // its reading belonged to the old token
       this.notices.emit({ kind: "switch", cause: seen.cause, from, to: this.notices.ref(saved), ...this.notices.moved(conn.id) });
@@ -327,7 +340,8 @@ export class ConnectionFailover {
     if (!entry) return;
     if (seen.failure.kind === "rejected" && this.probes.enabled && !entry.paused && verdict === undefined) return this.confirm(id, entry, seen);
     if (verdict === "ok") { // the entry works (its check pings the default model): this chat, on its model, may not
-      if (!this.blocks.refused(id, entry, rec.model)) return this.move(id, rec, { ...f, to: entry, waitUntil: null, working: true });
+      const keep = this.d.chats?.detoured(id) && port.pick(at).entry?.id !== entry.id ? { keepPick: true as const } : {};
+      if (!this.blocks.refused(id, entry, rec.model)) return this.move(id, rec, { ...f, ...keep, to: entry, waitUntil: null, working: true });
       f.detail = "again, although a check went through: likely no access to this chat's model";
       return this.away(id, rec, entry, f, null); // blocked, never marked: a recheck ping would clear a mark and loop
     }
@@ -360,11 +374,14 @@ export class ConnectionFailover {
     const at = new Date(this.now());
     const first = port.pick(at).entry?.id === entry.id; // no chat moved off `entry` yet: an unmarked move is announced once
     const marked = failure ? port.mark(entry, failure, at) : null;
-    const pick = this.notices.usable(port.pick(at, { fromTop: true, skipSame: entry, avoid: this.avoid(id, rec.model) })); // a duplicate of the route fails alike
+    // A duplicate of the route fails alike. A refused chat goes where its spawn will: the current pick unless it avoids that.
+    const pick = this.notices.usable(port.pick(at, { fromTop: !f.refused, skipSame: entry, avoid: this.avoid(id, rec.model) }));
     const to = pick.entry;
-    if (marked || (!failure && first && to)) this.notices.emit({ kind: marked && (f.why === "rejected" || f.why === "out of balance") ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id), ...(f.limit?.busy ? { busy: true } : {}), ...(f.limit?.usedPct !== undefined ? { usedPct: f.limit.usedPct } : {}) });
+    if (!f.refused && (marked || (!failure && first && to))) this.notices.emit({ kind: marked && (f.why === "rejected" || f.why === "out of balance") ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id), ...(f.limit?.busy ? { busy: true } : {}), ...(f.limit?.usedPct !== undefined ? { usedPct: f.limit.usedPct } : {}) });
     if (!to && !f.refused) this.notices.allOut(f.from, f.cause, entry.id); // one chat's refusal says nothing about the rest
-    this.move(id, rec, { ...f, to, waitUntil: pick.waitUntil });
+    // A chat that stays off a connection and fails elsewhere than the current pick is on a way of its own.
+    const keep = !first && this.d.chats?.detoured(id) ? { keepPick: true as const } : {};
+    this.move(id, rec, { ...f, ...keep, to, waitUntil: pick.waitUntil });
   }
 
   /** Stops the chat and resumes it on `to` through the queue; with none, or past the switch cap, it is parked. */
@@ -381,7 +398,7 @@ export class ConnectionFailover {
     if (capped) [to, waitUntil] = [null, this.parking.earliestReset(new Date(this.now()))];
     else this.switches.set(id, n);
     this.handling.add(id);
-    if (to && !m.replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
+    if (to && !m.replaced && !m.keepPick) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
     const job: Job = { id, from: m.from.name, why: m.why, ...(m.refused ? { refused: true as const } : {}) };
     const failed = `Claude connection ${m.from.name} ${VERB[m.why]} the request (${m.cause}${m.detail ? `, ${m.detail}` : ""})`;
     const parked = capped ? `Claude connections failed ${n - 1} times this turn` : m.why === "failing" ? "No other Claude connection answers" : paused ? "No Claude connection is usable (paused or used up)" : "Every Claude connection is exhausted";

@@ -73,7 +73,7 @@ export function expiryTick(port: ConnectionsPort, store: RemindedStore, notify: 
 /** A newer latest model moved an auto tier: settings.json is rewritten under the config lock, from the config as saved. */
 const reapplyTiers = () => withConfigLock(async () => void (await reapplyAll(await loadConfig())));
 
-type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnections">;
+type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnections"> & Partial<Pick<ManagerRegistry, "forgetSizeRefusals">>;
 
 /**
  * The owner's pick (`connections.use`): sticky current, then the hot swap of every running session on another connection,
@@ -85,7 +85,10 @@ export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idO
   const to = findEntry(port.list(), idOrName);
   if (port.health(to, now).status === "dead") throw new CliError(`${to.name} was rejected (401/403); replace its token in Settings › Claude › Connections first`, 1, "conflict");
   const from = port.pick(now).entry;
-  if (to.paused && (o.cause ?? "owner") === "owner") port.resume(to, now);
+  if ((o.cause ?? "owner") === "owner") {
+    if (to.paused) port.resume(to, now);
+    reg.forgetSizeRefusals?.(to.id); // his pick goes for every chat
+  }
   port.setCurrent(to.id);
   const moved = reg.list().filter((m) => m.pid !== null && reg.connStale(m)).map((m) => m.id);
   const applied = await reg.applyConnections();
@@ -177,7 +180,10 @@ export function wireConnections(reg: ManagerRegistry, o: {
     return h.status === "exhausted" && h.until ? Date.parse(h.until) : null;
   };
   const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, facts, topUntil, store: o.alertStore ?? fileAlertStore(), log: o.log });
-  const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
+  // Optional calls: a test wires a registry without them.
+  const own = reg as Partial<ManagerRegistry>;
+  const chats = { noteSizeRefusal: (id: string, e: ConnEntry) => own.noteSizeRefusal?.(id, e), detoured: (id: string) => own.detoured?.(id) ?? false };
+  const failover = new ConnectionFailover({ chats, registry: reg, port,log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
   reg.owesTurn = (id) => failover.owes(id);
   failover.useKept({ keeps: (id) => reg.keepsRefused(id), send: async (id) => (await reg.resume(id), reg.resendRefused(id)) });
   const learnedWindow = (id: string) => guarded("the learned window", null, () => {
@@ -246,6 +252,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
         if (errorClass !== null && errorClass !== undefined && !ERROR_CLASSES.has(errorClass)) throw new CliError(`errorClass: expected one of ${[...ERROR_CLASSES].join(", ")} or null`);
         const entry = findEntry(port.list(), id);
         port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date(), true);
+        if (ok) own.forgetSizeRefusals?.(entry.id);
         if (ok) failover.tested(entry.id); // its marks and model blocks are gone: parked chats go now
         if (ok) reg.pumpLine?.(); // messages held by a pause
         if (ok) later("the vision check after a test", refreshCaps(port, capsStore, { log: o.log }));
