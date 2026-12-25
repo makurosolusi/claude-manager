@@ -17,6 +17,8 @@ import { fuzzyScore, wordHit, wordsOf } from "./palette.match.ts";
 import type { PaletteItem } from "./palette.sources.ts";
 import { fetchReminders, fmtDueExact, type Reminder } from "./reminders.client.ts";
 import { fetchTasks } from "./tasks.client.ts";
+import { titleFirst } from "../../tasks/search.match.ts";
+import { TASKS_PAGE_MAX } from "../../tasks/tasks.types.ts";
 import { listRoots, type WorkspaceRoot } from "./workspace.client.ts";
 import { useProjectSearch } from "./workspace.files.search.ts";
 import { offeredFileOpener } from "./palette.actions.ts";
@@ -111,7 +113,7 @@ export function usePaletteFound(query: string, managers: readonly ManagerRow[], 
   const memory = useMemorySearch(q);
   const roots = useOnce(listRoots);
   const reminders = useOnce(() => fetchReminders("open").then((r) => r.items));
-  const tasks = useAsked(q, (x) => fetchTasks({ q: x, docs: "hide", limit: MAX.tasks }).then((p) => taskRows(p.items)));
+  const tasks = useAsked(q, (x) => fetchTasks({ q: x, docs: "hide", limit: TASKS_PAGE_MAX }).then((p) => taskRows(titleFirst(x, p.items))));
   const notes = useAsked(q, (x) => listNotes({ q: x, limit: MAX.notes }).then((p) => p.items.map((n): PaletteItem => ({ id: `n:${n.id}`, group: "Notes", label: n.title.trim() || n.excerpt?.split("\n")[0]?.trim() || noteHeading(""), hint: "Note", href: hashHref("/notes", { id: n.id }), icon: NotebookPen }))));
   const open = offeredFileOpener();
   const files = useProjectSearch(root ?? "", open && root ? q : "");

@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 import { ChartGantt, LayoutGrid, List, Plus, SlidersHorizontal } from "lucide-react";
 import { SearchField } from "@/components/search.field.tsx";
+import { FIND_WORDS } from "@/components/search.results.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -39,18 +40,18 @@ interface Props {
 
 const SAY = words(
   {
-    views: "Views", search: "Search tasks", filters: "Filters", project: "Project", allProjects: "All projects", manager: "Manager", allManagers: "All managers", agent: "Agent", allAgents: "All agents",
+    views: "Views", filters: "Filters", project: "Project", allProjects: "All projects", manager: "Manager", allManagers: "All managers", agent: "Agent", allAgents: "All agents",
     machines: "Machines", thisMachine: "This machine", allMachines: "All machines", layout: "Layout", board: "Board", list: "List", timeline: "Timeline", create: "New task",
   },
   {
-    views: "Tampilan", search: "Cari tugas", filters: "Filter", project: "Proyek", allProjects: "Semua proyek", manager: "Manager", allManagers: "Semua manager", agent: "Agent", allAgents: "Semua agent",
+    views: "Tampilan", filters: "Filter", project: "Proyek", allProjects: "Semua proyek", manager: "Manager", allManagers: "Semua manager", agent: "Agent", allAgents: "Semua agent",
     machines: "Mesin", thisMachine: "Mesin ini", allMachines: "Semua mesin", layout: "Tata letak", board: "Board", list: "List", timeline: "Timeline", create: "Tugas baru",
   },
 );
 
 /** The Tasks command row: view tabs, search (`/`), one Filters popover, Board or List, and New task (`n`). Wraps on a phone. */
 export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, allProjects = false, managerIds, labelOf, agents, machines, onNew }: Props) {
-  // On the timeline only the project choice acts: no search, and the popover holds nothing else.
+  // On the timeline only the project choice and the search act: the popover holds nothing else.
   const timeline = f.mode === "timeline";
   const n = filterCount(timeline ? { thisProject: allProjects || f.thisProject, manager: "", agent: "", allMachines: false } : allProjects ? { ...f, thisProject: true } : f);
   const say = SAY();
@@ -65,7 +66,7 @@ export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, al
           ))}
         </div>
       </ScrollFade>
-      {!timeline && <SearchField ref={searchRef} shortcut label={say.search} value={q} onChange={setQ} className="min-w-40 flex-1" />}
+      <SearchField ref={searchRef} shortcut label={FIND_WORDS().tasks} value={q} onChange={setQ} className="min-w-40 flex-1" />
       {!(timeline && allProjects) && <details className="relative">
         <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border px-3 text-sm hover:bg-accent focus-ring max-sm:min-h-11">
           <SlidersHorizontal aria-hidden className="size-4" />{say.filters}{n > 0 && <span className="tabular-nums">({n})</span>}

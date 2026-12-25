@@ -1,4 +1,8 @@
+import { useEffect, useRef } from "react";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
+import { FIND_WORDS, SEARCH_DEBOUNCE_MS } from "@/components/search.results.tsx";
+import { SearchField } from "@/components/search.field.tsx";
+import { pageKey } from "@/lib/tasks.board.keys.ts";
 import { isHostDownText } from "@/lib/host.down.ts";
 import { JourneyProjects } from "@/components/journey.timeline.projects.tsx";
 import { JourneyTimeline } from "@/components/journey.timeline.view.tsx";
@@ -6,11 +10,11 @@ import { RequestDetails } from "@/components/requests.details.tsx";
 import { REQUESTS_NAME, REQUESTS_REGION_ID } from "@/components/requests.toggle.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { REQUESTS_POLL_MS, RequestsView } from "@/components/workspace.dock.requests.tsx";
+import { REQUESTS_POLL_MS, RequestsList } from "@/components/workspace.dock.requests.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
-import { ALL_PROJECTS, readPageOne, useRequestsState } from "@/lib/requests.store.ts";
+import { ALL_PROJECTS, readPageOne, searchKey, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { rangeOf, rangeParams } from "@/lib/tasks.route.ts";
@@ -53,8 +57,22 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
   const key = project ?? "";
   const timeline = isRequestsTimeline(params);
   const range = rangeOf(params);
-  const s = useRequestsState(key);
-  const read = useDockRead(() => readPageOne(key), { on: !!project && !timeline, ms: REQUESTS_POLL_MS, key });
+  const q = params.get("q") ?? "";
+  // While he searches, everything below reads the search's own copy.
+  const listKey = searchKey(key, q);
+  const s = useRequestsState(listKey);
+  const read = useDockRead(() => readPageOne(listKey), { on: !!project && !timeline, ms: REQUESTS_POLL_MS, key: listKey });
+  const search = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (pageKey(e.key, { tag: el?.tagName ?? "", editable: !!el?.isContentEditable, mod: e.ctrlKey || e.metaKey || e.altKey }) !== "search" || !search.current) return;
+      e.preventDefault();
+      search.current.focus();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, []);
   const hidePaths = usePrivacy();
   const t = REQUEST_WORDS();
   const askFor = (row: RequestRow) => {
@@ -62,14 +80,16 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
     // Pointed at after the move, so the message carries the page it is written on.
     return href === undefined ? undefined : () => { location.hash = href; pickTask(row.id!, row.title); };
   };
-  const show = (on: boolean, next: JourneyRange = range) => location.replace(viewHref(on ? { mode: "timeline", ...rangeParams(next) } : {}));
+  const show = (on: boolean, next: JourneyRange = range, find = q) =>
+    location.replace(viewHref({ ...(on ? { mode: "timeline", ...rangeParams(next) } : {}), ...(find ? { q: find } : {}) }));
+  const setQ = (find: string) => show(timeline, range, find);
   // The timeline's row has already pointed at the request when this runs.
   const askOn = (row: TimelineRow, place?: ProjectPlace) => {
     const href = askHref({ managerId: row.managerId, chatOpen: !!row.chatOpen, place });
     return href === undefined ? undefined : () => { location.hash = href; };
   };
   const details = (row: TimelineRow, root: string) => <RequestDetails row={row} hidePaths={hidePaths} now={Date.now()} project={root} />;
-  const shared = { kind: "requests", range, onRange: (next: JourneyRange) => show(true, next), hidePaths } as const;
+  const shared = { kind: "requests", range, onRange: (next: JourneyRange) => show(true, next), hidePaths, q } as const;
   const tab = (on: boolean, label: string) => (
     <button type="button" aria-pressed={timeline === on} onClick={() => show(on)} className={cn("min-h-9 cursor-pointer rounded-md border px-3 text-sm max-sm:min-h-11", timeline === on ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent", FOCUS)}>{label}</button>
   );
@@ -80,6 +100,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
         <div role="group" aria-label={SAY().layout} className="ml-auto flex gap-1">{tab(false, SAY().list)}{tab(true, SAY().timeline)}</div>
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}
       </div>
+      <SearchField ref={search} shortcut label={FIND_WORDS().requests} value={q} onChange={setQ} debounce={SEARCH_DEBOUNCE_MS} className={cn("mx-auto w-full shrink-0", !timeline && "max-w-5xl")} />
       {timeline && project && (
         <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
           {project === ALL_PROJECTS
@@ -96,7 +117,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
           <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>
         </div>
       )}
-      {!timeline && (s.days.length > 0 || !s.failed) && <RequestsView project={key} hidePaths={hidePaths} readOnly={readOnly} askFor={askFor} />}
+      {!timeline && (s.days.length > 0 || !s.failed) && <RequestsList project={listKey} hidePaths={hidePaths} readOnly={readOnly} askFor={askFor} onClear={() => { setQ(""); search.current?.focus(); }} />}
     </section>
   );
 }

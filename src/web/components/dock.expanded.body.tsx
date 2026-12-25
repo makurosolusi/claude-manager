@@ -1,5 +1,6 @@
 import { flushSync } from "react-dom";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
+import type { CardSearch } from "@/components/search.results.tsx";
 import { RequestsView } from "@/components/workspace.dock.requests.tsx";
 import { Results } from "@/components/workspace.dock.images.tsx";
 import type { DockData } from "@/components/workspace.dock.tsx";
@@ -20,7 +21,7 @@ import type { DockCardId } from "@/lib/workspace.layout.ts";
  * What an expanded dock panel shows: the same content as the card, with room (Working now with the whole team, Work the board).
  * What opens a drawer or another page first closes the expanded layer, so a modal never sits on a modal.
  */
-export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockData; files: FilesPrefsApi }) {
+export function ExpandedBody({ id, data, files, search }: { id: DockCardId; data: DockData; files: FilesPrefsApi; /** Its button is in the layer's header. */ search?: CardSearch }) {
   const layer = useExpandedLayer();
   const leave = <A extends unknown[]>(fn?: (...a: A) => void) => fn && ((...a: A) => { layer?.close(); fn(...a); });
   const run = { ...data.run, onOpenShell: leave(data.run.onOpenShell), onOpenWorker: leave(data.run.onOpenWorker) };
@@ -28,9 +29,9 @@ export function ExpandedBody({ id, data, files }: { id: DockCardId; data: DockDa
   const onAsk = data.onAsk && (() => { flushSync(() => layer?.close()); data.onAsk!(); });
   switch (id) {
     case "now": return <><NowBody run={run} team={team} panel />{team && <TeamView {...team} className="w-full rounded-lg border" />}</>;
-    case "requests": return <RequestsView project={data.root} hidePaths={data.hidePaths} readOnly={data.run.readOnly === true} onAsk={onAsk} />;
+    case "requests": return <RequestsView project={data.root} hidePaths={data.hidePaths} readOnly={data.run.readOnly === true} onAsk={onAsk} search={search} />;
     case "browser": return <BrowserPanel />;
-    case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} onAsk={data.run.readOnly ? undefined : onAsk} roomy />;
+    case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} onAsk={data.run.readOnly ? undefined : onAsk} roomy search={search} />;
     case "people": return <PeoplePanel />;
     case "coming": return <ComingPanel />;
     case "learning": return <LearningPanel />;

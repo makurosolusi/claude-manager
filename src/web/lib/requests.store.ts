@@ -2,6 +2,7 @@
 // only: it never drops older days, moves the open row or folds anything.
 import { useSyncExternalStore } from "react";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage } from "../../tasks/requests.types.ts";
+import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
 import type { SmartFilter } from "./requests.filter.ts";
 // The task reads check the page token: a bare getJson is refused with 403.
 import { getJsonWithToken } from "@/lib/workspace.files.ts";
@@ -9,8 +10,29 @@ import { getJsonWithToken } from "@/lib/workspace.files.ts";
 const REQUESTS_PATH = "/api/tasks/requests";
 /** The store key for the requests of every project: its own copy, never shared with one project's card. */
 export const ALL_PROJECTS = "*";
-const readPage = (project: string, more: { before?: string } = {}): Promise<RequestsPage> =>
-  getJsonWithToken<RequestsPage>(REQUESTS_PATH, { ...(project === ALL_PROJECTS ? { all: "1" } : { project }), tz: timeZone(), ...more });
+
+/** The store key of a search: its own copy, so the project's list is untouched and back at once when the search is cleared. */
+export const searchKey = (project: string, q: string): string => (searchWords(q).length ? `${project}\n${q.trim()}` : project);
+/** The search of a store key, "" for a plain list. */
+export const queryOf = (key: string): string => (key.includes("\n") ? key.slice(key.indexOf("\n") + 1) : "");
+
+async function readPage(key: string, more: { before?: string } = {}): Promise<RequestsPage> {
+  const project = key.split("\n", 1)[0]!;
+  const q = queryOf(key);
+  const page = await getJsonWithToken<RequestsPage>(REQUESTS_PATH, { ...(project === ALL_PROJECTS ? { all: "1" } : { project }), tz: timeZone(), ...more, ...(q ? { q } : {}) });
+  return q && page.matched === undefined ? narrowed(page, searchWords(q)) : page;
+}
+
+/** An older host ignores `q`: its page is cut down here by what a row says, and its totals are left out. */
+function narrowed(page: RequestsPage, find: readonly string[]): RequestsPage {
+  const rows = (list: readonly RequestRow[]) => list.filter((r) => matchesSearch(find, r.id, r.title, r.label));
+  const { closed: _all, openEarlier, ...rest } = page;
+  return {
+    ...rest,
+    days: page.days.map((d) => ({ ...d, rows: rows(d.rows), talks: d.talks.filter((t) => matchesSearch(find, null, t.text)) })),
+    ...(openEarlier ? { openEarlier: rows(openEarlier) } : {}),
+  };
+}
 
 export const readDetail = (id: number): Promise<RequestDetail> => getJsonWithToken<RequestDetail>(`${REQUESTS_PATH}/${id}`);
 
@@ -45,13 +67,17 @@ export interface RequestsState {
   heldOpen: boolean;
   /** All closed requests of the project; absent from an older host. */
   closed?: RequestsPage["closed"];
+  /** A search only: how many match, as the host counted them. */
+  matched?: number;
 }
 
 const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all", heldOpen: false };
+/** A search shows every match, so nothing starts folded. */
+const FOUND: RequestsState = { ...EMPTY, heldOpen: true, earlierOpen: true };
 const states = new Map<string, RequestsState>();
 const subs = new Set<() => void>();
 
-export const requestsState = (project: string): RequestsState => states.get(project) ?? EMPTY;
+export const requestsState = (project: string): RequestsState => states.get(project) ?? (queryOf(project) ? FOUND : EMPTY);
 export function patchRequests(project: string, patch: Partial<RequestsState>): void {
   states.set(project, { ...requestsState(project), ...patch });
   subs.forEach((f) => f());
@@ -94,10 +120,10 @@ export function useRequestsState(project: string): RequestsState {
 
 const newestFirst = (days: Iterable<RequestDay>): RequestDay[] => [...days].sort((a, b) => b.day.localeCompare(a.day));
 
-/** Today and the newest earlier day open, older ones folded; a day already decided keeps what it has. */
-function decide(opened: RequestsState["opened"], days: readonly RequestDay[], today: string): RequestsState["opened"] {
+/** Today and the newest earlier day open, older ones folded (in a search all open); a day already decided keeps what it has. */
+function decide(opened: RequestsState["opened"], days: readonly RequestDay[], today: string, every: boolean): RequestsState["opened"] {
   const earlier = days.find((d) => d.day < today)?.day;
-  return Object.fromEntries(days.map((d) => [d.day, opened[d.day] ?? (d.day === today || d.day === earlier)]));
+  return Object.fromEntries(days.map((d) => [d.day, opened[d.day] ?? (every || d.day === today || d.day === earlier)]));
 }
 
 /** A fresh page one: it replaces its own days, everything older stays. */
@@ -108,7 +134,7 @@ export function takePage(project: string, page: RequestsPage, today = dayOf(Date
   const fresh = new Map(openEarlier.map((r) => [r.key, r]));
   const kept = s.days.filter((d) => d.day < from).map((d) => ({ ...d, rows: d.rows.map((r) => fresh.get(r.key) ?? r) }));
   const days = [...page.days, ...kept];
-  patchRequests(project, { loaded: true, failed: false, closed: page.closed, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today) } });
+  patchRequests(project, { loaded: true, failed: false, closed: page.closed, matched: page.matched, days, openEarlier, firstFrom: from, next: s.older && kept.length ? s.next : page.next, older: s.older && kept.length > 0, opened: { ...s.opened, ...decide(s.opened, days, today, !!queryOf(project)) } });
 }
 
 /** An older page joins at the bottom; its days are folded unless one is already the newest earlier day. */
@@ -117,7 +143,7 @@ export function takeOlder(project: string, page: RequestsPage, today = dayOf(Dat
   const byDay = new Map(s.days.map((d) => [d.day, d]));
   for (const d of page.days) byDay.set(d.day, d);
   const days = newestFirst(byDay.values());
-  patchRequests(project, { days, next: page.next, older: true, opened: { ...s.opened, ...decide(s.opened, days, today) } });
+  patchRequests(project, { days, next: page.next, older: true, opened: { ...s.opened, ...decide(s.opened, days, today, !!queryOf(project)) } });
 }
 
 /** Reads page one into the store; a failure is noted there and thrown on. */

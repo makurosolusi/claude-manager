@@ -1,6 +1,7 @@
 // Pure helpers of the Workspace Tasks tab: URL <-> filters, columns, tones, the remote merge and formatting. No React, no fetch.
 import { nameUrl } from "../../nodes/remotes.label.ts";
-import { PRIORITY_LABELS, REVIEW_STALE_MS, TASK_STATUSES, taskRef, type Task, type TaskDigest, type TaskListItem, type TaskPriority, type TaskStatus } from "../../tasks/tasks.types.ts";
+import { PRIORITY_LABELS, REVIEW_STALE_MS, TASK_STATUSES, type Task, type TaskDigest, type TaskListItem, type TaskPriority, type TaskStatus } from "../../tasks/tasks.types.ts";
+import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt, fmtTokens } from "./format.ts";
 import { words } from "../../lang/lang.ts";
@@ -149,14 +150,14 @@ export function remoteHref(label: string | null, port: number | null, tunnelOn: 
 
 /** Open tasks of the remotes that pass the filters (status, manager, agent and text; project ids differ per machine, so no project filter). */
 export function remoteRows(sources: readonly RemoteSource[], f: TaskFilters): RemoteRow[] {
-  const q = f.q.trim().toLowerCase();
+  const find = searchWords(f.q);
   const rows: RemoteRow[] = [];
   for (const s of sources) {
     for (const task of s.digest?.open ?? []) {
       if (f.statuses.length && !f.statuses.includes(task.status)) continue;
       if (f.manager && task.managerId !== f.manager) continue;
       if (f.agent && task.assigneeName !== f.agent) continue;
-      if (q && !`${task.title} ${taskRef(task.id)}`.toLowerCase().includes(q)) continue;
+      if (!matchesSearch(find, task.id, task.title)) continue;
       rows.push({ machine: s.alias || s.name, href: remoteHref(s.label, s.port, s.tunnelOn, task.id), task });
     }
   }

@@ -2,6 +2,7 @@ import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { ProjectPlace } from "../tasks/requests.types.ts";
+import { matchesSearch, searchWords } from "../tasks/search.match.ts";
 import { getTask } from "../tasks/tasks.store.ts";
 import { isOpen, type RunOutcome, type TaskStatus } from "../tasks/tasks.types.ts";
 import {
@@ -10,7 +11,7 @@ import {
 } from "../tasks/timeline.types.ts";
 import { plain } from "./journey.build.ts";
 import { projectScopes } from "./project.scope.ts";
-import { OWNER_REQUEST, reading, type ChatOf } from "./requests.host.ts";
+import { OWNER_REQUEST, reading, requestTexts, type ChatOf } from "./requests.host.ts";
 import { buildTimeline, type TimelineHistoryInput, type TimelineQuestionInput, type TimelineRunInput, type TimelineTaskInput } from "./timeline.build.ts";
 
 // The timeline of requests and tasks (docs/plans/journey-pages-build.md): one project's rows with their whole life, and one
@@ -161,14 +162,26 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
   });
 }
 
+/** The ids among the rows of `where` that a search keeps, looking where the lists look (requests.host.ts, tasks.store.ts). */
+function matching(db: Database, kind: TimelineKind, where: string, binds: [string, number, number], find: readonly string[]): number[] {
+  const texts = kind === "requests" ? requestTexts(db, binds[0]) : null;
+  return db.query<{ id: number; title: string; label: string | null; body: string | null }, [string, number, number]>(`SELECT id, title, label, body FROM tasks WHERE ${where}`)
+    .all(...binds)
+    .filter((t) => matchesSearch(find, t.id, ...(texts ? texts.get(t.id)! : [t.title, t.label, t.body])))
+    .map((t) => t.id);
+}
+
 /**
  * `tasks.timeline`: the rows of one project that lived in the range, open ones first, then newest first; `state` narrows the rows,
- * `cursor` is the `next` of the previous page. Without a cursor the page holds every open row, up to TIMELINE_OPEN_MAX.
+ * `q` keeps what matches a search, `cursor` is the `next` of the previous page. Without a cursor the page holds every open row,
+ * up to TIMELINE_OPEN_MAX.
  */
 export function timelinePage(
-  db: Database, chatOf: ChatOf, a: { project?: unknown; kind?: unknown; from?: unknown; to?: unknown; cursor?: unknown; state?: unknown }, now: number,
+  db: Database, chatOf: ChatOf, a: { project?: unknown; kind?: unknown; from?: unknown; to?: unknown; cursor?: unknown; state?: unknown; q?: unknown }, now: number,
 ): TimelinePage {
   const { project } = a;
+  if (a.q !== undefined && typeof a.q !== "string") throw new CliError("q must be a string");
+  const find = searchWords(a.q);
   const state = TIMELINE_FILTERS.find((s) => s === a.state);
   if (a.state !== undefined && !state) throw new CliError("state must be open, done or cancelled");
   if (typeof project !== "string" || !project) throw new CliError("project must be set");
@@ -186,12 +199,14 @@ export function timelinePage(
   ).get(projects, to, from)!;
   const holdsOpen = !cursor && (!state || state === "open");
   const limit = holdsOpen ? Math.max(TIMELINE_PAGE, Math.min(counts.open, TIMELINE_OPEN_MAX)) : TIMELINE_PAGE;
-  const found = db.query<StoredRow, [string, number, number, number, number, number, number]>(
+  const narrowed = `${where}${state ? ` AND ${PICKED[state]}` : ""}`;
+  const matches = find.length ? matching(db, kind, narrowed, [projects, to, from], find) : null;
+  const found = db.query<StoredRow, (string | number)[]>(
     `SELECT ${TASK_FIELDS}, (${OWNER_REQUEST}) AS owner, (${CLOSED}) AS closed FROM tasks
-      WHERE ${where}${state ? ` AND ${PICKED[state]}` : ""}
+      WHERE ${narrowed}${matches ? ` AND id ${IN_LIST}` : ""}
         AND ((${CLOSED}) > ? OR ((${CLOSED}) = ? AND id < ?))
       ORDER BY closed, id DESC LIMIT ?`,
-  ).all(projects, to, from, after, after, afterId, limit + 1);
+  ).all(projects, to, from, ...(matches ? [JSON.stringify(matches)] : []), after, after, afterId, limit + 1);
   const page = found.slice(0, limit);
   const last = page.at(-1);
   return {
@@ -200,6 +215,7 @@ export function timelinePage(
     next: found.length > limit && last ? `${last.closed}:${last.id}` : null,
     counts,
     knownFrom: db.query<{ at: number | null }, [string]>(TIMELINE_SQL.knownFrom).get(projects)!.at,
+    ...(matches ? { matched: matches.length } : {}),
   };
 }
 

@@ -2,6 +2,7 @@ import { useCallback, useId, useState } from "react";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
 import { smartEntries, SmartList } from "@/components/requests.smart.list.tsx";
+import { MatchLine, NothingMatches, type CardSearch } from "@/components/search.results.tsx";
 import { SmartHead } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
@@ -13,8 +14,8 @@ import { NothingNow, StaleNote, type CardView } from "@/components/workspace.doc
 import { cardEntries, RequestsPaged } from "@/components/workspace.dock.requests.paged.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useNow } from "@/lib/now.ts";
-import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
-import { loadOlder, openFromEarlier, patchRequests, readPageOne, setRequestsMode, useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
+import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
+import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, searchKey, setRequestsMode, useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { Journey } from "../../board/journey.types.ts";
@@ -34,9 +35,25 @@ export interface RequestsViewProps {
   journeys?: readonly Journey[];
 }
 
-/** Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages. */
-export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll }: RequestsViewProps & { scroll?: boolean }) {
+/** The list with the box of the header's search above it, for the card and the expanded view. A search has its own copy (searchKey). */
+export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?: boolean; search?: CardSearch }) {
+  const key = searchKey(props.project ?? "", search?.q ?? "");
+  useDockRead(() => readPageOne(key), { on: !!props.project && !!queryOf(key), ms: REQUESTS_POLL_MS, key });
+  return (
+    <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
+      {search?.field}
+      <RequestsList {...props} project={key} onClear={search?.clear} />
+    </div>
+  );
+}
+
+/**
+ * Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages.
+ * `project` is a store key, so it may be a search's.
+ */
+export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll, onClear }: RequestsViewProps & { scroll?: boolean; onClear?: () => void }) {
   const s = useRequestsState(project);
+  const q = queryOf(project);
   const mode = useRequestsMode();
   const smart = mode === "smart";
   const now = useNow();
@@ -58,14 +75,21 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   const paged = smart ? smartEntries(s, now).length > 0 : !!scroll && cardEntries(s).length > 0;
   const part = (key: SmartPick) => ({ key, label: t.pick[key], count: counts[key] });
   const listKey = `${project} ${s.filter}`;
-  if (s.days.length === 0) {
-    if (s.loaded) return <NothingNow>{t.empty}</NothingNow>;
-    if (!s.failed) return <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>;
-    // In the card the note above says it.
-    return scroll ? null : <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>;
+  // An older host counts nothing: while it has older pages the number is not known.
+  const found = !q ? null : s.matched ?? (s.next ? null : knownRows(s).length + s.days.reduce((n, d) => n + d.talks.length, 0));
+  const none = s.loaded && found === 0;
+  if (none || s.days.length === 0) {
+    const line = none ? <NothingMatches q={q} onClear={onClear} />
+      : s.loaded ? <NothingNow>{t.empty}</NothingNow>
+      : !s.failed ? <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>
+      // In the card the note above says it, of the plain list only.
+      : scroll && !q ? null : <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>;
+    // The same column as the list and the box above it.
+    return line && <div className="mx-auto w-full max-w-5xl min-w-0">{line}</div>;
   }
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
+      {found !== null && found > 0 && <MatchLine q={q} n={found} />}
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && (
         <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
           shown={[{ ...part("needs"), tone: "warning" }, { ...part("lying"), tone: "danger" }, { ...part("running"), tone: "info" }, { ...part("check"), tone: "success" }]}
@@ -89,7 +113,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
           : paged ? <RequestsPaged key={listKey} project={project} s={s} ctx={ctx} />
           : filtered
           ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} ctx={ctx} />)
-          : s.days.map((d) => <Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
+          : s.days.filter((d) => !q || d.rows.length || d.talks.length).map((d) =><Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
         {filtered && matched.length === 0 && !older && (
           <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
             <p role="status" className="text-xs text-muted-foreground">{t.noMatch}</p>
@@ -108,7 +132,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
 }
 
 /** The widget as the column sees it. A request the board sees change makes it read again at once. */
-export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps): CardView {
+export function useRequestsCard(on: boolean, journeys: readonly Journey[] | undefined, props: RequestsViewProps, search?: CardSearch): CardView {
   const { project = "" } = props;
   const states = journeys?.map((j) => `${j.requestId}:${j.state}`).join() ?? "";
   const s = useRequestsState(project);
@@ -120,10 +144,11 @@ export function useRequestsCard(on: boolean, journeys: readonly Journey[] | unde
   return {
     facts,
     meta: open > 0 ? t.open(open) : "",
+    tool: project ? search?.button : undefined,
     body: (
       <>
         <StaleNote what={t.list} facts={facts} onRetry={() => void read.reload()} />
-        <RequestsView {...props} journeys={journeys} scroll />
+        <RequestsView {...props} journeys={journeys} scroll search={search} />
       </>
     ),
   };

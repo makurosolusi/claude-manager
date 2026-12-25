@@ -140,7 +140,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   const [opened, setOpened] = useState<TimelineBar>();
   // Off the timeline nothing reads it again, so an earlier look must not be drawn later.
   if (!timeline && opened) setOpened(undefined);
-  const shared = { kind: "tasks", range, onRange, hidePaths, onAskFor: askFor, openId: taskId, onBar: setOpened, onOpen: (bar: TimelineBar) => { setOpened(bar); location.hash = taskHref(bar.id); } } as const;
+  const shared = { kind: "tasks", range, onRange, hidePaths, q: f.q,onAskFor: askFor, openId: taskId, onBar: setOpened, onOpen: (bar: TimelineBar) => { setOpened(bar); location.hash = taskHref(bar.id); } } as const;
   const projectHref = (place: { root: string }) => {
     const known = projectRoot(place.root, roots);
     return known && workspaceHref(known.id, undefined, { ...paramsOf({ ...DEFAULT_FILTERS, mode: "timeline" }), ...rangeParams(range) });
@@ -163,7 +163,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
       {timeline && (f.thisProject && root
         ? <JourneyTimeline {...shared} project={root.id} />
         : <JourneyProjects {...shared} projectHref={projectHref} />)}
-      {!timeline && f.tab !== "docs" && <NeedsSection readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
+      {!timeline && f.tab !== "docs" && <NeedsSection q={f.q} readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
       {!timeline && f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}

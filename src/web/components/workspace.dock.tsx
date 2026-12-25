@@ -12,6 +12,7 @@ import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";
 import { useComingCard } from "@/components/workspace.dock.coming.tsx";
 import { useImagesCard, type ImagesData } from "@/components/workspace.dock.images.tsx";
 import { useRequestsCard } from "@/components/workspace.dock.requests.tsx";
+import { FIND_WORDS, useCardSearch } from "@/components/search.results.tsx";
 import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
 import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
 import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
@@ -84,11 +85,13 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, docked: bool
   const needs = useNeedsCard({ chat: run.managerId, onLeave: data.onLeave });
   const coming = useComingCard(!off("coming"));
   const video = useVideo();
+  const workSearch = useCardSearch(FIND_WORDS().tasks);
+  const requestsSearch = useCardSearch(FIND_WORDS().requests);
   const cards: Record<DockCardId, CardView> = {
     video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
-    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), body: <WorkBody board={board} onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
-    requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }),
+    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board}onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
+    requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch),
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
     now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, useElsewhere(!off("now"), run.managerId)),
@@ -143,6 +146,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const available = order.filter((id) => (id !== "files" || !!data.files) && (id !== "video" || !!video.site));
   const visible = available.filter((id) => !hidden.includes(id));
   const { cards, prefs, calm } = useCards(data, (id) => !visible.includes(id), docked);
+  // The expanded layer's own search, apart from the card's behind it.
+  const bigSearch = useCardSearch(expanded === "work" ? FIND_WORDS().tasks : FIND_WORDS().requests);
+  const bigSearched = expanded === "requests" ? !!data.root : expanded === "work" && !!data.board?.steps.length;
   const place = (id: DockCardId) => placeOf(cards[id].facts, id !== "needs" || kept.includes(id));
   const facts = visible.map((id) => cards[id].facts);
   const loading = facts.some((f) => f.loading);
@@ -182,14 +188,14 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {said}
       {quiet && !said && <p role="status" className="px-1 text-sm text-muted-foreground">{t.quiet}</p>}
       {shown.map((id) => (
-        <DockCard key={id} id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} action={cards[id].action} collapsed={closed(id)} onToggle={toggle}
+        <DockCard key={id} id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} action={cards[id].action} tool={cards[id].tool} collapsed={closed(id)} onToggle={toggle}
           onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
       ))}
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
       {visible.length === 0 && <p className="text-xs text-muted-foreground">{t.allHidden}</p>}
       {expanded && (
-        <ExpandedOverlay id={expanded} title={titles[expanded]} onClose={() => setExpanded(null)} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : undefined}>
-          <ExpandedBody id={expanded} data={data} files={prefs} />
+        <ExpandedOverlay id={expanded} title={titles[expanded]} onClose={() => { setExpanded(null); bigSearch.close(); }} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : bigSearched ? bigSearch.button : undefined}>
+          <ExpandedBody id={expanded} data={data} files={prefs} search={bigSearch} />
         </ExpandedOverlay>
       )}
     </>
