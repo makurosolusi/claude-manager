@@ -23,7 +23,7 @@ import type { RequestRow } from "../../tasks/requests.types.ts";
 
 const SAY = words(
   { back: "Back to chat", layout: "Layout", list: "List", timeline: "Timeline" },
-  { back: "Kembali ke chat", layout: "Tata letak", list: "Daftar", timeline: "Garis waktu" },
+  { back: "Kembali ke chat", layout: "Tata letak", list: "List", timeline: "Timeline" },
 );
 
 /** The fields the Ask destination is chosen from; a timeline row plus its place has them too. */

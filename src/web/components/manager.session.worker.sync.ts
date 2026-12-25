@@ -7,7 +7,7 @@ export const WORKER_REFRESH_MS = 400;
 /** Longest a steady event stream can postpone a refetch: the debounce alone would wait for a quiet moment that never comes. */
 export const WORKER_REFRESH_MAX_WAIT_MS = 2_000;
 /** Appended to an action's result when the refetch after it failed. */
-const SAY = words({ failed: "couldn't refresh the list" }, { failed: "daftar tidak bisa diperbarui" });
+const SAY = words({ failed: "couldn't refresh the list" }, { failed: "list tidak bisa diperbarui" });
 
 /** Newest request number per manager: a response applies only while it is still the newest, so an older one never overwrites a newer list. */
 const latest = new Map<string, number>();

@@ -39,7 +39,7 @@ const SAY = words(
   },
   {
     today: "Hari ini", yesterday: "Kemarin", tags: "Tag", remove: (tag) => `Buang #${tag}`, tag: "Tag", placeholder: "kerja, ide", addTags: "Tambah tag",
-    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", copied: "Tautan disalin.", notCopied: (why) => `Tautan tidak bisa disalin: ${why}`,
+    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", copied: "Link disalin.", notCopied: (why) => `Link tidak bisa disalin: ${why}`,
     note: (title) => `Catatan: ${title}`, all: "Semua catatan",
   },
 );

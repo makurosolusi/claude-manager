@@ -20,7 +20,7 @@ const SAY = words(
   {
     state: { running: "Bekerja", done: "Selesai", failed: "Gagal", blocked: "Terblokir", stopped: "Dihentikan" },
     who: "Siapa", stateLabel: "Status", lastStep: "Langkah terakhir", started: "Mulai", live: "Buka tampilan langsung", more: (n) => `+${fmtInt(n)} lagi`,
-    moreHelpers: (n) => `${fmtInt(n)} pembantu lagi`,
+    moreHelpers: (n) => `${fmtInt(n)} helper lagi`,
   },
 );
 

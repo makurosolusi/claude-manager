@@ -35,7 +35,7 @@ const SAY = words(
       acceptEdits: { itself: "Membaca dan mengubah file di proyek Anda, serta perintah file sederhana (mkdir, mv, cp, rm).", asks: "Sebelum perintah lain dan apa pun di luar proyek Anda.", never: "Menjalankan perintah lain tanpa bertanya." },
       plan: { itself: "Membaca, menjelajah, dan menulis rencana.", asks: "Anda, untuk menyetujui rencananya. Perintah juga bisa bertanya.", never: "Mengubah file Anda sebelum Anda menyetujui rencananya." },
       bypassPermissions: { itself: "Semuanya, langsung.", asks: "Hanya untuk aturan tanya milik Anda dan untuk menghapus folder penting.", never: "Memeriksa dulu apakah suatu tindakan aman." },
-      dontAsk: { itself: "Membaca file di proyek Anda dan memakai alat yang sudah Anda izinkan sebelumnya.", asks: "Tidak ada.", never: "Apa pun yang belum Anda izinkan sebelumnya; itu ditolak." },
+      dontAsk: { itself: "Membaca file di proyek Anda dan memakai tool yang sudah Anda izinkan sebelumnya.", asks: "Tidak ada.", never: "Apa pun yang belum Anda izinkan sebelumnya; itu ditolak." },
     },
     bestFor: {
       auto: "Paling cocok untuk kebanyakan orang: tidak perlu diatur, jarang bertanya.",

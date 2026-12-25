@@ -23,7 +23,7 @@ const SAY = words(
   {
     gone: (from) => `Sumbernya sudah dihapus: ${from} tidak ada lagi. Salinan Anda tetap bekerja.`,
     changed: "Sumber berubah", changedText: (from) => `Sumber agent ini (${from}) berubah sejak Anda merekrutnya. Salinan Anda tidak berubah.`,
-    take: "Ambil dari sumber", takeAnyway: "Tetap ambil dari sumber", keepMine: "Pertahankan milik saya", adds: (tools) => `Mengambil dari sumber menambah alat: ${tools}. Konfirmasi untuk lanjut.`,
+    take: "Ambil dari sumber", takeAnyway: "Tetap ambil dari sumber", keepMine: "Pertahankan milik saya", adds: (tools) => `Mengambil dari sumber menambah tool: ${tools}. Konfirmasi untuk lanjut.`,
     reloaded: (why) => `${why} Versi terbaru sudah dimuat; coba lagi.`,
     newer: "Prompt bawaan lebih baru", newerText: "Ada prompt bawaan yang lebih baru. Prompt yang Anda ubah masih dipakai.",
     hide: "Sembunyikan perubahan", compare: "Bandingkan", useNew: "Pakai bawaan baru", diffLabel: "Prompt Anda dibandingkan dengan bawaan baru",

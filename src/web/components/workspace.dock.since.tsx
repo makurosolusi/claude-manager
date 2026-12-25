@@ -36,7 +36,7 @@ const SAY = words(
   {
     locale: "id-ID", yesterday: "Kemarin ", span: (from, to) => `${from} sampai ${to}`, one: "tugas selesai atau macet", many: "tugas selesai atau macet",
     finished: "selesai", stuck: "macet atau gagal", spent: (about, usd) => `${about ? "Sekitar " : ""}${usd} terpakai`, needs: (n) => `${fmtInt(n)} baru di Menunggu Anda`,
-    more: (n) => `${fmtInt(n)} lagi di halaman Tugas`, finishedHead: (n) => `${fmtInt(n)} selesai`, stuckHead: (n) => `${fmtInt(n)} macet atau gagal`, usage: "Buka Usage",
+    more: (n) => `${fmtInt(n)} lagi di halaman Tasks`, finishedHead: (n) => `${fmtInt(n)} selesai`, stuckHead: (n) => `${fmtInt(n)} macet atau gagal`, usage: "Buka Usage",
     written: (cost) => `Ditulis Claude dari judul di atas. Biaya ${cost}.`, busy: "Meringkas…", ask: "Ringkas dalam dua kalimat", price: "Satu panggilan kecil ke Claude",
     got: "Mengerti", what: "apa yang terjadi sejak Anda pergi", last: "Terakhir", lastAway: "Terakhir Anda pergi", never: "Terisi saat Anda pergi",
     about: "Saat Anda pergi 30 menit atau lebih, di sini muncul apa yang selesai, apa yang macet, dan biayanya.",

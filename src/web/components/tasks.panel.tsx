@@ -31,7 +31,7 @@ const overlayOpen = () => !!document.querySelector("dialog[open]") || (CSS.suppo
 
 const SAY = words(
   { toChat: "Back to chat", back: "Back", tasks: "Tasks", full: "Full view", beside: "Show beside the chat", closeTip: "Close tasks (Esc)", close: "Close tasks" },
-  { toChat: "Kembali ke chat", back: "Kembali", tasks: "Tugas", full: "Tampilan penuh", beside: "Tampilkan di samping chat", closeTip: "Tutup tugas (Esc)", close: "Tutup tugas" },
+  { toChat: "Kembali ke chat", back: "Kembali", tasks: "Tasks", full: "Tampilan penuh", beside: "Tampilkan di samping chat", closeTip: "Tutup tugas (Esc)", close: "Tutup tugas" },
 );
 
 /** A link styled as the header's icon buttons, named by its tooltip. */

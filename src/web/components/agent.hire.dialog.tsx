@@ -22,8 +22,8 @@ const SAY = words(
   },
   {
     copyLead: "Memasang salinan agent ini dengan nama", copyTail: (n) => `(instruksi ${n} kata). Aslinya tetap di tempatnya.`,
-    getsTools: "Alat yang didapat", allTools: "Semua alat (sumbernya tidak menyebut satu pun)", tools: "Alat", notCopied: "Tidak disalin",
-    allCopied: "Tidak ada: semua pengaturan di file ikut disalin.", tool: "alat", unknownTool: "(tidak dikenal Claude Code)",
+    getsTools: "Tool yang didapat", allTools: "Semua tool (sumbernya tidak menyebut satu pun)", tools: "Tools", notCopied: "Tidak disalin",
+    allCopied: "Tidak ada: semua pengaturan di file ikut disalin.", tool: "tool", unknownTool: "(tidak dikenal Claude Code)",
     onTeam: "Sekarang ada di tim Anda.", noTeam: "Ada di Tersedia sampai Anda menambahkannya ke tim.", dropped: (keys) => `Tidak disalin: ${keys}.`,
     installed: (from, as) => `${from} terpasang sebagai ${as}.`, checking: "Memeriksa…", install: "Pasang", title: (name) => `Pasang ${name}?`,
   },

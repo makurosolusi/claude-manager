@@ -88,9 +88,9 @@ const TASK_SAY = words(
     "worker failed": "The helper ended with an error",
   },
   {
-    "stopped by the watchdog": "Aplikasi menghentikan pembantu yang macet atau terputus",
-    "watchdog escalated": "Pembantu sepertinya macet",
-    "worker failed": "Pembantu berhenti karena error",
+    "stopped by the watchdog": "Aplikasi menghentikan helper yang macet atau terputus",
+    "watchdog escalated": "Helper sepertinya macet",
+    "worker failed": "Helper berhenti karena error",
   },
 );
 /** "Not closed: <reason>" (STUCK_WHY in src/tasks/tasks.types.ts, the reasons of GuardFail in src/tasks/tasks.machine.ts). */
@@ -103,7 +103,7 @@ const STUCK_SAY = words(
     "Not closed: merge not detected": "Not closed yet: the change is not in the main version yet",
   },
   {
-    "Not closed: running": "Belum ditutup: pembantu masih mengerjakannya",
+    "Not closed: running": "Belum ditutup: helper masih mengerjakannya",
     "Not closed: no evidence": "Belum ditutup: belum ada bukti hasilnya",
     "Not closed: unverified": "Belum ditutup: hasilnya belum diperiksa ulang",
     "Not closed: uncommitted": "Belum ditutup: perubahannya belum disimpan",

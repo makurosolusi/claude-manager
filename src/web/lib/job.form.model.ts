@@ -52,7 +52,7 @@ const SAY = words(
     fix: (field) => `Perbaiki ${field}.`,
     telegramSummary: (runs, fails) => `${runs} pesan · jeda setelah ${fails} kali gagal`,
     summary: (runs, min, usd, fails) => `${runs} kali · ${min} mnt/jalan · $${usd}/hari · jeda setelah ${fails} kali gagal`,
-    news: "Rangkum berita", newsText: "Baca berita utama hari ini dan rangkum dalam lima poin singkat dengan bahasa sederhana, masing-masing dengan tautan sumbernya. Katakan bila ada yang belum pasti.",
+    news: "Rangkum berita", newsText: "Baca berita utama hari ini dan rangkum dalam lima poin singkat dengan bahasa sederhana, masing-masing dengan link sumbernya. Katakan bila ada yang belum pasti.",
     yesterday: "Lihat pekerjaan kemarin", yesterdayText: "Rangkum apa yang berubah di proyek ini kemarin dalam lima poin singkat, lalu sebutkan yang masih terbuka dan langkah berikutnya.",
     price: "Cek harga", priceText: "Cari harga <apa> di <situs mana>. Tulis harga hari ini, harga terakhir yang dicatat, dan apakah naik atau turun.",
     week: "Rencanakan minggu ini", weekText: "Baca catatan dan tugas yang masih terbuka di proyek ini, lalu tulis rencana singkat untuk minggu ini: paling banyak lima hal, yang terpenting dulu.",

@@ -200,7 +200,7 @@ describe("a late allow", () => {
     expect(settledText(denied, {})).toBe("Not allowed: the project or file changed while this waited, so nothing ran");
     expect(settledText({ ...denied, by: "timeout" }, {})).toContain("already expired");
     setCurrentLang("id");
-    expect(settledText(denied, {})).toStartWith("Tidak diizinkan: proyek atau berkasnya berubah");
+    expect(settledText(denied, {})).toStartWith("Tidak diizinkan: proyek atau filenya berubah");
     expect(t("id").voided(true)).toContain("sudah kedaluwarsa");
     expect(t("en").voided(false)).toContain("changed while this waited");
   });

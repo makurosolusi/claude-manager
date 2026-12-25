@@ -22,7 +22,7 @@ const SAY = words(
     loadingNotes: "Loading release notes…", notLoaded: "Release notes did not load", retry: "Try again",
   },
   {
-    search: "Cari perubahan", categories: "Kategori", title: "Yang baru", installed: "Versi terpasang",
+    search: "Cari perubahan", categories: "Kategori", title: "What's new", installed: "Versi terpasang",
     unread: (n) => `${n} belum dibaca`, allSeen: "semua sudah dilihat", marking: "Menandai…", markAll: "Tandai semua sudah dilihat",
     noMatch: "Tidak ada perubahan yang cocok", noNotes: "Versi ini tidak punya catatan rilis", tryOther: "Coba kata lain atau kosongkan kategori.",
     loading: "Memuat…", older: "Tampilkan yang lebih lama", searching: "Mencari di rilis lama", failed: (what, why) => `${what} gagal: ${why}`,

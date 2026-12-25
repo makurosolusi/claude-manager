@@ -26,9 +26,9 @@ const SAY = words(
     separate: "Protection is separate from presets: switching presets never changes it.", logs: "View in Logs", advanced: "Advanced", byHand: "Set by hand",
   },
   {
-    undo: "Batalkan", reload: "Muat ulang", undone: "Dibatalkan · kembali seperti semula", title: "Perlindungan", intro: "Pilih apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.",
-    loading: "Memuat…", failed: "Perlindungan gagal dimuat", again: (why) => `${why.replace(/[.!\s]+$/, "")}. Coba lagi.`, retry: "Coba lagi",
-    separate: "Perlindungan terpisah dari preset: mengganti preset tidak pernah mengubahnya.", logs: "Lihat di Log", advanced: "Lanjutan", byHand: "Diatur sendiri",
+    undo: "Batalkan", reload: "Muat ulang", undone: "Dibatalkan · kembali seperti semula", title: "Protection", intro: "Pilih apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.",
+    loading: "Memuat…", failed: "Protection gagal dimuat", again: (why) => `${why.replace(/[.!\s]+$/, "")}. Coba lagi.`, retry: "Coba lagi",
+    separate: "Protection terpisah dari preset: mengganti preset tidak pernah mengubahnya.", logs: "Lihat di Activity", advanced: "Lanjutan", byHand: "Diatur sendiri",
   },
 );
 

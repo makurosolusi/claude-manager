@@ -47,7 +47,7 @@ const SAY = words(
     waitingNamed: (name: string, n: number) => (n ? `${name}, ${n} waiting` : name),
   },
   {
-    skip: "Lompat ke chat", closeChats: "Tutup daftar chat", dialog: "Proyek dan chat", region: "Chat", hide: "Sembunyikan daftar chat", show: "Tampilkan daftar chat", chats: "Daftar chat",
+    skip: "Lompat ke chat", closeChats: "Tutup list chat", dialog: "Proyek dan chat", region: "Chat", hide: "Sembunyikan list chat", show: "Tampilkan list chat", chats: "List chat",
     closeNamed: (name) => `Tutup ${name}`, hideNamed: (name) => `Sembunyikan ${name}`, showNamed: (name) => `Tampilkan ${name}`,
     waitingNamed: (name, n) => (n ? `${name}, ${n} menunggu` : name),
   },

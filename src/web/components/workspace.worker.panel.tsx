@@ -53,7 +53,7 @@ const SAY = words(
   },
   {
     failed: "gagal", noOutput: "(tanpa keluaran)", running: "Sedang berjalan…", view: (nick) => `Tampilan langsung ${nick}`, tokens: (n) => `${n} token`, refresh: "Muat ulang", close: "Tutup",
-    stopping: "Menghentikan…", stop: (nick) => `Hentikan ${nick}`, helpers: "Pembantu yang dijalankannya", loading: "Memuat langkahnya…", unread: (why) => `Langkahnya tidak bisa dibaca: ${why}`,
+    stopping: "Menghentikan…", stop: (nick) => `Hentikan ${nick}`, helpers: "Helper yang dijalankannya", loading: "Memuat langkahnya…", unread: (why) => `Langkahnya tidak bisa dibaca: ${why}`,
     none: "Belum ada transkrip. Langkahnya muncul di sini setelah Claude Code menuliskannya.", brief: "Arahan", steps: (cut) => `Langkah${cut ? " (terbaru)" : ""}`, final: "Laporan akhir",
   },
 );

@@ -41,10 +41,10 @@ const SAY = words(
   {
     one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Kosong", markDone: (text) => `Tandai selesai: ${text}`,
     done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
-    runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Pengingat",
+    runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Reminders",
     empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", takeBack: "membatalkannya", undo: "Batalkan", stale: "pengingat dan jadwal",
-    nextList: "Segera", reminders: "Pengingat", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
-    openReminders: "Buka Pengingat", jobs: "Jadwal otomatis", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agent sendiri pada waktunya.", openSchedule: "Buka Jadwal",
+    nextList: "Segera", reminders: "Reminders", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
+    openReminders: "Buka Reminders", jobs: "Scheduled jobs", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agent sendiri pada waktunya.", openSchedule: "Buka Schedule",
   },
 );
 

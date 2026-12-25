@@ -23,7 +23,7 @@ const SAY = words(
   },
   {
     later: "Simpan dulu", laterTip: "Simpan sebagai ide (Ctrl/Cmd+S)", strip: "Ide", search: "Cari", discuss: "Bahas sekarang", edit: "Ubah", up: "Naik", down: "Turun",
-    move: "Pindah ke proyek", noProject: "Tanpa proyek", del: "Hapus", discussed: "Sudah dibahas", deleted: "Terhapus", back: "Kembali ke daftar", restore: "Kembalikan",
+    move: "Pindah ke proyek", noProject: "Tanpa proyek", del: "Hapus", discussed: "Sudah dibahas", deleted: "Terhapus", back: "Kembali ke list", restore: "Kembalikan",
     save: "Simpan", cancel: "Batal", from: "Dari Ide", putBack: "Kembalikan", swapped: "Teks tadi disimpan ke Ide", undo: "Batalkan", both: "Kedua versi disimpan",
     gone: "Ide dihapus.", picture: "Gambar", pictures: (n) => `${n} gambar`,
     masked: "Mode privasi menyembunyikan path di ide ini. Matikan dulu untuk mengubah atau membahasnya.",

@@ -41,7 +41,7 @@ const SAY = words(
     one: "catatan", many: "catatan", total: (n) => `${fmtInt(n)} catatan`, fresh: (n) => `${fmtInt(n)} baru`, you: "Anda",
     wrote: (who, when) => `${who} menulis catatan ${when}`, lastBy: (count, who, when) => `${count === null ? "" : `${fmtInt(count)} catatan baru, `}terakhir oleh ${who} ${when}`,
     ago: (iso, now) => agoId(iso, now), agoInSentence: (iso, now) => agoId(iso, now),
-    emptyTitle: "Belum ada catatan", emptyLine: "Ide, catatan rapat, dan keputusan, dari Anda dan para manager.", create: "Catatan baru", pinned: "Disematkan", list: "Catatan", seeAll: "Lihat semua",
+    emptyTitle: "Belum ada catatan", emptyLine: "Ide, catatan rapat, dan keputusan, dari Anda dan para manager.", create: "Catatan baru", pinned: "Disematkan", list: "Notes", seeAll: "Lihat semua",
     start: "membuat catatan", starting: "Membuat…", stale: "catatan", loading: "Memuat catatan",
   },
 );

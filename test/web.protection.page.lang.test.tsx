@@ -29,10 +29,10 @@ const skip: PresetView = {
 
 const sleep = { state: "asleep", since: "2026-12-24T20:00:00.000Z", until: SLEEP_NO_END, projectDir: "/tmp/shop", sessions: [], counts: { queued: 2, decisions: 0, managerDecisions: 1 } } as unknown as SleepView;
 
-test("the side menu and section names are Indonesian, and search matches both languages", () => {
+test("section names are English, the search box is Indonesian, and search matches both languages", () => {
   const out = html(<SettingsNav active="protection" />);
-  for (const word of ["Cari pengaturan", "Umum", "Notifikasi", "Pesan", "Suara", "Perlindungan", "Anggaran", "Masukan", "Sistem"]) expect(out).toContain(word);
-  for (const word of ["Search settings", "General", "Notifications", "Messages", "Voice", "Protection", "Budget", "Feedback", "System"]) expect(out).not.toContain(word);
+  for (const word of ["Cari pengaturan", "General", "Notifications", "Messages", "Voice", "Protection", "Budget", "Feedback", "System"]) expect(out).toContain(word);
+  for (const word of ["Search settings", "Umum", "Notifikasi", "Perlindungan", "Anggaran", "Masukan", "Sistem"]) expect(out).not.toContain(word);
   expect(SECTIONS.find((s) => s.id === "protection")!.description).toBe("Apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.");
   for (const q of ["protection", "perlindungan", "rincian log", "log detail"]) expect(searchSettings(q).map((e) => e.section)).toContain("protection");
 });
@@ -68,6 +68,6 @@ test("sleep form, sleep status and grants are Indonesian", () => {
   for (const word of ["Sleeping until", "saved for you", "Wake now", "View report", "While you slept", "you wake it"]) expect(status).not.toContain(word);
   const data = { delegation: { caps: ["read" as const], maxTtlMin: 720 }, policyEnabled: false, overlays: [], today: { granted: 0, used: 0 }, etag: "e" };
   const grants = html(<AuthorityBody data={data} readOnly={false} busy={false} onSave={noop} onRevoke={noop} onRevokeAll={noop} />);
-  for (const word of ["Manager bisa memberi pembantunya izin ini", "Izin sementara", "Hanya berpengaruh saat perlindungan menyala."]) expect(grants).toContain(word);
+  for (const word of ["Manager bisa memberi helper-nya izin ini", "Izin sementara", "Hanya berpengaruh saat perlindungan menyala."]) expect(grants).toContain(word);
   for (const word of ["Managers can give", "Temporary permissions", "Only matters while", "Each one lets an agent"]) expect(grants).not.toContain(word);
 });

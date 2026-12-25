@@ -35,9 +35,9 @@ const SAY = words(
   {
     state: { doing: "Dikerjakan", review: "Perlu dicek", next: "Berikutnya", blocked: "Macet", done: "Selesai" },
     debtKind: { unverified: "Belum diperiksa", unpushed: "Belum dikirim ke repo", unreleased: "Belum dirilis", skipped: "Tes dilewati", todo: "Catatan TODO ditambahkan", question: "Menunggu Anda" },
-    title: "Papan kerja", close: "Tutup", now: "Sekarang", tasks: "Tugas", debt: "Belum beres", last: "Kartu terakhir",
+    title: "Work board", close: "Tutup", now: "Sekarang", tasks: "Tugas", debt: "Belum beres", last: "Kartu terakhir",
     idle: "Tidak ada yang berjalan.", noTasks: "Belum ada tugas.", noDebt: "Semua sudah beres.", noCard: "Belum ada kartu penutup.",
-    failed: (why) => `Papan kerja tidak bisa dibaca: ${why}`, loading: "Memuat…",
+    failed: (why) => `Work board tidak bisa dibaca: ${why}`, loading: "Memuat…",
     shell: "perintah latar", manager: "manager", thinking: "sedang berpikir", background: "tugas latar",
     openShell: (cmd) => `Perintah latar: ${cmd}. Buka rincian`, minutes: (used, expected) => `${fmtInt(used)} / ${fmtInt(expected)} mnt`, stalled: "tidak bergerak",
     you: "Anda", ask: "Tanya", askAbout: (title) => `Tanya tentang: ${title}`,

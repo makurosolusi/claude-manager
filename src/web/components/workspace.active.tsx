@@ -30,7 +30,7 @@ import { botsOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team
 import { headTitle } from "@/lib/workspace.title.ts";
 import { withAnchors } from "@/lib/workspace.turn.ts";
 
-const SAY = words({ dismiss: "Dismiss", overview: "Overview", back: "Back to where you were" }, { dismiss: "Tutup", overview: "Ringkasan", back: "Kembali ke tempat tadi" });
+const SAY = words({ dismiss: "Dismiss", overview: "Overview", back: "Back to where you were" }, { dismiss: "Tutup", overview: "Overview", back: "Kembali ke tempat tadi" });
 const NOTE_BTN = "rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11";
 
 interface Props {

@@ -57,7 +57,7 @@ const SAY = words(
   {
     changes: (n) => (n === 0 ? "tanpa perubahan" : `${fmtInt(n)} perubahan`),
     open: (n) => (n === 0 ? "tanpa file terbuka" : `${fmtInt(n)} file terbuka`),
-    preview: (up) => (up ? "pratinjau aktif" : "pratinjau mati"),
+    preview: (up) => (up ? "preview aktif" : "preview mati"),
     shells: (n) => (n === 0 ? "tanpa shell" : `${fmtInt(n)} shell`),
   },
 );

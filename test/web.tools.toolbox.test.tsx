@@ -77,7 +77,7 @@ describe("a tool the agents made", () => {
     expect(en).not.toContain("Refused");
     setCurrentLang("id");
     const id = view({ detail });
-    for (const part of ["Aplikasi berhenti sebelum alat ini selesai", "lalu dihentikan", "2 prosesnya tidak bisa dihentikan", "Sedang berjalan atau hasilnya tidak tercatat"]) expect(id).toContain(part);
+    for (const part of ["Aplikasi berhenti sebelum tool ini selesai", "lalu dihentikan", "2 prosesnya tidak bisa dihentikan", "Sedang berjalan atau hasilnya tidak tercatat"]) expect(id).toContain(part);
   });
 
   test("some processes left without a number, in both languages", () => {
@@ -97,7 +97,7 @@ describe("a tool the agents made", () => {
     ] };
     for (const [lang, parts] of [
       ["en", ["Passed the review", "It works in the project where it was made.", "Sent back", "It needs changed content", "Not reviewed yet"]],
-      ["id", ["Lolos tinjauan", "Bisa dipakai di proyek tempat alat ini dibuat.", "Diminta diperbaiki", "Isinya perlu diubah dulu", "Belum ditinjau"]],
+      ["id", ["Lolos tinjauan", "Bisa dipakai di proyek tempat tool ini dibuat.", "Diminta diperbaiki", "Isinya perlu diubah dulu", "Belum ditinjau"]],
     ] as const) {
       setCurrentLang(lang);
       const html = view({ detail });
@@ -126,7 +126,7 @@ describe("a tool the agents made", () => {
     ];
     for (const [lang, clicked, unused, tested] of [
       ["en", "Clicked on the Tools page", "Not used for 30 days", "Ran its test cases"],
-      ["id", "Diklik di halaman Alat", "Tidak dipakai 30 hari", "Contoh ujinya dijalankan"],
+      ["id", "Diklik di halaman Tools", "Tidak dipakai 30 hari", "Contoh ujinya dijalankan"],
     ] as const) {
       setCurrentLang(lang);
       const html = view({ detail: { ...DETAIL, versions: [], runs: [], history } });
@@ -194,7 +194,7 @@ describe("a tool the agents made", () => {
   test("archive, undo, then restore: one click each, and a double click does one act", async () => {
     for (const [lang, archive, undo, restoreLabel, gone, back] of [
       ["en", "Archive", "Undo", "Restore", "This tool is archived.", "This tool is back."],
-      ["id", "Arsipkan", "Batalkan", "Kembalikan", "Alat ini diarsipkan.", "Alat ini sudah kembali."],
+      ["id", "Arsipkan", "Batalkan", "Kembalikan", "Tool ini diarsipkan.", "Tool ini sudah kembali."],
     ] as const) {
       setCurrentLang(lang);
       await archiveBlock(() => Response.json({ ok: true }), async (ui) => {
@@ -217,7 +217,7 @@ describe("a tool the agents made", () => {
   test("a refusal, a failure and a stopped app each say so, in both languages", async () => {
     for (const [lang, archive, refused, failed, down, start] of [
       ["en", "Archive", "It was not archived. The app&#x27;s own note", "Archiving did not work. Try again.", "background service is stopped", "Start it"],
-      ["id", "Arsipkan", "Alat ini belum diarsipkan. Catatan aplikasi sendiri", "Belum berhasil diarsipkan. Coba lagi.", "layanan latar aplikasi sedang berhenti", "Jalankan"],
+      ["id", "Arsipkan", "Tool ini belum diarsipkan. Catatan aplikasi sendiri", "Belum berhasil diarsipkan. Coba lagi.", "layanan latar aplikasi sedang berhenti", "Jalankan"],
     ] as const) {
       setCurrentLang(lang);
       for (const [reply, parts] of [
@@ -238,7 +238,7 @@ describe("a tool the agents made", () => {
   test("with the app stopped it says the act did not happen, not that something could not load", async () => {
     for (const [lang, archive, undo, said] of [
       ["en", "Archive", "Undo", "It was not brought back, because the app&#x27;s background service is stopped."],
-      ["id", "Arsipkan", "Batalkan", "Alat ini belum dikembalikan karena layanan latar aplikasi sedang berhenti."],
+      ["id", "Arsipkan", "Batalkan", "Tool ini belum dikembalikan karena layanan latar aplikasi sedang berhenti."],
     ] as const) {
       setCurrentLang(lang);
       let calls = 0;
@@ -262,7 +262,7 @@ describe("a tool the agents made", () => {
       return Response.json({ servers: [] });
     }) as typeof fetch;
     try {
-      for (const [lang, line] of [["en", "Your agents have not made a tool yet."], ["id", "Agen Anda belum membuat alat."]] as const) {
+      for (const [lang, line] of [["en", "Your agents have not made a tool yet."], ["id", "Agen Anda belum membuat tool."]] as const) {
         setCurrentLang(lang);
         resetStore();
         const box = tinyBox();

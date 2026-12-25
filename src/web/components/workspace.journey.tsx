@@ -28,7 +28,7 @@ const SAY = words(
     ask: "Ask", askAbout: (name: string) => `Ask about: ${name}`,
   },
   {
-    region: "Permintaan Anda", more: "Masih ada di bawah",
+    region: "My requests", more: "Masih ada di bawah",
     details: (name) => `Rincian ${name}`, moreRows: (n) => `${n} lagi`, fewer: "Tampilkan lebih sedikit",
     minimise: "Kecilkan jadi satu baris", expand: "Tampilkan lagi permintaan yang berjalan",
     ask: "Tanya", askAbout: (name) => `Tanya tentang: ${name}`,

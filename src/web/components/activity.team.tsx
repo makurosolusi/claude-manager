@@ -18,7 +18,7 @@ import { taskText } from "@/lib/workspace.team.ts";
 import type { Mood, Outcome } from "@/lib/workspace.turn.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 
-const SAY = words({ region: "Team activity", everyone: "Everyone on this team", helpers: "Helpers" }, { region: "Kegiatan tim", everyone: "Semua anggota tim ini", helpers: "Pembantu" });
+const SAY = words({ region: "Team activity", everyone: "Everyone on this team", helpers: "Helpers" }, { region: "Kegiatan tim", everyone: "Semua anggota tim ini", helpers: "Helper" });
 
 export interface TeamStripProps {
   speaker: Speaker;

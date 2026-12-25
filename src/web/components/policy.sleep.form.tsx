@@ -31,13 +31,13 @@ const SAY = words(
   {
     copy: "Selama Anda pergi, agent terus bekerja. Apa pun yang perlu bertanya kepada Anda dilewati dan disimpan untuk laporan pagi.",
     scope: {
-      managers: ["Hanya sesi manager", "Manager yang dimulai dari dasbor ini tidak meminta izin. Sesi Claude Anda sendiri tetap bertanya kepada Anda."],
+      managers: ["Hanya sesi manager", "Manager yang dimulai dari dashboard ini tidak meminta izin. Sesi Claude Anda sendiri tetap bertanya kepada Anda."],
       all: ["Semua sesi Claude di komputer ini", "Semua sesi tidak meminta izin. Ditulis ke ~/.claude/settings.json sampai Anda bangunkan."],
     },
     scopeHelp: "Manager yang sudah berjalan mendapat ini saat dimulai lagi; sampai saat itu permintaan izinnya dilewati untuk Anda.",
     spans: { open: "Sampai saya bangunkan", "8h": "Selama 8 jam", "1d": "Selama 1 hari", "3d": "Selama 3 hari" },
     wakeAt: "Bangun pukul", noWakeTime: "Atau tidur tanpa jam bangun", applyTo: "Berlaku untuk", recommended: "disarankan", overnight: "Semalam",
-    protectOff: "Perlindungan mati, jadi claude-manager tidak menanyakan apa pun kepada Anda.", saved: "Disimpan untuk Anda: apa pun yang perlu bertanya kepada Anda.",
+    protectOff: "Protection mati, jadi claude-manager tidak menanyakan apa pun kepada Anda.", saved: "Disimpan untuk Anda: apa pun yang perlu bertanya kepada Anda.",
     endless: "Tidur sampai Anda bangunkan. Tidak ada yang mengakhirinya sendiri.", wakesIn: (span) => `Bangun sendiri ${{ "8h": "8 jam", "1d": "1 hari", "3d": "3 hari" }[span]} lagi.`,
     wakesAt: (at) => `Bangun sendiri pukul ${at ?? "yang Anda pilih"}.`,
     advanced: "Lanjutan", keepGoing: "Lanjutkan setelah manager berhenti: paling banyak", rounds: "putaran lagi sehari",

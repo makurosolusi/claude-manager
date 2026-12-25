@@ -31,8 +31,8 @@ const SAY = words(
     restoreLine: "Restore a note to open it again.", pickLine: "Pick a note on the left, or start a new one.",
   },
   {
-    restored: "Dipulihkan.", title: "Catatan", description: "Berkas markdown biasa yang disimpan di komputer ini, tidak pernah di repositori Anda.", trash: "Sampah",
-    readOnly: "Dashboard ini hanya bisa dibaca: Anda bisa membaca catatan tetapi tidak mengubahnya.", list: "Daftar catatan", openNote: "Catatan terbuka", deleted: "Catatan terhapus", none: "Tidak ada catatan terbuka",
+    restored: "Dipulihkan.", title: "Notes", description: "File markdown biasa yang disimpan di komputer ini, tidak pernah di repositori Anda.", trash: "Sampah",
+    readOnly: "Dashboard ini hanya bisa dibaca: Anda bisa membaca catatan tetapi tidak mengubahnya.", list: "List catatan", openNote: "Catatan terbuka", deleted: "Catatan terhapus", none: "Tidak ada catatan terbuka",
     restoreLine: "Pulihkan sebuah catatan untuk membukanya lagi.", pickLine: "Pilih catatan di kiri, atau buat yang baru.",
   },
 );

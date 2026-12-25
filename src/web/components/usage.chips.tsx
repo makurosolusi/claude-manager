@@ -8,7 +8,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { tip: "Uses the model set for this role on the Roles page.", chip: "Model: role default" },
-  { tip: "Memakai model yang diatur untuk peran ini di halaman Peran.", chip: "Model: bawaan peran" },
+  { tip: "Memakai model yang diatur untuk peran ini di halaman Roles.", chip: "Model: bawaan peran" },
 );
 
 /** The manager's chosen model ("Opus", "Role default"); the picker in the session menu changes it. */

@@ -49,7 +49,7 @@ const SAY = words(
     answerFor: (title) => `Jawaban Anda: ${title}`, answer: "Jawaban Anda", send: "Kirim", dismiss: "Abaikan", later: "Nanti", tonight: "Malam ini", tomorrow: "Besok",
     about: (name, title) => `${name}: ${title}`, justNow: "baru saja", waits: (ms) => `menunggu ${fmtDuration(ms)}`, until: (at) => `sampai ${at}`,
     problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", back: "Kirim balik", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
-    more: (n) => `${fmtInt(n)} lainnya di Tugas`, all: "Tampilkan semua", less: "Ringkas lagi",
+    more: (n) => `${fmtInt(n)} lainnya di Tasks`, all: "Tampilkan semua", less: "Ringkas lagi",
   },
 );
 

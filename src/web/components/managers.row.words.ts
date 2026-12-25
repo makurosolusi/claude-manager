@@ -24,8 +24,8 @@ export const PEEK_SAY = words(
     lastActivity: "Last activity", openWorkspace: "Open in Workspace", open: (who: string) => `Open ${who}`,
   },
   {
-    manager: "Manager", workingNow: "Sedang bekerja", noHelpers: (who) => `Belum ada pembantu. ${who} membagi pekerjaan saat Anda meminta sesuatu.`,
+    manager: "Manager", workingNow: "Sedang bekerja", noHelpers: (who) => `Belum ada helper. ${who} membagi pekerjaan saat Anda meminta sesuatu.`,
     team: "Tim", teamLabel: (name) => (name === null ? "Tim bawaan" : `Tim ${name}`), seeTeam: "Lihat tim", project: "Proyek", costToday: "Biaya hari ini",
-    lastActivity: "Aktivitas terakhir", openWorkspace: "Buka di Ruang kerja", open: (who) => `Buka ${who}`,
+    lastActivity: "Aktivitas terakhir", openWorkspace: "Buka di Workspace", open: (who) => `Buka ${who}`,
   },
 );

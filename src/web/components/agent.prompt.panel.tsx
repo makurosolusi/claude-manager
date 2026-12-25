@@ -16,8 +16,8 @@ const SAY = words(
   {
     source: { default: "Bawaan", config: "Anda ubah", file: "Dari file" },
     title: "Prompt sistem", copy: "Salin prompt sistem", none: "Tidak ada prompt.",
-    size: (count, tokens) => `${count} kata · sekitar ${tokens} token`, hint: "300–900 kata paling pas untuk pembantu",
-    sections: "Bagian prompt", shared: "Dipakai semua pembantu", sharedNote: "· aturan kerja dan format laporan",
+    size: (count, tokens) => `${count} kata · sekitar ${tokens} token`, hint: "300–900 kata paling pas untuk helper",
+    sections: "Bagian prompt", shared: "Dipakai semua helper", sharedNote: "· aturan kerja dan format laporan",
   },
 );
 const PRE = "max-h-[70vh] overflow-auto font-mono text-[12.5px] whitespace-pre-wrap break-words";

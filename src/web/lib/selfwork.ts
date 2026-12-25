@@ -15,7 +15,7 @@ const SAY = words(
   },
   {
     edit: (n) => `${fmtInt(n)} suntingan`, shell: (n) => `${fmtInt(n)} perintah`, read: (n) => `${fmtInt(n)} bacaan`,
-    dispatch: (n) => `${fmtInt(n)} tugas ke pembantu`, line: (parts) => `Dikerjakan sendiri: ${parts}`,
+    dispatch: (n) => `${fmtInt(n)} tugas ke helper`, line: (parts) => `Dikerjakan sendiri: ${parts}`,
     badge: "Mengerjakannya sendiri", tip: "Manager sebaiknya melihat, lalu menyerahkan pengubahan dan pekerjaan panjang.",
   },
 );

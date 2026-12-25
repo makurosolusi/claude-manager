@@ -55,7 +55,7 @@ const SAY = words(
     watchOf: (name) => `Tonton ${name}`, watch: "Tonton", takeOverOf: (name) => `Ambil alih ${name}`, takeOver: "Ambil alih",
     actionsOf: (name) => `Aksi untuk ${name}`, moreOf: (name) => `Aksi lain untuk ${name}`,
     seen: (started, age) => `${started} · terlihat ${age}`, detected: (what) => `browser terdeteksi (${what})`, fallback: "Browser",
-    noTakeOver: "Browser terdeteksi tidak bisa diambil alih.", outOfDate: (why) => `Daftar browser terdeteksi mungkin sudah lama. ${why}`,
+    noTakeOver: "Browser terdeteksi tidak bisa diambil alih.", outOfDate: (why) => `List browser terdeteksi mungkin sudah lama. ${why}`,
     stale: "browser", list: "Browser",
     load: "memuat browser", loading: "Memuat browser", emptyTitle: "Tidak ada browser terbuka", emptyLine: "Browser yang dibuka agent akan muncul di sini.",
   },

@@ -127,7 +127,7 @@ test("read-only with no Central says so and never starts it, in both languages",
   expect(box.textContent).toContain("This dashboard is read-only and Central has not started yet.");
   setCurrentLang("id");
   await open({ rows: [], status: "read-only" });
-  expect(box.textContent).toContain("Dasbor ini hanya bisa dibaca dan Central belum berjalan.");
+  expect(box.textContent).toContain("Dashboard ini hanya bisa dibaca dan Central belum berjalan.");
   expect(asks).toBe(0);
 });
 

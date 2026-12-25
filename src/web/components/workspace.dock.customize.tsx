@@ -15,7 +15,7 @@ const SAY = words(
     up: (title: string) => `Move ${title} up`, down: (title: string) => `Move ${title} down`, reset: "Reset to default", done: "Done",
   },
   {
-    overview: "Ringkasan", news: (n) => `${fmtInt(n)} baru`, customize: "Atur widget", states: { shown: "tampil", soon: "segera tampil", empty: "kosong" },
+    overview: "Overview", news: (n) => `${fmtInt(n)} baru`, customize: "Atur widget", states: { shown: "tampil", soon: "segera tampil", empty: "kosong" },
     counts: (shown, empty, off) => [shown && `${shown} tampil`, empty && `${empty} kosong`, off && `${off} nonaktif`].filter(Boolean).join(", "),
     lineAbove: "baris di atas", hint: "Yang kosong tetap ada sebagai satu baris.",
     up: (title) => `Naikkan ${title}`, down: (title) => `Turunkan ${title}`, reset: "Kembalikan ke bawaan", done: "Selesai",

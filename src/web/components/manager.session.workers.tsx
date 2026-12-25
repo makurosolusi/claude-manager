@@ -13,7 +13,7 @@ function labelOf(call: ToolCall | undefined): { name: string; detail: string } {
 
 const SAY = words(
   { helper: "helper", failed: "failed", done: "done", working: "working", events: (n: number) => plural(n, "event"), none: "No helpers in this session yet. Helpers show here when the manager delegates." },
-  { helper: "pembantu", failed: "gagal", done: "selesai", working: "bekerja", events: (n) => `${fmtInt(n)} peristiwa`, none: "Belum ada pembantu di sesi ini. Pembantu muncul di sini saat manager mendelegasikan pekerjaan." },
+  { helper: "helper", failed: "gagal", done: "selesai", working: "bekerja", events: (n) => `${fmtInt(n)} peristiwa`, none: "Belum ada helper di sesi ini. Helper muncul di sini saat manager mendelegasikan pekerjaan." },
 );
 
 /** For an older host that lists no workers: activity grouped per Agent/Task call, with its event count and whether it has returned. */

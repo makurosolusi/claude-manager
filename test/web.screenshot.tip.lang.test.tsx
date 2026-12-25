@@ -9,7 +9,7 @@ afterEach(() => setCurrentLang("en"));
 test("the camera tooltip has no English words in Indonesian", () => {
   setCurrentLang("id");
   const html = renderToStaticMarkup(<ScreenshotButton onImage={() => {}} />);
-  expect(html).toContain("Tangkapan layar (");
+  expect(html).toContain("Ambil screenshot");
   expect(html).not.toContain(" on Mac");
 });
 

@@ -34,7 +34,7 @@ const SAY = words(
     missing: "Claude Code tidak ditemukan", missingBody: "Pasang Claude Code di komputer ini, atau isi lokasinya di bawah, lalu coba lagi.", other: "Ada yang salah",
     signIn: "Masuk", cap: (max) => `Ada ${fmtInt(max)} chat yang berjalan`,
     capBody: "Hentikan satu untuk memulai yang lain. Chat yang dihentikan tetap menyimpan percakapannya dan bisa dibuka lagi dari Terakhir.", chat: "Chat", stopOne: (name) => `Hentikan ${name ?? "chat"}`, stopping: "Menghentikan…", stop: "Hentikan",
-    gone: "Chat ini tidak tersedia", goneBody: "Mungkin sudah dihapus, atau sedang dibuka di luar dasbor.", fresh: "Mulai chat baru",
+    gone: "Chat ini tidak tersedia", goneBody: "Mungkin sudah dihapus, atau sedang dibuka di luar dashboard.", fresh: "Mulai chat baru",
   },
 );
 

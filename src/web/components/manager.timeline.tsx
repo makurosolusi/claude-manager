@@ -25,7 +25,7 @@ const SAY = words(
     kind: { decision: "Keputusan", delegation: "Delegasi", memory: "Ingatan", approval: "Persetujuan" },
     empty: "Belum ada aktivitas. Keputusan, delegasi, perubahan ingatan, dan persetujuan muncul di sini selagi manager ini bekerja.",
     source: { decisions: "keputusan", delegations: "delegasi", memory: "perubahan ingatan", approvals: "persetujuan lama" },
-    failed: (names) => `Tidak bisa memuat ${names}. Dasbor atau host-nya tidak menjawab.`, retry: "Coba lagi", loading: "Memuat…", all: "Lihat semua di Log",
+    failed: (names) => `Tidak bisa memuat ${names}. Dashboard atau host-nya tidak menjawab.`, retry: "Coba lagi", loading: "Memuat…", all: "Lihat semua di Activity",
   },
 );
 

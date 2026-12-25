@@ -42,7 +42,7 @@ const SAY = words(
     finished: (name) => (name ? `${name} selesai` : "Selesai"), see: (said) => `${said}. Cek apakah hasilnya sesuai permintaan Anda.`, checks: (said) => `${said}. Manager sedang memeriksanya.`,
     live: "Sedang dikerjakan", done: "Selesai", cancelled: "Dibatalkan", ended: (word, ms) => `${word} ${fmtDuration(Math.max(ms, MINUTE_MS))} lalu`, none: "Belum ada tugas. Tugas muncul saat manager ini merencanakan pekerjaan.",
     upNext: (name) => (name ? `Berikutnya untuk ${name}` : "Berikutnya"), stuck: (why) => (why ? `Macet: ${why}` : "Macet. Buka untuk melihat sebabnya."),
-    working: (name) => (name ? `${name} sedang mengerjakannya` : "Sedang ada yang mengerjakan"), group: "Tugas", all: "Lihat semua tugas",
+    working: (name) => (name ? `${name} sedang mengerjakannya` : "Sedang ada yang mengerjakan"), group: "Work", all: "Lihat semua tugas",
     failed: (why) => `Tugas yang selesai tidak bisa dimuat: ${why}`, nothing: "Belum ada yang selesai.",
     parts: { next: "berikutnya", check: "perlu dicek", stuck: "macet", doing: "dikerjakan", done: "Selesai" },
   },

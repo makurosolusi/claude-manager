@@ -38,7 +38,7 @@ const SAY = words(
     shipsWith: "Bawaan", shipsWithNote: "pemasangan claude-manager. Ubahan Anda tetap disimpan saat pembaruan; tiap isian bisa dikembalikan ke bawaan di editor.",
     madeBy: "Dibuat oleh", madeByNote: "Anda, di claude-manager",
     updateTo: (version) => `Perbarui ke v${version}`, viewInMarket: "Lihat di market",
-    danger: "Zona berbahaya", readOnly: "Dasbor hanya bisa dibaca.",
+    danger: "Zona berbahaya", readOnly: "Dashboard hanya bisa dibaca.",
     fireNote: "Berhentikan agent dari market ini: ia keluar dari tim Anda dan semua divisi, dan filenya dihapus. Anda perlu mengetik namanya untuk memastikan.",
     removeNote: (typed) => `Hapus agent ini: ia keluar dari tim Anda dan semua divisi, dan filenya dihapus.${typed ? " Anda perlu mengetik namanya untuk memastikan." : ""}`,
     presetNote: "Preset adalah bagian dari claude-manager dan tidak bisa dihapus. Matikan agar manager berhenti memberinya tugas.",

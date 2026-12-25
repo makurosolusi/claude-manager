@@ -30,7 +30,7 @@ const SAY = words(
     } satisfies Record<LogSource, string>,
   },
   {
-    title: "Aktivitas", nav: "Sumber catatan",
+    title: "Activity", nav: "Sumber catatan",
     label: { all: "Semua", work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan manager", answers: "Jawaban Anda", reminders: "Pengingat" },
     line: {
       all: "Semuanya, terbaru di atas: kerja, yang terjadi, keputusan, jawaban Anda, dan pengingat.",

@@ -25,7 +25,7 @@ const view = { version: "3.31.1", unread: 213, total: 2, releases: [release] } a
 
 test("the What's new page speaks Indonesian around the English entries", () => {
   const out = html(<WhatsnewBody view={view} older={[]} q="" cats={new Set()} onQuery={noop} onToggle={noop} onMarkAll={noop} onOlder={noop} onCloseError={noop} />);
-  for (const word of ["Yang baru", "Versi terpasang", "213 belum dibaca", "Tandai semua sudah dilihat", "Cari perubahan", "Diperbaiki", "Perlu diperhatikan", "Belum dirilis", "1 perubahan", "Sorotan", "Coba", "Tampilkan yang lebih lama", "English entry title"]) expect(out).toContain(word);
+  for (const word of ["What's new", "Versi terpasang","213 belum dibaca", "Tandai semua sudah dilihat", "Cari perubahan", "Diperbaiki", "Perlu diperhatikan", "Belum dirilis", "1 perubahan", "Sorotan", "Coba", "Tampilkan yang lebih lama", "English entry title"]) expect(out).toContain(word);
   for (const word of ["Mark all as seen", "Search changes", "Highlights", "Show older", "Try it", "Unreleased"]) expect(out).not.toContain(word);
   expect([releaseLabel(release), releaseDate(release)]).toEqual(["Belum dirilis", "dibuat 14 Des 2026"]);
 });
@@ -36,7 +36,7 @@ test("the update toast, dialog and notes are Indonesian", () => {
   expect(toast).toContain(">Lihat</a>");
   const run = { phase: "installing", from: "3.31.0", to: "3.31.1", done: 0, total: 0, step: "", error: "disk full" } as unknown as UpdateRunState;
   expect(html(<UpdateProgress run={run} />)).toContain("Memperbarui ke 3.31.1");
-  expect(confirmText(0)).toContain("Chat dan pembantu tetap berjalan.");
+  expect(confirmText(0)).toContain("Chat dan helper tetap berjalan.");
   expect(finalNote({ ...run, phase: "rolled-back" })?.text).toBe("Pembaruan ke 3.31.1 tidak berhasil, jadi 3.31.0 dipakai lagi. Alasan: disk full");
 });
 

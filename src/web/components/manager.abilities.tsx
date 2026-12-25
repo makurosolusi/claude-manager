@@ -19,7 +19,7 @@ const SAY = words(
     failed: (what: string, why: string) => `Couldn't load the ${what}. ${why} Reload the page to try again.`,
   },
   {
-    temporary: "Izin sementara yang ia berikan", left: (time) => `sisa ${time}`, change: "Ubah di pengaturan Perlindungan",
+    temporary: "Izin sementara yang ia berikan", left: (time) => `sisa ${time}`, change: "Ubah di Settings › Protection",
     protection: "perlindungan", mayGrant: "yang boleh ia izinkan", budget: "anggaran",
     failed: (what, why) => `Gagal memuat ${what}. ${why} Muat ulang halaman untuk mencoba lagi.`,
   },

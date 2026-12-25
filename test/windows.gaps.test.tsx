@@ -163,7 +163,7 @@ describe("the row", () => {
     expect(html({ ...gap, unknownMinutes: 10 })).toContain("(4 h 30 min). The app itself was not running for 10 min of that");
     expect(html({ ...gap, unknownMinutes: 10 })).not.toContain("kept running");
     setCurrentLang("id");
-    expect(html(gap)).toContain("Tidak ada jendela dasbor yang terhubung, 02.10–06.40 (4 jam 30 menit). Aplikasi di komputer ini tetap berjalan; suara, video, dan rekaman di browser tidak bisa jalan selama itu.");
+    expect(html(gap)).toContain("Tidak ada jendela dashboard yang terhubung, 02.10–06.40 (4 jam 30 menit). Aplikasi di komputer ini tetap berjalan; suara, video, dan rekaman di browser tidak bisa jalan selama itu.");
     expect(html({ ...gap, unknownMinutes: 10 })).toContain("tidak berjalan selama 10 menit");
     expect(html({ ...gap, unknownMinutes: 10 })).not.toContain("tetap berjalan");
   });

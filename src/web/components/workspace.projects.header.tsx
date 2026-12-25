@@ -33,11 +33,11 @@ const SAY = words(
   {
     working: "Bekerja", idle: "Diam", myOrder: "Urutan saya", newest: "Terbaru dulu", byName: "Nama",
     attention: "Menunggu Anda", bell: (count, finished) => `Menunggu Anda: ${count ? fmtInt(count) : "tidak ada"}${finished ? `, ${fmtInt(finished)} chat selesai` : ""}`,
-    lead: "Menunggu Anda, lalu yang selesai selagi Anda pergi", list: "Daftar tunggu", finished: "Selesai", clear: "Belum ada yang menunggu Anda.", notKnown: "Yang menunggu Anda belum bisa diperiksa sekarang.", seeAll: (count) => `Lihat semua ${fmtInt(count)} yang menunggu Anda`,
+    lead: "Menunggu Anda, lalu yang selesai selagi Anda pergi", list: "List tunggu", finished: "Selesai", clear: "Belum ada yang menunggu Anda.", notKnown: "Yang menunggu Anda belum bisa diperiksa sekarang.", seeAll: (count) => `Lihat semua ${fmtInt(count)} yang menunggu Anda`,
     filterSort: "Saring dan urutkan proyek", order: "Urutan proyek dan chat", status: "Status", group: "Grup", allGroups: "Semua grup", ungrouped: "Tanpa grup",
     hideIdle: "Sembunyikan proyek diam", showAll: "Tampilkan semua", idleOver: (d) => `Diam lebih dari ${d} hari`, removed: "Proyek yang dikeluarkan", restoreOne: (folder) => `Pulihkan ${folder}`, restore: "Pulihkan", clear_: "Bersihkan filter",
     filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", projects: "Proyek", filter: "Saring dan urutkan",
-    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Papan Workspace", clean: "Hapus worktree yang sudah selesai…", running: "berjalan", tools: "Alat proyek",
+    openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Workspace board", clean: "Hapus worktree yang sudah selesai…", running: "berjalan", tools: "Tool proyek",
   },
 );
 

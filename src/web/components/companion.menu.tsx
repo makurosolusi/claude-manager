@@ -9,7 +9,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { menu: "Companion", setUp: "Set up voice", openVoice: "Open Settings › Voice", dismiss: "Dismiss" },
-  { menu: "Pendamping", setUp: "Siapkan suara", openVoice: "Buka Pengaturan › Suara", dismiss: "Tutup" },
+  { menu: "Pendamping", setUp: "Siapkan suara", openVoice: "Buka Settings › Voice", dismiss: "Tutup" },
 );
 
 // The companion's radial menu (T-879): round icon buttons fanned on an arc around the avatar, opening toward the page centre so they

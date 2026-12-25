@@ -20,16 +20,16 @@ describe("agent form in the page's language", () => {
     for (const text of ["When to use", "System prompt", "Pin a model", "All tools except Agent", "Loading skills…", "Loading teams…", "Cancel"]) expect(en).toContain(text);
     setCurrentLang("id");
     const id = form();
-    for (const text of ["Kapan dipakai", "Prompt sistem", "Kunci satu model", "Semua alat kecuali Agent", "Memuat skill…", "Memuat…","Tidak jadi", "Pasang"]) expect(id).toContain(text);
+    for (const text of ["Kapan dipakai", "Prompt sistem", "Kunci satu model", "Semua tool kecuali Agent", "Memuat skill…", "Memuat…","Tidak jadi", "Pasang"]) expect(id).toContain(text);
     for (const text of ["When to use", "System prompt", "Pin a model", "Cancel", "Loading"]) expect(id).not.toContain(text);
   });
 
   test("the sentence about creating shows only on the create form", () => {
     setCurrentLang("id");
     const header = (creating: boolean) => renderToStaticMarkup(<AgentFormHeader backHref="#/agents" backLabel="Agent" title="Judul" creating={creating} />);
-    expect(header(true)).toContain("Buat pembantu");
+    expect(header(true)).toContain("Buat helper");
     expect(header(false)).toContain("Judul");
-    expect(header(false)).not.toContain("Buat pembantu");
+    expect(header(false)).not.toContain("Buat helper");
   });
 
   test("validation messages follow the language and say what to do", () => {

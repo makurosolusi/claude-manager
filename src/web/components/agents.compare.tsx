@@ -15,9 +15,9 @@ const SAY = words(
     remove: (name: string) => `Remove ${name} from compare`, unknown: "No agent with this name.", tools: "Tools", usedBy: "Used by",
   },
   {
-    noToolList: "Daftar alat tidak diterbitkan", title: "Bandingkan", clear: "Kosongkan perbandingan",
+    noToolList: "List tool tidak diterbitkan", title: "Bandingkan", clear: "Kosongkan perbandingan",
     one: (max) => `Pilih Bandingkan pada agent lain untuk melihatnya berdampingan, paling banyak ${max}.`,
-    remove: (name) => `Keluarkan ${name} dari perbandingan`, unknown: "Tidak ada agent dengan nama ini.", tools: "Alat", usedBy: "Dipakai oleh",
+    remove: (name) => `Keluarkan ${name} dari perbandingan`, unknown: "Tidak ada agent dengan nama ini.", tools: "Tools", usedBy: "Dipakai oleh",
   },
 );
 

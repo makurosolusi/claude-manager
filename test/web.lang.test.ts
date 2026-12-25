@@ -659,6 +659,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/browser.history.detail.tsx": ["not all and (min-width: 64rem)"],
   // Status words the code compares (shown through `status` in the table), and the name of the hash.
   "lib/agents.owner.ts": ["Active", "Off", "Unknown", "sha256 9"],
+  // Words the owner may type to find a menu item, never shown; the Indonesian ones stay (section 10).
+  "lib/notes.slash.ts": ["task daftar periksa"],
   // "port" is the Indonesian word too.
   "lib/browser.labels.ts": ["(port 9)"],
   // A CSS selector, not words.
@@ -724,6 +726,35 @@ describe("word tables", () => {
     expect(all.length).toBeGreaterThan(10);
     expect(all.filter((p) => (p.en.trim() === "") !== (p.id.trim() === "") || (!p.at.includes("(") && p.en.trim() === ""))).toEqual([]);
     expect(all.flatMap((p) => [...twinsIn(p.en, "en"), ...twinsIn(p.id, "id")].map((t) => `${p.at}: ${t.found} -> ${t.say}`))).toEqual([]);
+  });
+
+  test("everyday Indonesian passes; the term it looks like is still stopped", () => {
+    const found = (text: string) => twinsIn(text, "id").map((t) => t.say);
+    for (const [ordinary, term, say] of [
+      ["Pakai koneksi cadangan", "Buat cadangan dulu", "backup"],
+      ["Daftar sekarang", "Daftar file", "list"],
+      ["Butuh alat ukur", "Semua alat", "tool"],
+      ["Mengikuti harga pasar", "Buka pasar agent", "Market"],
+      ["Datang ke kantor cabang", "Pindah cabang", "branch"],
+    ] as const) {
+      expect([ordinary, found(ordinary)]).toEqual([ordinary, []]);
+      expect(found(term)).toContain(say);
+    }
+  });
+
+  test("Indonesian keeps the space before a value wherever English has one", async () => {
+    const glued = /(?:\p{L}{2}|:)Rima/u; // "Rima" is the sample name handed to the functions
+    expect((await allPairs()).filter((p) => glued.test(p.id) && !glued.test(p.en)).map((p) => `${p.at}: ${p.id}`)).toEqual([]);
+    expect(glued.test("masih ada di list:Rima")).toBe(true);
+  });
+
+  test("Indonesian keeps the space after punctuation", async () => {
+    // Addresses, code and paths hold punctuation between letters on purpose; "Rima,Budi" is the sample list printed by a function that takes a number.
+    const prose = (text: string) => text.replace(/Rima,Budi|`[^`]*`|\b[a-z]+:\/\/\S+|\S*[/\\]\S*/g, " ");
+    const stuck = (text: string) => /\p{L}[,;!?]\p{L}|\p{L}:\p{L}/u.test(prose(text));
+    expect((await allPairs()).filter((p) => stuck(p.id) && !stuck(p.en)).map((p) => `${p.at}: ${p.id}`)).toEqual([]);
+    expect(stuck("Protection mati,jadi")).toBe(true);
+    expect(stuck("Buka https://contoh.id/a?b:c pukul 10:30, `a,b` di ~/x,y")).toBe(false);
   });
 
   test("a name the guard stops in English has an Indonesian name it stops too", async () => {

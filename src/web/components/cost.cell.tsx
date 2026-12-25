@@ -9,7 +9,7 @@ const SAY = words(
   },
   {
     unpriced: (n) => `${fmtInt(n)} permintaan tanpa harga tidak dihitung`,
-    note: "Biaya · Perkiraan dari harga daftar API publik. Ini bukan tagihan langganan Anda.",
+    note: "Biaya · Perkiraan dari harga resmi API publik. Ini bukan tagihan langganan Anda.",
   },
 );
 

@@ -16,10 +16,10 @@ const SAY = words(
   {
     none: "Pilih minimal satu file.", one: "Halaman ini hanya menerima satu file.", many: (max) => `File terlalu banyak. Paling banyak ${max}.`,
     big: (mb) => `Terlalu besar. Total semua file paling besar ${mb} MB.`,
-    unreachable: (why) => `Server tidak bisa dihubungi (${why}).`, failed: (status) => `Unggahan gagal (${status}).`,
+    unreachable: (why) => `Server tidak bisa dihubungi (${why}).`, failed: (status) => `Upload gagal (${status}).`,
     wantsFile: "Halaman meminta file", wants: () => "Halaman meminta file",
     choose: () => "Pilih file dari komputer Anda, atau jatuhkan di sini.",
-    files: "File", uploading: "Mengunggah…", cancel: "Tidak jadi", chooseFiles: "Pilih file…", offline: "Belum tersambung. Coba lagi sebentar lagi.",
+    files: "File", uploading: "Meng-upload…", cancel: "Tidak jadi", chooseFiles: "Pilih file…", offline: "Belum tersambung. Coba lagi sebentar lagi.",
   },
 );
 

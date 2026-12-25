@@ -27,7 +27,7 @@ const SAY = words(
     goodFor: (what) => `Cocok untuk: ${what}`, busyElsewhere: ", sibuk di chat lain", busyNow: " · sedang sibuk", ask: (nick) => `Tanya langsung ${nick}`,
     teamNamed: (name) => `Tim Anda: ${name}`, team: "Tim Anda", plain: "Claude biasa", noTeam: "Tanpa tim", bots: (n) => `${fmtInt(n)} bot`, busy: (n) => ` · ${fmtInt(n)} sibuk`,
     choose: "Pilih tim", current: (name) => `Tim: ${name}. Ganti tim`, switch: "Ganti tim", pick: "Pilih tim", botsList: "Bot di tim ini",
-    noBots: "Tim ini belum punya bot. Tambahkan di", divisions: "halaman Divisi", busyNowCount: (n) => `${fmtInt(n)} sedang sibuk di chat lain`, free: "Semua sedang senggang",
+    noBots: "Tim ini belum punya bot. Tambahkan di", divisions: "halaman Divisions", busyNowCount: (n) => `${fmtInt(n)} sedang sibuk di chat lain`, free: "Semua sedang senggang",
     spent: (usd) => `${usd} dipakai tim ini hari ini`, quick: "Hanya pertanyaan singkat?", usePlain: "Pakai Claude biasa", oneClaude: "(satu Claude, tanpa tim).",
     how: "Cara kerjanya", more: "Pelajari lebih lanjut", dismissHow: "Tutup Cara kerjanya",
   },

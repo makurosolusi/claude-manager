@@ -51,7 +51,7 @@ const SAY = words(
     oldApp: "Versi aplikasi ini belum bisa menyimpan file. Perbarui claude-manager (menu aplikasi > Check for Updates…) atau ekspor lewat browser.",
     notSaved: (file, why) => `${file} gagal disimpan: ${why}`,
     saved: (file, where) => `${file} disimpan di ${where}.`,
-    downloaded: (file) => `${file} diunduh ke folder Downloads browser Anda.`,
+    downloaded: (file) => `${file} di-download ke folder Downloads browser Anda.`,
     show: "Tampilkan di Finder",
     notShown: (file, why) => `${file} tidak bisa ditampilkan di Finder: ${why}`,
   },

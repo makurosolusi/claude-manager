@@ -93,6 +93,13 @@ describe("settings registry", () => {
     expect(ids("dashboard port")).toEqual(["dashboardPort"]);
   });
 
+  test("a section is still found by the Indonesian name it had", () => {
+    const old = { umum: "general", notifikasi: "notifications", pesan: "messages", suara: "voice", perlindungan: "protection", anggaran: "budget", pasar: "market", masukan: "feedback", sistem: "system" } as const;
+    for (const [name, section] of Object.entries(old)) expect({ name, found: searchSettings(name).map((e) => e.section).includes(section) }).toEqual({ name, found: true });
+    expect(searchSettings("tampilan").map((e) => e.id)).toContain("theme");
+    expect(searchSettings("ingatan").map((e) => e.id)).toContain("brainMirrorToAutoMemory");
+  });
+
   test("search leaves out entries hidden right now, so a result never links to a missing row", () => {
     const ids = (q: string, rows?: { key: string; summary: string; value?: unknown }[], remotes?: boolean) => searchSettings(q, rows, remotes).map((e) => e.id);
     expect(ids("escalate node", [], false)).toEqual([]);

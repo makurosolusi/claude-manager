@@ -17,9 +17,9 @@ export function otherWordScore(q: string, words: string | undefined): number {
 
 /** By page path (a section and its first tab share one). */
 export const PAGE_WORDS: Record<string, string> = {
-  "/workspace": "beranda kerja ruang obrolan chat proyek berkas dokumen arsip diarsipkan perubahan pratinjau",
+  "/workspace": "beranda kerja ruang obrolan chat proyek berkas file dokumen arsip diarsipkan perubahan pratinjau preview",
   "/central": "pusat rekan semua proyek diskusi strategi",
-  "/tasks": "tugas pekerjaan daftar papan permintaan board todo",
+  "/tasks": "tugas pekerjaan daftar list papan permintaan board todo",
   "/requests": "permintaan saya my requests yang saya minta semua proyek",
   "/browser": "peramban situs web internet halaman",
   "/inbox": "kotak masuk obrolan percakapan pesan surat",
@@ -29,7 +29,7 @@ export const PAGE_WORDS: Record<string, string> = {
   "/managers": "tim manajer pengelola",
   "/agents": "agen pembantu pekerja",
   "/divisions": "divisi bagian kelompok",
-  "/tools": "alat perkakas kemampuan izin",
+  "/tools": "alat tool perkakas kemampuan izin",
   "/reminders": "pengingat ingatkan alarm jadwal",
   "/jobs": "jadwal pekerjaan terjadwal otomatis berulang",
   "/notes": "catatan tulis rekaman pengetahuan",

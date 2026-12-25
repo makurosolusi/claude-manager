@@ -27,7 +27,7 @@ const SAY = words(
     slow: (so: string, role: string, usual: string) => `${so} so far; ${/^[aeiou]/i.test(role) ? "an" : "a"} ${role} usually takes ${usual}`,
   },
   {
-    both: (names) => `${names.join(" dan ")} sama-sama`, several: (n) => `${fmtInt(n)} pembantu sedang`,
+    both: (names) => `${names.join(" dan ")} sama-sama`, several: (n) => `${fmtInt(n)} helper sedang`,
     clash: (who, file, more) => `${who} mengubah ${file}${more > 0 ? ` dan ${fmtInt(more)} file lain` : ""}`,
     slow: (so, role, usual) => `sudah ${so}; ${role} biasanya butuh ${usual}`,
   },

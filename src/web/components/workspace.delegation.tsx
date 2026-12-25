@@ -61,7 +61,7 @@ const SAY = words(
   },
   {
     done: "Selesai", reported: (manager) => `Selesai dan sudah dilaporkan ke ${manager ?? "manager"}`, delegated: "Diserahkan ke", files: (n) => `${fmtInt(n)} file`,
-    tokens: (n) => `${n} token`, waitingOn: (n) => `Menunggu ${fmtInt(n)} pembantu`, waiting: "Menunggu pembantu", openLive: (nick) => `Buka tampilan langsung ${nick}`,
+    tokens: (n) => `${n} token`, waitingOn: (n) => `Menunggu ${fmtInt(n)} helper`, waiting: "Menunggu helper", openLive: (nick) => `Buka tampilan langsung ${nick}`,
     now: "Sekarang", lastStep: "Langkah terakhir", steps: "Langkah", took: "Lama", cost: "Biaya", spend: (nick) => `Biaya ${nick} di chat ini`,
     background: (nick) => `${nick} bekerja di latar belakang; langkahnya muncul di sini setelah host mencatatnya.`, reports: (nick) => `Langkah ${nick} muncul di sini setelah dilaporkan.`,
     latest: "Langkah terbaru", touched: "File yang diubah", openChanges: "Buka perubahan", result: "Hasil",

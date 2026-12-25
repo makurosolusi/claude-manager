@@ -14,7 +14,7 @@ export const TRIAL_SENTENCES: readonly { lang: "id" | "en"; text: string }[] = [
   { lang: "id", text: "Dari 128 tes, 3 gagal dan 125 lulus." },
   { lang: "id", text: "Perubahan ini belum disetujui, jadi belum saya gabungkan." },
   { lang: "id", text: "Permintaan Budi sudah disetujui oleh Siti pukul 14.30." },
-  { lang: "id", text: "Saya tidak menghapus berkas apa pun." },
+  { lang: "id", text: "Saya tidak menghapus file apa pun." },
   { lang: "id", text: "Biayanya naik 20% bulan ini, dari 45 menjadi 54 dolar." },
   { lang: "id", text: "Rilis versi 3 belum dimulai karena Andi masih memeriksa server." },
   { lang: "id", text: "Dua pekerja selesai, satu berhenti, dan tidak ada yang menunggu jawabanmu." },

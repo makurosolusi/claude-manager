@@ -3,7 +3,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { subtitle: "Create a helper Claude Code can delegate to." },
-  { subtitle: "Buat pembantu yang bisa diberi tugas oleh Claude Code." },
+  { subtitle: "Buat helper yang bisa diberi tugas oleh Claude Code." },
 );
 
 /** Header for the create/edit form: a "‹ back" link above the title; the subtitle about creating shows only with `creating`. */

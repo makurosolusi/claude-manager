@@ -57,8 +57,8 @@ type Say = typeof EN;
 
 export const NOTICE_SAY = words(EN, {
   forManager: "Ditangani manajer",
-  clashTwo: "Dua pembantu mengubah berkas yang sama", clashMany: "Beberapa pembantu mengubah berkas yang sama",
-  aHelper: "Seorang pembantu", theChat: "Chat ini",
+  clashTwo: "Dua helper mengubah file yang sama", clashMany: "Beberapa helper mengubah file yang sama",
+  aHelper: "Seorang helper", theChat: "Chat ini",
   worked: (who, at, of) => (of === null ? `${who} sudah bekerja ${at} menit` : `${who} sudah bekerja ${at} dari ${of} menit`),
   longCmd: (_who, n) => `Satu perintah sudah berjalan ${n} menit`,
   hang: (who, n) => `${who} tidak menghasilkan apa pun selama ${n} menit`,

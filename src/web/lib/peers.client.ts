@@ -180,7 +180,7 @@ const SAY = words(
   },
   {
     mine: "Milik Anda", friend: "Teman", blockedMark: "Diblokir",
-    getting: "Mengambil daftar manager…", offline: "Offline: manager-nya tampil saat ia kembali",
+    getting: "Mengambil list manager…", offline: "Offline: manager-nya tampil saat ia kembali",
     blocked: "Diblokir. Tulisannya tidak sampai ke Anda.", joined: (name) => `${name} bergabung dengan kode Anda. Terima, lalu kalian bisa saling menulis.`,
     unheard: (name) => `${name} belum menjawab. Anda bisa menulis: pesan Anda disimpan.`,
     none: "Belum ada manager di sana.", shareNone: (name) => `Anda bisa menulis ke ${name}. Belum ada manager yang dibagikan.`,

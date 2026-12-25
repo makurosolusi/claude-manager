@@ -24,7 +24,7 @@ const SAY = words(
   },
   {
     tell: "Beri tahu semua orang bahwa mereka direkam.", keep: "Sementara itu Anda bisa memakai halaman lain. Biarkan tab ini terbuka.",
-    keyBefore: "Audionya disimpan. Untuk teksnya, tambahkan kunci OpenAI atau OpenRouter di ", keyLink: "Pengaturan › Suara", keyAfter: "; setelah itu teks dibuat sendiri.",
+    keyBefore: "Audionya disimpan. Untuk teksnya, tambahkan kunci OpenAI atau OpenRouter di ", keyLink: "Settings › Voice", keyAfter: "; setelah itu teks dibuat sendiri.",
     saving: "Menyimpan rekaman", stopTip: "Hentikan rekaman", stop: "Hentikan", other: "Rekaman lain sedang berjalan. Selesaikan dulu.",
     recordTip: "Rekam percakapan ke catatan baru", record: "Rekam", title: "Rekam percakapan", start: "Mulai merekam",
   },

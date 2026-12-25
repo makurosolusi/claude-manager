@@ -11,8 +11,8 @@ const SAY = words(
     stopped: "The helper is not running.", noId: "The helper has no agent id yet; try again in a moment.",
   },
   {
-    terminal: "Sesi ini berjalan di terminal. Kirim pesan ke pembantu dari sana (pilih di panel agents).", readOnly: "Dasbor ini hanya bisa dibaca, jadi pesan tidak bisa dikirim dari sini.",
-    stopped: "Pembantu ini tidak berjalan.", noId: "Pembantu ini belum punya agent id; coba lagi sebentar.",
+    terminal: "Sesi ini berjalan di terminal. Kirim pesan ke helper dari sana (pilih di panel agents).", readOnly: "Dashboard ini hanya bisa dibaca, jadi pesan tidak bisa dikirim dari sini.",
+    stopped: "Helper ini tidak berjalan.", noId: "Helper ini belum punya agent id; coba lagi sebentar.",
   },
 );
 /** Why the box is off for a session a terminal runs: only that terminal can reach its helpers. */

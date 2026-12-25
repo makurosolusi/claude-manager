@@ -26,10 +26,10 @@ const SAY = words(
   },
   {
     request: (method, path, status, why) => `${method} ${path} gagal (${status}): ${why}`,
-    noAnswer: "Dasbor tidak menjawab",
+    noAnswer: "Dashboard tidak menjawab",
     hostOff: "Layanan latar belakang Claude sedang mati",
-    halfSent: "Dasbor berhenti mengirim file",
-    refused: (status) => `Dasbor menolak unduhan ini (${status}). Unduh lagi dari panel File`,
+    halfSent: "Dashboard berhenti mengirim file",
+    refused: (status) => `Dashboard menolak download ini (${status}). Download lagi dari panel Files`,
   },
 );
 

@@ -21,7 +21,7 @@ const TYPING = "input, textarea, select, [contenteditable]:not([contenteditable=
 
 const SAY = words(
   { notes: "Notes", newNote: "New note", newKey: "New note (N)", all: "All notes" },
-  { notes: "Catatan", newNote: "Catatan baru", newKey: "Catatan baru (N)", all: "Semua catatan" },
+  { notes: "Notes", newNote: "Catatan baru", newKey: "Catatan baru (N)", all: "Semua catatan" },
 );
 
 /** Where a note started here goes when the list shows no single project: the open project, else no project. */

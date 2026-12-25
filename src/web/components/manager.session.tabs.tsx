@@ -38,7 +38,7 @@ export const tabId = (t: PageTab) => `manager-tab-${t}`;
 export const panelId = (t: PageTab) => `manager-panel-${t}`;
 const SAY = words(
   { tab: { chat: "Chat", team: "Team", timeline: "Timeline", memory: "Memory", abilities: "Abilities" }, terminal: "Terminal", region: "Manager", waiting: " waiting for you" },
-  { tab: { chat: "Chat", team: "Tim", timeline: "Linimasa", memory: "Ingatan", abilities: "Kemampuan" }, terminal: "Terminal", region: "Manager", waiting: " menunggu Anda" },
+  { tab: { chat: "Chat", team: "Team", timeline: "Timeline", memory: "Memory", abilities: "Abilities" }, terminal: "Terminal", region: "Manager", waiting: " menunggu Anda" },
 );
 const label = (t: PageTab, terminal: boolean) => (t === "chat" && terminal ? SAY().terminal : SAY().tab[t]);
 

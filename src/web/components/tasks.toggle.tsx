@@ -11,7 +11,7 @@ import { words } from "../../lang/lang.ts";
 const onHash = (fn: () => void) => (addEventListener("hashchange", fn), () => removeEventListener("hashchange", fn));
 const hashNow = () => location.hash;
 
-const SAY = words({ tasks: "Tasks" }, { tasks: "Tugas" });
+const SAY = words({ tasks: "Tasks" }, { tasks: "Tasks" });
 
 /** The sidebar Tasks entry: a toggle that opens Tasks beside the chat; a second click closes it back to that chat, replacing the entry so Back does not reopen it. */
 export function TasksToggle({ onNavigate, compact }: { onNavigate: () => void; compact?: boolean }) {

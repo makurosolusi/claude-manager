@@ -31,9 +31,9 @@ const SAY = words(
   },
   {
     none: "Belum ada tugas terjadwal. Jadwalkan agent di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
-    title: "Tugas terjadwal", what: "Agent yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
+    title: "Scheduled jobs", what: "Agent yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
     count: (n, more) => `${fmtInt(n)} tugas terjadwal${more ? ", masih ada lagi" : ""}`, loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
-    delBody: (agent, id) => `Tugas terjadwal ${id}${agent ? ` (${agent})` : ""} berhenti dan hilang dari daftar. Riwayat jalannya tetap ada.`,
+    delBody: (agent, id) => `Tugas terjadwal ${id}${agent ? ` (${agent})` : ""} berhenti dan hilang dari list. Riwayat jalannya tetap ada.`,
     couldnt: (what, why, id) =>
       COULDNT("id")({ run: `menjalankan tugas terjadwal ${id} sekarang`, pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", more: "memuat tugas terjadwal lainnya", load: "memuat tugas terjadwal", delete: "menghapus tugas terjadwal" }[what], why),
   },

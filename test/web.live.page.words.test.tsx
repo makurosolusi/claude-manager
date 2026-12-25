@@ -45,8 +45,9 @@ describe("Work overview tab", () => {
   test("in Indonesian no English label is left", () => {
     setCurrentLang("id");
     const html = drawWork();
-    for (const word of ["Work overview", "What each", "Loading", "Machine", "This machine", ">Step<", ">Done<", "talled", "Debt", ">Card<"]) expect(html).not.toContain(word);
-    for (const word of ["Ringkasan kerja", "Memuat…", "Mesin ini", "Langkah", ">macet<", "Sisa kerja", "Kartu"]) expect(html).toContain(word);
+    // "Work overview" is the tab's name, English in both languages.
+    for (const word of ["What each", "Loading", "Machine", "This machine", ">Step<", ">Done<", "talled", "Debt", ">Card<"]) expect(html).not.toContain(word);
+    for (const word of ["Work overview","Memuat…", "Mesin ini", "Langkah", ">macet<", "Sisa kerja", "Kartu"]) expect(html).toContain(word);
   });
 
   test("in English the labels are unchanged", () => {
@@ -72,8 +73,9 @@ describe("Live sessions tab", () => {
   test("in Indonesian no English label is left", () => {
     setCurrentLang("id");
     const html = draw();
-    for (const word of ENGLISH) expect(html).not.toContain(word);
-    for (const word of ["Sesi langsung", "Sesi tanpa judul", "Konteks terpakai", "Terakhir aktif", "Langsung", "Diam", "Selesai", "% terpakai", "Memproses…", "Di bawah 70%"]) expect(html).toContain(word);
+    // "Live sessions" is the page's name, English in both languages.
+    for (const word of ENGLISH.filter((w) => w !== "Live sessions")) expect(html).not.toContain(word);
+    for (const word of ["Live sessions","Sesi tanpa judul", "Konteks terpakai", "Terakhir aktif", "Langsung", "Diam", "Selesai", "% terpakai", "Memproses…", "Di bawah 70%"]) expect(html).toContain(word);
   });
 
   test("in English the labels are unchanged", () => {

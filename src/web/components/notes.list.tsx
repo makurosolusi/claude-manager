@@ -66,10 +66,10 @@ const SAY = words(
     trashWhat: "move the note to the trash", undo: "Undo", restoreWhat: "restore the note",
   },
   {
-    pin: "Sematkan", unpin: "Lepas sematan", copyLink: "Salin tautan", toTrash: "Pindahkan ke sampah", actionsFor: (title) => `Tindakan untuk ${title}`, more: "Lainnya", said: "Diucapkan: ", pinned: "Disematkan",
-    editedBy: (who) => `Diubah oleh ${who}`, count: (n) => `${fmtInt(n)} catatan`, loading: "Memuat catatan", list: "Catatan",
-    showing: (n, total) => `Menampilkan ${fmtInt(n)} dari ${fmtInt(total)}. Cari untuk mempersempit daftar.`, keyOpen: "buka", keyPin: "sematkan", keySearch: "cari",
-    moved: (title) => `"${title}" dipindahkan ke sampah.`, unpinWhat: "melepas sematan catatan", pinWhat: "menyematkan catatan", copied: "Tautan disalin.", copyWhat: "menyalin tautan",
+    pin: "Sematkan", unpin: "Lepas sematan", copyLink: "Salin link", toTrash: "Pindahkan ke sampah", actionsFor: (title) => `Tindakan untuk ${title}`, more: "Lainnya", said: "Diucapkan: ", pinned: "Disematkan",
+    editedBy: (who) => `Diubah oleh ${who}`, count: (n) => `${fmtInt(n)} catatan`, loading: "Memuat catatan", list: "Notes",
+    showing: (n, total) => `Menampilkan ${fmtInt(n)} dari ${fmtInt(total)}. Cari untuk mempersempit list.`, keyOpen: "buka", keyPin: "sematkan", keySearch: "cari",
+    moved: (title) => `"${title}" dipindahkan ke sampah.`, unpinWhat: "melepas sematan catatan", pinWhat: "menyematkan catatan", copied: "Link disalin.", copyWhat: "menyalin link",
     trashWhat: "memindahkan catatan ke sampah", undo: "Batalkan", restoreWhat: "memulihkan catatan",
   },
 );

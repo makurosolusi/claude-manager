@@ -55,24 +55,24 @@ describe("the frame of the Agents page in Indonesian", () => {
       <AgentsHierarchy items={[preset]} tiers={undefined} write onEdit={noop} />,
     ].map((node) => renderToStaticMarkup(node)).join("\n");
     for (const english of [
-      "My team", "Available", "Agent sections", "More ways to add agents", "Browse market", "Hire from a plugin", "Loading…", "Agents on a team",
+      "Agent sections", "More ways to add agents", "Browse market", "Hire from a plugin", "Loading…", "Agents on a team",
       "Your team", "Your manager", "Not installed", "No agents yet", "Copy install command", "in 30 days",
-      "Search name", "Search agents", "Recently used", ">Sort", "Layout", ">Grid<", ">List<", "Source", ">Division<","Has update", "No tier", "Main agent", "Actions",
+      "Search name", "Search agents", "Recently used", ">Sort", "Layout", "Source", ">Division<","Has update", "No tier", "Main agent", "Actions",
       "Selected agents", "selected<", "Select all", "Add to division", "Disable…", "Remove…", "Clear selection",
-      "Clear compare", "No agent with this name", "from compare", "Prefer coder for coding work", "Insight",
+      "Clear compare", "No agent with this name", "from compare", "Prefer coder for coding work",
       "Hierarchy", "You (owner)", "No main agent", "Loading tier models",
     ]) expect(html.match(new RegExp(`.{0,80}${english.replace(/[()]/g, "\\$&")}.{0,40}`))?.[0]).toBeUndefined();
-    for (const indonesian of ["Tim saya", "Tim Anda", "Cari nama", "agent dipilih", "Bandingkan", "Susunan"]) expect(html).toContain(indonesian);
+    for (const indonesian of ["My team", "Available", "Tim Anda", "Cari nama", "agent dipilih", "Bandingkan", "Susunan"]) expect(html).toContain(indonesian);
   });
 
   test("the words the helpers build follow the language", () => {
-    expect(NAV_GROUPS[1]!.items[0]!.tabs!.map((t) => t.label)).toEqual(["Manager", "Agen", "Divisi", "Alat"]);
-    expect(NAV_GROUPS[1]!.items[0]!.action!.label).toBe("Rekrut");
+    expect(NAV_GROUPS[1]!.items[0]!.tabs!.map((t) => t.label)).toEqual(["Managers", "Agents", "Divisions", "Tools"]);
+    expect(NAV_GROUPS[1]!.items[0]!.action!.label).toBe("Hire");
     expect(AGENT_TABS[2].about).toStartWith("Biaya");
-    expect(DETAIL_TABS[0].label).toBe("Ringkasan");
+    expect(DETAIL_TABS[0].label).toBe("Overview");
     expect(sourceBadge(builtin)).toBe("Bawaan");
     expect(levelLabel("main")).toBe("Agent utama");
-    expect(toolsLabel({ name: "a", source: "file", tools: null, disallowed_tools: null })).toBe("Semua alat");
+    expect(toolsLabel({ name: "a", source: "file", tools: null, disallowed_tools: null })).toBe("Semua tool");
     expect(liveLine("manager", { presence: "idle", manager: "manager", managerId: "1", project: "p/q" })).toBe("Menganggur di p/q");
     expect(affectedBy("basic", []).at(-1)!.label).toStartWith("Semua sesi");
     expect(builtinInsight([builtin])!.text).toContain("dalam 30 hari");
@@ -86,6 +86,6 @@ describe("the frame of the Agents page in Indonesian", () => {
     expect(costNote()).toStartWith("Biaya · ");
     expect(appliedText("Prompt Anda dipertahankan untuk", "coder", 2)).toBe("Prompt Anda dipertahankan untuk coder · diterapkan ke 2 pemasangan.");
     expect(rosterText([{ id: "web", assign: ["coder"], unassign: [] }], [{ id: "web", name: "Web" }])).toBe("coder ditambahkan ke Web.");
-    expect(exportNotice("shot", { where: { downloaded: true } }, noop)!.text).toBe("shot.agent diunduh ke folder Downloads browser Anda.");
+    expect(exportNotice("shot", { where: { downloaded: true } }, noop)!.text).toBe("shot.agent di-download ke folder Downloads browser Anda.");
   });
 });

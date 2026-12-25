@@ -54,7 +54,7 @@ const SAY = words(
     failed: "Bagian ini tidak bisa ditulis.", notRecorded: (from, to) => `Tidak direkam ${from}-${to}`, about: (at) => `sekitar ${at}`,
     fileName: "Teks asli", noMatches: "Tidak ada yang cocok", of: (at, all) => `${fmtInt(at)} dari ${fmtInt(all)}`, copied: "Tersalin", copy: "Salin", notCopied: (why) => `Tidak bisa disalin: ${why}`,
     search: "Cari di teks", searchLabel: "Cari di teks asli", prev: "Temuan sebelumnya", next: "Temuan berikutnya",
-    copyText: "Salin teks asli", downloadText: "Unduh sebagai file teks", download: "Unduh",
+    copyText: "Salin teks asli", downloadText: "Download sebagai file teks", download: "Download",
     correct: (at) => `Perbaiki baris pada ${at}`, saving: "Menyimpan…", save: "Simpan", cancel: "Tidak jadi", corrected: "diperbaiki", hide: "Sembunyikan aslinya", show: "Lihat aslinya",
     takeBack: "Batalkan perbaikan", undo: "Batalkan", heardAs: "Terdengar: ", notSaved: "Belum disimpan. Teks Anda masih di sini.", notTaken: "Tidak bisa dibatalkan.", fix: "Perbaiki baris ini", fixAt: (at) => `Perbaiki baris ini, ${at}`,
     saidAt: (at) => `Diucapkan pukul ${at}`, playFrom: (at) => `Putar dari ${at}`, retryAll: "Menulis ulang semua bagian yang gagal", retry: "Coba lagi",

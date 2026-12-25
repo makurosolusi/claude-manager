@@ -19,10 +19,10 @@ const SAY = words(
     close: (why: string) => `Couldn't close the preview. ${why}`,
   },
   {
-    load: (why) => `Gagal memuat daftar pratinjau. ${why}`,
-    detect: (why) => `Gagal mencari yang bisa dipratinjau. ${why}`,
-    start: (why) => `Gagal memulai pratinjau. ${why}`,
-    close: (why) => `Gagal menutup pratinjau. ${why}`,
+    load: (why) => `Gagal memuat list preview. ${why}`,
+    detect: (why) => `Gagal mencari yang bisa di-preview. ${why}`,
+    start: (why) => `Gagal memulai preview. ${why}`,
+    close: (why) => `Gagal menutup preview. ${why}`,
   },
 );
 

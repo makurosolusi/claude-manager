@@ -12,7 +12,7 @@ import { whyFailed } from "@/lib/workspace.files.ts";
 
 const SAY = words(
   { placeholder: "Write, or press / for headings, lists, tables and images", text: "Note text", task: (text: string) => `Task item checkbox for ${text || "empty task item"}`, retry: "Try again", loading: "Loading the editor" },
-  { placeholder: "Tulis, atau tekan / untuk judul, daftar, tabel, dan gambar", text: "Isi catatan", task: (text) => `Kotak centang: ${text || "butir kosong"}`, retry: "Coba lagi", loading: "Memuat editor" },
+  { placeholder: "Tulis, atau tekan / untuk judul, list, tabel, dan gambar", text: "Isi catatan", task: (text) => `Kotak centang: ${text || "butir kosong"}`, retry: "Coba lagi", loading: "Memuat editor" },
 );
 
 interface Props {

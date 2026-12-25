@@ -11,7 +11,7 @@ const onHash = (fn: () => void) => (addEventListener("hashchange", fn), () => re
 const hashNow = () => location.hash;
 
 export const REQUESTS_REGION_ID = "workspace-requests";
-export const REQUESTS_NAME = words({ requests: "My requests" }, { requests: "Permintaan saya" });
+export const REQUESTS_NAME = words({ requests: "My requests" }, { requests: "My requests" });
 
 /** Whether the project's full page shows its requests instead of the chat (`view=requests`). */
 export const requestsShown = (p: URLSearchParams): boolean => p.get("view") === "requests";

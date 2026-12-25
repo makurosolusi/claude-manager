@@ -12,7 +12,7 @@ const SAY = words(
     unknown: "Unknown · Check now", checking: "Checking sign-in…", signingIn: "Signing in…", signedIn: "Signed in to Claude", signedOut: "Not signed in · Sign in", missing: "Claude Code is not installed", settings: "Claude connection settings",
   },
   {
-    connection: "Claude tersambung · endpoint sendiri", tip: "Claude Code memakai endpoint API yang Anda atur, bukan akun Claude Anda. Ubah di Pengaturan › Claude Code.",
+    connection: "Claude tersambung · endpoint sendiri", tip: "Claude Code memakai endpoint API yang Anda atur, bukan akun Claude Anda. Ubah di Settings › Claude Code.",
     unknown: "Tidak diketahui · Cek", checking: "Memeriksa login…", signingIn: "Sedang masuk…", signedIn: "Sudah masuk ke Claude", signedOut: "Belum masuk · Masuk", missing: "Claude Code belum terpasang", settings: "Pengaturan koneksi Claude",
   },
 );

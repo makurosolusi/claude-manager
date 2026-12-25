@@ -52,7 +52,7 @@ const SAY = words(
   {
     newGroup: "Grup baru", region: "Proyek", empty: "Belum ada proyek", noMatch: (q) => `Tidak ada proyek yang cocok dengan “${q}”.`, noFiltered: "Tidak ada proyek yang cocok dengan filter.",
     deleted: (name, n) => `“${name}” dihapus. ${fmtInt(n)} proyek dipindah ke Tanpa grup.`, removed: (name) => `“${name}” dikeluarkan dari Workspace. Foldernya tidak disentuh.`,
-    took: (n) => `${fmtInt(n)} proyek dikeluarkan dari daftar. Foldernya tidak disentuh.`,
+    took: (n) => `${fmtInt(n)} proyek dikeluarkan dari list. Foldernya tidak disentuh.`,
   },
 );
 

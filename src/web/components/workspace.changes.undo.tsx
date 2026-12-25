@@ -28,7 +28,7 @@ const SAY = words(
     keep: "Keep them",
   },
   {
-    all: { turn: "Batalkan balasan ini", worker: "Batalkan perubahan pembantu", manual: "Batalkan perubahan ini", undo: "Batalkan pembatalan" },
+    all: { turn: "Batalkan balasan ini", worker: "Batalkan perubahan helper", manual: "Batalkan perubahan ini", undo: "Batalkan pembatalan" },
     open: "Claude masih mengerjakan balasan ini. Bisa dibatalkan setelah selesai.",
     untracked: (note) => `${note}, jadi tidak ada yang bisa dibatalkan.`,
     hostDown: "Membatalkan butuh layanan latar belakang Claude, yang sedang mati.",

@@ -13,7 +13,7 @@ const SAY = words(
   },
   {
     name: "Nama", nameHint: "huruf kecil, angka, tanda hubung", when: "Kapan dipakai", whenHint: "Apa yang dikerjakan · kapan dipakai · kapan tidak (pakai siapa). Claude membaca ini untuk memutuskan kapan memberi tugas.",
-    prompt: "Prompt sistem", size: (count, tokens) => `${count} kata · sekitar ${tokens} token · 300–900 kata paling pas untuk pembantu`, empty: "Kosongkan untuk memakai prompt bawaan agent ini.",
+    prompt: "Prompt sistem", size: (count, tokens) => `${count} kata · sekitar ${tokens} token · 300–900 kata paling pas untuk helper`, empty: "Kosongkan untuk memakai prompt bawaan agent ini.",
   },
 );
 

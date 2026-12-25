@@ -17,7 +17,7 @@ const SAY = words(
     sources: { preset: "Preset claude-manager", yours: "Milik Anda", market: "Direkrut dari market", plugin: "Direkrut dari plugin", builtin: "Bawaan", external: "Hanya plugin atau proyek" },
     preset: "Preset", marketBadge: (version, by) => `Market${version ? ` v${version}` : ""} dari ${by}`,
     pluginBadge: (name) => `Plugin ${name}`, fromFile: "Direkrut dari file",
-    overview: "Ringkasan", prompt: "Prompt", tools: "Alat & izin", model: "Model & usaha", source: "Sumber", usage: "Pemakaian", danger: "Zona bahaya",
+    overview: "Overview", prompt: "Prompt", tools: "Tools & permissions", model: "Model & effort", source: "Source", usage: "Usage", danger: "Danger zone",
   },
 );
 
