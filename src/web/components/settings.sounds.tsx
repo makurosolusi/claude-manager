@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from "react";
 import { Play } from "lucide-react";
 import { SELECT } from "@/components/budget.panel.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
@@ -9,7 +9,7 @@ import {
   adoptSounds, EVENTS, getSounds, setSound, setVolume, soundsError, soundSpot, testSound, uploadProblem, uploadSound, UPLOAD_ACCEPT,
   type AdoptResult, type LegacyHook, type SoundEvent, type SoundOption, type SoundsView,
 } from "@/lib/sounds.api.ts";
-import { playSound, sameComputer, unlockSound } from "@/lib/sound.ring.ts";
+import { onOwnComputer, ownComputerAnswer, playSound, sameComputer, unlockSound } from "@/lib/sound.ring.ts";
 import { noteInput } from "@/lib/voice.browser.ts";
 import { DASHBOARD_PORT } from "../../sounds/sounds.ring.ts";
 
@@ -111,6 +111,7 @@ export function SoundsSettings({ write }: { write: boolean }) {
   const [asking, setAsking] = useState(false);
   const say: Say = (tone, text) => setToast({ tone, text });
   const closeToast = useCallback(() => setToast(null), []);
+  useSyncExternalStore(onOwnComputer, ownComputerAnswer, ownComputerAnswer); // the line below follows the server's answer
   const refresh = useCallback(() => getSounds().then(setView).catch((e) => say("danger", `Could not load sounds: ${soundsError(e)}`)), []);
   useEffect(() => { void refresh(); }, [refresh]);
 
