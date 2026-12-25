@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import type { ToolRow } from "../../tools/tools.types.ts";
 import { ShieldCheck, Sparkles, Wrench, CircleDashed, Package, TriangleAlert, type LucideIcon } from "lucide-react";
-import { botName } from "@/lib/bot.persona.ts";
+import { botLabel } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { isFiltering, shortDate, toolStats, type ToolFilter, type ToolShow, type UseMap } from "@/lib/tools.view.ts";
@@ -38,7 +38,7 @@ function facets(rows: ToolRow[], filter: ToolFilter, onFilter: Props["onFilter"]
     { id: "reach", label: say.reach, icon: ShieldCheck, selected: filter.reach, onChange: (reach) => onFilter({ reach }),
       options: (Object.keys(REACH_LOOK) as (keyof typeof REACH_LOOK)[]).map((value) => ({ value, label: say.reachNames[value], icon: REACH_LOOK[value].icon, tone: REACH_LOOK[value].tone, count: reaches.get(value) ?? 0 })) },
     { id: "role", label: say.role, icon: Wrench, selected: filter.role, onChange: (role) => onFilter({ role }),
-      options: [...roles].map(([value, n]) => ({ value, label: `${botName(value)} (${value})`, count: n })).sort((a, b) => a.label.localeCompare(b.label)) },
+      options: [...roles].map(([value, n]) => ({ value, label: botLabel(value), count: n })).sort((a, b) => a.label.localeCompare(b.label)) },
   ];
 }
 

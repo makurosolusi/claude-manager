@@ -10,7 +10,7 @@ import { ToolsList } from "../src/web/components/tools.list.tsx";
 import { ToolsSummary } from "../src/web/components/tools.summary.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { filterOf, filterTools, lastUsed, toolSections, toolStats, toolTitle } from "../src/web/lib/tools.view.ts";
+import { filterOf, filterTools, lastUsed, toolSections, toolStats, toolTitle, unseenServers } from "../src/web/lib/tools.view.ts";
 import { ToolsPage } from "../src/web/pages/tools.page.tsx";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -115,6 +115,46 @@ describe("ToolDetail", () => {
   });
 });
 
+describe("skills, private calls and other names", () => {
+  const skill = row("tidy-up", { origin: "skill", group: "skills", does: null, reach: null, told: "Tidies the notes" });
+  const bare = row("bare", { origin: "skill", group: "skills", does: null, reach: null });
+  const detail = (over: Partial<ToolDetailProps>) => renderToStaticMarkup(createElement(ToolDetail, {
+    row: skill, use: USE, useFailed: false, calls: undefined, callsFailed: false, onRetryCalls: () => {}, hideProjects: false, now: NOW, ...over,
+  }));
+
+  test("a skill sits under Skills with its own description and is never called unused", () => {
+    expect(toolSections([skill, bare]).map((s) => s.id)).toEqual(["skills"]);
+    expect(toolStats([skill, bare], USE).unused).toBe(0);
+    expect(filterTools([skill, bare], filter("show=unused"), USE)).toEqual([]);
+    const html = renderToStaticMarkup(createElement(ToolsList, { rows: [skill, bare], use: USE, useFailed: false, now: NOW, hrefOf: () => "#/tools" }));
+    for (const part of ["Tidies the notes", "This skill has no description.", "use not recorded per skill", "Not checked yet"]) expect(html).toContain(part);
+    expect(html).not.toContain("never used");
+  });
+  test("its panel says use is not recorded, not that nobody used it", () => {
+    const html = detail({});
+    expect(html).toContain("not which one");
+    for (const part of ["Nobody has used it", "Last 20 uses", "Inputs"]) expect(html).not.toContain(part);
+  });
+  test("a private project's call says so and links nowhere, in both languages", () => {
+    const calls: ToolCall[] = [{ at: USED.lastAt, agent: "main", project: "", session: "" }];
+    const html = detail({ row: row("Read"), calls, hideProjects: true });
+    expect(html).toContain("in a private project");
+    expect(html).not.toContain("#/sessions/");
+    setCurrentLang("id");
+    expect(detail({ row: row("Read"), calls })).toContain("di proyek privat");
+  });
+  test("main, helper and an old role read as names", () => {
+    const calls: ToolCall[] = ["main", "helper", "old-role"].map((agent) => ({ at: USED.lastAt, agent, project: "", session: "s" }));
+    const html = detail({ row: row("Read", { roles: [{ name: "old-role", access: "yes" }] }), calls });
+    for (const part of [">Claude<", ">Helper<", ">old-role<"]) expect(html).toContain(part);
+    expect(html).not.toContain(">main<");
+  });
+  test("servers without a tool on the page yet are named", () => {
+    const server = (name: string, status: "configured" | "disabled" = "configured") => ({ name, status });
+    expect(unseenServers([server("other"), server("plugin:shop:git hub"), server("docs"), server("off", "disabled")], ROWS)).toEqual(["git hub", "docs"]);
+  });
+});
+
 describe("the page", () => {
   const realFetch = globalThis.fetch;
   let restore = () => {};
@@ -130,6 +170,7 @@ describe("the page", () => {
       if (path === "/api/session") return Response.json({ token: "t" });
       if (path === "/api/tools") return Response.json(ROWS.map((r) => ({ ...r, isNew: r.isNew && !seen })));
       if (path === "/api/tools/use") return Response.json({ since: null, tools: [USED] });
+      if (path === "/api/claude/mcp") return Response.json({ servers: [{ name: "docs", status: "configured" }] });
       return Response.json({ on: false });
     }) as typeof fetch;
   });
@@ -155,5 +196,6 @@ describe("the page", () => {
     expect(html).toContain("Telegram photo");
     expect(html).toContain("used 434 times");
     expect(html).toContain(">New<");
+    expect(html).toContain("once used: docs.");
   });
 });

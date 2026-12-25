@@ -1,4 +1,5 @@
-import { TOOL_GROUPS, type Reach, type ToolGroup, type ToolRow, type ToolUse } from "../../tools/tools.types.ts";
+import type { McpServer } from "../../server/claude.types.ts";
+import { TOOL_GROUPS,type Reach, type ToolGroup, type ToolRow, type ToolUse } from "../../tools/tools.types.ts";
 import { fmtRelative } from "@/lib/format.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 import { currentLang } from "../../lang/lang.ts";
@@ -28,7 +29,24 @@ export function toolTitle(name: string): string {
   return said ? said[0]!.toUpperCase() + said.slice(1) : name;
 }
 
-export const purposeOf = (row: ToolRow): string => row.does?.[currentLang()] ?? TOOLS_SAY().noPurpose;
+/** A skill is described by its own description, and the app records a skill call only as "Skill", never which one. */
+export const isSkill = (row: ToolRow): boolean => row.origin === "skill";
+
+export function purposeOf(row: ToolRow): string {
+  if (row.does) return row.does[currentLang()];
+  if (!isSkill(row)) return TOOLS_SAY().noPurpose;
+  return row.told ?? TOOLS_SAY().skillNoPurpose;
+}
+
+/** Recorded agent names that are no role: "main" is a session without one, "helper" a helper of unknown type. */
+export const whoName = (agent: string): string => (agent === "main" ? "Claude" : agent === "helper" ? TOOLS_SAY().helper : agent);
+
+/** Configured MCP servers none of whose tools is on the page yet, by the name people gave them. */
+export function unseenServers(servers: readonly Pick<McpServer, "name" | "status">[], rows: readonly ToolRow[]): string[] {
+  const listed = new Set(rows.map((r) => r.server));
+  const unseen = servers.filter((s) => s.status === "configured" && !listed.has(s.name.replace(/[^\w-]/g, "_")));
+  return [...new Set(unseen.map((s) => s.name.slice(s.name.lastIndexOf(":") + 1)))];
+}
 
 export const isRisky = (row: ToolRow): boolean => !!row.reach?.some((r) => r === "sends" || r === "permanent");
 
@@ -52,11 +70,14 @@ export const useLine = (use: UseMap, name: string, now: number): string => {
 
 export const shortDate = (iso: string): string => new Date(iso).toLocaleDateString(currentLang() === "id" ? "id-ID" : "en-US", { day: "numeric", month: "short" });
 
+/** A skill is never called unused: its use is not recorded. */
+const isUnused = (row: ToolRow, use: NonNullable<UseMap>): boolean => !isSkill(row) && !use.has(row.name);
+
 /** The numbers of the summary; `unused` is undefined until use is known. */
 export const toolStats = (rows: readonly ToolRow[], use: UseMap) => ({
   all: rows.length,
   fresh: rows.filter((r) => r.isNew).length,
-  unused: use && rows.filter((r) => !use.has(r.name)).length,
+  unused: use && rows.filter((r) => isUnused(r, use)).length,
   risky: rows.filter(isRisky).length,
 });
 
@@ -65,7 +86,7 @@ export function filterTools(rows: readonly ToolRow[], f: ToolFilter, use: UseMap
   return rows.filter((r) => {
     if (f.show === "new" && !r.isNew) return false;
     // Until use is known nothing can be called unused.
-    if (f.show === "unused" && (!use || use.has(r.name))) return false;
+    if (f.show === "unused" && (!use || !isUnused(r, use))) return false;
     if (f.show === "risky" && !isRisky(r)) return false;
     if (f.origin.length && !f.origin.includes(r.origin)) return false;
     if (f.reach.length && !f.reach.some((x) => r.reach?.includes(x as Reach))) return false;
@@ -77,10 +98,12 @@ export function filterTools(rows: readonly ToolRow[], f: ToolFilter, use: UseMap
 
 export interface ToolSection { id: ToolGroup | "undescribed"; rows: ToolRow[] }
 
+export const sectionOf = (row: ToolRow): ToolSection["id"] => (row.does === null && !isSkill(row) ? "undescribed" : row.group);
+
 /** Sections in the fixed group order, names in order inside; tools nobody described come last. Never reordered by what is new. */
 export function toolSections(rows: readonly ToolRow[]): ToolSection[] {
   const sorted = [...rows].sort((a, b) => toolTitle(a.name).localeCompare(toolTitle(b.name)) || a.name.localeCompare(b.name));
   return [...TOOL_GROUPS, "undescribed" as const]
-    .map((id) => ({ id, rows: sorted.filter((r) => (r.does === null ? "undescribed" : r.group) === id) }))
+    .map((id) => ({ id, rows: sorted.filter((r) => sectionOf(r) === id) }))
     .filter((s) => s.rows.length);
 }

@@ -60,7 +60,7 @@ export async function toolRows(config: Config, used: readonly string[], seen: Re
   for (const skill of await listSkills(null)) {
     if (taken.has(skill.name)) continue;
     taken.add(skill.name);
-    rows.push({ name: skill.name, origin: "skill", group: "skills", does: null, reach: null, roles: mayUseSkills, ...(skill.description ? { told: skill.description } : {}),isNew: isNew(skill.name) });
+    rows.push({ name: skill.name, origin: "skill", group: "skills", does: null, reach: null, roles: mayUseSkills, ...(skill.description ? { told: skill.description } : {}), isNew:isNew(skill.name) });
   }
   return rows;
 }

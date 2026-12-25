@@ -11,7 +11,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { copyText } from "@/lib/copy.text.ts";
 import { fmtInt, fmtProject, fmtTime } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { purposeOf, useLine, type UseMap } from "@/lib/tools.view.ts";
+import { isSkill, purposeOf, useLine, whoName, type UseMap } from "@/lib/tools.view.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 
 export interface ToolDetailProps {
@@ -69,7 +69,7 @@ function MayUse({ roles }: { roles: ToolRow["roles"] }) {
                 ? <span className="text-sm text-muted-foreground">{say.nobody}</span>
                 : names.map((n) => (
                   <span key={n} className="inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-0.5 text-xs">
-                    <AgentAvatar role={n} size={20} decorative />{botName(n)} <span className="text-muted-foreground">{n}</span>
+                    <AgentAvatar role={n} size={20} decorative />{botName(n)}{botName(n) !== n && <span className="text-muted-foreground">{n}</span>}
                   </span>
                 ))}
             </dd>
@@ -102,7 +102,7 @@ function WhoUsed({ use, hideProjects }: { use: ToolUse; hideProjects: boolean })
   const say = TOOLS_SAY();
   return (
     <div className="flex flex-col gap-3">
-      <Bars title={say.byAgent} items={use.byAgent.map((a) => ({ key: a.name, n: a.n, label: <><AgentAvatar role={a.name} size={20} decorative />{botName(a.name)}</> }))} />
+      <Bars title={say.byAgent} items={use.byAgent.map((a) => ({ key: a.name, n: a.n, label: <><AgentAvatar role={whoName(a.name)} size={20} decorative />{botName(whoName(a.name))}</> }))} />
       {!hideProjects && <Bars title={say.byProject} items={use.byProject.map((p) => ({ key: p.name, n: p.n, label: fmtProject(p.name) }))} />}
     </div>
   );
@@ -115,19 +115,26 @@ function Recent({ calls, callsFailed, onRetryCalls, hideProjects, now }: Pick<To
   if (!calls.length) return <p className="text-sm text-muted-foreground">{say.recentNone}</p>;
   return (
     <ul className="divide-y rounded-lg border">
-      {calls.map((c, n) => (
-        <li key={`${c.at}-${c.session}-${n}`} className="flex items-center gap-2 px-3 py-1">
-          <AgentAvatar role={c.agent} size={20} decorative />
-          <span className="flex min-w-0 flex-1 flex-col text-sm">
-            <span>{botName(c.agent)}</span>
-            <span className="text-xs break-words text-muted-foreground">{fmtTime(c.at, now)}{!hideProjects && ` · ${fmtProject(c.project)}`}</span>
-          </span>
-          <a href={hashHref(`/sessions/${encodeURIComponent(c.session)}`)} aria-label={say.openChatOf(botName(c.agent), fmtTime(c.at, now))}
-            className="inline-flex min-h-11 shrink-0 items-center rounded-sm px-2 text-sm underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
-            {say.openChat}
-          </a>
-        </li>
-      ))}
+      {calls.map((c, n) => {
+        const who = botName(whoName(c.agent));
+        // The server blanks the session of a private project's call: nothing to open, and no project to name.
+        const where = !c.session ? say.privateProject : !hideProjects && c.project ? fmtProject(c.project) : "";
+        return (
+          <li key={`${c.at}-${c.session}-${n}`} className="flex min-h-11 items-center gap-2 px-3 py-1">
+            <AgentAvatar role={whoName(c.agent)} size={20} decorative />
+            <span className="flex min-w-0 flex-1 flex-col text-sm">
+              <span>{who}</span>
+              <span className="text-xs break-words text-muted-foreground">{fmtTime(c.at, now)}{where && ` · ${where}`}</span>
+            </span>
+            {c.session && (
+              <a href={hashHref(`/sessions/${encodeURIComponent(c.session)}`)} aria-label={say.openChatOf(who, fmtTime(c.at, now))}
+                className="inline-flex min-h-11 shrink-0 items-center rounded-sm px-2 text-sm underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+                {say.openChat}
+              </a>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }
@@ -153,18 +160,22 @@ export function ToolDetail(p: ToolDetailProps) {
       </Block>
       <Block title={say.mayUse}><MayUse roles={row.roles} /></Block>
       <Block title={say.whoUsed}>
-        <p className="text-sm text-muted-foreground">{use ? useLine(use, row.name, p.now) : p.useFailed ? say.useFailed : "…"}</p>
-        {used ? <WhoUsed use={used} hideProjects={p.hideProjects} /> : use && <p className="text-sm text-muted-foreground">{say.neverDetail}</p>}
+        {isSkill(row) ? <p className="text-sm text-muted-foreground">{say.skillUseDetail}</p> : <>
+          <p className="text-sm text-muted-foreground">{use ? useLine(use, row.name, p.now) : p.useFailed ? say.useFailed : "…"}</p>
+          {used ? <WhoUsed use={used} hideProjects={p.hideProjects} /> : use && <p className="text-sm text-muted-foreground">{say.neverDetail}</p>}
+        </>}
       </Block>
-      <Block title={say.recent}><Recent {...p} /></Block>
+      {!isSkill(row) && <Block title={say.recent}><Recent {...p} /></Block>}
       <div className="shrink-0 overflow-clip rounded-lg border">
         <Fold title={say.told}>
           <div className="flex flex-col gap-3 p-4">
             {row.told ? <pre className="font-mono text-xs break-words whitespace-pre-wrap">{row.told}</pre> : <p className="text-sm text-muted-foreground">{say.noTold}</p>}
-            <h4 className="text-xs text-muted-foreground">{say.inputs}</h4>
-            {row.inputs?.length
-              ? <ul className="flex flex-wrap gap-1.5">{row.inputs.map((i) => <li key={i}><code className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs break-all">{i}</code></li>)}</ul>
-              : <p className="text-sm text-muted-foreground">{row.inputs ? say.noInputs : say.noTold}</p>}
+            {!isSkill(row) && <>
+              <h4 className="text-xs text-muted-foreground">{say.inputs}</h4>
+              {row.inputs?.length
+                ? <ul className="flex flex-wrap gap-1.5">{row.inputs.map((i) => <li key={i}><code className="rounded-md bg-muted px-2 py-0.5 font-mono text-xs break-all">{i}</code></li>)}</ul>
+                : <p className="text-sm text-muted-foreground">{row.inputs ? say.noInputs : say.noTold}</p>}
+            </>}
           </div>
         </Fold>
       </div>

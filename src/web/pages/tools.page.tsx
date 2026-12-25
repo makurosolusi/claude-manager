@@ -8,6 +8,7 @@ import { ToolsList } from "@/components/tools.list.tsx";
 import { ToolsSummary } from "@/components/tools.summary.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
+import type { McpView } from "../../server/claude.types.ts";
 import type { ToolCall, ToolRow, ToolUseReply } from "../../tools/tools.types.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { read } from "@/lib/api.store.ts";
@@ -16,7 +17,7 @@ import { withParams } from "@/lib/hash.route.ts";
 import { useNow } from "@/lib/now.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { TOOLS_API, TOOLS_PATH } from "@/components/tools.tab.note.tsx";
-import { filterOf, filterTools, toolTitle, type ToolFilter } from "@/lib/tools.view.ts";
+import { filterOf, filterTools, isSkill, sectionOf, toolTitle, unseenServers, type ToolFilter } from "@/lib/tools.view.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 
 const SEEN_API = `${TOOLS_API}/seen`;
@@ -32,7 +33,7 @@ function useSeen(rows: ToolRow[] | undefined): ReadonlySet<string> {
   useEffect(() => {
     if (!rows || sent.current) return;
     sent.current = true;
-    sendJson("PUT", SEEN_API, undefined, "").then(
+    sendJson("PUT", SEEN_API, {}, "").then(
       () => read(TOOLS_API, { force: true }),
       // Nothing for the owner to do: the marks simply come again on the next visit (a read-only dashboard, say).
       (err: Error) => console.warn(`save seen tools: ${err.message}`),
@@ -50,6 +51,8 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
   const list = useApi<ToolRow[]>(TOOLS_API, {}, dataVersion + retry);
   // Counting use is the slower read: once per visit, never on a data tick, and the list does not wait for it.
   const usage = useApi<ToolUseReply>(`${TOOLS_API}/use`, {}, useRetry);
+  // Read for the server names alone; nothing else in it is shown.
+  const mcp = useApi<McpView>("/api/claude/mcp");
   const fresh = useSeen(list.data);
   const hideProjects = usePrivacy(dataVersion) !== false;
   const now = useNow();
@@ -63,9 +66,11 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
   const close = () => location.replace(withParams(route, { tool: undefined }));
 
   const open = rows?.find((r) => r.name === params.get("tool"));
-  const recent = useApi<ToolCall[]>(open ? `${TOOLS_API}/recent` : null, { name: open?.name }, callsRetry);
+  const recent = useApi<ToolCall[]>(open && !isSkill(open) ? `${TOOLS_API}/recent` : null, { name: open?.name }, callsRetry);
   const shown = rows && filterTools(rows, filter, use);
-  const group = open && (open.does === null ? say.notDescribedTitle : say.groups[open.group][0]);
+  const section = open && sectionOf(open);
+  const group = section && (section === "undescribed" ? say.notDescribedTitle : say.groups[section][0]);
+  const unseen = rows ? unseenServers(mcp.data?.servers ?? [], rows) : [];
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -85,6 +90,7 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
           : shown!.length ? <ToolsList rows={shown!} use={use} useFailed={useFailed} now={now} hrefOf={(name) => withParams(route, { tool: name })} />
           : filter.show === "unused" && !use ? <p role="status" className="text-sm text-muted-foreground">{useFailed ? say.useFailed : say.loading}</p>
           : <EmptyState title={say.noMatchTitle} line={say.noMatch} action={{ label: say.clear, onClick: () => onFilter({ q: "", show: "", origin: [], reach: [], role: [] }) }} />}
+        {unseen.length > 0 && <p className="text-xs break-words text-muted-foreground">{say.unseenServers(unseen.join(", "))}</p>}
       </>}
       <SidePanel open={!!open} title={open ? toolTitle(open.name) : ""} description={group} onClose={close}>
         {open && <ToolDetail key={open.name} row={open} use={use} useFailed={useFailed} calls={recent.stale ? undefined : recent.data} callsFailed={!!recent.error}

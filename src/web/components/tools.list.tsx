@@ -6,7 +6,7 @@ import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import type { ToolRow } from "../../tools/tools.types.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { purposeOf, toolSections, toolTitle, useLine, type ToolSection, type UseMap } from "@/lib/tools.view.ts";
+import { isSkill, purposeOf, sectionOf, toolSections, toolTitle, useLine, whoName, type ToolSection, type UseMap } from "@/lib/tools.view.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 
 interface Props {
@@ -19,16 +19,16 @@ interface Props {
 }
 
 /** Who really used it and how often. The room is reserved while use loads, so nothing moves when it arrives. */
-function RowUse({ name, use, useFailed, now }: { name: string } & Pick<Props, "use" | "useFailed" | "now">) {
+function RowUse({ row, use, useFailed, now }: { row: ToolRow } & Pick<Props, "use" | "useFailed" | "now">) {
   const say = TOOLS_SAY();
-  const agents = use?.get(name)?.byAgent ?? [];
+  const agents = use?.get(row.name)?.byAgent ?? [];
   return (
     <div className="flex min-h-14 flex-col justify-center gap-1 @3xl:items-end">
       <div className="flex h-6 items-center">
-        {agents.length > 0 && <span className="relative z-10"><FaceStack label={say.usedBy} bots={agents.map((a) => ({ name: a.name }))} /></span>}
+        {agents.length > 0 && <span className="relative z-10"><FaceStack label={say.usedBy} bots={agents.map((a) => ({ name: whoName(a.name) }))} /></span>}
       </div>
       <p className="min-h-4 text-xs text-muted-foreground @3xl:text-right">
-        {use ? useLine(use, name, now) : useFailed ? say.useUnknown : <SkeletonBar className="h-3 w-32" />}
+        {isSkill(row) ? say.skillUse : use ? useLine(use, row.name, now) :useFailed ? say.useUnknown : <SkeletonBar className="h-3 w-32" />}
       </p>
     </div>
   );
@@ -38,7 +38,7 @@ function Row({ row, hrefOf, ...use }: { row: ToolRow } & Omit<Props, "rows">) {
   const say = TOOLS_SAY();
   return (
     <li className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-3 py-3 hover:bg-muted/40 @3xl:grid-cols-[auto_minmax(0,1fr)_13rem_14rem] @3xl:items-center">
-      <GroupIcon group={row.does === null ? "undescribed" : row.group} />
+      <GroupIcon group={sectionOf(row)} />
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {/* The link's ::after covers the row, so the whole row opens the tool; the faces sit above it. */}
@@ -49,11 +49,12 @@ function Row({ row, hrefOf, ...use }: { row: ToolRow } & Omit<Props, "rows">) {
           {row.isNew && <NewMark />}
           {row.server && <span className="text-xs text-muted-foreground">{say.fromServer(row.server)}</span>}
         </p>
-        <p className="text-sm text-pretty text-foreground">{purposeOf(row)}</p>
+        {/* A skill's own description can run long; the panel shows all of it. */}
+        <p className={cn("text-sm text-pretty text-foreground", isSkill(row) && "line-clamp-3")}>{purposeOf(row)}</p>
       </div>
       <ReachChips reach={row.reach} className="col-start-2 @3xl:col-start-auto" />
       <div className="col-start-2 @3xl:col-start-auto">
-        <RowUse name={row.name} {...use} />
+        <RowUse row={row} {...use} />
       </div>
     </li>
   );
