@@ -37,11 +37,11 @@ export type DockItemId = (typeof DOCK_ITEM_IDS)[number];
 /** The title each widget carries (its card, its expanded layer and its row in Customize widgets). */
 export const dockTitles = words(
   {
-    session: "This chat", video: "Video", needs:"Needs you", since: "Since you left", work: "Work", requests: "Your requests", now: "Working now", coming: "Coming up", people: "People",
+    session: "This chat", video: "Video", needs:"Needs you", since: "Since you left", work: "Work", requests: "Your requests", now: "Working now", coming: "Reminders & jobs", people: "People",
     browser: "Browser", files: "Results", notes: "Notes", telegram: "Telegram", learning: "Learning",
   },
   {
-    session: "Chat ini", video: "Video", needs:"Menunggu Anda", since: "Sejak pergi", work: "Tugas", requests: "Permintaan Anda", now: "Sedang berjalan", coming: "Berikutnya", people: "Orang",
+    session: "Chat ini", video: "Video", needs:"Menunggu Anda", since: "Sejak pergi", work: "Tugas", requests: "Permintaan Anda", now: "Sedang berjalan", coming: "Pengingat & jadwal", people: "Orang",
     browser: "Browser", files: "Hasil", notes: "Catatan", telegram: "Telegram", learning: "Pembelajaran",
   },
 );

@@ -1,9 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type RefObject } from "react";
-import { Plus } from "lucide-react";
 import { useRepeatJob } from "@/components/repeat.chip.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { FOCUS } from "@/components/workspace.header.tsx";
-import { cn } from "@/lib/cn.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
@@ -77,24 +74,26 @@ function RepeatOffer({ q, line, busy, enter, run, onOnce }: OfferProps) {
 }
 
 /** A half-typed line outlives its card: the column moves between a card, one line and nothing. */
-const kept = { value: "", open: false };
+const kept = { value: "" };
+
+/** Finds the field of a RemindLine, for a button outside it. */
+export const REMIND_FIELD = "[data-remind-field]";
+/** The line's name, for that button too. */
+export const remindName = (): string => SAY().me;
 
 /**
  * "Remind me…" in one line: what was understood stands under it before Enter adds it, and the toast takes it back. Words without a time,
- * or with one that could mean two, are kept and he picks a time. `quiet`: only "+ Remind me" until he wants it.
+ * or with one that could mean two, are kept and he picks a time.
  */
-export function RemindLine({ quiet = false, onAdded }: { quiet?: boolean; onAdded: Added }) {
+export function RemindLine({ onAdded }: { onAdded: Added }) {
   const [value, setText] = useState(kept.value);
-  const [open, setOpened] = useState(!quiet || kept.open || kept.value !== "");
   const [asked, setAsked] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const button = useRef<HTMLButtonElement>(null);
   const enter = useRef<(() => void) | null>(null);
   const now = useNow(PREVIEW_TICK_MS);
   const setValue = (v: string) => { kept.value = v; setText(v); setError(null); setAsked(false); };
-  const setOpen = (v: boolean) => { kept.open = v; setOpened(v); };
   const q = readLine(value, now);
   const line = value.trim() ? understood(q, now) : null;
 
@@ -129,14 +128,11 @@ export function RemindLine({ quiet = false, onAdded }: { quiet?: boolean; onAdde
   };
 
   const t = SAY();
-  if (!open) {
-    return <button ref={button} type="button" onClick={() => { setOpen(true); requestAnimationFrame(() => input.current?.focus()); }} className={cn("inline-flex min-h-7 items-center gap-1 self-start rounded-sm px-1 text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}><Plus aria-hidden className="size-3.5" />{t.me}</button>;
-  }
   return (
     <form onSubmit={submit} aria-label={t.me} className="flex min-w-0 flex-col gap-1.5">
       <input ref={input} value={value} onChange={(e) => setValue(e.target.value)} placeholder={t.placeholder} aria-label={t.label} autoComplete="off" enterKeyHint="done"
         maxLength={REMINDER_TEXT_MAX + 60} aria-invalid={!!error || undefined}
-        onKeyDown={(e) => { if (e.key !== "Escape" || !quiet || e.nativeEvent.isComposing) return; e.preventDefault(); setOpen(false); requestAnimationFrame(() => button.current?.focus()); }}
+        data-remind-field=""
         className="h-8 w-full min-w-0 rounded-md border border-input bg-transparent px-2 text-sm outline-hidden placeholder:text-muted-foreground focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:h-11 max-sm:text-base dark:bg-input/30" />
       {line && q.due && (
         <div className={LINE}>

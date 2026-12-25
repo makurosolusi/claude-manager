@@ -6,7 +6,8 @@ import { readLine, RemindLine, understood } from "../src/web/components/reminder
 import { Elsewhere, elsewhereLine, elsewhereOf } from "../src/web/components/workspace.dock.elsewhere.tsx";
 import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
-import { ComingView, comingMeta, comingOf, failReason, hasComing, JobRow, nextWords } from "../src/web/components/workspace.dock.coming.tsx";
+import { ComingView, comingMeta, comingOf, failReason, hasComing, JobRow, nextWords, remindAction } from "../src/web/components/workspace.dock.coming.tsx";
+import { DockCard, openAndFocus } from "../src/web/components/workspace.dock.cards.tsx";
 import { ServerGone } from "../src/web/components/workspace.dock.tsx";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
 import type { Reminder } from "../src/web/lib/reminders.client.ts";
@@ -31,7 +32,7 @@ const view = (c: ReturnType<typeof of>, onRun: ((j: JobView) => void) | undefine
 /** Visible text only. */
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
-describe("Coming up", () => {
+describe("Reminders & jobs", () => {
   test("a due reminder takes two lines, with Done and Snooze, and no word about a scope", () => {
     const out = view(of([rem("r1", at(8), "Pay the server")]));
     expect(text(out)).toMatch(/^Pay the server Overdue · 2h Done Snooze/);
@@ -108,9 +109,28 @@ describe("Remind me… in one line (W7)", () => {
     expect(line("rapat besok jam 3")).toBeNull();
     expect(line("bayar server")).toBeNull();
   });
-  test("a column without the card has only a quiet button; the card has the field", () => {
-    expect(text(renderToStaticMarkup(createElement(RemindLine, { quiet: true, onAdded: noop })))).toBe("Remind me");
-    expect(renderToStaticMarkup(createElement(RemindLine, { onAdded: noop }))).toContain('placeholder="Remind me…"');
+  const card = (onAdded: (() => void) | undefined, collapsed: boolean) => renderToStaticMarkup(createElement(DockCard, {
+    id: "coming", title: "Reminders & jobs", action: remindAction(onAdded), collapsed, onToggle: noop, children: createElement(RemindLine, { onAdded: noop }),
+  }));
+  test("the card's header has the button, open or closed, outside the line that toggles; none on a page that may not write", () => {
+    for (const collapsed of [true, false]) {
+      const out = card(noop, collapsed);
+      expect(out).toContain('aria-label="Remind me" title="Remind me"');
+      expect(out.indexOf('title="Remind me"')).toBeGreaterThan(out.indexOf("</details>"));
+      expect(out).toContain("pr-11");
+    }
+    expect(card(undefined, false)).not.toContain('title="Remind me"');
+  });
+  test("the button opens the card and focuses the field, and never closes it", () => {
+    const field = remindAction(noop)!.focus;
+    expect(card(noop, true)).toContain(`${field.slice(1, -1)}=""`);
+    for (const open of [false, true]) {
+      const seen: string[] = [];
+      const details = { open, querySelector: (selector: string) => ({ focus: () => seen.push(`${selector} ${details.open}`) }) };
+      openAndFocus(details as unknown as HTMLDetailsElement, field);
+      expect(details.open).toBe(true);
+      expect(seen).toEqual([`${field} true`]);
+    }
   });
 });
 
