@@ -4,6 +4,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import type { Reason } from "@/lib/managers.reason.ts";
+import { words } from "../../lang/lang.ts";
 
 const REASON_TONE = { danger: TONE_CLASSES.danger.text, warning: TONE_CLASSES.warning.text, muted: "text-muted-foreground" } as const;
 
@@ -24,5 +25,7 @@ export function ReasonLine({ r, canWrite, busy, onAction }: { r: Reason | null; 
   );
 }
 
+const SAY = words({ today: (usd: string) => `est. ${usd} today` }, { today: (usd) => `perkiraan ${usd} hari ini` });
+
 /** A manager's spend from the database, the same number on every page ("est. $0.42 today"); "—" until known. */
-export const costText = (todayUsd: number | undefined): string => (todayUsd === undefined ? "—" : `est. ${fmtUsd(todayUsd)} today`);
+export const costText = (todayUsd: number | undefined): string => (todayUsd === undefined ? "—" : SAY().today(fmtUsd(todayUsd)));
