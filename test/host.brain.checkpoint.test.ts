@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as store from "../src/brain/brain.store.ts";
 import { CONTEXT_CHECKPOINT_PCT } from "../src/host/host.brain.ts";
@@ -12,6 +12,93 @@ afterEach(async () => {
 });
 const home = useTempHome();
 const { projectTranscript, rec, setup, transcript } = brainFixture(home);
+
+describe("a failed save left by the previous host", () => {
+  test("start queues one run per failing project, for the chat with unsaved work, and clears the warning", async () => {
+    const { brain, recs, idle, calls } = setup();
+    const saved = rec({ id: "22222222-2222-4333-8444-555555555555", transcriptPath: transcript("saved.jsonl"), lastEventAt: "2026-11-25T09:59:00Z" });
+    const unsaved = rec({ transcriptPath: transcript("unsaved.jsonl"), lastEventAt: "2026-11-25T09:30:00Z" });
+    const fine = rec({ id: "33333333-2222-4333-8444-555555555555", brainKey: "-fine" });
+    recs.push(saved, unsaved, fine);
+    store.writeMeta(KEY, { ...store.readMeta(KEY), offsets: { [saved.id]: statSync(saved.transcriptPath!).size }, failure: { at: "x", cause: "old" } });
+    brain.start();
+    expect(calls.summarize).toBe(0); // the start does not wait for the model
+    await idle();
+    await brain.checkpointer.whenIdle("-fine");
+    expect(calls.summarize).toBe(1);
+    expect(store.readMeta(KEY).offsets[unsaved.id]).toBe(statSync(unsaved.transcriptPath!).size);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+    expect(store.readMeta("-fine").lastCheckpointAt).toBeUndefined();
+  });
+
+  const OTHER = "22222222-2222-4333-8444-555555555555";
+  const failed = (session: string) => store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "2026-11-25T08:00:00Z", cause: "old", session } });
+
+  test("start takes up the chat whose save failed, and every chat of the project is told it healed", async () => {
+    const told: [string, string | null][] = [];
+    const { brain, recs, idle } = setup({ pushHealth: (m) => told.push([m.id, brain.healthFacts(m).brainFailure]) });
+    const newer = rec({ transcriptPath: transcript("newer.jsonl"), lastEventAt: "2026-11-25T09:59:00Z" });
+    const failing = rec({ id: OTHER, transcriptPath: transcript("failing.jsonl") });
+    recs.push(newer, failing);
+    failed(OTHER);
+    expect(brain.healthFacts(newer)).toMatchObject({ brainFailure: "old", brainFailedAt: "2026-11-25T08:00:00Z" });
+    brain.start();
+    await idle();
+    expect(store.readMeta(KEY).offsets).toEqual({ [OTHER]: statSync(failing.transcriptPath!).size });
+    expect(told).toEqual([[newer.id, null], [OTHER, null]]);
+  });
+
+  test("start clears a failure whose chat is gone", async () => {
+    const { brain, recs, idle, calls } = setup();
+    recs.push(rec());
+    failed(OTHER);
+    brain.start();
+    await idle();
+    expect(calls.summarize).toBe(0);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
+  test("after /clear, start and Retry save the failed session from its recorded transcript, which no page reads", async () => {
+    for (const run of ["start", "retry"] as const) {
+      const { brain, recs, idle } = setup();
+      const m = rec({ sessionId: "33333333-2222-4333-8444-555555555555" });
+      recs.push(m);
+      const path = transcript(`before-clear-${run}.jsonl`);
+      store.writeMeta(KEY, { ...store.readMeta(KEY), offsets: {}, failure: { at: "x", cause: "old", session: OTHER, transcriptPath: path } });
+      expect(JSON.stringify([brain.status(m), store.readBrain(KEY), brain.healthFacts(m)])).not.toContain("before-clear");
+      if (run === "start") brain.start();
+      else brain.checkpoint(m.id);
+      await idle();
+      expect(store.readMeta(KEY).offsets[OTHER]).toBe(statSync(path).size);
+      expect(store.readMeta(KEY).failure).toBeUndefined();
+    }
+  });
+
+  test("a recorded transcript that is gone clears the failure", async () => {
+    const { brain, recs, idle, calls } = setup();
+    recs.push(rec());
+    store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "x", cause: "old", session: OTHER, transcriptPath: join(home.home, "gone.jsonl") } });
+    brain.start();
+    await idle();
+    expect(calls.summarize).toBe(0);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
+  test("Retry from another chat of the project runs the failing one; forgetting that chat clears its failure", async () => {
+    const { brain, recs, idle } = setup();
+    const mine = rec();
+    const failing = rec({ id: OTHER, transcriptPath: transcript("failing.jsonl") });
+    recs.push(mine, failing);
+    failed(OTHER);
+    brain.checkpoint(mine.id);
+    await idle();
+    expect(store.readMeta(KEY).offsets[OTHER]).toBe(statSync(failing.transcriptPath!).size);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+    failed(OTHER);
+    brain.forget(OTHER);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+});
 
 describe("checkpoint triggers", () => {
   test("a turn that changed something checkpoints at its end and emits the brain system event", async () => {

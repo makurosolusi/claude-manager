@@ -44,13 +44,13 @@ langOf(ownerLanguage): Lang
 - The notes editor is a separate bundle, so it gets the language as an option.
 
 ## 3. Rules
-- **Never translated:** product, model and file names, code, commands, logs, and anything he, managers or friends wrote. Also chat, manager, model, token, prompt, file, folder, terminal, browser, commit, branch, push, diff, worktree, plugin, skill, hook.
+- **Never translated:** product, model and file names, code, commands, logs, and anything he, managers or friends wrote. Also the English words of section 10.
 - **Style:** short and neutral, no "Bapak". Use "Anda" only when needed, as Telegram does (`telegram.lang.ts:63`).
 - **Numbers (`format.ts`):** `1.234`, `$4,10`, `14:30`, `23 Des`, `5 mnt lalu`. Tokens keep K/M/B, because Indonesian "M" means miliar.
 - **Screen readers:** `aria-label` is translated too, and `<html lang>` follows. Untranslated pages get `lang="en"` on `<main>` until wave 5.
 - **Labels used as code:** give these a `data-` hook first: `notes.body.tsx:50`, `workspace.dock.contacts.tsx:37`, `workspace.projects.find.tsx:12`, `workspace.recents.parts.tsx:25`, `subtitle.scroll.ts:34`, `companion.focus.ts:23`.
 
-**30 words:** Needs you/Waiting on you = Menunggu Anda · Working now = Sedang berjalan · Working = Bekerja · helper = pembantu · task = tugas · project = proyek · request = permintaan · Overview = Ringkasan · Schedule = Jadwal · reminder = pengingat · note = catatan · memory = ingatan · Settings = Pengaturan · Search = Cari · Send = Kirim · Stop = Hentikan · Undo = Batalkan · Cancel = Tidak jadi · Save = Simpan · Delete = Hapus · Archive = Arsipkan · Allow = Izinkan · Deny = Tolak · Done = Selesai · Failed = Gagal · Paused = Dijeda · Retry = Coba lagi · Later = Nanti · Cost = Biaya · Don't ask = Tanpa bertanya
+**30 words:** Needs you/Waiting on you = Menunggu Anda · Working now = Sedang berjalan · Working = Bekerja · task = tugas · project = proyek · request = permintaan · Overview = Ringkasan · Schedule = Jadwal · reminder = pengingat · note = catatan · memory = ingatan · Settings = Pengaturan · Search = Cari · Send = Kirim · Stop = Hentikan · Undo = Batalkan · Cancel = Tidak jadi · Save = Simpan · Delete = Hapus · Archive = Arsipkan · Allow = Izinkan · Deny = Tolak · Done = Selesai · Failed = Gagal · Paused = Dijeda · Retry = Coba lagi · Later = Nanti · Cost = Biaya · Don't ask = Tanpa bertanya
 
 ## 4. Host and server texts
 - `NeedItem` has `say?: { code, facts }` and `Warning` has `facts?` beside its `code`; the English text stays as it was. The words for each code are in `src/web/lib/host.say.ts`: draw with `sayOf(item)` and `sayWarning(warning)`, which show the sent text for an unknown code or an older host. `test/host.say.test.ts` fails for a code without words. Facts are masked wherever the text is; a code never changes its facts.
@@ -133,3 +133,48 @@ The example is `src/web/components/workspace.recents.parts.tsx` (the bar under p
 In a test: `setCurrentLang("id")`, and `setCurrentLang("en")` in `afterEach`, or call the table as `SAY("id")`. The host never sets a language: it stays English there.
 
 Still outside `format.ts`, each with its own `toLocale…` or `Intl` call: `git grep -nE "toLocale|Intl\." src/web`. The task that owns the file moves them.
+
+## 10. English words that stay English (T-1506)
+
+The owner, 2026-12-25: common English terms stay English in the Indonesian interface; "galat" confused him more than "error". The rule is to use the word people really say. Sentences, verbs and everyday words stay Indonesian ("Simpan", "Hapus", "Batalkan", "Cari", "Salin").
+
+Already English: chat, manager, model, token, prompt, file, folder, terminal, browser, commit, branch, push, diff, worktree, plugin, skill, hook, widget, tab, menu.
+
+| Say | Not |
+|---|---|
+| error | galat |
+| file | berkas |
+| download, di-download, men-download, hasil download | unduh, diunduh, mengunduh, unduhan |
+| upload, di-upload, meng-upload | unggah, diunggah, mengunggah, unggahan |
+| board | papan |
+| clipboard, keyboard | papan klip, papan ketik |
+| list | daftar |
+| grid | kisi, "Kotak" as the name of a view |
+| timeline | garis waktu, linimasa |
+| link | tautan |
+| backup | cadangan, salinan cadangan |
+| dashboard | dasbor |
+| preview | pratinjau, "Lihat" as the name of the preview |
+| helper | pembantu |
+| tool, tools | alat, perkakas |
+| workspace | ruang kerja |
+| inbox | kotak masuk |
+| screenshot | tangkapan layar |
+| shortcut | pintasan |
+| sidebar, address bar | bilah samping, bilah alamat |
+| password | sandi, kata sandi |
+| online, offline | daring, luring |
+| branch | cabang |
+| Market | Pasar |
+| browser | peramban |
+
+- **How it reads:** a prefix is joined with a hyphen ("File gagal di-upload"), an ending is written on ("link-nya" becomes "link itu" or is left out). One English word needs no plural. Re-read the whole sentence; do not only swap the word.
+- **Stay Indonesian:** jendela, perangkat, halaman, tombol, kotak pesan, pengingat, catatan, jadwal, tugas, proyek, permintaan, ingatan, muat ulang, salin, tempel.
+- **Words he may type** (search synonyms in `palette.words.ts`, patterns that read his messages, `RISKY_NAME`, `RISKY_RE`) keep the Indonesian words beside the English ones.
+- **The guard:** `src/web/lib/workspace.words.ts` lists the words of the right column as banned on the Indonesian side, and `test/web.lang.test.ts` walks every table, so a new text with one of them fails.
+- **Menu and tab names are English** (owner, 2026-12-25, Q-45: "Ya, menu dan tab Inggris, kalimat Indonesia"). A *name* is what he clicks to go somewhere: sidebar groups and items, page tabs, view switches (Board, List, Timeline, Grid), Settings sections, page titles and breadcrumbs. They read the same in both languages: Workspace, Tasks, My requests, Inbox, Team, Schedule, Knowledge, Activity, Usage, Devices, Settings, Overview, Reminders, Notes, Memory, Market ...
+  - A sentence that points at such a place uses its name: "Buka Settings", "Lihat di Tasks". The thing itself stays Indonesian in a sentence: "3 tugas selesai", "pengingat ini", "catatan baru".
+  - A card title that is also a menu or tab name uses that name (Reminders, Notes, Tasks). Any other card title says what is in it and stays Indonesian ("Sedang berjalan", "Menunggu Anda").
+  - Buttons, states and filters are not names: "Simpan", "Selesai", "Dijeda", "Semua" stay Indonesian.
+  - The quick search still finds every place by its old Indonesian name (Tugas, Tim, Jadwal, Pengaturan, Ruang kerja, Pasar ...).
+  - The guard lets the names through as written (with a capital), and still bans the lower-case English twin ("task", "reminder") inside an Indonesian sentence.

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import type { HealthItem } from "../../server/managers.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -8,16 +8,17 @@ import { runHealthAction, type HealthHandlers } from "@/lib/health.action.ts";
 import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
 import { CLAUDE_NEWEST_UNDO_VERB, CLAUDE_RECHECK_VERB, checkedText, recheckClaude, undoNewestClaude } from "@/lib/claude.version.client.ts";
 import { sayWarning } from "@/lib/host.say.ts";
+import { isClosable } from "@/lib/health.closed.ts";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    region: "Health", run: "Run", updating: "Updating Claude Code…", checking: "Checking…", recheck: "Re-check", dismiss: "Dismiss",
+    region: "Health", run: "Run", updating: "Updating Claude Code…", checking: "Checking…", recheck: "Re-check", dismiss: "Dismiss", details: "Details",
     checkFailed: (why: string) => `Couldn't check Claude Code. ${why}`, undoFailed: (why: string) => `Couldn't undo. ${why}`, updateFailed: (why: string) => `Couldn't update Claude Code. ${why}`,
   },
   {
-    region: "Kondisi chat", run: "Jalankan", updating: "Memperbarui Claude Code…", checking: "Memeriksa…", recheck: "Periksa lagi", dismiss: "Tutup",
+    region: "Kondisi chat", run: "Jalankan", updating: "Memperbarui Claude Code…", checking: "Memeriksa…", recheck: "Periksa lagi", dismiss: "Tutup", details: "Rincian",
     checkFailed: (why) => `Claude Code tidak bisa diperiksa. ${why}`, undoFailed: (why) => `Tidak bisa diurungkan. ${why}`, updateFailed: (why) => `Claude Code tidak bisa diperbarui. ${why}`,
   },
 );
@@ -72,6 +73,8 @@ interface Props {
   readOnly: boolean;
   busy: boolean;
   handlers: HealthHandlers;
+  /** He closes a warning that does not stop the chat; the caller keeps what is closed (health.closed.ts). */
+  onClose?: (code: string) => void;
 }
 
 /** A Claude Code warning's binary, "Last checked" and Re-check: the host reads the version again and the pushed health follows. */
@@ -87,7 +90,7 @@ function ClaudeCheck({ item, readOnly, recheck, onRecheck }: { item: HealthItem;
 }
 
 /** Health warnings under the header (spec §7.5), each with its one primary action. */
-export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
+export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props) {
   const [update, setUpdate] = useState<UpdateState>(null);
   const [recheck, setRecheck] = useState(false);
   const onRecheck = () => {
@@ -136,7 +139,18 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
               : h.primaryAction.verb === CLAUDE_NEWEST_UNDO_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onUndoNewest} className="max-sm:min-h-11">{action}</Button>
               : <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />}
+            {onClose && isClosable(h) && (
+              <Button size="sm" variant="ghost" aria-label={t.dismiss} title={t.dismiss} onClick={() => onClose(h.code)} className="size-8 p-0 max-sm:size-11">
+                <X aria-hidden />
+              </Button>
+            )}
             <ClaudeCheck item={h} readOnly={readOnly} recheck={recheck} onRecheck={onRecheck} />
+            {h.code === "brain-failing" && h.facts?.why ? (
+              <details className="basis-full text-xs opacity-80">
+                <summary className="flex min-h-11 w-fit cursor-pointer items-center focus-ring sm:min-h-0">{t.details}</summary>
+                <code className="font-mono [overflow-wrap:anywhere]">{String(h.facts.why)}</code>
+              </details>
+            ) : null}
           </li>
         );
       })}

@@ -191,10 +191,103 @@ describe("Checkpointer", () => {
       timers[i]!.fn();
       await ck.whenIdle(KEY);
     }
-    expect(timers.length).toBe(RETRY_DELAYS_MIN.length);
+    expect(timers.length).toBe(RETRY_DELAYS_MIN.length + 1);
     const failure = ck.status(KEY).failure;
     expect(failure?.cause).toContain("claude exited 1");
     expect(failure?.at).toBe(new Date(clock.t).toISOString());
+  });
+
+  const failing = () => setup({ summarize: async () => { throw new Error("claude exited 1"); } });
+
+  test("after the last delay it goes on every 30 min, and the failure keeps the time the trouble began", async () => {
+    const { ck, clock, timers, input } = failing();
+    ck.enqueue(input());
+    await ck.whenIdle(KEY);
+    let began: string | undefined;
+    for (let i = 0; i < 6; i++) {
+      timers.at(-1)!.fn();
+      await ck.whenIdle(KEY);
+      began ??= ck.status(KEY).failure?.at;
+      clock.t += 30 * MIN;
+    }
+    expect(timers.map((t) => t.ms / MIN)).toEqual([1, 5, 30, 30, 30, 30, 30]);
+    expect(began).toBeDefined();
+    expect(ck.status(KEY).failure?.at).toBe(began!);
+    ck.close();
+    expect(timers.at(-1)!.cleared).toBe(true);
+  });
+
+  test("the failure names its session; another session's success or empty delta leaves it, its own clears it and each change is told", async () => {
+    const told: (string | undefined)[] = [];
+    let broken = true;
+    const { ck, timers, input } = setup({
+      summarize: async () => {
+        if (broken) throw new Error("claude exited 1");
+        return { ops: [], costUsd: 0, model: "haiku" };
+      },
+      onFailureChange: () => told.push(store.readMeta(KEY).failure?.session),
+    });
+    ck.enqueue(input({ session: "a", forced: true }));
+    await ck.whenIdle(KEY);
+    for (let i = 0; i < RETRY_DELAYS_MIN.length + 1; i++) {
+      timers.at(-1)!.fn();
+      await ck.whenIdle(KEY);
+    }
+    expect(store.readMeta(KEY).failure?.session).toBe("a");
+    expect(told).toEqual(["a"]); // recorded once, not on every retry
+    broken = false;
+    ck.enqueue(input({ session: "b", forced: true }));
+    await ck.whenIdle(KEY);
+    ck.enqueue(input({ session: "b", forced: true, trigger: "stop" })); // nothing new: empty delta
+    await ck.whenIdle(KEY);
+    expect(store.readMeta(KEY).failure?.session).toBe("a");
+    timers.at(-1)!.fn();
+    await ck.whenIdle(KEY);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+    expect(told).toEqual(["a", undefined]);
+  });
+
+  test("a run in flight when its session is abandoned records nothing and is not retried", async () => {
+    let fail = () => {};
+    const { ck, timers, input } = setup({ summarize: () => new Promise((_, reject) => (fail = () => reject(new Error("claude exited 1")))) });
+    ck.enqueue(input({ session: "a", forced: true }));
+    await Bun.sleep(0);
+    ck.abandon(KEY, "a");
+    fail();
+    await ck.whenIdle(KEY);
+    expect(timers).toHaveLength(0);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
+  test("a transcript that is gone ends the job and clears its failure", async () => {
+    const gone = () => {
+      throw Object.assign(new Error("ENOENT: no such file"), { code: "ENOENT", path: "/gone.jsonl" });
+    };
+    const { ck, timers, input } = setup({ readDelta: gone });
+    store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "x", cause: "old", session: "a" } });
+    ck.enqueue(input({ session: "a", transcriptPath: "/gone.jsonl", forced: true }));
+    await ck.whenIdle(KEY);
+    expect(timers).toHaveLength(0);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
+  test("an empty delta clears a recorded failure", async () => {
+    const { ck, fake, input } = setup();
+    store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "x", cause: "old" } });
+    fake.delta = delta({ changed: false, text: "", nextOffset: 0 });
+    ck.enqueue(input({ trigger: "manual" }));
+    await ck.whenIdle(KEY);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
+  test("the owner's Retry replaces the pending retry: one live timer", async () => {
+    const { ck, timers, input } = failing();
+    ck.enqueue(input());
+    await ck.whenIdle(KEY);
+    ck.checkpointNow(KEY, "sess1234abcd", "/t.jsonl");
+    expect(timers[0]!.cleared).toBe(true); // gone at the press, not only when the new run ends
+    await ck.whenIdle(KEY);
+    expect(timers.filter((t) => !t.cleared).length).toBe(1);
   });
 
   test("a later success cancels the pending retry", async () => {

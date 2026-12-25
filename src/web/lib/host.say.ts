@@ -105,7 +105,9 @@ export const WARNING_SAY = words(
       : lines("Claude Code has no conversation for this session and there is no vault copy.", "Start a new manager with the project brain")),
     "host-restart": lines(RESTART_SAY("en").cut, "Resume"),
     "bg-session": lines("This session is running in the background in another claude process.", "Copy to a new manager"),
-    "brain-failing": (f: { why: string }) => lines(`Brain checkpoints are failing: ${f.why}`, "Retry"),
+    "brain-failing": (f: { kind?: string }) => lines(f.kind === "limit" ? "Project memory isn't saved yet: the Claude usage limit is reached. It is tried again by itself."
+      : f.kind === "signin" ? "Project memory isn't saved yet: Claude needs you to sign in again. It is tried again by itself."
+      : "Project memory isn't saved yet. It is tried again by itself.", "Retry"),
     "managed-blocking": (f: { keys: string }) => lines(`Managed settings override: ${f.keys}.`, "Review managed settings"),
     "claude-version-unknown": (f: { why: string }) => lines(`Could not read the Claude Code version: ${f.why}`, "Re-check"),
     "claude-outdated": (f: { version: string; tested: string; broken: boolean; below: string }) => lines(f.broken
@@ -146,7 +148,9 @@ export const WARNING_SAY = words(
       : lines("Claude Code tidak punya percakapan sesi ini dan tidak ada salinan cadangannya.", "Mulai manager baru dengan ingatan proyek")),
     "host-restart": lines(RESTART_SAY("id").cut, "Lanjutkan"),
     "bg-session": lines("Sesi ini sedang berjalan di latar belakang, di proses claude lain.", "Salin ke manager baru"),
-    "brain-failing": (f) => lines(`Ingatan proyek gagal disimpan: ${f.why}`, "Coba lagi"),
+    "brain-failing": (f) => lines(f.kind === "limit" ? "Ingatan proyek belum tersimpan: batas pemakaian Claude tercapai. Akan dicoba lagi otomatis."
+      : f.kind === "signin" ? "Ingatan proyek belum tersimpan: Anda perlu masuk ke Claude lagi. Akan dicoba lagi otomatis."
+      : "Ingatan proyek belum tersimpan. Akan dicoba lagi otomatis.", "Coba lagi"),
     "managed-blocking": (f) => lines(`Ditimpa oleh pengaturan terkelola: ${f.keys}.`, "Lihat pengaturan terkelola"),
     "claude-version-unknown": (f) => lines(`Versi Claude Code tidak bisa dibaca: ${f.why}`, "Periksa lagi"),
     "claude-outdated": (f) => lines(f.broken

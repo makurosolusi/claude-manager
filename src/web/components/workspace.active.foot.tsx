@@ -76,7 +76,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
         {still.stand?.kind === "budget" && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
         <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
         <ActiveStrips
-          {...still} readOnly={readOnly} act={act}
+          {...still} chat={id} readOnly={readOnly} act={act}
           modeNote={modeBackLine(m.modeBack, chat.messages) ?? modePick.note} wentOn={wentOnLine(m.wentOnAt)} usage={f.usage}
           modeError={modePick.error} onDismissModeError={modePick.clearError}
         />
