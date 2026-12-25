@@ -97,6 +97,7 @@ import { previewModule } from "./workspace.preview.api.ts";
 import { shellsModule } from "./workspace.shells.api.ts";
 import { sidebarModule } from "./workspace.sidebar.api.ts";
 import { whatsnewModule } from "./whatsnew.api.ts";
+import { toolsModule } from "./tools.api.ts";
 import { chatsModule } from "./workspace.chats.api.ts";
 import { worktreeModule } from "./workspace.worktree.api.ts";
 import { cleanModule } from "./workspace.clean.api.ts";
@@ -201,6 +202,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   updateRunModule, // /api/update/run (exact path; POST starts the update, this computer or its ssh tunnel only)
   rebindModule, // /api/dashboard/rebind and /api/dashboard/rebind/confirm (exact paths)
   whatsnewModule, // /api/whatsnew, /api/whatsnew/seen and /api/whatsnew/media/:name (own prefix, no overlap)
+  toolsModule, // /api/tools{,/use,/recent,/seen} (own prefix, no overlap)
   workspaceModule, // /api/workspace/{roots,upload,history} (exact paths, no overlap)
   filesModule, // /api/workspace/files/* (own prefix, no overlap)
   filesServeModule, // /api/files/{serve,exists} (exact paths; serve also answers HEAD)
