@@ -1,5 +1,11 @@
 import type { ModelShare, SessionListRow } from "../../server/dashboard.types.ts";
 import { fmtModel, fmtPct } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { routed: (n: number, all: number) => `${n} of ${all} requests were routed to another model than asked.`, mix: (parts: string) => `Model mix: ${parts}.` },
+  { routed: (n, all) => `${n} dari ${all} permintaan dialihkan ke model lain dari yang diminta.`, mix: (parts) => `Campuran model: ${parts}.` },
+);
 
 /** Share of the period's spend above which one session is flagged "unusually large". */
 export const OUTLIER_SHARE = 0.25;
@@ -17,8 +23,8 @@ export const isOutlier = (cost: number, total: number, sessions: number): boolea
 export function mixNote(mix: readonly ModelShare[], requests: number, rerouted: number): string {
   const total = requests || mix.reduce((n, m) => n + m.requests, 0);
   const parts = mix.map((m) => `${fmtModel(m.model)} ${fmtPct(total ? m.requests / total : 0)}`);
-  const routed = rerouted > 0 ? `${rerouted} of ${requests} requests were routed to another model than asked.` : "";
-  return [parts.length > 1 ? `Model mix: ${parts.join(" · ")}.` : "", routed].filter(Boolean).join(" ");
+  const routed = rerouted > 0 ? SAY().routed(rerouted, requests) : "";
+  return [parts.length > 1 ? SAY().mix(parts.join(" · ")) : "", routed].filter(Boolean).join(" ");
 }
 
 /** Next row index for j (down) / k (up), clamped to the list; from no row, j starts at the top and k at the bottom. */

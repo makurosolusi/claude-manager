@@ -38,6 +38,8 @@ interface GroupRowsProps<T> {
 export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellClass, fill }: GroupRowsProps<T>) {
   const id = `${useId()}-${g.key.replace(/\W/g, "_")}`;
   const Chevron = g.open ? ChevronDown : ChevronRight;
+  // A table with a checkbox column keeps the group's box there, under the others, instead of after the label.
+  const boxed = !!g.action && columns.some((c) => c.id === "select");
   return (
     <tbody id={id}>
       <tr className="h-9 max-sm:h-11 border-b bg-muted/40">
@@ -57,9 +59,9 @@ export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellC
                   <span className="truncate">{g.label}</span>
                   {!g.hideCount && <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">{fmtInt(g.count)}</span>}
                 </button>
-                {g.action}
+                {!boxed && g.action}
               </div>
-            ) : (
+            ) : boxed && c.id === "select" ? g.action : (
               g.totals[c.id] !== undefined && (
                 <span className="font-semibold">{g.totals[c.id]}</span>
               )

@@ -1,6 +1,7 @@
 import { FAMILIES, SESSION_GROUPS, SESSION_SORTS, SESSION_STATUSES } from "../../server/dashboard.types.ts";
 import { withQuery, type Query } from "@/lib/api.client.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { DEFAULT_RANGE, type Range } from "@/lib/range.ts";
 import { NO_GROUP, parseTableQuery, patchTable, tableParams, type TableSpec, type TableState } from "@/lib/table.query.ts";
@@ -30,7 +31,11 @@ export type SessionsState = TableState & { archived: boolean; open?: string };
 /** Only sort the Day grouping allows: days are runs of consecutive rows, so any other order would scatter and repeat them. */
 export const DAY_SORT = "last";
 /** Hint on the Last active header while grouped by day. */
-export const DAY_SORT_HINT = "Sorted by last active while grouped by day";
+const SAY = words(
+  { daySort: "Sorted by last active while grouped by day", loading: "Loading…", count: (n: number) => plural(n, "session") },
+  { daySort: "Diurutkan menurut terakhir aktif selama dikelompokkan per hari", loading: "Memuat…", count: (n) => `${fmtInt(n)} session` },
+);
+export const daySortHint = (): string => SAY().daySort;
 
 /** Reads the sessions URL: `group` defaults to "day" (an explicit `group=none` turns grouping off), "day" forces `DAY_SORT`, and `archived=only` switches to the archived view. */
 export function parseSessionsQuery(params: URLSearchParams): SessionsState {
@@ -85,6 +90,6 @@ export const panelHref = (s: SessionsState, id: string | undefined, range: Range
 /** Subtitle count: "—" on error so a stale total from the last good fetch is never shown. */
 export function sessionsCountLabel(total: number | undefined, failed: boolean): string {
   if (failed) return "—";
-  if (total === undefined) return "Loading…";
-  return plural(total, "session");
+  if (total === undefined) return SAY().loading;
+  return SAY().count(total);
 }
