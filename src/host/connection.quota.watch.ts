@@ -58,11 +58,12 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     return h.status === "exhausted" && !!h.quota;
   };
 
+  const keyOf = (e: ConnEntry) => `${d.port.fp(e)} ${route(e)}`;
   const groups = (): ConnEntry[][] => {
     const all = new Map<string, ConnEntry[]>();
     for (const e of d.port.list().entries) {
       if (e.kind !== "token" || !e.token || !e.baseUrl || e.paused || e.api === "openai") continue;
-      const key = `${d.port.fp(e)} ${route(e)}`;
+      const key = keyOf(e);
       all.set(key, [...(all.get(key) ?? []), e]);
     }
     return [...all.values()];
@@ -138,7 +139,7 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
 
   const check = async (members: ConnEntry[]) => {
     const lead = members[0]!;
-    const key = `${d.port.fp(lead)} ${route(lead)}`;
+    const key = keyOf(lead);
     const isMarked = members.some(marked);
     if (!isMarked && !members.some((m) => d.running().has(m.id))) return;
     const s = schedule.get(key) ?? { next: 0, every: EVERY_MS, marked: false };
@@ -151,13 +152,16 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     s.unsupported = answer === "unsupported";
     if (answer === "unsupported") return void (s.next = now() + UNSUPPORTED_MS);
     if (answer === "retry") return void (s.next = now() + s.every);
+    // The list may have changed during the call: the numbers belong only to who still has this token, route and no pause.
+    const still = groups().find((g) => keyOf(g[0]!) === key);
+    if (!still) return;
     const at = new Date(now());
-    const back = members.filter((m) => d.port.quotaRead(m, answer.usage, at) === "back");
+    const back = still.filter((m) => d.port.quotaRead(m, answer.usage, at) === "back");
     if (back[0]) d.onBack(back[0]);
-    s.marked = members.some(marked);
+    s.marked = still.some(marked);
     s.every = !s.marked && answer.usage.used >= CLOSE_SHARE * answer.usage.limit ? MINUTE_MS : EVERY_MS;
     s.next = now() + s.every;
-    warn(members, answer.usage, s);
+    warn(still, answer.usage, s);
   };
 
   return {

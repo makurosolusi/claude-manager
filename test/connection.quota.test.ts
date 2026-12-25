@@ -53,6 +53,16 @@ describe("fetchUsage", () => {
     }
   });
 
+  test("a body that is cut, timed out or aborted is asked again", async () => {
+    for (const cause of [new Error("socket closed"), new DOMException("timed out", "TimeoutError"), new DOMException("aborted", "AbortError")]) {
+      let sent = false;
+      const body = () => new ReadableStream<Uint8Array>({
+        pull: (c) => (sent ? c.error(cause) : ((sent = true), c.enqueue(new TextEncoder().encode('{"u":{"used":1,')))),
+      });
+      expect(await fetchUsage(entry, { fetch: server(() => new Response(body())).fetch, parse })).toBe("retry");
+    }
+  });
+
   test("a 5xx, a 429 or no network is asked again, and nothing with the key is logged", async () => {
     const logs = [spyOn(console, "log"), spyOn(console, "warn"), spyOn(console, "error")];
     const down = (async () => { throw new Error(`connect failed with ${KEY}`); }) as unknown as typeof fetch;

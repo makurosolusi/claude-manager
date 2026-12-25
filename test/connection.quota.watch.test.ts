@@ -12,9 +12,12 @@ function world(entries: ConnEntry[] = [tokenEntry("a", KEY)]) {
   const w = {
     port, clock: Date.parse("2026-12-25T03:00:00Z"), used: 0, status: 200, telegramAnswer: "sent", running: new Set(["a"]),
     calls: 0, sent: [] as string[], notices: new Map<string, string>(), backs: [] as string[], logs: [] as string[],
+    /** Runs while the call is on its way. */
+    during: undefined as (() => void) | undefined,
   };
   const fetch = (async () => {
     w.calls++;
+    w.during?.();
     return new Response(JSON.stringify({ used: w.used, limit: LIMIT }), { status: w.status });
   }) as unknown as typeof globalThis.fetch;
   const deps: QuotaWatchDeps = {
@@ -104,6 +107,19 @@ describe("warnings", () => {
       t.w.status = 404;
       await t.later(1);
       expect(t.w.notices.size).toBe(0);
+    }
+  });
+
+  test("numbers of an entry changed while they were asked for are dropped", async () => {
+    for (const change of ["token", "route", "pause", "remove"] as const) {
+      const t = world();
+      t.w.during = () => {
+        if (change === "token") t.w.port.replaceToken("a", "sk-test-watch-KEY-0002");
+        else if (change === "route") t.w.port.entries = [tokenEntry("a", KEY, { baseUrl: "http://other.invalid" })];
+        else t.w.port.entries = change === "pause" ? [tokenEntry("a", KEY, { paused: true })] : [];
+      };
+      await t.later(0, 85);
+      expect([change, t.w.sent.length, t.w.notices.size, t.w.port.kept.size]).toEqual([change, 0, 0, 0]);
     }
   });
 

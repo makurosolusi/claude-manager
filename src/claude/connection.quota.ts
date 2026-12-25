@@ -1,4 +1,3 @@
-import { readJsonCapped } from "../speech/speech.http.ts";
 import type { ConnEntry, ConnQuotaReading, ConnUsage } from "./connections.types.ts";
 
 // A proxy's own count of a token's quota, `GET {base}/v1/usage`. The token goes only into the x-api-key header, to the
@@ -38,12 +37,32 @@ export async function fetchUsage(e: ConnEntry, o: { fetch?: typeof fetch; parse?
     await res.body?.cancel().catch(() => undefined);
     return res.status >= 500 || res.status === 429 ? "retry" : "unsupported";
   }
+  let text: string | null;
   try {
-    const usage = (o.parse ?? parseUsage)(await readJsonCapped(res, USAGE_MAX_BYTES), o.now ?? Date.now());
+    text = await readCapped(res, USAGE_MAX_BYTES);
+  } catch {
+    return "retry"; // cut, timed out or aborted on the way; the error text is not kept or logged
+  }
+  if (text === null) return "unsupported";
+  try {
+    const usage = (o.parse ?? parseUsage)(JSON.parse(text), o.now ?? Date.now());
     return usage && usable(usage) ? { usage } : "unsupported";
   } catch {
-    return "unsupported"; // a body the parser cannot take apart
+    return "unsupported"; // not JSON, or a body the parser cannot take apart
   }
+}
+
+/** The whole body; null when it is bigger than `max` bytes. Throws when it does not arrive whole (`readJsonCapped` hides that). */
+async function readCapped(res: Response, max: number): Promise<string | null> {
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  // Leaving the loop early cancels the body.
+  for await (const part of res.body ?? []) {
+    size += part.byteLength;
+    if (size > max) return null;
+    parts.push(part);
+  }
+  return new TextDecoder().decode(Buffer.concat(parts));
 }
 
 /** When the quota runs out at the speed of the readings (ms epoch); null when they are too few or it is far off. */
