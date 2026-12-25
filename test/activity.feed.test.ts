@@ -54,6 +54,15 @@ test("equal problems become one row, the newest, with their times added up", () 
   expect(rows.map((r) => r.source === "work" && r.item.kind === "problem" && [r.item.id, r.item.times])).toEqual([["a", 5], ["b", 1], ["d", 1]]);
 });
 
+test("failed background calls with one purpose and reason become one row; other calls stay", () => {
+  const call = (id: string, state: "failed" | "ok", purpose: string, why?: string) => ({ kind: "model" as const, id, at: T(9), purpose, why, state, model: "m", costUsd: 0.5 });
+  const rows = groupProblems(fromWork([
+    call("a", "failed", "memory_update", "other"), call("b", "failed", "memory_update", "other"), call("c", "failed", "memory_update", "timeout"),
+    call("d", "ok", "memory_update"), call("e", "ok", "memory_update"), call("f", "failed", "memory_update", "other"),
+  ]));
+  expect(rows.map((r) => r.source === "work" && r.item.kind === "model" && [r.item.id, r.times ?? 1, r.item.costUsd])).toEqual([["a", 3, 1.5], ["c", 1, 0.5], ["d", 1, 0.5], ["e", 1, 0.5]]);
+});
+
 test("answers without a time are left out", () => {
   const row = { id: "a", kind: "policy", at: undefined } as never;
   expect(fromAnswers([row, { id: "b", kind: "approval", at: T(9) } as never]).map((i) => i.key)).toEqual(["a:approval:b"]);

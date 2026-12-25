@@ -103,7 +103,7 @@ function DecisionItem({ r }: { r: DecisionRecord }) {
 
 function FeedRow({ item, onOpen }: { item: FeedItem; onOpen: (row: WorkRowItem) => void }) {
   switch (item.source) {
-    case "work": return <WorkRow item={item.item} onOpen={onOpen} />;
+    case "work": return <WorkRow item={item.item} times={item.times} onOpen={onOpen} />;
     case "notices": return "gap" in item ? <WindowRow gap={item.gap} /> : <NoticeRow group={item.group} />;
     case "answers": return <AnswerItem r={item.answer} />;
     case "decisions": return <DecisionItem r={item.record} />;

@@ -12,7 +12,7 @@ import { countsLine, type WorkRowItem } from "@/lib/work.client.ts";
 const SAY = words(
   {
     helper: "Helper", manager: "Manager", chat: "Chat", lastActive: "Last active", failed: (n: number) => `${n} failed`, steps: "See steps",
-    model: "Background AI call", state: { running: "Running", ok: "Done", failed: "Failed", unknown: "Result unknown" },
+    model: "Background AI call", times: (n: number) => `${n} times`, state: { running: "Running", ok: "Done", failed: "Failed", unknown: "Result unknown" },
     problem: (n: number) => (n === 1 ? "Small problem" : `Small problem, ${n} times`), note: "Technical note",
     what: { dashboard: "Something in the dashboard did not work as it should.", host: "Something in the background app did not work as it should." },
     purpose: {
@@ -29,7 +29,7 @@ const SAY = words(
   },
   {
     helper: "Helper", manager: "Manager", chat: "Chat", lastActive: "Terakhir aktif", failed: (n) => `${n} gagal`, steps: "Lihat langkah",
-    model: "Panggilan AI di latar", state: { running: "Berjalan", ok: "Selesai", failed: "Gagal", unknown: "Hasil tidak diketahui" },
+    model: "Panggilan AI di latar", times: (n) => `${n} kali`, state: { running: "Berjalan", ok: "Selesai", failed: "Gagal", unknown: "Hasil tidak diketahui" },
     problem: (n) => (n === 1 ? "Kendala kecil" : `Kendala kecil, ${n} kali`), note: "Catatan teknis",
     what: { dashboard: "Ada yang tidak berjalan semestinya di dashboard.", host: "Ada yang tidak berjalan semestinya di aplikasi latar." },
     purpose: {
@@ -73,7 +73,7 @@ function Done({ item, onOpen }: { item: WorkRowItem; onOpen: (row: WorkRowItem) 
 }
 
 /** One line of the Work list: a helper's or manager's day (opens its steps), a background AI call, or a small problem. */
-export function WorkRow({ item, onOpen }: { item: WorkItem; onOpen: (row: WorkRowItem) => void }) {
+export function WorkRow({ item, times = 1, onOpen }: { item: WorkItem; times?: number; onOpen: (row: WorkRowItem) => void }) {
   if (item.kind === "work") return <Done item={item} onOpen={onOpen} />;
   const head = item.kind === "model" ? SAY().model : SAY().problem(item.times);
   return (
@@ -81,6 +81,7 @@ export function WorkRow({ item, onOpen }: { item: WorkItem; onOpen: (row: WorkRo
       <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">{head}</span>
         {item.kind === "model" && <ToneBadge>{SAY().state[item.state]}</ToneBadge>}
+        {times > 1 && <span className="text-xs text-muted-foreground tabular-nums">{SAY().times(times)}</span>}
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={item.at} /></span>
       </span>
       {item.kind === "model" ? (

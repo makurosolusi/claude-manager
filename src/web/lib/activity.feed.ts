@@ -14,7 +14,7 @@ import { noWindowGaps } from "./windows.rows.ts";
 export const FEED_SOURCES = ["work", "notices", "decisions", "answers", "reminders"] as const;
 export type FeedSource = (typeof FEED_SOURCES)[number];
 export type FeedItem = { key: string; at: string } & (
-  | { source: "work"; item: WorkItem } | { source: "notices"; group: NoticeGroup } | { source: "notices"; gap: WindowGap } | { source: "decisions"; record: DecisionRecord }
+  | { source: "work"; item: WorkItem; /** Equal failed background calls folded into this row. */ times?: number } |{ source: "notices"; group: NoticeGroup } | { source: "notices"; gap: WindowGap } | { source: "decisions"; record: DecisionRecord }
   | { source: "answers"; answer: AnswerRow } | { source: "reminders"; line: HistoryLine });
 /** What a source has loaded so far; `done` = nothing older is left; `error` = it failed (counts as done, its items are left out). */
 export interface SourceState { items: FeedItem[]; done: boolean; error?: string }
@@ -37,24 +37,36 @@ export const fromWork = (items: readonly WorkItem[]): FeedItem[] => items.map((i
 /** The same problem with another number, id or time (the rule of src/work/work.problems.ts, which the web bundle cannot import). */
 const problemKey = (p: Extract<WorkItem, { kind: "problem" }>) => `${p.where}:${p.text.replace(/[\w-]*\d[\w-]*/g, "#")}`;
 
-/** Equal problems of one day become one row, the newest, with their times added up. `items` are newest first. */
+/** What makes two rows of one day equal; undefined = always its own row. */
+const equalKey = (p: WorkItem): string | undefined => {
+  if (p.kind === "problem") return problemKey(p);
+  return p.kind === "model" && p.state === "failed" ? `model:${p.purpose}:${p.why}` : undefined;
+};
+const addUsd = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+
+/**
+ * Equal problems, and equal failed background calls (same purpose and reason), of one day become one row, the newest, with
+ * their times (and cost) added up. `items` are one day's, newest first.
+ */
 export function groupProblems(items: readonly FeedItem[]): FeedItem[] {
   const at = new Map<string, number>();
   const out: FeedItem[] = [];
   for (const item of items) {
-    if (item.source !== "work" || item.item.kind !== "problem") {
+    const key = item.source === "work" ? equalKey(item.item) : undefined;
+    if (item.source !== "work" || key === undefined) {
       out.push(item);
       continue;
     }
-    const key = problemKey(item.item);
     const first = at.get(key);
     if (first === undefined) {
       at.set(key, out.push(item) - 1);
       continue;
     }
     const kept = out[first] as Extract<FeedItem, { source: "work" }>;
-    const problem = kept.item as Extract<WorkItem, { kind: "problem" }>;
-    out[first] = { ...kept, item: { ...problem, times: problem.times + item.item.times } };
+    if (kept.item.kind === "problem" && item.item.kind === "problem") out[first] = { ...kept, item: { ...kept.item, times: kept.item.times + item.item.times } };
+    else if (kept.item.kind === "model" && item.item.kind === "model") {
+      out[first] = { ...kept, times: (kept.times ?? 1) + 1, item: { ...kept.item, costUsd: addUsd(kept.item.costUsd, item.item.costUsd) } };
+    }
   }
   return out;
 }
