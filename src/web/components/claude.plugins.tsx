@@ -12,12 +12,9 @@ import { matchesQuery } from "@/lib/claude.params.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { PLUGIN_SAY } from "@/lib/claude.extras.words.ts";
 
-export { OTHER_PROJECT_HINT } from "@/components/claude.plugins.row.tsx";
 export const CLI_MISSING = PLUGIN_SAY("en").cliMissing;
 export const RELOAD_HINT = PLUGIN_SAY("en").reloadHint;
-export const UNINSTALL_BODY = PLUGIN_SAY("en").uninstallBody;
 export const NO_PLUGINS = PLUGIN_SAY("en").none;
-export const NO_MATCHES = PLUGIN_SAY("en").noMatches;
 
 type BusyAction = PluginActionName | "marketplace-update";
 type PluginsData = PluginsView & { message?: string; busy?: { action: BusyAction; id: string } | null };

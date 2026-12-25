@@ -11,7 +11,6 @@ import { whyFailed } from "./workspace.files.ts";
 export const PHONE_LINE_HINT = "This works on your computer.";
 /** Machine messages in a row after which a conversation stops (server: peers.chat.types.ts AUTO_TURN_LIMIT). */
 export const LOOP_STOP = 40;
-export const HIDDEN_NOTE= "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩.";
 
 /**
  * Why a message has not been read yet, and when it goes in (ms). `why`: "busy" | "loop" | "hour" | "day" | "stopped" | "off" |

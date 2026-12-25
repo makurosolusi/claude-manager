@@ -1,4 +1,4 @@
-import { contextLevel, type ContextLevel } from "./context.level.ts";
+import type { ContextLevel } from "./context.level.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { SESSION_STATUS_MIN } from "../../server/dashboard.types.ts";
 
@@ -22,8 +22,6 @@ export function sessionStatus(lastTs: string | null | undefined, now: number): S
 export const STATUS_TONE: Record<SessionStatus, ToneKey> = { live: "success", idle: "warning", ended: "neutral" };
 /** Tone per context level. */
 export const LEVEL_TONE: Record<ContextLevel, ToneKey> = { ok: "success", warn: "warning", danger: "danger" };
-/** Tone for a context percentage (reuses the 70/90 thresholds of `contextLevel`). */
-export const contextTone = (pct: number): ToneKey => LEVEL_TONE[contextLevel(pct)];
 
 /** Tone for a cache-hit ratio (0..1): ≥0.80 success, ≥0.50 warning, else danger. */
 export const cacheLevel = (ratio: number): ToneKey => (ratio >= CACHE_GOOD ? "success" : ratio >= CACHE_POOR ? "warning" : "danger");

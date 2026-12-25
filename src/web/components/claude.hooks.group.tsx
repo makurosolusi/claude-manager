@@ -11,7 +11,6 @@ import { HOOK_SAY } from "@/lib/claude.extras.words.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 
 export const MANAGED_TITLE = HOOK_SAY("en").managedTitle;
-export const MANAGED_NOTE = HOOK_SAY("en").managedNote;
 export const OWN_HOOKS = HOOK_SAY("en").ownHooks;
 export const NO_MATCHES = HOOK_SAY("en").noMatches;
 

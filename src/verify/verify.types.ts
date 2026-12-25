@@ -135,7 +135,6 @@ export const VERIFY_LABEL_PREFIX = "[verify ";
 /** Marks a watchdog line in the manager's context. */
 export const WATCH_LABEL_PREFIX = "[watch ";
 /** The manager's explicit "I did not verify this report" token: `[unverified r-1a2b3c4d]`. */
-export const UNVERIFIED_PREFIX = "[unverified ";
 /** Matches the `[unverified r-…]` token and captures the rid. */
 export const UNVERIFIED_RE = /\[unverified (r-[0-9a-z]{4,40})\]/gi;
 /** Opens the Stop gate's block reason; the manager reads it, the owner's chat hides it (chat.events.map.ts). */

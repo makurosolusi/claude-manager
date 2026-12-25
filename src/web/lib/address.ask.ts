@@ -10,7 +10,7 @@ export const ADDRESS_WORDS = words(
   { ask: "Anda ingin dipanggil apa?", titles: ["Pak", "Bu", "Mas", "Mbak", "Kak"], none: "Cukup Anda", name: "Nama panggilan Anda", save: "Simpan", saved: (as: string) => (as ? `Tersimpan: ${as}.` : "Tersimpan."), undo: "Batalkan", failed: "Belum tersimpan" },
 );
 
-/** The saved value of "no title" (config.managers.ts NO_TITLE; that module can't be bundled for the page). */
+/** The saved value of "no title" (config.managers.ts isNoTitle; that module can't be bundled for the page). */
 export const NO_TITLE = "you";
 
 /** "Not now": he closed the card. Nothing is saved; this browser never shows it again. */

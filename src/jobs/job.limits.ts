@@ -11,9 +11,8 @@ export const MIN_GAP_MIN = 1;
 export const BRIEF_MAX = 2000;
 export const RESULT_MAX = 500;
 export const CHECK_CMD_MAX = 500;
-/** Running job runs at once, across projects: the default and the highest an owner may set. */
+/** Running job runs at once, across projects, by default. */
 export const DEFAULT_CONCURRENT_RUNS = 2;
-export const MAX_CONCURRENT_RUNS = 5;
 /** Live (active or paused) jobs one manager may have: its jobs start without the owner's OK, so their number is capped too. */
 export const MAX_JOBS_PER_MANAGER = 10;
 export const DAY_MS = 86_400_000;

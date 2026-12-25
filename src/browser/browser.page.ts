@@ -33,13 +33,6 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isFi
 export const scrollYOf = async (id: string, deps: BrowserDeps) => num(await evalProbe(id, "window.scrollY", deps));
 export const viewportOf = async (id: string, deps: BrowserDeps) => num(await evalProbe(id, "window.innerHeight", deps));
 
-/** The focused element's type, autocomplete, name, aria-label and placeholder, joined by spaces; "" when nothing is focused. */
-export async function focusedField(id: string, deps: BrowserDeps): Promise<string> {
-  const js = "(() => { const e = document.activeElement; if (!e || e === document.body) return ''; return [e.type, e.autocomplete, e.name, e.getAttribute('aria-label'), e.placeholder].filter(Boolean).join(' '); })()";
-  const v = await evalProbe(id, js, deps);
-  return typeof v === "string" ? v : "";
-}
-
 /** Speaks one step line (under the session's 3 s narration gap) when the session's wiring has a voice. */
 export async function narrateStep(id: string, line: string, deps: BrowserDeps): Promise<void> {
   if (!deps.narrate) return;

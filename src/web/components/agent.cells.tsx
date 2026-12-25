@@ -31,9 +31,3 @@ export function ScopeChip({ scope }: { scope: AgentScope }) {
     </span>
   );
 }
-
-/** Scope chips of a row; a dash when not installed anywhere. */
-export function ScopeCell({ scopes }: { scopes: AgentScope[] }) {
-  if (!scopes.length) return <span className="text-fg-subtle">—</span>;
-  return <span className="inline-flex gap-1">{scopes.map((s) => <ScopeChip key={s.scope} scope={s} />)}</span>;
-}

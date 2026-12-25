@@ -26,7 +26,6 @@ const SAY = words(
   },
 );
 const MODES: readonly RoutingMode[] = ["auto", "saver", "off"];
-export const PLAN_GUARD_TEXT = SAY("en").guardText;
 
 interface Props {
   routing: RoutingMode;

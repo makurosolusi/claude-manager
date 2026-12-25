@@ -48,7 +48,6 @@ const SAY = words(
     starting: "Memulai…", start: "Mulai mode tidur",
   },
 );
-export const SLEEP_COPY = SAY("en").copy;
 export const SLEEP_SCOPE_TEXT = SAY("en").scope;
 export const SLEEP_SCOPE_HELP = SAY("en").scopeHelp;
 const FOCUS = "focus-ring";

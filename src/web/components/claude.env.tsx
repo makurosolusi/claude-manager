@@ -106,7 +106,6 @@ export const CONNECTION_VARS = ["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "AN
 export const isConnectionVar = (name: string): boolean => (CONNECTION_VARS as readonly string[]).includes(name);
 /** Label of a connection variable in a settings file: claude-manager's chats ignore it. */
 export const NOT_USED_NOTE = ENV_SAY("en").notUsed;
-export const MOVE_TO_CONNECTIONS = ENV_SAY("en").move;
 
 /** "Move to Connections" for a settings env row (or a banner): confirms, then `onMove` imports the file's values. */
 export function MoveToConnections({ scope, busy, onMove }: { scope: "user" | "project" | "local"; busy: boolean; onMove: (scope: "user" | "project" | "local") => void }) {

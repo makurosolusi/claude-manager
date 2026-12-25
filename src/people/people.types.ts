@@ -45,7 +45,6 @@ export type Content = { t: "msg"; at: number; n: number; text: string; re?: stri
 export const TEXT_MAX_CHARS = 8000;
 export const NICKNAME_MAX_CHARS = 40;
 export const FILE_MAX_BYTES = 10 * 1024 * 1024;
-export const FILE_NAME_MAX_CHARS = 120;
 /** A preview picture inside the message, in decoded bytes. */
 export const THUMB_MAX_BYTES = 12 * 1024;
 export const CHUNK_BYTES = 48_000;

@@ -3,9 +3,6 @@ import type { ApiError } from "../../server/dashboard.types.ts";
 import { TOPICS, topicOf, type Versions } from "../../server/topics.ts";
 import { peek, read, subscribe } from "./api.store.ts";
 
-/** Rows per page for every paginated table (server caps pageSize at 200). */
-export const PAGE_SIZE = 50;
-
 /** Query values; an array repeats the key (`a=1&a=2`), empty values are dropped. */
 export type Query = Record<string, string | number | readonly string[] | undefined>;
 

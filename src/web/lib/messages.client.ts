@@ -59,9 +59,6 @@ export function managerChoices(o: PeersOverview): { handle: string; label: strin
   return [...mine, ...theirs];
 }
 
-const MIN = 60_000, HOUR = 3_600_000, DAY = 86_400_000;
-/** "5 min", "3 h", "2 d": a span, rounded the way the CLI says it. */
-export const span = (ms: number): string => (ms < HOUR ? `${Math.max(1, Math.round(ms / MIN))} min` : ms < DAY ? `${Math.round(ms / HOUR)} h` : `${Math.round(ms / DAY)} d`);
 /** "budi-mbp #A1B2", or "Unknown device #A1B2" for a device that is no contact. */
 export const senderLabel = (r: Pick<ReviewItem, "name" | "tag">): string => `${r.name ?? "Unknown device"} #${r.tag}`;
 

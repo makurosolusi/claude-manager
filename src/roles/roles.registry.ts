@@ -71,9 +71,3 @@ export function resolveRoles(config: Config): Role[] {
     .filter((role) => !role.disabled)
     .map(({ disabled: _disabled, ...role }) => role);
 }
-
-export function findRole(config: Config, name: string): Role {
-  const role = resolveRoles(config).find((r) => r.name === name);
-  if (!role) throw new CliError(`role "${name}" not found. Run "claude-manager roles".`);
-  return role;
-}

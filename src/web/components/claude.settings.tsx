@@ -13,9 +13,6 @@ import { matchesQuery } from "@/lib/claude.params.ts";
 import { catalogEntry, settingLabel } from "@/lib/claude.settings.catalog.ts";
 import { SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
 
-/** The one banner a read-only dashboard shows instead of a reason on every row. */
-export const READ_ONLY_BANNER = SETTINGS_SAY("en").readOnlyBanner;
-
 /** `view` with only the keys whose key, label or description match the search text. */
 export const filterView = (view: SettingsView, q: string): SettingsView =>
   q ? { ...view, effective: view.effective.filter((k) => matchesQuery(q, k.key, settingLabel(k.key), catalogEntry(k.key)?.description)) } : view;

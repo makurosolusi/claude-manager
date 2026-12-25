@@ -12,7 +12,6 @@ export interface ReminderHistory { items: HistoryLine[]; next?: number }
 export type ReminderFilter = "open" | "done" | "all";
 
 export const fetchReminders = (status: ReminderFilter, before?: number) => getJson<ReminderList>(REMINDERS_PATH, { status, before });
-export const fetchReminderHistory = (id: string, before?: number) => getJson<ReminderHistory>(REMINDER_HISTORY_PATH, { id, before });
 
 /** One write to /api/reminders; the store has no etag, so If-Match is the wildcard the header check needs. */
 export const writeReminder = (method: "POST" | "PATCH" | "DELETE", path: string, body?: unknown) => sendJson<{ reminder: Reminder }>(method, path, body, "*");
