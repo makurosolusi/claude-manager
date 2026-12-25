@@ -240,7 +240,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, ctx.onOpenWorker];
   /** What his own message is drawn from, besides itself. */
   const hisOf = (id: string) => [sentImages.get(id), fateAt.get(id), id === answering, crew.onOpenFile, crew.known];
-  const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf];
+  const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf, view.workerViews, topics, crew.hidePaths, ctx.onOpenWorker];
+  const sysCtx: SysCtx = { ...sys, workers: view.workerViews, topics, hidePaths: crew.hidePaths, onOpenWorker: ctx.onOpenWorker };
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
   const replyTo = (m: Source, mine: boolean, line?: ReactNode) => (chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} /> : line);
@@ -282,8 +283,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (m.role === "user" && isStopMark(m.text)) return <li key={key} className={ROW}><StoppedLine /></li>;
         if (m.role === "user" && !m.own && isInjected(m.text)) return keep(key, [m, notes.loose.get(m.id), view.workerViews], () => { const row = injected(m); return row && <li key={key} className={ROW}>{row}</li>; });
         if (olderRuns.folded.has(m.id)) return null;
-        if (m.role === "notice") return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="notice" system={m.system} at={m.ts} summary={m.summary} ctx={sys} /></li>);
-        if (m.role === "user" && isHostNote(m)) return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>);
+        if (m.role === "notice") return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="notice" system={m.system} at={m.ts} summary={m.summary} ctx={sysCtx} /></li>);
+        if (m.role === "user" && isHostNote(m)) return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sysCtx} /></li>);
         if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt), false, marks(m, true)));
         const extra = olderRuns.extra.get(m.id);
         const starts = olderStarts.has(m.id);
@@ -341,7 +342,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "notice" && isStopMark(m.text) ? (
               <StoppedLine by={cutBy} />
             ) : m.role === "notice" || (m.role === "user" && isHostNote(m)) ? (
-              <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sys} />
+              <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sysCtx} />
             ) : m.role === "user" ? his(m, m.text) : (<>
               <AnswerBody crew={ctx} groups={view.workers} answer={{
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),

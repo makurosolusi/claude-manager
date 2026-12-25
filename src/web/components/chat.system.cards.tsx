@@ -13,6 +13,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { CopyText } from "@/components/workspace.message.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { SysMessage } from "@/lib/chat.system.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
@@ -53,9 +54,10 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   return (
     <article id={needAnchor(`approval:${ap.id}`)} aria-label={t.region(ap.worker)} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
       <header className="flex flex-wrap items-center gap-2 text-sm">
-        <ToneBadge tone="warning" icon={Shield}>{t.approval}</ToneBadge>
+        <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full border ${TONE_CLASSES.warning.badge}`}><Shield className="size-4" /></span>
+        <ToneBadge tone="warning">{t.approval}</ToneBadge>
         <span className="min-w-0 break-words">{t.helper} <strong className="font-medium">{ap.worker}</strong> {t.wants}</span>
-        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label={t.copyCommand} /></span>
+        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label={t.copyCommand} /></span>
       </header>
       {words ? (
         <>
