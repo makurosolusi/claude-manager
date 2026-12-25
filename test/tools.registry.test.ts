@@ -49,4 +49,10 @@ describe("tools registry", () => {
       }
     }
   });
+
+  test("uses the app's own words", () => {
+    const banned = /asisten|obrolan|peramban|assistant/i;
+    const off = [...REGISTRY.values()].filter((e) => banned.test(e.does.en) || banned.test(e.does.id));
+    expect(off.map((e) => e.name)).toEqual([]);
+  });
 });
