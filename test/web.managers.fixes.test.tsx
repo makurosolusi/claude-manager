@@ -53,20 +53,28 @@ describe("menu button and new manager form", () => {
     const restore = installTinyDom();
     const realFetch = globalThis.fetch;
     // What the dialog and its selects ask of an element beyond the tiny page.
-    const element = Object.getPrototypeOf(tinyBox()) as { showModal?: () => void; options?: unknown[] };
-    Object.assign(element, { showModal: () => {}, options: [] });
+    const element = Object.getPrototypeOf(tinyBox()) as { showModal?: () => void; options?: unknown[]; focus?: () => void };
+    let focused = "";
+    Object.assign(element, { showModal: () => {}, options: [], focus(this: { nodeName: string }) { focused ||= this.nodeName; } });
     const box = tinyBox();
     const root = createRoot(box);
     try {
-      globalThis.fetch = (async (input: RequestInfo | URL) => Response.json(String(input).includes("divisions") ? { divisions: [] } : { items: [] })) as typeof fetch;
+      const agents = [{ name: "coder", status: "enabled" }, { name: "off-one", status: "disabled" }];
+      globalThis.fetch = (async (input: RequestInfo | URL) => Response.json(String(input).includes("divisions") ? { divisions: [] }
+        : { items: String(input).includes("/api/agents") ? agents : [] })) as typeof fetch;
       flushSync(() => root.render(<NewManagerDialog open onClose={noop} managers={[]} since="7d" range="7d" onStarted={noop} />));
       await Bun.sleep(50);
       expect(box.textContent).toContain("Agent");
+      // The agent is picked from the enabled ones, not typed.
+      expect(box.textContent).toContain("coder");
+      expect(box.textContent).not.toContain("off-one");
+      expect(focused).toBe("SELECT");
       expect(box.textContent).not.toContain(FIELDS_SAY().agentHint("manager"));
     } finally {
       flushSync(() => root.unmount());
       delete element.showModal;
       delete element.options;
+      delete element.focus;
       globalThis.fetch = realFetch;
       await Bun.sleep(20); // React's last scheduled pass still reads `window`.
       restore();
