@@ -144,13 +144,14 @@ export class TurnLinkTracker {
 
   /**
    * One event of `id`'s running turn; `sent` = the turns written and not ended, by uuid. At the turn's end the line is written and
-   * `ev.links` set, in place so the replay ring has it too. A failed write is logged and never fails the turn.
+   * `links` set on `ev` and on its copy in the replay ring. A failed write is logged and never fails the turn.
    */
-  see(id: string, ev: UiEvent, session: string, sent: Record<string, KeptTurn> | undefined, log: (line: string) => void): void {
+  see(id: string, ev: UiEvent, session: string, sent: Record<string, KeptTurn> | undefined, log: (line: string) => void, ring?: { snapshot(): UiEvent[] }): void {
     if (ev.type === "turn_end") {
       const line = this.end(id, ev);
       if (!line) return;
-      ev.links = linksOf(line);
+      // `snapshot` hands out the stored events themselves, and the ring took this one just before.
+      for (const e of [ev, ring?.snapshot().findLast((x) => x.type === "turn_end")]) if (e?.type === "turn_end") e.links = linksOf(line);
       try {
         recordTurnLine(session, line);
       } catch (err) {

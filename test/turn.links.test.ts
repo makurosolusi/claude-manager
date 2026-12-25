@@ -65,7 +65,7 @@ describe("the table", () => {
 
   test.each<[string, Partial<Extract<UiEvent, { type: "turn_end" }>>]>([
     ["failed", { isError: true }],
-    ["stopped", { cut: "owner" }],
+    ["stopped", { cut: { by: "owner" } }],
     ["interrupted", { terminalReason: "aborted" }],
   ])("a turn that %s: no reply yet, nothing under the answer", (_name, o) => {
     expect(turn([echo(A, "hi"), says("m1", "half")], end(A, o))).toEqual({ answers: [], users: { [A]: { state: "unanswered" } } });
