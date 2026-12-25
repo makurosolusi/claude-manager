@@ -12,11 +12,16 @@ import { execRun, execTest, Stopped, type Exec } from "./toolbox.host.exec.ts";
 import { archiveOrRestore, requireOwner } from "./toolbox.host.owner.ts";
 import { checkNotSentBack, review } from "./toolbox.host.review.ts";
 import type { ToolProposeArgs, ToolRefusal, ToolsVerbs } from "./toolbox.host.types.ts";
+import { need } from "./toolbox.need.ts";
+import { refreshOffers, withOffers } from "./toolbox.offers.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
 import { appendRun, codeOf, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
+import { sweepDaily, sweepUnused } from "./toolbox.sweep.ts";
+import { checkNoTwin } from "./toolbox.twin.ts";
+import type { ToolWords } from "../tools/tools.types.ts";
 
-// The host's side of `claude-manager tools run|test|propose|review`: it starts a tool for nobody without a permit.
+// The host's side of `claude-manager tools run|test|propose|review|need`: it starts a tool for nobody without a permit.
 // `tools.owner` is not a command; it needs the dashboard key.
 
 const MAX_RUNS = 4;
@@ -28,6 +33,7 @@ export interface ToolboxHostDeps {
   log: (line: string) => void;
   run?: typeof runTool;
   testMs?: number;
+  sweepMs?: { first: number; every: number };
 }
 
 type Handler<V extends keyof ToolsVerbs> = (args: ToolsVerbs[V]["args"], ctx: Pick<HandlerContext, "onClose">) => Promise<ToolsVerbs[V]["result"]>;
@@ -46,8 +52,8 @@ async function orRefused<T>(fn: () => Promise<T> | T): Promise<T | ToolRefusal> 
   }
 }
 
-export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHostDeps) {
-  const active = new Map<string, { session: string; abort: AbortController; done: PromiseWithResolvers<void> }>();
+export function toolboxHost({ log, run = runTool, testMs = TEST_MS, sweepMs }: ToolboxHostDeps) {
+  const active = new Map<string, { id: string; session: string; abort: AbortController; done: PromiseWithResolvers<void> }>();
   let stopping = false;
 
   const sweep = () => {
@@ -96,6 +102,11 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
 
   // Not awaited: a boot never waits for it.
   const recovered = recover();
+  const busy = (id: string) => [...active.values()].some((r) => r.id === id);
+  const stopSweep = sweepDaily(() => {
+    if (sweepUnused({ log, busy })) refreshOffers(log);
+  }, sweepMs);
+  refreshOffers(log);
 
   /** Takes a slot, makes the run folder, records start and end, and cleans up whatever happens. */
   async function slot<T extends object>(
@@ -111,7 +122,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
     const runId = crypto.randomUUID();
     const abort = new AbortController();
     const done = Promise.withResolvers<void>();
-    active.set(runId, { session: permit.session, abort, done });
+    active.set(runId, { id: start.id, session: permit.session, abort, done });
     let runDir: string | undefined;
     const line = { runId, id: start.id, version: start.version };
     try {
@@ -190,7 +201,9 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
       checkFiles(files);
       const id = manifest.id;
       if (listVersions(id).length) checkNotSentBack(checkHistory(id), manifest as never, files, cases);
-      const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project: toolProject(permit.cwd), why }, announce));
+      const project = toolProject(permit.cwd);
+      checkNoTwin(id, (manifest.purpose as ToolWords).en, project, log);
+      const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project, why }, announce));
       return { id, version: made.version, sha256: made.sha256 };
     } catch (err) {
       if (err instanceof Refused) throw err;
@@ -205,6 +218,11 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
     return review(args.argv, args.cwd);
   });
 
+  const needVerb: Handler<"tools.need"> = (args) => orRefused(() => {
+    if (stopping) throw new Refused("the claude-manager host is stopping.");
+    return need(args.argv, args.cwd, log);
+  });
+
   const ownerVerb: Handler<"tools.owner"> = (args) => orRefused(async () => {
     await requireOwner(args);
     if (stopping) throw new Refused("the claude-manager host is stopping.");
@@ -212,10 +230,14 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
   });
 
   return {
-    handlers: { "tools.run": runVerb, "tools.test": testVerb, "tools.propose": proposeVerb, "tools.review": reviewVerb, "tools.owner": ownerVerb },
+    handlers: {
+      "tools.run": runVerb, "tools.need": needVerb, "tools.test": withOffers(log, testVerb), "tools.propose": withOffers(log, proposeVerb),
+      "tools.review": withOffers(log, reviewVerb), "tools.owner": withOffers(log, ownerVerb),
+    },
     /** Ends every run (their processes are killed) and refuses new ones. */
     dispose(): void {
       stopping = true;
+      stopSweep();
       for (const r of active.values()) r.abort.abort();
     },
     /**

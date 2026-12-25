@@ -152,6 +152,14 @@ A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
 ## Phase 3: sharing
 Detailed plan: [toolbox-phase3.md](toolbox-phase3.md). Wave 1 (toolsmith, review, needs, offer, archive) is built with sharing closed; wave 2 (sharing and the owner's yes) waits for the independent live test.
 
+### How the host does its part
+- **Needs** (`toolbox.need.ts`, kept in `toolbox/.needs.json`, 200 at most). Asked again by the same agent it counts once. At the second agent of a project, or once another project asked too, the calling manager gets one line. That is once per need and project, because a tool made in one project does not run in another. The line and the reply never show more of others than "another project"; a private project does not count for others at all. Like the rest of the store the file can be read by any program of this user.
+- **Twins** (`toolbox.twin.ts`). A tool new to a project is refused when its English purpose nearly equals that of another one made there, also one the owner archived or said no to. One the host archived for lack of use does not block, and a tool of another project is never mentioned.
+- **Sweep** (`toolbox.sweep.ts`, a minute after the host starts, then daily). A draft goes to the archive after 30 days without use, a tool with a reviewed version after 90. A run, a test and any event of its history count as use, so a restored tool gets its whole time again. The owner can restore it on the Tools page.
+  What is not known keeps a tool in place: a run log that is missing, was cut or is damaged inside those days, a date in the future, a history changed without the app. A missing log counts as not knowing, because one never written and one somebody removed look the same.
+- **Offers** (`toolbox.offers.ts`, kept in `toolbox/.offers.json`, read by `offer.ts` when a worker starts). Written at the host's start and after every change to a history. It holds each project's newest reviewed version, only for the project that version was made in, as it runs nowhere else.
+  Left out: archived tools, those that need a secret, and one the owner said no to, until a later version is reviewed. When the file cannot be written the old one is removed, so nothing stale is offered.
+
 ## Phase 4: product defaults and linked devices
 Do not block it now: unique ids, content hashes, no absolute paths, a device id in the history. A received tool passes the gate again.
 

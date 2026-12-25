@@ -65,6 +65,8 @@ export interface ToolsVerbs {
   "tools.test": { args: { argv: string[]; cwd: string }; result: ToolRefusal | ToolTestReply };
   "tools.propose": { args: ToolProposeArgs; result: ToolRefusal | { id: string; version: number; sha256: string } };
   "tools.review": { args: { argv: string[]; cwd: string }; result: ToolRefusal | { id: string; version: number; ok: boolean } };
+  /** `seen`: how many asked for nearly the same, other projects counting as one; `told`: the calling manager was told now. */
+  "tools.need": { args: { argv: string[]; cwd: string }; result: ToolRefusal | { seen: number; told: boolean } };
   /** The dashboard's alone: `key` is this boot's dashboard key, `by` the owner's display name for the history. */
   "tools.owner": { args: { action: "archive" | "restore"; id: string; by: string; key?: string }; result: ToolRefusal | { ok: true } };
 }
