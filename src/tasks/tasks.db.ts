@@ -139,6 +139,14 @@ function addTaskHolds(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS task_holds (task_id INTEGER PRIMARY KEY, until INTEGER, from_status TEXT NOT NULL, by TEXT NOT NULL, why TEXT, at INTEGER NOT NULL)");
 }
 
+/**
+ * Which task waits for which (TaskUpdate's addBlockedBy/addBlocks). Made on every open like addRequestsAndDocs, without a
+ * version bump and without foreign keys: an older binary never reads or writes it.
+ */
+function addTaskLinks(db: Database): void {
+  db.run("CREATE TABLE IF NOT EXISTS task_links (task_id INTEGER NOT NULL, waits_for INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (task_id, waits_for)) WITHOUT ROWID");
+}
+
 /** What Central handed out (host/central.handoffs.ts). Made on every open like addRequestsAndDocs, without a version bump. */
 function addCentralHandoffs(db: Database): void {
   db.run(`CREATE TABLE IF NOT EXISTS central_handoffs (
@@ -191,6 +199,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addCentralHandoffs(db);
       addCentralNews(db);
       addTaskHolds(db);
+      addTaskLinks(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

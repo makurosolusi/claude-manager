@@ -43,6 +43,10 @@ export const TIMELINE_SQL = {
   runs: `SELECT task_id AS taskId, started_at AS startedAt, ended_at AS endedAt, outcome, role FROM task_runs WHERE task_id ${IN_LIST}`,
   closedAt: `SELECT ${CLOSED_AT} AS at FROM tasks WHERE id ${IN_LIST}`,
   questions: `SELECT task_id AS taskId, asked_at AS askedAt, closed_at AS closedAt FROM owner_questions WHERE task_id ${IN_LIST}`,
+  // A cancelled (or deleted) task neither waits nor is waited for.
+  links: `SELECT l.task_id AS taskId, l.waits_for AS waitsFor FROM task_links l
+    CROSS JOIN tasks a ON a.id = l.task_id CROSS JOIN tasks b ON b.id = l.waits_for
+    WHERE l.task_id ${IN_LIST} AND a.status != 'cancelled' AND b.status != 'cancelled' ORDER BY l.task_id, l.waits_for`,
   // CROSS JOIN keeps the tasks outermost, so history is searched by task and never scanned.
   knownFrom: `SELECT MIN(h.at) AS at FROM tasks t CROSS JOIN task_history h ON h.task_id = t.id WHERE t.project ${IN_LIST}`,
 };
@@ -122,6 +126,11 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
   const questions = grouped<TimelineQuestionInput & { taskId: number }>(db, TIMELINE_SQL.questions, ids);
   const first = new Map(db.query<{ id: number; at: number }, [string, string]>(`${FIRST_MESSAGES} AND task_id ${IN_LIST} GROUP BY task_id`)
     .all(projects, rowIds).map((r) => [r.id, r.at]));
+  const links = grouped<{ taskId: number; waitsFor: number }>(db, TIMELINE_SQL.links, ids);
+  const waits = (t: Stored): Pick<TimelineBar, "waitsFor"> => {
+    const mine = links.get(t.id);
+    return mine ? { waitsFor: mine.map((l) => l.waitsFor) } : {};
+  };
   const under = Map.groupBy(steps, (s) => s.parentId!);
   const read = reading(db, chat, now);
   const input = (t: Stored): TimelineTaskInput => ({
@@ -141,9 +150,10 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
     return {
       ...barOf(t, card ?? stateOf(t, built.pieces), first.get(t.id) ?? t.createdAt, built, [t, ...mine].some(verified), roleOf([t, ...mine], runs)),
       ...(progress ? { progress } : {}),
+      ...waits(t),
       managerId: t.managerId,
       ...(t.managerId && chat(t.managerId) !== null ? { chatOpen: true as const } : {}),
-      steps: mine.slice(0, TIMELINE_STEPS_MAX).map((s, i) => barOf(s, stateOf(s, built.steps[i]!.pieces), s.createdAt, built.steps[i]!, verified(s), roleOf([s], runs))),
+      steps: mine.slice(0, TIMELINE_STEPS_MAX).map((s, i) => ({ ...barOf(s, stateOf(s, built.steps[i]!.pieces), s.createdAt, built.steps[i]!, verified(s), roleOf([s], runs)), ...waits(s) })),
       moreSteps: Math.max(0, mine.length - TIMELINE_STEPS_MAX),
     };
   });

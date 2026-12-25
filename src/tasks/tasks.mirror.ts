@@ -31,6 +31,8 @@ export type MirrorOp =
   | { op: "create"; scope: string; extId: string; title: string; body: string; parent: ParentRef | null; at?: number }
   /** `to` maps to machine events: todo/in_progress = E8 mirror, completed = E7, deleted = E9. */
   | { op: "status"; scope: string; extId: string; to: MirrorStatus }
+  /** `extId` cannot start until `waitsFor` is done. TaskUpdate can add such a relation, never take one away. */
+  | { op: "link"; scope: string; extId: string; waitsFor: string }
   | { op: "fields"; scope: string; extId: string; patch: { title?: string; body?: string; assigneeName?: string } };
 
 /** Mirror scope of a manager's epoch. */
@@ -44,6 +46,7 @@ const PARENT_T = /\bparent:\s*T-(\d+)\b/i;
 const PARENT_HASH = /\bparent:\s*#(\w+)\b/i;
 const STATUS_MAP: Readonly<Record<string, MirrorStatus>> = { pending: "todo", in_progress: "in_progress", completed: "completed", deleted: "deleted" };
 const str = (v: unknown): string => (typeof v === "string" ? v.trim() : typeof v === "number" ? String(v) : "");
+const ids = (v: unknown): string[] => (Array.isArray(v) ? v.map(str).filter(Boolean) : []);
 
 /** The parent a description names, or null. */
 export function parentOf(description: string): ParentRef | null {
@@ -92,6 +95,8 @@ export function mirrorOps(events: readonly TraceEvent[], state: MirrorState, exi
       if (str(i.description)) patch.body = str(i.description).slice(0, TASK_BODY_MAX);
       if (str(i.owner)) patch.assigneeName = str(i.owner);
       if (Object.keys(patch).length) ops.push({ op: "fields", scope, extId, patch });
+      for (const waitsFor of ids(i.addBlockedBy)) ops.push({ op: "link", scope, extId, waitsFor });
+      for (const waiting of ids(i.addBlocks)) ops.push({ op: "link", scope, extId: waiting, waitsFor: extId });
       const to = STATUS_MAP[str(i.status)];
       if (to) ops.push({ op: "status", scope, extId, to });
     }

@@ -42,6 +42,8 @@ export interface TimelineBar {
   progress?: { done: number; total: number };
   /** The role that works or last worked on it; absent when none is recorded. */
   who?: { role: string };
+  /** Ids of the tasks it was told to wait for, cancelled ones left out; absent without any. An older host omits it. */
+  waitsFor?: number[];
 }
 /** `chatOpen` is set only while the chat of `managerId` still exists. */
 export interface TimelineRow extends TimelineBar { managerId: string | null; chatOpen?: true; steps: TimelineBar[]; moreSteps: number }

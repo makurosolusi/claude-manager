@@ -59,6 +59,14 @@ describe("TaskUpdate", () => {
     const r = mirrorOps([update({ taskId: "1", subject: "New", description: "Body", owner: "ana" }), update({ status: "completed" }), update({ taskId: "2", status: "weird" })], s0, none);
     expect(r.ops).toEqual([{ op: "fields", scope: "m:0", extId: "1", patch: { title: "New", body: "Body", assigneeName: "ana" } }]);
   });
+  test("addBlockedBy gives one link per entry, addBlocks the reverse", () => {
+    const r = mirrorOps([update({ taskId: "3", addBlockedBy: ["1", 2], addBlocks: ["4"] }), update({ taskId: "5", addBlockedBy: "1" })], s0, none);
+    expect(r.ops).toEqual([
+      { op: "link", scope: "m:0", extId: "3", waitsFor: "1" },
+      { op: "link", scope: "m:0", extId: "3", waitsFor: "2" },
+      { op: "link", scope: "m:0", extId: "4", waitsFor: "3" },
+    ]);
+  });
   test("the input state is not mutated", () => {
     const st: MirrorState = { ...s0, pending: {} };
     mirrorOps([create("a", "x")], st, none);

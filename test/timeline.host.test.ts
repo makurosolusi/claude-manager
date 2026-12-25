@@ -248,6 +248,25 @@ describe("tasks.timeline", () => {
     await expect(timelineHandlers(null, chatOf, () => NOW)["tasks.timeline"]({ project: P })).rejects.toMatchObject({ reason: "not_found" });
   });
 
+  test("rows and steps say what they wait for; cancelled ones neither wait nor are waited for", () => {
+    const s = setup();
+    const first = s.add("first");
+    const dropped = s.add("dropped");
+    const then = s.add("then");
+    const step = s.add("its step", NOW - DAY, { parentId: then.id });
+    const link = (task: number, before: number) => s.db.run("INSERT INTO task_links (task_id, waits_for, at) VALUES (?,?,?)", [task, before, NOW]);
+    link(then.id, first.id);
+    link(then.id, dropped.id);
+    link(step.id, first.id);
+    link(dropped.id, first.id);
+    s.move(dropped.id, "cancelled");
+    const rows = new Map(s.page({ kind: "tasks" }).rows.map((r) => [r.id, r]));
+    expect(rows.get(then.id)!.waitsFor).toEqual([first.id]);
+    expect(rows.get(then.id)!.steps[0]!.waitsFor).toEqual([first.id]);
+    expect(rows.get(first.id)!.waitsFor).toBeUndefined();
+    expect(rows.get(dropped.id)!.waitsFor).toBeUndefined();
+  });
+
   test("100 requests with 8 steps each answer within a second", () => {
     const s = setup();
     s.db.transaction(() => {
@@ -274,8 +293,8 @@ describe("tasks.timeline", () => {
     const { db } = setup();
     for (const sql of Object.values(TIMELINE_SQL)) {
       const plan = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${sql}`).all("[1]").map((r) => r.detail).join("\n");
-      expect(plan).toMatch(/SEARCH (task_history|task_runs|owner_questions|h) /);
-      expect(plan).not.toMatch(/SCAN (task_history|task_runs|owner_questions|h)\b/);
+      expect(plan).toMatch(/SEARCH (task_history|task_runs|owner_questions|h|l) /);
+      expect(plan).not.toMatch(/SCAN (task_history|task_runs|owner_questions|h|l)\b/);
     }
     const cancelled = db.query<{ detail: string }, [string]>(`EXPLAIN QUERY PLAN ${TIMELINE_SQL.closedAt}`).all("[1]").map((r) => r.detail).join("\n");
     expect(cancelled).toContain("SEARCH h USING INDEX task_history_task (task_id=?)");

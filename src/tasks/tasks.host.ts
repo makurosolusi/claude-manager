@@ -77,7 +77,11 @@ async function applyOp(s: SyncCtx, m: Mgr, op: MirrorOp): Promise<boolean> {
   }
   const t = mirrored(s.db, op.scope, op.extId);
   if (!t) return false;
-  if (op.op === "fields") updateFields(s.db, t.id, op.patch, by, now);
+  if (op.op === "link") {
+    const before = mirrored(s.db, op.scope, op.waitsFor);
+    if (!before) return false;
+    if (before.id !== t.id) s.db.run("INSERT OR IGNORE INTO task_links (task_id, waits_for, at) VALUES (?,?,?)", [t.id, before.id, now]);
+  } else if (op.op === "fields") updateFields(s.db, t.id, op.patch, by, now);
   else await fire(s, t.id, op.to === "completed" ? { kind: "completed" } : op.to === "deleted" ? { kind: "deleted" } : { kind: "mirror", status: op.to }, by);
   return true;
 }
