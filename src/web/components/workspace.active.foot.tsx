@@ -1,3 +1,4 @@
+import { useEffect, useRef } from "react";
 import { ApprovalReadOnlyHint } from "@/components/approval.parts.tsx";
 import { PinnedCards } from "@/components/manager.session.cards.tsx";
 import type { SessionData } from "@/components/manager.session.state.tsx";
@@ -9,7 +10,7 @@ import { ActivityStrip } from "@/components/workspace.activity.tsx";
 import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { ComposerFold } from "@/components/workspace.composer.fold.tsx";
-import { focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { composerText, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { HostDownBar } from "@/components/workspace.host.bar.tsx";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
@@ -52,6 +53,10 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const { startup, budgetStop, strip, crashed, live, pool, central } = f;
   const { chat } = s.view;
   const { box, ...still } = useStandStill(m, d, f);
+  // A send may fail after he went to another chat, whose box must not be read for this one.
+  const shown = useRef(true);
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
+  const typed = () => (shown.current ? composerText() : null);
   return (
     <div className="pb-[env(safe-area-inset-bottom)]">
       <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6 max-sm:pb-2`}>
@@ -77,9 +82,9 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           managerId={id}
           draftKey={chatDraftKey(id)}
           allowQuestion
-          onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t))); }}
+          onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t)), typed); }}
           onAside={readOnly || side.running ? undefined : side.ask}
-          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed)); }}
+          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed), typed); }}
           working={f.working}
           waiting={waiting > 0}
           onStop={() => { setStopped(true); act.actions.interrupt(); }}

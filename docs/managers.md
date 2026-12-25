@@ -54,6 +54,8 @@ The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide,
 
 **Ask on the side.** While the manager works, the message box also offers **Ask on the side**: a quick question about the chat that the manager never sees. A separate Claude run without tools reads the newest messages and answers in a panel over the message box, with its cost (at most $0.10). It is not kept, files no task and does not count in the managers' budget; while a spending limit holds the chat, it waits too. Esc closes it.
 
+**Reply.** Press Reply on your message or the manager's, or select words inside one message and press Quote: what you answer stands over the message box, goes with your next message and is quoted on it. Press the quote to go to the exact message it answers; **Back to where you were** returns you to the place you left. A message from before the chat was cleared is not in its history, and the chat says so.
+
 `claude-manager open manager <id> --tab abilities` opens a tab. The pre-3.0 names (`workers`, `rules`, `decisions`, `brain`) still work and map to Team, Abilities, Timeline and Memory.
 
 ## Driving a manager from a script or over SSH

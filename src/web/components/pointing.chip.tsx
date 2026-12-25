@@ -1,9 +1,10 @@
 import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { MousePointer2, X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
-import { locateParam } from "@/lib/chat.locate.ts";
+import { askLocate } from "@/lib/chat.locate.ts";
+import { gist, previewWords } from "@/lib/chat.reply.ts";
 import { getFocusPick, onFocusPick, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
-import { isChatPath, parseHash, withParams } from "@/lib/hash.route.ts";
+import { isChatPath, parseHash } from "@/lib/hash.route.ts";
 import { splitQuote } from "@/lib/selection.actions.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
@@ -15,16 +16,19 @@ const SAY = words(
   {
     pointing: "Pointing at", maybe: "May be pointing at", about: "About", remove: "Remove what you point at",
     quoted: (quote: string) => `Go to what you quoted: ${quote}`,
-    ownMessage: "Your message", managerMessage: "The manager's message",
+    ownMessage: "Your message", managerMessage: "The manager's message", toMessage: (start: string) => `Go to that message: ${start}`,
     quick: ["Where does it stand?", "What is still missing?", "What do you need from me?"],
   },
   {
     pointing: "Menunjuk", maybe: "Mungkin menunjuk", about: "Tentang", remove: "Hapus yang Anda tunjuk",
     quoted: (quote) => `Buka bagian yang Anda kutip: ${quote}`,
-    ownMessage: "Pesan Anda", managerMessage: "Pesan manager",
+    ownMessage: "Pesan Anda", managerMessage: "Pesan manager", toMessage: (start) => `Ke pesan itu: ${start}`,
     quick: ["Sampai mana?", "Apa yang masih kurang?", "Apa yang perlu dari saya?"],
   },
 );
+
+/** Enough of a message to know it by in a button's name. */
+const NAMED_CHARS = 60;
 
 const CHIP = "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-background text-xs text-muted-foreground";
 
@@ -72,20 +76,24 @@ function QuoteBack({ quote, find }: { quote: string; find: string }) {
   if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span className={look}>{body}</span>;
   const go = (e: MouseEvent) => {
     const asked = e.currentTarget.closest("li")?.id.replace(/^msg-/, "");
-    if (asked) location.hash = withParams(parseHash(location.hash), { locate: locateParam({ kind: "quote", asked, words: find }) });
+    if (asked) askLocate({ kind: "quote", asked, words: find });
   };
   return <button type="button" onClick={go} aria-label={SAY().quoted(quote)} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
 
-/** The message he replied to, over his own words. */
+/** The message he replied to, over his own words; on a chat page a button to it. */
 function RepliedTo({ reply }: { reply: ReplyQuote }) {
   const t = SAY();
-  return (
-    <span data-reply-to={reply.id} className="mb-1.5 block border-l-2 pl-2.5 text-sm text-muted-foreground">
+  const look = "mb-1.5 block w-full border-l-2 pl-2.5 text-left text-sm text-muted-foreground";
+  const body = (
+    <>
       <span className="block text-xs font-medium">{reply.mine ? t.ownMessage : t.managerMessage}</span>
-      <span className="line-clamp-3">{reply.quote}</span>
-    </span>
+      <span className="line-clamp-3">{previewWords(reply.quote)}</span>
+    </>
   );
+  if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span data-reply-to={reply.id} className={look}>{body}</span>;
+  const go = () => askLocate({ kind: "msg", id: reply.id, words: reply.quote });
+  return <button type="button" data-reply-to={reply.id} onClick={go} aria-label={t.toMessage(previewWords(reply.quote).slice(0, NAMED_CHARS))} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
 
 /**

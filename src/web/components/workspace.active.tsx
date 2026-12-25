@@ -30,7 +30,8 @@ import { botsOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team
 import { headTitle } from "@/lib/workspace.title.ts";
 import { withAnchors } from "@/lib/workspace.turn.ts";
 
-const SAY = words({ dismiss: "Dismiss", overview: "Overview" }, { dismiss: "Tutup", overview: "Ringkasan" });
+const SAY = words({ dismiss: "Dismiss", overview: "Overview", back: "Back to where you were" }, { dismiss: "Tutup", overview: "Ringkasan", back: "Kembali ke tempat tadi" });
+const NOTE_BTN = "rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11";
 
 interface Props {
   id: string; root: WorkspaceRoot | undefined; divisions: { id: string; name: string }[]; changes: ChangesState; onOpenChanges: (entryId: string) => void;
@@ -81,7 +82,11 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
         {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
         {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
-        {locator.note && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="text-sm text-muted-foreground">{locator.note} <button type="button" onClick={locator.clearNote} className="underline">{SAY().dismiss}</button></p></div>}
+        {(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
+          {locator.note && <span>{locator.note}</span>}
+          {locator.back && <button type="button" onClick={locator.back} className={NOTE_BTN}>{SAY().back}</button>}
+          <button type="button" onClick={locator.clearNote} className={NOTE_BTN}>{SAY().dismiss}</button>
+        </p></div>}
         {!facts.empty && !facts.startup && board.board?.journeys?.length ? <div ref={scroll.aboveRef} className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board.journeys} topics={board.board.topics} hidePaths={hidePaths} onAnswer={data.fold.write} onAsk={data.fold.write} onShown={data.setCardShown}
           team={facts.joined ? { word: slimLabel(workingNow(workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div> : null}
         <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
