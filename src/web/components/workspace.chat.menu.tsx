@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, ArchiveRestore, ArrowDown, ArrowRightLeft, ArrowUp, EllipsisVertical, ExternalLink, ListChecks, Mail, MailOpen, Minimize2, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
+import { Archive, ArchiveRestore, ArrowDown, ArrowRightLeft, ArrowUp, EllipsisVertical, ExternalLink, ListChecks, Mail, MailOpen, MessageSquareText, Minimize2, Pencil, Pin, PinOff, SquareKanban, Trash2, type LucideIcon } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { closeMenu, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
@@ -10,12 +10,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    group: "This chat", minimize: "Minimize chat", rename: "Rename", next: "Go on in a new chat", pin: "Pin", unpin: "Unpin", read: "Mark as read", unread: "Mark as unread", up: "Move up", down: "Move down", select: "Select", restore: "Restore", archive: "Archive",
+    group: "This chat", mine: "Your messages", minimize: "Minimize chat", rename: "Rename", next: "Go on in a new chat", pin: "Pin", unpin: "Unpin", read: "Mark as read", unread: "Mark as unread", up: "Move up", down: "Move down", select: "Select", restore: "Restore", archive: "Archive",
     del: "Delete for good", board: "Open Work board", details: "Open technical view", delTitle: (title: string) => `Delete “${title}” for good?`, delThis: "Delete this chat for good?", cancel: "Cancel",
     actionsFor: (title: string) => `Actions for ${title}`, moreFor: (title: string) => `More for ${title}`, actions: "Chat actions",
   },
   {
-    group: "Chat ini", minimize: "Kecilkan chat", rename: "Ganti nama", next: "Lanjut di chat baru", pin: "Sematkan", unpin: "Lepas sematan", read: "Tandai sudah dibaca", unread: "Tandai belum dibaca", up: "Naikkan", down: "Turunkan", select: "Pilih", restore: "Pulihkan", archive: "Arsipkan",
+    group: "Chat ini", mine: "Pesan Anda", minimize: "Kecilkan chat", rename: "Ganti nama", next: "Lanjut di chat baru", pin: "Sematkan", unpin: "Lepas sematan", read: "Tandai sudah dibaca", unread: "Tandai belum dibaca", up: "Naikkan", down: "Turunkan", select: "Pilih", restore: "Pulihkan", archive: "Arsipkan",
     del: "Hapus selamanya", board: "Buka papan kerja", details: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
     actionsFor: (title) => `Aksi untuk ${title}`, moreFor: (title) => `Menu untuk ${title}`, actions: "Menu chat",
   },
@@ -38,6 +38,7 @@ export interface ChatActions {
   /** Why it cannot be deleted right now: the entry is off and says so. */ block?: string | null;
   onBoard?: () => void;
   /** Puts the chat away in the row under the message box; it runs on. */ onMinimize?: () => void;
+  /** Lists only the owner's messages of the chat on screen. */ onMine?: () => void;
   /** Link to the manager page of the chat (the technical view). */ details?: string;
 }
 
@@ -52,6 +53,7 @@ export function ChatMenuItems({ chat: c }: { chat: ChatActions }) {
   );
   return (
     <div role="group" aria-label={t.group} data-chat-menu="" className="py-1 empty:hidden">
+      {c.onMine && item("mine", t.mine, MessageSquareText, c.onMine)}
       {c.onMinimize && item("minimize", t.minimize, Minimize2, c.onMinimize, TRAY_SHORTCUT)}
       {c.onRename && item("rename", t.rename, Pencil, c.onRename)}
       {c.onPin && item("pin", c.pinned ? t.unpin : t.pin, c.pinned ? PinOff : Pin, c.onPin)}

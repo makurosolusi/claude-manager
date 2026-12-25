@@ -83,7 +83,7 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
       built.current.add(t.uuid);
       const text = stripRef(t.text); // he never sees it; a send from here adds it again under the uuid it goes with
       Object.assign(entryFor(t.uuid, t.uuid, text, undefined, false, false, false, undefined, text !== t.text), { busy: false });
-      return { key: t.uuid, uuid: t.uuid, text,...(t.images ? { bare: true } : {}), ...(typeof t.images === "number" ? { imageCount: t.images } : {}) };
+      return { key: t.uuid, uuid: t.uuid, text, ...(t.images ? { bare: true } : {}), ...(typeof t.images === "number" ? { imageCount: t.images } : {}) };
     });
     const places = new Map(line.map((t, i) => [t.uuid, (rec?.waitsBefore ?? 0) + i]));
     const unread = new Set(waiting.map((t) => t.uuid));
