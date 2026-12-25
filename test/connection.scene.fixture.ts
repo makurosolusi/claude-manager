@@ -39,6 +39,10 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
       res();
     }));
   };
+  /** As the real registry: a chat with no child can't be started when no connection is usable. */
+  const spawnable = (id: string) => {
+    if (recs.find((m) => m.id === id)!.pid === null && !port.pick(new Date(clock.t), { tryExhausted: true }).entry) throw new Error("no Claude connection is usable");
+  };
   const registry: FailoverRegistry = {
     list: () => recs.map((r) => ({ ...r })),
     stop: async (id, reason) => {
@@ -51,9 +55,12 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
       Object.assign(recs.find((m) => m.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason } });
       return true;
     },
-    recordExit: (id, p) => Object.assign(recs.find((m) => m.id === id)!, { note: p.note }),
-    sendNote: (id) => work("note", id),
-    resendTurn: (id, uuid) => (uuid && resent.set(id, uuid), work("resend", id).then(() => true)),
+    recordExit: (id, p) => {
+      const r = recs.find((m) => m.id === id)!;
+      return Object.assign(r, { exit: p.exit, note: p.note });
+    },
+    sendNote: async (id) => (spawnable(id), work("note", id)),
+    resendTurn: async (id, uuid) => (spawnable(id), uuid && resent.set(id, uuid), work("resend", id).then(() => true)),
     lastTurnUuid: (id) => `turn-${id}`,
     childStderr: () => "",
     noteTurn: (id, r) => void turns.set(id, r.ok ? { ok: true } : { ok: false, error: r.error }),

@@ -104,6 +104,11 @@ export class RateLimits {
     this.resets.delete(connId);
   }
 
+  /** A line of the chat's own that shows a request got through ends the spell of short retries. A helper's line is a `worker` event, never one of these. */
+  progressed(id: string, ev: UiEvent): void {
+    if ((ev.type === "message" && !ev.error) || (ev.type === "tool_result" && !ev.isError)) this.retrying.delete(id);
+  }
+
   turnEnded(id: string, ok: boolean): void {
     this.retrying.delete(id);
     this.asked.delete(id);
@@ -138,7 +143,7 @@ export class RateLimits {
     }
     if (rate.resetsAt || delay > RATE_STAY_MAX_MS) return out("move", rate, undefined);
     if (ev.type === "retry") {
-      const first = this.retrying.get(id) ?? now;
+      const first = (ev.attempt > 1 ? this.retrying.get(id) : undefined) ?? now; // attempt 1 is a new API call
       this.retrying.set(id, first);
       return now - first + delay > RATE_STAY_MAX_MS ? out("move", rate, busy) : out("stay", rate, busy, delay);
     }

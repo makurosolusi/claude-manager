@@ -48,6 +48,31 @@ describe("429 retries without quota numbers", () => {
     expect(s.announced[0]).toMatchObject({ busy: true });
   });
 
+  test("the spell restarts when the earlier request got through; a helper's line neither starts nor ends it", async () => {
+    const good = { type: "message", msgId: "y", text: "ok", toolUses: [] };
+    const result = { type: "tool_result", toolUseId: "t", isError: false, preview: "" };
+    const helper = { type: "worker", parentToolUseId: "p", kind: "message" };
+    for (const [through, attempt] of [[good, 2], [result, 2], [null, 1]] as const) {
+      const port = two();
+      const s = scene(port, 1);
+      s.ev("m0", retry(1, 600));
+      if (through) s.ev("m0", through);
+      s.clock.t += 61_000;
+      s.ev("m0", retry(attempt, 600));
+      await s.flush();
+      expect([port.marks, s.calls]).toEqual([[], []]);
+    }
+    const stuck = two();
+    const s = scene(stuck, 1);
+    s.ev("m0", helper);
+    s.ev("m0", retry(1, 600));
+    s.ev("m0", helper);
+    s.clock.t += 61_000;
+    s.ev("m0", retry(2, 600));
+    await s.flush();
+    expect(stuck.marks.map((m) => m.id)).toEqual(["a"]);
+  });
+
   test("retries used up (the final message after them) moves", () => {
     const port = two();
     const s = scene(port, 1);

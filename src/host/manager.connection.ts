@@ -82,8 +82,17 @@ export abstract class RegistryConnection extends RegistryCondense {
     }
   }
 
+  /** The wiring's answer: the failover still has a send to make for `id`, which later messages wait behind. */
+  owesTurn: (id: string) => boolean = () => false;
+
+  /** A connection came back by itself or by a Test: messages held by a pause may go now. */
+  pumpLine(): void {
+    this.line.pump();
+  }
+
   /** A chat with no child that a pause leaves without any connection: his messages wait in line until one is usable. */
   protected override heldByPause(id: string): boolean {
+    if (!this.childRunning(id) && this.owesTurn(id)) return true;
     const port = this.connections;
     const rec = this.state.managers.find((m) => m.id === id);
     if (!port || !rec || this.childRunning(id) || !port.list().entries.some((e) => e.paused)) return false;

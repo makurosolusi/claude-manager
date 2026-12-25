@@ -22,7 +22,7 @@ afterEach(async () => {
 
 interface Seen { token: string; messages: string[] }
 
-function world(o: { paused?: "b"; holdMs?: number } = {}) {
+function world(o: { paused?: "b"; holdMs?: number; probeMs?: number; state?: ConstructorParameters<typeof ManagerRegistry>[0]["state"] } = {}) {
   const seen: Seen[] = [];
   const server = Bun.serve({
     port: 0,
@@ -41,11 +41,11 @@ function world(o: { paused?: "b"; holdMs?: number } = {}) {
   const reg = new ManagerRegistry({
     claudeBin: ["bun", FAKE], approvals: new Approvals({ timeoutMin: 0, audit: () => null }), settings: { ...MANAGERS_DEFAULTS },
     env: { PATH: process.env.PATH ?? "", FAKE_CONN_DIR: store, ANTHROPIC_AUTH_TOKEN: TOKENS.env, ANTHROPIC_BASE_URL: url },
-    onEvent: (e: HostEvent) => wiring?.onEvent(e), loadSnapshot: () => null, save: () => undefined, state: { version: 1, managers: [], pins: {} },
+    onEvent: (e: HostEvent) => wiring?.onEvent(e), loadSnapshot: () => null, save: () => undefined, state: o.state ?? { version: 1, managers: [], pins: {} },
     log: (l) => void logs.push(l), findTranscript: (sid) => (existsSync(join(store, `${sid}.json`)) ? join(store, `${sid}.json`) : null),
   });
   wiring = wireConnections(reg, {
-    port, env: {}, notify: () => undefined, log: (l) => void logs.push(l), probe: async () => ({ ok: true, errorClass: null, message: "ok", fp: null, latencyMs: 1 }),
+    port, env: {}, notify: () => undefined, log: (l) => void logs.push(l), probe: async () => (await Bun.sleep(o.probeMs ?? 0), { ok: true, errorClass: null, message: "ok", fp: null, latencyMs: 1 }),
     watch: { refresh: async () => ({ added: [], latestChanged: [], ran: false }) }, reapply: async () => undefined,
   });
   stops.push(() => server.stop(true), () => reg.stopAll(), () => wiring!.dispose());
@@ -68,10 +68,74 @@ function world(o: { paused?: "b"; holdMs?: number } = {}) {
   };
   const done = (id: string) => until(() => rec(id).lastTurnOk === true && rec(id).status === "waiting", "the end of the turn");
   const asleep = (id: string) => until(() => rec(id).pid === null, "the chat to sleep");
-  return { reg, seen, logs, rec, until, pause, copies, start, done, asleep, tick: () => wiring!.expiryTick() };
+  return { reg, port, wiring, seen, logs, rec, until, pause, copies, start, done, asleep, tick: () => wiring!.expiryTick() };
 }
 
 const say = (w: ReturnType<typeof world>, id: string, text: string) => w.reg.send(id, text, crypto.randomUUID(), "owner", [], "owner", { ownerTry: true });
+
+describe("messages held by a pause", () => {
+  /** A chat asleep on paused connections, `a` marked rejected on top: what happens to a message sent now. */
+  async function held() {
+    const w = world({ probeMs: 300 }); // a recheck answers only after the line already looked
+    const id = await w.start("build the bridge");
+    await w.done(id);
+    await w.pause("b");
+    await w.reg.stop(id, "reaped");
+    w.port.mark(w.port.entries[0]!, { kind: "rejected" }, new Date()); // after the apply, whose recheck would clear it
+    await say(w, id, "paint it");
+    await Bun.sleep(200); // the line's own look at the message is over, so only the revival can send it
+    expect(w.rec(id).line).toHaveLength(1);
+    return { w, id };
+  }
+
+  test("an app send says why it waits, not that the manager cap is reached", async () => {
+    const { w, id } = await held();
+    const err = await w.reg.send(id, "report", crypto.randomUUID()).then(() => "sent", (e: Error) => e.message);
+    expect(err).toContain("paused or rejected");
+  });
+
+  test("a Test that revives an entry sends the held message at once, once", async () => {
+    const { w, id } = await held();
+    await w.wiring.handlers["connections.checked"]({ id: "a", ok: true, errorClass: null });
+    await w.until(() => w.copies("paint it").length === 1, "the held message");
+    await Bun.sleep(300);
+    expect(w.copies("paint it")).toEqual([[TOKENS.a, 1]]);
+    expect(w.rec(id).line).toBeUndefined();
+  });
+
+  test("a recheck that revives an entry sends the held message at once, once", async () => {
+    const { w, id } = await held();
+    await w.pause("b"); // its recheck goes through after the apply already looked at the line
+    await w.until(() => w.copies("paint it").length === 1, "the held message", 2000);
+    await Bun.sleep(300);
+    expect(w.copies("paint it")).toEqual([[TOKENS.a, 1]]);
+    expect(w.rec(id).line).toBeUndefined();
+  });
+
+  test("with the others only exhausted, his message is still tried as before", async () => {
+    const w = world({ paused: "b" });
+    const id = await w.start("build the bridge");
+    await w.done(id);
+    w.port.mark(w.port.entries[0]!, { kind: "rate_limit" }, new Date());
+    await w.reg.stop(id, "reaped");
+    await say(w, id, "paint it");
+    expect(w.rec(id).line).toBeUndefined();
+    await w.until(() => w.copies("paint it").length === 1, "his message");
+  });
+
+  test("a held message survives a host restart and is sent once", async () => {
+    const { w, id } = await held();
+    const state = structuredClone({ version: 1 as const, managers: w.reg.list(), pins: {} });
+    await w.reg.stopAll();
+    const w2 = world({ state });
+    await w2.pause("a", "b");
+    expect(w2.rec(id).line).toHaveLength(1);
+    await w2.pause();
+    await w2.until(() => w2.copies("paint it").length === 1, "the held message after the restart");
+    await Bun.sleep(300);
+    expect(w2.copies("paint it")).toHaveLength(1);
+  });
+});
 
 describe("pause with another usable connection", () => {
   test("an idle chat moves now, without a turn", async () => {

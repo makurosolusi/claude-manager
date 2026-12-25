@@ -170,6 +170,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   };
   const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, facts, topUntil, store: o.alertStore ?? fileAlertStore(), log: o.log });
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
+  reg.owesTurn = (id) => failover.owes(id);
   failover.boot(); // chats a previous host run stopped for a switch
   // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once; an entry
   // above the current one (Claude back after a failover) takes every chat back after its turn, told through the outage
@@ -177,6 +178,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const announceReturn = outageAnnouncer(alerts, { notify: o.notify, log: o.log });
   const onOk = (entry: ConnEntry) => {
     failover.release(false);
+    reg.pumpLine?.(); // messages held by a pause
     later("the return to a higher connection", returnUp(port, reg, entry, { notify: o.notify, log: o.log, announce: announceReturn }));
     later("the vision check", refreshCaps(port, capsStore, { log: o.log }));
   };
@@ -221,6 +223,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
         const entry = findEntry(port.list(), id);
         port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date(), true);
         if (ok) failover.tested(entry.id); // its marks and model blocks are gone: parked chats go now
+        if (ok) reg.pumpLine?.(); // messages held by a pause
         if (ok) later("the vision check after a test", refreshCaps(port, capsStore, { log: o.log }));
         return { recorded: true as const };
       },

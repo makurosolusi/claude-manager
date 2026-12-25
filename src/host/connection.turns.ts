@@ -48,6 +48,8 @@ export interface TurnResultsDeps {
   log: (line: string) => void;
   timers: ResumeTimers;
   retryDelayMs?: number;
+  /** The failover takes a due resend over (a pause left no connection to start the chat on): true when it did. */
+  hold?: (id: string) => boolean;
   /** For an unknown failure (`reportUnknownTurn`): nobody at the machine, and the node report. */
   unattended?: (rec: ManagerRecord) => boolean;
   report?: (title: string, body: string, managerId: string) => boolean;
@@ -124,7 +126,11 @@ export class TurnResults {
       if (mine) this.d.log(`manager ${id}: the automatic retry of the failed turn went through`);
       return true;
     }
-    if (held) return (this.holdOn(id, ev.userMessageUuid, held, tools), false);
+    if (held) {
+      this.holdOn(id, ev.userMessageUuid, held, tools);
+      this.fails.delete(id); // `giveUp` stores this turn's failure again: the next turn is judged on its own
+      return false;
+    }
     if (fail) return (this.error(id, fail), false);
     const noResend = !ev.userMessageUuid ? NO_UUID_REASON : this.retries.has(id) ? RETRY_PENDING_REASON : undefined;
     const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend, ...(ev.cut ? { cut: ev.cut } : {}), ...this.gatewayOf(id, entry, since) };
@@ -236,6 +242,16 @@ export class TurnResults {
       this.retries.delete(id);
       this.error(id, { ...r.error, message: `${r.cause}. Not resent: a newer message was sent meanwhile`, next: "ignore" });
       return this.d.log(`manager ${id}: automatic retry dropped, a new message was sent meanwhile`);
+    }
+    const rec = this.d.registry.list().find((m) => m.id === id);
+    if (rec?.pid === null && rec.exit?.reason === "owner") {
+      this.retries.delete(id);
+      this.error(id, { ...r.error, message: `${r.cause}. Not resent: you stopped this chat`, next: "ignore" });
+      return this.d.log(`manager ${id}: automatic retry dropped, the owner stopped the chat`);
+    }
+    if (this.d.hold?.(id)) {
+      this.retries.delete(id);
+      return this.error(id, { ...r.error, message: `${r.cause}. No Claude connection is usable; the turn is sent when one is`, retrying: true });
     }
     r.at = this.iso();
     r.uuid = crypto.randomUUID(); // known before the write, so the resend's own result is matched exactly

@@ -45,6 +45,8 @@ export class ConnectionFailover {
   private readonly blocks: ModelBlocks;
   /** Managers stopped for a switch and not resumed yet. */
   private readonly handling = new Set<string>();
+  /** Chats parked with a turn or go-on note the host still has to send. */
+  private readonly owed = new Set<string>();
   private readonly queue: ResumeQueue;
   /** Chats parked while no entry was usable (or past the switch cap), resumed when the earliest one frees up. */
   private readonly parking: ChatParking;
@@ -65,13 +67,36 @@ export class ConnectionFailover {
     this.notices = new SwitchNotices({ ...d, now: this.now });
     this.blocks = new ModelBlocks(d.port);
     const reg = d.registry;
-    this.goOn = new GoOn({ registry: reg, timers: this.timers, delayMs: d.retryDelayMs ?? TURN_RETRY_DELAY_MS, moving: (id) => this.handling.has(id) || this.parking.has(id), log: d.log });
+    this.goOn = new GoOn({ registry: reg, timers: this.timers, delayMs: d.retryDelayMs ?? TURN_RETRY_DELAY_MS, moving: (id) => this.handling.has(id) || this.parking.has(id), hold: (id) => this.hold(id, "note"), log: d.log });
     const noting = { list: () => reg.list(), lastTurnUuid: (id: string) => reg.lastTurnUuid(id), childStderr: (id: string) => reg.childStderr(id), resendTurn: (id: string, uuid?: string) => reg.resendTurn(id, uuid), noteTurn: this.goOn.noteTurn.bind(this.goOn) };
-    this.turns = new TurnResults({ registry: noting, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
+    this.turns = new TurnResults({ registry: noting, port: d.port, now: this.now, log: d.log, timers: this.timers, retryDelayMs: d.retryDelayMs, hold: (id) => this.hold(id, "turn"), unattended: d.unattended, report: d.report, onTransient: (id, cls, resendable) => this.guard(id, "moving off a failing connection", () => this.onTransient(id, cls, resendable)) });
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
-    const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent };
+    const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent, park: (job: Job, until: string | null) => this.parking.park(job, until) };
     this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => resumeJob(resume, job).finally(() => this.handling.delete(job.id)) });
+  }
+
+  /** True while `id` waits for a connection with a send the host promised: the owner's later messages wait behind it. */
+  owes(id: string): boolean {
+    return this.owed.has(id) && (this.parking.has(id) || this.handling.has(id)) && this.d.registry.list().find((m) => m.id === id)?.exit?.reason === "connection";
+  }
+
+  /**
+   * A resend or go-on note is due and a pause leaves the sleeping chat no connection: it is parked like any other switch,
+   * and the resume sends it (the turn again, else the note).
+   */
+  private hold(id: string, what: "turn" | "note"): boolean {
+    const rec = this.d.registry.list().find((m) => m.id === id);
+    const why = rec?.exit?.reason;
+    if (!rec || rec.pid !== null || !rec.exit || !(why === "reaped" || why === "host-stop" || why === "host-restart")) return false;
+    if (!this.d.port.list().entries.some((e) => e.paused)) return false;
+    if (this.d.port.pick(new Date(this.now()), { tryExhausted: true, avoid: this.avoid(id, rec.model) }).entry) return false;
+    if (what === "turn") (this.accepted.delete(id), this.resent.delete(id));
+    else this.resent.set(id, this.d.registry.lastTurnUuid(id) ?? ""); // it did work: never this turn again
+    this.owed.add(id);
+    this.d.registry.recordExit(id, { exit: { ...rec.exit, reason: "connection" } });
+    this.parking.park({ id, from: rec.conn?.name ?? "the previous connection", why: "paused" }, null);
+    return true;
   }
 
   /** Every host event goes through here (host.wiring.ts `onEvent`); only chat events of a manager matter. */
@@ -81,6 +106,7 @@ export class ConnectionFailover {
     const ev = e.ev as UiEvent;
     if (this.parking.leave(id)) this.d.log(`manager ${id}: running again (resumed by hand); no longer waiting for a connection`);
     this.turns.note(id, ev);
+    this.limits.progressed(id, ev);
     if (ev.type === "rate_limit") {
       const connId = this.connIdOf(id);
       if (connId) this.limits.reading(connId, ev);
@@ -299,6 +325,8 @@ export class ConnectionFailover {
     if (rec.mode === "terminal") return; // the owner restarts it (health: "Restart with <next>")
     const port = this.d.port;
     let { to, waitUntil } = m;
+    const paused = port.list().entries.some((e) => e.paused);
+    if (!to) waitUntil ??= m.limit?.resetsAt ?? null; // the failed entry's own reset: the pick skipped it
     // The cap stops ping-pong between entries within one turn. Capped, or with none usable, the chat is parked for the
     // earliest reset or the next recheck, never left with a dead turn nothing resumes.
     const n = (this.switches.get(id) ?? 0) + (to ? 1 : 0);
@@ -309,13 +337,13 @@ export class ConnectionFailover {
     if (to && !m.replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
     const job: Job = { id, from: m.from.name, why: m.why };
     const failed = `Claude connection ${m.from.name} ${VERB[m.why]} the request (${m.cause}${m.detail ? `, ${m.detail}` : ""})`;
-    const parked = capped ? `Claude connections failed ${n - 1} times this turn` : m.why === "failing" ? "No other Claude connection answers" : "Every Claude connection is exhausted";
+    const parked = capped ? `Claude connections failed ${n - 1} times this turn` : m.why === "failing" ? "No other Claude connection answers" : paused ? "No Claude connection is usable (paused or used up)" : "Every Claude connection is exhausted";
     const later = m.why === "failing" ? "this chat resumes by itself when one answers" : "replace a token in Settings › Claude › Connections";
     const used = m.limit?.usedPct === undefined ? "" : `${m.limit.usedPct}% of ${m.from.name}'s quota is used; too little is left for this request. `;
     const until = m.limit?.resetsAt ? Date.parse(m.limit.resetsAt) : null;
     this.turns.error(id, to
       ? { class: m.cls, message: m.working ? `${failed}; it answers a check, so the turn runs again` : plainMove(m.cause, m.from.name, to.name, { ...m.limit, until }), retrying: true }
-      : { class: m.cls, message: m.cls === "billing" && !capped ? balanceWait(m.from.name, waitUntil) : waitUntil ? `${used}${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : "Every Claude connection was rejected"}${m.detail ? ` (${m.from.name}: ${m.detail})` : ""}; ${later}` });
+      : { class: m.cls, message: m.cls === "billing" && !capped ? balanceWait(m.from.name, waitUntil) : waitUntil ? `${used}${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : paused ? "No Claude connection is usable (paused or rejected)" : "Every Claude connection was rejected"}${m.detail ? ` (${m.from.name}: ${m.detail})` : ""}; ${later}` });
     this.d.log(`manager ${id}: connection ${job.from} ${m.why}; stopping to switch`);
     void this.d.registry.stop(id, "connection")
       .then(() => (to ? this.queue.push(job) : (this.handling.delete(id), this.parking.park(job, waitUntil))))
