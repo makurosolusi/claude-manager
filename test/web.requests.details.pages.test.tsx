@@ -58,6 +58,22 @@ test("in the card each list shows five of 12, and Next shows others", async () =
   expect(p.shown("why")).toEqual([1, 2, 3, 4, 5]);
 });
 
+test("in the card the steps open where the work is now, and a later read does not move him", async () => {
+  const steps = detail.journey.steps;
+  try {
+    for (const [at, state, want] of [[7, "now", [6, 7, 8, 9, 10]], [11, "stuck", [11, 12]]] as const) {
+      detail.journey.steps = steps.map((s, i) => ({ ...s, state: i === at ? state : i < at ? "done" : "next" }));
+      const p = await open(true);
+      expect(p.shown("step")).toEqual([...want]);
+      flushSync(() => root!.unmount());
+      root = null;
+      resetRequests();
+    }
+    detail.journey.steps = steps.map((s, i) => ({ ...s, state: i < 6 ? "done" : "next" }));
+    expect((await open(true)).shown("step")).toEqual([6, 7, 8, 9, 10]);
+  } finally { detail.journey.steps = steps; }
+});
+
 test("in the large view everything shows, with no pager", async () => {
   const p = await open(false);
   for (const word of ["said", "why", "step"]) expect(p.shown(word)).toHaveLength(12);

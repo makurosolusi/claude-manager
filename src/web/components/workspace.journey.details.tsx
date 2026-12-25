@@ -56,7 +56,9 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
   allEvents: boolean; onToggleAll: () => void; team?: ReactNode;
 }) {
   const tx = SAY();
-  const steps = useCardPager(j.steps); // the events fold by themselves
+  // In a card it opens where the work is: the running or stuck step, else the first unfinished one.
+  const at = j.steps.findIndex((s) => s.state === "now" || s.state === "stuck");
+  const steps = useCardPager(j.steps, at >= 0 ? at : j.steps.findIndex((s) => s.state !== "done")); // the events fold by themselves
   const mask = (t: string) => taskText(t, hidePaths);
   const own = isOwnStep(j);
   const eta = timeText(j);

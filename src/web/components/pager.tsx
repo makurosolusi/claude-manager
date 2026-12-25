@@ -10,9 +10,10 @@ const SAY = words(
   { range: (from, to, total) => `${fmtInt(from)}–${fmtInt(to)} dari ${fmtInt(total)}`, back: "Halaman sebelumnya", next: "Halaman berikutnya", pages: (label) => `Halaman ${label}` },
 );
 
-/** One page of `items`. The page is a place in the list: rows that come or go leave it where it is, and one that emptied falls back for good. */
-export function usePager<T>(items: readonly T[], size: number) {
-  const [page, setPage] = useState(0);
+/** One page of `items`. The page is a place in the list: rows that come or go leave it where it is, and one that emptied falls back for good.
+ * It opens on the page of item `start`; after that only he moves it. */
+export function usePager<T>(items: readonly T[], size: number, start = 0) {
+  const [page, setPage] = useState(() => Math.max(0, Math.floor(start / size)));
   const at = Math.min(page, Math.max(0, Math.ceil(items.length / size) - 1));
   if (at !== page) setPage(at);
   return { visible: items.slice(at * size, (at + 1) * size), pager: { page: at, size, total: items.length, onPage: setPage } };
@@ -23,20 +24,20 @@ export function usePager<T>(items: readonly T[], size: number) {
  * holds `want` rows, none are left or one fails, and answers with its length; undefined while a read already runs.
  */
 export function useReadingPager(pager: { page: number; size: number; total: number; onPage: (page: number) => void }, more: boolean, read: (want: number) => Promise<number> | undefined) {
-  const backs = useRef(0); // Previous presses: a read he turned back from no longer moves him
+  const turns = useRef(0); // his page turns: a read he turned away from no longer moves him
   return (to: number) => {
     const { page, size, total, onPage } = pager;
-    if (to < page) backs.current++;
-    if (to < page || !more || (to + 1) * size <= total) return onPage(to);
+    const turn = () => { turns.current++; onPage(to); };
+    if (to < page || !more || (to + 1) * size <= total) return turn();
     // Never past the page where the unseen rows begin.
     const at = Math.min(to, Math.floor(total / size));
-    const mark = backs.current;
+    const mark = turns.current;
     const reading = read((at + 1) * size);
     if (!reading) {
-      if (to * size < total) onPage(to);
+      if (to * size < total) turn();
       return;
     }
-    void reading.then((length) => { if (mark === backs.current && at * size < length) onPage(at); });
+    void reading.then((length) => { if (mark === turns.current && at * size < length) onPage(at); });
   };
 }
 
@@ -44,8 +45,8 @@ export function useReadingPager(pager: { page: number; size: number; total: numb
 export const CardPageSize = createContext<number | undefined>(undefined);
 
 /** `usePager` at the card's page size; outside a card one page holds everything, so no pager shows. */
-export function useCardPager<T>(items: readonly T[]) {
-  return usePager(items, useContext(CardPageSize) ?? Math.max(1, items.length));
+export function useCardPager<T>(items: readonly T[], start?: number) {
+  return usePager(items, useContext(CardPageSize) ?? Math.max(1, items.length), start);
 }
 
 export interface PagerProps {
