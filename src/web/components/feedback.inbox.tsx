@@ -5,11 +5,12 @@ import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
-import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
+import { FilterChips } from "@/components/filter.chips.tsx";
+import { FEEDBACK_INBOX_SAY } from "@/lib/feedback.inbox.words.ts";
 import {
   actOnItem, askManager, FEEDBACK_POLL_MS, getInbox, getItem, inboxFailureText, type InboxAction, type InboxDetail, type InboxItem, type InboxRow as FeedbackRow,
 } from "@/lib/feedback.client.ts";
-import { fmtDuration, plural } from "@/lib/format.ts";
+import { fmtDuration } from "@/lib/format.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
 
@@ -22,18 +23,15 @@ const BTN = "max-sm:min-h-11";
 const NOTE_MAX = 500;
 const SHORT_SHA = 7;
 const NO_MANAGER = "no-manager";
-const NO_FOLDER ="No project folder";
-export const STATUS_FILTERS = [{ value: "new", label: "New" }, { value: "claimed", label: "Taken" }, { value: "done", label: "Done" }, { value: "", label: "All" }] as const;
 export const DEFAULT_STATUS = "new";
 /** Where the reader token is set. */
 export const FEEDBACK_SETTINGS_HREF = settingsHref("feedback");
-const STATUS_TEXT: Record<string, string> = { new: "New", claimed: "Taken", done: "Done" };
 type Note = { tone: "success" | "danger" | "warning" | "info"; text: string } | null;
 type OnAct = (item: InboxItem, action: InboxAction, note?: string) => void;
 
-const statusText = (s: string) => STATUS_TEXT[s] ?? s;
+const statusText = (s: string) => (FEEDBACK_INBOX_SAY().status as Readonly<Record<string, string>>)[s] ?? s;
 export const chatHref = (managerId: string) => `#/workspace?chat=${encodeURIComponent(managerId)}`;
-const managerName = (row: FeedbackRow) => row.place?.managerName ?? "the manager";
+const managerName = (row: FeedbackRow) => row.place?.managerName ?? FEEDBACK_INBOX_SAY().theManager;
 const linkBtn = cn(buttonVariants({ variant: "link", size: "sm" }), "min-h-11 px-1 sm:min-h-0");
 
 /** "Fixed in T-12 (abc1234)" and the resolve note for a linked task that is done with commits, or null. */
@@ -41,24 +39,27 @@ export function fixOf(row: FeedbackRow): { label: string; note: string } | null 
   const task = row.asked?.task;
   const sha = task?.commits[0];
   if (!task || task.status !== "done" || !sha) return null;
-  return { label: `Fixed in T-${task.id} (${sha.slice(0, SHORT_SHA)})`, note: `Fixed in T-${task.id}, commit ${sha.slice(0, SHORT_SHA)}` };
+  const t = FEEDBACK_INBOX_SAY();
+  const short = sha.slice(0, SHORT_SHA);
+  return { label: t.fixedIn(task.id, short), note: t.fixNote(task.id, short) };
 }
 
 /** Body, repeats and comments of one report. Every text was written by others, so it is shown as plain text only. */
 export function DetailView({ detail }: { detail: InboxDetail }) {
+  const t = FEEDBACK_INBOX_SAY();
   return (
     <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
       <p className="whitespace-pre-wrap break-words">{detail.body}</p>
-      {detail.note && <p className="break-words text-xs text-muted-foreground">Resolve note: {detail.note}</p>}
+      {detail.note && <p className="break-words text-xs text-muted-foreground">{t.resolveNote} {detail.note}</p>}
       {detail.occurrences.length > 1 && (
-        <section aria-label="Repeats" className="flex flex-col gap-1">
-          <h4 className="text-xs font-medium">Repeats ({detail.occurrences.length})</h4>
+        <section aria-label={t.repeats} className="flex flex-col gap-1">
+          <h4 className="text-xs font-medium">{t.repeats} ({detail.occurrences.length})</h4>
           {detail.occurrences.map((o) => <p key={`${o.createdAt}-${o.cmVersion}`} className="whitespace-pre-wrap break-words text-xs text-muted-foreground">v{o.cmVersion}: {o.body}</p>)}
         </section>
       )}
       {detail.comments.length > 0 && (
-        <section aria-label="Comments" className="flex flex-col gap-1">
-          <h4 className="text-xs font-medium">Comments ({detail.comments.length})</h4>
+        <section aria-label={t.comments} className="flex flex-col gap-1">
+          <h4 className="text-xs font-medium">{t.comments} ({detail.comments.length})</h4>
           {detail.comments.map((c) => <p key={`${c.createdAt}-${c.author}`} className="whitespace-pre-wrap break-words text-xs text-muted-foreground">{c.author}: {c.body}</p>)}
         </section>
       )}
@@ -88,16 +89,17 @@ export function InboxRow({ item, busy, onAct, onAsked, now = Date.now() }: { ite
     return () => ctrl.abort();
   }, [details, item.id]);
 
+  const t = FEEDBACK_INBOX_SAY();
   async function ask() {
     setAsking(true);
     setNotice(null);
     try {
       const r = await askManager(item.id);
-      setNotice({ tone: "success", text: `Sent to ${r.managerName ?? name}.` });
+      setNotice({ tone: "success", text: t.sentTo(r.managerName ?? name) });
       onAsked?.();
     } catch (err) {
       const folder = item.place?.folder;
-      setNotice({ tone: "danger", text: err instanceof ApiWriteError && err.code === NO_MANAGER ? `No manager is running${folder ? ` in ${folder}` : ""}. Start a manager there, then ask again.` : inboxFailureText(err) });
+      setNotice({ tone: "danger", text: err instanceof ApiWriteError && err.code === NO_MANAGER ? t.noManagerRunning(folder ?? null) : inboxFailureText(err) });
     } finally {
       setAsking(false);
     }
@@ -107,50 +109,50 @@ export function InboxRow({ item, busy, onAct, onAsked, now = Date.now() }: { ite
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant="outline">{item.kind}</Badge>
         <span className="min-w-0 flex-1 break-words text-sm font-medium">{item.title}</span>
-        <span className="text-xs text-muted-foreground">{statusText(item.status)}{item.claimedBy ? ` by ${item.claimedBy}` : ""}</span>
+        <span className="text-xs text-muted-foreground">{statusText(item.status)}{item.claimedBy ? ` ${t.by(item.claimedBy)}` : ""}</span>
       </div>
       <p className="break-words text-xs text-muted-foreground">
-        {[item.project || "no project", item.machine, item.count > 1 ? `${item.count} times` : null, item.labels.join(", ") || null].filter(Boolean).join(" · ")}
+        {[item.project || t.noProject, item.machine, item.count > 1 ? t.times(item.count) : null, item.labels.join(", ") || null].filter(Boolean).join(" · ")}
       </p>
       {asked && (
         <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-          <span>Asked {name} {fmtDuration(Math.max(0, now - asked.at))} ago</span>
-          <a href={chatHref(asked.managerId)} className={linkBtn}>Open chat</a>
+          <span>{t.asked(name, fmtDuration(Math.max(0, now - asked.at)))}</span>
+          <a href={chatHref(asked.managerId)} className={linkBtn}>{t.openChat}</a>
         </p>
       )}
       {fix && open && (
         <p className="flex flex-wrap items-center gap-x-2 text-sm">
           <span>{fix.label}</span>
-          <Button type="button" size="sm" className={BTN} disabled={busy} onClick={() => onAct(item, "resolve", fix.note)}>Resolve with this</Button>
+          <Button type="button" size="sm" className={BTN} disabled={busy} onClick={() => onAct(item, "resolve", fix.note)}>{t.resolveWith}</Button>
         </p>
       )}
       {open && !resolving && (
         <div className="flex flex-wrap items-center gap-2">
-          <Button type="button" size="sm" className={BTN} disabled={busy || asking} onClick={() => void ask()}>{asked ? "Ask again" : "Ask manager"}</Button>
-          {item.status === "new" && <Button type="button" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => onAct(item, "take")}>Take</Button>}
-          {item.status === "claimed" && <Button type="button" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => onAct(item, "release")}>Release</Button>}
-          <Button type="button" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => setResolving(true)}>Resolve</Button>
-          <Button type="button" size="sm" variant="ghost" className={BTN} aria-expanded={details} onClick={() => setDetails((d) => !d)}>Details</Button>
+          <Button type="button" size="sm" className={BTN} disabled={busy || asking} onClick={() => void ask()}>{asked ? t.askAgain : t.askManager}</Button>
+          {item.status === "new" && <Button type="button" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => onAct(item, "take")}>{t.take}</Button>}
+          {item.status === "claimed" && <Button type="button" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => onAct(item, "release")}>{t.release}</Button>}
+          <Button type="button" size="sm" variant="outline" className={BTN} disabled={busy} onClick={() => setResolving(true)}>{t.resolve}</Button>
+          <Button type="button" size="sm" variant="ghost" className={BTN} aria-expanded={details} onClick={() => setDetails((d) => !d)}>{t.details}</Button>
         </div>
       )}
-      {!open && <div><Button type="button" size="sm" variant="ghost" className={BTN} aria-expanded={details} onClick={() => setDetails((d) => !d)}>Details</Button></div>}
+      {!open && <div><Button type="button" size="sm" variant="ghost" className={BTN} aria-expanded={details} onClick={() => setDetails((d) => !d)}>{t.details}</Button></div>}
       {notice && (
         <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>
-          {notice.text}{notice.tone === "success" && chat && <> <a href={chatHref(chat)} className="underline">Open the chat</a></>}
+          {notice.text}{notice.tone === "success" && chat && <> <a href={chatHref(chat)} className="underline">{t.openTheChat}</a></>}
         </NoticeBar>
       )}
       {open && resolving && (
         <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); onAct(item, "resolve", note.trim()); setResolving(false); setNote(""); }}>
-          <label htmlFor={noteId} className="sr-only">Note (optional)</label>
-          <Input id={noteId} value={note} maxLength={NOTE_MAX} placeholder="Note (optional)" onChange={(e) => setNote(e.target.value)} />
+          <label htmlFor={noteId} className="sr-only">{t.noteOptional}</label>
+          <Input id={noteId} value={note} maxLength={NOTE_MAX} placeholder={t.noteOptional} onChange={(e) => setNote(e.target.value)} />
           <div className="flex shrink-0 gap-2">
-            <Button type="submit" size="sm" className={BTN} disabled={busy}>Resolve</Button>
-            <Button type="button" size="sm" variant="outline" className={BTN} onClick={() => setResolving(false)}>Cancel</Button>
+            <Button type="submit" size="sm" className={BTN} disabled={busy}>{t.resolve}</Button>
+            <Button type="button" size="sm" variant="outline" className={BTN} onClick={() => setResolving(false)}>{t.cancel}</Button>
           </div>
         </form>
       )}
-      {details && (detail === null ? <p role="status" className="text-xs text-muted-foreground">Loading…</p>
-        : typeof detail === "string" ? <p role="alert" className="text-xs text-tone-danger-fg">Couldn't load the details. {detail}</p>
+      {details && (detail === null ? <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>
+        : typeof detail === "string" ? <p role="alert" className="text-xs text-tone-danger-fg">{t.detailFailed(detail)}</p>
         : <DetailView detail={detail} />)}
     </li>
   );
@@ -159,12 +161,13 @@ export function InboxRow({ item, busy, onAct, onAsked, now = Date.now() }: { ite
 /** The project folder a report belongs to and the manager that owns it there. */
 export function ReportPlace({ item }: { item: FeedbackRow }) {
   const place = item.place;
+  const t = FEEDBACK_INBOX_SAY();
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-border px-4 py-2">
-      <h2 className="min-w-0 break-words text-sm font-semibold">{place?.folder ?? NO_FOLDER}</h2>
+      <h2 className="min-w-0 break-words text-sm font-semibold">{place?.folder ?? t.noFolder}</h2>
       {place?.managerId
-        ? <a href={chatHref(place.managerId)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11 sm:min-h-0")}>Manager: {place.managerName ?? "open chat"}</a>
-        : <span className="text-xs text-muted-foreground">No manager running</span>}
+        ? <a href={chatHref(place.managerId)} className={cn(buttonVariants({ variant: "outline", size: "sm" }), "min-h-11 sm:min-h-0")}>{t.managerOf(place.managerName ?? null)}</a>
+        : <span className="text-xs text-muted-foreground">{t.noManager}</span>}
     </div>
   );
 }
@@ -194,7 +197,8 @@ export function useReports(readerSet: boolean) {
     setNote(null);
     try {
       await actOnItem(item.id, action, text);
-      setNote({ tone: "success", text: action === "take" ? "Taken. It is yours now." : action === "release" ? "Released." : "Resolved." });
+      const t = FEEDBACK_INBOX_SAY();
+      setNote({ tone: "success", text: action === "take" ? t.taken : action === "release" ? t.released : t.resolved });
     } catch (err) {
       setNote({ tone: "danger", text: inboxFailureText(err) });
     } finally {
@@ -207,22 +211,23 @@ export function useReports(readerSet: boolean) {
 
 /** The status buttons, Refresh and the report count. */
 export function StatusFilter({ status, setStatus, refresh, items }: Pick<ReturnType<typeof useReports>, "status" | "setStatus" | "refresh" | "items">) {
+  const t = FEEDBACK_INBOX_SAY();
+  const filters = [{ value: "new", label: t.status.new }, { value: "claimed", label: t.status.claimed }, { value: "done", label: t.status.done }, { value: "", label: t.status.all }];
   return (
-    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter by status">
-      {STATUS_FILTERS.map((f) => (
-        <Button key={f.label} type="button" size="sm" variant="outline" className={cn(BTN, f.value === status && SELECTED_BUTTON)} aria-pressed={f.value === status} onClick={() => setStatus(f.value)}>{f.label}</Button>
-      ))}
-      <Button type="button" size="sm" variant="ghost" className={BTN} onClick={refresh}>Refresh</Button>
-      {items && <span className="text-xs text-muted-foreground">{plural(items.length, "report")}</span>}
+    <div className="flex flex-wrap items-center gap-2">
+      <FilterChips label={t.filterLabel} options={filters} value={status} onChange={setStatus} />
+      <Button type="button" size="sm" variant="ghost" className={BTN} onClick={refresh}>{t.refresh}</Button>
+      {items && <span className="text-xs text-muted-foreground">{t.reports(items.length)}</span>}
     </div>
   );
 }
 
 /** Shown without a reader token: it only says how to get one, nothing is asked or blocked. */
 export function NoReader() {
+  const t = FEEDBACK_INBOX_SAY();
   return (
     <p className="text-sm text-muted-foreground">
-      No reader token is saved, so there is no inbox to show. <a href={FEEDBACK_SETTINGS_HREF} className="underline">Add one in Settings › Feedback (Advanced)</a>. You don't need one to send reports.
+      {t.noReader} <a href={FEEDBACK_SETTINGS_HREF} className="underline">{t.addToken}</a>. {t.noNeed}
     </p>
   );
 }

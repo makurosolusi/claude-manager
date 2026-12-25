@@ -142,6 +142,8 @@ const DONE: readonly string[] = [
   "components/empty.state.tsx",
   "components/face.stack.tsx",
   "components/facet.filter.tsx",
+  "components/feedback.banner.tsx",
+  "components/feedback.inbox.tsx",
   "components/files.tree.cells.tsx",
   "components/gantt.arrows.tsx",
   "components/gantt.frame.tsx",
