@@ -97,6 +97,16 @@ describe("the proxy's quota refusal", () => {
     expect(port.quotas.at(-1)).toMatchObject({ id: "a", quota: { used: 3_134_000, inFlight: 899_500, limit: 4_000_000, resetsAt: expect.any(String) } });
   });
 
+  test("two error messages for one refused turn are one resend", async () => {
+    const port = two();
+    const s = scene(port, 1);
+    s.ev("m0", refusal(3_000_000, 1_100_000, 3000));
+    s.ev("m0", refusal(3_000_000, 1_100_000, 3000));
+    s.ev("m0", end("turn-m0"));
+    await s.advance(15_000 * 1.2);
+    expect(s.calls).toEqual(["resend m0"]);
+  });
+
   test("97% used: moves at once, marked until the real reset, and the notice says how much", async () => {
     const port = two();
     const s = scene(port, 1);
@@ -148,7 +158,29 @@ describe("the automatic check on a quota mark", () => {
     await recheck.ownerChanged();
     expect(calls).toEqual([]);
     expect(port.health(port.entries[0]!, new Date(now)).status).toBe("exhausted");
-    port.result(port.entries[0]!, { ok: true }, new Date(now)); // the owner's Test
+    port.result(port.entries[0]!, { ok: true }, new Date(now), true); // the owner's Test
     expect(port.health(port.entries[0]!, new Date(now)).status).toBe("ok");
+  });
+
+  test("another chat's good turn keeps the mark, so nobody goes back before the reset", async () => {
+    const port = two();
+    const s = scene(port, 2);
+    const a = () => port.health(port.entries[0]!, new Date(s.clock.t)).status;
+    s.ev("m0", refusal(3_880_000, 130_000, 3133));
+    await s.flush();
+    await s.advance(3000);
+    await s.finishAll();
+    s.ev("m1", end("turn-m1", false)); // m1's small turn still fits on A
+    await s.flush();
+    expect([a(), s.recs[0]!.conn?.id]).toEqual(["exhausted", "b"]);
+    const back: string[] = [];
+    const recheck = new ConnectionRecheck({
+      port, probe: async () => ({ ok: true, message: "", fp: null, latencyMs: 1, errorClass: null }), onOk: (e) => back.push(e.id), log: () => undefined, now: () => s.clock.t,
+    });
+    await recheck.tick();
+    expect(back).toEqual([]);
+    await s.advance(3133_000);
+    await recheck.tick();
+    expect([a(), back]).toEqual(["ok", ["a"]]); // onOk is what takes the chats back
   });
 });

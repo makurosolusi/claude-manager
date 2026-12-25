@@ -87,6 +87,8 @@ export class RateLimits {
   private readonly retrying = new Map<string, number>();
   /** Turns sent again since the manager's last good one. */
   private readonly resends = new Map<string, number>();
+  /** Managers whose running turn is already to be sent again: its further error messages count no second time. */
+  private readonly asked = new Set<string>();
 
   reading(connId: string, ev: Extract<UiEvent, { type: "rate_limit" }>): void {
     if (ev.rejected && ev.resetsAt) this.resets.set(connId, { window: ev.window, resetsAt: ev.resetsAt });
@@ -104,6 +106,7 @@ export class RateLimits {
 
   turnEnded(id: string, ok: boolean): void {
     this.retrying.delete(id);
+    this.asked.delete(id);
     if (ok) this.resends.delete(id);
   }
 
@@ -111,6 +114,7 @@ export class RateLimits {
   moved(id: string): void {
     this.retrying.delete(id);
     this.resends.delete(id);
+    this.asked.delete(id);
   }
 
   /**
@@ -145,8 +149,10 @@ export class RateLimits {
     const n = this.resends.get(id) ?? 0;
     const wait = RATE_RESEND_WAITS_MS[n];
     const failure: ConnFailure = { kind: "rate_limit" };
+    if (this.asked.has(id)) return out("stay", failure, { busy: true });
     if (wait === undefined) return out("move", failure, { busy: true });
     this.resends.set(id, n + 1);
+    this.asked.add(id);
     return out("resend", failure, { busy: true }, Math.round(wait * (1 + random() * RATE_RESEND_JITTER)));
   }
 }

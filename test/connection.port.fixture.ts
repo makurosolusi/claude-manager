@@ -52,12 +52,13 @@ export function memPort(entries: ConnEntry[]): MemPort {
       p.health_.set(e.id, { fp: fp(e), status: limit ? "exhausted" : "dead", ...(until ? { until } : {}), ...(failure.kind === "billing" ? { reason: "billing" as const } : {}), ...(failure.kind === "rate_limit" && failure.quota ? { quota: true as const } : {}) });
       return { fp: fp(e), status: limit ? "exhausted" : "dead", strikes: 1, at: now.toISOString(), ...(until ? { until } : {}) };
     },
-    result: (e, outcome) => {
+    result: (e, outcome, now, owner) => {
       p.results.push({ id: e.id, ok: outcome.ok });
       p.fresh.delete(e.id);
       // as recordResult: a call that went through clears the mark, and that of every entry with the same token and base URL
       const sameRoute = (id: string) => p.entries.some((x) => x.id === id && fp(x) === fp(e) && x.baseUrl === e.baseUrl);
-      if (outcome.ok) for (const [id, h] of p.health_) if (id === e.id || (h.fp === fp(e) && sameRoute(id))) p.health_.delete(id);
+      const held = (h: { quota?: true; until?: string }) => !owner && !!h.quota && Date.parse(h.until!) > now.getTime();
+      if (outcome.ok) for (const [id, h] of p.health_) if ((id === e.id || (h.fp === fp(e) && sameRoute(id))) && !held(h)) p.health_.delete(id);
     },
     setCurrent: (id) => void (p.current = id),
     tested: (e) => !p.fresh.has(e.id),

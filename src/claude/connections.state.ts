@@ -100,12 +100,14 @@ export function markFailure(e: ConnEntry, failure: ConnFailure, now = new Date()
 /**
  * Drops the marks of `e` and of every listed entry with the same token (fingerprint) through the same base URL: one
  * account on one route. Another base URL with that token is another route (a proxy's 5xx is not the direct API's), so
- * its mark stays. True when one was dropped.
+ * its mark stays. A mark from a quota reading stays until its `until` unless the call is the owner's own (`owner`): a small
+ * call still fits in a used-up quota. True when one was dropped.
  */
-function clearMarks(state: ConnStateFile, e: ConnEntry): boolean {
+function clearMarks(state: ConnStateFile, e: ConnEntry, owner = false, now = new Date()): boolean {
   const fp = entryFp(e);
   const same = new Set(readList().entries.filter((p) => fp !== null && entryFp(p) === fp && (p.baseUrl ?? null) === (e.baseUrl ?? null)).map((p) => p.id));
-  const ids = Object.keys(state.entries).filter((id) => id === e.id || (same.has(id) && state.entries[id]!.fp === fp));
+  const held = (h: ConnHealth) => !owner && !!h.quota && !!h.until && Date.parse(h.until) > now.getTime();
+  const ids = Object.keys(state.entries).filter((id) => (id === e.id || (same.has(id) && state.entries[id]!.fp === fp)) && !held(state.entries[id]!));
   for (const id of ids) delete state.entries[id];
   return ids.length > 0;
 }
@@ -134,9 +136,9 @@ export function resultNow(e: ConnEntry, state: ConnStateFile): ConnResult | null
 /**
  * Host only: records a real call's outcome on `e` (ok, or the error class). Keeps the first 401/403 time per token. An ok
  * call also drops `e`'s health mark, and that of every entry with the same token: the mark is a prediction, and a call
- * that went through proves that token usable now.
+ * that went through proves that token usable now. Except a quota mark, which only the owner's Test (`owner`) drops early.
  */
-export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now = new Date()): void {
+export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now = new Date(), owner = false): void {
   const fp = entryFp(e);
   if (fp === null) return;
   const state = readState();
@@ -146,6 +148,6 @@ export function recordResult(e: ConnEntry, outcome: { ok: true } | { ok: false; 
     ? { ...prev, lastOk: at }
     : { ...prev, lastError: { class: outcome.errorClass, at }, ...(outcome.errorClass === "auth" && !prev.first401At ? { first401At: at } : {}) };
   state.results = { ...state.results, [e.id]: next };
-  if (outcome.ok) clearMarks(state, e);
+  if (outcome.ok) clearMarks(state, e, owner, now);
   writeState(state);
 }

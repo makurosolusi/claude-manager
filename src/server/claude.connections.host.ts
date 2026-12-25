@@ -49,7 +49,7 @@ export async function recordCheck(id: string, r: Pick<ConnTestResult, "ok" | "er
     await hostCall({ verb: "connections.checked", args: { id, ok: r.ok, errorClass: r.errorClass } });
   } catch (err) {
     if (!(err instanceof HostDownError)) throw new Error(`connections.checked ${id}: ${(err as Error).message}`, { cause: err });
-    recordResult(findEntry(readList(), id), r.ok ? { ok: true } : { ok: false, errorClass: r.errorClass ?? "unknown" });
+    recordResult(findEntry(readList(), id), r.ok ? { ok: true } : { ok: false, errorClass: r.errorClass ?? "unknown" }, new Date(), true);
   }
 }
 

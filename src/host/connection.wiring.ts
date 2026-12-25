@@ -216,7 +216,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
         if (typeof ok !== "boolean") throw new CliError("ok: expected true or false");
         if (errorClass !== null && errorClass !== undefined && !ERROR_CLASSES.has(errorClass)) throw new CliError(`errorClass: expected one of ${[...ERROR_CLASSES].join(", ")} or null`);
         const entry = findEntry(port.list(), id);
-        port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date());
+        port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date(), true);
         if (ok) failover.tested(entry.id); // its marks and model blocks are gone: parked chats go now
         if (ok) later("the vision check after a test", refreshCaps(port, capsStore, { log: o.log }));
         return { recorded: true as const };

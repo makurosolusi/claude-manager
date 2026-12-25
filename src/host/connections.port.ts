@@ -26,7 +26,7 @@ export interface ConnectionsPort {
   /** Keeps the latest quota numbers a refusal on `entry` carried. */
   noteQuota(entry: ConnEntry, quota: ConnQuota): void;
   /** Records a real call's outcome on `entry` (the honest "connected" state the Connections card shows). */
-  result(entry: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now: Date): void;
+  result(entry: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now: Date, owner?: boolean): void;
   /** A real call's outcome is recorded for `entry`'s current token (an entry with nothing to record counts as tested). */
   tested(entry: ConnEntry): boolean;
   /** Makes `id` the sticky current entry (null = none). */
@@ -59,7 +59,7 @@ export function fileConnections(): ConnectionsPort {
       const e = byId(entry.id) ?? entry;
       return entryFp(e) === null || resultNow(e, readState()) !== null;
     },
-    result: (entry, outcome, now) => recordResult(byId(entry.id) ?? entry, outcome, now),
+    result: (entry, outcome, now, owner) => recordResult(byId(entry.id) ?? entry, outcome, now, owner),
     env: routeEnv,
     bare: stripInherited,
     cloudRouted,
