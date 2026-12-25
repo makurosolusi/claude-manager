@@ -4,6 +4,7 @@ import { brainApi, memoryApi, type ArchivePage, type BrainApi, type MemoryApi, t
 import { saveEdit, type BrainEdit } from "@/lib/brain.model.ts";
 import { useBrain } from "@/lib/brain.use.ts";
 import { ARCHIVE_STEP, lineThatRemoved } from "@/lib/memory.model.ts";
+import { words } from "../../lang/lang.ts";
 
 export interface MemoryNotice {
   text: string;
@@ -39,6 +40,23 @@ export async function undoMerge(api: Pick<BrainApi, "undo">, parentKey: string, 
   if (ts.key) await api.undo(parentKey, ts.key);
 }
 
+const SAY = words(
+  {
+    moreArchive: (why: string) => `Couldn't load more archived notes: ${why}`, failed: (what: string, why: string) => `Couldn't ${what}: ${why}`, notLoaded: "Not loaded yet",
+    note: "note", task: "task", undoOf: (what: string) => `undo the ${what}`, restored: (what: string) => `Restored the ${what}`, deleteNote: "delete the note", noteDeleted: "Note deleted",
+    markDone: "mark the task done", taskDone: "Task done", pin: "pin the note", unpin: "unpin the note", merge: (name: string) => `merge ${name}`,
+    merged: (n: number, name: string, skipped: number) => `Merged ${n} notes from ${name}${skipped ? ` (${skipped} already here, left out)` : ""}, with their authors and times`,
+    undoMerge: "undo the merge", deleteNotes: (name: string) => `delete the notes of ${name}`, nothingLeft: (name: string) => `${name} has no notes left to delete`, deleted: (name: string) => `Deleted the notes of ${name}`, undoDelete: "undo the delete",
+  },
+  {
+    moreArchive: (why) => `Tidak bisa memuat catatan arsip lainnya: ${why}`, failed: (what, why) => `Tidak bisa ${what}: ${why}`, notLoaded: "Belum dimuat",
+    note: "catatan", task: "tugas", undoOf: (what) => `mengurungkan perubahan ${what}`, restored: (what) => `${what === "tugas" ? "Tugas" : "Catatan"} dikembalikan`, deleteNote: "menghapus catatan", noteDeleted: "Catatan dihapus",
+    markDone: "menandai tugas selesai", taskDone: "Tugas selesai", pin: "menyematkan catatan", unpin: "melepas sematan catatan", merge: (name) => `menggabungkan ${name}`,
+    merged: (n, name, skipped) => `${n} catatan dari ${name} digabungkan${skipped ? ` (${skipped} sudah ada, dilewati)` : ""}, beserta penulis dan waktunya`,
+    undoMerge: "mengurungkan penggabungan", deleteNotes: (name) => `menghapus catatan ${name}`, nothingLeft: (name) => `${name} sudah tidak punya catatan untuk dihapus`, deleted: (name) => `Catatan ${name} dihapus`, undoDelete: "mengurungkan penghapusan",
+  },
+);
+
 /** One project's brain on the Memory page, with its archive and every inline action (add, edit, done, pin, delete + undo). */
 export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: MemoryApi = memoryApi, refresh = 0) {
   const { load, reload, set } = useBrain(key, api, refresh);
@@ -56,7 +74,7 @@ export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: Memo
   /** Show more of the archive: asks for one more page of notes, so none stay hidden behind the server's default cap. */
   const moreArchive = () => {
     const have = archive?.items.length ?? 0;
-    mem.archive(key, have + ARCHIVE_STEP).then(setArchive, (e: unknown) => setError(`Couldn't load more archived notes: ${msg(e)}`));
+    mem.archive(key, have + ARCHIVE_STEP).then(setArchive, (e: unknown) => setError(SAY().moreArchive(msg(e))));
   };
 
   const run = useCallback(async (what: string, call: () => Promise<unknown>, done?: MemoryNotice) => {
@@ -66,19 +84,19 @@ export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: Memo
       if (done) setNotice(done);
       reload();
     } catch (e) {
-      setError(`Couldn't ${what}: ${msg(e)}`);
+      setError(SAY().failed(what, msg(e)));
     }
   }, [reload]);
 
   const view = load.state === "ready" ? load.view : null;
   const edit = async (e: BrainEdit): Promise<string | null> => {
-    if (!view) return "Not loaded yet";
+    if (!view) return SAY().notLoaded;
     const r = await saveEdit(api, view, e);
     if (r.ok) { set(r.view); setStale(false); reload(); return null; }
     if (r.stale) setStale(true);
     return r.error;
   };
-  const undoOf = (id: string, what: string): MemoryNotice["undo"] => () => void run(`undo the ${what}`, () => undoRemoval(api, key, id), { text: `Restored the ${what}` });
+  const undoOf = (id: string, what: string): MemoryNotice["undo"] => () => void run(SAY().undoOf(what), () => undoRemoval(api, key, id), { text: SAY().restored(what) });
   return {
     load, archive, moreArchive, notice, error, stale,
     closeNotice: () => setNotice(null),
@@ -87,25 +105,24 @@ export function useMemoryDetail(key: string, api: BrainApi = brainApi, mem: Memo
     save: (section: BrainSectionId, id: string, text: string) => edit({ kind: "update", section, id, text }),
     remove: async (section: BrainSectionId, id: string) => {
       const err = await edit({ kind: "remove", section, id });
-      if (err) setError(`Couldn't delete the note: ${err}`);
-      else setNotice({ text: "Note deleted", undo: undoOf(id, "note") });
+      if (err) setError(SAY().failed(SAY().deleteNote, err));
+      else setNotice({ text: SAY().noteDeleted, undo: undoOf(id, SAY().note) });
     },
-    done: (id: string) => void run("mark the task done", () => mem.done(key, id), { text: "Task done", undo: undoOf(id, "task") }),
-    pin: (id: string, pinned: boolean) => void run(pinned ? "pin the note" : "unpin the note", () => api.pin(key, id, pinned)),
+    done: (id: string) => void run(SAY().markDone, () => mem.done(key, id), { text: SAY().taskDone, undo: undoOf(id, SAY().task) }),
+    pin: (id: string, pinned: boolean) => void run(pinned ? SAY().pin : SAY().unpin, () => api.pin(key, id, pinned)),
     merge: (parentKey: string, wtKey: string, name: string, after: () => void) =>
-      void run(`merge ${name}`, async () => {
+      void run(SAY().merge(name), async () => {
         const r = await mem.merge(parentKey, wtKey);
         after();
-        const skipped = r.skipped ? ` (${r.skipped} already here, left out)` : "";
-        setNotice({ text: `Merged ${r.moved} notes from ${name}${skipped}, with their authors and times`,
-          undo: () => void run("undo the merge", async () => { await undoMerge(api, parentKey, wtKey, r.ts); after(); }) });
+        setNotice({ text: SAY().merged(r.moved, name, r.skipped ?? 0),
+          undo: () => void run(SAY().undoMerge, async () => { await undoMerge(api, parentKey, wtKey, r.ts); after(); }) });
       }),
     dropWorktree: (wtKey: string, name: string, after: () => void) =>
-      void run(`delete the notes of ${name}`, async () => {
+      void run(SAY().deleteNotes(name), async () => {
         const ts = await deleteWorktree(api, wtKey);
         after();
-        if (ts === null) return setNotice({ text: `${name} has no notes left to delete` });
-        setNotice({ text: `Deleted the notes of ${name}`, undo: () => void run("undo the delete", async () => { await api.undo(wtKey, ts); after(); }) });
+        if (ts === null) return setNotice({ text: SAY().nothingLeft(name) });
+        setNotice({ text: SAY().deleted(name), undo: () => void run(SAY().undoDelete, async () => { await api.undo(wtKey, ts); after(); }) });
       }),
   };
 }

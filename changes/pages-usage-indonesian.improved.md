@@ -1,1 +1,1 @@
-The Usage, Memory, Projects and Sessions pages read in plain Indonesian, filter and sort the same way everywhere, and show very small amounts as "<$0.01".
+The Memory page reads in plain Indonesian, Projects, Memory and Sessions sort and filter the same way, and very small amounts show as "<$0.01".
