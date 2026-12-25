@@ -24,8 +24,27 @@ const SAME_MOMENT_MS = 2_000;
 const UNLOCK_EVENTS = ["pointerdown", "keydown", "click"] as const;
 const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
 
-/** The page is on the host's own computer: a loopback name at the dashboard's own port (a tunnel from elsewhere uses another name or port). */
-export const sameComputer = (at: { hostname: string; port: string }, port: number): boolean => LOOPBACK.includes(at.hostname) && Number(at.port) === port;
+// What the dashboard server saw of this page's connection (own.computer.ts). For sounds only, never for access or trust.
+let ownAnswer: boolean | undefined;
+const ownListeners = new Set<() => void>();
+export const ownComputerAnswer = (): boolean | undefined => ownAnswer;
+export function onOwnComputer(changed: () => void): () => void {
+  ownListeners.add(changed);
+  return () => void ownListeners.delete(changed);
+}
+
+/** A `ready` frame of the socket. An older server says nothing. */
+export function learnOwnComputer(ready: unknown): void {
+  const own = (ready as { own?: unknown } | null)?.own;
+  ownAnswer = typeof own === "boolean" ? own : undefined;
+  for (const changed of ownListeners) changed();
+}
+
+/**
+ * The page is on the host's own computer: the server's answer, else a loopback name at the dashboard's own port (a tunnel from
+ * elsewhere uses another name or port).
+ */
+export const sameComputer = (at: { hostname: string; port: string }, port: number): boolean => ownAnswer ?? (LOOPBACK.includes(at.hostname) && Number(at.port) === port);
 
 export const couldNotPlay = (err: unknown) => console.warn(`sounds: the sound could not play: ${err instanceof Error ? err.message : String(err)}`);
 
@@ -62,6 +81,7 @@ export function unlockSound(): void {
 export function resetSoundRing(): void {
   context = null;
   decoded.clear();
+  ownAnswer = undefined;
 }
 
 async function bytesOf(id: string): Promise<ArrayBuffer> {
@@ -136,8 +156,10 @@ export function useSoundRing(): void {
   useEffect(() => {
     for (const type of UNLOCK_EVENTS) document.addEventListener(type, unlockSound, true);
     const off = socket.on("sound", (ev: unknown) => void hearSound(ev).catch(couldNotPlay));
+    const offReady = socket.on("ready", learnOwnComputer);
     return () => {
       off();
+      offReady();
       for (const type of UNLOCK_EVENTS) document.removeEventListener(type, unlockSound, true);
     };
   }, [socket]);

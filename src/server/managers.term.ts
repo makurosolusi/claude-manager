@@ -29,6 +29,8 @@ export interface WsData extends HubWsData {
   keyboard: string;
   /** Who this window is in plain words (windows.rules.ts); null = not the owner's window. */
   window?: string | null;
+  /** The page is on this computer (own.computer.ts), for sounds only; undefined = the connection does not say. */
+  own?: boolean;
   tsubs: Set<string>;
   holders: Map<string, string | null>;
 }
