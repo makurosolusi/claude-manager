@@ -14,7 +14,7 @@ const plainArgs = (a: string[]) => a.filter((w) => !w.startsWith("-"));
 const GIT_VALUE_OPTS = ["-C", "-c", "--git-dir", "--work-tree", "--namespace"];
 
 /** The git subcommand after global options (`git -C dir push` → push). */
-function gitSub(a: string[]): string {
+export function gitSub(a: string[]): string {
   for (let i = 0; i < a.length; i++) {
     if (GIT_VALUE_OPTS.includes(a[i]!)) i++;
     else if (!a[i]!.startsWith("-")) return a[i]!;
@@ -99,7 +99,8 @@ function windowsSpelling(path: string): string {
  */
 export function underState(path: string, cwd: string | undefined, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): string | null {
   const raw = paramValue(path).replace(HOME_RE, home);
-  const abs = p.sep === "\\" ? windowsSpelling(raw) : raw.split("/").map((s) => s.replace(/(?<=[^.])[. ]+$/, "")).join("/");
+  // macOS reaches every user file under `/System/Volumes/Data` too.
+  const abs = p.sep === "\\" ? windowsSpelling(raw) : raw.split("/").map((s) => s.replace(/(?<=[^.])[. ]+$/, "")).join("/").replace(/^\/+System\/+Volumes\/+Data(?=\/)/i, "");
   const segments = abs.split(/[\\/]/).map((s) => s.toLowerCase());
   if (/[$%]/.test(abs) && segments.includes(p.basename(dir).toLowerCase())) return null; // `$env:X\..\.claude-manager`: unresolved, but it names the folder
   const full = p.isAbsolute(abs) ? p.resolve(abs) : p.join(cwd ?? p.sep, abs);
@@ -262,9 +263,32 @@ export function answersApproval(call: Call, guard = true): boolean {
   return !(READERS.has(name) || name === "sed") && argv.slice(1).some((w) => SOCKET_RE.test(w));
 }
 
+/**
+ * True when a `sed` call only reads: no in-place option in any spelling (`-i`, `-Ei`, `-I`, `--in-place`), no script file,
+ * and no `w`/`e` command. Any other `w` or `e` left in a script outside patterns and replacements counts as one.
+ */
+export function sedReads(args: string[]): boolean {
+  if (args.some((w) => /^-[a-zA-Z]*[iIf]|^--(?:i|fi)/.test(w))) return false;
+  const given = args.flatMap((w, i) => {
+    const e = /^(?:-[a-zA-Z]*?e|--expression=?)(.*)$/.exec(w);
+    return e ? [e[1] || (args[i + 1] ?? "")] : [];
+  });
+  const scripts = given.length ? given : [args.find((w) => !w.startsWith("-")) ?? ""];
+  return scripts.every((script) => {
+    let writes = false;
+    const rest = script
+      .replace(/(?<![a-zA-Z\\])[sy]([^\w\s\\])(?:\\.|(?!\1)[^\\])*\1(?:\\.|(?!\1)[^\\])*\1([a-zA-Z0-9]*)/g, (_, __, flags: string) => {
+        writes ||= /[we]/.test(flags);
+        return "";
+      })
+      .replace(/\/(?:\\.|[^\\/])*\/I?/g, "");
+    return !writes && !/[weW]/.test(rest);
+  });
+}
+
 const readsOnly = (argv: string[]): boolean => {
   const name = baseName(argv[0] ?? "");
-  return READERS.has(name) || (name === "sed" && !argv.some((w) => w.startsWith("-i")));
+  return READERS.has(name) || (name === "sed" && sedReads(argv.slice(1)));
 };
 
 /** A call that writes, moves or removes a file `is` knows, as far as its words tell: a redirect, `cp`'s target, or any word of a program that is no reader. */

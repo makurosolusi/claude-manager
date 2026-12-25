@@ -9,6 +9,8 @@ export interface Call {
   argv: string[]; raw: string[]; ins: string[]; outs: string[];
   /** Runs code the parser cannot read (`powershell -EncodedCommand`, `-Command -`): the policy asks. */
   opaque?: true;
+  /** The sh subshells the call runs in (`1`, `1.2`): a `cd` inside ends with them. */
+  group?: string;
 }
 /** Quoting rules: POSIX sh (Bash tool, Git Bash), PowerShell (`\` is literal, `` ` `` escapes), cmd (`^` escapes, `'` and `#` are text). */
 export type Dialect = "sh" | "ps" | "cmd";
@@ -43,8 +45,11 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
   const out: Call[] = [];
   let i = 0;
   const escape = dialect === "sh" ? "\\" : dialect === "ps" ? "`" : "^";
+  let subshells = 0;
+  const child = (group: string) => (dialect !== "sh" ? "" : `${group && `${group}.`}${++subshells}`);
 
-  const run = (end: "" | ")" | "`", level: number): void => {
+  const run = (end: "" | ")" | "`", level: number, outer = ""): void => {
+    let group = outer;
     let call: Call = { argv: [], raw: [], ins: [], outs: [] };
     let word: string | null = null;
     let redirect: "ins" | "outs" | "skip" | null = null;
@@ -59,13 +64,13 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
     const endCall = () => {
       endWord();
       redirect = null;
-      if (call.raw.length || call.ins.length || call.outs.length) out.push(call);
+      if (call.raw.length || call.ins.length || call.outs.length) out.push(group ? { ...call, group } : call);
       call = { argv: [], raw: [], ins: [], outs: [] };
     };
     const nested = (close: ")" | "`", skip: number) => {
       i += skip;
       if (level >= MAX_DEPTH) return void (i = text.length);
-      run(close, level + 1);
+      run(close, level + 1, child(group));
       add("$()");
     };
     const expansion = (): boolean => {
@@ -167,9 +172,11 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
       } else if (c === "(" && end === ")" && level < MAX_DEPTH) {
         endCall();
         i++;
-        run(")", level + 1);
+        run(")", level + 1, child(group));
       } else if (c === ";" || c === "&" || c === "|" || c === "(" || c === ")" || (dialect === "ps" && (c === "{" || c === "}"))) {
         endCall();
+        if (c === "(") group = child(group);
+        else if (c === ")" && group !== outer) group = group.slice(0, Math.max(0, group.lastIndexOf(".")));
         i++;
       } else if (c === " " || c === "\t") {
         endWord();
@@ -184,8 +191,12 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
   };
 
   while (i < text.length) run("", 0);
-  return depth > MAX_DEPTH ? out : out.flatMap((c) => unwrap(c, depth, dialect));
+  return depth > MAX_DEPTH ? out : out.flatMap((c) => inGroup(unwrap(c, depth, dialect), c.group));
 }
+
+/** The calls of an unwrapped script stay in the subshell of the call that ran it. */
+const inGroup = (calls: Call[], group: string | undefined): Call[] =>
+  group ? calls.map((c) => (c.group === group ? c : { ...c, group: c.group ? `${group}.s${c.group}` : group })) : calls;
 
 /** `cmd /c …` and `/k …` (also `/r`, glued `/c…`, other switches first, `//c` from Git Bash): the script, or null. */
 function cmdScript(a: string[]): string | null {

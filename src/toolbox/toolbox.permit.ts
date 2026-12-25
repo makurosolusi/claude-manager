@@ -1,4 +1,4 @@
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import { refuseLink, toolboxDir } from "./store.paths.ts";
@@ -62,8 +62,20 @@ function readPermit(file: string): Permit | null {
     throw err;
   }
   const whole = !!p && p.v === 1 && isText(p.session) && isText(p.managerId) && isText(p.cwd) && isText(p.argvHash)
-    && PERMIT_VERBS.includes(p.verb as PermitVerb) && Number.isFinite(Date.parse(p.at ?? ""));
+    && PERMIT_VERBS.includes(p.verb as PermitVerb) && Number.isFinite(Date.parse(p.at ?? ""))
+    // A run or test carries which tool was judged, or the host would not know what it may start.
+    && (p.verb === "propose" || (isText(p.id) && Number.isSafeInteger(p.version) && isText(p.sha256) && !!p.reach));
   return whole ? (p as Permit) : null;
+}
+
+/** The folder as the file system names it: a CLI's `process.cwd()` has its links resolved. */
+function folder(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return path;
+    throw new Error(`resolve permit folder ${path}: ${(err as Error).message}`, { cause: err });
+  }
 }
 
 /** Null when another claimer removed the file meanwhile. */
@@ -77,10 +89,11 @@ function unlessGone<T>(fn: () => T): T | null {
 }
 
 /**
- * Takes the newest live permit for `hash`: an atomic rename, so of two claims one wins. Expired and broken files are
- * removed on the way.
+ * Takes the newest live permit for `hash` given in the folder `cwd`: an atomic rename, so of two claims one wins.
+ * Expired and broken files are removed on the way.
  */
-export function claimPermit(hash: string, now = Date.now()): Permit | null {
+export function claimPermit(hash: string, cwd: string, now = Date.now()): Permit | null {
+  const here = folder(cwd);
   refuseLink(toolboxDir());
   const dir = permitsDir();
   refuseLink(dir);
@@ -96,7 +109,7 @@ export function claimPermit(hash: string, now = Date.now()): Permit | null {
     }
     const permit = unlessGone(() => readPermit(file));
     if (!permit || now - Date.parse(permit.at) > PERMIT_TTL_MS) rmSync(file, { force: true });
-    else if (permit.argvHash === hash) live.push({ file, at: Date.parse(permit.at) });
+    else if (permit.argvHash === hash && folder(permit.cwd) === here) live.push({ file, at: Date.parse(permit.at) });
   }
   for (const { file } of live.sort((a, b) => b.at - a.at)) {
     const taken = `${file}.taken`;

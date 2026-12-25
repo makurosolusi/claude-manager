@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
-import { judgedPermit, plainWords } from "../src/policy/policy.toolbox.ts";
+import { judgedPermit, plainWords, shellWritesStore } from "../src/policy/policy.toolbox.ts";
 import type { HookInput, PolicySnapshot, Protect } from "../src/policy/policy.types.ts";
 import type { ToolboxReach } from "../src/toolbox/store.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -112,6 +112,29 @@ describe("only one plain command passes", () => {
     expect([got.decision, got.permit]).toEqual(["deny", undefined]);
   });
 
+  const hidden = [
+    "claude-manager {tools,approve,t1}", "claude-manager tools {run,t1}", "{claude-manager,tools,share,t1}", "echo tools approve t1 | xargs claude-manager",
+    "echo approve t1 | xargs claude-manager tools", "echo approve | xargs -I{} claude-manager tools {} t1", 'env -S "claude-manager tools approve t1"',
+    "env --split-string='claude-manager tools run t1 --'",
+  ];
+  test.each(hidden)("finding 4: %s", (command) => {
+    tool("t1", reach());
+    const got = run("coder", command);
+    expect([got.rule, got.permit]).toEqual(["agent:tool-form", undefined]);
+  });
+
+  test("braces inside a quoted tool argument do not hide the verb", () => {
+    tool("t1", reach());
+    expect(run("coder", `claude-manager tools run t1 -- '{"a":1,"b":2}'`).permit?.words.at(-1)).toBe('{"a":1,"b":2}');
+  });
+
+  test("finding 6: text of an option is not a command", () => {
+    for (const command of [`bun test x -t "claude-manager tools run t1"`, `bun test x --test-name-pattern "claude-manager tools approve t1"`, `git tag -a v1 -m "claude-manager tools share t1"`])
+      expect([command, run("main", command).decision]).toEqual([command, "default"]);
+    for (const command of [`npx -c "claude-manager tools approve t1"`, `bun exec "claude-manager tools approve t1"`])
+      expect([command, run("main", command).decision]).toEqual([command, "deny"]);
+  });
+
   test("the installed binary and PowerShell", () => {
     tool("t1", reach());
     expect(run("coder", `${join(state(), "bin", "claude-manager")} tools run t1 -- a`).permit?.id).toBe("t1");
@@ -156,6 +179,46 @@ describe("no agent writes the store", () => {
     mkdirSync(state(), { recursive: true });
     symlinkSync(state(), join(ctx.home, "state-link"));
     expect(decide(input("main", "Write", { file_path: join(ctx.home, "state-link", "toolbox", "a") }), snap("off"), nodePolicyFs).rule).toBe("agent:tool-store");
+  });
+
+  const answer = (command: string, tool_name = "Bash", protect: Protect = "off") => {
+    mkdirSync(S(), { recursive: true });
+    return decide(input("main", tool_name, { command }), snap(protect), nodePolicyFs);
+  };
+  const A = () => state();
+  /** The store rule alone: other rules refuse or ask about some of these commands too. */
+  const stored = (command: string, tool_name = "Bash") => {
+    mkdirSync(S(), { recursive: true });
+    return shellWritesStore(input("main", tool_name, { command }), ctx.home);
+  };
+
+  const bypasses: [string, () => string[]][] = [
+    ["1 sed in place or writing", () => [`sed -Ei s/a/b/ ${S()}/a`, `sed --in-place s/a/b/ ${S()}/a`, `sed -n 'w ${S()}/a' x`, `sed -n 's/a/b/w out' ${S()}/a`, `sed -e 1e ${S()}/a`, `sed -f x.sed ${S()}/a`]],
+    ["2 git by its real subcommand", () => [`git diff --output=${S()}/a`, `git log --output ${S()}/a`, `git -C ${S()} checkout diff`, `git clone --branch show u ${S()}/x`]],
+    ["3 xargs", () => [`find ${S()} -type f | xargs rm`, `cat ${S()}/a | xargs -I{} rm {}`, `echo ${S()}/a | xargs sh -c 'rm "$0"'`]],
+    ["3 globs, braces, data volume", () => [`rm ${ctx.home}/.claude-manag*/toolbox/a`, `rm {${S()}/a,/tmp/b}`, `rm /System/Volumes/Data${S()}/a`]],
+    ["3 cp, awk, sort", () => [`cp a ${S()}/t1/ -f`, `cp -rt ${S()} a`, `cp -s ${S()}/a /tmp/l`, `cp /tmp/a ${A()}`, `awk '{print > "${S()}/a"}' x`, `awk 'BEGIN{system("rm ${S()}/a")}'`, `sort -uo ${S()}/a b`]],
+    ["3 from inside", () => [`cd ${A()} && tar xf x.tar`, `cd ${S()} && touch a`, `(cd ${S()}; rm a)`, `cd ${S()} && (rm a)`, `cd ${S()} && bash -c 'rm a'`, `echo $(cd ${S()} && rm a)`]],
+    ["3 through a variable", () => [`for f in ${S()}/*; do rm $f; done`, `D=${S()}; rm -rf "$D"`]],
+  ];
+  test.each(bypasses)("finding %s", (_, commands) => {
+    for (const command of commands()) expect([command, stored(command), answer(command).decision]).toEqual([command, true, "deny"]);
+  });
+
+  test("finding 5: the reads stay allowed", () => {
+    const allowed = [
+      `test -f ${S()}/a`, `[ -f ${S()}/a ]`, `shasum ${S()}/a`, `sha256sum ${S()}/a`, `for f in ${S()}/*; do cat $f; done`, `cd ${S()} && date +%s`,
+      `(cd ${S()} && ls); bun test x`, `echo $(cd ${S()} && ls); touch a`, `cat ${S()}/a | xargs grep x`, `sed -n '1,5p' ${S()}/a`, `sed 's/x/y/g' ${S()}/a`,
+      `awk -F'|' '{print $1}' ${S()}/a`, `git -C ${S()} log --oneline`, `git diff --no-index ${S()}/a b`, `cp -r ${S()}/t1 /tmp/out`, `cp -t /tmp/out ${S()}/a`,
+      `cd ${S()} && cp a /tmp/out`, `ls ${A()}`, `du -sh ${A()}`, "rm /tmp/*", `git commit -m "~/.claude-manager/toolbox/t1 is read only"`,
+    ];
+    for (const command of allowed) expect([command, stored(command)]).toEqual([command, false]);
+    for (const command of [`Get-Content ${S()}/a`, `Get-ChildItem ${S()}`, `Get-FileHash ${S()}/a`]) expect([command, stored(command, "PowerShell")]).toEqual([command, false]);
+  });
+
+  test("finding 1: the other state files are not edited by sed either", () => {
+    for (const option of ["-Ei", "-ni", "--in-place"]) expect([option, answer(`sed ${option} s/a/b/ ${A()}/config.json`, "Bash", "ask").decision]).toEqual([option, "ask"]);
+    expect(answer(`sed -n 1p ${A()}/config.json`, "Bash", "ask").decision).toBe("default");
   });
 
   test("reading stays free", () => {
