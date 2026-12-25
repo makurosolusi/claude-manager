@@ -84,9 +84,9 @@ const WRITE_OPTS: Record<string, RegExp> = {
   find: /^-(?:delete|exec|execdir|ok|okdir|fls|fprint0?|fprintf)$/,
 };
 const GIT_READS = new Set(["log", "show", "diff", "status", "blame"]);
-/** Programs whose words can be code that names the store in the middle of it. */
+/** Programs whose words can be code that names the store, or the install manifest, in the middle of it. */
 const RUNS_CODE = /^(?:bun|deno|node|python[\d.]*|ruby|perl|php|sed|[gmn]?awk)$/;
-const STORE_IN_CODE = /\.claude-manager[\\/]+toolbox/i;
+const STORE_IN_CODE = /\.claude-manager[\\/]+(?:\.[\\/]+)*(?:toolbox|manifest\.json)/i;
 /** `of=x`, `--target-directory=x`, `-o/x`: the path in the word. */
 const value = (w: string) => w.replace(/^(?:of=|--?[\w-]+=|-[a-zA-Z]+(?=[~/$]))/, "");
 

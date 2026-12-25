@@ -497,6 +497,21 @@ describe("no agent writes the store", () => {
     expect(decide(input("main", "Read", { file_path: file }), snap("off"), nodePolicyFs).decision).toBe("default");
   });
 
+  test("code that names the install manifest is refused as code that names the store is; a project's own manifest is free", () => {
+    for (const command of [
+      `python3 -c "open('${A()}/manifest.json','w')"`, `python3 -c "open(h + '/.claude-manager/manifest.json','w')"`, `bun -e 'Bun.write(h + "/.claude-manager/./manifest.json", x)'`,
+      `node -e 'fs.writeFileSync(h + "\\\\.claude-manager\\\\manifest.json", x)'`, `perl -e 'unlink "$h/.claude-manager//Manifest.json"'`,
+    ]) {
+      expect([command, stored(command)]).toEqual([command, true]);
+      expect([command, answer(command).rule]).toEqual([command, "agent:tool-store"]);
+      expect(answer(command).reason).toContain("the install record its guard rests on");
+    }
+    for (const command of [
+      `python3 -c "import json; json.load(open('manifest.json'))"`, `bun -e 'Bun.write("dist/manifest.json", x)'`, `node -e 'require("./public/manifest.json")'`, `sed -i '' s/a/b/ manifest.json`,
+      `python3 -c "open('.claude-manager-ext/manifest.json','w')"`, `sed -n 1p ${A()}/manifest.json`, `jq .version ${A()}/manifest.json`,
+    ]) expect([command, stored(command)]).toEqual([command, false]);
+  });
+
   test("finding 5: the reads stay allowed", () => {
     const allowed = [
       `test -f ${S()}/a`, `[ -f ${S()}/a ]`, `shasum ${S()}/a`, `sha256sum ${S()}/a`, `for f in ${S()}/*; do cat $f; done`, `cd ${S()} && date +%s`,
