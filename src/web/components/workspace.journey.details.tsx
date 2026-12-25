@@ -46,7 +46,7 @@ function nowText(j: Journey): string {
   if (why) return taskWhy(why);
   if (j.state === "next") return SAY().notStarted;
   if (j.state === "paused") return SAY().idle;
-  return j.work?.detail ?? journeyWord(j.state);
+  return j.work?.detail ? taskWhy(j.work.detail) : journeyWord(j.state);
 }
 
 /** What opens under a request's row: only what the row does not say already. `ask` is the request's Ask button. */

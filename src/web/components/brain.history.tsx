@@ -3,6 +3,12 @@ import type { BrainHistoryLine } from "../../brain/brain.types.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { canUndo, historyText } from "@/lib/brain.model.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { title: "History", empty: "No changes recorded yet.", undo: "Undo" },
+  { title: "Riwayat", empty: "Belum ada perubahan yang tercatat.", undo: "Batalkan" },
+);
 
 interface Props {
   items: readonly BrainHistoryLine[];
@@ -14,11 +20,12 @@ interface Props {
 
 /** What changed and when, newest first; each undoable line has **Undo** (hidden in read-only mode). */
 export function BrainHistory({ items, readOnly, busy, onUndo }: Props) {
+  const t = SAY();
   return (
     <section aria-labelledby="brain-history" className="rounded-lg border bg-card p-4">
-      <h2 id="brain-history" className="text-sm font-semibold">History</h2>
+      <h2 id="brain-history" className="text-sm font-semibold">{t.title}</h2>
       {items.length === 0 ? (
-        <p className="mt-2 text-sm text-muted-foreground">No changes recorded yet.</p>
+        <p className="mt-2 text-sm text-muted-foreground">{t.empty}</p>
       ) : (
         <ul className="mt-1 flex flex-col divide-y">
           {items.map((h) => (
@@ -27,7 +34,7 @@ export function BrainHistory({ items, readOnly, busy, onUndo }: Props) {
               <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={h.ts} /></span>
               {!readOnly && canUndo(h, items) && (
                 <Button size="sm" variant="outline" disabled={busy !== null} className="max-sm:min-h-11" onClick={() => onUndo(h.ts)}>
-                  <Undo2 aria-hidden /> Undo
+                  <Undo2 aria-hidden /> {t.undo}
                 </Button>
               )}
             </li>

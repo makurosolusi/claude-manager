@@ -153,7 +153,7 @@ describe("the rest of the dashboard", () => {
   });
 
   test("the widget starts at the top, also over a saved order; once placed it stays", () => {
-    expect(orderCards(["work", "needs"]).slice(0, 3)).toEqual(["video", "work", "needs"]);
+    expect(orderCards(["work", "needs"]).slice(0, 4)).toEqual(["video", "work", "requests", "needs"]);
     expect(orderCards(["needs", "video"]).slice(0, 3)).toEqual(["needs", "since", "video"]);
   });
 });

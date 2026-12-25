@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { TimelineRow } from "../src/tasks/timeline.types.ts";
 import type { AskRow } from "../src/web/components/requests.screen.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 import type { RequestRow, RequestsPage as Page } from "../src/tasks/requests.types.ts";
 import { RequestsScreen } from "../src/web/components/requests.screen.tsx";
@@ -27,7 +28,8 @@ const params = (hash: string) => parseHash(hash).params;
 const viewHref = (extra: Record<string, string>) => hashHref("/requests", extra);
 
 const realFetch = globalThis.fetch;
-afterEach(() => { resetRequests(); globalThis.fetch = realFetch; });
+// The pick is the app's one: its chip would show in a later test file's message box.
+afterEach(() => { setFocusPick(null); resetRequests(); globalThis.fetch = realFetch; });
 
 describe("every project", () => {
   test("global page asks for all", async () => {

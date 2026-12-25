@@ -163,6 +163,71 @@ describe("the box hook-up", () => {
   });
 });
 
+/** `run` in a window 420 px tall. */
+const onShortWindow = async (run: () => Promise<void>) => {
+  const before = Object.getOwnPropertyDescriptor(window, "innerHeight");
+  try {
+    Object.defineProperty(window, "innerHeight", { value: 420, configurable: true });
+    await run();
+  } finally {
+    if (before) Object.defineProperty(window, "innerHeight", before);
+    else delete (window as unknown as Record<string, unknown>).innerHeight;
+  }
+};
+
+describe("a short window", () => {
+  test("the message box grows less there and scrolls, so Send stays on screen", () => onShortWindow(async () => {
+    await open();
+    expect(propsOf(area()).className).toContain("max-h-24");
+    expect(propsOf(area()).className).not.toContain("max-h-[200px]");
+  }));
+
+  test("in a narrow box Ask/Do shares the options line instead of taking a row", () => onShortWindow(async () => {
+    await open({ allowQuestion: true, options: createElement("span", null, "OPTIONS") });
+    const classes = all().map((node) => String(propsOf(node).className ?? ""));
+    expect(classes.filter((c) => c.includes("@[26rem]/box:hidden"))).toHaveLength(1);
+    expect(classes.filter((c) => c.includes("@max-[26rem]/box:hidden"))).toHaveLength(1);
+    const line = find((p) => String(p.className).includes("@[26rem]/box:hidden"));
+    const host = all().find((node) => node.childNodes.includes(line))!;
+    expect(host.textContent).toStartWith("OPTIONS");
+    const row = all().find((node) => node.childNodes.includes(host))!;
+    expect(String(propsOf(row).className).split(" ")).toEqual(expect.arrayContaining(["min-w-0", "items-center"]));
+  }));
+
+  test("the open idea list takes less of it",() => onShortWindow(async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    await open();
+    await press("Ideas · 1");
+    expect(find((p) => String(p.className).includes("overflow-y-auto")).nodeName).toBe("DIV");
+    expect(all().some((node) => String(propsOf(node).className).includes("max-h-[min(20rem,28dvh)]"))).toBe(true);
+  }));
+});
+
+describe("Discuss now", () => {
+  const listOpen = () => propsOf(button("Ideas · 1"))["aria-expanded"];
+  const pressIt = async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    await open();
+    await press("Ideas · 1");
+    await press("Discuss now");
+    await settle();
+  };
+
+  test("closes the list once the idea is in the box", async () => {
+    await pressIt();
+    expect(value()).toBe("the old idea");
+    expect(listOpen()).toBe(false);
+    expect(box.textContent).toContain("From your ideas");
+  });
+
+  test("leaves the list open when it fails", async () => {
+    answer = () => ({ text: null });
+    await pressIt();
+    expect(box.textContent).toContain("That did not work");
+    expect(listOpen()).toBe(true);
+  });
+});
+
 describe("an answer that comes late", () => {
   const savingThen = async (meanwhile: () => Promise<void>) => {
     const b = await open();

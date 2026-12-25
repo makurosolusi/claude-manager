@@ -1,6 +1,6 @@
 import { closeSync, openSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { BRAIN_RUN_ENV } from "../claude/claude.oneshot.ts";
+import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { beatDir, beatKey, writeBeatFile } from "./heartbeat.ts";
 import type { HookInput } from "./policy.types.ts";

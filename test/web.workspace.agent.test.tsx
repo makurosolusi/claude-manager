@@ -100,6 +100,16 @@ describe("new-chat screen", () => {
     expect(options("claude")).toContain('aria-label="Role: Plain Claude"');
     expect(options("claude")).toContain(">Plain Claude<");
     expect(options("division:web")).toContain('aria-label="Role: Team"');
+    // A narrow box shows the short name instead of a cut one.
+    expect(options("claude")).toContain('<span class="hidden @max-[26rem]/box:inline">Claude</span>');
+    expect(options("division:web")).not.toContain(">Claude</span>");
+  });
+
+  test("the phone's one button shortens plain Claude too, and its name keeps it whole", () => {
+    const html = renderToStaticMarkup(<ChatOptionsView one role={{ value: "claude", cwd: "/p", confirm: false, onPick: () => {} }} model={{ picked: undefined, name: undefined, busy: false, onPick: () => {} }}
+      mode={{ shown: null, isDefault: false, running: null, usual: null, onPick: () => {} }} />);
+    expect(html).toContain('<span class="hidden @max-[26rem]/box:inline">Claude</span> ·</span>');
+    expect(html).toContain('aria-label="Options: Plain Claude');
   });
 });
 
