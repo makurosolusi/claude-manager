@@ -27,7 +27,7 @@ export function TopicTag({ topic, hidePaths, className, dotOnly = false, about }
   return (
     <span title={`${about ?? ""}${name}`} className={cn("flex min-w-0 items-center gap-1.5", className)}>
       {topic.hue !== undefined && <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />}
-      <span className={dotOnly ? "sr-only" : "min-w-0 truncate"}><span className="sr-only">{about ?? SAY().about}</span>{name}</span>
+      <span className={dotOnly ? "sr-only" : "min-w-0 truncate"}>{about ?? <span className="sr-only">{SAY().about}</span>}{name}</span>
     </span>
   );
 }

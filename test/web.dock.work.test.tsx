@@ -144,7 +144,8 @@ describe("where a task comes from", () => {
       step("T-6", "next", { from: { kind: "manager" } }),
     ]));
     expect(out).toContain('title="From your request: Make the login"');
-    expect(out).toContain('<span class="sr-only">From your request: </span>Make the login');
+    // Visible words, not only for screen readers.
+    expect(out).toContain('<span class="min-w-0 truncate">From your request: Make the login</span>');
     for (const words of ["From plan: Search plan", "From project notes", "Made by the manager"]) expect(out).toContain(`title="${words}"`);
   });
 
