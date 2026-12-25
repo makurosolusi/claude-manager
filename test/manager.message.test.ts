@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { appDir } from "../src/app.paths.ts";
 import { chatState, factsOfRow } from "../src/board/work.state.ts";
 import { CrashResumer, markHostRestarts } from "../src/host/crash.resume.ts";
 import { DriveWake } from "../src/host/drive.wake.ts";
@@ -8,9 +9,12 @@ import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
 import { SuspendWatch } from "../src/host/suspend.watch.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
+import { noOrderLine } from "../src/commands/hook.context.ts";
+import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
-import { MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { MESSAGE_DENY,noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { one, projectIn, regs, setup } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -21,6 +25,10 @@ const home = useTempHome();
 const THREAD = "ABCDEFGHJKMNPQRS";
 const MSGS = [{ device: "0123456789ABCDEF", id: THREAD }];
 const DENY = `flags ${MESSAGE_DENY.length}`, OFF = 'flags {"permissions":null}';
+
+const WOKEN = "<task-notification>\nx\n</task-notification>";
+const signed = (id: string) => readFileSync(join(appDir(), "host", "message-turn", `${id}.after`), "utf8");
+const read = (id: string, prompt: string) => noOrderLine({ prompt }, { CLAUDE_MANAGER_HOST_SESSION: id }); // as the prompt hook does
 
 async function manager(o: Parameters<typeof setup>[0] = {}, env: Record<string, string> = {}) {
   const s = setup({ bin: join(import.meta.dir, "fixtures", "fake-claude-turns.ts"), ...o });
@@ -216,6 +224,7 @@ test("Drive goes on after a message turn with the same open tasks, and its text 
   await s.message("hello");
   const m = one(s.reg, s.id);
   expect(m.afterMessage).toBe(true);
+  expect(noOrderStands(s.id)).toBe(true);
   const rested = { ...m, status: "waiting" as const, lastEventAt: "2020-01-01T00:00:00Z" };
   const drive = (rec: typeof m) => new DriveWake({
     registry: { list: () => [rec], waitingOn: () => null, status: () => ({ events: [] }), send: async (_: string, t: string) => void sent.push(t) } as never, resumer: { wake: async () => true }, log: () => undefined,
@@ -225,6 +234,97 @@ test("Drive goes on after a message turn with the same open tasks, and its text 
   expect(sent).toHaveLength(1);
   expect(sent[0]).toContain("a message from another device arrived");
   expect(sent[0]).toContain("open task");
+}, 15_000);
+
+test("the no-order sign outlives sends and ends only when a turn with the owner's words is read", async () => {
+  const s = await manager();
+  expect(noOrderStands(s.id)).toBe(false);
+  await s.message("hello");
+  await s.reg.send(s.id, "app note", "u-1");
+  await s.turnEnd("u-1");
+  await s.reg.send(s.id, "from another manager", "u-4", "owner"); // an agent's send: "owner", no ownerTry
+  await s.turnEnd("u-4");
+  await s.reg.stop(s.id);
+  expect(signed(s.id)).toBe("[]");
+  expect(read(s.id, "from another manager")).toBe(MESSAGE_TURN_LINE);
+  await s.reg.send(s.id, "work", "u-2", "owner", [], "owner", { ownerTry: true });
+  await s.turnEnd("u-2");
+  expect(noOrderStands(s.id)).toBe(true); // sent is not read
+  expect(read(s.id, WOKEN)).toBe(MESSAGE_TURN_LINE);
+  expect(read(s.id, "work")).toBe("");
+  expect(noOrderStands(s.id)).toBe(false);
+  await s.message("again");
+  await s.reg.resendTurn(s.id, "u-5"); // a retry of words he wrote before this message
+  await s.turnEnd("u-5");
+  expect(signed(s.id)).toBe("[]");
+  await s.reg.send(s.id, `${TELEGRAM_LABEL}\ngo`, "u-3", "app", [], "owner", { ownerTry: true });
+  expect(read(s.id, `${TELEGRAM_LABEL}\ngo`)).toBe("");
+}, 15_000);
+
+test("a send that fails or is never written leaves the sign standing", async () => {
+  const s = await manager();
+  await s.message("hello");
+  const reg = s.reg as unknown as { live: Map<string, { child: { send?: () => void } }>; deliverLocked(...a: unknown[]): Promise<void> };
+  const { child } = reg.live.get(s.id)!;
+  child.send = () => { throw new Error("stdin closed"); };
+  await expect(s.reg.send(s.id, "lost", "u-1", "owner", [], "owner", { ownerTry: true })).rejects.toThrow("stdin closed");
+  delete child.send;
+  expect(read(s.id, WOKEN)).toBe(MESSAGE_TURN_LINE);
+  await reg.deliverLocked(s.id, "u-2", "work", "owner", undefined, true, false, () => false);
+  expect(read(s.id, WOKEN)).toBe(MESSAGE_TURN_LINE);
+}, 15_000);
+
+test("in a terminal the sign stays until his pasted words arrive, also after a refused paste", async () => {
+  const s = await manager();
+  await s.message("hello");
+  await s.reg.setMode(s.id, "terminal", "owner");
+  expect(signed(s.id)).toBe("[]");
+  const reg = s.reg as unknown as { paste?: () => void };
+  reg.paste = () => { throw new Error("refused"); };
+  await expect(s.reg.send(s.id, "lost", "u-1", "owner", [], "owner", { ownerTry: true })).rejects.toThrow("refused");
+  expect(read(s.id, WOKEN)).toBe(MESSAGE_TURN_LINE);
+  delete reg.paste;
+  await s.reg.send(s.id, "work", "u-2", "owner", [], "owner", { ownerTry: true });
+  expect(read(s.id, "work")).toBe("");
+}, 15_000);
+
+test("forgetting a chat keeps its sign for the session it can be continued as", async () => {
+  const s = await manager();
+  await s.message("hello");
+  const state = (s.reg as unknown as { state: HostState }).state;
+  state.managers.find((m) => m.id === s.id)!.sessionId = "later-session";
+  await s.reg.forget(s.id);
+  expect(noOrderStands("later-session")).toBe(true);
+  const own = await manager();
+  await own.message("hello");
+  await own.reg.forget(own.id);
+  expect(noOrderStands(own.id)).toBe(true);
+}, 15_000);
+
+test("a sign that cannot be written neither fails his send nor loses the note ahead of it", async () => {
+  const s = await manager();
+  mkdirSync(join(appDir(), "host", "message-turn", `${s.id}.after`, "stuck"), { recursive: true });
+  s.reg.recordExit(s.id, { exit: null, note: "[claude-manager] read this first" });
+  await s.reg.send(s.id, "work", "u-1", "owner", [], "owner", { ownerTry: true });
+  await s.turnEnd("u-1");
+  expect(s.lines().join("\n")).toContain("read this first");
+}, 15_000);
+
+test("a fork keeps the sign of the conversation it copies", async () => {
+  const s = await manager();
+  await s.message("hello");
+  const rec = one(s.reg, s.id);
+  const fork = await s.reg.adopt({ sessionId: rec.sessionId ?? rec.id, cwd: rec.cwd, mode: "fork" });
+  expect(noOrderStands(fork.id)).toBe(true);
+}, 15_000);
+
+test("a message turn taken over from an older host gets the sign", async () => {
+  const s = await manager();
+  writeMessageLock(s.id, { turn: "t", thread: THREAD, at: 1, msgs: MSGS });
+  const reg = s.reg as unknown as { live: Map<string, unknown>; adoptMessage(rec: ManagerRecord, live: unknown): void };
+  reg.adoptMessage(one(s.reg, s.id), reg.live.get(s.id));
+  expect(noOrderStands(s.id)).toBe(true);
+  await s.until(() => (s.lock() ? undefined : true), "the lock off");
 }, 15_000);
 
 describe("a chat a host shutdown put to sleep", () => {

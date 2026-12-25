@@ -4,6 +4,8 @@ import { withChatWindow } from "../gateway/gateway.env.ts";
 import { routed } from "../gateway/gateway.server.ts";
 import { tierOf } from "../gateway/gateway.models.ts";
 import type { TurnTail } from "../managers/turn.parts.ts";
+import { promptWords } from "../attachments/picture.marks.ts";
+import { expectOwnerWords } from "../policy/message.lock.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { avoidWithoutVision, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
@@ -196,9 +198,22 @@ export abstract class RegistryConnection extends RegistryCondense {
 
   /** Remembers the turn for a failover resend, then writes it. */
   protected override sendLive(rec: ManagerRecord, live: Live, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
+    if (this.writingHis && !this.flushing) this.expectWords(rec.id, text); // a kept turn written ahead of his is not his
     super.sendLive(rec, live, text, uuid, app, images, tail);
     if (this.lastTurns.get(rec.id)?.uuid === uuid) return; // a kept message went under it (host.condense.ts), and is remembered
     this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}), ...(tail ? { tail } : {}) });
+  }
+
+  protected writingHis = false; // set by delivery around the write of a turn with the owner's own words
+  /** `text` goes to the chat with his words: reading it ends the no-order sign (message.lock.ts). Never fails the send. */
+  protected expectWords(id: string, text: string): void {
+    this.guard(id, "noting his words for the message sign", () => expectOwnerWords(id, promptWords(text, id)));
+  }
+
+  /** The turn's text as the prompt hook will see it, where the write changes it (brain, outage or condensing note). */
+  protected override recordApp(rec: ManagerRecord, text: string): void {
+    if (this.writingHis && !this.flushing) this.expectWords(rec.id, text);
+    super.recordApp(rec, text);
   }
 
   /**

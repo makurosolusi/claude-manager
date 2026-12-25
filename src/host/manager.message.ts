@@ -1,4 +1,5 @@
-import { denyAllBut, dropMessageLock, MESSAGE_DENY, messageTools, READ_ONLY_NOTE, READ_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
+import { promptWords } from "../attachments/picture.marks.ts";
+import { denyAllBut, dropMessageLock, markNoOrder, MESSAGE_DENY, messageTools, ownerWordsRead, READ_ONLY_NOTE, READ_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { within } from "./chat.lines.ts";
 import type { ChatProcess } from "./chat.process.ts";
@@ -113,6 +114,7 @@ export abstract class RegistryMessage extends RegistrySwitch {
         this.recordApp(rec, m.text);
         o.sent = true;
         rec.afterMessage = true; // nothing to continue after it: Drive leaves the manager alone until its next real turn
+        markNoOrder(id); // for the turns after this one that the owner does not write
         live.child.send(m.text, turn); // not `sendLive`: the project brain and the outage note belong to the next real turn
         Object.assign(live, { turnOpen: true, activeAt: this.now().getTime() });
         this.refreshStatus(rec, live);
@@ -175,6 +177,9 @@ export abstract class RegistryMessage extends RegistrySwitch {
   }
 
   protected override onMessageEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
+    // Claude Code joins queued messages into one prompt, which the hook cannot match: his words also count once they are read.
+    const read = e.type === "lifecycle" && e.state === "started" ? live.waits?.get(e.commandUuid) : undefined;
+    if (read !== undefined) this.guard(rec.id, "ending the message sign", () => ownerWordsRead(rec.id, promptWords(read, rec.id)));
     const m = live.message;
     if (!m) return;
     if ((e.type === "user" && e.uuid === m.turn) || (e.type === "lifecycle" && e.commandUuid === m.turn && e.state === "started")) m.seen = true;
@@ -225,6 +230,7 @@ export abstract class RegistryMessage extends RegistrySwitch {
   protected override adoptMessage(rec: ManagerRecord, live: Live): void {
     const lock = readMessageLock(rec.id);
     if (!lock) return;
+    this.guard(rec.id, "writing the message sign", () => markNoOrder(rec.id)); // the older host may have written none
     this.openMessage(rec, live, lock === "broken" ? "" : lock.turn, true);
     if (!live.turnOpen) queueMicrotask(() => void this.liftMessage(rec, live, "failed"));
   }
