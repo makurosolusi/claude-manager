@@ -1,5 +1,5 @@
 import type {
-  ConnCentralRecord, ConnEntry, ConnErrorClass,ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ConnQuota, ConnQuotaRecord, ConnUsage, ConnWarnLevel, ExpiryWarning, Fingerprint, SettingsEnvFinding,
+  ConnCentralRecord, ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ConnQuota, ConnQuotaRecord, ConnUsage, ConnWarnLevel, ExpiryWarning, Fingerprint, SettingsEnvFinding,
 } from "../claude/connections.types.ts";
 import { cloudRouted, stripInherited } from "../claude/connection.env.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";

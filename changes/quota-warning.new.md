@@ -1,0 +1,1 @@
+**Warned before your Claude quota runs out.** You are told at 80% and 95% used, also when the central Claude account behind your proxy is almost full, and [Open Connections](#/settings/claude) shows both numbers.

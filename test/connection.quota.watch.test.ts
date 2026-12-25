@@ -14,6 +14,8 @@ function world(entries: ConnEntry[] = [tokenEntry("a", KEY)]) {
     calls: 0, limit: LIMIT as number | "unlimited", upstream: null as null | { five_hour: unknown; seven_day: unknown }, sent: [] as string[], notices: new Map<string, string>(), backs: [] as string[], logs: [] as string[],
     /** Runs while the call is on its way. */
     during: undefined as (() => void) | undefined,
+    /** Every notice call and withdraw, in order. */
+    noticeLog: [] as string[],
   };
   const fetch = (async () => {
     w.calls++;
@@ -23,8 +25,8 @@ function world(entries: ConnEntry[] = [tokenEntry("a", KEY)]) {
   }) as unknown as typeof globalThis.fetch;
   const deps: QuotaWatchDeps = {
     port, running: () => w.running, onBack: (e) => void w.backs.push(e.id), log: (l) => void w.logs.push(l), language: () => "id",
-    notice: (code, message) => void (w.notices.has(code) || w.notices.set(code, message)),
-    withdraw: (code) => void w.notices.delete(code),
+    notice: (code, message) => void (w.noticeLog.push(`raise ${code}`), w.notices.has(code) || w.notices.set(code, message)),
+    withdraw: (code) => void (w.noticeLog.push(`withdraw ${code}`), w.notices.delete(code)),
     telegram: (title, body) => (w.sent.push(`${title}: ${body}`), w.telegramAnswer),
     fetch, now: () => w.clock,
   };
@@ -226,6 +228,20 @@ describe("the central account", () => {
     t.w.upstream = up(86);
     await t.later(5);
     expect([t.w.sent.length, t.w.notices.get(CODE)!.includes("85%") || t.w.notices.get(CODE)!.includes("86%")]).toEqual([1, true]);
+  });
+
+  test("going back and forth around 80 keeps the one notice as it is", async () => {
+    const t = world();
+    t.w.upstream = up(80);
+    await t.later(0);
+    const first = [...t.w.noticeLog];
+    for (const pct of [79, 80, 79, 81]) {
+      t.w.upstream = up(pct);
+      await t.later(5);
+    }
+    expect(t.w.noticeLog).toEqual(first);
+    expect(first.filter((l) => l.startsWith("raise"))).toEqual([`raise ${CODE}`]);
+    expect([t.w.calls, t.w.sent.length, t.w.notices.size]).toEqual([5, 1, 1]);
   });
 
   test("taken back more than 5 points under, then warned again on the next fill", async () => {

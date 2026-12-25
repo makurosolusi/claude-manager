@@ -138,7 +138,8 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     CENTRAL_WINDOWS.filter((k) => record[k] && (record[k].warned || also.includes(k)) && windowLive(k, record[k], now()));
 
   const raiseCentral = (route: string, members: ConnEntry[], record: ConnCentralRecord, keys: ConnWindowKey[]) => {
-    const said = keys.map((k) => `${k} ${levelOf(record[k]!.pct)}`).join();
+    // The level told, not the latest reading's: going back and forth around 80 or 95 must not raise it again.
+    const said = keys.map((k) => `${k} ${Math.max(record[k]!.warned ?? 0, levelOf(record[k]!.pct) ?? 0)}`).join();
     if (shownCentral.get(route) === said) return;
     d.withdraw?.(centralCode(route));
     d.notice?.(centralCode(route), centralText(d.language(), members.map((m) => m.name), record, keys, now()).body, { label: "Open Connections", verb: CONNECTIONS_PAGE_VERB, args: {} });

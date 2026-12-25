@@ -6,7 +6,7 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { centralText, deadHelp,expiryText, hostOf, HELP, lastCallText, LAST_ACTIVE_NOTE, quotaText, stateChip, usedByText } from "@/lib/claude.connection.ts";
+import { centralText, deadHelp, expiryText, hostOf, HELP, lastCallText, LAST_ACTIVE_NOTE, quotaText, stateChip, usedByText } from "@/lib/claude.connection.ts";
 
 /** Drag state the card owns: which row is dragged and which edge of which row it is over. */
 export interface RowDrag {

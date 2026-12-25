@@ -6,7 +6,7 @@ import { writeSecretFile } from "./connection.file.ts";
 import { entryFp } from "./connection.fingerprint.ts";
 import { routeOf } from "./connection.quota.ts";
 import { readList } from "./connection.store.ts";
-import type { ConnCentralRecord, ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnQuota,ConnQuotaRecord, ConnResult, ConnStateFile, ConnUsage, ConnWarnLevel } from "./connections.types.ts";
+import type { ConnCentralRecord, ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnQuota, ConnQuotaRecord, ConnResult, ConnStateFile, ConnUsage, ConnWarnLevel } from "./connections.types.ts";
 
 // Health of each connection, `<appDir>/claude-connection.state.json`, marked only from real errors and written only by
 // the host (the one decider). A record applies only while its fingerprint equals the entry's current token: replacing a
