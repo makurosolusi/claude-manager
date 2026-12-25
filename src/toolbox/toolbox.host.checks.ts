@@ -138,13 +138,17 @@ export async function checkStart(permit: Permit, words: string[]): Promise<Start
   }
   if (reach.secrets.length) throw new Refused(`tool ${id} needs a secret, which tools cannot be given yet.`);
   const project = toolProject(permit.cwd);
-  // The runner itself refuses a computer that cannot confine.
-  if (!mayRun(events, version, project, true)) throw new Refused(`tool ${id} v${version} is a draft of another project, or the owner said no to it.`);
+  const checkMayRun = (now: HistoryEvent[]) => {
+    // The runner itself refuses a computer that cannot confine.
+    if (!mayRun(now, version, project, true)) throw new Refused(`tool ${id} v${version} is a draft of another project, or the owner said no to it.`);
+  };
+  checkMayRun(events);
   const projectRoot = projectRootOf(realPath(permit.cwd));
   if (reach.project !== "none" && touchesAppDir(projectRoot)) {
     throw new Refused(`tool ${id} works on the project, so it cannot start inside claude-manager's own data folder, nor in a folder that holds it.`);
   }
   const hidden = await checkRole(permit, reach);
+  checkMayRun(checkHistory(id)); // the owner may have archived it or said no during the await
   return { id, version, args, loaded, reach, project, projectRoot, hidden };
 }
 
