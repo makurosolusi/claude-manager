@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { ManagerRow, ManagersList } from "../../server/managers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { useApi } from "./api.client.ts";
-import { nextPollMs, pollManagers, readManagers } from "./managers.list.shared.ts";
+import { nextPollMs, pollManagers, readManagers, rememberedManagers } from "./managers.list.shared.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { listHistory, type HistoryItem, type WorkspaceRoot } from "./workspace.client.ts";
 import { rowTitle } from "./workspace.title.ts";
@@ -17,14 +17,15 @@ export const rootsFailure = (roots: readonly unknown[] | undefined, failure: Err
   roots ? { error: undefined, refreshError: failure } : { error: failure, refreshError: undefined };
 
 /** Known project folders: `undefined` while loading; `error` when the first read failed, `refreshError` when a later read did (the old list stays). */
-export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error | undefined; refreshError: Error | undefined; reload: () => void } {
+export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error | undefined; refreshError: Error | undefined; reload: () => void; /** The roots were read successfully since this load. */ fresh: boolean } {
   const [tick, setTick] = useState(0);
   const [retried, setRetried] = useState<Error>(); // a failure a retry was asked for is no longer shown
-  const { data, error } = useApi<{ roots: WorkspaceRoot[] }>("/api/workspace/roots", {}, tick);
+  const state = useApi<{ roots: WorkspaceRoot[] }>("/api/workspace/roots", {}, tick);
+  const { data, error } = state;
   const failed = useRef(error);
   failed.current = error;
   const reload = useCallback(() => { setRetried(failed.current); setTick((n) => n + 1); }, []);
-  return { roots: data?.roots, ...rootsFailure(data?.roots, error === retried ? undefined : error), reload };
+  return { roots: data?.roots, fresh: !!data && !state.restored && !state.stale, ...rootsFailure(data?.roots, error === retried ? undefined : error), reload };
 }
 
 const within = (cwd: string | null | undefined, root: string | undefined) => !root || (!!cwd && (cwd === root || cwd.startsWith(`${root}/`)));
@@ -52,9 +53,10 @@ let lastLive: ManagersList | undefined;
 
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
 export function useRecents(root: string | undefined): Recents & { reload: () => void; /** The live list was read since this mount: only then does a chat that is not in it not exist. */ fresh: boolean } {
-  const [all, setAll] = useState<ManagerRow[]>(lastLive?.managers ?? []);
-  const [terminal, setTerminal] = useState<OutsideSession[]>(lastLive?.others ?? []);
-  const [liveRead, setLiveRead] = useState(lastLive !== undefined);
+  const warm = lastLive ?? rememberedManagers();
+  const [all, setAll] = useState<ManagerRow[]>(warm?.managers ?? []);
+  const [terminal, setTerminal] = useState<OutsideSession[]>(warm?.others ?? []);
+  const [liveRead, setLiveRead] = useState(warm !== undefined);
   const [fresh, setFresh] = useState(false);
   const [tick, setTick] = useState(0);
   const first = useApi<HistoryPage>(root ? "/api/workspace/history" : null, { root }, tick);

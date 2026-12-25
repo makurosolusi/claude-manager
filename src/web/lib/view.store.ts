@@ -1,7 +1,7 @@
 import type { ViewBoot } from "../../server/view.boot.ts";
 import { identityOf } from "./api.client.ts";
 import type { Entry } from "./api.store.ts";
-import { mayKeepUrl, namesAndNumbers } from "./view.allow.ts";
+import { keptData, mayKeepUrl } from "./view.allow.ts";
 
 // The last view (docs/plans/fast-dashboard.md D2, F5): allowed answers are kept in this browser and shown at once after a
 // reload, until they are read again. Storage that is missing, blocked or full only costs that head start.
@@ -55,6 +55,8 @@ const browserStorage: ViewStorage = {
 let storage: ViewStorage = browserStorage;
 /** Set while keeping is allowed: after a restore with privacy off, until a clear. */
 let owner: Omit<Stored, "entries"> | undefined;
+/** Anything but a plain "this computer" from the server counts as a paired device. */
+let paired = true;
 const kept = new Map<string, Kept>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Saves and clears run one after another, so a save under way never lands after a clear. */
@@ -95,6 +97,7 @@ export async function restoreView(boot: ViewBoot, maxMs: number, from: ViewStora
   }
   const mine = { v: boot.v, schema: boot.schema, viewer: boot.viewer };
   owner = mine;
+  paired = boot.paired !== false;
   const load = async (): Promise<Entry[]> => {
     const record = (await from.load()) as Stored | undefined;
     if (!record || owner !== mine) return [];
@@ -103,7 +106,10 @@ export async function restoreView(boot: ViewBoot, maxMs: number, from: ViewStora
       return [];
     }
     const now = Date.now();
-    return record.entries.filter((e) => mayKeepUrl(e.url) && young(e, now)).map((e) => ({ ...e, data: namesAndNumbers(e.data) }));
+    return record.entries
+      .filter((e) => mayKeepUrl(e.url, paired) && young(e, now))
+      .map((e) => ({ ...e, data: keptData(e.path, e.data) }))
+      .filter((e) => e.data !== undefined);
   };
   let late = false;
   let limit: ReturnType<typeof setTimeout> | undefined;
@@ -144,9 +150,11 @@ function save(): Promise<void> {
 
 /** Keeps the names and numbers of a good answer, if its URL may be kept; saved a moment later. */
 export function keepView(e: Entry): void {
-  if (!owner || e.data === undefined || e.error || !mayKeepUrl(e.url)) return;
+  if (!owner || e.data === undefined || e.error || !mayKeepUrl(e.url, paired)) return;
+  const data = keptData(e.path, e.data);
+  if (data === undefined) return;
   const key = identityOf(e.url);
-  const next = { url: e.url, path: e.path, data: namesAndNumbers(e.data), okAt: e.okAt ?? Date.now() };
+  const next = { url: e.url, path: e.path, data, okAt: e.okAt ?? Date.now() };
   if (JSON.stringify(next).length > MAX_ENTRY_BYTES) kept.delete(key);
   else kept.set(key, next);
   timer ??= setTimeout(() => { timer = undefined; void save(); }, SAVE_DELAY_MS);
@@ -168,7 +176,7 @@ type Fetch = (input: RequestInfo | URL, init?: RequestInit) => Promise<Response>
 export function keepingFetch(inner: Fetch): Fetch {
   return async (input, init) => {
     const res = await inner(input, init);
-    if (typeof input !== "string" || (init?.method ?? "GET") !== "GET" || !res.ok || !owner || !mayKeepUrl(input)) return res;
+    if (typeof input !== "string" || (init?.method ?? "GET") !== "GET" || !res.ok || !owner || !mayKeepUrl(input, paired)) return res;
     const path = input.split("?", 1)[0]!;
     res.clone().json().then(
       (data: unknown) => keepView({ url: input, path, data, okAt: Date.now() }),

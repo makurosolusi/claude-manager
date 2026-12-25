@@ -68,7 +68,7 @@ const SAY = words(
 
 /** `#/workspace?root=<id>&chat=<managerId>`: a claude.ai-like chat over the manager chat, for people who do not use a terminal. */
 export function WorkspacePage({ params }: Pick<PageProps, "params">) {
-  const { roots, error, refreshError, reload } = useRoots();
+  const { roots, error, refreshError, reload, fresh: rootsFresh } = useRoots();
   const rootId = params.get("root");
   const chat = params.get("chat") ?? undefined;
   const first = usePhoneFirst(usePhone(), chat);
@@ -92,18 +92,18 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // Until the list is read, a link that jumps to a message waits: the chat would use the jump up before the page changes.
   const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !recents.fresh);
   // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
-  const linkOnly = !!chat && !central && !!roots && !roots.some((r) => r.id === rootId);
+  const linkOnly = !!chat && !central && rootsFresh && !!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
-  const finding = linkOnly && (!!ownRoot || !recents.fresh);
+  const finding = !!chat && !central && !rootsFresh || (linkOnly && (!!ownRoot || !recents.fresh));
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
-    if (!root || !roots || finding) return;
+    if (!root || !roots || finding || !rootsFresh) return;
     if (!bare) { rememberRoot(root.id); rememberChat(root.id, central ? null : chat ?? null); return; }
     if (!lastChat) return;
     // A chat that was deleted since is forgotten instead of opened, and so is Central's.
     if (lastKnown) location.replace(workspaceHref(root.id, lastChat));
     else if (recents.fresh) rememberChat(root.id, null);
-  }, [root?.id, roots, bare, chat, central, lastChat, lastKnown, recents.fresh, finding]);
+  }, [root?.id, roots, rootsFresh, bare, chat, central, lastChat, lastKnown, recents.fresh, finding]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
@@ -134,9 +134,10 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     if (!opened || !roots) return;
     const r = rootForOpened(roots, opened);
     if (r) location.replace(workspaceHref(r.id));
+    else if (!rootsFresh) return;
     else if (reloadedFor.current !== opened) { reloadedFor.current = opened; reload(); }
     else setUnfound(opened);
-  }, [opened, roots, reload]);
+  }, [opened, roots, rootsFresh, reload]);
   // Until the opened folder is known the page still points at the previous project: wait instead of offering a chat there.
   const awaitingOpen = openPending(opened, unfound, !!refreshError);
   // The new-chat draft goes with an Open folder to the folder it lands on; an abandoned one is dropped (see DraftCarry).

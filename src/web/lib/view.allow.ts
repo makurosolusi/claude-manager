@@ -1,10 +1,43 @@
 // What the last view may keep in this browser (docs/plans/fast-dashboard.md D2, F5): names and numbers only. Both lists are
 // allow-lists, so a new endpoint is not kept and a new text field is blanked until it is added here.
+import type { ManagerRow, ManagersList } from "../../server/managers.types.ts";
+import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 
+// Not divisions (an old roster can start a wrong copy) and not whatsnew (an old answer repeats its toast).
 const PATHS: ReadonlySet<string> = new Set([
   "/api/projects", "/api/agents", "/api/agent-use", "/api/tiers", "/api/roles", "/api/overview", "/api/usage/teams",
-  "/api/sessions/summary", "/api/market/installed",
+  "/api/sessions/summary", "/api/market/installed", "/api/workspace/roots", "/api/workspace/sidebar", "/api/managers",
 ]);
+
+/** Holds chat titles, which are chat content: kept only when the reader is this computer itself. */
+const THIS_COMPUTER_ONLY = "/api/managers";
+
+const ROW = [
+  "id", "cwd", "projectKey", "brainKey", "agent", "mode", "pinned", "createdAt", "lastEventAt", "sessionId", "central",
+  "workspace", "label", "name", "title", "titleRank", "callName", "animal", "division", "model",
+] as const satisfies readonly (keyof ManagerRow)[];
+
+const pick = <T,>(from: T, fields: readonly (keyof T)[]) => Object.fromEntries(fields.flatMap((f) => (from[f] === undefined ? [] : [[f, from[f]]])));
+
+/** Answers kept by their own field list. A row from memory says nothing about what it does now: it reads as idle. */
+const SHAPES: Record<string, (data: unknown) => unknown> = {
+  "/api/managers": (data) => {
+    const { managers, max } = data as Partial<ManagersList>;
+    if (!Array.isArray(managers)) return undefined;
+    const neutral = { status: "waiting", pid: null, exit: null, transcriptPath: null, restarts: [] };
+    return { managers: managers.map((m) => ({ ...pick(m, ROW), ...neutral })), others: [], max };
+  },
+  // Without the etag: nothing is ever written against a document from memory.
+  "/api/workspace/sidebar": (data) => {
+    const { doc } = data as { doc?: SidebarDoc };
+    if (!doc) return undefined;
+    const groups = doc.groups.map((g) => pick(g, ["id", "name", "color", "bg"]));
+    return { doc: { ...pick(doc, ["v", "order", "chatOrder", "member", "pins", "pinnedChats", "hidden", "alias", "removed", "seen"]), groups } };
+  },
+};
+
+/** What of `data` may be stored for `path`; undefined = nothing. */
+export const keptData = (path: string, data: unknown): unknown => (SHAPES[path] ? SHAPES[path](data) : namesAndNumbers(data));
 
 /** Query keys that only choose a window or an order. Anything else (a search, say) is text somebody typed. */
 const QUERY: ReadonlySet<string> = new Set(["since", "range", "page", "pageSize", "tz", "hidden"]);
@@ -15,18 +48,20 @@ const TEXT: ReadonlySet<string> = new Set([
   "scope", "path", "role", "agent", "main_agent", "project_cwd", "model", "models", "alias", "pin", "model_id", "env", "latest",
   "tier", "effort", "color", "icon", "skills", "tools", "disallowed_tools", "known_tools", "customized", "plugin", "ref", "version",
   "sha256", "etag", "display_name", "lifecycle", "sources", "manager", "last_ts", "first_ts", "created_at", "checked_at", "hired_at",
+  "openedAt",
 ]);
 
 /** Fields that hold a whole record with free text in it. */
 const DROPPED: ReadonlySet<string> = new Set(["biggest"]);
 
-export const mayKeep = (path: string): boolean => PATHS.has(path);
+/** `paired`: the reader is another device; unsaid counts as one. */
+export const mayKeep = (path: string, paired = true): boolean => PATHS.has(path) && !(paired && path === THIS_COMPUTER_ONLY);
 
 /** True when the whole URL may be stored: an allowed path with harmless query keys. */
-export function mayKeepUrl(url: string): boolean {
+export function mayKeepUrl(url: string, paired = true): boolean {
   const at = url.indexOf("?");
-  if (at < 0) return mayKeep(url);
-  return mayKeep(url.slice(0, at)) && [...new URLSearchParams(url.slice(at + 1)).keys()].every((k) => QUERY.has(k));
+  if (at < 0) return mayKeep(url, paired);
+  return mayKeep(url.slice(0, at), paired) && [...new URLSearchParams(url.slice(at + 1)).keys()].every((k) => QUERY.has(k));
 }
 
 /** `value` without any text the list above does not name: such a field becomes "", such a list item is left out. */

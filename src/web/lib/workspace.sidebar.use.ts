@@ -4,6 +4,7 @@ import type { GitChip } from "../../server/workspace.git.ts";
 import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { getJson } from "./api.client.ts";
+import { awaitRead, type Entry } from "./api.store.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
 import { createSidebarSync, type SidebarSync } from "./workspace.sidebar.sync.ts";
@@ -31,6 +32,16 @@ const copies = new Set<SidebarSync>();
 /** The last document and project facts read: what a page shows while it reads them again. */
 let lastDoc: SidebarDoc | undefined;
 let lastFacts: ProjectFacts = { git: {}, cost: {}, lastActive: {}, known: false };
+/** `lastDoc` comes from an earlier visit and has not been read since. */
+let restoredDoc = false;
+
+/** Takes the sidebar document kept from an earlier visit out of `entries`, to be drawn until its read. */
+export function seedSidebar(entries: Entry[]): Entry[] {
+  const kept = entries.find((e) => e.path === "/api/workspace/sidebar")?.data as { doc: SidebarDoc } | undefined;
+  lastDoc = kept?.doc ?? lastDoc;
+  restoredDoc = !!kept;
+  return entries.filter((e) => e.path !== "/api/workspace/sidebar");
+}
 
 /**
  * The sidebar document (queue and etag logic: workspace.sidebar.sync.ts). `apply` shows an edit at once, then saves it;
@@ -44,7 +55,8 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   const [first] = useState(() => {
     let open = () => {};
     const answered = new Promise<void>((resolve) => { open = resolve; });
-    return { answered, open, waiting: lastDoc !== undefined, read: false };
+    const wait = restoredDoc ? awaitRead() : undefined;
+    return { answered, open, waiting: lastDoc !== undefined, read: false, wait };
   });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -56,7 +68,7 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   });
   useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
   useEffect(() => {
-    const answer = () => { first.waiting = false; first.open(); setLoaded(true); };
+    const answer = () => { first.waiting = false; first.open(); first.wait?.(); setLoaded(true); restoredDoc = false; };
     sync.load().then(() => { first.read = true; answer(); }, (e: unknown) => { answer(); setError(SAY().noLoad(whyFailed(e))); });
   }, [sync]);
   useEffect(() => { if (first.read) lastDoc = doc; }, [doc, loaded]);
