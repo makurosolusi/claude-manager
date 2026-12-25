@@ -31,8 +31,8 @@ const HEADER_LIKE = /^[\s>]*\[Replying to (?:part of )?(?:your|my) message\b/i;
 /** What would make a message with this quote in it read as pasted to its end, or as written by the app or a machine. */
 const UNSAFE = /`{3,}|\[claude-manager\]|# project brain \(claude-manager\)|<(?=\/?(?:pasted_content|task-notification|agent-message|cross-session|teammate-message|system-reminder|command-name))/gi;
 
-/** The line that ends a message sent while the manager was working: its `[re:…]` mark names the message by this. */
-const REF_LINE = /\n*^\[msg [0-9a-f]{6}\][ \t]*$/gm;
+/** The line that ends a message sent while the manager was working: its `[re:…]` mark names the message by this. One elsewhere is his own text. */
+const REF_LINE = /(?:\n+|^)\[msg [0-9a-f]{6}\]\s*$/;
 
 /** What goes directly after his words in a message sent mid-turn: the first 6 characters of its uuid. */
 export function refLine(uuid: string): string {
@@ -43,7 +43,7 @@ export function refLine(uuid: string): string {
 
 export const stripRef = (text: string): string => text.replace(REF_LINE, "");
 
-/** Stored text with every reply block, its quote and every ref line gone, wherever it stands; his own `> ` lines stay. */
+/** Stored text with every reply block and its quote gone, wherever it stands, and the ref line that ends it; his own `> ` lines stay. */
 export function stripReply(text: string): string {
   const bare = stripRef(text);
   const out = bare.replace(ANYWHERE, "");

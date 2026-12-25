@@ -32,14 +32,20 @@ export interface TurnLine {
   ok: boolean;
   at: number;
   app?: string[];
+  /** A message sent again under a new uuid: its uuid in `read` → the others it was written under, which say the same. */
+  also?: Record<string, string[]>;
 }
+
+/** Every uuid the message `uuid` was written under. */
+const uuidsOf = (also: TurnLine["also"], uuid: string): string[] => [uuid, ...(also?.[uuid] ?? [])];
 
 export function linksOf(line: TurnLine): TurnLinks {
   const answers = line.ok ? line.answers : [];
   const users: Record<string, UserLink> = {};
   for (const uuid of line.read) {
     const reply = answers.find(([, his]) => his === uuid)?.[0];
-    users[uuid] = !line.ok ? { state: "unanswered" } : reply ? { state: "replied", reply } : { state: "read" };
+    const link: UserLink = !line.ok ? { state: "unanswered" } : reply ? { state: "replied", reply } : { state: "read" };
+    for (const as of uuidsOf(line.also, uuid)) users[as] = link;
   }
   return { answers, users, ...(line.ok && line.app ? { app: line.app } : {}) };
 }
@@ -109,6 +115,9 @@ export function withTurnLinks(page: TranscriptPage, session: string): Transcript
 
 interface Turn {
   read: string[];
+  also: Record<string, string[]>;
+  /** A turn of the app that goes on with messages of his → theirs in `read`. */
+  stands: Record<string, string[]>;
   answers: [string, string][];
   marked: string[];
   /** The first answer with words, and what of his had been read by then. */
@@ -119,7 +128,8 @@ interface Turn {
 function his(sent: KeptTurn | undefined, ev: UiEvent): boolean {
   if (sent) {
     const text = sent.tail ? sent.text.slice(-sent.tail.chars) : sent.text;
-    return !parsePeer(text) && (!sent.app || !!sent.tail?.his || ownWords(text) !== null);
+    // Only what is provably his: an unmarked turn is not, another manager or the command line writes those too.
+    return !parsePeer(text) && (!!sent.tail?.his || ownWords(text) !== null);
   }
   if (ev.type !== "user") return false;
   const text = ev.text.slice(ev.parts?.at ?? ev.parts?.brief?.[1] ?? 0);
@@ -162,17 +172,44 @@ export class TurnLinkTracker {
     const uuid = ev.type === "user" ? ev.uuid : ev.type === "lifecycle" ? ev.commandUuid : null;
     if (ev.type === "lifecycle" && ev.state === "cancelled") {
       const turn = this.turns.get(id);
-      if (turn) turn.read = turn.read.filter((u) => u !== uuid);
+      if (turn) turn.read = turn.read.filter((u) => !uuidsOf(turn.also, u).includes(ev.commandUuid));
     } else if (uuid && (ev.type === "user" || (ev.type === "lifecycle" && ev.state === "started"))) {
       const turn = this.turn(id);
-      if (!turn.read.includes(uuid) && his(sent?.[uuid], ev)) turn.read.push(uuid);
+      const mine = his(sent?.[uuid], ev);
+      if (ev.type === "user" && ev.again?.length) this.sentAgain(turn, uuid, ev.again, mine, session);
+      else if (mine && !turn.read.some((u) => uuidsOf(turn.also, u).includes(uuid))) turn.read.push(uuid);
     } else if (ev.type === "message" && ev.error === undefined && !isRefusal(ev) && ev.text.trim()) this.answer(this.turn(id), ev);
   }
 
   private turn(id: string): Turn {
     let turn = this.turns.get(id);
-    if (!turn) this.turns.set(id, (turn = { read: [], answers: [], marked: [] }));
+    if (!turn) this.turns.set(id, (turn = { read: [], also: {}, stands: {}, answers: [], marked: [] }));
     return turn;
+  }
+
+  /**
+   * `uuid` carries what was written before under `again`. His own message stays the one he sees, the first of them. A turn of the app
+   * going on with a broken request (host.condense.ts) stands for those of `again` that an earlier line knows as his.
+   */
+  private sentAgain(turn: Turn, uuid: string, again: string[], mine: boolean, session: string): void {
+    const add = (shown: string, others: string[]) => {
+      if (!turn.read.includes(shown)) turn.read.push(shown);
+      turn.also[shown] = [...new Set([...(turn.also[shown] ?? []), ...others])].filter((u) => u !== shown);
+    };
+    if (mine) {
+      turn.read = turn.read.filter((u) => u !== uuid);
+      return add(again[0]!, [uuid, ...again]);
+    }
+    const stands = new Set<string>();
+    for (const line of readLines(session)) {
+      for (const shown of line.read) {
+        const all = uuidsOf(line.also, shown);
+        if (!all.some((u) => again.includes(u))) continue;
+        add(shown, all);
+        stands.add(shown);
+      }
+    }
+    turn.stands[uuid] = [...stands];
   }
 
   private answer(turn: Turn, ev: Extract<UiEvent, { type: "message" }>): void {
@@ -180,7 +217,7 @@ export class TurnLinkTracker {
     if (ev.marks?.length && !turn.marked.includes(ev.msgId)) turn.marked.push(ev.msgId);
     for (const ref of ev.refs ?? []) {
       // A mark counts only when it names exactly one message of his read in this turn.
-      const named = /^[0-9a-f]{6}$/.test(ref) ? turn.read.filter((u) => u.toLowerCase().startsWith(ref)) : [];
+      const named = /^[0-9a-f]{6}$/.test(ref) ? turn.read.filter((u) => uuidsOf(turn.also, u).some((as) => as.toLowerCase().startsWith(ref))) : [];
       if (named.length === 1 && !turn.answers.some(([mid, u]) => mid === ev.msgId && u === named[0])) turn.answers.push([ev.msgId, named[0]!]);
     }
   }
@@ -190,7 +227,9 @@ export class TurnLinkTracker {
     const partial = this.partial.has(id);
     this.drop(id);
     if (!turn || partial) return null;
-    const opener = ev.userMessageUuid && turn.read.includes(ev.userMessageUuid) ? ev.userMessageUuid : null;
+    const began = ev.userMessageUuid;
+    const stands = began ? turn.stands[began] : undefined;
+    const opener = (began && turn.read.find((u) => uuidsOf(turn.also, u).includes(began))) || (stands?.length === 1 ? stands[0]! : null);
     // His message began the turn and nothing else of his had been read when the first answer came: that answer is for it.
     const { first } = turn;
     if (opener && first?.read.length === 1 && first.read[0] === opener && !turn.answers.some(([mid, u]) => mid === first.mid && u === opener)) {
@@ -199,6 +238,6 @@ export class TurnLinkTracker {
     const app = opener ? [] : turn.marked;
     if (!turn.read.length && !app.length) return null;
     const stopped = !!ev.cut || ev.subtype === "interrupted" || ev.terminalReason === "interrupted" || ev.terminalReason === "aborted";
-    return { opener, read: turn.read, answers: turn.answers, ok: !ev.isError && !stopped, at: Date.now(), ...(app.length ? { app } : {}) };
+    return { opener, read: turn.read, answers: turn.answers, ok: !ev.isError && !stopped, at: Date.now(), ...(app.length ? { app } : {}), ...(Object.keys(turn.also).length ? { also: turn.also } : {}) };
   }
 }

@@ -121,6 +121,9 @@ export interface MapState {
   msgId: string;
   /** The start of the streamed line, held while it may still be a task marker; null past it; unset at a line's start. */
   held?: string | null;
+  /** The streamed line so far, and the code fence open before it. */
+  line?: string;
+  fence?: string;
   unknown: number;
   model?: string;
   compact?: { postTokens?: number; tidy?: string };

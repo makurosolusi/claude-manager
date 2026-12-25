@@ -2,7 +2,7 @@
 import { eventImageOf, imagesOfContent, type EventImage } from "../attachments/attachments.blocks.ts";
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { parsePeer, peerText } from "../managers/peer.message.ts";
-import { heldBack, takeMarks } from "../managers/topic.mark.ts";
+import { fenceAfter, heldBack, takeMarks } from "../managers/topic.mark.ts";
 import { stripRef } from "../tasks/reply.line.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
 import { contextWindow } from "../server/context.window.ts";
@@ -95,20 +95,28 @@ export function mapWorker(j: Json): UiEvent {
 function unmarked(chunk: string, st: MapState): string {
   let out = "";
   for (const c of chunk) {
-    if (st.held === null) {
-      out += c;
-      if (c === "\n") st.held = undefined;
-      continue;
-    }
-    const line = (st.held ?? "") + c;
-    if (c !== "\n" && heldBack(line)) st.held = line;
+    st.line = (st.line ?? "") + c;
+    // Past a line's start, and in a code block, nothing is a mark.
+    if (st.held === null || st.fence) out += c;
     else {
-      out += takeMarks(line).text;
-      st.held = c === "\n" ? undefined : null;
+      const line = (st.held ?? "") + c;
+      if (c !== "\n" && heldBack(line)) st.held = line;
+      else {
+        out += takeMarks(line).text;
+        st.held = null;
+      }
+    }
+    if (c === "\n") {
+      st.fence = fenceAfter(st.line, st.fence);
+      st.line = "";
+      st.held = undefined;
     }
   }
   return out;
 }
+
+/** The next streamed text begins a block, outside any code. */
+const newBlock = (st: MapState): void => void (st.held = st.fence = st.line = undefined);
 
 const textDelta = (st: MapState, text: string): UiEvent | null => (text ? { type: "delta", msgId: st.msgId, kind: "text", text } : null);
 
@@ -116,12 +124,12 @@ export function mapStream(m: Json, st: MapState): UiEvent | null {
   const ev = m.event ?? {};
   if (ev.type === "message_start") {
     st.msgId = str(ev.message?.id);
-    st.held = undefined;
+    newBlock(st);
     return null;
   }
   if (ev.type === "content_block_stop") {
     const rest = st.held ? takeMarks(st.held).text : "";
-    st.held = undefined;
+    newBlock(st);
     return textDelta(st, rest);
   }
   if (ev.type !== "content_block_delta") return null; // block start and message stop add nothing

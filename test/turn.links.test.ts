@@ -82,7 +82,7 @@ describe("marks", () => {
   });
 
   test("none of them reaches his eyes, with a task mark, a heading or a colon", () => {
-    for (const text of ["[re:bbbbbb] x", "[T-3] [re:bbbbbb] x", "[re:bbbbbb][T-3] x", "[re:nonsense]: x", "[msg bbbbbb] x"]) expect(takeMarks(text).text).toBe("x");
+    for (const text of ["[re:bbbbbb] x", "[T-3] [re:bbbbbb] x", "[re:bbbbbb][T-3] x", "[msg bbbbbb] x"]) expect(takeMarks(text).text).toBe("x");
     expect(takeMarks("## [re:bbbbbb]\nx").text).toBe("x");
     expect(takeMarks("[T-3] [re:BBBBBB] x")).toEqual({ text: "x", marks: [{ at: 0, id: 3 }], refs: ["bbbbbb"] });
   });

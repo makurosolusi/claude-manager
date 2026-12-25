@@ -61,7 +61,8 @@ export const unreadOf = (uuids: string[], his: string[], was?: ManagerRecord["un
 export function requeueTurns(rec: ManagerRecord, base: string | undefined, unread: readonly { uuid: string; text: string }[], log: (m: string) => void, parts: Readonly<Record<string, TurnParts>> = {}): void {
   const turns = unread.filter((t) => !hostTurns.has(t.uuid));
   if (!turns.length) return void (base && (rec.note = base));
-  rec.note = requeueNote(base, turns.map((t) => t.text));
+  // Without their ref lines: in the joined note those no longer end a message, and they name turns that are gone.
+  rec.note = requeueNote(base, turns.map((t) => stripRef(t.text)));
   const his = turns.flatMap((t) => ownWords(t.text, parts[t.uuid]) ?? []);
   rec.unread = { ...unreadOf(turns.map((t) => t.uuid), his, rec.unread), ...(base ? {} : { chars: rec.note.length }) };
   try {
