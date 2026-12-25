@@ -15,11 +15,34 @@ const MIN = 60_000;
 const beat = (o: Partial<Beat>): Beat => ({ v: 1, ts: NOW, ev: "tool", type: "coder", ...o });
 
 describe("mcp status", () => {
-  const status = async (key: string) => {
+  const statusText = async (key: string) => {
     const t = buildTools({ managerId: key, call: async () => ({}), loadConfig: () => ({}) as never });
     const r = (await handleMessage(t, { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "status", arguments: {} } })) as { result: { content: { text: string }[] } };
-    return JSON.parse(r.result.content[0]!.text) as { workers: Record<string, unknown>[]; contextPct: number | null };
+    return r.result.content[0]!.text;
   };
+  const status = async (key: string) => JSON.parse(await statusText(key)) as { workers: Record<string, unknown>[]; contextPct: number | null; more?: number; moreGoing?: number };
+  test("500 past workers: a short answer with every running one, the last 10 ended and the rest counted", async () => {
+    for (let i = 0; i < 500; i++) writeBeat(MID, `old${i}`, beat({ ev: "stop", ts: Date.now() - (i + 10) * MIN }));
+    writeBeat(MID, "stuck", beat({ ts: Date.now() - 30 * MIN, tool: "Edit" }));
+    writeBeat(MID, "busy", beat({ ts: Date.now() - MIN, tool: "mcp__server__".padEnd(100, "x") }));
+    writeBeat(MID, "shell", beat({ ts: Date.now() - 3 * MIN, tool: "Bash", waitMs: 20 * MIN }));
+    const text = await statusText(MID);
+    expect(text.length).toBeLessThan(4000);
+    const s = JSON.parse(text) as { workers: { id: string; lastTool: string | null }[]; more?: number; moreGoing?: number };
+    expect(s.workers.map((w) => w.id)).toEqual(["busy", "shell", "stuck", ...Array.from({ length: 10 }, (_, i) => `old${i}`)]);
+    expect(s.workers[0]!.lastTool).toHaveLength(40);
+    expect(s.more).toBe(490);
+    expect(s.moreGoing).toBeUndefined();
+  });
+  test("many still going: capped and counted, the stalled one stays", async () => {
+    for (let i = 0; i < 100; i++) writeBeat(MID, `run${i}`, beat({ ts: Date.now() - MIN, tool: "Edit" }));
+    writeBeat(MID, "stuck", beat({ ts: Date.now() - 30 * MIN, tool: "Edit" }));
+    const s = await status(MID);
+    expect(s.workers).toHaveLength(25);
+    expect(s.workers.at(-1)!.id).toBe("stuck");
+    expect(s.moreGoing).toBe(76);
+    expect(s.more).toBeUndefined();
+  });
   test("workers with state and idleMin, contextPct null without a marker", async () => {
     writeBeat(MID, "ag1", beat({ ts: Date.now() - 2 * MIN, tool: "Edit" }));
     const s = await status(MID);
