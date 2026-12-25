@@ -218,6 +218,48 @@ describe("edge arrows", () => {
   });
 });
 
+describe("the table's width in a wide box", () => {
+  type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null };
+  const find = (n: Node): Node | undefined => (n.getAttribute?.("role") === "separator" ? n : n.childNodes.map(find).find(Boolean));
+
+  test("follows the box until dragged; a dragged width wins; a double-click goes back to following", async () => {
+    const restore = installTinyDom();
+    const saved = new Map<string, string>();
+    const realStorage = globalThis.localStorage;
+    globalThis.localStorage = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) } as Storage;
+    const proto = Object.getPrototypeOf(tinyBox()) as object;
+    Object.defineProperty(proto, "clientWidth", { get: () => 1200, configurable: true });
+    const mount = async () => {
+      const box = tinyBox();
+      const root = createRoot(box);
+      flushSync(() => root.render(createElement(GanttFrame, {
+        label: "Timeline", unit: "day", onUnit: () => {}, view: windowOf("day", null, NOW, timeZone()), at: null, now: NOW, hidePaths: true,
+        onOpenAll: () => {}, onCloseAll: () => {}, children: null,
+      })));
+      await Bun.sleep(20);
+      const separator = () => find(box as unknown as Node)!;
+      return { separator, width: () => separator().getAttribute!("aria-valuenow"), done: async () => { root.unmount(); await Bun.sleep(20); } };
+    };
+    try {
+      const fresh = await mount();
+      expect(fresh.width()).toBe("660");
+      await fresh.done();
+      saved.set("cm-gantt-table-width", "400");
+      const dragged = await mount();
+      expect(dragged.width()).toBe("400");
+      const props = Object.entries(dragged.separator()).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onDoubleClick: () => void };
+      flushSync(() => props.onDoubleClick());
+      expect(dragged.width()).toBe("660");
+      expect(saved.size).toBe(0);
+      await dragged.done();
+    } finally {
+      delete (proto as { clientWidth?: number }).clientWidth;
+      globalThis.localStorage = realStorage;
+      restore();
+    }
+  });
+});
+
 describe("full screen", () => {
   async function mount(supported: boolean) {
     const restore = installTinyDom();

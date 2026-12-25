@@ -12,3 +12,14 @@ test("the camera tooltip has no English words in Indonesian", () => {
   expect(html).toContain("Tangkapan layar (");
   expect(html).not.toContain(" on Mac");
 });
+
+test.each([["MacIntel", "⌘⇧S"], ["Win32", "Ctrl+Shift+S"], ["Linux x86_64", "Ctrl+Shift+S"]])("on %s the tooltip names only %s", (platform, keys) => {
+  const was = Object.getOwnPropertyDescriptor(navigator, "platform");
+  Object.defineProperty(navigator, "platform", { value: platform, configurable: true });
+  try {
+    expect(renderToStaticMarkup(<ScreenshotButton onImage={() => {}} />)).toContain(`Screenshot (${keys})`);
+  } finally {
+    if (was) Object.defineProperty(navigator, "platform", was);
+    else delete (navigator as { platform?: string }).platform;
+  }
+});

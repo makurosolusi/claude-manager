@@ -117,7 +117,7 @@ describe("the box's buttons sit in one row or two", () => {
     const html = box({ working: true, options: createElement("span", null, "OPTIONS") });
     const bar = html.slice(html.indexOf("data-composer-bar"), html.indexOf("</textarea>") > html.indexOf("data-composer-bar") ? undefined : html.length);
     expect(html).toContain("@container/box");
-    expect(bar).not.toContain("flex-wrap");
+    expect(/data-composer-bar="" class="([^"]*)"/.exec(html)![1]).not.toContain("flex");
     expect(bar).toMatch(/row-start-1[^"]*@\[64rem\]\/box:col-start-2[^"]*"><div class="flex min-w-0 flex-1[^"]*"><span>OPTIONS/);
     // Every button group starts on the second row and joins the first one only in a wide box.
     expect(bar.match(/row-start-2 [^"]*@\[64rem\]\/box:row-start-1|row-start-2 @\[64rem\]\/box:row-start-1/g)).toHaveLength(4);
@@ -125,13 +125,19 @@ describe("the box's buttons sit in one row or two", () => {
 });
 
 describe("a 320 px phone: the mic never covers the camera", () => {
-  test("under 22rem the switch also spans the voice column, the gaps close and the text actions stack", () => {
-    const html = box({ working: true });
-    // Spanning only the last two columns widened an empty cell by the switch's width, at the mic's cost.
-    expect(html).toMatch(/class="[^"]*@max-\[22rem\]\/box:col-span-3 @max-\[22rem\]\/box:col-start-3 [^"]*"><span class="group\/tip[^>]*><span role="radiogroup"/);
-    expect(html).toMatch(/data-composer-bar="" class="[^"]* @max-\[22rem\]\/box:gap-x-0 [^"]*"/);
-    expect(html).toContain("@max-[22rem]/box:col-span-2 ");
-    expect(html).toContain("empty:hidden @max-[22rem]/box:flex-col ");
+  test("under 22rem options, switch and buttons each take a row, so nothing above the buttons sizes their columns", () => {
+    const html = box({ working: true, options: createElement("span", null, "OPTIONS") });
+    // Full-width rows span the flexible column, which keeps them out of the button columns' widths.
+    expect(html).toMatch(/class="[^"]*row-start-1 [^"]*@max-\[22rem\]\/box:col-span-5 [^"]*"><div class="flex min-w-0 flex-1[^"]*"><span>OPTIONS/);
+    expect(html).toMatch(/class="[^"]*@max-\[22rem\]\/box:col-span-5 @max-\[22rem\]\/box:col-start-1 @max-\[22rem\]\/box:row-start-2 [^"]*"><span class="group\/tip[^>]*><span role="radiogroup"/);
+    // The three button slots (+ and camera, voice, Send) move together to the third row.
+    const slots = [...html.matchAll(/class="(col-start-[135] row-start-2 [^"]*)"/g)].map((m) => m[1]!);
+    expect(slots).toHaveLength(3);
+    for (const slot of slots) expect(slot).toContain("@max-[22rem]/box:row-start-3 ");
+    expect(slots[1]).toContain("@max-[22rem]/box:[&amp;&gt;span]:flex-wrap ");
+    // One of each control in the DOM.
+    expect(html.match(/role="radiogroup"/g)).toHaveLength(1);
+    expect(html.match(/OPTIONS/g)).toHaveLength(1);
   });
 
   test("recording there puts the time under the stop icon", async () => {

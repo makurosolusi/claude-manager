@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 import { ScreenshotEditor } from "@/components/screenshot.editor.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { captureFrame } from "@/lib/screenshot.capture.ts";
-import { SCREENSHOT_KEY_LABEL } from "@/lib/screenshot.keys.ts";
+import { screenshotKeyLabel } from "@/lib/screenshot.keys.ts";
 import { secureHint, type SecureEnv } from "@/lib/secure.context.ts";
 import { registerScreenshot } from "@/lib/screenshot.registry.ts";
 import type { Source } from "@/lib/screenshot.render.ts";
@@ -53,7 +53,7 @@ export function ScreenshotButton({ onImage, className = "" }: Props) {
   return (
     <>
       <input ref={picker} type="file" accept="image/*" hidden onChange={(e) => { void open(e.target.files?.[0]); e.target.value = ""; }} />
-      <Tooltip side="top" content={SAY().tip(SCREENSHOT_KEY_LABEL)}>
+      <Tooltip side="top" content={SAY().tip(screenshotKeyLabel(typeof navigator === "undefined" ? "" : navigator.platform))}>
         <button ref={btn} type="button" aria-label={SAY().take} onClick={() => void start()} className={className}><Camera aria-hidden className="size-4" /></button>
       </Tooltip>
       {notice && (
