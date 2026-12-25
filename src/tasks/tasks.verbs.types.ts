@@ -12,6 +12,8 @@ export interface TasksListArgs {
   q?: string;
   /** `only`: research and plan documents; `hide`: everything else. Absent: both. */
   docs?: "only" | "hide";
+  /** `hide`: leaves out the owner's requests themselves, and each row says where it comes from. */
+  requests?: "hide";
   /** 1-200, default 50. */
   limit?: number;
   /** `"<updatedAt>:<id>"` from the previous page's `next`. */

@@ -1,5 +1,5 @@
 // One task of the Tasks card as a smart row: the same places as a request's row, with its one move, Ask and "⋯".
-import { CircleCheck, CircleSlash, Eye, Hourglass, Loader, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Bot, CircleCheck, CircleSlash, Eye, FileText, Hourglass, Loader, NotebookText, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { NowRow, Step, Topic } from "../../board/board.types.ts";
 import { STUCK_WHY } from "../../tasks/tasks.types.ts";
 import { AskButton, CardActions, TAP, type CardMenuItem } from "@/components/card.actions.tsx";
@@ -30,6 +30,23 @@ export const endedLine = (d: { cancelled?: boolean; at: number | null | undefine
   const word = d.cancelled ? t.cancelled : t.done;
   return d.at == null ? word : t.ended(word, Math.max(0, now - d.at));
 };
+
+/** Where the task comes from, on one line. An older host does not say: the request's tag, unless the title already names it. */
+function originOf(step: Step, name: string, topic: Topic | undefined) {
+  const t = TASK_WORDS();
+  const { from } = step;
+  // A topic the title already names would leave a lone dot.
+  if (!from) return topic && rowName(name, topic.name) !== name ? <TopicTag topic={topic} hidePaths={undefined} /> : undefined;
+  if (from.kind === "own") return undefined;
+  if (from.kind === "request") return <TopicTag topic={{ name: from.title, hue: topic?.hue }} hidePaths={undefined} about={t.fromRequest} />;
+  const [Icon, text] = from.kind === "plan" ? [FileText, t.fromPlan(from.title)] : from.kind === "notes" ? [NotebookText, t.fromNotes] : [Bot, t.byManager];
+  return (
+    <span title={text} className="flex min-w-0 items-center gap-1.5">
+      <Icon aria-hidden className="size-3 shrink-0" />
+      <span className="min-w-0 truncate">{text}</span>
+    </span>
+  );
+}
 
 /** The one sentence. `his`: the task is in the "Needs you" list, so the result is the owner's to look at. */
 function sentenceOf(item: TaskItem, his: boolean, now: number): { text: string; tone: ToneKey; Icon: LucideIcon } {
@@ -86,8 +103,7 @@ export function TaskRow({ item, now, his, topic, run, onAsk, onMove, onReopen }:
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
       <SmartRow
         name={name}
-        // A topic the title already names would leave a lone dot.
-        sub={topic && rowName(name, topic.name) !== name ? <TopicTag topic={topic} hidePaths={undefined} /> : undefined}
+        sub={originOf(step, name, topic)}
         sentence={sentenceOf(item, his, now)}
         still={still && {
           at: still.since, full: fullDate(still.since),

@@ -32,11 +32,16 @@ import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 /** How many rows one page of the card lists; "See all work" opens the Tasks tab. */
 export const PART_TOP = SHOW_MORE_WIDGET;
 
-/** The team's queue: what comes next, what the manager still checks, what is stuck, what runs and what is done. What is parked on the owner is in none: the Needs you card has it. */
+/**
+ * The team's queue: what comes next, what the manager still checks, what is stuck, what runs and what is done. What is parked on the
+ * owner is in none (the Needs you card has it), nor are his requests themselves (My requests has them); `yours`: one of those is open.
+ */
 export function workSummary(board: Pick<Board, "steps">) {
-  const of = (state: Step["state"]) => board.steps.filter((s) => s.state === state && (state === "done" || state === "doing" || !s.parked));
+  const team = board.steps.filter((s) => s.from?.kind !== "own");
+  const of = (state: Step["state"]) => team.filter((s) => s.state === state && (state === "done" || state === "doing" || !s.parked));
   const [next, check, stuck, doing, done] = [of("next"), of("review"), of("blocked"), of("doing"), of("done")];
-  return { next, check, stuck, doing, done, waiting: next.length + check.length + stuck.length };
+  const yours = board.steps.some((s) => s.from?.kind === "own" && s.state !== "done");
+  return { next, check, stuck, doing, done, yours, waiting: next.length + check.length + stuck.length };
 }
 
 export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, TASK_WORDS().one, TASK_WORDS().many);
@@ -46,7 +51,7 @@ export function workMeta(board: Board | null, count?: CardCount): string {
   if (!board) return "";
   const w = workSummary(board);
   const t = TASK_WORDS();
-  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || t.queued;
+  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
 }
 
 /** The Tasks `status` filter each section's "See all work" link opens. */
@@ -55,7 +60,7 @@ export const WORK_STATUSES: Record<TaskSection, string> = { next: "todo", check:
 /** Finished tasks as read from the list; before it answers, the board's own done steps. */
 export function doneItems(rows: readonly DoneRow[] | null, board: readonly Step[]): TaskItem[] {
   if (!rows) return board.map((step) => ({ step, endedAt: step.movedAt ?? null }));
-  return rows.map((d) => ({ step: { id: d.id, text: d.title, state: "done", createdAt: d.createdAt }, cancelled: d.cancelled, endedAt: d.at }));
+  return rows.map((d) => ({ step: { id: d.id, text: d.title, state: "done", createdAt: d.createdAt, from: d.from }, cancelled: d.cancelled, endedAt: d.at }));
 }
 
 /** Moves a task and says so, with Undo. A task that moved meanwhile is left as it is. */
@@ -131,7 +136,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: Wo
         // Keyed by its number: a second one gets its own full time.
         <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: r.undo, onClick: notice.undo }}>{notice.text}</Toast>
       )}
-      {items.length === 0 ? <p className="text-xs text-muted-foreground">{t.queued}</p> : (
+      {items.length === 0 ? <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
         <>
           <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
             shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}

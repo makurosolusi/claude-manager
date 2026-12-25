@@ -10,7 +10,7 @@ import { CliError } from "../src/cli.error.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
-import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
 import { writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -67,6 +67,28 @@ describe("board verb", () => {
     expect(b.debt.map((d) => d.kind).sort()).toEqual(["question", "unverified"]);
     expect(b.debt.find((d) => d.kind === "question")?.text).toContain("Bash");
     expect(s.logs.join("\n")).toContain("no git debt");
+  });
+
+  test("each step says where it comes from; the task list can leave out his requests", async () => {
+    const s = setup();
+    const ask = s.task("Make the login", "todo", { source: "owner" });
+    const piece = s.task("Add the form", "todo", { parentId: ask.id });
+    const plan = s.task("Search plan", "todo", { kind: "plan" });
+    const planned = s.task("Index files", "todo", { parentId: plan.id });
+    const noted = s.task("Fix the note", "todo", { source: "brain" });
+    const own = s.task("Tidy the tests", "todo", { source: "auto" });
+    const b = await s.board.handlers.board!({ managerId: MID }, undefined as never);
+    const from = Object.fromEntries(b.steps.map((x) => [x.id, x.from]));
+    expect(from[`T-${ask.id}`]).toEqual({ kind: "own" });
+    expect(from[`T-${piece.id}`]).toEqual({ kind: "request", id: ask.id, title: "Make the login" });
+    expect(from[`T-${planned.id}`]).toEqual({ kind: "plan", title: "Search plan" });
+    expect(from[`T-${noted.id}`]).toEqual({ kind: "notes" });
+    expect(from[`T-${own.id}`]).toEqual({ kind: "manager" });
+    const list = listTasks(s.db, { managerId: MID, requests: "hide" });
+    expect(list.items.map((i) => i.id)).not.toContain(ask.id);
+    expect(list.items.find((i) => i.id === piece.id)!.from).toEqual(from[`T-${piece.id}`]!);
+    expect(list.counts.todo).toBe(5);
+    expect(listTasks(s.db, { managerId: MID }).items.map((i) => i.id)).toContain(ask.id);
   });
 
   test("an unknown manager is not_found", async () => {

@@ -1,4 +1,5 @@
 // The task system's shapes, shared by the host, the server and the web. Types and constants only, no node imports.
+import type { StepFrom } from "../board/board.types.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import type { ReportStatus, ResolveHow } from "../verify/verify.types.ts";
 
@@ -151,6 +152,8 @@ export interface TaskListItem extends Task {
   costUsd?: number | null;
   /** The newest run; null when the task has none. */
   lastRun?: TaskLastRun | null;
+  /** Only with `requests: "hide"`; absent from an older host. */
+  from?: StepFrom;
 }
 
 export type TaskCounts = Record<TaskStatus, number>;

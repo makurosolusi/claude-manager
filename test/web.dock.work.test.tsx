@@ -122,6 +122,39 @@ describe("asking about a task", () => {
   });
 });
 
+describe("where a task comes from", () => {
+  const own = step("T-1", "next", { text: "Make the login", from: { kind: "own" } });
+  const piece = step("T-2", "next", { text: "Add the form", from: { kind: "request", id: 1, title: "Make the login" } });
+
+  test("his request is not in the card while its pieces are, and the counts match", () => {
+    const b = board([own, piece, step("T-3", "done", { from: { kind: "own" } })]);
+    const out = work(b);
+    expect(out).toContain("Add the form");
+    expect(out).not.toContain('href="#/tasks?task=1"');
+    expect(out).not.toContain("Item 3");
+    expect(workSummary(b)).toMatchObject({ waiting: 1, done: [], yours: true });
+    expect(workMeta(b)).toBe("1 waiting for the team");
+  });
+
+  test("each origin has its words, in the title too", () => {
+    const out = work(board([
+      piece,
+      step("T-4", "next", { from: { kind: "plan", title: "Search plan" } }),
+      step("T-5", "next", { from: { kind: "notes" } }),
+      step("T-6", "next", { from: { kind: "manager" } }),
+    ]));
+    expect(out).toContain('title="From your request: Make the login"');
+    expect(out).toContain('<span class="sr-only">From your request: </span>Make the login');
+    for (const words of ["From plan: Search plan", "From project notes", "Made by the manager"]) expect(out).toContain(`title="${words}"`);
+  });
+
+  test("only his own requests open: the empty lines do not say there is nothing to do", () => {
+    const b = board([own]);
+    expect(text(work(b))).toContain("No tasks right now. Your requests are in My requests.");
+    expect(workMeta(b)).toBe("No tasks right now");
+  });
+});
+
 describe("what is done", () => {
   test("newest first with when each ended; before the list loads, the board's done tasks show", () => {
     const rows = doneRows([

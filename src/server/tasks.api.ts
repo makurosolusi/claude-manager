@@ -88,8 +88,10 @@ function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
   if (cursor && !/^\d{1,16}:\d{1,9}$/.test(cursor)) return fail("cursor must be the next value of the previous page");
   const docs = q.get("docs");
   if (docs && docs !== "only" && docs !== "hide") return fail("docs must be only or hide");
+  const requests = q.get("requests");
+  if (requests && requests !== "hide") return fail("requests must be hide");
   const pick = (k: string) => q.get(k)?.slice(0, ID_MAX) || undefined;
-  return { limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), docs: docs || undefined, cursor: cursor || undefined, visible: q.get("visible") === "1" || undefined };
+  return { requests: requests || undefined, limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), docs: docs || undefined, cursor: cursor || undefined, visible: q.get("visible") === "1" || undefined };
 }
 
 /** `tasks.timeline` (one project) or `tasks.timeline.projects` args from the query, or a 400. */

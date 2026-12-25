@@ -17,6 +17,8 @@ export const TASK_WORDS = words(
     made: { askedAgo: (span: string) => `Made ${span} ago`, askedYesterday: (time: string) => `Made yesterday ${time}`, askedOn: (date: string, span: string) => `Made ${date} · ${span} ago` },
     timeUsed: (used: number, usual: number) => `${fmtInt(used)} of about ${fmtInt(usual)} min`,
     open: "Open", resumed: "Back with the team.",
+    noneNow: "No tasks right now", yoursOnly: "No tasks right now. Your requests are in My requests.",
+    fromRequest: "From your request: ", fromPlan: (title: string) => `From plan: ${title}`, fromNotes: "From project notes", byManager: "Made by the manager",
   },
   {
     one: "tugas menunggu tim", many: "tugas menunggu tim", waiting: "menunggu tim", inProgress: (n) => `${fmtInt(n)} sedang dikerjakan`, queued: "Kosong",
@@ -29,5 +31,7 @@ export const TASK_WORDS = words(
     made: { askedAgo: (span) => `Dibuat ${span} lalu`, askedYesterday: (time) => `Dibuat kemarin ${time}`, askedOn: (date, span) => `Dibuat ${date} · ${span} lalu` },
     timeUsed: (used, usual) => `${fmtInt(used)} dari sekitar ${fmtInt(usual)} mnt`,
     open: "Buka", resumed: "Kembali ke tim.",
+    noneNow: "Belum ada tugas", yoursOnly: "Belum ada tugas sekarang. Permintaan Anda ada di My requests.",
+    fromRequest: "Dari permintaan: ", fromPlan: (title) => `Dari plan: ${title}`, fromNotes: "Dari catatan proyek", byManager: "Dibuat manager",
   },
 );

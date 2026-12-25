@@ -5,7 +5,15 @@ import type { WorkView } from "./work.state.ts";
 
 export type StepState = "done" | "doing" | "review" | "next" | "blocked";
 
-/** One checklist row: a task of this manager. `id` = `T-<task id>`; `owner` = assignee name, else role; `why` = the task's why. */
+/** Where a task comes from: the owner's request itself, a piece of one, a plan or research file, the project notes, or the manager. */
+export type StepFrom =
+  | { kind: "own" }
+  | { kind: "request"; id: number; title: string }
+  | { kind: "plan"; title: string }
+  | { kind: "notes" }
+  | { kind: "manager" };
+
+/** One checklist row:a task of this manager. `id` = `T-<task id>`; `owner` = assignee name, else role; `why` = the task's why. */
 export interface Step {
   id: string;
   text: string;
@@ -17,6 +25,8 @@ export interface Step {
   /** `movedAt`: its last run start or end, status change or decision, at least `createdAt`. Both absent from an older host. */
   createdAt?: number;
   movedAt?: number;
+  /** Absent from an older host, or when unreadable. */
+  from?: StepFrom;
 }
 
 /** Something running now: the manager itself, a worker or a background shell. `task` = "T-n title" for a worker with a task run. */
@@ -132,6 +142,7 @@ export interface BoardTask {
   createdAt?: number;
   /** From `movedTimes`; absent for a task that never moved. */
   movedAt?: number;
+  from?: StepFrom;
 }
 
 /** Git debt of one working directory; `unpushed` null = no upstream. */
