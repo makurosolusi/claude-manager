@@ -66,7 +66,7 @@ describe("the frame of the Agents page in Indonesian", () => {
   });
 
   test("the words the helpers build follow the language", () => {
-    expect(NAV_GROUPS[1]!.items[0]!.tabs!.map((t) => t.label)).toEqual(["Manager", "Agent", "Divisi", "Alat"]);
+    expect(NAV_GROUPS[1]!.items[0]!.tabs!.map((t) => t.label)).toEqual(["Manager", "Agen", "Divisi", "Alat"]);
     expect(NAV_GROUPS[1]!.items[0]!.action!.label).toBe("Rekrut");
     expect(AGENT_TABS[2].about).toStartWith("Biaya");
     expect(DETAIL_TABS[0].label).toBe("Ringkasan");
