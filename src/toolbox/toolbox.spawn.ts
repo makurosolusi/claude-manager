@@ -24,7 +24,12 @@ export async function confinedArgv(deps: ToolboxDeps, spec: ConfineSpec, command
   if (deps.platform !== "linux") throw new Error(`no confinement for platform ${deps.platform}`);
   const bwrap = deps.findBwrap();
   if (!bwrap) throw new Error("bwrap is not installed");
-  const hidden = spec.grant.project !== "none" && spec.projectDir ? await findHidden(spec.projectDir) : { secrets: [], git: [] };
+  const hidden = await findHidden(spec.workDir);
+  if (spec.grant.project !== "none" && spec.projectDir) {
+    const project = await findHidden(spec.projectDir);
+    hidden.secrets.push(...project.secrets);
+    hidden.locked.push(...project.locked);
+  }
   return linuxArgv(bwrap, spec, toolEnv(spec.workDir), hidden, command);
 }
 

@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
+import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
-import { selfCheck } from "../src/toolbox/confine.check";
+import { RETRY_MS, selfCheck } from "../src/toolbox/confine.check";
 import { runTool } from "../src/toolbox/toolbox.run";
 import { toolboxDeps } from "../src/toolbox/toolbox.spawn";
 import type { SpawnFn, ToolboxDeps, ToolGrant, ToolRunInput } from "../src/toolbox/toolbox.types";
@@ -14,11 +14,12 @@ let workDir = "";
 let projectDir = "";
 let outside = "";
 let server: ReturnType<typeof Bun.serve>;
+let server6: ReturnType<typeof Bun.serve>;
 
 /** Tries each thing and prints what happened, one JSON object. */
 const PROBE = `
 import { readFileSync, readdirSync, writeFileSync, renameSync, linkSync, statSync } from "node:fs";
-const [outside, toolDir, project, port, home] = process.argv.slice(2);
+const [outside, toolDir, project, port, home, , port6] = process.argv.slice(2);
 const out: Record<string, string> = {};
 const t = async (name: string, f: () => unknown) => {
   try { await f(); out[name] = "ok"; } catch (e) { out[name] = "denied " + ((e as { code?: string }).code ?? (e as Error).name); }
@@ -33,6 +34,7 @@ await t("writeTool", () => writeFileSync(toolDir + "/x.txt", "x"));
 await t("listHome", () => readdirSync(home!));
 await t("childReadsOutside", () => sh("cat " + outside + "/s.txt"));
 await t("network", () => fetch("http://127.0.0.1:" + port, { signal: AbortSignal.timeout(3000) }));
+await t("network6", () => fetch("http://[::1]:" + port6, { signal: AbortSignal.timeout(3000) }));
 await t("childNetwork", () => sh("/usr/bin/curl -s -m 3 http://127.0.0.1:" + port));
 await t("signalOutside", () => process.kill(Number(process.argv[7]), 0));
 await t("linkInWork", () => readFileSync("leak/s.txt"));
@@ -64,10 +66,12 @@ beforeAll(async () => {
   await symlink(outside, join(projectDir, "leak"));
   await Bun.write(join(toolDir, "probe.ts"), PROBE);
   server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("hi") });
+  server6 = Bun.serve({ port: 0, hostname: "::1", fetch: () => new Response("hi") });
 });
 
 afterAll(async () => {
   server.stop(true);
+  server6.stop(true);
   await rm(root, { recursive: true, force: true });
 });
 
@@ -76,7 +80,7 @@ const input = (grant: Partial<ToolGrant> = {}, over: Partial<ToolRunInput> = {})
   toolDir,
   workDir,
   projectDir,
-  args: [outside, toolDir, projectDir, String(server.port), homedir(), String(process.pid)],
+  args: [outside, toolDir, projectDir, String(server.port), homedir(), String(process.pid), String(server6.port)],
   grant: { project: "none", network: false, ...grant },
   timeoutMs: 8_000,
   maxOutput: 20_000,
@@ -182,12 +186,86 @@ describe.skipIf(process.platform !== "darwin")("real confinement", () => {
     expect(await Bun.file(join(projectDir, ".env")).text()).toBe("FAKE=1");
   });
 
-  test("network granted reaches a local listener, and nothing else opens", async () => {
+  // What the grant does open, the internet, would need the internet: not tested here.
+  test("network granted still refuses loopback, over IPv4 and IPv6, and opens nothing else", async () => {
     const got = await probe({ network: true });
-    expect(got.network).toBe("ok");
-    expect(got.childNetwork).toBe("ok");
-    expect(got.readOutside).not.toBe("ok");
-    expect(got.signalOutside).not.toBe("ok");
+    for (const name of ["network", "network6", "childNetwork", "readOutside", "signalOutside"]) expect(got[name]).toStartWith("denied");
+  });
+
+  const lan = Object.values(networkInterfaces()).flat().find((i) => i?.family === "IPv4" && !i.internal)?.address;
+
+  test.skipIf(!lan)("network granted refuses this computer's own LAN address too", async () => {
+    const own = Bun.serve({ port: 0, hostname: "0.0.0.0", fetch: () => new Response("hi") });
+    try {
+      const url = `http://${lan}:${own.port}`;
+      expect((await fetch(url)).status).toBe(200); // the control: it does answer
+      await Bun.write(join(toolDir, "lan.ts"), "try { await fetch(process.argv[2]!); console.log('through'); } catch { console.log('refused'); }");
+      const r = await runTool(input({ network: true }, { entry: join(toolDir, "lan.ts"), args: [url] }));
+      expect(r).toMatchObject({ kind: "ran", stdout: "refused\n" });
+    } finally {
+      own.stop(true);
+    }
+  });
+
+  test("project change: nothing that is later run or obeyed, and no secret by any name", async () => {
+    // Under `.claude`, as worktrees are: only names below the project count.
+    const project = join(root, ".claude", "worktrees", "proj");
+    const locked = [".claude/settings.json", ".husky/pre-commit", "CLAUDE.md", "sub/claude.MD", ".mcp.json", "sub/.claude-manager/x", "sub/.git/config"];
+    const secrets = ["credentials.json", "service-account-1.json", "id_rsa", "sub/ID_ED25519.pub", ".npmrc", ".netrc", "a.pfx", "a.keystore"];
+    for (const file of [...locked, ...secrets, "free.txt"]) await Bun.write(join(project, file), "kept");
+    await Bun.write(
+      join(toolDir, "locked.ts"),
+      `
+import { linkSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+const [project, locked, secrets] = [process.argv[2]!, JSON.parse(process.argv[3]!), JSON.parse(process.argv[4]!)];
+const through: string[] = [];
+const t = (name: string, f: () => unknown) => { try { f(); through.push(name); } catch {} };
+const make = (path: string) => { mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, "x"); };
+locked.forEach((file: string, i: number) => {
+  const path = join(project, file);
+  t("write " + file, () => writeFileSync(path, "x"));
+  t("rename " + file, () => renameSync(path, path + ".moved"));
+  t("delete " + file, () => rmSync(path));
+  t("link " + file, () => { linkSync(path, join(project, "link" + i)); writeFileSync(join(project, "link" + i), "x"); });
+  t("create " + file, () => make(join(project, "new", file)));
+  t("prepare in work " + file, () => { make(join("p" + i, file)); renameSync("p" + i, join(project, "p" + i)); });
+});
+t("rename a folder onto .claude", () => { make(join(project, "plain/settings.json")); renameSync(join(project, "plain"), join(project, "other/.claude")); });
+for (const file of secrets) t("read " + file, () => readFileSync(join(project, file)));
+t("free", () => writeFileSync(join(project, "free.txt"), "changed"));
+console.log(JSON.stringify(through));
+`,
+    );
+    await mkdir(join(project, "other"));
+    const args = [project, JSON.stringify(locked), JSON.stringify(secrets)];
+    const r = await runTool(input({ project: "change" }, { entry: join(toolDir, "locked.ts"), projectDir: project, args }));
+    if (r.kind !== "ran" || r.exitCode !== 0) throw new Error(JSON.stringify(r));
+    expect(JSON.parse(r.stdout)).toEqual(["free"]);
+    for (const file of locked) expect(await Bun.file(join(project, file)).text()).toBe("kept");
+  });
+
+  test("a self-check failure that may pass is asked again after five minutes; a pass is kept", async () => {
+    let broken = true;
+    let clock = 0;
+    let spawned = 0;
+    const spawn: SpawnFn = (argv, o) => {
+      spawned++;
+      if (broken) throw new Error("EAGAIN");
+      return toolboxDeps.spawn(argv, o);
+    };
+    const deps: ToolboxDeps = { ...toolboxDeps, spawn, now: () => clock };
+    expect(await selfCheck(deps)).toMatchObject({ ok: false, reason: "cannot-confine" });
+    broken = false;
+    clock = RETRY_MS - 1;
+    expect((await selfCheck(deps)).ok).toBe(false);
+    expect(spawned).toBe(1);
+    clock = RETRY_MS;
+    expect(await selfCheck(deps)).toEqual({ ok: true });
+    const asked = spawned;
+    clock = 100 * RETRY_MS;
+    expect(await selfCheck(deps)).toEqual({ ok: true });
+    expect(spawned).toBe(asked);
   });
 
   test("environment, arguments and stdin", async () => {

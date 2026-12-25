@@ -1,5 +1,12 @@
 /** What one tool script may reach. Everything not granted here is refused by the operating system. */
-export interface ToolGrant { project: "none" | "read" | "change"; network: boolean }
+export interface ToolGrant {
+  project: "none" | "read" | "change";
+  /**
+   * Outbound network, not this computer: macOS refuses loopback and the computer's own addresses (other machines on the
+   * LAN stay reachable). Linux cannot separate them (`--share-net`): a granted tool reaches every server on this computer.
+   */
+  network: boolean;
+}
 
 export interface ToolRunInput {
   /** Absolute path of the script (.ts, .js or .sh), inside `toolDir`. */

@@ -70,17 +70,24 @@ async function probe(deps: ToolboxDeps): Promise<CheckResult> {
   }
 }
 
-const cache = new WeakMap<SpawnFn, Map<string, Promise<CheckResult>>>();
+/** How long a failure that may be passing (a timeout, a program that would not start) is believed. */
+export const RETRY_MS = 5 * 60_000;
 
-/** Proves on this computer that the confinement holds; answered once per process. */
+interface Cached { result: Promise<CheckResult>; until: number }
+const cache = new WeakMap<SpawnFn, Map<string, Cached>>();
+
+/** Proves on this computer that the confinement holds. A pass and "already-confined" last as long as the process. */
 export function selfCheck(deps: ToolboxDeps): Promise<CheckResult> {
   const key = `${deps.platform} ${deps.runtime}`;
-  const known = cache.get(deps.spawn) ?? new Map<string, Promise<CheckResult>>();
+  const known = cache.get(deps.spawn) ?? new Map<string, Cached>();
   cache.set(deps.spawn, known);
-  let result = known.get(key);
-  if (!result) {
-    result = probe(deps).catch((err) => cannot(`self-check on ${deps.platform}: ${err instanceof Error ? err.message : String(err)}`));
-    known.set(key, result);
-  }
-  return result;
+  const cached = known.get(key);
+  if (cached && deps.now() < cached.until) return cached.result;
+  const result = probe(deps).catch((err) => cannot(`self-check on ${deps.platform}: ${err instanceof Error ? err.message : String(err)}`));
+  const entry: Cached = { result, until: Infinity };
+  known.set(key, entry);
+  return result.then((r) => {
+    if (!r.ok && r.reason === "cannot-confine") entry.until = deps.now() + RETRY_MS;
+    return r;
+  });
 }
