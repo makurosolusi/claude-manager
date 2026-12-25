@@ -58,6 +58,18 @@ async function finish({ reg, log }: NextDeps, old: ManagerRecord, id: string, ta
 }
 
 /**
+ * Only one of the two goes on: the replaced chat is put to sleep as an idle one is; his next message still wakes it. A turn that got
+ * in first is left to run. Takes the chat's writer lock, so call it after `finish`, outside that lock.
+ */
+async function retire({ reg, log }: NextDeps, id: string): Promise<void> {
+  try {
+    if (!(await reg.stopWhenQuiet(id, "reaped")) && reg.list().find((m) => m.id === id)?.pid != null) log(`manager ${id}: handed over but busy again, left running`);
+  } catch (err) {
+    log(`manager ${id}: putting it to sleep after its hand-over failed: ${msg(err)}`);
+  }
+}
+
+/**
  * At start, before anything is sent: a hand-over the last host died in. The new chat was told (it works, or has a conversation): it is
  * finished. It was not: requests and questions go back, and the new chat goes.
  * From here on the registry can also move a chat that got too long by itself, and has the task store at hand for it (host.condense.ts).
@@ -70,8 +82,10 @@ export async function settleHandOvers(d: NextDeps): Promise<void> {
       const old = reg.list().find((m) => m.id === fresh.takesOver);
       if (!old) continue; // forgotten since: the new chat has everything there is
       const told = fresh.transcriptPath !== null || reg.workNow(fresh.id).working;
-      if (told) await reg.locks.withWriter(old.id, () => finish(d, old, fresh.id, old.note));
-      else {
+      if (told) {
+        await reg.locks.withWriter(old.id, () => finish(d, old, fresh.id, old.note));
+        await retire(d, old.id);
+      } else {
         moveOpenWork(db, fresh.id, old.id);
         reg.linkChats(old.id, null);
         await reg.forget(fresh.id);
@@ -97,8 +111,8 @@ export async function goOnInNew(d: NextDeps, id: string): Promise<ManagerRecord>
   if (no) throw conflict(no);
   // Started outside the old chat's lock: at the cap the start may have to put that chat to sleep.
   const fresh = await reg.start({ cwd: was.cwd, agent: was.agent, separate: true, ...(was.model ? { model: was.model } : {}), ...(was.workspace ? { workspace: true } : {}) });
-  return reg.locks.withWriter(id, async () => {
-    const old = reg.list().find((m) => m.id === id);
+  const next = await reg.locks.withWriter(id, async () => {
+    const old =reg.list().find((m) => m.id === id);
     const already = old && nextOf(old); // a second click that came in meanwhile
     const why = already ? null : old ? notNow(d, old) : "This chat was closed meanwhile.";
     if (!old || already || why) {
@@ -135,4 +149,6 @@ export async function goOnInNew(d: NextDeps, id: string): Promise<ManagerRecord>
     d.log(`manager ${id}: goes on in ${fresh.id} (${work.requests.length} requests, ${work.questions.length} questions, ${work.unfiled} messages moved)`);
     return reg.status(fresh.id).manager;
   });
+  await retire(d, id);
+  return next;
 }
