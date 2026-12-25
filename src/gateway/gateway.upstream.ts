@@ -4,7 +4,7 @@ import { fetchModelIds, mapModel, modelsPrefixes, suggestModels } from "./gatewa
 import { toOpenAI, withoutImages } from "./gateway.request.ts";
 import { noteFailure } from "./gateway.failures.ts";
 import { countTokens } from "./gateway.local.ts";
-import { learnFail, learnOk, limitKey, readLimits, tooBig, writeLimits, type LimitsState } from "./gateway.limits.ts";
+import { failPoint, learnFail, learnOk, limitKey, readLimits, realTokens, tooBig, writeLimits, type LimitsState } from "./gateway.limits.ts";
 import { anthropicError, contextExceeded, fromOpenAI, NETWORK_FAILURE, promptTooLong, type UpstreamError } from "./gateway.response.ts";
 import { translateStream } from "./gateway.stream.ts";
 import type { AnthropicRequest, OpenAIChatRequest, OpenAIChatResponse } from "./gateway.types.ts";
@@ -111,11 +111,19 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
       console.warn(`gateway: connection limits not saved: ${err instanceof Error ? err.message : String(err)}`);
     }
   };
+  /** One line per "too large" answer, to diagnose from: never upstream text, token, fingerprint or URL. */
+  const logRefusal = (by: number | "local", tokens: number) =>
+    console.warn(`gateway: connection ${e.id} refused a prompt as too large (${by}): ~${tokens} estimated tokens, known limit ${failPoint(readLimits().limits[limitK])?.tokens ?? "none"}`);
   /** An upstream failure: remembered for the turn's cause, and learned from when it says the prompt was too large. */
   const failed = (status: number, upstream: UpstreamError | null, retryAfter?: string | null): Response => {
-    const a = anthropicError(status, upstream, retryAfter);
+    const r = readLimits().limits[limitK];
+    const size = { tokens: realTokens(r, est), okTokens: r?.okTokens ?? null };
+    const a = anthropicError(status, upstream, retryAfter, size);
     noteFailure({ entryId: e.id, at: Date.now(), kind: status === NETWORK_FAILURE ? "network" : "status", status: status === NETWORK_FAILURE ? null : status, type: a.body.error.type });
-    if (limitK && contextExceeded(status, upstream)) learn((s) => learnFail(s, limitK, est, Date.now()));
+    if (limitK && a.sizeRefusal) {
+      if (a.learnable) learn((s) => learnFail(s, limitK, est, Date.now()));
+      logRefusal(status, size.tokens);
+    }
     return new Response(JSON.stringify(a.body), { status: a.status, headers: a.headers });
   };
   // The answer names the provider model that served it: Claude Code logs that name, so ingest prices the turn on it
@@ -125,8 +133,12 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
     model = mapModel(requested, await tierMap(e, o.mem, o.fetch, o.signal));
     const key = `${routeKey(e)}\0${model}`;
     limitK = limitKey(e.id, entryFp(e), model);
-    // A prompt at or over a size this provider just refused would be refused again: answer at once (24 h backstop).
-    if (tooBig(readLimits().limits[limitK], est, Date.now())) return promptTooLong();
+    // A prompt at or over a size this provider just refused would be refused again: answer at once (1 h backstop).
+    const known = readLimits().limits[limitK];
+    if (tooBig(known, est, Date.now())) {
+      logRefusal("local", realTokens(known, est));
+      return promptTooLong();
+    }
     let sent: OpenAIChatRequest;
     let asked = body;
     const send = async () => {

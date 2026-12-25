@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { compactWindow, learnFail, learnOk, MIN_WINDOW, readLimits, tooBig, writeLimits, type LimitsState } from "../src/gateway/gateway.limits.ts";
+import { compactWindow, learnFail, learnOk, MIN_WINDOW, readLimits, smallContext, tooBig, writeLimits, type LimitsState } from "../src/gateway/gateway.limits.ts";
 
 const H = 3_600_000;
 const empty = (): LimitsState => ({ version: 1, limits: {} });
@@ -10,24 +10,71 @@ const empty = (): LimitsState => ({ version: 1, limits: {} });
 describe("learnOk / learnFail", () => {
   test("ok keeps the largest prompt and averages the real/estimated ratio", () => {
     const s = empty();
-    expect(learnOk(s, "k", 1000, 1500, 1)).toBe(true);
-    expect(s.limits.k).toMatchObject({ okTokens: 1500, ratio: 1.5, failTokens: null });
-    learnOk(s, "k", 1000, 1000, 2);
-    expect(s.limits.k!.okTokens).toBe(1500);
+    expect(learnOk(s, "k", 10_000, 15_000, 1)).toBe(true);
+    expect(s.limits.k).toMatchObject({ okTokens: 15_000, ratio: 1.5, failTokens: null });
+    learnOk(s, "k", 10_000, 10_000, 2);
+    expect(s.limits.k!.okTokens).toBe(15_000);
     expect(s.limits.k!.ratio).toBeCloseTo(1.35, 5);
+  });
+
+  test("a request under 10000 estimated tokens raises okTokens but never samples the ratio", () => {
+    const s = empty();
+    learnOk(s, "k", 5, 14, 1);
+    expect(s.limits.k).toMatchObject({ okTokens: 14, ratio: null });
+    learnOk(s, "k", 9_999, 30_000, 2);
+    expect(s.limits.k).toMatchObject({ okTokens: 30_000, ratio: null });
+  });
+
+  test("fail points within the hour keep the smaller; an older one is replaced", () => {
+    const s = empty();
+    learnFail(s, "k", 120_000, 0);
+    learnFail(s, "k", 180_000, H - 1);
+    expect(s.limits.k).toMatchObject({ failTokens: 120_000, failAt: H - 1 });
+    learnFail(s, "k", 180_000, 2 * H - 1);
+    expect(s.limits.k).toMatchObject({ failTokens: 180_000, failAt: 2 * H - 1 });
+    expect(tooBig(s.limits.k, 125_000, 2 * H)).toBe(false);
   });
 
   test("fail records the smallest real size (estimate times ratio); a bigger success clears it", () => {
     const s = empty();
-    learnOk(s, "k", 100, 200, 1); // ratio 2
-    learnFail(s, "k", 5000, 2);
-    expect(s.limits.k!.failTokens).toBe(10000);
-    learnFail(s, "k", 9000, 3);
-    expect(s.limits.k!.failTokens).toBe(10000);
-    learnFail(s, "k", 4000, 4);
-    expect(s.limits.k!.failTokens).toBe(8000);
-    learnOk(s, "k", 5000, 8000, 5);
+    learnOk(s, "k", 10_000, 20_000, 1); // ratio 2
+    learnFail(s, "k", 50_000, 2);
+    expect(s.limits.k!.failTokens).toBe(100_000);
+    learnFail(s, "k", 90_000, 3);
+    expect(s.limits.k!.failTokens).toBe(100_000);
+    learnFail(s, "k", 40_000, 4);
+    expect(s.limits.k!.failTokens).toBe(80_000);
+    learnOk(s, "k", 50_000, 80_000, 5);
     expect(s.limits.k!.failTokens).toBeNull();
+  });
+
+  test("a size at or below an accepted one is never stored as a fail point", () => {
+    const s = empty();
+    learnOk(s, "k", 82_000, 82_000, 1);
+    expect(learnFail(s, "k", 27_000, 2)).toBe(false);
+    expect(learnFail(s, "k", 82_000, 2)).toBe(false);
+    expect(s.limits.k!.failTokens).toBeNull();
+  });
+
+  test("a success neither refreshes a fail point's time nor keeps it alive", () => {
+    const s = empty();
+    learnFail(s, "o1|fp|m", 180_000, 0);
+    learnOk(s, "o1|fp|m", 100, 100, H - 1);
+    expect(s.limits["o1|fp|m"]).toMatchObject({ failTokens: 180_000, failAt: 0 });
+    expect(tooBig(s.limits["o1|fp|m"], 200_000, H)).toBe(false);
+    learnOk(s, "o1|fp|m", 100, 100, 7 * 24 * H - 1);
+    expect(compactWindow(s, "o1", "fp", 7 * 24 * H)).toBeNull();
+  });
+
+  test("a stored fail point without its own time, or not above an accepted size, counts nowhere and is dropped", () => {
+    for (const bad of [{ okTokens: 10, failTokens: 27_000 }, { okTokens: 82_000, failTokens: 27_000, failAt: 0 }]) {
+      const s: LimitsState = { version: 1, limits: { "o1|fp|m": { ...bad, ratio: 1, at: 0 } } };
+      expect(tooBig(s.limits["o1|fp|m"], 90_000, 1)).toBe(false);
+      expect(compactWindow(s, "o1", "fp", 1)).toBeNull();
+      expect(smallContext(s, "o1", "fp", 1)).toBeNull();
+      learnOk(s, "o1|fp|m", 5, 5, 2);
+      expect(s.limits["o1|fp|m"]).toMatchObject({ okTokens: bad.okTokens, failTokens: null });
+    }
   });
 
   test("nonsense numbers change nothing", () => {
@@ -62,15 +109,15 @@ describe("compactWindow", () => {
 });
 
 describe("tooBig", () => {
-  test("only at or over the fail point, and only for 24 h", () => {
+  test("only at or over the fail point, and only for 1 h", () => {
     const s = empty();
-    learnOk(s, "k", 100, 150, 0); // ratio 1.5
-    learnFail(s, "k", 1000, 0); // fail at 1500
+    learnOk(s, "k", 10_000, 15_000, 0); // ratio 1.5
+    learnFail(s, "k", 100_000, 0); // fail at 150000
     const r = s.limits.k;
-    expect(tooBig(r, 999, 1)).toBe(false);
-    expect(tooBig(r, 1000, 1)).toBe(true);
-    expect(tooBig(r, 2000, 24 * H - 1)).toBe(true);
-    expect(tooBig(r, 2000, 24 * H)).toBe(false);
+    expect(tooBig(r, 99_999, 1)).toBe(false);
+    expect(tooBig(r, 100_000, 1)).toBe(true);
+    expect(tooBig(r, 200_000, H - 1)).toBe(true);
+    expect(tooBig(r, 200_000, H)).toBe(false);
     expect(tooBig(undefined, 2000, 1)).toBe(false);
     expect(tooBig({ okTokens: 5, failTokens: null, ratio: null, at: 0 }, 2000, 1)).toBe(false);
   });
