@@ -1,9 +1,11 @@
 import type { ToolboxReach, ToolCase } from "./store.types.ts";
 
 interface Leftover {
-  /** How many of its processes could not be ended; absent when none. */
-  survivors?: number;
+  /** How many of its processes could not be ended; absent when none, `true` when the caller may not learn the number. */
+  survivors?: number | true;
 }
+
+export const OUTPUT_HIDDEN = "The output is hidden, because the tool uses the web and your role may not.";
 
 /** A plain sentence saying why there is no result. Without `ran` nothing was started. */
 export interface ToolRefusal extends Leftover {
@@ -30,14 +32,24 @@ export interface ToolRunReply extends Leftover {
 export interface ToolCaseReply {
   n: number;
   ok: boolean;
-  exitCode: number;
   timedOut: boolean;
-  /** Only for the first failing cases. */
+  /** Absent in a hidden test, which has `exitExpected` instead: a tool can put what it read into the number. */
+  exitCode?: number;
+  exitExpected?: boolean;
+  /** Only for the first failing cases, never in a hidden test. */
   stdout?: string;
   stderr?: string;
 }
 
-export interface ToolTestReply extends Leftover { runId: string; id: string; version: number; ok: boolean; cases: ToolCaseReply[] }
+export interface ToolTestReply extends Leftover {
+  runId: string;
+  id: string;
+  version: number;
+  ok: boolean;
+  cases: ToolCaseReply[];
+  /** The tool uses the web and the caller's role may not: the caller learns only how each case ended. */
+  hidden?: true;
+}
 
 export interface ToolProposeArgs {
   argv: string[];
@@ -53,4 +65,6 @@ export interface ToolsVerbs {
   "tools.test": { args: { argv: string[]; cwd: string }; result: ToolRefusal | ToolTestReply };
   "tools.propose": { args: ToolProposeArgs; result: ToolRefusal | { id: string; version: number; sha256: string } };
   "tools.review": { args: { argv: string[]; cwd: string }; result: ToolRefusal | { id: string; version: number; ok: boolean } };
+  /** The dashboard's alone: `key` is this boot's dashboard key, `by` the owner's display name for the history. */
+  "tools.owner": { args: { action: "archive" | "restore"; id: string; by: string; key?: string }; result: ToolRefusal | { ok: true } };
 }

@@ -4,7 +4,7 @@ import { hostCall, HostCallError, HostDownError } from "../host/host.client.ts";
 import { MAX_LINE_BYTES } from "../host/host.socket.io.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { readToolFolder } from "../toolbox/toolbox.folder.ts";
-import type { ToolRefusal, ToolRunReply, ToolTestReply } from "../toolbox/toolbox.host.types.ts";
+import { OUTPUT_HIDDEN, type ToolCaseReply, type ToolRefusal, type ToolRunReply, type ToolTestReply } from "../toolbox/toolbox.host.types.ts";
 import type { Command } from "./command.types.ts";
 import { asData, listText, runsText, showText, survivorsText } from "./tools.view.ts";
 
@@ -67,14 +67,18 @@ function printRun(r: ToolRunReply): number {
   return r.exitCode;
 }
 
+const exitText = (c: ToolCaseReply) =>
+  c.exitCode === undefined ? `exit code ${c.exitExpected ? "as expected" : "not the expected one"}` : `exit ${c.exitCode}`;
+
 function printTest(r: ToolTestReply): number {
   const lines = r.cases.flatMap((c) => [
-    `case ${c.n}: ${c.ok ? "ok" : `FAILED (exit ${c.exitCode}${c.timedOut ? ", timed out" : ""})`}`,
+    `case ${c.n}: ${c.ok ? "ok" : `FAILED (${exitText(c)}${c.timedOut ? ", timed out" : ""})`}`,
     ...(c.stdout ? [c.stdout] : []),
     ...(c.stderr ? [`--- stderr ---\n${c.stderr}`] : []),
   ]);
   console.log(asData(`test of tool ${r.id} v${r.version}`, lines.join("\n")));
   console.log(r.ok ? "All cases passed." : "Some cases failed.");
+  if (r.hidden) console.log(OUTPUT_HIDDEN);
   if (r.survivors) console.log(survivorsText(r.survivors));
   return r.ok ? 0 : 1;
 }
@@ -112,7 +116,8 @@ async function dispatch(argv: string[]): Promise<number> {
     console.log(`Saved: ${done.id} v${done.version} ${done.ok ? "passed the review" : "was sent back; it needs changed content in a new version"}.`);
     return 0;
   }
-  if (sub && ["approve", "share", "archive", "restore"].includes(sub)) throw refusal(`\`tools ${sub}\` is not available to anybody yet.`);
+  if (sub === "archive" || sub === "restore") throw refusal(`\`tools ${sub}\` is not a command: only the owner decides that, on the Tools page.`);
+  if (sub === "approve" || sub === "share") throw refusal(`\`tools ${sub}\` is not available to anybody yet.`);
   if (sub === "list" && rest.every((a) => a === "--json")) console.log(listText(rest.length > 0));
   else if (sub === "runs" && rest.length <= 1) console.log(runsText(rest[0]));
   else if (sub === "show" && rest[0]) {

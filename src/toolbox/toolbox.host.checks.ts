@@ -31,9 +31,11 @@ export function toolProject(cwd: string): string {
   return `${basename(root)}-${new Bun.CryptoHasher("sha256").update(root).digest("hex").slice(0, 8)}`;
 }
 
+export const deviceId = (): string => new Bun.CryptoHasher("sha256").update(hostname()).digest("hex").slice(0, 12);
+
 /** Who did it, from the permit alone. No `agentId` is the main agent, whatever `agentType` says. */
 export function actorOf(p: Permit): Actor {
-  const device = new Bun.CryptoHasher("sha256").update(hostname()).digest("hex").slice(0, 12);
+  const device = deviceId();
   return p.agentId
     ? { agentType: p.agentType || "unknown", managerId: p.managerId, agentId: p.agentId, device }
     : { agentType: p.agentType || "manager", managerId: p.managerId, session: p.session, device };
@@ -72,29 +74,37 @@ export function isStored(permit: Permit, loaded: LoadedVersion, events: HistoryE
   return loaded.sha256 === permit.sha256 && sameReach(permit.reach!, reach) && sameReach(loaded.manifest.reach, reach);
 }
 
-/** The history must be the host's own and whole, and the tool in use. */
-export function checkHistory(id: string) {
+/** The history must be the host's own and whole, and the tool in use unless `archivedToo`. */
+export function checkHistory(id: string, { archivedToo = false } = {}) {
   settleHistory(id);
   const problem = historyProblem(id);
   if (problem) throw new Refused(problem);
   const { events, broken } = readHistory(id);
   if (broken.length) throw new Refused(`tool ${id} has a damaged history line (${broken.map((b) => b.line).join(", ")}), so it is not used.`);
-  if (isArchived(events)) throw new Refused(`tool ${id} is archived.`);
+  if (!archivedToo && isArchived(events)) throw new Refused(`tool ${id} is archived.`);
   return events;
 }
 
-/** A worker gets no more than its role: changing the project needs Edit or Write, the network needs WebFetch. */
-async function checkRole(permit: Permit, reach: ToolboxReach): Promise<void> {
-  if (!permit.agentId) return;
+/** They make and judge tools, so they may test one that uses the web, without seeing what it brought back. */
+const BLIND_TESTERS = ["toolsmith", "reviewer"];
+
+/**
+ * A worker gets no more than its role: changing the project needs Edit or Write, the network needs WebFetch.
+ * True when it may go on but must not see any output.
+ */
+async function checkRole(permit: Permit, reach: ToolboxReach): Promise<boolean> {
+  if (!permit.agentId) return false;
   const change = permit.verb === "run" && reach.project === "change";
-  if (!change && !reach.network) return;
+  if (!change && !reach.network) return false;
   const config = await loadConfig();
   const role = resolveRoles(config).find((r) => r.name === permit.agentType);
   if (!role) throw new Refused(`your role is not known, so it may not ${change ? "change files" : "use the web"} through a tool.`);
   const snap = auditSnapshot(config);
   const may = (tool: string) => accessOf(snap, role, tool) !== "no";
   if (change && !may("Edit") && !may("Write")) throw new Refused("your role may not change files.");
-  if (reach.network && !may("WebFetch")) throw new Refused("your role may not use the web.");
+  if (!reach.network || may("WebFetch")) return false;
+  if (permit.verb !== "test" || !BLIND_TESTERS.includes(role.name)) throw new Refused("your role may not use the web.");
+  return true;
 }
 
 export interface Start {
@@ -106,6 +116,8 @@ export interface Start {
   /** The caller's own working copy, given to the tool. */
   projectRoot: string;
   project: string;
+  /** Nothing the tool writes, nor any text made from it, may reach the caller, a log or a record. */
+  hidden: boolean;
 }
 
 /** The permit's version, checked against the call and the store. Never picks a version itself. */
@@ -132,8 +144,8 @@ export async function checkStart(permit: Permit, words: string[]): Promise<Start
   if (reach.project !== "none" && touchesAppDir(projectRoot)) {
     throw new Refused(`tool ${id} works on the project, so it cannot start inside claude-manager's own data folder, nor in a folder that holds it.`);
   }
-  await checkRole(permit, reach);
-  return { id, version, args, loaded, reach, project, projectRoot };
+  const hidden = await checkRole(permit, reach);
+  return { id, version, args, loaded, reach, project, projectRoot, hidden };
 }
 
 /** Whether a resolved folder is, holds or lies inside the app's data folder. Case is ignored: macOS file systems do. */

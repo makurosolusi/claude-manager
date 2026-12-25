@@ -311,7 +311,7 @@ export const HOST_VERBS = [
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add", ...REC_VERBS,
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
-  "tools.run", "tools.test", "tools.propose", "tools.review",
+  "tools.run", "tools.test", "tools.propose", "tools.review", "tools.owner",
   ...NEEDS_VERBS, ...SINCE_VERBS, ...HABITS_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */

@@ -69,7 +69,7 @@ export function showText(id: string, wanted: number | undefined, code: boolean):
   return asData(`tool ${id} v${version}`, lines.join("\n"));
 }
 
-export const survivorsText = (n: number): string => `${n} of its processes could not be ended and may still be running.`;
+export const survivorsText = (n: number | true): string => `${n === true ? "Some" : n} of its processes could not be ended and may still be running.`;
 
 const RUNS_SHOWN = 30;
 
