@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import { CirclePause, Circle, CircleCheck, ScanSearch, type LucideIcon } from "lucide-react";
 import type { Journey, JourneyStepState } from "../../board/journey.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
+import { Pager, useCardPager } from "@/components/pager.tsx";
 import { JourneyTimeline } from "@/components/workspace.journey.timeline.tsx";
 import type { Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
@@ -55,6 +56,9 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
   allEvents: boolean; onToggleAll: () => void; team?: ReactNode;
 }) {
   const tx = SAY();
+  // In a card it opens where the work is: the running or stuck step, else the first unfinished one.
+  const at = j.steps.findIndex((s) => s.state === "now" || s.state === "stuck");
+  const steps = useCardPager(j.steps, at >= 0 ? at : j.steps.findIndex((s) => s.state !== "done")); // the events fold by themselves
   const mask = (t: string) => taskText(t, hidePaths);
   const own = isOwnStep(j);
   const eta = timeText(j);
@@ -90,7 +94,7 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
       )}
       {!own && (
         <ol aria-label={tx.steps} className="flex flex-col gap-1">
-          {j.steps.map((s, i) => {
+          {steps.visible.map((s, i) => {
             const v = STEP[s.state];
             return (
               <li key={`${i}:${s.title}`} aria-current={s.state === "now" ? "step" : undefined} className={cn("flex min-w-0 items-start gap-2 text-sm", s.state === "next" && "text-muted-foreground")}>
@@ -105,6 +109,7 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
           })}
         </ol>
       )}
+      {!own && <Pager {...steps.pager} label={tx.steps} />}
       {team}
       <JourneyTimeline events={j.events} now={now} hidePaths={hidePaths} all={allEvents} onToggleAll={onToggleAll} />
     </div>

@@ -56,12 +56,12 @@ describe("Working now", () => {
     expect(nowMeta({ working: 2, waiting: 1 })).toBe("1 waits for you · 2 working");
     expect(nowMeta({ working: 0, waiting: 0 })).toBe("Nobody is working");
   });
-  test("5 rows at a time, then Show more; a step stands in for a missing task; a long task wraps and keeps its tooltip", () => {
+  test("5 rows a page; a step stands in for a missing task; a long task wraps and keeps its tooltip", () => {
     const body = (bots: RunData["bots"]) => renderToStaticMarkup(createElement(NowBody, { run: { ...idle, ...team2, bots } }));
     const out = body(Array.from({ length: 7 }, (_, i) => ({ ...bot, taskId: `t${i}`, task: `job ${i}` })));
     expect(out).toContain("Working on Job 4");
     expect(out).not.toContain("Working on Job 5");
-    expect(out).toContain("Show more (2 left)");
+    expect(out).toContain("1–5 of 7");
     expect(body([{ ...bot, task: undefined }])).toContain(">Reading files<");
     const long = "x".repeat(200);
     expect(body([{ ...bot, task: long }])).toContain(`title="${long} · Reading files"`);

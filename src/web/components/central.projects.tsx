@@ -1,3 +1,5 @@
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { PROJECT_STATES, projectState, type ProjectState } from "@/lib/central.overview.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -45,12 +47,13 @@ export function CentralProjects({ projects, more, rows, needs, now, onNavigate }
   const list = projects
     .map((p) => ({ p, state: projectState(p, rows, needs, now) }))
     .sort((a, b) => PROJECT_STATES.indexOf(a.state) - PROJECT_STATES.indexOf(b.state));
+  const { visible, pager } = usePager(list, SHOW_MORE_WIDGET);
   return (
     <section aria-label={t.projects} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.projects}</h2>
       {list.length === 0 && <p className="px-2 text-xs text-muted-foreground">{t.none}</p>}
       <ul className="flex min-w-0 flex-col">
-        {list.map(({ p, state }) => {
+        {visible.map(({ p, state }) => {
           const body = (
             <>
               <span className="flex min-w-0 flex-1 flex-col">
@@ -69,6 +72,7 @@ export function CentralProjects({ projects, more, rows, needs, now, onNavigate }
           );
         })}
       </ul>
+      <Pager {...pager} label={t.projects} className="px-2" />
       {more > 0 && <p className="px-2 text-xs text-muted-foreground">{t.more(more)}</p>}
     </section>
   );

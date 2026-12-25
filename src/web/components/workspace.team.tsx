@@ -1,9 +1,10 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { ActFace } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { actOfTool, type Act } from "@/lib/act.ts";
 import { LiveWorkers } from "@/components/manager.session.worker.list.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -18,6 +19,7 @@ import { words } from "../../lang/lang.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { cardOf } from "@/lib/workspace.workers.ts";
+import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 import { taskText, workingFirst, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 const SAY = words(
@@ -111,15 +113,25 @@ export interface TeamProps {
   onJump?: (toolUseId: string) => void;
   /** Replaces the default 420 px popover width (the dock gives it the card's width). */
   className?: string;
+  /** In a dock card: the bots show this many a page, the helpers `HELPERS_PAGE`. Without it, all of them. */
+  pageSize?: number;
 }
 
+/** Helpers a page in a card: a helper row is about 200 px tall at 250 px wide, so five would be taller than a screen. */
+const HELPERS_PAGE = 3;
+
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
-export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, className = "w-[min(420px,calc(100vw-1rem))]" }: TeamProps) {
+export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, className = "w-[min(420px,calc(100vw-1rem))]", pageSize }: TeamProps) {
   const Icon = iconOf(team);
+  const sorted = workingFirst(bots);
+  // In pages a bot that starts or stops waits while he is here: the one he reads never leaves the page.
+  const box = useRef<HTMLElement>(null);
+  const keys = useStill(sorted.map((b) => b.name), () => (pageSize ? box.current : null));
+  const paged = usePager(inKeyOrder(sorted, keys, (b) => b.name), pageSize ?? Math.max(1, bots.length));
   const busy = bots.filter((b) => b.state === "working").length;
   const t = SAY();
   return (
-    <section aria-label={t.team(divisionLabel(team.name))} className={cn("flex flex-col", className)}>
+    <section ref={box} aria-label={t.team(divisionLabel(team.name))} className={cn("flex flex-col", className)}>
       <header className="flex items-start gap-3 border-b p-3">
         <span aria-hidden className={cn("flex size-10 flex-none items-center justify-center rounded-xl", colorOf(team))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-col gap-0.5">
@@ -129,11 +141,12 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
         </div>
       </header>
       {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t.noBots}</p>
-        : <ul aria-label={t.list} className="flex flex-col divide-y">{workingFirst(bots).map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
+        : <ul aria-label={t.list} className="flex flex-col divide-y">{paged.visible.map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
+      <Pager {...paged.pager} label={t.list} className="px-3 py-1" />
       {workers && workers.length > 0 && (
         <details className="border-t">
           <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{t.helpers(workers.length)}</summary>
-          <LiveWorkers managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} />
+          <LiveWorkers managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} pageSize={pageSize && HELPERS_PAGE} />
         </details>
       )}
     </section>

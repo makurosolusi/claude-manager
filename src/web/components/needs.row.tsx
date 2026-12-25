@@ -8,6 +8,7 @@ import { LiveDot } from "@/components/live.dot.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import type { NeedsActions } from "@/components/needs.act.tsx";
 import { useNeedAsk } from "@/components/needs.ask.tsx";
+import { Pager, useCardPager } from "@/components/pager.tsx";
 import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -129,6 +130,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const refocus = useRef(false);
   useEffect(() => { if (back === null && refocus.current) { refocus.current = false; backButton.current?.focus(); } }, [back]);
   const busy = item.keys.some((k) => actions.busy.has(k));
+  const batch = useCardPager(tasks ?? []);
   const meta = [who, now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
   const leave = (e: MouseEvent) => {
     if (link?.jump) {
@@ -189,10 +191,11 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {asking.box}
         {tasks && tasks.length > 1 && (showing || readOnly) && (
           <ul aria-label={t.finished} className="flex min-w-0 flex-col">
-            {tasks.map((x) => <li key={x.id} className="min-w-0"><a href={taskHref(`T-${x.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{x.title}</a></li>)}
+            {batch.visible.map((x) => <li key={x.id} className="min-w-0"><a href={taskHref(`T-${x.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{x.title}</a></li>)}
             {!!row.unnamed && <li><a href={tasksLink({ status: "todo,in_progress,review" })} onClick={onLeave} className="block py-1 text-xs text-muted-foreground hover:underline focus-ring max-sm:min-h-11">{t.more(row.unnamed)}</a></li>}
           </ul>
         )}
+        {tasks && tasks.length > 1 && (showing || readOnly) && <Pager {...batch.pager} label={t.finished} />}
       </div>
     </div>
   );

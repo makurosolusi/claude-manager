@@ -1,0 +1,1 @@
+The cards beside your Workspace chat now show long lists a few at a time (mostly five), with previous and next buttons, instead of growing longer, and turning a page never skips an item or loses your place.

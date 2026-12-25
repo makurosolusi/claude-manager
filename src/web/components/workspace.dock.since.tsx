@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { SUMMARY_AWAY_MS, type SinceItem, type SinceList, type SinceSummary, type SinceView, type Span } from "../../since/since.types.ts";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
@@ -69,26 +71,36 @@ function Line({ head, names, onOpen, children }: { head: string; names?: string;
         <span className="shrink-0 font-medium tabular-nums">{head}</span>
         {names && <span title={names} className="min-w-0 truncate text-muted-foreground group-open/line:hidden">{names}</span>}
       </summary>
-      <ul className="flex min-w-0 flex-col pl-4">{children}</ul>
+      {children}
     </details>
   );
 }
 
-function Tasks({ list }: { list: SinceList }) {
+/** What a line opens to, five a page; `after` stands under every page. */
+function Paged<T>({ items, label, row, after }: { items: readonly T[]; label: string; row: (item: T) => ReactNode; after?: ReactNode }) {
+  const { visible, pager } = usePager(items, SHOW_MORE_WIDGET);
+  return (
+    <>
+      <ul className="flex min-w-0 flex-col pl-4">{visible.map(row)}{after}</ul>
+      <Pager {...pager} label={label} className="pl-4" />
+    </>
+  );
+}
+
+function Tasks({ list, label }: { list: SinceList; label: string }) {
   const href = useTaskHref();
   const left = list.count - list.items.length;
   return (
-    <>
-      {list.items.map((t: SinceItem) => (
+    <Paged items={list.items} label={label}
+      row={(t: SinceItem) => (
         <li key={t.taskId} className="min-w-0">
           <a href={href(`T-${t.taskId}`)} title={t.title} className={cn(ROW, "hover:underline", FOCUS)}>
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
             <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{t.project}</span>
           </a>
         </li>
-      ))}
-      {left > 0 && <li><a href={hashHref("/tasks")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{SAY().more(left)}</a></li>}
-    </>
+      )}
+      after={left > 0 && <li><a href={hashHref("/tasks")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{SAY().more(left)}</a></li>} />
   );
 }
 
@@ -100,12 +112,13 @@ export function SinceLines({ view: v, now, onOpen }: { view: SinceView; now: num
     <div className="flex min-w-0 flex-col">
       {v.seen && <p className="text-xs font-medium text-muted-foreground">{SAY().lastAway}</p>}
       <p className="text-xs text-muted-foreground tabular-nums">{awayWords(v.span, now)}{v.newNeeds > 0 && ` · ${SAY().needs(v.newNeeds)}`}</p>
-      {v.finished.count > 0 && <Line head={SAY().finishedHead(v.finished.count)} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} /></Line>}
-      {v.stuck.count > 0 && <Line head={SAY().stuckHead(v.stuck.count)} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} /></Line>}
+      {v.finished.count > 0 && <Line head={SAY().finishedHead(v.finished.count)} names={namesOf(v.finished)} onOpen={(o) => onOpen("finished", o)}><Tasks list={v.finished} label={SAY().finishedHead(v.finished.count)} /></Line>}
+      {v.stuck.count > 0 && <Line head={SAY().stuckHead(v.stuck.count)} names={namesOf(v.stuck)} onOpen={(o) => onOpen("stuck", o)}><Tasks list={v.stuck} label={SAY().stuckHead(v.stuck.count)} /></Line>}
       {v.cost && (
         <Line head={costWords(v.cost)} onOpen={(o) => onOpen("cost", o)}>
-          {v.cost.items.map((c) => <li key={c.project} className={ROW}><span className="min-w-0 flex-1 truncate">{c.project}</span><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtUsd(c.usd)}</span></li>)}
-          <li><a href={hashHref("/analytics")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{SAY().usage}</a></li>
+          <Paged items={v.cost.items} label={costWords(v.cost)}
+            row={(c) => <li key={c.project} className={ROW}><span className="min-w-0 flex-1 truncate">{c.project}</span><span className="shrink-0 text-xs text-muted-foreground tabular-nums">{fmtUsd(c.usd)}</span></li>}
+            after={<li><a href={hashHref("/analytics")} className={cn(ROW, "text-xs text-muted-foreground hover:underline", FOCUS)}>{SAY().usage}</a></li>} />
         </Line>
       )}
     </div>

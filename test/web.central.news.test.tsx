@@ -71,13 +71,13 @@ test("no news says so, also when the answer carries none", () => {
   expect(view()).toContain("Belum ada kabar.");
 });
 
-test("a few rows show first and Show more brings the rest", () => {
+test("news shows 5 rows a page and Next replaces them", () => {
   const box = tinyBox();
   root = createRoot(box);
   flushSync(() => root!.render(list(Array.from({ length: 7 }, (_, i) => item({ id: i, text: `item-${i}.` })))));
   expect(box.textContent).toContain("item-4.");
   expect(box.textContent).not.toContain("item-5.");
-  flushSync(() => press(box, "Show more (2 left)"));
+  flushSync(() => press(box, "Next page"));
   expect(box.textContent).toContain("item-6.");
-  expect(box.textContent).not.toContain("Show more");
+  expect(box.textContent).not.toContain("item-4.");
 });

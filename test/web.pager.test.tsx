@@ -8,7 +8,7 @@ import type { NeedItem, NeedsView } from "../src/needs/needs.types.ts";
 import { useNeedsCard } from "../src/web/components/needs.list.tsx";
 import { NeedsPeek } from "../src/web/components/needs.peek.tsx";
 import { NeedRowView } from "../src/web/components/needs.row.tsx";
-import { Pager, usePager } from "../src/web/components/pager.tsx";
+import { Pager, usePager, useReadingPager } from "../src/web/components/pager.tsx";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -53,6 +53,22 @@ describe("a list in pages", () => {
     expect(seen()).toBe("r5 r6 r7 r85–8 of 8");
     draw(names(12));
     expect(seen()).toBe("r5 r6 r7 r85–8 of 12");
+  });
+  test("a page he turns to while older rows are read wins over the page the read was for", async () => {
+    let done = (_length: number) => {};
+    let reading = false;
+    function Reading() {
+      const p = usePager(names(12), 4);
+      const go = useReadingPager(p.pager, true, () => (reading ? undefined : new Promise<number>((r) => { reading = true; done = r; })));
+      return <div><i>{p.visible.join(" ")}</i><button type="button" onClick={() => go(3)}>far</button><button type="button" onClick={() => go(1)}>near</button></div>;
+    }
+    flushSync(() => root.render(<Reading />));
+    flushSync(() => press(box, "far"));
+    flushSync(() => press(box, "near"));
+    done(16);
+    await Bun.sleep(0);
+    flushSync(() => {});
+    expect(box.textContent).toContain("r5 r6 r7 r8");
   });
   test("one page needs no pager", () => {
     draw(names(4));

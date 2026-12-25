@@ -2,6 +2,7 @@ import { FileText } from "lucide-react";
 import { ATTACHMENTS_API, type AttachmentItem } from "../../attachments/attachments.types.ts";
 import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { cardCount, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -42,7 +43,9 @@ export function imagesCount(page: ImagesPage | null, managerId: string | undefin
 /** The files a chat made; a click opens one beside the chat. A name is his or a model's text. */
 export function MadeFiles({ files, onOpen }: { files: readonly MadeFile[]; onOpen?: (path: string) => void }) {
   const layer = useExpandedLayer();
-  const { visible, left, more } = useShowMore(files, { initial: layer ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
+  const grown = useShowMore(files, { initial: SHOW_MORE_PANEL });
+  const paged = usePager(files, SHOW_MORE_WIDGET);
+  const visible = layer ? grown.visible : paged.visible;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <ul aria-label={SAY().files}className="flex min-w-0 flex-col">
@@ -56,7 +59,7 @@ export function MadeFiles({ files, onOpen }: { files: readonly MadeFile[]; onOpe
           </li>
         ))}
       </ul>
-      <ShowMore left={left} onMore={more} />
+      {layer ? <ShowMore left={grown.left} onMore={grown.more} /> : <Pager {...paged.pager} label={SAY().files} />}
     </div>
   );
 }

@@ -79,9 +79,9 @@ describe("Coming up", () => {
   test("nothing planned: one sentence, no examples for programmers", () => {
     expect(text(view(of([])))).toBe("No reminders and no scheduled jobs.");
   });
-  test("more than 5 rows wait behind Show more", () => {
+  test("more than 5 rows wait on the next page", () => {
     const jobs = Array.from({ length: 7 }, (_, i) => job(`j${i}`));
-    expect(text(view(of([], jobs, Object.fromEntries(jobs.map((j) => [j.id, run(j.id, "running")])))))).toContain("Show more (2 left)");
+    expect(text(view(of([], jobs, Object.fromEntries(jobs.map((j) => [j.id, run(j.id, "running")])))))).toContain("1–5 of 7");
   });
   test("more than three overdue are one line that opens, with one button that moves them all", () => {
     const due = (n: number) => of(Array.from({ length: n }, (_, i) => rem(`r${i}`, at(1, i))));

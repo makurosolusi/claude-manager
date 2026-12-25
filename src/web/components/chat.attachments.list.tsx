@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image as ImageIcon, MessageSquareShare, Trash2 } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
+import { Pager, usePager, useReadingPager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { words } from "../../lang/lang.ts";
 import { ATTACHMENTS_API,type AttachmentItem } from "../../attachments/attachments.types.ts";
@@ -21,22 +22,65 @@ import { call, whyOf } from "@/lib/managers.client.ts";
 
 export { senderOf } from "@/components/files.cells.tsx";
 
+interface Page { items: AttachmentItem[]; next: string | null }
+/** One chat's reads, run one after another so a refresh and "older" never cross. */
+interface Chat extends Page { id: string; queue: Promise<unknown>; turn: number; older: boolean }
+interface Listed extends Page { of: Chat; error: string | null; loading: boolean; busy?: boolean; moreError?: string | null }
+
+const readPage = (managerId: string, before: string | null) =>
+  call<Page>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}${before === null ? "" : `&before=${encodeURIComponent(before)}`}`);
+const newChat = (id: string): Chat => ({ id, items: [], next: null, queue: Promise.resolve(), turn: 0, older: false });
+const unread = (of: Chat): Listed => ({ of, items: [], next: null, error: null, loading: true });
+
 /** The chat's stored images, newest first; read again whenever `refresh` changes (a new message or tool result, a delete). */
 export function useChatAttachments(managerId: string, refresh: unknown) {
-  const [state, setState] = useState<{ items: AttachmentItem[]; next: string | null; error: string | null; loading: boolean }>({ items: [], next: null, error: null, loading: true });
+  const current = useRef<Chat | null>(null);
+  if (current.current?.id !== managerId) current.current = newChat(managerId);
+  const chat = current.current;
+  const [state, setState] = useState<Listed>(() => unread(chat));
+  const view = state.of === chat ? state : unread(chat);
+  const patch = (p: Partial<Listed>) => { if (current.current === chat) setState((s) => ({ ...(s.of === chat ? s : unread(chat)), ...p })); };
   useEffect(() => {
-    let live = true;
-    call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}`).then(
-      (r) => live && setState({ ...r, error: null, loading: false }),
-      (e: unknown) => live && setState((s) => ({ ...s, error: whyOf(e), loading: false })),
-    );
-    return () => { live = false; };
-  }, [managerId, refresh]);
-  const more = () => state.next !== null && call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${encodeURIComponent(state.next)}`).then(
-    (r) => setState((s) => ({ ...s, items: [...s.items, ...r.items], next: r.next })),
-    (e: unknown) => setState((s) => ({ ...s, error: whyOf(e) })),
-  );
-  return { ...state, more };
+    const turn = ++chat.turn;
+    const live = () => current.current === chat && chat.turn === turn;
+    // As many as were loaded, then swapped in at once: he keeps his page, and deleted ones are gone.
+    chat.queue = chat.queue.then(async () => {
+      const items: AttachmentItem[] = [];
+      let next: string | null = null;
+      do {
+        if (!live()) return;
+        const r: Page = await readPage(chat.id, next);
+        items.push(...r.items);
+        next = r.next;
+      } while (next !== null && items.length < chat.items.length);
+      if (!live()) return;
+      Object.assign(chat, { items, next });
+      patch({ items, next, error: null, moreError: null, loading: false });
+    }).catch((e: unknown) => { if (live()) patch({ error: whyOf(e), loading: false }); });
+    return () => { chat.turn++; };
+  }, [chat, refresh]);
+  /** Reads older pages until `want` are loaded (else one page); answers with how many are, also after a failure. */
+  const more = (want?: number): Promise<number> | undefined => {
+    if (view.next === null || chat.older) return; // older ones are on their way: a second ask adds nothing
+    chat.older = true;
+    patch({ busy: true, moreError: null });
+    const run = chat.queue.then(async () => {
+      const goal = want ?? chat.items.length + 1;
+      while (current.current === chat && chat.next !== null && chat.items.length < goal) {
+        const r = await readPage(chat.id, chat.next);
+        chat.items = [...chat.items, ...r.items];
+        chat.next = r.next;
+        patch({ items: chat.items, next: chat.next });
+      }
+    }).catch((e: unknown) => patch({ moreError: whyOf(e) })).then(() => {
+      chat.older = false;
+      patch({ busy: false });
+      return chat.items.length;
+    });
+    chat.queue = run;
+    return run;
+  };
+  return { ...view, more };
 }
 
 /** The Files card's refresh key: the chat's own signal plus the tab's images version. */
@@ -79,14 +123,18 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   const a = useChatAttachments(managerId, filesRefresh(refresh, changed));
   const canWrite = useWriteMode() === true;
   const layer = useExpandedLayer();
-  // The card shows 5 images, the expanded view 20; "Show more" reveals the rest of what is loaded, "Show older" loads more.
-  const { visible, left, more } = useShowMore(a.items, { initial: layer ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
+  // The expanded view shows 20 images, "Show more" and "Show older" add to them.
+  const grown = useShowMore(a.items, { initial: SHOW_MORE_PANEL });
   const sel = useImageSelection();
   const flow = useImageDelete(sel.stop);
   // The image the viewer was opened on, by its key (the viewer then follows the image it shows, whatever the list does).
   const [open, setOpen] = useState<string | null>(null);
   const opener = useRef<string | null>(null);
   const [measure, width] = useElementWidth();
+  // The card pages: two rows of tiles, at most five pictures.
+  const paged = usePager(a.items, prefs.view === "grid" ? Math.min(SHOW_MORE_WIDGET, 2 * gridColumns(width, prefs.size)) : SHOW_MORE_WIDGET);
+  const visible = layer ? grown.visible : paged.visible;
+  const turn = useReadingPager(paged.pager, a.next !== null, a.more);
   const askFrom = useRef<string | null>(null);
   const ask = (items: AttachmentItem[]) => items[0] && (askFrom.current = itemKey(items[0]), flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })), imageLabel(items[0], items[0].idx)));
   const viewable = a.items.filter(isViewable);
@@ -139,8 +187,11 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
         {prefs.view === "grid"
           ? <ul aria-label={t.list} style={{ gridTemplateColumns: `repeat(${gridColumns(width, prefs.size)}, minmax(0, 1fr))` }} className="grid gap-2">{visible.map((it) => <GridCell key={itemKey(it)} {...rowProps(it)} />)}</ul>
           : <ul aria-label={t.list} className="flex flex-col gap-2">{visible.map((it) => <FileRow key={itemKey(it)} {...rowProps(it)} />)}</ul>}
-        <ShowMore left={left} onMore={more} />
-        {a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">{t.older}</button>}
+        {!layer && <Pager {...paged.pager} onPage={turn} more={a.next !== null} label={t.list} />}
+        {!layer && a.busy && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
+        {a.moreError && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(a.moreError)}</p>}
+        {layer && <ShowMore left={grown.left} onMore={grown.more} />}
+        {layer && a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">{t.older}</button>}
       </>
     );
   // Expanded: the confirm takes the place of the list (nothing else can be picked or deleted while it asks), and the viewer too:

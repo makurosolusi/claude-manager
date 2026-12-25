@@ -5,7 +5,7 @@ import { backAt, ClosedLine, useNeedsActions, type NeedsActions } from "@/compon
 import { AcceptAllButton } from "@/components/needs.all.tsx";
 import { NeedRowView } from "@/components/needs.row.tsx";
 import { NEEDS_PAGE } from "@/components/needs.peek.tsx";
-import { Pager, usePager } from "@/components/pager.tsx";
+import { CardPageSize, Pager, useCardPager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
@@ -34,32 +34,36 @@ const SAY = words(
     putOff: "Put off", back: (at: string) => `back ${at}`, bringBack: "Bring back", bringBackNamed: (title: string) => `Bring back: ${title}`,
     hidden: (n: number) => `${n} put off; back by itself at the time you chose.`, undo: "Undo", later: (n: number) => `${n} later`, thisChat: "This chat",
     needs: "Needs you", thing: "thing waiting for you", things: "things waiting for you", also: "Also waiting", seeAll: (n: number) => `See all ${n}`,
-    elsewhere: "From elsewhere", otherProjects: (n: number) => `${n} more ${n === 1 ? "waits" : "wait"} in other projects`,
+    elsewhere: "From elsewhere", otherProjects: (n: number) => `${n} more ${n === 1 ? "waits" : "wait"} in other projects`, closed: "Closed by itself",
   },
   {
     putOff: "Ditunda", back: (at) => `kembali ${at}`, bringBack: "Munculkan lagi", bringBackNamed: (title) => `Munculkan lagi: ${title}`,
     hidden: (n) => `${fmtInt(n)} ditunda; muncul sendiri pada waktu yang Anda pilih.`, undo: "Batalkan", later: (n) => `${fmtInt(n)} ditunda`, thisChat: "Chat ini",
     needs: "Menunggu Anda", thing: "hal menunggu Anda", things: "hal menunggu Anda", also: "Juga menunggu", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
-    elsewhere: "Dari tempat lain", otherProjects: (n) => `${fmtInt(n)} lagi menunggu di proyek lain`,
+    elsewhere: "Dari tempat lain", otherProjects: (n) => `${fmtInt(n)} lagi menunggu di proyek lain`, closed: "Ditutup sendiri",
   },
 );
 
 /** What he put off, on any device, each with the time it is back and a way to have it back now. */
 export function LaterList({ later, items = [], actions, readOnly }: { later: number; items?: NeedsView["laterItems"]; actions: NeedsActions; readOnly: boolean }) {
   const t = SAY();
+  const { visible, pager } = useCardPager(items);
   return (
-    <ul aria-label={t.putOff} className="flex w-full min-w-0 flex-col gap-1.5">
-      {items.map((p) => {
-        const { title } = sayOf(p);
-        return (
-          <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
-            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{title} <span className="text-muted-foreground">{t.back(backAt(p.until))}</span></span>
-            {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={t.bringBackNamed(title)} onClick={() => actions.back(p.keys)}>{t.bringBack}</Button>}
-          </li>
-        );
-      })}
-      {items.length < later && <li className={LINE}>{t.hidden(later - items.length)}</li>}
-    </ul>
+    <>
+      <ul aria-label={t.putOff} className="flex w-full min-w-0 flex-col gap-1.5">
+        {visible.map((p) => {
+          const { title } = sayOf(p);
+          return (
+            <li key={p.keys.join()} className="flex min-w-0 items-start gap-2 text-xs">
+              <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{title} <span className="text-muted-foreground">{t.back(backAt(p.until))}</span></span>
+              {!readOnly && <Button type="button" size="xs" variant="outline" disabled={p.keys.some((k) => actions.busy.has(k))} aria-label={t.bringBackNamed(title)} onClick={() => actions.back(p.keys)}>{t.bringBack}</Button>}
+            </li>
+          );
+        })}
+        {items.length < later && <li className={LINE}>{t.hidden(later - items.length)}</li>}
+      </ul>
+      <Pager {...pager} label={t.putOff} className="w-full" />
+    </>
   );
 }
 
@@ -68,14 +72,16 @@ export function NeedsFoot({ needs, actions, readOnly }: { needs: NeedsState; act
   const [open, setOpen] = useState(false);
   const t = SAY();
   const { closed = [], later = 0, laterItems } = needs.view ?? {};
+  const lines = useCardPager(closed);
   if (!closed.length && !later) return null;
   return (
     <div className="flex min-w-0 flex-col items-start gap-1">
-      {closed.map((c) => (
+      {lines.visible.map((c) => (
         <div key={c.batch} className={`${LINE} max-w-full`}>
           <ClosedLine titles={c.tasks.map((x) => x.title)} undo={!readOnly && <button type="button" disabled={actions.busy.has(c.batch)} onClick={() => actions.undoClosed(c.batch)} className="rounded-sm font-medium underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11">{t.undo}</button>} />
         </div>
       ))}
+      <Pager {...lines.pager} label={t.closed} className="w-full" />
       {later > 0 && <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{t.later(later)}</button>}
       {open && later > 0 && <LaterList later={later} items={laterItems} actions={actions} readOnly={readOnly} />}
     </div>
@@ -160,7 +166,7 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
     head: <CountMark count={cardCount(count, SAY().thing, SAY().things, { warn: true })} />, // not `count`: the phone's title shows `head` too
     meta: count > 0 && !needs.fresh ? asOf(view!.at) : "",
     body: (
-      <>
+      <CardPageSize value={NEEDS_PAGE}>
         {actions.said}
         {line}
         {!readOnly && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
@@ -168,9 +174,9 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
           ? <NeedGroups items={view!.items} chat={chat} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} />
           : <NeedPages items={view!.items} readOnly={readOnly} now={now} actions={actions} onLeave={onLeave} />)}
         {foot}
-      </>
+      </CardPageSize>
     ),
-    calm: (line || actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0))) && <div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div>,
+    calm: (line || actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0))) && <CardPageSize value={NEEDS_PAGE}><div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div></CardPageSize>,
   };
 }
 

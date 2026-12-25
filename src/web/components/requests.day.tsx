@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { ChevronRight } from "lucide-react";
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { Row, type RowContext } from "@/components/requests.row.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -32,6 +33,16 @@ export function dayCounts(rows: readonly RequestRow[]): string[] {
   return parts.filter(([n]) => n > 0).map(([n, say]) => say(n));
 }
 
+/** A day heading's words: its name, then its counts. */
+export function DayTitle({ day, now, counts }: { day: string; now: number; counts: readonly string[] }) {
+  return (
+    <>
+      <span className="text-xs font-semibold">{dayName(day, now)}</span>
+      <span className="text-xs text-muted-foreground">{counts.map((c) => ` · ${c}`).join("")}</span>
+    </>
+  );
+}
+
 /** A header that opens and closes what is under it. */
 export function Fold({ open, onToggle, children, controls }: { open: boolean; onToggle: () => void; children: React.ReactNode; controls: string }) {
   return (
@@ -47,11 +58,30 @@ export function MatchDay({ day, rows, ctx }: { day: string; rows: readonly Reque
   return (
     <section className="flex min-w-0 flex-col">
       <h3 className="py-1">
-        <span className="text-xs font-semibold">{dayName(day, ctx.now)}</span>
-        <span className="text-xs text-muted-foreground">{` · ${REQUEST_WORDS().requests(rows.length)}`}</span>
+        <DayTitle day={day} now={ctx.now} counts={[REQUEST_WORDS().requests(rows.length)]} />
       </h3>
       <ul className="flex flex-col">{rows.map((r) => <Row key={r.key} row={r} list={day} ctx={ctx} />)}</ul>
     </section>
+  );
+}
+
+/** A day's questions and talks, folded. `size`: that many a page (the card); else all. */
+export function Talks({ talks, ctx, size }: { talks: RequestDay["talks"]; ctx: RowContext; size?: number }) {
+  const t = REQUEST_WORDS();
+  const { visible, pager } = usePager(talks, size ?? Math.max(1, talks.length));
+  return (
+    <details className="border-t text-xs text-muted-foreground">
+      <summary className={cn("flex min-h-8 cursor-pointer items-center rounded-md px-1 max-sm:min-h-11", FOCUS)}>{t.talks(talks.length)}</summary>
+      <ul className="flex flex-col gap-1.5 px-1 pb-2">
+        {visible.map((q) => (
+          <li key={q.id} className="break-words">
+            <span className="text-foreground">{taskText(q.text, ctx.hidePaths)}</span>{" "}
+            <time dateTime={new Date(q.at).toISOString()}>{new Date(q.at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" })}</time>
+          </li>
+        ))}
+      </ul>
+      <Pager {...pager} label={t.talks(talks.length)} className="px-1 pb-1" />
+    </details>
   );
 }
 
@@ -62,27 +92,14 @@ export function Day({ day, open, onToggle, ctx }: { day: RequestDay; open: boole
     <section className="flex min-w-0 flex-col">
       <h3>
         <Fold open={open} onToggle={onToggle} controls={id}>
-          <span className="text-xs font-semibold">{dayName(day.day, ctx.now)}</span>
-          <span className="text-xs text-muted-foreground">{dayCounts(day.rows).map((c) => ` · ${c}`).join("")}</span>
+          <DayTitle day={day.day} now={ctx.now} counts={dayCounts(day.rows)} />
         </Fold>
       </h3>
       <div id={id} hidden={!open} className="min-w-0">
         {open && (
           <>
             <ul className="flex flex-col">{day.rows.map((r) => <Row key={r.key} row={r} list={day.day} ctx={ctx} />)}</ul>
-            {day.talks.length > 0 && (
-              <details className="border-t text-xs text-muted-foreground">
-                <summary className={cn("flex min-h-8 cursor-pointer items-center rounded-md px-1 max-sm:min-h-11", FOCUS)}>{t.talks(day.talks.length)}</summary>
-                <ul className="flex flex-col gap-1.5 px-1 pb-2">
-                  {day.talks.map((q) => (
-                    <li key={q.id} className="break-words">
-                      <span className="text-foreground">{taskText(q.text, ctx.hidePaths)}</span>{" "}
-                      <time dateTime={new Date(q.at).toISOString()}>{new Date(q.at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" })}</time>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+            {day.talks.length > 0 && <Talks talks={day.talks} ctx={ctx} />}
           </>
         )}
       </div>

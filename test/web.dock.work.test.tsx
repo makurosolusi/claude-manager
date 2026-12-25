@@ -94,11 +94,11 @@ describe("the Work widget is the team's queue", () => {
     expect(out).toMatch(/title="Worker[^"]*" class="[^"]*line-clamp-2[^"]*min-w-0/);
     for (const li of out.match(/<li class="[^"]*"/g) ?? []) expect(li).toContain("min-w-0");
   });
-  test("7 tasks show 5 rows and Show more (2 left)", () => {
+  test("7 tasks show 5 rows and the pager", () => {
     const out = work(board(Array.from({ length: 7 }, (_, i) => step(`T-${i + 1}`, "review"))), "check");
     expect(out.match(/<a href/g)?.length).toBe(5 + 1); // 5 rows + "See all work"
-    expect(out).toContain("Show more (2 left)</button>");
-    expect(work(board([step("T-1", "review")]), "check")).not.toContain("Show more");
+    expect(out).toContain("1–5 of 7");
+    expect(work(board([step("T-1", "review")]), "check")).not.toContain("Next page");
   });
   test("in progress: who is on it with a live dot", () => {
     const out = work(board([step("T-1", "doing", { owner: "coder" }), step("T-2", "doing"), step("T-9", "review")]), "doing");

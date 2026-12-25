@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { fmtRelative } from "@/lib/format.ts";
@@ -77,7 +78,7 @@ interface Props {
 
 export function CentralNewsList({ news, rows, projects, now }: Props) {
   const t = SAY();
-  const { visible, left, more } = useShowMore(news, { initial: SHOW_MORE_WIDGET, step: SHOW_MORE_PANEL });
+  const { visible, pager } = usePager(news, SHOW_MORE_WIDGET);
   const ago = (at: number) => fmtRelative(new Date(at).toISOString(), now);
   const who = (n: CentralNews) => {
     const row = rows.find((r) => r.id === n.managerId);
@@ -91,7 +92,7 @@ export function CentralNewsList({ news, rows, projects, now }: Props) {
       <ul className="flex min-w-0 flex-col divide-y">
         {visible.map((n) => <NewsRow key={n.id} item={n} who={who(n)} ago={ago} />)}
       </ul>
-      <ShowMore left={left} onMore={more} />
+      <Pager {...pager} label={t.news} className="px-2" />
     </section>
   );
 }

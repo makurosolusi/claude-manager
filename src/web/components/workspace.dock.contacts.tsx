@@ -3,6 +3,7 @@ import { AtSign, Ellipsis } from "lucide-react";
 import { newestWith } from "@/components/inbox.new.tsx";
 import { ContactOff } from "@/components/messages.off.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { conversationHref, type Conversation } from "@/lib/inbox.conversations.ts";
 import { turnOn } from "@/lib/inbox.thread.view.ts";
@@ -74,7 +75,8 @@ function ContactManagers({ projects, device, link, canMention, conversations }: 
   const every = projects.flatMap((p) => p.managers.map((m) => ({ m, project: p.project })));
   const running = every.filter(({ m }) => m.status !== "exited");
   const lines = running.length > 0 ? running : every;
-  const shown = all ? lines : lines.slice(0, MANAGERS_SHOWN);
+  const { visible, pager } = usePager(lines, SHOW_MORE_WIDGET);
+  const shown = all ? visible : lines.slice(0, MANAGERS_SHOWN);
   if (lines.length === 0) return null; // the row's own line says so
   const t = SAY();
   return (
@@ -112,7 +114,8 @@ function ContactManagers({ projects, device, link, canMention, conversations }: 
           );
         })}
       </ul>
-      {shown.length < lines.length && (
+      {all && <Pager {...pager} label={t.managers} />}
+      {!all && shown.length < lines.length && (
         <button type="button" aria-expanded={false} onClick={() => setAll(true)} className={cn("min-h-7 self-start text-muted-foreground underline max-sm:min-h-11", FOCUS)}>{t.more(lines.length - shown.length)}</button>
       )}
     </>
@@ -197,18 +200,24 @@ export function splitContacts(contacts: readonly PeerContact[], now: number): { 
 
 const LIST = "flex flex-col divide-y rounded-md border";
 
-/** The rows: who is around, then "6 others" which opens the rest (`panel`: everybody at once). */
+/** The rows: who is around in pages, then "6 others" which adds the rest (`panel`: everybody at once, growing). */
 export function ContactRows({ contacts, panel = false, ...row }: Omit<RowProps, "contact"> & { contacts: readonly PeerContact[]; panel?: boolean }) {
   const [all, setAll] = useState(false);
   const { near, others } = splitContacts(contacts, row.now);
   const open = panel || all;
-  const { visible, left, more } = useShowMore(open ? [...near, ...others] : near, { initial: panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET });
+  const list = open ? [...near, ...others] : near;
+  const grown = useShowMore(list, { initial: SHOW_MORE_PANEL });
+  const paged = usePager(list, SHOW_MORE_WIDGET);
+  const visible = panel ? grown.visible : paged.visible;
+  // To the page where the others begin, else the click would seem to do nothing.
+  const openOthers = () => { setAll(true); paged.pager.onPage(Math.floor(near.length / SHOW_MORE_WIDGET)); };
   return (
     <>
       {visible.length > 0 && <ul aria-label={SAY().contacts}className={LIST}>{visible.map((c) => <ContactRow key={c.deviceId} contact={c} {...row} />)}</ul>}
-      <ShowMore left={left} onMore={more} seeAll={open && !panel ? { href: inboxPartHref("/contacts") } : undefined} />
+      {!panel && <Pager {...paged.pager} label={SAY().contacts} />}
+      <ShowMore left={panel ? grown.left : 0} onMore={grown.more} seeAll={open && !panel ? { href: inboxPartHref("/contacts") } : undefined} />
       {!open && others.length > 0 && (
-        <button type="button" aria-expanded={false} onClick={() => setAll(true)} className={cn("min-h-7 self-start rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11", FOCUS)}>
+        <button type="button" aria-expanded={false} onClick={openOthers}className={cn("min-h-7 self-start rounded px-2 text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11", FOCUS)}>
           {SAY().others(others.length)}
         </button>
       )}

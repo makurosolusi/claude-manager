@@ -1,4 +1,5 @@
 import { ChevronRight } from "lucide-react";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Face, TeamView, type TeamProps } from "@/components/workspace.team.tsx";
 import { actOfTool } from "@/lib/act.ts";
@@ -35,7 +36,7 @@ export function TeamFaces(team: TeamProps) {
         </span>
         <span className="flex items-center gap-1 text-xs text-muted-foreground">{SAY().line(freeOf(team.bots), team.bots.length)}<ChevronRight aria-hidden className="size-3 shrink-0 group-open/team:rotate-90 motion-safe:transition-transform" /></span>
       </summary>
-      <TeamView {...team} className="mt-2 max-h-72 w-full overflow-y-auto rounded-md border" />
+      <TeamView {...team} pageSize={SHOW_MORE_WIDGET} className="mt-2 w-full rounded-md border" />
     </details>
   );
 }
