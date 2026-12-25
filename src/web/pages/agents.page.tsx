@@ -42,7 +42,7 @@ import { words } from "../../lang/lang.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
-import { PRIVACY_HIDDEN, usePrivacy } from "@/lib/privacy.ts";
+import { privacyHidden, usePrivacy } from "@/lib/privacy.ts";
 import { parseTableQuery } from "@/lib/table.query.ts";
 import { RolesPage } from "@/pages/roles.page.tsx";
 
@@ -125,7 +125,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const totals = tabTotals(rows ?? []);
   const say = SAY();
   const summary = data && <>{say.agentCount(totals.count)} · {say.requestCount(totals.requests)} · {say.est} <CostCell usd={totals.cost} unpriced={totals.unpriced} /> {say.inTab}{data.truncated ? say.truncated : ""}</>;
-  const empty = tab === "team" ? <TeamEmpty /> : privacy !== false ? PRIVACY_HIDDEN : <>{say.nothingNew} <code className="font-mono">.claude/agents</code> {say.folder} <a href="#/market" className="underline underline-offset-2">{say.browse}</a>.</>;
+  const empty = tab === "team" ? <TeamEmpty /> : privacy !== false ? privacyHidden() : <>{say.nothingNew} <code className="font-mono">.claude/agents</code> {say.folder} <a href="#/market" className="underline underline-offset-2">{say.browse}</a>.</>;
   const shown = useMemo(() => (rows ? runAgents(rows, { ...view.state, page: 1, size: Number.MAX_SAFE_INTEGER }, ctx, false).filtered : []), [rows, JSON.stringify(view.state), ctx]);
   const selectable = tab === "team" && write === true;
   const pick = (name: string, on: boolean) => setSelected((s) => (on ? [...s, name] : s.filter((n) => n !== name)));

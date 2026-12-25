@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtBytes, machineError } from "@/lib/machine.ts";
 import { APPS_NOTE, APPS_UNSUPPORTED, FORCE_WARNING, QUIT_WARNING, closeApp, plainLine, shownApps, suggestLine } from "@/lib/machine.apps.ts";
-import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
+import { privacyHidden } from "@/lib/privacy.ts";
 
 const TAP = "min-h-8";
 type Ask = { app: AppRow; mode: "quit" | "force" } | null;
@@ -51,7 +51,7 @@ export function AppsPanel({ view, readOnly = true, onChanged }: { view: AppsView
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: "success" | "danger" | "warning"; text: string } | null>(null);
   const [ignored, setIgnored] = useState<ReadonlySet<string>>(new Set());
-  if (view.privacy) return <Panel title="Apps using memory"><p className="text-sm text-muted-foreground">{PRIVACY_HIDDEN}</p></Panel>;
+  if (view.privacy) return <Panel title="Apps using memory"><p className="text-sm text-muted-foreground">{privacyHidden()}</p></Panel>;
   if (!view.supported) return <Panel title="Apps using memory"><EmptyState size="compact" icon={MonitorX} title="Not supported yet" line={APPS_UNSUPPORTED} /></Panel>;
   if (view.error) return <Panel title="Apps using memory"><p className="text-sm text-muted-foreground">{view.error}</p></Panel>;
   const { suggested, others } = shownApps(view);

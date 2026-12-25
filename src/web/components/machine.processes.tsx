@@ -11,7 +11,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { managerPersona, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
-import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
+import { privacyHidden } from "@/lib/privacy.ts";
 import { fmtDuration } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtMb, groupProcs, stopAllLabel } from "@/lib/machine.ts";
@@ -141,7 +141,7 @@ interface Props {
 /** Process table: claude-manager, Managers (face per manager, workers indented), your sessions (protected), Leftovers (Stop), Zombies; CPU, memory and uptime sort. */
 export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy, onStop, onStopAll, onStopProcess }: Props) {
   const [sort, setSort] = useState<ProcSort | null>(null);
-  if (hidden) return <Panel title="Processes"><p className="text-sm text-muted-foreground">{PRIVACY_HIDDEN}</p></Panel>;
+  if (hidden) return <Panel title="Processes"><p className="text-sm text-muted-foreground">{privacyHidden()}</p></Panel>;
   if (!supported) return <Panel title="Processes"><EmptyState size="compact" icon={MonitorX} title="Not supported on Windows" line={PROCS_UNSUPPORTED} /></Panel>;
   const g = groupProcs(procs);
   const Lock = UI_ICON.lock;

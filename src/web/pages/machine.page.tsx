@@ -11,7 +11,8 @@ import { TrashPanel, trashConfirm } from "@/components/machine.trash.tsx";
 import { UsagePanel } from "@/components/machine.usage.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { StorageCleanDialog } from "@/components/storage.clean.dialog.tsx";
-import { deletedTotals, EMPTY_DELETED, emptyTrashText, StoragePanel } from "@/components/storage.panel.tsx";
+import { deletedTotals, emptyDeletedLabel, emptyTrashText, StoragePanel } from "@/components/storage.panel.tsx";
+import { words } from "../../lang/lang.ts";
 import type { StorageSummary } from "../../attachments/storage.types.ts";
 import { cleanResultText, runClean, STORAGE_API } from "@/lib/storage.client.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -25,7 +26,20 @@ import type { ProcRow } from "../../server/machine.types.ts";
 import { previewStop, stopOne, stopProcessText } from "@/lib/machine.stop.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 
-const SUBTITLE = "What Claude Code and claude-manager use on this computer. Cleanups go to a trash you can restore for 7 days.";
+/** The words of the confirm dialogs. */
+const SAY = words(
+  {
+    stop: "Stop", stopOne: (label: string) => `Stop ${label}?`, stopAll: "Stop all leftovers?", stopPid: (pid: number) => `Stop process ${pid}?`, stopProcess: "Stop process",
+    emptyTitle: "Empty the trash?", batchTitle: "Delete this batch?", emptyLabel: "Empty trash", batchLabel: "Delete batch", emptied: "Trash emptied.",
+    imagesTitle: "Empty the deleted images?", ok: "OK",
+  },
+  {
+    stop: "Hentikan", stopOne: (label: string) => `Hentikan ${label}?`, stopAll: "Hentikan semua proses sisa?", stopPid: (pid: number) => `Hentikan proses ${pid}?`, stopProcess: "Hentikan proses",
+    emptyTitle: "Kosongkan sampah?", batchTitle: "Hapus kelompok ini?", emptyLabel: "Kosongkan sampah", batchLabel: "Hapus kelompok", emptied: "Sampah dikosongkan.",
+    imagesTitle: "Kosongkan gambar terhapus?", ok: "OK",
+  },
+);
+const SUBTITLE ="What Claude Code and claude-manager use on this computer. Cleanups go to a trash you can restore for 7 days.";
 type Notice = { tone: "success" | "danger"; text: string } | null;
 type Ask = { title: string; body: string; label: string; run: () => Promise<Done> } | null;
 
@@ -59,12 +73,12 @@ export function MachinePage() {
     try { const d = await fn(); setNotice(typeof d === "string" ? { tone: "success", text: d } : d); } catch (e) { setNotice({ tone: "danger", text: machineError(e) }); } finally { setBusy(false); bumpTrash(); bumpUsage(); bumpSys(); bumpStorage(); }
   };
   const clean = useCleanupFlow(act, (text) => setNotice({ tone: "danger", text }));
-  const stop = (rows: ProcRow[], title: string, body: string) => setAsk({ title, body, label: "Stop", run: async () => { const s = killSummary(await killProcs(rows)); return { tone: s.ok ? "success" : "danger", text: s.text }; } });
+  const stop = (rows: ProcRow[], title: string, body: string) => setAsk({ title, body, label: SAY().stop, run: async () => { const s = killSummary(await killProcs(rows)); return { tone: s.ok ? "success" : "danger", text: s.text }; } });
   // Stop process: read the command line first so the dialog names pid, command and start time; the server rechecks both on Stop.
   const stopProcess = async (r: ProcRow) => {
     try {
       const look = await previewStop(r.pid);
-      setAsk({ title: `Stop process ${look.pid}?`, body: stopProcessText(look), label: "Stop process", run: async () => { const s = killSummary([await stopOne(look)]); return { tone: s.ok ? "success" : "danger", text: s.text }; } });
+      setAsk({ title: SAY().stopPid(look.pid), body: stopProcessText(look), label: SAY().stopProcess, run: async () => { const s = killSummary([await stopOne(look)]); return { tone: s.ok ? "success" : "danger", text: s.text }; } });
     } catch (e) { setNotice({ tone: "danger", text: machineError(e) }); }
   };
   const confirmAsk =() => { const a = ask; setAsk(null); if (a) void act(a.run); };
@@ -76,7 +90,7 @@ export function MachinePage() {
       {notice && <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>{notice.text}</NoticeBar>}
       <Async state={sys} what="system load" reload={bumpSys}>{(s) => <SystemPanel sys={s} />}</Async>
       <Async state={procs} what="processes" reload={bumpSys}>
-        {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} supported={p.supported} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], `Stop ${r.label}?`, stopText(r))} onStopAll={(rows) => stop(rows, "Stop all leftovers?", stopAllText(rows))} onStopProcess={(r) => void stopProcess(r)} />}
+        {(p) => <ProcessesPanel procs={p.procs ?? []} hidden={p.privacy === true} supported={p.supported} readOnly={readOnly} busy={busy} onStop={(r) => stop([r], SAY().stopOne(r.label), stopText(r))} onStopAll={(rows) => stop(rows, SAY().stopAll, stopAllText(rows))} onStopProcess={(r) => void stopProcess(r)} />}
       </Async>
       <Async state={apps} what="apps" reload={bumpApps}>{(v) => <AppsPanel view={v} readOnly={readOnly} onChanged={bumpApps} />}</Async>
       <Async state={usage} what="disk use" reload={bumpUsage}>
@@ -84,16 +98,16 @@ export function MachinePage() {
       </Async>
       <Async state={trash} what="trash" reload={bumpTrash}>
         {(t) => <TrashPanel view={t} readOnly={readOnly} busy={busy} now={now} onRestore={(id) => void act(async () => restoreSummary(await restoreBatch(id)))}
-          onEmpty={(id) => setAsk({ title: id === "all" ? "Empty the trash?" : "Delete this batch?", body: trashConfirm(id === "all" ? t.totalBytes : t.batches.find((b) => b.id === id)?.bytes ?? 0), label: id === "all" ? "Empty trash" : "Delete batch", run: async () => { await emptyTrash(id); return "Trash emptied."; } })} />}
+          onEmpty={(id) => setAsk({ title: id === "all" ? SAY().emptyTitle : SAY().batchTitle, body: trashConfirm(id === "all" ? t.totalBytes : t.batches.find((b) => b.id === id)?.bytes ?? 0), label: id === "all" ? SAY().emptyLabel : SAY().batchLabel, run: async () => { await emptyTrash(id); return SAY().emptied; } })} />}
       </Async>
       <Async state={storage} what="chat images" reload={bumpStorage}>
         {(st) => <StoragePanel summary={st} readOnly={readOnly} busy={busy} now={now} tick={storageTick} onCleanOlder={() => setCleanImages(true)}
-          onEmptyTrash={() => setAsk({ title: "Empty the deleted images?", body: emptyTrashText(deletedTotals(st).bytes), label: EMPTY_DELETED, run: async () => cleanResultText(await runClean(0, "trash")) })} />}
+          onEmptyTrash={() => setAsk({ title: SAY().imagesTitle, body: emptyTrashText(deletedTotals(st).bytes), label: emptyDeletedLabel(), run: async () => cleanResultText(await runClean(0, "trash")) })} />}
       </Async>
       <StorageCleanDialog open={cleanImages} busy={busy} onCancel={() => setCleanImages(false)} onConfirm={(days) => { setCleanImages(false); void act(async () => cleanResultText(await runClean(days, "all"))); }} />
       <CleanupDialog item={clean.item} older={clean.older} preview={clean.preview} loading={clean.item !== null && clean.preview === null} busy={busy} now={now} onOlder={clean.setOlder} onConfirm={clean.confirm} onCancel={clean.close} />
       <PrincipalThread now={now} />
-      <ConfirmDialog open={ask !== null} title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? "OK"} destructive busy={busy} onCancel={() => setAsk(null)} onConfirm={confirmAsk} />
+      <ConfirmDialog open={ask !== null} title={ask?.title ?? ""} body={ask?.body ?? ""} confirmLabel={ask?.label ?? SAY().ok} destructive busy={busy} onCancel={() => setAsk(null)} onConfirm={confirmAsk} />
     </div>
   );
 }

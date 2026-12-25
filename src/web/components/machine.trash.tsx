@@ -4,9 +4,14 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { fmtInt, fmtRelative } from "@/lib/format.ts";
 import { daysLeft, fmtBytes, ITEM_LABEL } from "@/lib/machine.ts";
+import { words } from "../../lang/lang.ts";
 
 export const EMPTY_TEXT = "Trash is empty.";
-export const trashConfirm = (bytes: number): string => `Permanently delete ${fmtBytes(bytes)} from the trash? This can't be undone.`;
+const CONFIRM = words(
+  { body: (size: string) => `Permanently delete ${size} from the trash? This can't be undone.` },
+  { body: (size) => `Hapus permanen ${size} dari sampah? Ini tidak bisa dibatalkan.` },
+);
+export const trashConfirm = (bytes: number): string => CONFIRM().body(fmtBytes(bytes));
 
 interface Props { view: TrashView; readOnly: boolean; busy: boolean; now: number; onRestore: (id: string) => void; onEmpty: (id: string) => void }
 
