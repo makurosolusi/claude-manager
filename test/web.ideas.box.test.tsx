@@ -190,6 +190,8 @@ describe("a short window", () => {
     const line = find((p) => String(p.className).includes("@[26rem]/box:hidden"));
     const host = all().find((node) => node.childNodes.includes(line))!;
     expect(host.textContent).toStartWith("OPTIONS");
+    const row = all().find((node) => node.childNodes.includes(host))!;
+    expect(String(propsOf(row).className).split(" ")).toEqual(expect.arrayContaining(["min-w-0", "items-center"]));
   }));
 
   test("the open idea list takes less of it",() => onShortWindow(async () => {

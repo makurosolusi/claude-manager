@@ -21,7 +21,7 @@ const SAY = words(
 export function PrivacyChip({ on }: { on: boolean }) {
   if (!on) return null;
   return (
-    <span title={SAY().hidden}className="inline-flex h-5 items-center gap-1 rounded-sm border border-tone-neutral-border bg-tone-neutral-bg px-1.5 text-xs font-medium whitespace-nowrap text-tone-neutral-fg">
+    <span title={SAY().hidden} className="inline-flex h-5 items-center gap-1 rounded-sm border border-tone-neutral-border bg-tone-neutral-bg px-1.5 text-xs font-medium whitespace-nowrap text-tone-neutral-fg">
       <EyeOff aria-hidden className="size-3.5 shrink-0" />
       <span className="max-sm:sr-only">{SAY().mode}</span>
     </span>

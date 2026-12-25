@@ -381,7 +381,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
             A short window has no height for that: under 26rem the switch stands inside the options' own line (a second copy, one shown). */}
         <div data-composer-bar="" className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 gap-y-1 pt-1 pr-2 pb-2 pl-2 @max-[22rem]/box:gap-x-0 @[26rem]/box:gap-x-3 @[26rem]/box:pr-4">
           {/* Under 26rem the text actions take a line above the options: the buttons below do not move when it comes. */}
-          <div className={"col-span-3 col-start-1 row-start-1 flex min-w-0items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-5 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2" + (short ? " @max-[26rem]/box:col-span-5" : "")}>
+          <div className={"col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-5 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2" + (short ? " @max-[26rem]/box:col-span-5" : "")}>
             <div className="flex min-w-0 flex-1 items-center gap-1 @max-[26rem]/box:flex-none">
               {options}
               {short && allowQuestion && <div className="ml-auto flex-none @[26rem]/box:hidden"><AskSwitch question={question} onChange={setQuestion} /></div>}
