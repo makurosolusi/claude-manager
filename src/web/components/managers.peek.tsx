@@ -17,7 +17,7 @@ import { callNameOf } from "@/lib/manager.callname.ts";
 import { cn } from "@/lib/cn.ts";
 import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
+import { privacyHidden } from "@/lib/privacy.ts";
 import { reasonOf } from "@/lib/managers.reason.ts";
 import type { RowCtl } from "@/lib/managers.row.use.ts";
 import type { UnifiedRow } from "@/lib/managers.unified.ts";
@@ -79,7 +79,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose, health, selfWork,
           </section>
         )}
         <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
-          <dt className="text-muted-foreground">{t.project}</dt><dd className="min-w-0 break-words">{r.cwd && !projectOf(r.cwd) ? <span className="text-muted-foreground">{PRIVACY_HIDDEN}</span> : <>{r.name}{r.path && <span className="block font-mono text-xs break-all text-muted-foreground">{r.path}</span>}</>}</dd>
+          <dt className="text-muted-foreground">{t.project}</dt><dd className="min-w-0 break-words">{r.cwd && !projectOf(r.cwd) ? <span className="text-muted-foreground">{privacyHidden()}</span> : <>{r.name}{r.path && <span className="block font-mono text-xs break-all text-muted-foreground">{r.path}</span>}</>}</dd>
           <dt className="text-muted-foreground">{t.costToday}</dt><dd className="tabular-nums">{costText(r.costUsd)}</dd>
           <dt className="text-muted-foreground">{t.lastActivity}</dt><dd><RelativeTime iso={r.lastActivity} /></dd>
         </dl>

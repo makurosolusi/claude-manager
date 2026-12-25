@@ -5,9 +5,10 @@ import { Button } from "@/components/ui/button.tsx";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import {
-  CLAUDE_HOST_DOWN_TEXT, CLAUDE_VERSION_API, checkedText, claudeVersionView, methodText, recheckClaude, updateClaudeOnRemotes, versionLine,
+  CLAUDE_VERSION_API, checkedText, claudeVersionView, methodText, recheckClaude, updateClaudeOnRemotes, versionLine,
   type ClaudeVersionReply, type ClaudeVersionView,
 } from "@/lib/claude.version.client.ts";
+import { VERSION_SAY } from "@/lib/claude.connection.words.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { claudeError, etagForScope, patchEnv, useClaude } from "@/lib/claude.api.ts";
@@ -28,28 +29,30 @@ const errText = (e: unknown) => (e instanceof ManagersApiError ? e.serverMessage
 
 /** One line about the tested-versions verdict; null when the version is fine. */
 export function verdictText(s: ClaudeStatus): { tone: "warning" | "danger"; text: string } | null {
-  if (s.error) return { tone: "warning", text: `Could not read the version: ${s.error}` };
+  const t = VERSION_SAY();
+  if (s.error) return { tone: "warning", text: t.unread(s.error) };
   if (!s.rule) return null;
-  return { tone: s.rule.level === "error" ? "danger" : "warning", text: s.rule.level === "error" ? `Too old: ${s.rule.why}.` : `Older than the tested ${s.floor}: ${s.rule.why}. Work goes on.` };
+  return { tone: s.rule.level === "error" ? "danger" : "warning", text: s.rule.level === "error" ? t.tooOld(s.rule.why) : t.older(String(s.floor), s.rule.why) };
 }
 
 function Installs({ s }: { s: ClaudeStatus }) {
   if (s.installs.length < 2) return null;
   const used = s.installs.find((i) => i.wins);
+  const t = VERSION_SAY();
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs font-medium">Every Claude Code on this computer ({s.installs.length})</p>
+      <p className="text-xs font-medium">{t.every(s.installs.length)}</p>
       <ul className="flex flex-col gap-1 text-xs">
         {s.installs.map((i) => (
           <li key={i.path} className="flex flex-wrap items-center gap-x-2">
             <code className="font-mono [overflow-wrap:anywhere]">{i.path}</code>
-            <span>{versionLine(i.version, i.method, "version unknown")}</span>
-            {i.wins && <span className="font-medium">used by chats</span>}
+            <span>{versionLine(i.version, i.method, t.versionUnknown)}</span>
+            {i.wins && <span className="font-medium">{t.used}</span>}
           </li>
         ))}
       </ul>
       {used && s.installs.some((i) => !i.wins && i.version && used.version && i.version !== used.version) && (
-        <p className="text-xs text-muted-foreground">They report different versions. Keep one: put the folder of the one you update first in PATH, uninstall the other, or choose it under Claude Code location. Nothing is removed for you.</p>
+        <p className="text-xs text-muted-foreground">{t.differ}</p>
       )}
     </div>
   );
@@ -62,12 +65,13 @@ function Remotes() {
     setBusy(true);
     updateClaudeOnRemotes().then((r) => setOut(r), (e: unknown) => setOut({ error: errText(e) })).finally(() => setBusy(false));
   };
+  const t = VERSION_SAY();
   return (
     <div className="flex flex-col gap-1.5">
-      <div><Button size="sm" variant="outline" disabled={busy} onClick={run}>{busy ? "Updating remotes…" : "Update Claude Code on remotes"}</Button></div>
+      <div><Button size="sm" variant="outline" disabled={busy} onClick={run}>{busy ? t.updatingRemotes : t.updateRemotes}</Button></div>
       {out && "error" in out && <p role="alert" className="text-xs text-tone-danger-fg">{out.error}</p>}
       {out && "results" in out && (out.results.length === 0
-        ? <p className="text-xs text-muted-foreground">No remotes are registered.</p>
+        ? <p className="text-xs text-muted-foreground">{t.noRemotes}</p>
         : <ul className="flex flex-col gap-0.5 text-xs">{out.results.map((r) => <li key={r.node} className={r.ok ? "" : "text-tone-danger-fg"}><span className="font-medium">{r.node}</span>: {r.message}</li>)}</ul>)}
     </div>
   );
@@ -86,13 +90,10 @@ export interface AutoUpdateInfo { state: "on" | "off" | "manual"; text: string }
  */
 export function autoUpdateInfo(method: ClaudeStatus["method"], envNames: ReadonlySet<string>): AutoUpdateInfo | null {
   if (!method) return null;
-  if (AUTOUPDATE_OFF_ENV.some((n) => envNames.has(n))) return { state: "off", text: "Auto-updates: off (turned off in your Claude settings)" };
-  if (method === "brew") {
-    return envNames.has(BREW_AUTOUPDATE_ENV)
-      ? { state: "on", text: "Auto-updates: on (Homebrew, turned on in your Claude settings)" }
-      : { state: "manual", text: "Auto-updates: manual (Homebrew installs update with `brew upgrade`)" };
-  }
-  return { state: "on", text: "Auto-updates: on (Claude Code)" };
+  const t = VERSION_SAY();
+  if (AUTOUPDATE_OFF_ENV.some((n) => envNames.has(n))) return { state: "off", text: t.autoOff };
+  if (method === "brew") return envNames.has(BREW_AUTOUPDATE_ENV) ? { state: "on", text: t.autoBrewOn } : { state: "manual", text: t.autoManual };
+  return { state: "on", text: t.autoOn };
 }
 
 type BodyProps = {
@@ -107,40 +108,38 @@ type BodyProps = {
   children?: ReactNode;
 };
 
-export const VERSION_TITLE = "Claude Code";
-/** Says which app this card is about, so it is not mixed up with claude-manager's own updates under Settings › System. */
-export const VERSION_NOTE = "For Claude Code, the assistant every chat runs. claude-manager's own updates are in";
-const DETAILS_LABEL = "Where it is installed";
+export const VERSION_TITLE = VERSION_SAY("en").title;
 
 /** The card's reply part: the host-down note, or the version, its verdict, auto-update, Re-check and Update now; the install location (and every install, when there are several) folds under "Where it is installed". */
 export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTurnOn, onUpdateNow, updating, updateNote, location, children }: BodyProps) {
-  if (view.kind === "host-down") return <p className="text-xs text-muted-foreground">{CLAUDE_HOST_DOWN_TEXT}</p>;
+  const t = VERSION_SAY();
+  if (view.kind === "host-down") return <p className="text-xs text-muted-foreground">{t.hostDown}</p>;
   const s = view.status;
   const verdict = verdictText(s);
   return (
     <>
       <p className="break-words">
-        {s.path ? <>Version <span className="font-medium">{s.version ?? "unknown"}</span>{methodText(s.method) && <> · {methodText(s.method)}</>}</> : "Claude Code was not found on this computer."}
+        {s.path ? <>{t.version} <span className="font-medium">{s.version ?? t.unknown}</span>{methodText(s.method) && <> · {methodText(s.method)}</>}</> : t.notFound}
       </p>
       {verdict && <p className={cn("rounded-md border px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
       {auto && (
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span>{auto.text}</span>
-          {auto.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn} className={TAP}>Turn on</Button>}
+          {auto.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn} className={TAP}>{t.turnOn}</Button>}
         </div>
       )}
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         <span>{checkedText(s.checkedAt)}</span>
-        <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck} className={TAP}>{busy ? "Checking…" : "Re-check"}</Button>
-        {onUpdateNow && <Button size="sm" variant="outline" disabled={busy || updating} onClick={onUpdateNow} className={TAP}>{updating ? "Updating…" : "Update now"}</Button>}
+        <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck} className={TAP}>{busy ? t.checking : t.recheck}</Button>
+        {onUpdateNow && <Button size="sm" variant="outline" disabled={busy || updating} onClick={onUpdateNow} className={TAP}>{updating ? t.updating : t.updateNow}</Button>}
       </div>
       {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       {(s.installs.length >= 2 || location) && (
         <details open={!s.path || undefined} className="min-w-0 text-xs">
-          <summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{DETAILS_LABEL}</summary>
+          <summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{t.where}</summary>
           <div className="mt-2 flex flex-col gap-3">
-            {s.installs.length >= 2 && s.path && <p className="break-words">Chats run <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
+            {s.installs.length >= 2 && s.path && <p className="break-words">{t.chatsRun} <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
             <Installs s={s} />
             {location}
           </div>
@@ -182,14 +181,15 @@ export function ClaudeVersionCard({ readOnly }: { readOnly: boolean }) {
     setError(null);
     patchEnv(undefined, "user", BREW_AUTOUPDATE_ENV, "1", false, etagForScope(settings.data, "user")).then(() => setTick((t) => t + 1), (e: unknown) => setError(claudeError(e).text)).finally(() => setBusy(false));
   };
+  const t = VERSION_SAY();
   return (
     <Card>
       <CardHeader>
-        <CardTitle>{VERSION_TITLE}</CardTitle>
-        <p className="text-xs text-muted-foreground">{VERSION_NOTE} <a href={settingsHref("system")} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:min-w-11 max-sm:items-center">Settings › System</a>.</p>
+        <CardTitle>{t.title}</CardTitle>
+        <p className="text-xs text-muted-foreground">{t.note} <a href={settingsHref("system")} className="underline max-sm:-my-3.5 max-sm:inline-block max-sm:py-3.5">Settings › System</a>.</p>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? `Could not read it from the host: ${state.error.message}` : "Reading…"}</p>}
+        {!view && <p className={state.error ? "text-xs text-tone-danger-fg" : "text-xs text-muted-foreground"}>{state.error ? t.unreadHost(state.error.message) : t.reading}</p>}
         {view && (
           <VersionBody view={view} busy={busy} readOnly={readOnly} error={error} onRecheck={recheck} auto={auto} onTurnOn={turnOn} onUpdateNow={local ? updateNow : undefined} updating={updating} updateNote={updateNote} location={local || view.kind === "host-down" || !view.status.path ? <ClaudeLocation readOnly={readOnly} /> : undefined}>
             {local && remotes !== false && <Remotes />}

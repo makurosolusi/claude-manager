@@ -3,20 +3,18 @@ import type { ConnApi, ConnEntryInput, ConnEntryView, ConnKind, DetectResult, Ti
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { urlProblem } from "@/lib/claude.connection.ts";
+import { CONN_SAY } from "@/lib/claude.connection.words.ts";
 import { sendJson } from "@/lib/api.write.ts";
 
 /** What the dialog hands back: `token` only when one was typed (undefined keeps the saved token). */
 export type FormResult = ConnEntryInput & { name: string; kind: ConnKind };
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const KIND_TEXT: Record<ConnKind, string> = { token: "Proxy token or API key", login: "Claude login (subscription)" };
-const API_TEXT: Record<ConnApi, string> = { anthropic: "Anthropic", openai: "OpenAI-compatible" };
-const TIERS = [["opus", "Model for heavy work"], ["sonnet", "Model for normal work"], ["haiku", "Model for light work"]] as const;
+const KINDS = ["token", "login"] as const satisfies readonly ConnKind[];
+const APIS = ["anthropic", "openai"] as const satisfies readonly ConnApi[];
+const TIERS = [["opus", "tierOpus"], ["sonnet", "tierSonnet"], ["haiku", "tierHaiku"]] as const;
 const DETECT_PATH = "/api/claude/connections/detect";
 const DETECT_DELAY_MS = 600;
-export const OPENAI_NOTE = "Non-Claude model through a built-in translator; Anthropic does not support this. Thinking, web search and prompt caching are reduced.";
-export const ANTHROPIC_NOTE = "Leave the models empty for Claude itself or a proxy that knows Claude names. Pick them for a provider with its own names (GLM, Kimi, MiniMax, Qwen): requests then go through a local gateway that swaps the name.";
-const SAME_NAME = "Claude's name (no mapping)";
 
 /**
  * What detection changes in the form: the API (when it could tell), the base URL it answered on, and the tiers the owner
@@ -68,7 +66,7 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
     let stale = false;
     const timer = setTimeout(() => {
       probed.current = key;
-      setNote("Checking the API type…");
+      setNote(CONN_SAY().checkingApi);
       sendJson<DetectResult>("POST", DETECT_PATH, { baseUrl: baseUrl.trim(), ...(token ? { token } : entry ? { id: entry.id } : {}) }, "none")
         .then((r) => {
           if (stale) return;
@@ -78,7 +76,7 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
           setApi(next.api); setModels(next.models); setFound(r.models); setNote(r.message);
           if (next.baseUrl) { setBaseUrl(next.baseUrl); probed.current = `${next.baseUrl}|${token}`; }
         })
-        .catch((err: Error) => { if (!stale) setNote(`Could not check the API type: ${err.message}`); });
+        .catch((err: Error) => { if (!stale) setNote(CONN_SAY().checkFailed(err.message)); });
     }, DETECT_DELAY_MS);
     return () => { stale = true; clearTimeout(timer); };
   }, [canProbe, baseUrl, token, entry]);
@@ -90,20 +88,23 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
   const bad = !name.trim() || (isToken && !baseUrl.trim()) || problem !== null || (needsToken && !token) || (expiresOn !== "" && !DATE.test(expiresOn));
   const field = "h-11 font-mono sm:h-9";
   const selectCls = "h-11 w-full min-w-0 rounded-md border border-input bg-background px-2 font-mono text-sm sm:h-9";
+  const say = CONN_SAY();
+  const kindText: Record<ConnKind, string> = { token: say.kindToken, login: say.kindLogin };
+  const apiText: Record<ConnApi, string> = { anthropic: "Anthropic", openai: say.apiOpenai };
   return (
     <ConfirmDialog
-      open={open} title={entry ? `Edit ${entry.name}` : "Add a connection"} confirmLabel={entry ? "Save" : "Add"} busy={busy} confirmDisabled={bad} onCancel={onCancel}
+      open={open} title={entry ? say.editTitle(entry.name) : say.addTitle} confirmLabel={entry ? say.save : say.addButton}busy={busy} confirmDisabled={bad} onCancel={onCancel}
       onConfirm={() => onSave({ ...(entry ? { id: entry.id } : {}), name: name.trim(), kind, ...(isToken ? { baseUrl: baseUrl.trim(), ...wireOf(api, models) } : {}), ...(isToken && token ? { token } : {}), ...(expiresOn ? { expiresOn } : {}) })}
       body={open && (
         <div className="flex flex-col gap-3 text-foreground">
           {!entry && (
-            <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Type</span>
+            <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{say.type}</span>
               <select value={kind} onChange={(e) => setKind(e.target.value as ConnKind)} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
-                {(Object.keys(KIND_TEXT) as ConnKind[]).map((k) => <option key={k} value={k}>{KIND_TEXT[k]}</option>)}
+                {KINDS.map((k) => <option key={k} value={k}>{kindText[k]}</option>)}
               </select>
             </label>
           )}
-          <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Name</span>
+          <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{say.name}</span>
             <Input value={name} maxLength={60} autoComplete="off" onChange={(e) => setName(e.target.value)} className="h-11 sm:h-9" />
           </label>
           {isToken && (
@@ -112,12 +113,12 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
                 <Input type="url" inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://proxy.example.com" value={baseUrl} aria-invalid={problem ? true : undefined} onChange={(e) => setBaseUrl(e.target.value)} className={field} />
                 {problem && <span role="alert" className="text-xs text-tone-danger-fg">{problem}</span>}
               </label>
-              <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{entry ? "New token (leave empty to keep the saved one)" : "Token"}</span>
+              <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{entry ? say.newToken : "Token"}</span>
                 <Input type="password" autoComplete="new-password" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} className={field} />
               </label>
-              <label className="flex flex-col gap-1 text-sm"><span className="font-medium">API type</span>
+              <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{say.apiType}</span>
                 <select value={api} onChange={(e) => { const v = e.target.value as ConnApi; const t = retype(v, detected.current); chosen.current = { api: v, models: {} }; setApi(v); setModels(t.models); setFound(t.options); }} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
-                  {(Object.keys(API_TEXT) as ConnApi[]).map((k) => <option key={k} value={k}>{API_TEXT[k]}</option>)}
+                  {APIS.map((k) => <option key={k} value={k}>{apiText[k]}</option>)}
                 </select>
               </label>
               {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
@@ -125,22 +126,22 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
                 const value = models[tier] ?? "";
                 const ids = value && !found.includes(value) ? [value, ...found] : found;
                 return (
-                  <label key={tier} className="flex flex-col gap-1 text-sm"><span className="font-medium">{label}</span>
+                  <label key={tier} className="flex flex-col gap-1 text-sm"><span className="font-medium">{say[label]}</span>
                     {ids.length ? (
                       <select value={value} onChange={(e) => pick(tier, e.target.value)} className={selectCls}>
-                        {(!value || api === "anthropic") && <option value="">{api === "anthropic" ? SAME_NAME : "Pick a model"}</option>}
+                        {(!value || api === "anthropic") && <option value="">{api === "anthropic" ? say.sameName : say.pickModel}</option>}
                         {ids.map((id) => <option key={id} value={id}>{id}</option>)}
                       </select>
                     ) : (
-                      <Input value={value} autoComplete="off" spellCheck={false} placeholder={api === "anthropic" ? SAME_NAME : "model name"} onChange={(e) => pick(tier, e.target.value)} className={field} />
+                      <Input value={value} autoComplete="off" spellCheck={false} placeholder={api === "anthropic" ? say.sameName : say.modelName} onChange={(e) => pick(tier, e.target.value)} className={field} />
                     )}
                   </label>
                 );
               })}
-              <p role="note" className={api === "openai" ? "text-xs text-tone-warning-fg" : "text-xs text-muted-foreground"}>{api === "openai" ? OPENAI_NOTE : ANTHROPIC_NOTE}</p>
+              <p role="note" className={api === "openai" ? "text-xs text-tone-warning-fg" : "text-xs text-muted-foreground"}>{api === "openai" ? say.openaiNote : say.anthropicNote}</p>
             </>
           )}
-          <label className="flex flex-col gap-1 text-sm"><span className="font-medium">Expires on (optional)</span>
+          <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{say.expiresOn}</span>
             <Input type="date" value={expiresOn} onChange={(e) => setExpiresOn(e.target.value)} className="h-11 sm:h-9" />
           </label>
         </div>

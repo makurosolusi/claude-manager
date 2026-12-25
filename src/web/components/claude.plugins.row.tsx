@@ -6,8 +6,9 @@ import { Switch, TAP } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { PLUGIN_SAY } from "@/lib/claude.extras.words.ts";
 
-export const OTHER_PROJECT_HINT = "open that project to change it";
+export const OTHER_PROJECT_HINT = PLUGIN_SAY("en").otherProject;
 export type PluginActionName = "install" | "uninstall" | "enable" | "disable" | "update";
 export type Act = (a: PluginActionName, id: string, scope: string, projectPath?: string | null) => void;
 type Available = PluginsView["available"][number];
@@ -33,13 +34,13 @@ export function updateKnown(installed: string, available: string | null | undefi
 
 /** The marketplace name Claude Code gives the plugins it ships with. */
 export const BUILTIN_MARKET = "builtin";
-export const BUILTIN_NOTE = "Come with Claude Code. Nothing to set up.";
+export const BUILTIN_NOTE = PLUGIN_SAY("en").builtinNote;
 /** True for a plugin that ships with Claude Code (no version or description of its own). */
 export const isBuiltin = (id: string): boolean => splitId(id).market === BUILTIN_MARKET;
-export const builtinTitle = (n: number): string => `${n} built-in plugin${n === 1 ? "" : "s"}`;
+export const builtinTitle = (n: number): string => PLUGIN_SAY().builtinTitle(n);
 
 /** Installed rows grouped by marketplace (first-seen order); a plugin without one goes under "Other". */
-export const groupByMarket = (rows: PluginRow[]): [string, PluginRow[]][] => [...Map.groupBy(rows, (p) => splitId(p.id).market || "Other")];
+export const groupByMarket = (rows: PluginRow[]): [string, PluginRow[]][] => [...Map.groupBy(rows, (p) => splitId(p.id).market || PLUGIN_SAY().other)];
 
 /** True when the selected project (a cwd) is the row's project or lives inside it. */
 export const isSelected = (project: string | undefined, path: string) => project === path || (project?.startsWith(`${path}/`) ?? false);
@@ -51,9 +52,10 @@ interface Ctx {
 
 /** Overflow entries: Update only when no update is known (else it is the primary button), and Uninstall always. */
 export function pluginMenu(p: PluginRow, c: Pick<Ctx, "locked" | "onAction" | "onAskUninstall">, hasUpdate: boolean): RowMenuItem[] {
+  const t = PLUGIN_SAY();
   return [
-    ...(hasUpdate ? [] : [{ id: "update", label: "Update", disabled: c.locked, onSelect: () => c.onAction("update", p.id, p.scope, p.projectPath) }]),
-    { id: "uninstall", label: "Uninstall", destructive: true, disabled: c.locked, onSelect: () => c.onAskUninstall(p.id, p.scope, p.projectPath) },
+    ...(hasUpdate ? [] : [{ id: "update", label: t.update, disabled: c.locked, onSelect: () => c.onAction("update", p.id, p.scope, p.projectPath) }]),
+    { id: "uninstall", label: t.uninstall, destructive: true, disabled: c.locked, onSelect: () => c.onAskUninstall(p.id, p.scope, p.projectPath) },
   ];
 }
 
@@ -64,7 +66,8 @@ export function pluginItem(p: PluginRow, c: Ctx): ClaudeListItem {
   const other = p.projectPath !== null && !isSelected(c.project, p.projectPath); // only reachable under "All projects"
   const ro = c.readOnly || other;
   const hasUpdate = updateKnown(p.version, avail?.version);
-  const label = p.enabled ? "Enabled" : "Disabled";
+  const t = PLUGIN_SAY();
+  const label = p.enabled ? t.enabled : t.disabled;
   return {
     id: `${p.id}:${p.scope}:${p.projectPath ?? ""}`,
     name,
@@ -79,14 +82,14 @@ export function pluginItem(p: PluginRow, c: Ctx): ClaudeListItem {
           </span>
         )}
         {p.version && <ShortHash value={p.version} />}
-        {hasUpdate && <ToneBadge tone="info">Update available</ToneBadge>}
+        {hasUpdate && <ToneBadge tone="info">{t.updateAvailable}</ToneBadge>}
         {p.errors.map((m) => <ToneBadge key={m} tone="danger" icon={UI_ICON.error}>{m}</ToneBadge>)}
         {p.notes.map((m) => <ToneBadge key={m} tone="info" icon={UI_ICON.prompt}>{m}</ToneBadge>)}
       </>
     ),
-    actions: c.readOnly ? undefined : other ? <span className="text-xs text-muted-foreground">{OTHER_PROJECT_HINT}</span> : (
+    actions: c.readOnly ? undefined : other ? <span className="text-xs text-muted-foreground">{t.otherProject}</span> : (
       <>
-        {hasUpdate && <Button size="xs" disabled={c.locked} onClick={() => c.onAction("update", p.id, p.scope, p.projectPath)} className={TAP}>{c.pending === `update:${p.id}` ? "Updating…" : "Update"}</Button>}
+        {hasUpdate && <Button size="xs" disabled={c.locked} onClick={() => c.onAction("update", p.id, p.scope, p.projectPath)} className={TAP}>{c.pending === `update:${p.id}` ? t.updating : t.update}</Button>}
         <ClaudeRowMenu name={name} items={pluginMenu(p, c, hasUpdate)} />
       </>
     ),

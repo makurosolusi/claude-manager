@@ -7,7 +7,7 @@ import { loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { cn } from "@/lib/cn.ts";
 import { couldnt } from "@/lib/error.copy.ts";
 import { conversationHref } from "@/lib/inbox.conversations.ts";
-import { asksWork, decide, HIDDEN_NOTE, mustRead, oneAtATime, outcomeText, revealHidden, type Act } from "@/lib/inbox.thread.view.ts";
+import { asksWork, decide, mustRead, oneAtATime, outcomeText, revealHidden, type Act } from "@/lib/inbox.thread.view.ts";
 import { actOn, type ReviewAction } from "@/lib/messages.client.ts";
 import { frameDetails, loadDetails, waitsForDecision, type CardDetails } from "@/lib/peer.details.ts";
 import { CENTRAL_NAME } from "@/lib/central.ts";
@@ -16,6 +16,12 @@ import { postToThread } from "@/lib/peers.client.ts";
 import { clock } from "@/lib/peers.client.ts";
 import { OFFER_LINE } from "@/lib/peer.system.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { hiddenNote: "Hidden characters found. Each one is shown as its code, like ⟨U+202E⟩." },
+  { hiddenNote: "Ada karakter tersembunyi. Masing-masing ditampilkan sebagai kodenya, misalnya ⟨U+202E⟩." },
+);
 
 /** How long a card stays that closes by itself (closesItself). */
 export const CARD_SECONDS = 10;
@@ -98,7 +104,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
       {expanded ? null : !p.showText ? <p className="text-muted-foreground">Message text is hidden.</p>
         // A short text is never clamped, so it cannot be cut at any width.
         : words.text && <p className={cn("whitespace-pre-wrap [overflow-wrap:anywhere]", long && "line-clamp-3")}>{words.text}</p>}
-      {!expanded && p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
+      {!expanded && p.showText && words.hidden && <p className="text-xs text-tone-warning-fg">{SAY().hiddenNote}</p>}
       {newer > 0 && <p className="text-xs font-medium">+{newer} newer {newer === 1 ? "message" : "messages"}</p>}
       {onlyRead && !p.done && <p className="text-xs font-medium">{d.manager?.name ?? CENTRAL_NAME} read it. It does not answer.</p>}
       {p.done ? <p role="status" className="text-muted-foreground">{p.done}</p> : (

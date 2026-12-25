@@ -7,8 +7,28 @@ import { OpenAddress } from "@/components/settings.bind.open.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { loadSession, sendJson } from "@/lib/api.write.ts";
 import { newDevice, onAddDevice, type PairCode } from "@/lib/devices.add.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { listDevices, revokeDevice } from "@/lib/managers.client.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    loadFail: "load the devices", addFail: "add a device", removeFail: (name: string) => `remove ${name}`,
+    loading: "Loading devices…", none: "No other devices yet.", lastSeen: "Last seen", remove: "Remove",
+    removeAria: (name: string) => `Remove ${name}`, connected: (name: string) => `${name} is connected.`, add: "Add a device",
+    notHere: "New devices are added on the computer that runs claude-manager.",
+    removeTitle: (name: string | undefined) => `Remove ${name ?? "device"}?`,
+    removeBody: "This device loses access right away. To use it again, add it again.",
+  },
+  {
+    loadFail: "memuat perangkat", addFail: "menambah perangkat", removeFail: (name: string) => `menghapus ${name}`,
+    loading: "Memuat perangkat…", none: "Belum ada perangkat lain.", lastSeen: "Terakhir terlihat", remove: "Hapus",
+    removeAria: (name: string) => `Hapus ${name}`, connected: (name: string) => `${name} sudah terhubung.`, add: "Tambah perangkat",
+    notHere: "Perangkat baru ditambahkan di komputer yang menjalankan claude-manager.",
+    removeTitle: (name: string | undefined) => `Hapus ${name ?? "perangkat"}?`,
+    removeBody: "Perangkat ini langsung kehilangan akses. Untuk memakainya lagi, tambahkan lagi.",
+  },
+);
 
 const PAIR_CODE_PATH = "/api/devices/pair-code";
 /** How often the list is read again while a code waits for its device. */
@@ -29,6 +49,7 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
   const [adding, setAdding] = useState<Adding | null>(null);
   const [expired, setExpired] = useState(false);
   const [joined, setJoined] = useState<string | null>(null);
+  const t = SAY();
 
   const load = async () => {
     try {
@@ -37,13 +58,13 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
       setError(null);
       return now;
     } catch (e) {
-      setError(couldnt("load the devices", msg(e)));
+      setError(COULDNT()(SAY().loadFail, msg(e)));
       return null;
     }
   };
   useEffect(() => {
     void load();
-    loadSession().then((s) => setOwner(s.local === true || s.tunnel === true), (e: unknown) => setError(couldnt("load the devices", msg(e))));
+    loadSession().then((s) => setOwner(s.local === true || s.tunnel === true), (e: unknown) => setError(COULDNT()(SAY().loadFail, msg(e))));
   }, []);
 
   const add = async () => {
@@ -55,7 +76,7 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
       setAdding({ pair: await sendJson<PairCode>("POST", PAIR_CODE_PATH, {}, "*"), known });
       setError(null);
     } catch (e) {
-      setError(couldnt("add a device", msg(e)));
+      setError(COULDNT()(SAY().addFail, msg(e)));
     } finally {
       setBusy(false);
     }
@@ -81,7 +102,7 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
       setJoined(null);
       await load();
     } catch (e) {
-      setError(couldnt(`remove ${d.name}`, msg(e)));
+      setError(COULDNT()(SAY().removeFail(d.name), msg(e)));
     } finally {
       setAsking(null);
       setBusy(false);
@@ -91,32 +112,32 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
   return (
     <>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
-      {devices === null && !error && <p role="status" className="text-sm text-muted-foreground">Loading devices…</p>}
-      {devices?.length === 0 && <p className="text-sm text-muted-foreground">No other devices yet.</p>}
+      {devices === null && !error && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
+      {devices?.length === 0 && <p className="text-sm text-muted-foreground">{t.none}</p>}
       {devices && devices.length > 0 && (
         <ul className="divide-y rounded-md border">
           {devices.map((d) => (
             <li key={d.id} className="flex items-center justify-between gap-3 p-3">
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-sm font-medium">{d.name}</span>
-                <span className="text-xs text-muted-foreground">Last seen <RelativeTime iso={d.lastSeenAt} /></span>
+                <span className="text-xs text-muted-foreground">{t.lastSeen} <RelativeTime iso={d.lastSeenAt} /></span>
               </span>
-              {canWrite && <Button type="button" size="sm" variant="outline" onClick={() => setAsking(d)} aria-label={`Remove ${d.name}`} className="min-h-11 sm:min-h-0">Remove</Button>}
+              {canWrite && <Button type="button" size="sm" variant="outline" onClick={() => setAsking(d)} aria-label={t.removeAria(d.name)} className="min-h-11 sm:min-h-0">{t.remove}</Button>}
             </li>
           ))}
         </ul>
       )}
-      {joined && <p role="status" className="text-sm font-medium text-tone-success-fg">{joined} is connected.</p>}
+      {joined && <p role="status" className="text-sm font-medium text-tone-success-fg">{t.connected(joined)}</p>}
       {adding && (adding.pair.addresses.length > 0 ? <PairCodeCard key={adding.pair.code} pair={adding.pair} expired={expired} onCancel={() => setAdding(null)} /> : <OpenAddress />)}
       {canWrite && owner && (!adding || expired) && (
-        <Button type="button" variant="outline" disabled={busy} onClick={() => void add()} className="min-h-11 w-full sm:min-h-0 sm:w-auto sm:self-start">Add a device</Button>
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void add()} className="min-h-11 w-full sm:min-h-0 sm:w-auto sm:self-start">{t.add}</Button>
       )}
-      {canWrite && owner === false && <p className="text-sm text-muted-foreground">New devices are added on the computer that runs claude-manager.</p>}
+      {canWrite && owner === false && <p className="text-sm text-muted-foreground">{t.notHere}</p>}
       <ConfirmDialog
         open={asking !== null}
-        title={`Remove ${asking?.name ?? "device"}?`}
-        body="This device loses access right away. To use it again, add it again."
-        confirmLabel="Remove"
+        title={t.removeTitle(asking?.name)}
+        body={t.removeBody}
+        confirmLabel={t.remove}
         destructive
         busy={busy}
         onConfirm={() => asking && void remove(asking)}

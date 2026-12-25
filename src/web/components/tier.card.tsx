@@ -15,14 +15,14 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     autoTitle: "Moves to the newest model of this family by itself", auto: "Auto · newest", edit: "Edit",
-    agents: (n: number) => plural(n, "agent"), requests: (n: string) => `${n} req`,
+    agents: (n: number) => plural(n, "agent"), requests: (n: string) => `${n} req`, per30d: "/ 30d",
     use: (model: string) => `Use ${model}`, newer: (model: string) => `Newer: ${model}`,
     cliHint: (tier: string) => `Change with claude-manager tier set ${tier} <model-id>`,
     label: (tier: string) => `${tier} tier`, mainAgent: "Main agent", pinned: (alias: string) => `Pinned to the ${alias} alias: still follows this tier's model`,
   },
   {
     autoTitle: "Pindah sendiri ke model terbaru dari keluarga ini", auto: "Auto · terbaru", edit: "Edit",
-    agents: (n) => `${fmtInt(n)} agent`, requests: (n) => `${n} permintaan`,
+    agents: (n) => `${fmtInt(n)} agent`, requests: (n) => `${n} permintaan`, per30d: "/ 30 hari",
     use: (model) => `Pakai ${model}`, newer: (model) => `Lebih baru: ${model}`,
     cliHint: (tier) => `Ubah dengan claude-manager tier set ${tier} <model-id>`,
     label: (tier) => `Tier ${tier}`, mainAgent: "Agent utama", pinned: (alias) => `Dipatok ke alias ${alias}: tetap mengikuti model tier ini`,
@@ -81,7 +81,7 @@ export function TierCard({ tier, summary, agents, price, newer: hinted, write, e
         <span className="text-xs text-muted-foreground tabular-nums">
           {t.agents(agents.length)}
           {summary ? (
-            <> · {t.requests(fmtInt(summary.requests_30d))} · <CostCell usd={summary.cost_30d} unpriced={summary.unpriced_30d} /> / 30d</>
+            <> · {t.requests(fmtInt(summary.requests_30d))} · <CostCell usd={summary.cost_30d} unpriced={summary.unpriced_30d} /> {t.per30d}</>
           ) : ` · ${t.requests("—")} · —`}
         </span>
         {newer && (write ? (

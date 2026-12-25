@@ -15,53 +15,58 @@ import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
 import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import {
-  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, onlyActive, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+  bodyOf, dedupeInputs, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, onlyActive, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, testConnection, testText,
 } from "@/lib/claude.connection.ts";
+import { CONN_SAY } from "@/lib/claude.connection.words.ts";
 
 /** What the card says when the list can't be read; never the raw status, path or error. */
-export const CONNECTIONS_DOWN = "Can't read connections right now; the background service isn't running.";
+export const CONNECTIONS_DOWN = CONN_SAY("en").down;
 export function ConnectionsDown({ onRetry }: { onRetry: () => void }) {
+  const t = CONN_SAY();
   return (
     <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-      {CONNECTIONS_DOWN}
-      <Button size="xs" variant="outline" onClick={onRetry} className={TAP}>Retry</Button>
+      {t.down}
+      <Button size="xs" variant="outline" onClick={onRetry} className={TAP}>{t.retry}</Button>
     </p>
   );
 }
-const HOST_ENV_DOWN = "Couldn't check the background service's environment right now.";
 type Notice ={ tone: "success" | "danger"; text: string; reload?: boolean };
 type Edit = { entry: ConnEntryView | null } | null;
 const EDGE_MID = 0.5;
 /** After a save, a connection not yet called is tested by the host (one ping); the card reloads once after this to show it. */
 const SELF_TEST_RELOAD_MS = 15_000;
 
+/** A write's result plus when it takes effect. */
+const applied = (done: string): string => `${done} ${CONN_SAY().appliesNew}`;
+
 /** Banners above the list: every connection unusable, and settings env values that override the list. */
 export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], hostEnvError = null, onAddHostEnv }: {
   view: ConnectionsView; canWrite: boolean; busy: boolean; onMove: (scope: "user" | "project" | "local") => void;
   hostEnv?: HostEnvFinding[]; hostEnvError?: string | null; onAddHostEnv?: () => void;
 }) {
+  const t = CONN_SAY();
   return (
     <>
       {hostEnv.length > 0 && (
         <p role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-info-border bg-tone-info-bg px-3 py-2 text-sm text-tone-info-fg">
-          <span>This computer is signed in with {hostEnv.map(hostEnvText).join(", ")}. Chats do not use it; add it as a connection to use it.</span>
-          <details className="w-full text-xs"><summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">Details</summary><p className="break-words">Set in the environment of claude-manager: {hostEnv.map(hostEnvDetail).join(", ")}</p></details>
-          {canWrite && onAddHostEnv && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={onAddHostEnv}>Use this computer's key</Button>}
+          <span>{t.signedIn(hostEnv.map(hostEnvText).join(", "))}</span>
+          <details className="w-full text-xs"><summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{t.details}</summary><p className="break-words">{t.setIn(hostEnv.map(hostEnvDetail).join(", "))}</p></details>
+          {canWrite && onAddHostEnv && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={onAddHostEnv}>{t.useKey}</Button>}
         </p>
       )}
       {hostEnvError && <p role="status" className="text-xs text-muted-foreground">{hostEnvError}</p>}
       {view.allUnusable && view.entries.length > 0 && (
         <p role="alert" className="rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
-          Every connection is exhausted or rejected. Chats wait for the earliest reset, but a message you send still tries one. Recheck an exhausted one or replace a rejected token below to continue now.
+          {t.allUnusable}
         </p>
       )}
       {view.settingsEnv.map((f) => (
         <p key={f.scope} role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
-          <span>Your {f.scope} Claude settings set {f.names.join(", ")} under env. That overrides this list, so failover cannot work for chats that read it.</span>
+          <span>{t.settingsEnv(f.scope, f.names.join(", "))}</span>
           {canWrite && <MoveToConnections scope={f.scope} busy={busy} onMove={onMove} />}
         </p>
       ))}
-      {view.envApiKey && <p role="note" className="text-xs text-tone-warning-fg">ANTHROPIC_API_KEY is set in the environment of claude-manager, so Claude Code may use it instead of this list.</p>}
+      {view.envApiKey && <p role="note" className="text-xs text-tone-warning-fg">{t.envApiKey}</p>}
     </>
   );
 }
@@ -106,7 +111,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
     let live = true;
     loadHostEnv().then(
       (found) => live && setHostEnv({ found, error: null }),
-      (e: unknown) => live && setHostEnv({ found: [], error: HOST_ENV_DOWN }),
+      (e: unknown) => live && setHostEnv({ found: [], error: CONN_SAY().hostEnvDown }),
     );
     return () => { live = false; };
   }, [state.data?.etag]);
@@ -128,7 +133,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
   const order = (v: ConnectionsView, id: string, by: -1 | 1) => {
     const cur = inputsOf(v);
     const next = nudge(cur, id, by);
-    if (next !== cur) void put(v, "Order saved. " + APPLIES_NEW, { entries: next });
+    if (next !== cur) void put(v, applied(CONN_SAY().orderSaved), { entries: next });
   };
 
   const drag = (v: ConnectionsView): RowDrag => ({
@@ -148,7 +153,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
       if (!from) return;
       const cur = inputsOf(v);
       const next = reorder(cur, from, id, edge);
-      if (next !== cur) void put(v, "Order saved. " + APPLIES_NEW, { entries: next });
+      if (next !== cur) void put(v, applied(CONN_SAY().orderSaved), { entries: next });
     },
     onEnd: () => { setDragging(null); setOver(null); },
   });
@@ -158,7 +163,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
     const entries = r.id ? cur.map((e) => (e.id === r.id ? r : e)) : [...cur, r];
     setEdit(null);
     saved.current = true; // the next view shows whether the host's self-test is still running
-    void put(v, r.id ? `Saved ${r.name}. ${APPLIES_NEW}` : `Added ${r.name}. ${APPLIES_NEW}`, {}, entries);
+    void put(v, applied(r.id ? CONN_SAY().saved(r.name) : CONN_SAY().added(r.name)), {}, entries);
   };
   const test = (v: ConnectionsView, e: ConnEntryView) => void (async () => {
     setBusy(true);
@@ -174,57 +179,58 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
   })();
   const dedupe = (v: ConnectionsView, e: ConnEntryView, how: "merge" | "replace") => {
     const { entries, kept, gone } = dedupeInputs(v, e.id, how);
-    void put(v, how === "merge" ? `Merged ${e.name} into ${e.duplicateOf!.name}.` : `${e.name} replaced ${e.duplicateOf!.name}.`, { preferred: v.preferred === gone ? kept : v.preferred }, entries);
+    void put(v, how === "merge" ? CONN_SAY().merged(e.name, e.duplicateOf!.name) : CONN_SAY().replaced(e.name, e.duplicateOf!.name), { preferred: v.preferred === gone ? kept : v.preferred }, entries);
   };
 
   const pause = (v: ConnectionsView, e: ConnEntryView) =>
-    void put(v, e.paused ? `Resumed ${e.name}. ${APPLIES_NEW}` : `Paused ${e.name}. ${APPLIES_NEW}`, {}, inputsOf(v).map((x) => (x.id === e.id ? { ...x, paused: !e.paused } : x)));
+    void put(v, applied(e.paused ? CONN_SAY().resumed(e.name) : CONN_SAY().paused(e.name)), {}, inputsOf(v).map((x) => (x.id === e.id ? { ...x, paused: !e.paused } : x)));
 
   const canWrite = !readOnly;
+  const t = CONN_SAY();
   return (
     <Card>
-      <CardHeader><CardTitle>Connections</CardTitle></CardHeader>
+      <CardHeader><CardTitle>{t.title}</CardTitle></CardHeader>
       <CardContent className="flex flex-col gap-3">
         {notice && (
           <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>
             <span className="flex flex-wrap items-center gap-2">
               {notice.text}
-              {notice.reload && <Button size="xs" variant="outline" className={TAP} onClick={() => { setNotice(null); reload(); }}>Reload</Button>}
+              {notice.reload && <Button size="xs" variant="outline" className={TAP} onClick={() => { setNotice(null); reload(); }}>{t.reload}</Button>}
             </span>
           </NoticeBar>
         )}
-        {state.error && state.data === undefined ? <ConnectionsDown onRetry={reload} /> : <Async state={state} what="the connections" reload={reload}>
+        {state.error && state.data === undefined ? <ConnectionsDown onRetry={reload} /> : <Async state={state} what={t.what} reload={reload}>
           {(v) => (
             <>
-              <ConnectionBanners view={v} canWrite={canWrite} busy={busy} onMove={(scope) => void run("Moved to Connections.", () => importEnv(scope, cwd, v.etag))}
-                hostEnv={hostEnv.found} hostEnvError={hostEnv.error} onAddHostEnv={() => void run("Added from the host environment.", () => importHostEnv(v.etag))} />
+              <ConnectionBanners view={v} canWrite={canWrite} busy={busy} onMove={(scope) => void run(t.moved, () => importEnv(scope, cwd, v.etag))}
+                hostEnv={hostEnv.found} hostEnvError={hostEnv.error} onAddHostEnv={() => void run(t.imported, () => importHostEnv(v.etag))} />
               <div className="flex flex-wrap items-center gap-2 text-sm">
-                <span className="font-medium">Mode</span>
-                <FieldHint label="Auto and Manual" text={HELP.mode} />
-                <span role="radiogroup" aria-label="Mode" className="flex gap-1">
+                <span className="font-medium">{t.mode}</span>
+                <FieldHint label={t.modeHint} text={t.helpMode} />
+                <span role="radiogroup" aria-label={t.mode} className="flex gap-1">
                   {(["auto", "manual"] as const).map((m) => (
                     <Button key={m} size="xs" role="radio" aria-checked={v.mode === m} variant="outline" disabled={busy || !canWrite} className={v.mode === m ? `${TAP} ${SELECTED_BUTTON}` : TAP}
-                      onClick={() => v.mode !== m && void put(v, `Mode: ${m}. ${APPLIES_NEW}`, { mode: m, preferred: m === "manual" ? v.preferred ?? v.active : null })}>
-                      {m === "auto" ? "Auto" : "Manual"}
+                      onClick={() => v.mode !== m && void put(v, applied(t.modeSet(m)), { mode: m, preferred: m === "manual" ? v.preferred ?? v.active : null })}>
+                      {m === "auto" ? t.auto : t.manual}
                     </Button>
                   ))}
                 </span>
                 <span className="ml-auto flex gap-2">
-                  <Button size="xs" variant="outline" className={TAP} onClick={() => setBackups(true)}>Backups</Button>
-                  {canWrite && <Button size="xs" disabled={busy} className={TAP} onClick={() => setEdit({ entry: null })}>Add connection</Button>}
+                  <Button size="xs" variant="outline" className={TAP} onClick={() => setBackups(true)}>{t.backups}</Button>
+                  {canWrite && <Button size="xs" disabled={busy} className={TAP} onClick={() => setEdit({ entry: null })}>{t.add}</Button>}
                 </span>
               </div>
               {v.entries.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No connections yet. Chats use your Claude login. Add a proxy token or API key to use it instead.</p>
+                <p className="text-sm text-muted-foreground">{t.none}</p>
               ) : (
-                <ul aria-label="Connections, in failover order" className="divide-y rounded-md border" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }}>
+                <ul aria-label={t.listLabel} className="divide-y rounded-md border" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }}>
                   {v.entries.map((e, i) => (
                     <ConnectionRow
                       key={e.id} e={e} usedByKnown={v.usedByKnown} index={i} count={v.entries.length} active={v.active === e.id} manual={v.mode === "manual"} preferred={v.preferred === e.id} canWrite={canWrite} busy={busy}
                       drag={drag(v)} testNote={tests[e.id] ?? null} sameNote={sameAccountNote(v.entries, e.id)}
                       onMove={(by) => order(v, e.id, by)} onPause={() => pause(v, e)} lastActive={onlyActive(v.entries, e.id)}
-                      onPrefer={() => void put(v, `${e.name} is preferred. ${APPLIES_NEW}`, { preferred: e.id })}
-                      onEdit={() => setEdit({ entry: e })} onRemove={() => setRemove(e)} onTest={() => test(v, e)} onDedupe={(how) => dedupe(v, e, how)} onSwitch={() => void run(`Switched to ${e.name}.`, () => switchNow(e.id, v.etag))}
+                      onPrefer={() => void put(v, applied(t.preferredNow(e.name)), { preferred: e.id })}
+                      onEdit={() => setEdit({ entry: e })} onRemove={() => setRemove(e)} onTest={() => test(v, e)} onDedupe={(how) => dedupe(v, e, how)} onSwitch={() => void run(t.switched(e.name), () => switchNow(e.id, v.etag))}
                     />
                   ))}
                 </ul>
@@ -232,17 +238,17 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
               <ConnectionHistory version={`${v.etag}`} />
               <ConnectionFormDialog open={edit !== null} entry={edit?.entry ?? null} busy={busy} onCancel={() => setEdit(null)} onSave={(r) => save(v, r)} />
               <ConfirmDialog
-                open={remove !== null} title={`Remove ${remove?.name ?? "this connection"}?`} destructive busy={busy} confirmLabel="Remove"
-                body="Its token is deleted from the list (a backup of the list is kept). Chats using it move to the next healthy connection."
+                open={remove !== null} title={t.removeTitle(remove?.name ?? null)} destructive busy={busy} confirmLabel={t.remove}
+                body={t.removeBody}
                 onCancel={() => setRemove(null)}
-                onConfirm={() => { const r = remove; setRemove(null); if (r) void put(v, `Removed ${r.name}.`, { preferred: v.preferred === r.id ? null : v.preferred }, inputsOf(v).filter((x) => x.id !== r.id)); }}
+                onConfirm={() => { const r = remove; setRemove(null); if (r) void put(v, t.removed(r.name), { preferred: v.preferred === r.id ? null : v.preferred }, inputsOf(v).filter((x) => x.id !== r.id)); }}
               />
-              <BackupsDialog open={backups} busy={busy} onClose={() => setBackups(false)} onRestore={(id) => { setBackups(false); void run("Backup restored.", () => restoreBackup(id, v.etag)); }} />
+              <BackupsDialog open={backups} busy={busy} onClose={() => setBackups(false)} onRestore={(id) => { setBackups(false); void run(t.restored, () => restoreBackup(id, v.etag)); }} />
             </>
           )}
         </Async>}
-        <p className="text-xs text-muted-foreground">{CONN_NOTE}</p>
-        <p className="text-xs text-muted-foreground">{TERMS_NOTE}</p>
+        <p className="text-xs text-muted-foreground">{t.note}</p>
+        <p className="text-xs text-muted-foreground">{t.terms}</p>
       </CardContent>
     </Card>
   );

@@ -76,6 +76,8 @@ const SAY = words(
     notChecked: "Not checked yet",
     noRoute: "Checking is not available yet.",
     refreshFailed: (why: string) => `Couldn't check for new models. ${why}`,
+    idRequired: "model id is required", idAlias: (s: string) => `model must be a full model ID, not the alias "${s}"`, idInvalid: (s: string) => `invalid model id "${s}"`,
+    cost: (usd: string) => `${usd} / 30d`,
   },
   {
     rate: (n) => `$${Number.isInteger(n) ? n : n.toFixed(2).replace(".", ",")}`,
@@ -87,8 +89,13 @@ const SAY = words(
     notChecked: "Belum diperiksa",
     noRoute: "Pemeriksaan belum tersedia.",
     refreshFailed: (why) => `Tidak bisa memeriksa model baru. ${why}`,
+    idRequired: "id model wajib diisi", idAlias: (s) => `model harus berupa ID model lengkap, bukan alias "${s}"`, idInvalid: (s) => `id model "${s}" tidak valid`,
+    cost: (usd) => `${usd} / 30 hari`,
   },
 );
+
+/** A 30-day cost: "$4 / 30d". */
+export const per30d = (usd: string): string => SAY().cost(usd);
 
 /** `$4 in · $20 out / MTok`, or "Price not known yet" when either rate is missing. */
 export function fmtPrice(input: number | null, output: number | null): string {
@@ -102,10 +109,10 @@ export const isAliasValue = (v: string) => ALIAS_VALUES.includes(v.trim().toLowe
 /** Error text for an invalid tier model, or null when the value is a full pinnable model id or `latest`. */
 export function validateModelId(v: string): string | null {
   const s = v.trim();
-  if (!s) return "model id is required";
+  if (!s) return SAY().idRequired;
   if (s === LATEST_MODEL) return null;
-  if (isAliasValue(s)) return `model must be a full model ID, not the alias "${s}"`;
-  if (s.length > MODEL_ID_MAX || !MODEL_ID_RE.test(s)) return `invalid model id "${s.slice(0, 40)}"`;
+  if (isAliasValue(s)) return SAY().idAlias(s);
+  if (s.length > MODEL_ID_MAX || !MODEL_ID_RE.test(s)) return SAY().idInvalid(s.slice(0, 40));
   return null;
 }
 

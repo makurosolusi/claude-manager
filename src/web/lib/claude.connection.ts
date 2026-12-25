@@ -5,19 +5,13 @@ import { parseBaseUrl } from "../../claude/connection.parse.ts";
 import { shortTokens } from "../../claude/connection.tokens.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import { ApiRequestError, withQuery } from "./api.client.ts";
+import { CONN_SAY } from "./claude.connection.words.ts";
 import { getSession, loadSession, sendJson } from "./api.write.ts";
 
 // Client and pure view logic of the Connections card. No token value ever passes through here except the one the owner
 // types into a write-only field; the server answers fingerprints only.
 
 export const CONN_PATH = "/api/claude/connections";
-export const CONN_NOTE = "Only for chats started from claude-manager. Claude in your terminal is unchanged.";
-export const TERMS_NOTE = "Meant for your own proxy tokens and API keys. Rotating several Claude subscription accounts to get around usage limits may break Anthropic's terms.";
-export const APPLIES_NEW = "Applies to new chats and restarts. Chats already running move over only if their connection fails.";
-export const HELP = {
-  mode: "Auto uses the first healthy connection from the top. Manual prefers the one you pick; if it fails, claude-manager still switches to the next healthy one and tells you.",
-  state: "Health comes from real errors. Rejected (401/403) stays red until you replace the token. No balance left (402) needs a top-up and is checked again by itself. Exhausted (usage limit or 429) is rechecked at its reset time, sooner while a chat waits for it, and clears at once when a real call works (Test, Recheck, Switch now or a chat turn); your own message always tries it. Proxy down or 5xx is just retried. Active is the connection in use: it stays until it fails or you pick another, so chats do not flip back and forth.",
-} as const;
 /** Days before an expiry date from which the card warns (the server notifies from the same point). */
 export const EXPIRY_WARN_DAYS = 3;
 
@@ -50,7 +44,7 @@ export const loadHostEnv = () => read<{ found: HostEnvFinding[] }>(`${CONN_PATH}
 export const importHostEnv = (etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/import-host-env`, {}, etag);
 /** The banner's plain words for a host variable: no variable name, token tail or fingerprint. */
 export const hostEnvText = (f: HostEnvFinding): string =>
-  `${f.name === "ANTHROPIC_API_KEY" ? "an API key" : "a sign-in key"} from this computer's settings${f.baseUrlHost ? ` (for ${f.baseUrlHost})` : ""}`;
+  CONN_SAY().fromSettings(CONN_SAY().hostKey(f.name === "ANTHROPIC_API_KEY"), f.baseUrlHost ?? null);
 /** The technical line for the closed "Details" fold: the variable name and server only, never the token tail or fingerprint. */
 export const hostEnvDetail = (f: HostEnvFinding): string => `${f.name}${f.baseUrlHost ? ` (${f.baseUrlHost})` : ""}`;
 export const restoreBackup = (id: string, etag: string) => sendJson<ConnectionsView>("POST", `${CONN_PATH}/restore`, { id }, etag);
@@ -60,9 +54,6 @@ export const importEnv = (scope: "user" | "project" | "local", cwd: string | und
 /** The list as the PUT body: ids and fields, no token (undefined = the server keeps each saved token). */
 export const inputsOf = (v: ConnectionsView): ConnEntryInput[] =>
   v.entries.map((e) => ({ id: e.id, name: e.name, kind: e.kind, ...(e.baseUrl ? { baseUrl: e.baseUrl } : {}), ...(e.expiresOn ? { expiresOn: e.expiresOn } : {}) }));
-
-/** Why the one connection still active offers no Pause (or Remove while paused ones remain). */
-export const LAST_ACTIVE_NOTE = "The only active connection can't be paused, or removed while others are paused.";
 
 /** True when `id` is the only entry not paused: the server refuses to pause it. */
 export const onlyActive = (entries: readonly ConnEntryView[], id: string): boolean => {
@@ -102,7 +93,7 @@ export const clock = (iso: string): string => new Date(iso).toLocaleTimeString([
 
 /** The host part of a base URL ("proxy.example.com"); a bad URL is shown as saved. */
 export function hostOf(baseUrl: string | null): string {
-  if (!baseUrl) return "Claude login";
+  if (!baseUrl) return CONN_SAY().claudeLogin;
   try {
     return new URL(baseUrl).host;
   } catch {
@@ -126,11 +117,11 @@ export function sameAccountNote(entries: readonly ConnEntryView[], id: string): 
   const me = entries.find((e) => e.id === id);
   if (!me?.fingerprint) return null;
   const group = entries.filter((e) => e.fingerprint === me.fingerprint);
-  return group.length > 1 && group[0]!.id === id ? `Same account as ${group.slice(1).map((e) => e.name).join(", ")}: not a backup.` : null;
+  return group.length > 1 && group[0]!.id === id ? CONN_SAY().sameAccount(group.slice(1).map((e) => e.name).join(", ")) : null;
 }
 /** What helps on a dead entry, under its row. */
 export const deadHelp = (e: ConnEntryView): string =>
-  e.health.reason === "billing" ? "Top up the balance; it is checked again by itself." : "The token was refused. Replace it here; it stays red until you do.";
+  e.health.reason === "billing" ? CONN_SAY().topUp : CONN_SAY().refused;
 const QUOTA_SAY = words(
   { out: "Quota used up", line: (pct: number, left: string, at: string) => `Quota: ${pct}% used, ${left} left (${at})` },
   { out: "Kuota habis", line: (pct: number, left: string, at: string) => `Kuota: ${pct}% terpakai, sisa ${left} (${at})` },
@@ -163,23 +154,25 @@ export function centralText(e: ConnEntryView): string | null {
 /** The one state chip of an entry: No balance left or Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
 export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
   const h = e.health;
-  if (e.paused) return { tone: "neutral", text: "Paused" };
-    if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: `Expired at ${clock(e.expiredAt)}` };
-  if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "No balance left" : "Expired or rejected" };
-  if (h.status === "exhausted" && h.reason === "server") return { tone: "warning", text: "Claude servers failing; retrying by itself" };
+  const t = CONN_SAY();
+  if (e.paused) return { tone: "neutral", text: t.stPaused };
+  if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: t.expiredAt(clock(e.expiredAt)) };
+  if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? t.noBalance : t.rejected };
+  if (h.status === "exhausted" && h.reason === "server") return { tone: "warning", text: t.serversFailing };
   // With a usage reading the claimed reset time is not trusted: the mark follows what is left.
   if (h.status === "exhausted" && h.quota && e.quota !== "unknown") return { tone: "warning", text: QUOTA_SAY().out };
-  if (h.status === "exhausted") return { tone: "warning", text: h.until ? `Exhausted until ${clock(h.until)}` : "Exhausted" };
-  if (active && e.connected === false) return { tone: "danger", text: `Failing: ${e.lastError?.class ?? "error"}` };
-  if (active && e.connected === true) return { tone: "success", text: "Connected" };
-  return active ? { tone: "info", text: "Active, no call yet" } : { tone: "neutral", text: "OK" };
+  if (h.status === "exhausted") return { tone: "warning", text: h.until ? t.exhaustedUntil(clock(h.until)) : t.exhausted };
+  if (active && e.connected === false) return { tone: "danger", text: t.failing(e.lastError?.class ?? t.error) };
+  if (active && e.connected === true) return { tone: "success", text: t.connected };
+  return active ? { tone: "info", text: t.noCall } : { tone: "neutral", text: t.ok };
 }
 
 /** "Last real call: ok at HH:MM" or "Last real call: failed (rate_limit) at HH:MM", the newer of the two; "none yet" without one. */
 export function lastCallText(e: ConnEntryView): string {
   const failed = e.lastError && (!e.lastOk || e.lastError.at > e.lastOk);
-  if (failed) return `Last real call: failed (${e.lastError!.class === "billing" ? "no balance" : e.lastError!.class}) at ${clock(e.lastError!.at)}`;
-  return e.lastOk ? `Last real call: ok at ${clock(e.lastOk)}` : "Last real call: none yet";
+  const t = CONN_SAY();
+  if (failed) return t.callFailed(e.lastError!.class === "billing" ? t.noBalanceShort : e.lastError!.class, clock(e.lastError!.at));
+  return e.lastOk ? t.callOk(clock(e.lastOk)) : t.callNone;
 }
 
 /** ISO time of the entry's latest real call, ok or failed ("" when none). */
@@ -207,22 +200,24 @@ export function dedupeInputs(v: ConnectionsView, dupId: string, how: "merge" | "
 export function expiryText(e: ConnEntryView): { text: string; warn: boolean } | null {
   if (!e.expiresOn) return null;
   const d = e.expiresInDays;
-  if (d === null) return { text: `Expires ${e.expiresOn}`, warn: false };
-  if (d < 0) return { text: `Expired ${e.expiresOn}`, warn: true };
-  if (d === 0) return { text: `Expires today (${e.expiresOn})`, warn: true };
-  return { text: `Expires ${e.expiresOn} (in ${d} ${d === 1 ? "day" : "days"})`, warn: d <= EXPIRY_WARN_DAYS };
+  const t = CONN_SAY();
+  if (d === null) return { text: t.expires(e.expiresOn), warn: false };
+  if (d < 0) return { text: t.expired(e.expiresOn), warn: true };
+  if (d === 0) return { text: t.expiresToday(e.expiresOn), warn: true };
+  return { text: t.expiresIn(e.expiresOn, d), warn: d <= EXPIRY_WARN_DAYS };
 }
 
 /** "Next chats on this host, manager Max, worker Dev (of Max)" or "Not used right now". */
 export function usedByText(e: ConnEntryView, known = true): string {
-  if (!known) return "unknown (host stopped)";
+  const t = CONN_SAY();
+  if (!known) return t.unknownHost;
   const u = e.usedBy;
   const parts = [
-    ...(u.host ? ["new chats on this host"] : []),
-    ...u.managers.map((m) => `manager ${m.name}`),
-    ...u.workers.map((w) => `worker ${w.name}`),
+    ...(u.host ? [t.newChats] : []),
+    ...u.managers.map((m) => t.managerNamed(m.name)),
+    ...u.workers.map((w) => t.helperNamed(w.name)),
   ];
-  return parts.length ? parts.join(", ") : "Not used right now";
+  return parts.length ? parts.join(", ") : t.unused;
 }
 
 export const HISTORY_LIMIT = 50;

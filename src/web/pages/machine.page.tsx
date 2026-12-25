@@ -11,7 +11,7 @@ import { TrashPanel, trashConfirm } from "@/components/machine.trash.tsx";
 import { UsagePanel } from "@/components/machine.usage.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { StorageCleanDialog } from "@/components/storage.clean.dialog.tsx";
-import { deletedTotals, EMPTY_DELETED, emptyTrashText, StoragePanel } from "@/components/storage.panel.tsx";
+import { deletedTotals, emptyDeletedLabel, emptyTrashText, StoragePanel } from "@/components/storage.panel.tsx";
 import type { StorageSummary } from "../../attachments/storage.types.ts";
 import { cleanResultText, runClean, STORAGE_API } from "@/lib/storage.client.ts";
 import { NoticeBar } from "@/components/notice.bar.tsx";
@@ -89,7 +89,7 @@ export function MachinePage() {
       </Async>
       <Async state={storage} what={t.what.storage} reload={bumpStorage}>
         {(st) => <StoragePanel summary={st} readOnly={readOnly} busy={busy} now={now} tick={storageTick} onCleanOlder={() => setCleanImages(true)}
-          onEmptyTrash={() => setAsk({ title: t.emptyImagesQuestion, body: emptyTrashText(deletedTotals(st).bytes), label: EMPTY_DELETED, run: async () => cleanResultText(await runClean(0, "trash")) })} />}
+          onEmptyTrash={() => setAsk({ title: t.emptyImagesQuestion, body: emptyTrashText(deletedTotals(st).bytes), label: emptyDeletedLabel(), run: async () => cleanResultText(await runClean(0, "trash")) })} />}
       </Async>
       <StorageCleanDialog open={cleanImages} busy={busy} onCancel={() => setCleanImages(false)} onConfirm={(days) => { setCleanImages(false); void act(async () => cleanResultText(await runClean(days, "all"))); }} />
       <CleanupDialog item={clean.item} older={clean.older} preview={clean.preview} loading={clean.item !== null && clean.preview === null} busy={busy} now={now} onOlder={clean.setOlder} onConfirm={clean.confirm} onCancel={clean.close} />

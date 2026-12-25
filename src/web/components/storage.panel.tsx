@@ -52,8 +52,8 @@ export function summaryLines(s: StorageSummary): string[] {
 
 /** "Permanently delete the 12 MB of images you deleted? …" Deleted chats and their images stay. */
 export const emptyTrashText = (bytes: number): string => SAY().emptyAsk(fmtBytes(bytes));
-/** The button and confirm label of that action (English: the callers outside this panel). */
-export const EMPTY_DELETED = SAY("en").empty;
+/** The button and confirm label of that action, for callers outside this panel. */
+export const emptyDeletedLabel = (): string => SAY().empty;
 
 interface Props { summary: StorageSummary; readOnly: boolean; busy: boolean; now: number; tick: number; onEmptyTrash: () => void; onCleanOlder: () => void }
 

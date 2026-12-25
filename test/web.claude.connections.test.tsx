@@ -95,7 +95,7 @@ describe("connection row", () => {
     expect(out).toContain("proxy.example.test");
     expect(out).not.toContain("…7890·1a2b3c4d");
     expect(out).toContain("Active");
-    expect(out).toContain("Used by: new chats on this host, manager Max, worker Dev");
+    expect(out).toContain("Used by: new chats on this host, manager Max, helper Dev");
     expect(out).not.toContain("Quota");
     expect(out).not.toContain(SECRET);
   });
@@ -353,8 +353,8 @@ describe("failover history text", () => {
   });
   test("from → to by name and fingerprint, and who moved", () => {
     expect(switchText(ev())).toBe("Switched: A …7890·1a2b3c4d → B …wxyz·5e6f7a8b");
-    expect(movedText(ev())).toBe("2 managers, 3 workers moved");
-    expect(movedText(ev({ managers: [], workers: ["w1"] }))).toBe("1 worker moved");
+    expect(movedText(ev())).toBe("2 managers, 3 helpers moved");
+    expect(movedText(ev({ managers: [], workers: ["w1"] }))).toBe("1 helper moved");
     expect(movedText(ev({ managers: [], workers: 0 }))).toBe("");
     expect(switchText(ev({ kind: "all-exhausted", to: null }))).toBe("All exhausted: A …7890·1a2b3c4d → none");
     expect(switchText(ev({ cause: "refused", to: null }))).toBe("Request refused: A …7890·1a2b3c4d → none");
