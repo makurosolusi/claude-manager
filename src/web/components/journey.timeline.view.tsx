@@ -6,6 +6,8 @@ import type { TimelineBar, TimelineKind, TimelineRow, TimelineState } from "../.
 import { GanttArrows } from "@/components/gantt.arrows.tsx";
 import { GanttFrame, type GanttFrameProps } from "@/components/gantt.frame.tsx";
 import { drawn, STATE_ICON } from "@/components/gantt.history.tsx";
+import { HostDownNotice } from "@/components/host.down.notice.tsx";
+import { isHostDownText } from "@/lib/host.down.ts";
 import { GanttTask } from "@/components/gantt.row.tsx";
 import { TimelineDays } from "@/components/journey.timeline.days.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
@@ -89,6 +91,7 @@ export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" 
 
 /** `retry` is left out where the button that asked is still there. */
 export function TimelineFailed({ message, retry }: { message: string; retry?: () => void }) {
+  if (retry && isHostDownText(message)) return <HostDownNotice onStarted={retry} />;
   return (
     <p role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <span>{TIMELINE_WORDS().failed} {message}</span>
