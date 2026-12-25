@@ -138,6 +138,15 @@ function doer(who: string): string {
   return who === "host" ? BOX_SAY().theApp : botName(whoName(who));
 }
 
+/** A reason the app itself stored, in the page's language; any other reason stays as written. */
+function reason({ event, who, why }: ToolboxDetail["history"][number]): string {
+  const say = BOX_SAY();
+  if (event === "tested" && why === "ran its test cases") return say.ranTests;
+  if (who === "owner" && (event === "archived" || event === "restored") && why === "decided on the Tools page") return say.clicked;
+  const days = who === "host" && event === "archived" ? /^not used for (\d+) days$/.exec(why)?.[1] : undefined;
+  return days ? say.unused(Number(days)) : why;
+}
+
 function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjects: boolean; now: number }) {
   const say = BOX_SAY();
   if (!detail.history.length) return <Muted>{say.noHistory}</Muted>;
@@ -149,7 +158,7 @@ function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hidePro
           <span className="text-xs text-muted-foreground">
             {[fmtTime(e.at, now), doer(e.who),hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
           </span>
-          {e.why && <span>{e.why}</span>}
+          {e.why && <span>{reason(e)}</span>}
         </li>
       ))}
     </ol>

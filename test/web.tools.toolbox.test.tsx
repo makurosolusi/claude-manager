@@ -118,6 +118,23 @@ describe("a tool the agents made", () => {
     }
   });
 
+  test("reasons the app wrote are in the page's language; an agent's reason stays as written", () => {
+    const history = [
+      entry("archived", "owner", "decided on the Tools page"), entry("restored", "owner", "decided on the Tools page"),
+      entry("archived", "host", "not used for 30 days"), entry("tested", "coder", "ran its test cases"),
+      entry("created", "coder", "decided on the Tools page"), entry("created", "coder", "not used for 90 days"),
+    ];
+    for (const [lang, clicked, unused, tested] of [
+      ["en", "Clicked on the Tools page", "Not used for 30 days", "Ran its test cases"],
+      ["id", "Diklik di halaman Alat", "Tidak dipakai 30 hari", "Contoh ujinya dijalankan"],
+    ] as const) {
+      setCurrentLang(lang);
+      const html = view({ detail: { ...DETAIL, versions: [], runs: [], history } });
+      expect(html.split(`>${clicked}<`)).toHaveLength(3);
+      for (const part of [unused, tested, "decided on the Tools page", "not used for 90 days"]) expect(html).toContain(`>${part}<`);
+    }
+  });
+
   test("a tool that touches nothing says so", () => {
     expect(view({ row: row({ may: { project: "none", hosts: [], secrets: [] } }, { reach: [] }) })).toContain("Touches nothing");
   });
