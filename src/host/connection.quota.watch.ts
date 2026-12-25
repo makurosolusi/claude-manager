@@ -36,7 +36,7 @@ export interface QuotaWatchDeps {
 
 export interface QuotaWatch { tick(): Promise<void>; dispose(): void }
 
-interface Schedule { next: number; every: number; marked: boolean; unsupported?: boolean; retryTelegramAt?: number }
+interface Schedule { next: number; every: number; marked: boolean; unsupported?: boolean; retryTelegramAt?: Partial<Record<ConnWarnLevel, number>> }
 
 const code = (id: string) => `quota:${id}`;
 const pad = (n: number) => String(n).padStart(2, "0");
@@ -120,19 +120,19 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     const keep = (to: ConnWarnLevel | null) => members.forEach((m) => d.port.setQuotaWarned(m, to));
     if (warned && usage.used * 100 < (warned - CLEAR_POINTS) * usage.limit) {
       keep(level);
-      drop(lead.id);
+      members.forEach((m) => drop(m.id));
       if (level) shown.set(lead.id, { fp: d.port.fp(lead), level });
       return;
     }
     if (!level || level <= warned) return;
     // Already used up and marked: the switch notice told him.
     if (members.some(marked)) return keep(level);
-    if ((s.retryTelegramAt ?? 0) > now()) return;
+    if ((s.retryTelegramAt?.[level] ?? 0) > now()) return;
     const q = d.port.quotaKept(lead);
     if (!q) return;
     const { title, body } = text(lead, q);
     raise(lead, level, body);
-    if (!tell(title, body)) return void (s.retryTelegramAt = now() + RETRY_TELEGRAM_MS);
+    if (!tell(title, body)) return void (s.retryTelegramAt = { ...s.retryTelegramAt, [level]: now() + RETRY_TELEGRAM_MS });
     keep(level);
     d.log(`connections: ${lead.name} has used ${Math.floor((usage.used / usage.limit) * 100)}% of its quota; the owner is told`);
   };

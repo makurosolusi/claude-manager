@@ -86,6 +86,26 @@ describe("warnings", () => {
     expect(t.w.sent).toHaveLength(2);
   });
 
+  test("a Telegram refused at 80% does not delay the 95% warning", async () => {
+    const t = world();
+    t.w.telegramAnswer = "refused";
+    await t.later(0, 85);
+    t.w.telegramAnswer = "sent";
+    await t.later(1, 96);
+    expect(t.w.sent).toHaveLength(2);
+    expect(t.w.sent[1]).toContain("96%");
+  });
+
+  test("taking a warning back clears every notice of the group, also after a reorder", async () => {
+    const [a, b] = [tokenEntry("a", KEY), tokenEntry("b", KEY)];
+    const t = world([a, b]);
+    await t.later(0, 85);
+    t.w.port.entries = [b, a];
+    await t.later(5, 85);
+    await t.later(5, 10);
+    expect([...t.w.notices.keys()]).toEqual([]);
+  });
+
   test("a reset or a raise takes the notice back, and the next fill warns again", async () => {
     const t = world();
     await t.later(0, 85);
