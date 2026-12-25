@@ -1,6 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { forgetManagers, nextPollMs, pollManagers, readManagers } from "./managers.list.shared.ts";
+import { forgetManagers, nextPollMs, pollManagers, readManagers, rememberedManagers } from "./managers.list.shared.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
@@ -54,12 +54,13 @@ export function subscribeManagerRows(socket: ManagersSocket, listener: () => voi
   };
 }
 
-export const getManagerRows = (): StoreRows => rows;
+/** Before the first read after a reload, the list kept from the last visit. */
+export const getManagerRows = (): StoreRows => rows ?? rememberedManagers()?.managers ?? null;
 
 /** The shared managers list; mounting it starts the single poll, the last unmount stops it. */
 export function useManagerRows(): StoreRows {
   const socket = useManagersSocket();
   const sub = useCallback((fn: () => void) => subscribeManagerRows(socket, fn), [socket]);
   // A server render has no page before it: held rows only while somebody is reading them.
-  return useSyncExternalStore(sub, getManagerRows, () => (listeners.size ? rows : null));
+  return useSyncExternalStore(sub, getManagerRows, () => (listeners.size ? getManagerRows() : null));
 }
