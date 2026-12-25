@@ -2,9 +2,9 @@ import type { Database } from "bun:sqlite";
 import { loadConfigSync } from "../config/config.store.ts";
 import { usedNames } from "../db/tools.repository.ts";
 import { hostCall } from "../host/host.client.ts";
-import type { HostCall } from "../host/host.types.ts";
 import { readDashboardKey } from "../telegram/telegram.dashkey.ts";
 import { ID_RE } from "../toolbox/store.paths.ts";
+import type { ToolsVerbs } from "../toolbox/toolbox.host.types.ts";
 import { toolRows } from "../tools/tools.list.ts";
 import { toolboxDetail, toolboxRows } from "../tools/tools.toolbox.ts";
 import { TOOLBOX_ACTIONS, toolKey, type ToolboxAct } from "../tools/tools.types.ts";
@@ -53,7 +53,7 @@ function recent(db: Database, url: URL): Response {
 }
 
 async function markSeen(req: Request, db: Database, session: Parameters<ApiModule["write"]>[3], port: number): Promise<Response> {
-  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true, maxBytes: SMALL_BODY_BYTES});
+  const checked = await checkWrite(req, { ...session, port, isWriteRoute: true, maxBytes: SMALL_BODY_BYTES });
   if (!checked.ok) return checked.res;
   if (callerOfRequest(req)?.agent) return fail(FORBIDDEN, "Only the owner marks the tools as seen; an agent may not change it");
   try {
@@ -66,10 +66,8 @@ async function markSeen(req: Request, db: Database, session: Parameters<ApiModul
   }
 }
 
-/** What the host verb takes: `by` names the owner in the tool's history, `key` is this boot's dashboard key. */
-export interface ToolOwnerArgs extends ToolboxAct { by: string; key?: string }
 /** The one host verb this module calls; injectable so tests need no socket. */
-export type ToolsHostCaller = (req: { verb: "tools.owner"; args: ToolOwnerArgs }) => Promise<unknown>;
+export type ToolsHostCaller = (req: { verb: "tools.owner"; args: ToolsVerbs["tools.owner"]["args"] }) => Promise<unknown>;
 
 function actOf(body: unknown): ToolboxAct | null {
   if (typeof body !== "object" || body === null) return null;
@@ -115,4 +113,4 @@ export const makeToolsModule = (call: ToolsHostCaller, readKey: () => Promise<st
   },
 });
 
-export const toolsModule: ApiModule = makeToolsModule((req) => hostCall(req as unknown as HostCall));
+export const toolsModule: ApiModule = makeToolsModule((req) => hostCall(req));

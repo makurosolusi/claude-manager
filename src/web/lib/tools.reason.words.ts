@@ -25,6 +25,8 @@ const REASON_SAY = words(
     changed: "the tool was changed outside the app",
     notSaved: "the result could not be saved",
     notFinished: "the app could not see the run through to its end",
+    hiddenCase: "one of its test cases went past the tool's limits; what it printed stays hidden, because this agent may not use the internet",
+    noWeb: "this agent may not use the internet, and the tool does",
   },
   {
     copy: "salinan untuk dijalankan tidak sama dengan alat yang tersimpan",
@@ -46,6 +48,8 @@ const REASON_SAY = words(
     changed: "alat ini diubah dari luar aplikasi",
     notSaved: "hasilnya tidak bisa disimpan",
     notFinished: "aplikasi tidak bisa mengikuti jalannya sampai selesai",
+    hiddenCase: "salah satu contoh ujinya melewati batas alat; hasil cetaknya tetap disembunyikan, karena agen ini tidak boleh memakai internet",
+    noWeb: "agen ini tidak boleh memakai internet, sedangkan alat ini memakainya",
   },
 );
 
@@ -58,6 +62,8 @@ const RULES: readonly [keyof ReturnType<typeof REASON_SAY>, RegExp][] = [
   ["linuxWeb", /tools with network are not supported on Linux/],
   ["check", /self-check on |the confinement did not start|control failed without|not refused: |the work folder is not usable|the proxy did not hold|cannot be found again to end it|probe failed|cannot open a terminal/],
   ["copy", /the private copy of tool .* differs/],
+  ["hiddenCase", /case \d+ was refused by the limits/],
+  ["noWeb", /your role may not use the web/],
   ["ended", /the test was cancelled|the run was cancelled/],
   ["testTooLong", /the test took too long/],
   ["tooMany", /folder has more than .* entries/],
@@ -69,7 +75,7 @@ const RULES: readonly [keyof ReturnType<typeof REASON_SAY>, RegExp][] = [
   ["limits", /timeoutMs must be|maxOutput must be/],
   ["changed", /was changed without the app/],
   ["notSaved", /could not record |cannot record |written without announcing/],
-  ["notFinished", /could not finish /],
+  ["notFinished", /could not finish |the run did not end cleanly/],
   ["notStarted", /could not run .*: /],
 ];
 

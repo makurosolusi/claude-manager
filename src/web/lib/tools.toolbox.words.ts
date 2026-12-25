@@ -45,7 +45,7 @@ export const BOX_SAY = words(
     runs: "Last 20 runs", noRuns: "It has not run yet.", runsFailed: "The record of runs cannot be read.", testRun: "Test run",
     ok: "Worked", notOk: "Failed", noEnd: "Running or no result recorded", timedOut: "Took too long", refused: "Refused",
     stopped: "Started, then stopped", interrupted: "The app stopped before it ended",
-    survivors: (n: number) => `${plural(n, "process", "processes")} could not be ended and may still be running.`,
+    survivors: (n: number | true) => `${n === true ? "Some of its processes" : plural(n, "process", "processes")} could not be ended and may still be running.`,
     exit: (code: number) => `code ${code}`, took: (ms: number) => (ms < 1000 ? `${fmtInt(ms)} ms` : plural(Math.round(ms / 1000), "second")),
   },
   {
@@ -86,7 +86,7 @@ export const BOX_SAY = words(
     runs: "20 kali dijalankan terakhir", noRuns: "Belum pernah dijalankan.", runsFailed: "Catatan menjalankan tidak bisa dibaca.", testRun: "Uji coba",
     ok: "Berhasil", notOk: "Gagal", noEnd: "Sedang berjalan atau hasilnya tidak tercatat", timedOut: "Terlalu lama", refused: "Ditolak",
     stopped: "Sempat berjalan, lalu dihentikan", interrupted: "Aplikasi berhenti sebelum alat ini selesai",
-    survivors: (n) => `${fmtInt(n)} prosesnya tidak bisa dihentikan dan mungkin masih berjalan.`,
+    survivors: (n) => `${n === true ? "Sebagian prosesnya" : `${fmtInt(n)} prosesnya`} tidak bisa dihentikan dan mungkin masih berjalan.`,
     exit: (code) => `kode ${code}`, took: (ms) => (ms < 1000 ? `${fmtInt(ms)} md` : `${fmtInt(Math.round(ms / 1000))} detik`),
   },
 );

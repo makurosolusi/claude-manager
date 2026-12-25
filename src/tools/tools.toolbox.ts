@@ -4,7 +4,7 @@ import type { Config } from "../config/config.store.ts";
 import { projectLabel } from "../host/session.name.ts";
 import { isPrivate, privateList } from "../projects/projects.private.ts";
 import { privatePath } from "../server/privacy.state.ts";
-import { liveVersion, sameActor, versionState } from "../toolbox/rules.state.ts";
+import { isReviewed, isSentBack, liveVersion, sameActor, versionState } from "../toolbox/rules.state.ts";
 import { readHistory } from "../toolbox/store.history.ts";
 import { listTools, listVersions, refuseLink, toolboxDir } from "../toolbox/store.paths.ts";
 import { loadVersion } from "../toolbox/store.read.ts";
@@ -113,16 +113,18 @@ function parsed<T>(disk: DiskVersion, path: string, check: (value: T) => void): 
 
 const created = (tool: Tool, version: number) => tool.events.find((e) => e.event === "created" && e.version === version);
 
-/** The standing verdict on a version's own content. The author's word does not count, and one "sent back" is never outvoted. */
+/** The verdict the store's rules count on a version's own content; undefined when none counts. */
 function reviewOf(tool: Tool, version: number): ToolboxReview | undefined {
   const made = created(tool, version);
   if (!made) return undefined;
-  const given = tool.events.filter((e) => e.event === "reviewed" && e.version === version && e.sha256 === made.sha256 && !sameActor(e.by, made.by));
-  const verdict = given.findLast((e) => e.ok === false) ?? given.at(-1);
-  return verdict && { ok: verdict.ok !== false, who: verdict.by.agentType, at: verdict.at, why: mask(verdict.why) };
+  const back = isSentBack(tool.events, version);
+  if (!back && !isReviewed(tool.events, version)) return undefined;
+  const verdict = tool.events.findLast((e) => e.event === "reviewed" && e.version === version && e.sha256 === made.sha256
+    && (back ? e.ok === false && e.by.agentId !== made.by.agentId : e.ok !== false && !!e.by.agentId && !sameActor(e.by, made.by)));
+  return verdict && { ok: !back, who: verdict.by.agentType, at: verdict.at, why: mask(verdict.why) };
 }
 
-const reachWords =(r: ToolboxReach): Reach[] => [
+const reachWords = (r: ToolboxReach): Reach[] => [
   ...(r.project === "read" ? ["reads" as const] : r.project === "change" ? ["changes" as const] : []),
   ...(r.network ? ["sends" as const] : []),
 ];
