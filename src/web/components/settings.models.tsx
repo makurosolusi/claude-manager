@@ -15,11 +15,17 @@ import type { Tier } from "@/lib/model.tier.ts";
 import { sectionOf } from "@/lib/settings.registry.ts";
 import { catalogLine, refreshFailureText, type CatalogStatus } from "@/lib/tier.models.ts";
 import { TIER_LIVE_NOTE, tierSavedText } from "@/lib/tier.write.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Asks the server to fetch the live model lists now (wave 2 adds the route; a 404 means it is not there yet). */
 export const REFRESH_PATH = "/api/tiers/refresh";
 
 const ANCHOR = "scroll-mt-20 rounded-lg transition-colors duration-700 data-[flash]:bg-tone-info-bg";
+
+const SAY = words(
+  { checked: "Checked for new models.", failed: (why: string) => `Couldn't load the models. ${why}`, loading: "Loading…", checking: "Checking…", check: "Check now" },
+  { checked: "Sudah dicek ada model baru atau tidak.", failed: (why: string) => `Gagal memuat model. ${why}`, loading: "Memuat…", checking: "Memeriksa…", check: "Periksa sekarang" },
+);
 
 /** Settings › Models: where the model list came from with Check now, the hierarchy with one card per tier, and the tier editor. */
 export function ModelsSection({ write }: { write: boolean }) {
@@ -39,7 +45,7 @@ export function ModelsSection({ write }: { write: boolean }) {
     setNotice(null);
     try {
       await sendJson<unknown>("POST", REFRESH_PATH, undefined, tiers.data.etag);
-      setNotice({ tone: "success", text: "Checked for new models." });
+      setNotice({ tone: "success", text: SAY().checked });
       reload();
     } catch (e) {
       const status = e instanceof ApiWriteError ? e.status : undefined;
@@ -61,11 +67,11 @@ export function ModelsSection({ write }: { write: boolean }) {
       <div id="setting-models" className={`flex flex-col gap-4 ${ANCHOR}`}>
         <div data-spot="models-check" className={`flex flex-wrap items-center gap-2 rounded-lg border px-4 py-2 ${ANCHOR}`}>
           <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">
-            {tiers.data ? catalogLine(catalog, Date.now(), fmtRelative) : tiers.error ? `Couldn't load the models. ${tiers.error.message}` : "Loading…"}
+            {tiers.data ? catalogLine(catalog, Date.now(), fmtRelative) : tiers.error ? SAY().failed(tiers.error.message) : SAY().loading}
           </p>
           {write && (
             <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={!tiers.data || checking} onClick={() => void check()}>
-              <RefreshCw aria-hidden className={checking ? "animate-spin" : undefined} />{checking ? "Checking…" : "Check now"}
+              <RefreshCw aria-hidden className={checking ? "animate-spin" : undefined} />{checking ? SAY().checking : SAY().check}
             </Button>
           )}
         </div>
