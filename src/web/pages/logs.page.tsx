@@ -2,11 +2,11 @@ import { useEffect } from "react";
 import { words } from "../../lang/lang.ts";
 import { ActivityAll } from "@/components/activity.all.tsx";
 import { AnswersLog } from "@/components/answers.log.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ReminderHistoryList } from "@/components/reminder.history.tsx";
 import { PolicyDecisions } from "@/components/policy.decisions.tsx";
 import { WhatHappened } from "@/components/protection.notices.tsx";
-import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { PageProps } from "@/lib/page.props.ts";
@@ -61,18 +61,15 @@ export function ActivityRedirect({ params }: { params: URLSearchParams }) {
   return null;
 }
 
-/** Links, not buttons: the source lives in the hash, so a reload or a shared link opens it. */
+/** Where a source chip leads: the source lives in the hash, so a reload or a shared link opens it. The range is for notices only. */
+export const logHref = (source: LogSource, range: Range): string =>
+  hashHref(LOGS_PATH, { source: source === "all" ? undefined : source, range: source === "notices" ? rangeParam(range) : undefined });
+
+/** The page's one row of filters. */
 export function LogSources({ source, range }: { source: LogSource; range: Range }) {
   return (
-    <nav aria-label={SAY().nav} className="flex gap-1 overflow-x-auto border-b">
-      {SOURCES.map((id) => (
-        <a key={id} href={hashHref(LOGS_PATH, { source: id === "all" ? undefined : id, range: source === "notices" ? rangeParam(range) : undefined })} aria-current={source === id ? "page" : undefined}
-          className={cn("inline-flex min-h-11 shrink-0 items-center rounded-t-md px-4 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
-            source === id ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
-          {SAY().label[id]}
-        </a>
-      ))}
-    </nav>
+    <FilterChips label={SAY().nav} options={SOURCES.map((value) => ({ value, label: SAY().label[value] }))} value={source} allValue="all"
+      onChange={(next) => { location.hash = logHref(next, range); }} />
   );
 }
 

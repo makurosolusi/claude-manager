@@ -115,6 +115,7 @@ const DONE: readonly string[] = [
   "components/chat.tool.blocks.tsx",
   "components/chat.tool.group.tsx",
   "components/claude.md.preview.tsx",
+  "components/claude.statusline.tsx",
   "components/client.table.tsx",
   "components/code.scroll.tsx",
   "components/companion.subtitle.tsx",
@@ -286,8 +287,14 @@ const DONE: readonly string[] = [
   "components/requests.table.tsx",
   "components/reroute.badge.tsx",
   "components/screenshot.button.tsx",
+  "components/secret.store.note.tsx",
+  "components/settings.bind.apply.tsx",
+  "components/settings.bind.open.tsx",
+  "components/settings.feedback.server.tsx",
+  "components/settings.feedback.tsx",
   "components/settings.generic.tsx",
   "components/settings.nav.tsx",
+  "components/settings.notify.messages.tsx",
   "components/shell.sidebar.tsx",
   "components/shell.system.details.tsx",
   "components/shell.system.tsx",
@@ -477,6 +484,7 @@ const DONE: readonly string[] = [
   "lib/agents.live.ts",
   "lib/agents.owner.ts",
   "lib/agents.table.ts",
+  "lib/app.bind.ts",
   "lib/approval.always.ts",
   "lib/approval.keys.ts",
   "lib/approval.rules.ts",
@@ -521,6 +529,7 @@ const DONE: readonly string[] = [
   "lib/companion.ready.ts",
   "lib/decisions.client.ts",
   "lib/dock.running.ts",
+  "lib/feedback.client.ts",
   "lib/files.undo.ts",
   "lib/handoff.ts",
   "lib/health.action.ts",
@@ -576,6 +585,7 @@ const DONE: readonly string[] = [
   "lib/reroute.ts",
   "lib/sessions.day.ts",
   "lib/settings.client.ts",
+  "lib/settings.exposure.ts",
   "lib/shells.view.ts",
   "lib/stand.still.ts",
   "lib/system.status.ts",
@@ -676,6 +686,10 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/peers.chat.file.tsx": ["9 KiB"],
   // A scroll margin for the observer, never shown.
   "components/people.file.tsx": ["400px 0px"],
+  // A command he types in a terminal: the same in both languages.
+  "lib/feedback.client.ts": ["claude-manager secret set cm-feedback-reader"],
+  // State values of the code, shown through `state` in the table.
+  "components/settings.notify.messages.tsx": ["Blocked", "Not available", "On", "Off"],
   // A CSS media query, never shown.
   "components/browser.history.detail.tsx": ["not all and (min-width: 64rem)"],
   // Status words the code compares (shown through `status` in the table), and the name of the hash.

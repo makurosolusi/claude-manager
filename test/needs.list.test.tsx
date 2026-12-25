@@ -37,6 +37,12 @@ describe("a row", () => {
     const { review: _, ...todo } = review.item;
     expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe("Needs you New colours Checkout · waits 2h Later Tonight Tomorrow Dismiss");
   });
+  test("with room of its own the actions sit beside the words; the width is the row's, not the screen's", () => {
+    const out = html(review);
+    expect(out).toMatch(/<li class="@container /);
+    expect(out).toContain("@2xl:grid-cols-[minmax(0,1fr)_fit-content(50%)]");
+    expect(out).toMatch(/<div class="[^"]*@2xl:col-\[2\]![^"]*"><div[^>]*><button/);
+  });
   test("the Send back box has a visible label", () => {
     const out = renderToStaticMarkup(createElement(SendBackForm, { note: "", onNote: () => {}, busy: false, onSend: () => {}, onEsc: () => {}, onCancel: () => {} }));
     const id = /<textarea id="([^"]+)"/.exec(out)![1]!;

@@ -5,8 +5,9 @@ import { GLOBAL_PROJECT, NOTE_KINDS, type NoteFacets, type NoteKind } from "../.
 import type { EmptyStateProps } from "@/components/empty.state.tsx";
 import { BY_LABEL, FILTER_CHIP, NoteAuthorOptions, type ManagerNameOf } from "@/components/notes.author.tsx";
 import type { ListSurface } from "@/components/notes.group.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
+import { SearchField } from "@/components/search.field.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -30,19 +31,19 @@ const SAY = words(
     by: (who: string) => `By ${who}`, find: "Find notes", active: "Active filters", remove: (label: string) => `Remove filter: ${label}`,
     noVoice: "No voice notes yet", noVoiceLine: "Notes you speak with the mic in a note appear here.", showAll: "Show all notes",
     noRec: "No recordings yet", noRecLine: "Press Record to keep a conversation with its text and a summary.",
-    noNotes: "No notes yet", noNotesLine: "Jot down ideas, meeting notes and decisions; your managers can write here too.", newNote: "New note",
+    noNotes: "No notes yet", noNotesLine: "Jot down ideas, meeting notes and decisions; your managers can write here too.",
     noMatch: "No notes match", noMatchLine: (all: string) => `Nothing fits ${all}.`,
   },
   {
     one: { recording: "Rekaman", voice: "Catatan suara", text: "Catatan teks" },
     all: "Semua", kindOfNote: "Jenis catatan", searchHint: "Catatan dan rekaman", searchLabel: "Cari catatan dan rekaman",
     groupBy: { date: "Tanggal", kind: "Jenis", tag: "Tag", project: "Proyek" },
-    findTag: "Cari tag", tag: "Tag", noTagMatch: "Tidak ada tag yang cocok.", filterGroup: "Saring dan kelompokkan catatan", filter: "Saring", filterOn: (n) => `Saring, ${fmtInt(n)} aktif`,
+    findTag: "Cari tag", tag: "Tag", noTagMatch: "Tidak ada tag yang cocok.", filterGroup: "Filter dan kelompokkan catatan", filter: "Filter", filterOn: (n) => `Filter, ${fmtInt(n)} aktif`,
     project: "Proyek", allProjects: "Semua proyek", global: "Umum", writtenBy: "Ditulis oleh", groupByTitle: "Kelompokkan menurut", clearAll: "Kosongkan semua", done: "Selesai",
-    by: (who) => `Oleh ${who}`, find: "Cari catatan", active: "Saringan aktif", remove: (label) => `Hapus saringan: ${label}`,
+    by: (who) => `Oleh ${who}`, find: "Cari catatan", active: "Filter aktif", remove: (label) => `Hapus filter: ${label}`,
     noVoice: "Belum ada catatan suara", noVoiceLine: "Catatan yang Anda ucapkan lewat mikrofon di catatan muncul di sini.", showAll: "Tampilkan semua catatan",
     noRec: "Belum ada rekaman", noRecLine: "Tekan Rekam untuk menyimpan percakapan beserta teks dan ringkasannya.",
-    noNotes: "Belum ada catatan", noNotesLine: "Tulis ide, catatan rapat, dan keputusan; manager Anda juga bisa menulis di sini.", newNote: "Catatan baru",
+    noNotes: "Belum ada catatan", noNotesLine: "Tulis ide, catatan rapat, dan keputusan; manager Anda juga bisa menulis di sini.",
     noMatch: "Tidak ada catatan yang cocok", noMatchLine: (all) => `Tidak ada yang cocok dengan ${all}.`,
   },
 );
@@ -63,19 +64,12 @@ export function NoteKindIcon({ kind, className }: { kind: NoteKind; className?: 
 
 type Change = (patch: Partial<NoteFilter>) => void;
 
-/** All / Recordings / Voice / Text as one choice, each with how many notes it would show. All four are always in sight: the narrow list of a small window leaves the icons out, and big counts take a second row. */
+/** All / Recordings / Voice / Text as one choice, each with how many notes it would show; nothing when there is nothing to filter. */
 function KindChips({ kind, counts, onChange }: { kind: NoteKind | null; counts?: Readonly<Record<NoteKind, number>>; onChange: Change }) {
   const total = counts && NOTE_KINDS.reduce((n, k) => n + counts[k], 0);
-  const chip = (k: NoteKind | null, label: string, count: number | undefined, Icon?: LucideIcon) => (
-    <button key={label} type="button" aria-pressed={k === kind} onClick={() => onChange({ kind: k === kind ? null : k })} className={cn(FILTER_CHIP, "px-2")}>
-      {Icon && <Icon aria-hidden className="size-3.5 shrink-0 md:max-lg:hidden" />}{label}{count !== undefined && <span className="tabular-nums">{count}</span>}
-    </button>
-  );
   return (
-    <div role="group" aria-label={SAY().kindOfNote} className="flex min-w-0 flex-wrap gap-1">
-      {chip(null, SAY().all, total)}
-      {NOTE_KINDS.map((k) => chip(k, kindLabel(k),counts?.[k], k === "text" ? undefined : KIND_LOOK[k].icon))}
-    </div>
+    <FilterChips<NoteKind | typeof ALL> label={SAY().kindOfNote} value={kind ?? ALL} allValue={ALL} onChange={(k) => onChange({ kind: k === ALL ? null : k })}
+      options={[{ value: ALL, label: SAY().all, count: total }, ...NOTE_KINDS.map((k) => ({ value: k, label: kindLabel(k), count: counts?.[k] }))]} />
   );
 }
 
@@ -106,11 +100,7 @@ function SearchBox({ q, surface, onChange }: { q: string; surface: ListSurface; 
     return () => document.removeEventListener("keydown", onKey);
   }, [surface]);
   return (
-    <div className="relative min-w-0 flex-1">
-      <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground" />
-      <Input ref={box} type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={SAY().searchHint} aria-label={SAY().searchLabel}aria-keyshortcuts="/" className="pl-9"
-        onKeyDown={(e) => { if (e.key === "Escape" && text) { e.preventDefault(); e.stopPropagation(); setText(""); } }} />
-    </div>
+    <SearchField ref={box} value={text} onChange={setText} label={SAY().searchLabel} placeholder={SAY().searchHint} className="flex-1" />
   );
 }
 
@@ -130,7 +120,7 @@ function TagOptions({ tag, tags, counted, onChange }: { tag: string | null; tags
   const shown = all.filter((t) => t.tag.toLowerCase().includes(word));
   return (
     <>
-      {all.length > TAG_SEARCH_MIN && <Input type="search" value={term} onChange={(e) => setTerm(e.target.value)} aria-label={SAY().findTag} placeholder={SAY().findTag} className="h-8" />}
+      {all.length > TAG_SEARCH_MIN && <SearchField value={term} onChange={setTerm} label={SAY().findTag} />}
       <div role="group" aria-label={SAY().tag}className="flex max-h-32 flex-wrap gap-1.5 overflow-y-auto">
         {shown.map((t) => (
           <button key={t.tag} type="button" aria-pressed={t.tag === tag} onClick={() => onChange({ tag: t.tag === tag ? null : t.tag })} className={cn(FILTER_CHIP, "max-w-full")}>
@@ -185,9 +175,7 @@ function FilterPopover({ filter, onFilter, facets, tags, authors, roots, by, onG
         <Block title={t.writtenBy}><NoteAuthorOptions by={filter.by} author={filter.author} authors={authors} counts={facets?.by} onChange={onFilter} /></Block>
         {(allTags.length > 0 || filter.tag) && <Block title={t.tag}><TagOptions tag={filter.tag} tags={allTags} counted={!!facets} onChange={onFilter} /></Block>}
         <Block title={t.groupByTitle}>
-          <div role="group" aria-label={t.groupByTitle} className="flex flex-wrap gap-1.5">
-            {GROUP_BYS.map((g) => <button key={g} type="button" aria-pressed={g === by} onClick={() => onGroupBy(g)} className={FILTER_CHIP}>{t.groupBy[g]}</button>)}
-          </div>
+          <FilterChips label={t.groupByTitle} value={by} onChange={onGroupBy} options={GROUP_BYS.map((g) => ({ value: g, label: t.groupBy[g] }))} />
         </Block>
         <div className="sticky bottom-0 flex items-center justify-between gap-2 bg-popover p-2">
           <Button type="button" size="sm" variant="ghost" disabled={!isFiltered(filter)} onClick={() => onFilter(NO_FILTER)}>{t.clearAll}</Button>
@@ -237,13 +225,13 @@ export function NoteFilterBar(p: NoteFilterBarProps) {
 }
 
 /** What an empty list says: why it is empty with these filters, and the way on. */
-export function emptyNotes(f: NoteFilter, roots: readonly WorkspaceRoot[], nameOf: ManagerNameOf, on: { onClear: () => void; onNew?: () => void }): Omit<EmptyStateProps, "size"> {
+export function emptyNotes(f: NoteFilter, roots: readonly WorkspaceRoot[], nameOf: ManagerNameOf, on: { onClear: () => void }): Omit<EmptyStateProps, "size"> {
   const others = [...activeFilters(f, roots, nameOf).map((a) => a.label), ...(f.q.trim() ? [`“${f.q.trim()}”`] : [])];
   const t = SAY();
   if (!others.length) {
     if (f.kind === "voice") return { icon: Mic, title: t.noVoice, line: t.noVoiceLine, secondary: { label: t.showAll, onClick: on.onClear } };
     if (f.kind === "recording") return { icon: AudioLines, title: t.noRec, line: t.noRecLine, secondary: { label: t.showAll, onClick: on.onClear } };
-    return { title: t.noNotes, line: t.noNotesLine, action: on.onNew ? { label: t.newNote, onClick: on.onNew } : undefined };
+    return { title: t.noNotes, line: t.noNotesLine };
   }
   const all = [...(f.kind ? [kindLabel(f.kind)] : []), ...others];
   return { icon: Search, title: t.noMatch, line: t.noMatchLine(all.join(" + ")), secondary: { label: t.clearAll, onClick: on.onClear } };

@@ -23,7 +23,7 @@ const SAY = words(
     loadTiers: "load tier models", retry: "Try again", tiersFailed: "Tier models failed to load", tiersLoading: "Loading tier models…", pinned: "Pinned (not affected by tier edits)",
   },
   {
-    mainIn: "Agent utama di setidaknya satu pemasangan", unmanaged: (n) => `Tidak dikelola (${n})`, title: "Susunan", you: "Anda (pemilik)",
+    mainIn: "Agent utama di setidaknya satu pemasangan", unmanaged: (n) => `Tidak dikelola (${n})`, title: "Susunan", you: "Anda",
     noMain: "Tidak ada agent utama. Sesi mulai sebagai Claude Code biasa dan menyerahkan tugas ke agent menurut deskripsinya. Agar sesi sebuah proyek mulai sebagai manager-nya, atur divisi default di sana, lalu jalankan",
     loadTiers: "memuat model tier", retry: "Coba lagi", tiersFailed: "Model tier gagal dimuat", tiersLoading: "Memuat model tier…", pinned: "Dikunci (tidak terpengaruh perubahan tier)",
   },

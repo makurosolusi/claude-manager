@@ -117,7 +117,7 @@ describe("banner", () => {
     for (const reason of ["paused", "rate-limited", "unauthorized", "unreachable", "server-error"] as const) {
       expect(bannerOf(view({ queue: { ...QUEUE, waiting: 2, reason } }))).toBeNull();
     }
-    expect(bannerOf(view({ queue: { ...QUEUE, waiting: 2, reason: "bad-url" } }))?.text).toBe(REASON_TEXT["bad-url"]);
+    expect(bannerOf(view({ queue: { ...QUEUE, waiting: 2, reason: "bad-url" } }))?.text).toBe(REASON_TEXT()["bad-url"]);
   });
 
   test("renders the fix and a button to Settings › Feedback for a broken address, nothing for a delivered notice", () => {

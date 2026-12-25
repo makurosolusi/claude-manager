@@ -31,7 +31,8 @@ import { rangeOf, rangeParams, TASKS_ROUTE, taskOf, tasksHref, tasksPlace } from
 import { DEFAULT_FILTERS, distinct, filtersOf, paramsOf, readFilters, remoteRows, STATUS_LABEL, tabColumns, type TaskFilters } from "@/lib/tasks.view.ts";
 import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
 import type { TimelineBar, TimelineRow } from "../../tasks/timeline.types.ts";
-import { chatTitle, useWide, type Recents } from "@/lib/workspace.use.ts";
+import { chatTitle, type Recents } from "@/lib/workspace.use.ts";
+import { loadInsightsOpen, saveInsightsOpen } from "@/lib/tasks.insights.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { words } from "../../lang/lang.ts";
 import { taskRef, TASK_STATUSES, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
@@ -42,12 +43,12 @@ const STRIP_MAX = 3;
 
 const SAY = words(
   {
-    newTask: "New task", clear: "Clear filters", manager: (id: string) => `Manager ${id} (removed)`, thisProject: "This project", status: "Status", insights: "Insights",
+    newTask: "New task", clear: "Clear filters", manager: (id: string) => `Manager ${id} (removed)`, thisProject: "This project", status: "Status", insights: "Activity and numbers",
     failed: (why: string) => `Could not read the tasks: ${why}`, retry: "Retry", loading: "Loading tasks", noDocs: "No documents here", docsLine: "Research and plan documents of the project show up here.",
     noTasks: "No tasks here", filtered: "No task matches these filters.", tasksLine: "The manager's tasks and the ones you create show up here.",
   },
   {
-    newTask: "Tugas baru", clear: "Kosongkan filter", manager: (id) => `Manager ${id} (sudah dihapus)`, thisProject: "Proyek ini", status: "Status", insights: "Insights",
+    newTask: "Tugas baru", clear: "Kosongkan filter", manager: (id) => `Manager ${id} (sudah dihapus)`, thisProject: "Proyek ini", status: "Status", insights: "Aktivitas dan angka",
     failed: (why) => `Tugas tidak bisa dibaca: ${why}`, retry: "Coba lagi", loading: "Memuat tugas", noDocs: "Tidak ada dokumen di sini", docsLine: "Dokumen riset dan rencana proyek tampil di sini.",
     noTasks: "Tidak ada tugas di sini", filtered: "Tidak ada tugas yang cocok dengan filter ini.", tasksLine: "Tugas dari manager dan yang Anda buat tampil di sini.",
   },
@@ -144,8 +145,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
     const known = projectRoot(place.root, roots);
     return known && workspaceHref(known.id, undefined, { ...paramsOf({ ...DEFAULT_FILTERS, mode: "timeline" }), ...rangeParams(range) });
   };
-  // Insights (Last activity, Analytics) is one closed line below lg, so the list comes first on small screens; open from lg.
-  const wide = useWide();
+  // Insights (Last activity, Analytics) is one closed line until opened, so the board starts near the top.
   const say = SAY();
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
@@ -168,11 +168,14 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
         <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}
       {!timeline && !needs && f.tab !== "docs" && t.items.length > 0 && (
-        <PanelSection title={say.insights}collapsible defaultOpen={wide} className="shrink-0">
-          <LastActivity rows={activity} />
-          <AnalyticsStrip project={f.thisProject ? root?.id : undefined} visible={f.visibleOnly === true} now={now} rev={t.items.length}
-            links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
-        </PanelSection>
+        // A click (or Enter) on the summary arrives before the browser flips it, so what is remembered is the opposite of now.
+        <div className="shrink-0" onClickCapture={(e) => { const s = (e.target as Element).closest("summary"); if (s) saveInsightsOpen(!(s.parentElement as HTMLDetailsElement).open); }}>
+          <PanelSection title={say.insights} collapsible defaultOpen={loadInsightsOpen()}>
+            <LastActivity rows={activity} />
+            <AnalyticsStrip project={f.thisProject ? root?.id : undefined} visible={f.visibleOnly === true} now={now} rev={t.items.length}
+              links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
+          </PanelSection>
+        </div>
       )}
       {!timeline && isHostDownText(t.error) && <HostDownNotice canStart={!readOnly} onStarted={reload} />}
       {!timeline && t.error && !isHostDownText(t.error) && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(t.error)} <button type="button" onClick={t.reload} className="underline">{say.retry}</button></p>}

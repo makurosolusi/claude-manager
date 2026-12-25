@@ -9,14 +9,46 @@ import { Switch } from "@/components/ui/switch.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { managerLabel } from "@/lib/needs.group.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
-import { managerChoices, putTelegramSetting, recoveryText, setAfk, setCloseApps, TELEGRAM_HOST_DOWN_TEXT, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
+import { managerChoices, putTelegramSetting, recoveryText, setAfk, setCloseApps, telegramHostDownText, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
+import { words } from "../../lang/lang.ts";
 
 // The Telegram channel once it is set up: who gets the owner's messages, which kinds go out, quiet hours, AFK, Unpair and Replace token.
 
-export const KIND_LABELS: Record<TgKind, string> = {
-  approvals: "Approvals waiting for you", questions: "Questions from a manager", done: "Work done", failed: "Work failed or stuck",
-  connection: "Connection problems", summary: "Progress summaries", other: "Everything else",
-};
+export const KIND_LABELS = words<Record<TgKind, string>>(
+  {
+    approvals: "Approvals waiting for you", questions: "Questions from a manager", done: "Work done", failed: "Work failed or stuck",
+    connection: "Connection problems", summary: "Progress summaries", other: "Everything else",
+  },
+  {
+    approvals: "Persetujuan yang menunggu Anda", questions: "Pertanyaan dari manager", done: "Pekerjaan selesai", failed: "Pekerjaan gagal atau macet",
+    connection: "Masalah koneksi", summary: "Ringkasan kemajuan", other: "Lainnya",
+  },
+);
+
+const SAY = words(
+  {
+    target: "Messages go to", recent: "The most recently active manager", now: (who: string) => ` (now ${who})`, what: "What to send",
+    reminders: "Reminders when they come due", morning: "Morning summary, on days with something to say", quiet: "Quiet hours", from: "Quiet from", to: "to", until: "Quiet until",
+    save: "Save", off: "Turn off", quietOn: (hours: string) => `Quiet ${hours}: only urgent messages, without a sound.`, quietOff: "No quiet hours: messages arrive any time.",
+    afk: "I'm away (AFK)", afkHelp: "While away, every kind you picked goes to Telegram even with the dashboard open.", apps: "Close idle apps from Telegram",
+    appsHelp: "Two taps in your private chat close an idle app on this computer; never forced, unsaved work may be lost.",
+    appsLocal: " You can change this only on the computer that runs claude-manager.", replace: "Replace token", unpair: "Unpair",
+    disconnect: "Disconnect your Telegram account?", account: "The account",
+    stops: (who: string) => `${who} stops getting notifications and can no longer reach your manager. You can connect again later.`,
+    unlinked: (nodes: string) => ` The linked remotes (${nodes}) are unlinked too.`,
+  },
+  {
+    target: "Pesan dikirim ke", recent: "Manager yang paling baru aktif", now: (who: string) => ` (sekarang ${who})`, what: "Yang dikirim",
+    reminders: "Pengingat saat jatuh tempo", morning: "Ringkasan pagi, di hari yang ada kabarnya", quiet: "Jam tenang", from: "Tenang dari", to: "sampai", until: "Tenang sampai",
+    save: "Simpan", off: "Matikan", quietOn: (hours: string) => `Tenang ${hours}: hanya pesan mendesak, tanpa suara.`, quietOff: "Tanpa jam tenang: pesan datang kapan saja.",
+    afk: "Saya sedang pergi (AFK)", afkHelp: "Saat Anda pergi, semua jenis yang Anda pilih dikirim ke Telegram walaupun dashboard terbuka.", apps: "Tutup app yang menganggur dari Telegram",
+    appsHelp: "Dua ketukan di chat pribadi Anda menutup app yang menganggur di komputer ini; tidak pernah dipaksa, pekerjaan yang belum disimpan bisa hilang.",
+    appsLocal: " Ini hanya bisa diubah di komputer yang menjalankan claude-manager.", replace: "Ganti token", unpair: "Lepas pasangan",
+    disconnect: "Putuskan akun Telegram Anda?", account: "Akun ini",
+    stops: (who: string) => `${who} berhenti menerima notifikasi dan tidak bisa lagi menghubungi manager Anda. Anda bisa menghubungkan lagi nanti.`,
+    unlinked: (nodes: string) => ` Remote yang tertaut (${nodes}) juga dilepas.`,
+  },
+);
 const DEFAULT_QUIET = ["22:00", "07:00"] as const;
 
 const Row = ({ label, id, children }: { label: string; id?: string; children: ReactNode }) => (
@@ -39,61 +71,63 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
   const managers = choices === "host-down" ? [] : choices;
   const save = (fn: () => Promise<unknown>) => fn().then(onChange, (err: unknown) => setError(recoveryText(err)));
   const toggleKind = (k: TgKind, on: boolean) => save(() => putTelegramSetting("kinds", on ? [...settings.kinds, k] : settings.kinds.filter((x) => x !== k)));
+  const t = SAY();
+  const kinds = KIND_LABELS();
   return (
     <div className="flex flex-col divide-y">
       {error && <div className="pb-2"><NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar></div>}
-      <Row label="Messages go to" id={ids.target}>
+      <Row label={t.target} id={ids.target}>
         <select id={ids.target} className={SELECT} disabled={disabled} value={settings.managerId ?? ""}
           onChange={(e) => save(() => putTelegramSetting("managerId", e.target.value || null))}>
-          <option value="">The most recently active manager{status.target.resolved && !settings.managerId ? ` (now ${managerLabel(status.target.resolved)})` : ""}</option>
+          <option value="">{t.recent}{status.target.resolved && !settings.managerId ? t.now(managerLabel(status.target.resolved)) : ""}</option>
           {managers.map((m) => <option key={m.id} value={m.id}>{m.name ?? managerLabel(m.id, m.cwd)}</option>)}
         </select>
       </Row>
-      {choices === "host-down" && <p role="status" className="pb-2 text-xs text-muted-foreground">{TELEGRAM_HOST_DOWN_TEXT}</p>}
+      {choices === "host-down" && <p role="status" className="pb-2 text-xs text-muted-foreground">{telegramHostDownText()}</p>}
       <fieldset className="flex flex-col gap-1.5 py-2">
-        <legend className="pb-1 text-sm font-medium text-foreground">What to send</legend>
+        <legend className="pb-1 text-sm font-medium text-foreground">{t.what}</legend>
         {TG_KINDS.map((k) => (
           <label key={k} className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
             <input type="checkbox" className="size-4 accent-primary" disabled={disabled} checked={settings.kinds.includes(k)} onChange={(e) => toggleKind(k, e.target.checked)} />
-            {KIND_LABELS[k]}
+            {kinds[k]}
           </label>
         ))}
         <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
           <input type="checkbox" className="size-4 accent-primary" disabled={disabled} checked={settings.reminders} onChange={(e) => save(() => putTelegramSetting("reminders", e.target.checked))} />
-          Reminders when they come due
+          {t.reminders}
         </label>
         <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-0">
           <input type="checkbox" className="size-4 accent-primary" disabled={disabled} checked={settings.morning} onChange={(e) => save(() => putTelegramSetting("morning", e.target.checked))} />
-          Morning summary, on days with something to say
+          {t.morning}
         </label>
       </fieldset>
-      <Row label="Quiet hours">
-        <label htmlFor={ids.from} className="sr-only">Quiet from</label>
+      <Row label={t.quiet}>
+        <label htmlFor={ids.from} className="sr-only">{t.from}</label>
         <input id={ids.from} type="time" className={SELECT} disabled={disabled} value={quiet[0]} onChange={(e) => setQuiet([e.target.value, quiet[1]!])} />
-        <span aria-hidden className="text-sm text-muted-foreground">to</span>
-        <label htmlFor={ids.to} className="sr-only">Quiet until</label>
+        <span aria-hidden className="text-sm text-muted-foreground">{t.to}</span>
+        <label htmlFor={ids.to} className="sr-only">{t.until}</label>
         <input id={ids.to} type="time" className={SELECT} disabled={disabled} value={quiet[1]} onChange={(e) => setQuiet([quiet[0]!, e.target.value])} />
-        <Button type="button" size="sm" variant="outline" disabled={disabled || !quiet[0] || !quiet[1]} onClick={() => save(() => putTelegramSetting("quietHours", `${quiet[0]}-${quiet[1]}`))}>Save</Button>
-        {settings.quietHours && <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => save(() => putTelegramSetting("quietHours", null))}>Turn off</Button>}
+        <Button type="button" size="sm" variant="outline" disabled={disabled || !quiet[0] || !quiet[1]} onClick={() => save(() => putTelegramSetting("quietHours", `${quiet[0]}-${quiet[1]}`))}>{t.save}</Button>
+        {settings.quietHours && <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => save(() => putTelegramSetting("quietHours", null))}>{t.off}</Button>}
       </Row>
-      <p className="pb-2 text-xs text-muted-foreground">{settings.quietHours ? `Quiet ${settings.quietHours}: only urgent messages, without a sound.` : "No quiet hours: messages arrive any time."}</p>
-      <Row label="I'm away (AFK)" id={ids.afk}>
-        <Switch id={ids.afk} label="I'm away (AFK)" checked={status.afk} disabled={disabled} onCheckedChange={(on) => void save(() => setAfk(on))} />
+      <p className="pb-2 text-xs text-muted-foreground">{settings.quietHours ? t.quietOn(settings.quietHours) : t.quietOff}</p>
+      <Row label={t.afk} id={ids.afk}>
+        <Switch id={ids.afk} label={t.afk} checked={status.afk} disabled={disabled} onCheckedChange={(on) => void save(() => setAfk(on))} />
       </Row>
-      <p className="pb-2 text-xs text-muted-foreground">While away, every kind you picked goes to Telegram even with the dashboard open.</p>
-      <Row label="Close idle apps from Telegram" id={ids.apps}>
-        <Switch id={ids.apps} label="Close idle apps from Telegram" checked={status.closeApps} disabled={disabled || local !== true} onCheckedChange={(on) => void save(() => setCloseApps(on))} />
+      <p className="pb-2 text-xs text-muted-foreground">{t.afkHelp}</p>
+      <Row label={t.apps} id={ids.apps}>
+        <Switch id={ids.apps} label={t.apps} checked={status.closeApps} disabled={disabled || local !== true} onCheckedChange={(on) => void save(() => setCloseApps(on))} />
       </Row>
       <p className="pb-2 text-xs text-muted-foreground">
-        Two taps in your private chat close an idle app on this computer; never forced, unsaved work may be lost.
-        {local === false && " You can change this only on the computer that runs claude-manager."}
+        {t.appsHelp}
+        {local === false && t.appsLocal}
       </p>
       <div className="flex flex-wrap gap-2 pt-3">
-        <Button type="button" variant="outline" disabled={disabled} onClick={onReplaceToken}>Replace token</Button>
-        {status.owner && <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirmUnpair(true)}>Unpair</Button>}
+        <Button type="button" variant="outline" disabled={disabled} onClick={onReplaceToken}>{t.replace}</Button>
+        {status.owner && <Button type="button" variant="outline" disabled={disabled} onClick={() => setConfirmUnpair(true)}>{t.unpair}</Button>}
       </div>
-      <ConfirmDialog open={confirmUnpair} destructive title="Disconnect your Telegram account?" confirmLabel="Unpair"
-        body={`${status.owner ? who(status.owner) : "The account"} stops getting notifications and can no longer reach your manager. You can connect again later.${status.remoteLinks.length ? ` The linked remotes (${status.remoteLinks.map((l) => l.node).join(", ")}) are unlinked too.` : ""}`}
+      <ConfirmDialog open={confirmUnpair} destructive title={t.disconnect} confirmLabel={t.unpair}
+        body={`${t.stops(status.owner ? who(status.owner) : t.account)}${status.remoteLinks.length ? t.unlinked(status.remoteLinks.map((l) => l.node).join(", ")) : ""}`}
         onCancel={() => setConfirmUnpair(false)} onConfirm={() => { setConfirmUnpair(false); void save(unpair); }} />
     </div>
   );

@@ -3,8 +3,14 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { ApiState } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 
-/** Table scaffolding shared by every Claude tab; wrapped so wide rows scroll inside the card, never the page. */
+const SAY = words(
+  { failed: (what: string, why: string) => `Couldn't load ${what}. ${why}`, retry: "Retry", loading: "Loading…", reload: "Reload" },
+  { failed: (what: string, why: string) => `Gagal memuat ${what}. ${why}`, retry: "Coba lagi", loading: "Memuat…", reload: "Muat ulang" },
+);
+
+/** Table scaffolding shared by every Claude tab;wrapped so wide rows scroll inside the card, never the page. */
 export const TABLE = "w-full min-w-[32rem] text-left text-sm";
 export const TH = "px-2 py-1.5 text-xs font-medium text-muted-foreground";
 export const TD = "px-2 py-2 align-top";
@@ -39,7 +45,7 @@ export function ClaudeNotice({ notice, onClose, onReload }: { notice: { tone: "s
     <NoticeBar tone={notice.tone} onClose={onClose}>
       <span className="flex flex-wrap items-center gap-2">
         {notice.text}
-        {notice.reload && <Button size="xs" variant="outline" onClick={() => { onClose(); onReload(); }} className={TAP}>Reload</Button>}
+        {notice.reload && <Button size="xs" variant="outline" onClick={() => { onClose(); onReload(); }} className={TAP}>{SAY().reload}</Button>}
       </span>
     </NoticeBar>
   );
@@ -50,11 +56,11 @@ export function Async<T>({ state, what, reload, children }: { state: ApiState<T>
   if (state.error && state.data === undefined) {
     return (
       <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
-        Couldn't load {what}. {state.error.message}
-        <Button size="xs" variant="outline" onClick={reload} className={TAP}>Retry</Button>
+        {SAY().failed(what, state.error.message)}
+        <Button size="xs" variant="outline" onClick={reload} className={TAP}>{SAY().retry}</Button>
       </p>
     );
   }
-  if (state.data === undefined) return <p role="status" className="py-4 text-sm text-muted-foreground">Loading…</p>;
+  if (state.data === undefined) return <p role="status" className="py-4 text-sm text-muted-foreground">{SAY().loading}</p>;
   return <>{children(state.data)}</>;
 }

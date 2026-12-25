@@ -6,6 +6,8 @@ import { Picker } from "@/components/job.picker.tsx";
 import { DueChip } from "@/components/reminder.chips.tsx";
 import { ReminderModal } from "@/components/reminder.modal.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
+import { settingsHref } from "@/lib/settings.routes.ts";
 import { useTelegram } from "@/lib/telegram.client.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
@@ -20,12 +22,12 @@ const SAY = words(
   {
     addIt: "add the reminder", saveIt: (id: string) => `save reminder ${id}`, reminder: "Reminder", ask: "What should claude-manager remind you of?", when: "When", reminds: "Reminds", pick: "Pick…", where: "Where",
     everywhere: "Shows in every project and at every session start.", here: "Shows only in this project's sessions.", global: "Global", one: "A project", project: "Project", choose: "Choose a project", noProjects: "No projects yet. Open a folder in Workspace first.",
-    telegram: "Send to Telegram when due", unlinked: "Telegram not linked", cancel: "Cancel", saving: "Saving…", save: "Save", add: "Add reminder", edit: "Edit reminder", couldnt: (what: string, why: string) => couldnt(what, why),
+    telegram: "Send to Telegram when due", unlinked: "Telegram not linked. Once linked, this reminder is sent too.", link: "Link Telegram", cancel: "Cancel", saving: "Saving…", save: "Save", add: "Add reminder", edit: "Edit reminder", couldnt: (what: string, why: string) => couldnt(what, why),
   },
   {
     addIt: "menambah pengingat", saveIt: (id) => `menyimpan pengingat ${id}`, reminder: "Pengingat", ask: "claude-manager perlu mengingatkan Anda tentang apa?", when: "Kapan", reminds: "Mengingatkan", pick: "Pilih…", where: "Di mana",
     everywhere: "Tampil di semua proyek dan di setiap awal sesi.", here: "Hanya tampil di sesi proyek ini.", global: "Global", one: "Satu proyek", project: "Proyek", choose: "Pilih proyek", noProjects: "Belum ada proyek. Buka folder di Workspace dulu.",
-    telegram: "Kirim ke Telegram saat jatuh tempo", unlinked: "Telegram belum terhubung", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan", add: "Tambah pengingat", edit: "Edit pengingat", couldnt: (what, why) => COULDNT("id")(what, why),
+    telegram: "Kirim ke Telegram saat jatuh tempo", unlinked: "Telegram belum terhubung. Setelah terhubung, pengingat ini ikut dikirim.", link: "Hubungkan Telegram", cancel: "Tidak jadi", saving: "Menyimpan…", save: "Simpan", add: "Tambah pengingat", edit: "Edit pengingat", couldnt: (what, why) => COULDNT("id")(what, why),
   },
 );
 
@@ -53,6 +55,7 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
 function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initial?: Partial<ReminderDraft>; onDone: (r: Reminder, how: "added" | "saved") => void; onClose: () => void }) {
   const [d, setD] = useState<ReminderDraft>(() => draftOf(editing, initial));
   const tg = useTelegram(0).data;
+  const linked = !(tg?.status && !tg.status.owner);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -97,12 +100,10 @@ function Form({ editing, initial, onDone, onClose }: { editing?: Reminder; initi
           invalid={!!errors.project} empty={t.noProjects} />}
       </Field>
       {!editing && (
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
-          <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
-            <input type="checkbox" className="size-4 accent-primary" checked={d.telegram} onChange={(e) => set("telegram", e.target.checked)} />
-            {t.telegram}
-          </label>
-          {tg?.status && !tg.status.owner && <span className="text-xs text-muted-foreground">{t.unlinked}</span>}
+        // Not linked: nothing can be sent now, so it shows off; the draft stays on, so it goes out once Telegram is linked.
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <Switch label={t.telegram} showLabel checked={linked && d.telegram} disabled={!linked} reason={t.unlinked} onCheckedChange={(v) => set("telegram", v)} />
+          {!linked && <a href={settingsHref("notifications", { focus: "telegram" })} className="inline-flex items-center text-sm underline max-sm:min-h-touch">{t.link}</a>}
         </div>
       )}
       {failure && <p role="alert" className="text-sm text-tone-danger-fg">{failure}</p>}

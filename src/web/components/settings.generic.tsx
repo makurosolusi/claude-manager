@@ -49,6 +49,8 @@ const SAY = words(
 );
 
 export const READ_ONLY_NOTE = SAY("en").readOnly;
+/** The same note in the owner's language; call it while drawing. */
+export const readOnlyNote = (): string => SAY().readOnly;
 /** The lock of a row that only a page on the computer itself may change. */
 export const ON_COMPUTER: RowLock = "this-computer";
 export const LOCK_NOTES: Record<RowLock, string> = SAY("en").lock;

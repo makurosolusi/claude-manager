@@ -14,7 +14,7 @@ import { noWindowGaps } from "./windows.rows.ts";
 export const FEED_SOURCES = ["work", "notices", "decisions", "answers", "reminders"] as const;
 export type FeedSource = (typeof FEED_SOURCES)[number];
 export type FeedItem = { key: string; at: string } & (
-  | { source: "work"; item: WorkItem } | { source: "notices"; group: NoticeGroup } | { source: "notices"; gap: WindowGap } | { source: "decisions"; record: DecisionRecord }
+  | { source: "work"; item: WorkItem; /** Equal failed background calls folded into this row. */ times?: number } |{ source: "notices"; group: NoticeGroup } | { source: "notices"; gap: WindowGap } | { source: "decisions"; record: DecisionRecord }
   | { source: "answers"; answer: AnswerRow } | { source: "reminders"; line: HistoryLine });
 /** What a source has loaded so far; `done` = nothing older is left; `error` = it failed (counts as done, its items are left out). */
 export interface SourceState { items: FeedItem[]; done: boolean; error?: string }
@@ -34,6 +34,43 @@ export function withGaps(notices: FeedItem[], gaps: readonly WindowGap[], done: 
   return [...notices, ...noWindowGaps(gaps).filter((g) => time(g.to) >= oldest).map((gap) => ({ key: `g:${gap.from}`, at: gap.to, source: "notices" as const, gap }))];
 }
 export const fromWork = (items: readonly WorkItem[]): FeedItem[] => items.map((item) => ({ key: `w:${item.id}`, at: item.at, source: "work", item }));
+/** The same problem with another number, id or time (the rule of src/work/work.problems.ts, which the web bundle cannot import). */
+const problemKey = (p: Extract<WorkItem, { kind: "problem" }>) => `${p.where}:${p.text.replace(/[\w-]*\d[\w-]*/g, "#")}`;
+
+/** What makes two rows of one day equal; undefined = always its own row. */
+const equalKey = (p: WorkItem): string | undefined => {
+  if (p.kind === "problem") return problemKey(p);
+  return p.kind === "model" && p.state === "failed" ? `model:${p.purpose}:${p.why}` : undefined;
+};
+const addUsd = (a: number | null, b: number | null) => (a === null && b === null ? null : (a ?? 0) + (b ?? 0));
+
+/**
+ * Equal problems, and equal failed background calls (same purpose and reason), of one day become one row, the newest, with
+ * their times (and cost) added up. `items` are one day's, newest first.
+ */
+export function groupProblems(items: readonly FeedItem[]): FeedItem[] {
+  const at = new Map<string, number>();
+  const out: FeedItem[] = [];
+  for (const item of items) {
+    const key = item.source === "work" ? equalKey(item.item) : undefined;
+    if (item.source !== "work" || key === undefined) {
+      out.push(item);
+      continue;
+    }
+    const first = at.get(key);
+    if (first === undefined) {
+      at.set(key, out.push(item) - 1);
+      continue;
+    }
+    const kept = out[first] as Extract<FeedItem, { source: "work" }>;
+    if (kept.item.kind === "problem" && item.item.kind === "problem") out[first] = { ...kept, item: { ...kept.item, times: kept.item.times + item.item.times } };
+    else if (kept.item.kind === "model" && item.item.kind === "model") {
+      out[first] = { ...kept, times: (kept.times ?? 1) + 1, item: { ...kept.item, costUsd: addUsd(kept.item.costUsd, item.item.costUsd) } };
+    }
+  }
+  return out;
+}
+
 /** A refreshed first page on top of what is loaded: the fresh copy of an item wins, older pages stay. */
 export function mergeFirstPage<T>(old: readonly T[], fresh: readonly T[], id: (item: T) => string): T[] {
   const ids = new Set(fresh.map(id));
@@ -70,20 +107,6 @@ export function mergeFeed(s: Partial<Record<FeedSource, SourceState>>, shown: re
     .filter((i) => time(i.at) >= floor && !seen.has(i.key) && !!seen.add(i.key))
     .sort((a, b) => time(b.at) - time(a.at));
   return { items, more };
-}
-
-/** `?show=notices,answers`; missing, invalid or empty means all five. */
-export function shownSources(p: URLSearchParams): FeedSource[] {
-  const want = (p.get("show") ?? "").split(",");
-  const picked = FEED_SOURCES.filter((id) => want.includes(id));
-  return picked.length ? picked : [...FEED_SOURCES];
-}
-
-/** The `?show=` value after a chip click: from all shown a click narrows to that source; later clicks add or drop it; none left (or all) = no filter (undefined). */
-export function toggleShown(shown: readonly FeedSource[], id: FeedSource): string | undefined {
-  const next = shown.length === FEED_SOURCES.length ? [id] : shown.includes(id) ? shown.filter((s) => s !== id) : [...shown, id];
-  const picked = FEED_SOURCES.filter((s) => next.includes(s));
-  return picked.length === 0 || picked.length === FEED_SOURCES.length ? undefined : picked.join(",");
 }
 
 /** The feed cut into local days with "Today" / "Yesterday" / date labels. */
