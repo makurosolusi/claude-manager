@@ -92,6 +92,25 @@ test("an answer asked for earlier never replaces a newer one, and a saved sideba
   expect(entries.find((e) => e.url === "/api/workspace/sidebar")!.data).toMatchObject({ doc: { pinnedChats: ["new-pin"] } });
 });
 
+test("after the clock is set back, a newer answer replaces one stamped in the future", async () => {
+  const store = memory();
+  await restoreView(boot, 100, store);
+  keepView(entry("/api/tiers", { days: 1 }, Date.now() + 60_000));
+  keepView(entry("/api/tiers", { days: 2 }));
+  await saved();
+  expect((store.record as { entries: { data: unknown }[] }).entries.map((e) => e.data)).toEqual([{ days: 2 }]);
+});
+
+test("the name the owner calls a manager by is not kept", async () => {
+  const store = memory();
+  await restoreView(boot, 100, store);
+  keepView(entry("/api/managers", { managers: [{ id: "m1", cwd: "/p", callName: SECRET, animal: "cat" }], others: [], max: 5 }));
+  await saved();
+  const text = JSON.stringify(store.record);
+  expect(text).toContain('"m1"');
+  expect(text).not.toContain(SECRET);
+});
+
 test("what was kept is shown after a reload, until it is read again", async () => {
   const store = memory();
   await restoreView(boot, 100, store);

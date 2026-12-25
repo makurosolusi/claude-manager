@@ -173,7 +173,9 @@ export function keepView(e: Entry): void {
   if (data === undefined) return;
   const key = identityOf(e.url);
   const next = { url: e.url, path: e.path, data, okAt: e.okAt ?? Date.now() };
-  if ((kept.get(key)?.okAt ?? 0) > next.okAt) return; // asked before what is held: it may be older
+  const held = kept.get(key)?.okAt ?? 0;
+  // Asked before what is held: it may be older. A time still to come is from before the clock was set back, and counts as old.
+  if (held > next.okAt && held <= Date.now()) return;
   if (JSON.stringify(next).length > MAX_ENTRY_BYTES) kept.delete(key);
   else kept.set(key, next);
   timer ??= setTimeout(() => { timer = undefined; void save(); }, SAVE_DELAY_MS);
