@@ -11,7 +11,7 @@ describe("call(): host down on a GET", () => {
     reply({ hostDown: true, error: "claude-manager host is not running", action: "start-host", hostStoppedByOwner: true });
     const err = await listManagers().then(() => null, (e: unknown) => e);
     expect(err).toBeInstanceOf(ManagersApiError);
-    expect(err).toMatchObject({ startHost: true, stoppedByOwner: true, serverMessage: "claude-manager host is not running" });
+    expect(err).toMatchObject({ startHost: true, stoppedByOwner: true, serverMessage: "The app's background service is stopped, so this cannot load." });
   });
 
   test("the same holds for the workers client", async () => {

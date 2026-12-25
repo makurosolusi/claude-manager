@@ -6,9 +6,9 @@ import { avatarKind } from "../src/web/lib/agent.avatar.ts";
 import { BOT_DESIGN, DEFAULT_DESIGN } from "../src/web/bots/index.ts";
 
 const html = (props: Parameters<typeof AgentAvatar>[0]) => renderToStaticMarkup(createElement(AgentAvatar, props));
-const PRESETS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo"];
+const PRESETS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith"];
 
-test("avatarKind covers all 11 presets, case-insensitively", () => {
+test("avatarKind covers all 12 presets, case-insensitively", () => {
   for (const r of PRESETS) {
     expect(avatarKind(r)).toBe(r as never);
     expect(avatarKind(r.toUpperCase())).toBe(r as never);
@@ -25,9 +25,9 @@ test("avatarKind: unknown, custom and built-in agents are default; main follows 
 test("each kind renders a distinct data-avatar, data-accessory and eye shape", () => {
   const kinds = [...PRESETS, "Explore"];
   const out = kinds.map((r) => html({ role: r }));
-  expect(new Set(out.map((h) => /data-avatar="([^"]+)"/.exec(h)![1])).size).toBe(12);
-  expect(new Set(out.map((h) => /data-accessory="([^"]+)"/.exec(h)![1])).size).toBe(12);
-  expect(new Set([...PRESETS.map((p) => BOT_DESIGN[p as keyof typeof BOT_DESIGN].eyes), DEFAULT_DESIGN.eyes]).size).toBe(12);
+  expect(new Set(out.map((h) => /data-avatar="([^"]+)"/.exec(h)![1])).size).toBe(13);
+  expect(new Set(out.map((h) => /data-accessory="([^"]+)"/.exec(h)![1])).size).toBe(13);
+  expect(new Set([...PRESETS.map((p) => BOT_DESIGN[p as keyof typeof BOT_DESIGN].eyes), DEFAULT_DESIGN.eyes]).size).toBe(13);
   expect(out.every((h) => h.includes("data-eyes"))).toBe(true);
 });
 

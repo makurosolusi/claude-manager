@@ -5,7 +5,9 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import type { Act } from "@/lib/act.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
+import { CELLS_SAY } from "@/components/managers.more.words.ts";
 import { managerFace } from "@/components/managers.persona.ts";
+import { MENU_SAY } from "@/components/managers.row.words.ts";
 import { actOfStatus, StatusPill } from "@/components/status.pill.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -20,10 +22,6 @@ import type { OtherRow } from "@/lib/managers.attention.ts";
 import { continueOf } from "@/lib/managers.list.ts";
 import { resumeCommand, SOURCE_LABEL, type Source, type UnifiedRow } from "@/lib/managers.unified.ts";
 
-export const SOURCE_TIP: Record<Source, string> = {
-  dashboard: "Runs on the claude-manager host: chat with it from any device, stop or resume it here.",
-  terminal: "Started with `claude` in a terminal. Watch it here; control it in its terminal, or continue it in the dashboard.",
-};
 export const ITEM = "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring disabled:pointer-events-none disabled:opacity-60 sm:min-h-9";
 
 /** The manager as a bot: face, persona nickname and "Frontend manager · shop-web" (the folder path only in the tooltip), with its activity badge. */
@@ -59,7 +57,7 @@ export const StatusDot = ({ r, pending }: { r: Pick<UnifiedRow, "status">; pendi
 export function SourceBadge({ source }: { source: Source }) {
   const Icon = source === "terminal" ? SquareTerminal : MessageSquare;
   return (
-    <Tooltip content={SOURCE_TIP[source]} focusable>
+    <Tooltip content={source === "terminal" ? CELLS_SAY().terminalTip : CELLS_SAY().dashboardTip} focusable>
       <span className="inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-xs whitespace-nowrap text-muted-foreground"><Icon aria-hidden className="size-3.5" />{SOURCE_LABEL[source]}</span>
     </Tooltip>
   );
@@ -84,23 +82,24 @@ interface TerminalMenuProps {
 /** The ⋯ menu of a terminal row: Open, Continue in dashboard, and the commands to resume or attach elsewhere. */
 export function TerminalMenu({ o, name, busy, onContinue, className }: TerminalMenuProps) {
   const go = continueOf(o);
+  const t = CELLS_SAY();
   return (
     <Popover
-      label="Manager actions"
+      label={MENU_SAY().actions}
       align="end"
-      trigger={(t) => (
-        <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${name}`} className={cn("max-sm:size-11", className)} {...t}><Ellipsis aria-hidden /></Button>
+      trigger={(props) => (
+        <Button size="icon-sm" variant="ghost" aria-label={MENU_SAY().more(name)} className={cn("max-sm:size-11", className)} {...props}><Ellipsis aria-hidden /></Button>
       )}
     >
       <div role="menu" className="flex w-72 flex-col py-1 whitespace-normal">
-        <a role="menuitem" href={hashHref(`/sessions/${encodeURIComponent(o.sessionId)}`)} className={ITEM}>Open</a>
+        <a role="menuitem" href={hashHref(`/sessions/${encodeURIComponent(o.sessionId)}`)} className={ITEM}>{t.open}</a>
         <button type="button" role="menuitem" className={cn(ITEM, "flex-col items-start gap-0")} disabled={busy} onClick={(e) => closeMenu(e, () => onContinue(o))}>
-          <span>{busy ? "Working…" : "Continue in dashboard"}</span>
+          <span>{busy ? t.working : t.continue}</span>
           <span className="text-xs text-muted-foreground">{go.help}</span>
         </button>
         <div role="group" className="mt-1 flex flex-col border-t pt-1">
-          <button type="button" role="menuitem" className={ITEM} onClick={(e) => closeMenu(e, () => void copy(resumeCommand(o.sessionId, o.cwd), "resume command"))}>Copy resume command</button>
-          {o.agentId && <button type="button" role="menuitem" className={ITEM} onClick={(e) => closeMenu(e, () => void copy(`claude attach ${o.agentId}`, "attach command"))}>Copy attach command</button>}
+          <button type="button" role="menuitem" className={ITEM} onClick={(e) => closeMenu(e, () => void copy(resumeCommand(o.sessionId, o.cwd), "resume command"))}>{t.copyResume}</button>
+          {o.agentId && <button type="button" role="menuitem" className={ITEM} onClick={(e) => closeMenu(e, () => void copy(`claude attach ${o.agentId}`, "attach command"))}>{t.copyAttach}</button>}
         </div>
       </div>
     </Popover>

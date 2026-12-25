@@ -36,6 +36,8 @@ export const PERSONAS: Readonly<Record<string, Persona>> = {
     ["A bug nobody can explain yet", "Failures that only happen sometimes", "Proving the root cause before a fix"], { text: "Broad test runs", role: "tester" }),
   seo: P("Sia", "the Optimizer", "Fixes what search engines see and shows the check that proves it.", "evidence-first",
     ["Auditing metadata, sitemaps and structured data", "Core Web Vitals and rendering problems", "Social previews and international pages"], { text: "Writing the page copy", role: "writer" }),
+  toolsmith: P("Tilly", "the Toolmaker", "Turns a chore done twice into a tool every agent can run.", "practical, careful",
+    ["Making a shared tool for a repeated chore", "Improving a tool that almost fits", "Writing a tool's test cases"], { text: "Changing project code", role: "coder" }),
 };
 
 /** Persona for any agent name: the preset's own, or a generic one for custom and external agents (nickname = the name). */

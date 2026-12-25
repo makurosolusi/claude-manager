@@ -5,6 +5,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
+import { MENU_SAY } from "@/components/managers.row.words.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -56,13 +57,14 @@ export function RowMenu({ m, status, workers, ctl, ask, className }: Props) {
   };
   const main = a.primary === "forget" ? [] : [a.primary];
   const danger = a.primary === "forget" ? ["forget" as const] : a.danger;
+  const t = MENU_SAY();
   return (
     <>
     <Popover
-      label="Manager actions"
+      label={t.actions}
       align="end"
-      trigger={(t) => (
-        <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${m.name ?? m.cwd.split("/").filter(Boolean).at(-1) ?? "manager"}`} className={cn("max-sm:size-11", className)} {...t}>
+      trigger={(props) => (
+        <Button size="icon-sm" variant="ghost" aria-label={t.more(m.name ?? m.cwd.split("/").filter(Boolean).at(-1) ?? t.unnamed)} className={cn("max-sm:size-11", className)} {...props}>
           <Ellipsis aria-hidden />
         </Button>
       )}

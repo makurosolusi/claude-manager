@@ -372,7 +372,7 @@ describe("managers client", () => {
     reply = () => json({ error: "host is not running", action: "start-host" }, 503);
     const err = await client.listManagers().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(client.ManagersApiError);
-    expect(err).toMatchObject({ status: 503, startHost: true, serverMessage: "host is not running" });
+    expect(err).toMatchObject({ status: 503, startHost: true, serverMessage: "The app's background service is stopped, so this cannot load." });
   });
 
   test("other errors carry status and message", async () => {

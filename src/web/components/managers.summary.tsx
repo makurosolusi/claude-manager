@@ -1,5 +1,6 @@
 import { Bot, CircleCheck, type LucideIcon, Users, Wallet } from "lucide-react";
 import { FaceStack, type StackBot } from "@/components/face.stack.tsx";
+import { SUMMARY_SAY } from "@/components/managers.page.words.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -21,14 +22,15 @@ const Cell = ({ title, icon: Icon, children }: { title: string; icon: LucideIcon
 
 function BudgetCell({ budget: b, canWrite }: { budget: BudgetCtl; canWrite: boolean }) {
   const level = levelFor(b.state);
+  const t = SUMMARY_SAY();
   return (
-    <div role="group" aria-label="Budget" data-level={level} className="flex flex-col gap-1.5 text-sm">
-      <span className="font-medium tabular-nums">Today est. {spentText(b.state)}</span>
-      <span role="meter" aria-label="Budget used today" aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedPct(b.state)} className="h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-muted">
+    <div role="group" aria-label={t.budget} data-level={level} className="flex flex-col gap-1.5 text-sm">
+      <span className="font-medium tabular-nums">{t.today(spentText(b.state))}</span>
+      <span role="meter" aria-label={t.budgetUsed} aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedPct(b.state)} className="h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-muted">
         <span className={cn("block h-full rounded-full", TONE_CLASSES[LEVEL_TONE[level]].dot)} style={{ width: `${usedPct(b.state)}%` }} />
       </span>
       <span className="flex flex-wrap items-center gap-x-3">
-        <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs text-muted-foreground hover:text-foreground")}>Budget settings</a>
+        <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs text-muted-foreground hover:text-foreground")}>{t.budgetSettings}</a>
         {isPaused(level) && canWrite && <Button size="sm" variant="outline" disabled={b.busy} onClick={b.onOverride} className="max-sm:min-h-11">{OVERRIDE_LABEL}</Button>}
       </span>
       {b.error && <span role="alert" className="text-xs text-tone-danger-fg">{b.error}</span>}
@@ -55,37 +57,38 @@ function LiveNote({ host }: { host: HostState }) {
   return (
     <span className="flex items-center gap-1.5 text-xs whitespace-nowrap text-muted-foreground">
       <span aria-hidden className={cn("size-1.5 flex-none rounded-full", live ? cn(TONE_CLASSES.success.dot, "motion-safe:animate-pulse") : TONE_CLASSES.neutral.dot)} />
-      {live ? `Live · every ${LIST_POLL_MS / 1000} s` : "Live updates paused"}
+      {live ? SUMMARY_SAY().live(LIST_POLL_MS / 1000) : SUMMARY_SAY().paused}
     </span>
   );
 }
 
 /** One card: managers running now, the bots working right now, today's budget and what needs the owner (each item links to it). */
 export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd, working = [] }: Props) {
+  const t = SUMMARY_SAY();
   return (
-    <section aria-label="Summary" className={cn("grid gap-px overflow-hidden rounded-lg border bg-border text-card-foreground", running === undefined ? "md:grid-cols-3" : "grid-cols-2 lg:grid-cols-4")}>
+    <section aria-label={t.summary} className={cn("grid gap-px overflow-hidden rounded-lg border bg-border text-card-foreground", running === undefined ? "md:grid-cols-3" : "grid-cols-2 lg:grid-cols-4")}>
       {running !== undefined && (
-        <Cell title="Running now" icon={Bot}>
+        <Cell title={t.running} icon={Bot}>
           <span className="text-2xl leading-none font-semibold tabular-nums">{running}</span>
           <LiveNote host={host} />
         </Cell>
       )}
-      <Cell title={budget ? "Budget" : "Cost today"} icon={Wallet}>
+      <Cell title={budget ? t.budget : t.costToday} icon={Wallet}>
         {budget ? <BudgetCell budget={budget} canWrite={canWrite} /> : (
           <span className="flex flex-col gap-1">
-            {costUsd !== undefined && <span className="text-sm font-medium tabular-nums">est. {fmtUsd(costUsd)}</span>}
-            <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs underline")}>Budget settings</a>
+            {costUsd !== undefined && <span className="text-sm font-medium tabular-nums">{t.est(fmtUsd(costUsd))}</span>}
+            <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs underline")}>{t.budgetSettings}</a>
           </span>
         )}
       </Cell>
-      <Cell title="Working now" icon={Users}>
+      <Cell title={t.working} icon={Users}>
         {working.length
-          ? <span className="flex items-center gap-2"><FaceStack bots={working} label="Working now" size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
-          : <span className="text-sm text-muted-foreground">No bots working</span>}
+          ? <span className="flex items-center gap-2"><FaceStack bots={working} label={t.working} size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
+          : <span className="text-sm text-muted-foreground">{t.noBots}</span>}
       </Cell>
-      <Cell title="Needs attention" icon={CircleCheck}>
+      <Cell title={t.attention} icon={CircleCheck}>
         {attention.length === 0
-          ? <span className="flex items-center gap-1.5 text-sm"><CircleCheck aria-hidden className={cn("size-4", TONE_CLASSES.success.text)} />Nothing needs you</span>
+          ? <span className="flex items-center gap-1.5 text-sm"><CircleCheck aria-hidden className={cn("size-4", TONE_CLASSES.success.text)} />{t.nothing}</span>
           : <ul className="flex flex-wrap items-center gap-x-1.5 text-sm">
               {attention.map((i, n) => (
                 <li key={i.key} className="flex items-center gap-1.5">
