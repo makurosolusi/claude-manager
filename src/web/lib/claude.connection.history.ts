@@ -8,7 +8,7 @@ const KIND_TEXT: Record<ConnSwitchKind, string> = {
 const side = (s: ConnRef | null): string => (s ? `${s.name}${s.fp ? ` ${s.fp}` : ""}` : "none");
 
 /** "Switched: A …abcd·1a2b3c4d → B …wxyz·5e6f7a8b" for one history line. */
-export const switchText = (ev: ConnSwitchEvent): string => `${KIND_TEXT[ev.kind]}: ${side(ev.from)} → ${side(ev.to)}`;
+export const switchText = (ev: ConnSwitchEvent): string => `${ev.cause === "refused" ? "Request refused" : KIND_TEXT[ev.kind]}: ${side(ev.from)} → ${side(ev.to)}`;
 
 /** "2 managers, 3 workers moved", or "" when none moved. */
 export function movedText(ev: ConnSwitchEvent): string {

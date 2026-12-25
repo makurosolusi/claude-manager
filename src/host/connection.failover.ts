@@ -110,7 +110,7 @@ export class ConnectionFailover {
     const rec = this.running(id);
     const entry = rec?.conn?.id ? this.d.port.list().entries.find((e) => e.id === rec.conn!.id) : undefined;
     if (!rec || !entry || rec.mode === "terminal") return false;
-    this.away(id, rec, entry, { from: fromRef(rec.conn!), cls: "api", why: "failing", cause: "429", refused: true }, null); // no cause says "refused"; a limit is the closest
+    this.away(id, rec, entry, { from: fromRef(rec.conn!), cls: "api", why: "failing", cause: "refused", refused: true }, null);
     return true;
   }
 

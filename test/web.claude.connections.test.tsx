@@ -283,6 +283,7 @@ describe("failover history text", () => {
     expect(movedText(ev({ managers: [], workers: ["w1"] }))).toBe("1 worker moved");
     expect(movedText(ev({ managers: [], workers: 0 }))).toBe("");
     expect(switchText(ev({ kind: "all-exhausted", to: null }))).toBe("All exhausted: A …7890·1a2b3c4d → none");
+    expect(switchText(ev({ cause: "refused", to: null }))).toBe("Request refused: A …7890·1a2b3c4d → none");
   });
 });
 

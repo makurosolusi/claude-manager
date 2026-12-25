@@ -96,6 +96,23 @@ describe("a refusal that cannot be about size", () => {
     expect(count(s, ANSWER_ABOVE)).toBe(1);
   }, 15_000);
 
+  test("a short message refused every time ends with it kept and shown as not sent, and his next one takes it along", async () => {
+    const s = await chat({ conns: one() });
+    await s.say("BIG");
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await s.until(() => (s.fire(), s.log.some((l) => l.includes("is kept and goes with the next one")) ? true : undefined), "the end");
+    expect(s.compacts()).toBe(1);
+    expect([s.rec().continuedIn, s.reg.list().length]).toEqual([undefined, 1]);
+    expect(s.rec()).toMatchObject({ unread: { his: 1, said: MSG }, lastError: { next: "owner" } });
+    const before = count(s, MSG);
+    s.quota("tok-aa", false);
+    await send(s, "next one");
+    await s.until(() => (s.fire(), count(s, "next one") && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "his next message");
+    expect([count(s, MSG), count(s, "next one"), s.reg.keepsRefused(s.id)]).toEqual([before + 1, 1, false]);
+    expect(s.lines().slice(-2)).toEqual([MSG, "next one"]);
+  }, 20_000);
+
   test("a chat that is small, but not for its connection's learned window, is condensed", async () => {
     const s = await chat({ conns: one(), window: 1_000 });
     await s.say("hi");
