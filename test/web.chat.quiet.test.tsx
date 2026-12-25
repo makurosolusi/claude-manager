@@ -29,7 +29,7 @@ describe("the quiet line for a note only for the manager", () => {
     const notes = [DRIVE, driveWakeText([1, 2, 3, 4, 5, 6, 7].map((i) => task(i, "Menu")) as never), NUDGE, BROKE_OFF, GO_ON, `${LEFT_OUT_HEAD} T-1 Menu`, CUT];
     expect(lines(notes)).toEqual([
       "Continued by itself: 3 tasks are still open", "Continued by itself: 7 tasks are still open", "Noting 2 requests of yours", "Continued a turn that broke off",
-      "Continued after tidying this chat's memory", "Continued after tidying this chat's memory", "Continued after a step was cut off",
+      "Continued a turn that broke off", "Continued after tidying this chat's memory", "Continued after a step was cut off",
     ]);
     setCurrentLang("id");
     try {

@@ -26,6 +26,7 @@ export function plainMove(cause: ConnSwitchCause, from: string | null, to: strin
   if (REJECTED.has(cause)) return `Token ${from ?? "Claude"} ditolak; sementara pakai ${via}${image}. Ganti token di Settings › Claude.`;
   if (cause === "billing") return `Saldo ${from ?? "Claude"} habis, sementara pakai ${via}${image}.${back || ` ${from ?? "Claude"} dicek lagi otomatis.`}`;
   if (cause === "429") return `Kuota ${from ?? "Claude"} habis, sementara pakai ${via}${image}.${back}`;
+  if (cause === "refused") return `${from ?? "Claude"} menolak permintaan, sementara pakai ${via}${image}.${back}`;
   return `${from ?? "Claude"} sedang tidak terjangkau, sementara pakai ${via}${image}.${back}`;
 }
 

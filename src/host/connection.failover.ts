@@ -24,11 +24,15 @@ export { FAILOVER_CONCURRENCY, FAILOVER_JITTER_MS } from "./connection.park.ts";
 export { failoverNote } from "./connection.resume.ts";
 
 type Job = ParkJob;
+/** Messages the host keeps because a chat was refused with them (host.condense.ts): a resume sends these, not the last turn or a note. */
+export interface KeptMessages { keeps(id: string): boolean; send(id: string): Promise<number> }
 /** One failure the chat moves away from: who, its class, the note's word and the history line's cause. */
-interface Failed { from: ConnRef; cls: TurnErrorClass; why: ParkJob["why"]; cause: ConnSwitchCause; detail?: string }
+interface Failed { from: ConnRef; cls: TurnErrorClass; why: ParkJob["why"]; cause: ConnSwitchCause; detail?: string; refused?: true }
 
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** In the error of a chat stopped for a refusal: the next host knows that job by it. */
+const REFUSED_IT = "refused the request; the app";
 
 export class ConnectionFailover {
   /** Latest `rate_limit` reset time per connection id (Claude Code sends it before the 429); dropped once used. */
@@ -54,6 +58,7 @@ export class ConnectionFailover {
   private readonly timers: ResumeTimers;
   private readonly now: () => number;
   private disposed = false;
+  private kept: KeptMessages | null = null;
   /** The one real call through an entry before a 401/403 marks it. */
   private readonly probes: ProbeGate;
   private readonly notices: SwitchNotices;
@@ -71,7 +76,7 @@ export class ConnectionFailover {
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent };
-    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => resumeJob(resume, job).finally(() => this.handling.delete(job.id)) });
+    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => (job.refused && this.kept?.keeps(job.id) ? this.resumeKept(job.id) : resumeJob(resume, job)).finally(() => this.handling.delete(job.id)) });
   }
 
   /** Every host event goes through here (host.wiring.ts `onEvent`); only chat events of a manager matter. */
@@ -90,6 +95,35 @@ export class ConnectionFailover {
     const connId = this.connIdOf(id);
     const seen = failureOf(ev, connId ? this.resets.get(connId) : undefined);
     if (seen && !retryingSameConnection(ev, seen)) this.guard(id, "failing over", () => this.onFailure(id, seen));
+  }
+
+  useKept(kept: KeptMessages): void {
+    this.kept = kept;
+  }
+
+  /** True while `id` is being switched or waits for a connection. */
+  holds(id: string): boolean {
+    return this.handling.has(id) || this.parking.has(id);
+  }
+
+  /** `id` was refused as "too long" though it is not: move it off this connection, or wait, marking nothing. False: nothing to move. */
+  refusedTooLong(id: string): boolean {
+    if (this.holds(id)) return true;
+    const rec = this.running(id);
+    const entry = rec?.conn?.id ? this.d.port.list().entries.find((e) => e.id === rec.conn!.id) : undefined;
+    if (!rec || !entry || rec.mode === "terminal") return false;
+    this.away(id, rec, entry, { from: fromRef(rec.conn!), cls: "api", why: "failing", cause: "refused", refused: true }, null);
+    return true;
+  }
+
+  private async resumeKept(id: string): Promise<void> {
+    const rec = this.d.registry.list().find((m) => m.id === id);
+    if (this.disposed || !rec || rec.pid !== null || rec.exit?.reason !== "connection") return;
+    try {
+      this.d.log(`manager ${id}: ${await this.kept!.send(id)} refused message(s) sent again`);
+    } catch (err) {
+      this.d.log(`manager ${id}: sending its refused message again failed: ${msg(err)}`);
+    }
   }
 
   /** How many chats wait for a usable connection (the recheck looks at exhausted entries early only then). */
@@ -134,7 +168,8 @@ export class ConnectionFailover {
     for (const m of this.d.registry.list()) {
       if (m.pid !== null || m.exit?.reason !== "connection") continue;
       const cls = m.lastError?.class;
-      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "billing" ? "out of balance" : cls === "auth" ? "rejected" : "failing" });
+      const refused = m.lastError?.message.includes(REFUSED_IT) ? { refused: true as const } : {};
+      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "billing" ? "out of balance" : cls === "auth" ? "rejected" : "failing", ...refused });
     }
     if (this.parking.size) this.release(false);
     this.goOn.boot();
@@ -262,11 +297,12 @@ export class ConnectionFailover {
     else this.switches.set(id, n);
     this.handling.add(id);
     if (to && !m.replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
-    const job: Job = { id, from: m.from.name, why: m.why };
+    const job: Job = { id, from: m.from.name, why: m.why, ...(m.refused ? { refused: true as const } : {}) };
     const failed = `Claude connection ${m.from.name} ${VERB[m.why]} the request (${m.cause}${m.detail ? `, ${m.detail}` : ""})`;
     const parked = capped ? `Claude connections failed ${n - 1} times this turn` : m.why === "failing" ? "No other Claude connection answers" : "Every Claude connection is exhausted";
     const later = m.why === "failing" ? "this chat resumes by itself when one answers" : "replace a token in Settings › Claude › Connections";
-    this.turns.error(id, to
+    const refused = `Claude connection ${m.from.name} ${REFUSED_IT} ${to ? `switches to ${to.name}` : "waits"} and sends it again by itself`;
+    this.turns.error(id, m.refused ? { class: m.cls, message: refused, retrying: !!to } : to
       ? { class: m.cls, message: m.working ? `${failed}; it answers a check, so the turn runs again` : plainMove(m.cause, m.from.name, to.name), retrying: true }
       : { class: m.cls, message: m.cls === "billing" && !capped ? balanceWait(m.from.name, waitUntil) : waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : "Every Claude connection was rejected"}${m.detail ? ` (${m.from.name}: ${m.detail})` : ""}; ${later}` });
     this.d.log(`manager ${id}: connection ${job.from} ${m.why}; stopping to switch`);

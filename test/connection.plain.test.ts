@@ -32,6 +32,10 @@ describe("plainSwitch", () => {
     expect(plainSwitch(ev("dead", cause, { from: ref("X"), to: ref("Y") }))).toBe("Token X ditolak; sementara pakai koneksi Y. Ganti token di Settings › Claude.");
   });
 
+  test("a refused request is not called a quota or an outage", () => {
+    expect(plainSwitch(ev("switch", "refused"))).toBe("Claude menolak permintaan, sementara pakai koneksi openai.");
+  });
+
   test("network trouble", () => {
     expect(plainSwitch(ev("switch", "timeout"))).toBe("Claude sedang tidak terjangkau, sementara pakai koneksi openai.");
   });

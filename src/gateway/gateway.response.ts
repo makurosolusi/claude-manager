@@ -1,3 +1,4 @@
+import { MIN_WINDOW } from "./gateway.limits.ts";
 import type {
   AnthropicErrorBody,
   AnthropicErrorType,
@@ -18,8 +19,10 @@ const BILLING_CODE = /insufficient_quota|billing/i;
 const ID_HEX = 24;
 const CONTEXT_CODE = /context_length_exceeded|context_window_exceeded|string_above_max_length/i;
 const QUOTA_CODE = /insufficient_quota/i;
-/** A quota message that is about one request's size, not the account's balance. */
-const QUOTA_SIZE_TEXT = /\btokens?\b|too large|size limit|per[ -]request/i;
+/** A quota message that is plainly about one request's size, not the account's balance. */
+const QUOTA_SIZE_TEXT = /too large|size limit|per[ -]request/i;
+/** A quota message naming tokens: a request too big, or a token allowance used up for now. */
+const QUOTA_TOKEN_TEXT = /\btokens?\b/i;
 const CONTEXT_TEXT = /context[ _]length|context window|maximum context|prompt is too long|too many (input )?tokens|input (is )?too long|reduce the length/i;
 /**
  * Claude Code's reactive compaction keys on Anthropic's "prompt is too long" wording; the `capability_rejected` token
@@ -115,20 +118,27 @@ export function fromOpenAI(res: OpenAIChatResponse, o: FromOpenAIOptions): Anthr
 /** An upstream error body's fields; read only to classify the failure, never copied into an answer. */
 export interface UpstreamError { code?: string; type?: string; message?: string }
 
+/** What is known about a refused request: its estimated real size, and the largest the provider has accepted. */
+export interface SizeEvidence { tokens: number; okTokens: number | null }
+
+const isQuota = (u: UpstreamError | null) => QUOTA_CODE.test(u?.code ?? "") || QUOTA_CODE.test(u?.type ?? "");
+
 /**
  * The request was too big for the upstream; Claude Code compacts on Anthropic's "prompt is too long" text.
  * - Any 413: the body was over the upstream's size limit, whatever its code says.
  * - A 400/422 whose code or message names the context window.
- * - A 429 `insufficient_quota` whose message points at request size ("limit: key/tokens", "tokens", "too large",
- *   "size limit"): some proxies answer an oversized request this way, and a small request right after succeeds.
- *   Without such wording, `insufficient_quota` stays a real billing failure (see `mapped`), as does any 402.
+ * - A 429 `insufficient_quota` naming one request's size ("too large", "size limit", "per request"): some proxies answer
+ *   an oversized request this way. One that only names tokens ("limit: key/tokens") may be a used-up allowance, so it
+ *   counts only for a request bigger than anything accepted before and at least MIN_WINDOW.
  * Upstream text is only read for this decision; it is never forwarded.
  */
-export function contextExceeded(status: number, upstream: UpstreamError | null): boolean {
+export function contextExceeded(status: number, upstream: UpstreamError | null, size?: SizeEvidence): boolean {
   if (status === 413) return true;
   if (status === 429) {
-    const quota = QUOTA_CODE.test(upstream?.code ?? "") || QUOTA_CODE.test(upstream?.type ?? "");
-    return quota && QUOTA_SIZE_TEXT.test(upstream?.message ?? "");
+    if (!isQuota(upstream)) return false;
+    const text = upstream?.message ?? "";
+    if (QUOTA_SIZE_TEXT.test(text)) return true;
+    return QUOTA_TOKEN_TEXT.test(text) && !!size && size.tokens >= MIN_WINDOW && size.tokens > (size.okTokens ?? 0);
   }
   if (status !== 400 && status !== 422) return false;
   return CONTEXT_CODE.test(upstream?.code ?? "") || CONTEXT_CODE.test(upstream?.type ?? "") || CONTEXT_TEXT.test(upstream?.message ?? "");
@@ -138,6 +148,8 @@ function mapped(status: number, upstream: UpstreamError | null): { status: numbe
   const billing = BILLING_CODE.test(upstream?.code ?? "") || BILLING_CODE.test(upstream?.type ?? "");
   if (status === 401) return { status, type: "authentication_error" };
   if (status === 403) return { status, type: "permission_error" };
+  // A token quota that is not about this request's size passes with time: Claude Code retries it.
+  if (status === 429 && isQuota(upstream) && QUOTA_TOKEN_TEXT.test(upstream?.message ?? "")) return { status, type: "rate_limit_error" };
   if (status === 402 || (status === 429 && billing)) return { status: 402, type: "billing_error" };
   if (status === 429) return { status, type: "rate_limit_error" };
   if (status === 404) return { status, type: "not_found_error" };
@@ -151,20 +163,23 @@ function mapped(status: number, upstream: UpstreamError | null): { status: numbe
 /**
  * The Anthropic error for an upstream failure: `status` is the upstream HTTP status, or `NETWORK_FAILURE` when the
  * call never got an answer. `retryAfter` is the upstream `retry-after` header, copied on a 429 only.
- * The message is fixed text; upstream error text is never forwarded.
+ * The message is fixed text; upstream error text is never forwarded. `sizeRefusal` says the answer is "prompt is too
+ * long"; `learnable` that it is certain enough to store: a quota naming only tokens may be a used-up allowance.
  */
 export function anthropicError(
   status: number,
   upstream: UpstreamError | null,
   retryAfter?: string | null,
-): { status: number; body: AnthropicErrorBody; headers: Record<string, string> } {
+  size?: SizeEvidence,
+): { status: number; body: AnthropicErrorBody; headers: Record<string, string>; sizeRefusal: boolean; learnable: boolean } {
   const headers: Record<string, string> = { "content-type": "application/json" };
-  if (contextExceeded(status, upstream)) {
-    return { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: PROMPT_TOO_LONG } }, headers };
+  if (contextExceeded(status, upstream, size)) {
+    const learnable = status !== 429 || QUOTA_SIZE_TEXT.test(upstream?.message ?? "");
+    return { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: PROMPT_TOO_LONG } }, headers, sizeRefusal: true, learnable };
   }
   const m = mapped(status, upstream);
   const message =
     status === NETWORK_FAILURE ? "OpenAI-type upstream could not be reached" : `OpenAI-type upstream answered ${status}`;
   if (m.status === 429 && retryAfter) headers["retry-after"] = retryAfter;
-  return { status: m.status, body: { type: "error", error: { type: m.type, message } }, headers };
+  return { status: m.status, body: { type: "error", error: { type: m.type, message } }, headers, sizeRefusal: false, learnable: false };
 }
