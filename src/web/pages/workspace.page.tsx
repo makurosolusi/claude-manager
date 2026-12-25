@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
 import { ActiveChat } from "@/components/workspace.active.tsx";
+import { LazyChatDetails } from "@/components/workspace.chat.details.lazy.ts";
 import { handOver } from "@/components/workspace.next.chat.tsx";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
@@ -172,6 +173,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // Header rename/delete: a failure shows above the chat, as the rail shows its own.
   const [headerFailure, setHeaderFailure] = useState<string | null>(null);
   useEffect(() => setHeaderFailure(null), [chat]);
+  // Chat details, for the chat it was opened on only.
+  const [detailsOf, setDetailsOf] = useState<string | null>(null);
+  useEffect(() => setDetailsOf(null), [chat]);
   const headerAct = (what: string, run: () => Promise<unknown>, then: () => void) => {
     setHeaderFailure(null);
     run().then(then, (e: unknown) => setHeaderFailure(SAY().couldnt(what, whyOf(e))));
@@ -185,15 +189,17 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const chatMenu = (): ComponentProps<typeof WorkspaceFrame>["chat"] => {
     if (!chat || termId || requestsTab || !chatActionsShown(place)) return undefined;
     const details = managerHash(chat);
-    if (!live || !writable) return { details };
+    if (!live) return { details };
+    const onDetails = () => setDetailsOf(chat);
+    if (!writable) return { details, onDetails };
     // Clicked while it works, the host refuses and its reason shows above the chat.
     const onNext = live.mode === "chat" ? () => headerAct(SAY().nextWhat, () => handOver(live).then((id) => { refreshInbox(); location.hash = workspaceHref(root?.id, id); }), recents.reload) : undefined;
-    if (central) return { details, onNext };
+    if (central) return { details, onDetails, onNext };
     const block = deleteBlock({ status: isWorking(live) ? "working" : live.status });
     const pick: ChatPick = { id: live.id, live: true, sessionId: live.sessionId ?? live.id, title: chatTitle(live), name: live.name, busy: !!block };
     const unread = !isWorking(live) && isUnread(sidebar, live.id, live.lastEventAt);
     return {
-      details, block, unread, onNext, pinned: sidebar.pinnedChats.includes(live.id),
+      details, onDetails, block, unread, onNext, pinned: sidebar.pinnedChats.includes(live.id),
       onPin: () => apply(togglePinChat(live.id)), onMark: () => apply(unread ? markSeen(live.id, new Date().toISOString()) : markUnread(live.id)),
       onArchive: () => tidy.archive([pick]), onDelete: () => tidy.del([pick]),
     };
@@ -272,6 +278,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       </div>
       {folder === "open" && <OpenFolderDialog onClose={() => setFolder(null)} />}
       {folder === "new" && <NewProjectDialog onClose={() => setFolder(null)} />}
+      {chat && detailsOf === chat && <LazyChatDetails id={chat} onClose={() => setDetailsOf(null)} onForgot={recents.reload} />}
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
     </WorkspaceFrame>
   );
