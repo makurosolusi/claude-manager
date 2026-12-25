@@ -11,10 +11,10 @@ import { Button } from "@/components/ui/button.tsx";
 import { etagForScope, noOpText, patchEnv, patchSetting, useClaude, useClaudeWrite } from "@/lib/claude.api.ts";
 import { matchesQuery } from "@/lib/claude.params.ts";
 import { catalogEntry, settingLabel } from "@/lib/claude.settings.catalog.ts";
+import { SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
 
 /** The one banner a read-only dashboard shows instead of a reason on every row. */
-export const READ_ONLY_BANNER = "This dashboard was started read-only, so settings can be read but not changed here.";
-export const APPROX_NOTE = "What your settings files say. A running session can differ; type /status in it to see what it really uses.";
+export const READ_ONLY_BANNER = SETTINGS_SAY("en").readOnlyBanner;
 
 /** `view` with only the keys whose key, label or description match the search text. */
 export const filterView = (view: SettingsView, q: string): SettingsView =>
@@ -27,10 +27,11 @@ export function SettingsTab({ project, readOnly, q = "" }: { project: string | u
   const [raw, setRaw] = useState(false);
   const state = useClaude<SettingsView>("/settings", project, tick);
   const w = useClaudeWrite(reload);
+  const t = SETTINGS_SAY();
   // Env values go to their own write-only route; its answer never carries a value, so the tab just reloads.
   const saveEnv = (view: SettingsView, name: string, value: string | null, target: WritableScope) => void w.run(`env.${name}`, async () => {
     const res = await patchEnv(project, target, name, value, value !== null && needsConfirm(name), etagForScope(view, target));
-    return res.changed ? "Saved." : `Nothing changed in ${target} settings`;
+    return res.changed ? t.saved : t.nothingChanged(target);
   });
   const save = (view: SettingsView, key: string, value: unknown, scope: WritableScope) => key.startsWith(ENV_PREFIX)
     ? saveEnv(view, key.slice(ENV_PREFIX.length), value as string | null, scope)
@@ -39,13 +40,13 @@ export function SettingsTab({ project, readOnly, q = "" }: { project: string | u
     <div className="flex flex-col gap-3">
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
-        <ClaudeListToolbar tab="settings" project={project} q={q} placeholder="Search settings" />
-        <Button size="sm" variant="outline" aria-pressed={raw} onClick={() => setRaw(!raw)} className={TAP}>{raw ? "Effective" : "Raw"}</Button>
+        <ClaudeListToolbar tab="settings" project={project} q={q} placeholder={t.search} />
+        <Button size="sm" variant="outline" aria-pressed={raw} onClick={() => setRaw(!raw)} className={TAP}>{raw ? t.effective : t.raw}</Button>
       </div>
-      <Async state={state} what="settings" reload={reload}>
+      <Async state={state} what={t.what} reload={reload}>
         {(view) => (
           <>
-            {readOnly && <p role="status" className="text-xs text-muted-foreground">{READ_ONLY_BANNER}</p>}
+            {readOnly && <p role="status" className="text-xs text-muted-foreground">{t.readOnlyBanner}</p>}
             {view.warnings.map((m) => <p key={m} role="status" className="text-xs text-tone-warning-fg">{m}</p>)}
             {raw ? <SettingsRaw sources={view.sources} /> : (
               <SettingsGroups onChanged={reload} searching={q !== ""}
@@ -53,7 +54,7 @@ export function SettingsTab({ project, readOnly, q = "" }: { project: string | u
                 envAdd={readOnly ? undefined : <EnvAdd hasProject={!!project} busy={w.pending !== null} onSave={(name, value, scope) => saveEnv(view, name, value, scope)} />}
               />
             )}
-            <p className="text-xs text-muted-foreground">{APPROX_NOTE}</p>
+            <p className="text-xs text-muted-foreground">{t.approx}</p>
           </>
         )}
       </Async>

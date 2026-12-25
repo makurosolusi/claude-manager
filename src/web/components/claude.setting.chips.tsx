@@ -2,6 +2,7 @@ import { useState } from "react";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
 
 /** A list of strings as removable chips with an add box (Enter or Add). Duplicates are ignored. */
 export function ChipsControl({ name, items, busy, onChange }: { name: string; items: string[]; busy: boolean; onChange: (v: string[]) => void }) {
@@ -18,15 +19,15 @@ export function ChipsControl({ name, items, busy, onChange }: { name: string; it
           {items.map((item) => (
             <li key={item} className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-xs">
               <code className="min-w-0 break-all">{item}</code>
-              <button type="button" aria-label={`Remove ${item}`} disabled={busy} onClick={() => onChange(items.filter((i) => i !== item))} className="shrink-0 px-1 text-muted-foreground hover:text-foreground max-sm:min-h-11">x</button>
+              <button type="button" aria-label={SETTINGS_SAY().removeItem(item)} disabled={busy} onClick={() => onChange(items.filter((i) => i !== item))} className="shrink-0 px-1 text-muted-foreground hover:text-foreground max-sm:min-h-11">x</button>
             </li>
           ))}
         </ul>
       )}
       <div className="flex gap-2">
-        <Input aria-label={`Add to ${name}`} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} className="h-11 sm:h-9"
+        <Input aria-label={SETTINGS_SAY().addTo(name)} value={text} disabled={busy} onChange={(e) => setText(e.target.value)} className="h-11 sm:h-9"
           onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); add(); } }} />
-        <Button type="button" size="sm" variant="outline" disabled={busy || text.trim() === ""} onClick={add} className={TAP}>Add</Button>
+        <Button type="button" size="sm" variant="outline" disabled={busy || text.trim() === ""} onClick={add} className={TAP}>{SETTINGS_SAY().add}</Button>
       </div>
     </div>
   );

@@ -115,7 +115,16 @@ const DONE: readonly string[] = [
   "components/chat.tool.blocks.tsx",
   "components/chat.tool.group.tsx",
   "components/claude.md.preview.tsx",
+  "components/claude.setting.chips.tsx",
+  "components/claude.setting.input.tsx",
+  "components/claude.settings.control.tsx",
+  "components/claude.settings.edit.tsx",
+  "components/claude.settings.group.tsx",
+  "components/claude.settings.raw.tsx",
+  "components/claude.settings.tsx",
+  "components/claude.source.badge.tsx",
   "components/claude.statusline.tsx",
+  "components/claude.value.view.tsx",
   "components/client.table.tsx",
   "components/code.scroll.tsx",
   "components/companion.subtitle.tsx",
@@ -673,6 +682,9 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 const ALLOWED: Record<string, readonly string[]> = {
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
+  // Prefixes of Claude Code's setting keys: matched against keys, never shown.
+  "components/claude.settings.edit.tsx": ["statusLine."],
+  "components/claude.settings.group.tsx": ["hooks.", "enabledPlugins.", "extraKnownMarketplaces."],
   // A command he types in a terminal: the same in both languages.
   "lib/feedback.client.ts": ["claude-manager secret set cm-feedback-reader"],
   // State values of the code, shown through `state` in the table.
