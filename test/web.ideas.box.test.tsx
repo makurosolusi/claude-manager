@@ -163,6 +163,21 @@ describe("the box hook-up", () => {
   });
 });
 
+describe("a short window", () => {
+  test("the message box grows less there and scrolls, so Send stays on screen", async () => {
+    const before = Object.getOwnPropertyDescriptor(window, "innerHeight");
+    try {
+      Object.defineProperty(window, "innerHeight", { value: 420, configurable: true });
+      await open();
+      expect(propsOf(area()).className).toContain("max-h-24");
+      expect(propsOf(area()).className).not.toContain("max-h-[200px]");
+    } finally {
+      if (before) Object.defineProperty(window, "innerHeight", before);
+      else delete (window as unknown as Record<string, unknown>).innerHeight;
+    }
+  });
+});
+
 describe("an answer that comes late", () => {
   const savingThen = async (meanwhile: () => Promise<void>) => {
     const b = await open();

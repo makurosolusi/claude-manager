@@ -373,7 +373,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
           onFocus={marks.onFocus}
           onCompositionStart={marks.onCompositionStart}
           onCompositionEnd={marks.onCompositionEnd}
-          className={`max-h-[200px] min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm ${live ? "text-muted-foreground" : ""}`}
+          className={`${short ? "max-h-24" : "max-h-[200px]"} min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-base outline-hidden placeholder:text-muted-foreground sm:text-sm ${live ? "text-muted-foreground" : ""}`}
         />
         {/* One row or two, never a wrapped one (the cells below say where each group goes): from 64rem of box one row;
             narrower, the options and the text actions sit above the buttons. Under 26rem the switch moves up too.
