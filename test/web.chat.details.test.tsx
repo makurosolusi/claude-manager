@@ -69,7 +69,7 @@ class QuietSocket { readyState = 0; send() {} close() {} addEventListener() {} r
 let restore = (): void => undefined;
 let box: HTMLElement;
 let root: Root;
-const old = { fetch: globalThis.fetch, socket: globalThis.WebSocket };
+const old = { fetch: globalThis.fetch, socket: globalThis.WebSocket, observer: globalThis.MutationObserver };
 let opener: { isConnected: boolean; focus: () => void };
 let focused = 0;
 
@@ -82,6 +82,10 @@ beforeAll(async () => {
   proto.focus = () => {};
   proto.hidePopover = () => {};
   proto.closest = () => null;
+  // What the pages' strips and subtitle bar ask of a browser: there is no layout, so nothing is seen and nothing moves.
+  proto.getClientRects = () => [];
+  Object.defineProperty(proto, "children", { configurable: true, get(this: { childNodes: { nodeType: number }[] }) { return this.childNodes.filter((c) => c.nodeType === 1); } });
+  globalThis.MutationObserver = window.ResizeObserver as unknown as typeof MutationObserver;
   globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => Promise.resolve(answer(String(input), init?.method ?? "GET"))) as typeof fetch;
   globalThis.WebSocket = QuietSocket as unknown as typeof WebSocket;
   await LazyChatDetails.preload();
@@ -91,6 +95,8 @@ afterAll(async () => {
   closeManagersSocket();
   globalThis.fetch = old.fetch;
   globalThis.WebSocket = old.socket;
+  globalThis.MutationObserver = old.observer;
+  for (const k of ["getClientRects", "children"]) Reflect.deleteProperty(Object.getPrototypeOf(tinyBox()) as object, k);
   restore();
 });
 beforeEach(() => {
