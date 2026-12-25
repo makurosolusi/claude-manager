@@ -12,6 +12,7 @@ import { PathContext } from "@/lib/chat.paths.context.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { normalizeInlineLists } from "@/lib/markdown.lists.ts";
 import { NOTICE_SAY, noticeViews, titleHelper, type NoticeHelper, type NoticeKind, type NoticeView } from "@/lib/notice.view.ts";
+import { projectPath } from "@/lib/project.path.ts";
 import { middleEllipsis } from "@/lib/workspace.mention.ts";
 
 /** What a notice may use of the page: the chat's helpers and requests, so they are shown as things. */
@@ -37,7 +38,7 @@ const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-soli
 const CHIP_BUTTON = `${CHIP} relative ${FOCUS} hover:bg-accent max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-top-[15px] max-sm:after:-bottom-[5px] max-sm:after:content-['']`;
 const QUIET_BUTTON = `min-h-6 w-fit rounded-sm text-xs font-medium text-muted-foreground ${FOCUS} hover:text-foreground max-sm:min-h-11`;
 /** As high as its text, so the footer keeps one baseline; the area around it takes the tap, mostly downwards. */
-const DETAILS_BUTTON = `relative inline-flex shrink-0 items-center gap-1 rounded-sm font-medium ${FOCUS} hover:text-foreground after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] max-sm:after:-bottom-6`;
+const DETAILS_BUTTON = `relative inline-flex shrink-0 items-center gap-1 rounded-sm font-medium ${FOCUS} hover:text-foreground after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] max-sm:after:-bottom-6 max-[22.5rem]:h-4 max-[22.5rem]:self-center max-[22.5rem]:after:-inset-x-2.5`;
 const FILE_NAME_MAX = 28;
 /** An unknown text past this many characters or lines starts folded to about four lines. */
 const NOTE_MAX_CHARS = 240;
@@ -68,12 +69,13 @@ function Helper({ helper, ctx, inline }: { helper: NoticeHelper; ctx?: NoticeCtx
 }
 
 function FileChip({ path, hidePaths }: { path: string; hidePaths?: boolean }) {
-  const { onOpenFile } = useContext(PathContext);
-  const name = path.split("/").filter(Boolean).at(-1) ?? path;
+  const { root, onOpenFile } = useContext(PathContext);
+  const name = path.split(/[\\/]/).filter(Boolean).at(-1) ?? path;
   const inner = <><FileIcon name={name} /><span className="min-w-0 truncate">{middleEllipsis(name, FILE_NAME_MAX)}</span></>;
   const title = hidePaths ? name : path;
-  if (!onOpenFile) return <span title={title} className={CHIP}>{inner}</span>;
-  return <button type="button" title={title} aria-label={name} onClick={() => onOpenFile(path)} className={CHIP_BUTTON}>{inner}</button>;
+  const inProject = projectPath(path, root);
+  if (!onOpenFile || inProject === null) return <span title={title} className={CHIP}>{inner}</span>;
+  return <button type="button" title={title} aria-label={name} onClick={() => onOpenFile(inProject)} className={CHIP_BUTTON}>{inner}</button>;
 }
 
 function TaskChip({ id, ctx }: { id: number; ctx?: NoticeCtx }) {
@@ -119,7 +121,7 @@ function Row({ view, at, ctx }: { view: NoticeView; at: string | null; ctx?: Not
           </p>
           {details && (
             <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)} className={DETAILS_BUTTON}>
-              {t.details}<ChevronDown aria-hidden className={`size-3.5 self-center ${open ? "rotate-180" : ""}`} />
+              <span className="max-[22.5rem]:sr-only">{t.details}</span><ChevronDown aria-hidden className={`size-3.5 self-center ${open ? "rotate-180" : ""}`} />
             </button>
           )}
           {view.body && <span className="-my-2 flex shrink-0 self-center max-sm:-my-3.5"><CopyText text={view.raw} label={t.copy} /></span>}

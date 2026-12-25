@@ -37,6 +37,9 @@ export type ReplyPart = (topic: Topic, text: string) => ReactNode;
 /** Room under a part for its Reply button, always there: with a mouse the button shows up in it and moves nothing. */
 const REPLY_ROOM = "[@media(hover:hover)]:pb-6";
 
+/** The Reply button at the end of a report section's heading: negative margins keep the row as high as its text (44 px on touch, 24 with a mouse). */
+const REPLY_IN_HEADING = "-my-3 flex flex-none *:my-0! [@media(hover:hover)]:-my-0.5";
+
 /** A note or plain text cut by task: a divider with the name where it changes, then only the bar in the task's colour. */
 function TopicNotes({ voice, parts, hidePaths, reply }: { voice: Voice; parts: readonly TopicPart[]; hidePaths: boolean | undefined; reply: ReplyPart | undefined }) {
   const note = voice !== "plain";
@@ -67,10 +70,14 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply }: {
       <div data-voice="report" className="my-2 min-w-0 rounded-xl border border-input bg-muted/60">
         <p className="flex items-center gap-2 border-b px-4 py-2 text-sm font-medium text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}</p>
         {tasks ? tasks.map(({ topic, text: part }, i) => (
-          <section key={i} data-topic={topic?.id} className={cn("flex min-w-0 flex-col gap-2 border-t px-4 py-3 first-of-type:border-t-0", topic && part && reply && REPLY_ROOM)}>
-            {topic && <TopicTag topic={topic} hidePaths={hidePaths} className="text-sm font-medium" />}
+          <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 border-t px-4 py-3 first-of-type:border-t-0">
+            {topic && (
+              <div className="flex min-w-0 items-center gap-2">
+                <TopicTag topic={topic} hidePaths={hidePaths} className="flex-1 text-sm font-medium" />
+                {part && reply && <span className={REPLY_IN_HEADING}>{reply(topic, part)}</span>}
+              </div>
+            )}
             {part && <Prose text={part} />}
-            {topic && part && reply?.(topic, part)}
           </section>
         )) : <div className="px-4 py-3"><Prose text={text} /></div>}
       </div>

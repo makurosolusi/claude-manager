@@ -98,9 +98,13 @@ describe("the buttons", () => {
     for (const page of [live, earlier]) expect(namesOf(page)).toEqual(["Reply to Login page: Form note.", "Reply to Sleep report: Report note.", expect.stringMatching(/^Reply to: Hello\./)]);
   });
 
-  test("44 px on touch, hidden until hover or focus with a mouse, in room that is always kept", () => {
+  test("44 px on touch, hidden until hover or focus with a mouse, at the end of the section's heading", () => {
     const section = html([asked, work, say("m1", REPORT)]).match(/<section data-topic="2".*?<\/section>/)![0];
-    for (const cls of ["[@media(hover:none)]:size-11", "[@media(hover:hover)]:opacity-0", "group-hover/reply:opacity-100", "focus-visible:opacity-100", "[@media(hover:hover)]:pb-6", "[@media(hover:hover)]:-mb-6"]) expect(section).toContain(cls);
+    for (const cls of ["[@media(hover:none)]:size-11", "[@media(hover:hover)]:opacity-0", "group-hover/reply:opacity-100", "focus-visible:opacity-100", "-my-3", "[@media(hover:hover)]:-my-0.5", "*:my-0!"]) expect(section).toContain(cls);
+    expect(section).not.toContain("[@media(hover:hover)]:pb-6");
+    // Heading, then its button, then the text: the order he sees is the order of focus.
+    expect(section.indexOf("Sleep report")).toBeLessThan(section.indexOf("data-reply-button"));
+    expect(section.indexOf("data-reply-button")).toBeLessThan(section.indexOf("The file is missing.</"));
   });
 
   test("none where he cannot reply", () => {
@@ -115,6 +119,7 @@ describe("the strip and the quote in the sent message", () => {
     expect(known).toContain('aria-label="Replying to rabbit, Sleep report"');
     expect(known).toContain("bg-(--bot-teal)");
     expect(known).toContain("The file is missing.");
+    expect(known).toContain("</span></span> · The file is missing.");
     const unknown = renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" />);
     expect(unknown).toContain('aria-label="Replying to rabbit, T-2"');
     expect(unknown).toContain(">T-2</span>");
