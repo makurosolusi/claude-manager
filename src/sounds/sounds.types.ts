@@ -24,5 +24,9 @@ export const SYSTEM_SOUND_EXTS = [...CUSTOM_SOUND_EXTS, ".oga", ".ogg"] as const
 // eslint-disable-next-line no-control-regex -- control characters are exactly what an id must not hold
 export const SOUND_ID_RE = /^(?:app|system|custom):(?!\.)[^\\/\u0000-\u001f:*?"<>|]{1,120}$/;
 
+/** The sound an event plays: its own, or for `all_done` with none set the `turn_end` sound, so setting only `turn_end` is heard at every turn end. */
+export const soundFor = (events: Record<SoundEvent, string | null>, event: SoundEvent): string | null =>
+  events[event] ?? (event === "all_done" ? events.turn_end : null);
+
 /** One sound the owner can pick. */
 export interface SoundInfo { id: string; label: string; kind: "app" | "system" | "custom" }

@@ -2,7 +2,7 @@ import type { ArrivalKind, ReviewArrival } from "../peers/peers.thread.ts";
 import { resolveSound } from "../sounds/sounds.catalog.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
 import { playerArgv, SOUND_FILE_ENV } from "../sounds/sounds.play.ts";
-import { createBurst, ringFor, SOFT_VOLUME, tellsMore, type Burst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
+import { createBurst, DASHBOARD_PORT, ringFor, SOFT_VOLUME, tellsMore, type Burst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
 import type { HostEvent } from "./host.event.types.ts";
 
 // What a friend's message sets off on the host: one that needs the owner rings, one that was handled or only read rings softly. The host wiring reads sleep mode, quiet hours and the sound setting.
@@ -28,8 +28,7 @@ export function arrivalNotice(a: Pick<ReviewArrival, "state" | "muted" | "kind">
   return { telegram: kind !== "handled" && kind !== "read", sound: !o.asleep() && !o.quiet?.() && o.soundOn(ringFor(kind).event) };
 }
 
-/** The dashboard's default port (server/dashboard.api.ts); the host is not told of a `--port` override. */
-export const DASHBOARD_PORT = 5757;
+export { DASHBOARD_PORT };
 export const PREVIEW_MAX = 100;
 const WHO_MAX = 140;
 const SEEN_MAX = 500;

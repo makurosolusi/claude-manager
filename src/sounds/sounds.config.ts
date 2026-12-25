@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { managersSettings } from "../config/config.managers.check.ts";
-import { SOUND_EVENTS, SOUND_KEYS, type SoundEvent } from "./sounds.types.ts";
+import { SOUND_EVENTS, SOUND_KEYS, soundFor, type SoundEvent } from "./sounds.types.ts";
 
 // The sound settings of config.json. The hook reads the file itself (no config store, no sqlite): it runs on every turn end.
 
@@ -39,6 +39,4 @@ export function readSoundSettingsSync(): SoundSettings {
   }
 }
 
-/** The sound an event plays: its own, or for `all_done` with none set the `turn_end` sound, so setting only `turn_end` is heard at every turn end. */
-export const soundFor = (events: SoundSettings["events"], event: SoundEvent): string | null =>
-  events[event] ?? (event === "all_done" ? events.turn_end : null);
+export { soundFor };

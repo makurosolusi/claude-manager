@@ -1,3 +1,4 @@
+import type { SoundEvent } from "../sounds/sounds.types.ts";
 import type { ChangeDiff, ChangeEntry, ChangesList, UndoResult } from "./shadow.types.ts";
 
 /**
@@ -13,6 +14,12 @@ export interface ChangesVerbs {
   "changes.undo": { args: { cwd: string; entryId: string; path?: string; force?: boolean; by: string }; result: UndoResult };
   /** Best-effort snapshot bracket around a write; `entry` is set on `after`. `tracked: false` when snapshots are unavailable. 400 bad args. */
   "changes.mark": { args: { cwd: string; id: string; phase: "before" | "after"; label?: string }; result: { tracked: boolean; entry?: ChangeEntry } };
+}
+
+/** Sound verb (`sounds.frame.ts`). `HostVerbs` extends this. */
+export interface SoundVerbs {
+  /** A notice sound was played on this computer (or had no player): the host tells the open dashboard pages with one `sound` event. `sent: false` when off or repeated too soon. */
+  "sound.rang": { args: { event: SoundEvent }; result: { sent: boolean } };
 }
 
 /** Sleep verb (`host.sleep.ts`). `HostVerbs` extends this, so the verb is in `HOST_VERBS` like the rest. */

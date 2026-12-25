@@ -9,6 +9,9 @@ import {
   adoptSounds, EVENTS, getSounds, setSound, setVolume, soundsError, soundSpot, testSound, uploadProblem, uploadSound, UPLOAD_ACCEPT,
   type AdoptResult, type LegacyHook, type SoundEvent, type SoundOption, type SoundsView,
 } from "@/lib/sounds.api.ts";
+import { playSound, sameComputer, unlockSound } from "@/lib/sound.ring.ts";
+import { noteInput } from "@/lib/voice.browser.ts";
+import { DASHBOARD_PORT } from "../../sounds/sounds.ring.ts";
 
 type Say = (tone: "success" | "danger", text: string) => void;
 const PERCENT = 100;
@@ -85,6 +88,21 @@ function AddSound({ disabled, busy, onFile }: { disabled: boolean; busy: boolean
   );
 }
 
+/** Whether this page is on the computer that plays the sounds itself. */
+const onThatComputer = (at: { hostname: string; port: string } | undefined = globalThis.location): boolean => !!at && sameComputer(at, DASHBOARD_PORT);
+
+/** The line under the title: where sounds are heard. */
+export const whereSoundsPlay = (here: boolean): string =>
+  here ? "Sounds play on this computer." : "Sounds play on the computer claude-manager runs on and in this page, after one click on the page.";
+
+/** The test button: on that computer its player plays; on another device this page does. */
+export function testEvent(event: SoundEvent, here: boolean = onThatComputer()): Promise<unknown> {
+  if (here) return testSound({ event });
+  noteInput();
+  unlockSound();
+  return playSound(event);
+}
+
 /** The "Sounds" settings group; read-only when the dashboard cannot write. */
 export function SoundsSettings({ write }: { write: boolean }) {
   const [view, setView] = useState<SoundsView | null>(null);
@@ -112,6 +130,7 @@ export function SoundsSettings({ write }: { write: boolean }) {
   if (!view) return <SettingGroup title="Sounds"><p role="status" className="px-4 py-3 text-sm text-muted-foreground">Loading…</p><ToastHost toast={toast} onClose={closeToast} /></SettingGroup>;
   return (
     <SettingGroup title="Sounds">
+      <p className="px-4 py-3 text-xs text-muted-foreground">{whereSoundsPlay(onThatComputer())}</p>
       {view.legacy.length > 0 && (
         <div role="note" className="flex flex-col gap-2 bg-tone-info-bg px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
           <p className="text-sm">{legacyText(view.legacy)}</p>
@@ -121,7 +140,7 @@ export function SoundsSettings({ write }: { write: boolean }) {
       {EVENTS.map((e) => (
         <EventRow key={e.id} id={e.id} label={e.label} value={view.events[e.id]} available={view.available} disabled={!write}
           onPick={(ev, sound) => void run(`Could not save "${e.label}"`, () => setSound(ev, sound))}
-          onTest={(ev) => void run(`Could not play "${e.label}"`, () => testSound({ event: ev }))} />
+          onTest={(ev) => void run(`Could not play "${e.label}"`, () => testEvent(ev))} />
       ))}
       <VolumeRow volume={view.volume} disabled={!write} onCommit={(v) => void run("Could not save the volume", () => setVolume(v))} />
       <AddSound disabled={!write} busy={busy} onFile={(f) => void onFile(f)} />

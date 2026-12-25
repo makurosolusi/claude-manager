@@ -2,6 +2,7 @@ import type { OwnerQuestion } from "../needs/needs.types.ts";
 import type { ForwardView, TunnelView } from "../nodes/nodes.view.types.ts";
 import type { PeopleChatEvent } from "../people/people.types.ts";
 import type { SleepEvent } from "../policy/sleep.events.ts";
+import type { SoundEvent } from "../sounds/sounds.types.ts";
 import type { VoiceModeEvent } from "../voice/voice.types.ts";
 import type { Warning } from "./health.ts";
 import type { DriveEvent } from "./drive.types.ts";
@@ -43,6 +44,8 @@ export type HostEvent =
   | { type: "show"; id: string; path: string; focus?: string; label: string; by: string; at: number }
   /** Broadcast to every subscriber: a friend's message waits for review. `from` and `preview` are plain cut text; `sound` false = stay silent; `port` = the dashboard's port on the host. A tab may get it once per manager it watches: dedupe by `id`. */
   | { type: "peerMessage"; id: string; threadId: string; from: string; preview: string; at: number; sound: boolean; port: number }
+  /** Broadcast to every subscriber: the host's computer played a notice sound, or would have if it had a player (off, sleep and quiet hours are already decided). No text, path or project. `port` = the dashboard's port on the host. A tab may get it once per manager it watches: dedupe by `id`. */
+  | { type: "sound"; id: string; event: SoundEvent; soft: boolean; port: number; at: number }
   /** Broadcast to every subscriber: something changed in the private chat between people. Says neither who nor what; pages ask for their chats again. `at` is different in every event: dedupe by it. */
   | PeopleChatEvent
   /** Broadcast to every subscriber: a linked device's list of managers arrived or changed. Does not say whose; pages read the contacts again. Dedupe by `id`. */

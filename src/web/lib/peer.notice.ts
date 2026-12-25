@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { APP_SOUND_OF, BURST_MS, ringFor, SOFT_VOLUME, tellsMore, type Ring, type RingEvent } from "../../sounds/sounds.ring.ts";
-import { appSoundWav } from "../../sounds/sounds.synth.ts";
-import { DEFAULT_SOUND_VOLUME } from "../../sounds/sounds.types.ts";
+import { ringFor, tellsMore } from "../../sounds/sounds.ring.ts";
+import { couldNotPlay, onceAcrossTabs, ring, sameComputer } from "./sound.ring.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { audioUnlocked } from "./voice.browser.ts";
 
@@ -14,13 +13,11 @@ export interface PeerMessage { type: "peerMessage"; id: string; threadId: string
 /** The card of one conversation: every message it stands for and the newest to show; a higher `seq` sits on top. */
 export interface PopupCard { thread: string; ids: string[]; keys: string[]; latest: PeerMessage; seq: number }
 
-/** When this browser last rang, and when it last did for a request. */
-const RANG_KEY = "cm.peer.rang";
-const RANG_REQUEST_KEY = "cm.peer.rang.request";
+export { couldNotPlay, onceAcrossTabs, ring, sameComputer };
+
 /** Messages whose card was closed or acted on, in any tab. */
 export const CLOSED_KEY = "cm.peer.closed";
 const KEYS_MAX = 200;
-const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
 
 export const isFrame = (ev: unknown): ev is PeerMessage => {
   const e = ev as Partial<PeerMessage> | null;
@@ -80,50 +77,8 @@ export function showsThread(hash: string, thread: string): boolean {
   return new URLSearchParams(hash.slice(hash.indexOf("?") + 1)).get("c")?.slice(2) === thread;
 }
 
-/** The page is on the host's own computer: a loopback name at the dashboard's own port (a tunnel from elsewhere uses another name or port). */
-export const sameComputer = (at: { hostname: string; port: string }, port: number): boolean => LOOPBACK.includes(at.hostname) && Number(at.port) === port;
-
 /** Whether this tab makes the sound: never where the host already plays it, and only once a click has unlocked audio. */
 export const tabPlays = (ev: Pick<PeerMessage, "sound" | "port">, at: { hostname: string; port: string }, unlocked: boolean): boolean => ev.sound && unlocked && !sameComputer(at, ev.port);
-
-interface RingDeps { storage?: Pick<Storage, "getItem" | "setItem">; locks?: Pick<LockManager, "request">; now?: () => number }
-
-/** Runs `play` in one tab of this browser per burst: the stamp in storage, under a Web Lock where there is one (secure pages). */
-export async function onceAcrossTabs(event: RingEvent, play: () => unknown, d: RingDeps = { storage: globalThis.localStorage, locks: globalThis.navigator?.locks }): Promise<void> {
-  const now = d.now ?? Date.now;
-  const claim = () => {
-    const request = event === "request"; // rings after a softer one, as on the host (createBurst)
-    try {
-      if (now() - Number(d.storage?.getItem(request ? RANG_REQUEST_KEY : RANG_KEY) ?? -BURST_MS) < BURST_MS) return;
-      d.storage?.setItem(RANG_KEY, String(now()));
-      if (request) d.storage?.setItem(RANG_REQUEST_KEY, String(now()));
-    } catch {
-      // storage can be off in private modes: ring anyway
-    }
-    play();
-  };
-  if (!d.locks) return claim();
-  await d.locks.request(RANG_KEY, claim);
-}
-
-/** The event's own app sound, on a context that is closed after. A sound picked in Settings is a file on the host's computer: it plays there only. */
-export async function ring(r: Ring): Promise<void> {
-  const ctx = new AudioContext();
-  try {
-    await ctx.resume();
-    const source = ctx.createBufferSource(), volume = ctx.createGain();
-    source.buffer = await ctx.decodeAudioData(appSoundWav(APP_SOUND_OF[r.event]).buffer);
-    volume.gain.value = DEFAULT_SOUND_VOLUME * (r.soft ? SOFT_VOLUME : 1);
-    source.connect(volume).connect(ctx.destination);
-    const ended = new Promise<void>((done) => { source.onended = () => done(); });
-    source.start();
-    await ended;
-  } finally {
-    await ctx.close();
-  }
-}
-
-export const couldNotPlay = (err: unknown) => console.warn(`messages: the sound could not play: ${err instanceof Error ? err.message : String(err)}`);
 
 /**
  * Listens for the whole app. `onArrival` hears each new message once per tab. A card stays until closed here or in another tab, or
