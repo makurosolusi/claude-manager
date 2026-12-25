@@ -85,14 +85,15 @@ function Row({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
   const team = teamOf(r.agent, p.teams);
   return (
     <TableRow className="group cursor-pointer" onClick={() => (p.onPeek ? p.onPeek(r) : (location.hash = href))}>
-      <TableCell className="max-w-[20rem]"><a href={href} onClick={stop} className={`block min-w-0 ${LINK}`}><ManagerCell r={r} teams={p.teams ?? []} /></a></TableCell>
-      <TableCell className="max-w-[10rem]"><TeamChip name={r.division} team={team} /></TableCell>
-      <TableCell onClick={stop} className="cursor-default"><span className="flex flex-col items-start gap-0.5"><StatusDot r={r} pending={r.m ? p.ctl.pending[r.m.id] : undefined} /><Reason r={r} p={p} /></span></TableCell>
-      <TableCell className="tabular-nums whitespace-nowrap"><WorkersCell r={r} workers={r.m ? p.workersOf?.[r.m.id] : undefined} /></TableCell>
-      <TableCell className="tabular-nums whitespace-nowrap">{costText(r.costUsd)}</TableCell>
-      <TableCell><RelativeTime iso={r.lastActivity} /></TableCell>
-      <TableCell onClick={stop} className="cursor-default"><SourceBadge source={r.source} /></TableCell>
-      <TableCell onClick={stop} className="cursor-default text-right"><span className="flex items-center justify-end gap-0.5"><Quick r={r} p={p} /><Menu r={r} p={p} /></span></TableCell>
+      {/* The widths keep all eight columns inside a 1280 px window (about 960 px for the table): long text wraps. */}
+      <TableCell className="px-1.5 whitespace-normal"><a href={href} onClick={stop} className={`block w-max max-w-44 min-w-0 [&_.truncate]:break-words [&_.truncate]:whitespace-normal ${LINK}`}><ManagerCell r={r} teams={p.teams ?? []} /></a></TableCell>
+      <TableCell className="px-1.5"><div className="max-w-28" title={r.division ?? undefined}><TeamChip name={r.division} team={team} /></div></TableCell>
+      <TableCell onClick={stop} className="cursor-default px-1.5 whitespace-normal"><span className="flex w-max max-w-44 flex-col items-start gap-0.5"><StatusDot r={r} pending={r.m ? p.ctl.pending[r.m.id] : undefined} /><Reason r={r} p={p} /></span></TableCell>
+      <TableCell className="px-1.5 tabular-nums"><WorkersCell r={r} workers={r.m ? p.workersOf?.[r.m.id] : undefined} /></TableCell>
+      <TableCell className="px-1.5 whitespace-normal tabular-nums"><span className="block w-max max-w-24">{costText(r.costUsd)}</span></TableCell>
+      <TableCell className="px-1.5"><RelativeTime iso={r.lastActivity} /></TableCell>
+      <TableCell onClick={stop} className="cursor-default px-1.5"><SourceBadge source={r.source} /></TableCell>
+      <TableCell onClick={stop} className="cursor-default px-1.5 text-right"><span className="flex items-center justify-end gap-0.5"><Quick r={r} p={p} /><Menu r={r} p={p} /></span></TableCell>
     </TableRow>
   );
 }
@@ -120,8 +121,8 @@ export function ManagerList(p: ManagerListProps) {
         <Table aria-label={p.caption}>
           <TableHeader>
             <TableRow>
-              <TableHead>{t.manager}</TableHead><TableHead>{t.division}</TableHead><TableHead>{t.status}</TableHead><TableHead>{t.helpers}</TableHead>
-              <TableHead>{t.cost}</TableHead><TableHead>{t.lastActivity}</TableHead><TableHead>{t.source}</TableHead><TableHead className="text-right"><span className="sr-only">{t.actions}</span></TableHead>
+              <TableHead className="px-1.5">{t.manager}</TableHead><TableHead className="px-1.5">{t.division}</TableHead><TableHead className="px-1.5">{t.status}</TableHead><TableHead className="px-1.5">{t.helpers}</TableHead>
+              <TableHead className="px-1.5">{t.cost}</TableHead><TableHead className="px-1.5 whitespace-normal">{t.lastActivity}</TableHead><TableHead className="px-1.5">{t.source}</TableHead><TableHead className="px-1.5 text-right"><span className="sr-only">{t.actions}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>{p.rows.map((r) => <Row key={r.key} r={r} p={p} />)}</TableBody>

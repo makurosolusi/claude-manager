@@ -5,7 +5,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { HealthItem } from "../src/server/managers.types.ts";
 import { NewManagerFields } from "../src/web/components/managers.new.form.tsx";
 import { FIELDS_SAY } from "../src/web/components/managers.new.words.ts";
-import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
+import { ManagerList } from "../src/web/components/managers.list.tsx";
+import { ManagerPeek }from "../src/web/components/managers.peek.tsx";
 import { Topbar } from "../src/web/components/shell.topbar.tsx";
 import { HostDownPanel } from "../src/web/components/managers.states.tsx";
 import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
@@ -68,6 +69,19 @@ describe("peek of a manager whose transcript is lost", () => {
   test("read-only shows the reason without the button", () => {
     expect(peek(false)).toContain("Transcript missing");
     expect(peek(false)).not.toContain("Restore from vault");
+  });
+});
+
+describe("saved managers table", () => {
+  // Pixels cannot be measured without a browser: this holds what lets the columns shrink.
+  test("keeps all eight columns and lets long text wrap", () => {
+    const [row] = unifiedRows({ managers: [rec], others: [], now: Date.parse("2026-11-28T10:06:00Z"), home: "/Users/dev" }).saved;
+    const html = renderToStaticMarkup(<ManagerList rows={[{ ...row!, division: "Frontend" }]} caption="Saved" canWrite ctl={{ busyId: null, pending: {}, health: noop } as unknown as RowCtl} ask={noop as never} health={health} selfWork={{}} busyId={null} onContinue={noop} />);
+    const table = html.slice(0, html.indexOf("</table>"));
+    expect(table.match(/<th /g)).toHaveLength(8);
+    expect(table).toContain('title="Frontend"');
+    expect(table).toContain("[&amp;_.truncate]:whitespace-normal");
+    expect(table).not.toContain("max-w-[20rem]");
   });
 });
 
