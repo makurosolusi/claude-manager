@@ -7,6 +7,8 @@ import { costText } from "../src/web/components/managers.cells.tsx";
 import { PrivacyChip, PrivacyToggle } from "../src/web/components/privacy.control.tsx";
 import { JumpToLatest, ScrollPane } from "../src/web/components/scroll.pane.tsx";
 import { SidePanel } from "../src/web/components/side.panel.tsx";
+import { historyText } from "../src/web/lib/brain.model.ts";
+import { privacyError } from "../src/web/lib/privacy.ts";
 
 afterEach(() => setCurrentLang("en"));
 
@@ -28,6 +30,16 @@ test("they read in Indonesian", () => {
   const html = all();
   for (const said of ["Riwayat", "Belum ada perubahan yang tercatat.", "Ke pesan terbaru (3 baru)", 'title="Ke pesan terbaru (End)"', 'aria-label="Ke pesan terbaru"', "3 pesan baru", "Mode privasi", "Nyalakan mode privasi", 'aria-label="Tutup"', "perkiraan $0,68 hari ini"]) expect(html).toContain(said);
   for (const english of ["History", "Jump to latest", "new message", "Privacy mode", "Close", "today"]) expect(html).not.toContain(english);
+});
+
+test("a failed privacy switch and a history line read in the chosen language", () => {
+  const failed = () => privacyError(new Error("Host is down."));
+  const line = () => historyText({ ts: "t", source: "owner", ops: [], skipped: "no new messages" });
+  expect(failed()).toBe("Couldn't change privacy mode. Host is down. Try again.");
+  expect(line()).toBe("Owner edit skipped: no new messages");
+  setCurrentLang("id");
+  expect(failed()).toBe("Mode privasi tidak bisa diubah. Host is down. Coba lagi.");
+  expect(line()).toBe("Suntingan Anda dilewati: no new messages");
 });
 
 test("the English wording is unchanged", () => {

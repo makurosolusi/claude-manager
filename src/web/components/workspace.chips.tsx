@@ -13,6 +13,7 @@ import { taskModeConfirm, taskModeHint, taskModeLabel } from "@/lib/workspace.ta
 import type { PermissionMode } from "@/lib/workspace.client.ts";
 import { words } from "../../lang/lang.ts";
 import { usePhone } from "@/lib/phone.use.ts";
+import { useShortWindow } from "@/lib/short.window.ts";
 
 const BUTTON = "inline-flex h-8 min-w-0 max-w-full items-center gap-1 rounded-md px-2 text-[13px] text-muted-foreground outline-hidden hover:bg-accent hover:text-accent-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 max-sm:min-w-11";
 const ITEM = "flex min-h-11 w-full flex-col items-start gap-0.5 px-3 py-2 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9";
@@ -111,8 +112,11 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
   // There the mode's whole name matters more than the model's, so the model's goes.
   const words = optionsWords(shown.mode ? { ...shown, model: undefined } : shown);
   const all = t.all([roleName, modelName, modeName].filter(Boolean).join(", "));
+  // On a short window the Ask/Do switch shares the line of the phone's button: under 22rem of box it has room for one thing whole.
+  const tight = useShortWindow();
+  const plain = pickable?.value === "claude";
   // "Plain Claude" is cut off in a narrow box; the button's name still says it whole.
-  const roleShown = pickable?.value === "claude"
+  const roleShown = plain
     ? <><span className="@max-[26rem]/box:hidden">{roleName}</span><span className="hidden @max-[26rem]/box:inline">Claude</span></>
     : roleName;
   const pickRole = (key: AgentKey) => (key === pickable?.value ? undefined : pickable?.confirm ? setTo(key) : pickable?.onPick(key));
@@ -152,10 +156,10 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
         <>
           <Popover label={t.options} trigger={(p) => (
             <Tooltip side="top" content={all} suppressed={p["aria-expanded"]}>
-              <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={BUTTON}>
-                {words.role && <span className="min-w-6 truncate">{pickable?.value === "claude" ? roleShown : words.role} ·</span>}
-                <span className={words.role ? "max-w-full flex-none truncate" : "truncate"}>{words.state}</span>
-                <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
+              <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={tight ? `${BUTTON} @max-[22rem]/box:px-1` : BUTTON}>
+                {words.role && <span className={`min-w-6 truncate${tight ? (plain ? " @max-[22rem]/box:hidden" : " @max-[22rem]/box:max-w-full @max-[22rem]/box:flex-none") : ""}`}>{plain ? roleShown : words.role} ·</span>}
+                <span className={`${words.role ? "max-w-full flex-none truncate" : "truncate"}${tight && words.role && !plain ? " @max-[22rem]/box:min-w-0 @max-[22rem]/box:flex-initial" : ""}`}>{words.state}</span>
+                <ChevronDown aria-hidden className={`size-3 shrink-0 opacity-60${tight ? " @max-[22rem]/box:hidden" : ""}`} />
               </button>
             </Tooltip>
           )}>
