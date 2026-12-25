@@ -12,7 +12,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { memoryApi } from "@/lib/brain.client.ts";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { GLOBAL_KEY, isTyping, memoryHref, visibleRows, type MemorySort } from "@/lib/memory.model.ts";
 import { words } from "../../lang/lang.ts";
@@ -51,7 +51,7 @@ function useNoteSearch(q: string): { hits: BrainSearchHit[] | undefined; error: 
     if (query.length < NOTE_SEARCH_MIN) return;
     let alive = true;
     const t = setTimeout(() => {
-      memoryApi.search(query).then((r) => alive && setState({ hits: r.items, error: null }), (e: unknown) => alive && setState({ hits: [], error: couldnt(SAY().searchFailed, (e as Error).message) }));
+      memoryApi.search(query).then((r) => alive && setState({ hits: r.items, error: null }), (e: unknown) => alive && setState({ hits: [], error: COULDNT()(SAY().searchFailed, (e as Error).message) }));
     }, SEARCH_DEBOUNCE_MS);
     return () => { alive = false; clearTimeout(t); };
   }, [q]);
@@ -109,7 +109,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
         <PageHeader icon={NAV_ICON.memory} title="Memory" description={t.description} />
       </div>
       {list.error && !list.data && (
-        <p role="alert" className="text-sm text-tone-danger-fg">{couldnt(t.loadFailed, list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>{t.retry}</Button></p>
+        <p role="alert" className="text-sm text-tone-danger-fg">{COULDNT()(t.loadFailed, list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>{t.retry}</Button></p>
       )}
       <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
         <aside aria-label={t.list} className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:overflow-y-auto md:pr-1", selected && "max-md:hidden")}>
