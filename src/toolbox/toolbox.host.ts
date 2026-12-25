@@ -110,7 +110,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
       const cases = await execTest(exec, runDir, start);
       const ok = cases.every((c) => c.ok);
       const { id, version, reach, project, loaded } = start;
-      recordHistory(id, () => appendEvent({ id, version, event: "tested", by: actorOf(permit), project, why: "ran its test cases", sha256: loaded.sha256, reach, ok }));
+      recordHistory(id, (announce) => appendEvent({ id, version, event: "tested", by: actorOf(permit), project, why: "ran its test cases", sha256: loaded.sha256, reach, ok }, announce));
       return { reply: { runId, id, version, ok, cases }, end: { ok } };
     });
   });
@@ -129,7 +129,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
       checkFiles(files);
       const id = manifest.id;
       if (listVersions(id).length) checkHistory(id);
-      const made = recordHistory(id, () => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project: toolProject(permit.cwd), why }));
+      const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project: toolProject(permit.cwd), why }, announce));
       return { id, version: made.version, sha256: made.sha256 };
     } catch (err) {
       if (err instanceof Refused) throw err;

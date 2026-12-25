@@ -10,7 +10,7 @@ import { declaredReach, isArchived, mayRun } from "./rules.state.ts";
 import { readHistory } from "./store.history.ts";
 import { loadVersion } from "./store.read.ts";
 import type { Actor, LoadedVersion, ToolboxReach } from "./store.types.ts";
-import { historyProblem } from "./toolbox.history.state.ts";
+import { historyProblem, settleHistory } from "./toolbox.history.state.ts";
 import { claimPermit, argvHash, type Permit, type PermitVerb } from "./toolbox.permit.ts";
 
 // Everything the host judges before it does anything. A `Refused` carries the plain sentence the agent reads.
@@ -66,6 +66,7 @@ const sameReach = (a: ToolboxReach, b: ToolboxReach) =>
 
 /** The history must be the host's own and whole. */
 export function checkHistory(id: string) {
+  settleHistory(id);
   const problem = historyProblem(id);
   if (problem) throw new Refused(problem);
   const { events, broken } = readHistory(id);

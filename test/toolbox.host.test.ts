@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from "bun:test";
-import { appendFileSync, existsSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { historyProblem, recordHistory } from "../src/toolbox/toolbox.history.state.ts";
 import { toolboxHost } from "../src/toolbox/toolbox.host.ts";
@@ -92,7 +92,8 @@ describe("refusals", () => {
 
   test("a damaged line the host's own hash covers, and an archived tool", async () => {
     makeTool("t3", { cwd });
-    recordHistory("t3", () => appendFileSync(join(ctx.app, "toolbox", "t3", "history.jsonl"), "{half\n"));
+    const file = join(ctx.app, "toolbox", "t3", "history.jsonl");
+    recordHistory("t3", (announce) => (announce(`${readFileSync(file, "utf8")}{half\n`), appendFileSync(file, "{half\n")));
     permit(words("t3"), cwd);
     await refused(run(words("t3")), "damaged history line");
     recordEvent("t1", "archived", cwd);
