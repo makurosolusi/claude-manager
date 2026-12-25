@@ -32,6 +32,18 @@ export function standAt(m: Metrics, top: number): number | null {
   return top < m.scrollHeight - m.clientHeight ? Math.max(0, top - ANSWER_MARGIN_PX) : null;
 }
 
+/** The first named row that shows at `scrollTop` (rows are in order; `base` is what their offsetTop counts before the box's content). */
+export function firstShown<T extends { offsetTop: number; offsetHeight: number; id: string }>(rows: ArrayLike<T>, scrollTop: number, base: number): T | null {
+  let low = 0, high = rows.length;
+  while (low < high) {
+    const mid = (low + high) >> 1;
+    if (rows[mid]!.offsetTop - base + rows[mid]!.offsetHeight > scrollTop) high = mid;
+    else low = mid + 1;
+  }
+  while (low < rows.length && !rows[low]!.id) low++;
+  return rows[low] ?? null;
+}
+
 /** Messages appended while the reader is away from the bottom; reaching the bottom (or a shorter list) starts again from zero. */
 export function unseenAfter(prev: number, before: number, now: number, atBottom: boolean): number {
   if (atBottom || now < before) return 0;

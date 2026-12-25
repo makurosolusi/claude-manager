@@ -32,7 +32,27 @@ const land = (id: string, height: number, fresh = true) => {
 };
 const say = (extra: object = {}) => ({ top: el.scrollTop, end: el.scrollHeight - 400, atBottom: out.atBottom, reading: out.reading, unseen: out.unseen, ...extra });
 
+/** A chat list of two 100 px rows at the end of the box, for the scenes that watch rows move. */
+const moves: string[] = [];
+const row = (id: string, top: number) => ({
+  id, offsetTop: top, offsetHeight: 100, parentElement: { style: { overflowY: "" } }, isConnected: true,
+  getAttribute: () => null, querySelector: () => null,
+  animate: (frames: { transform: string }[]) => (moves.push(`${id} ${frames[0]!.transform}`), { cancel() {} }),
+});
+const chat = () => {
+  Object.assign(globalThis, { getComputedStyle: () => ({ getPropertyValue: () => "200ms" }) });
+  const rows = [row("a", 800), row("b", 900)];
+  Object.assign(el, { clientWidth: 300, offsetTop: 0, querySelector: () => ({ children: rows }) });
+  return rows;
+};
+/** A third row arrives under the two, as tall as a card. */
+const arrive = (rows: ReturnType<typeof row>[]) => { rows.push(row("c", 1000)); el.scrollHeight += 100; out = draw(); };
+
 const scenes: Record<string, () => object> = {
+  glide: () => { const rows = chat(); el.scrollTop = 600; out = draw(); arrive(rows); return say({ moves }); },
+  away: () => { const rows = chat(); el.scrollTop = 100; out.onScroll(); out = draw(); arrive(rows); return say({ moves }); },
+  // At the very top the browser does not anchor: a page of history pushes the rows down and the view goes with them.
+  atTop: () => { const rows = chat(); el.scrollTop = 0; out.onScroll(); out = draw(); for (const r of rows) r.offsetTop += 300; el.scrollHeight += 300; out = draw(); return say({ moves }); },
   long: () => { land("a", 900); return say(); },
   short: () => { land("a", 200); return say(); },
   read: () => { land("a", 900, false); return say(); },
