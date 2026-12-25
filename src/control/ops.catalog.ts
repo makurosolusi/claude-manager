@@ -8,7 +8,13 @@ import { NOTE_OPS } from "./ops.notes.ts";
 
 // Every API route has an operation, another command that does it, or an exemption with its reason (control.parity.test.ts).
 
-export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS, ...TASK_OPS, ...NOTE_OPS];
+const TOOL_OPS: readonly Op[] = [
+  { id: "tools.list", method: "GET", path: "/api/tools", summary: "Every tool the agents have, what it does and which roles may use it" },
+  { id: "tools.use", method: "GET", path: "/api/tools/use", summary: "Recorded use of each tool, by agent and project" },
+  { id: "tools.recent", method: "GET", path: "/api/tools/recent", summary: "The last 20 uses of one tool", fields: [{ name: "name", type: "text", required: true }] },
+];
+
+export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS, ...TASK_OPS, ...NOTE_OPS, ...TOOL_OPS];
 export const findOp = (id: string): Op | undefined => OPS.find((o) => o.id === id);
 
 /** A write another command already does, with that command's own rules. */
@@ -184,6 +190,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/open", reason: "dashboard only: the browser's Open folder dialog on this computer; from Terminal `claude-manager projects add <dir>` does the same" },
   { method: "POST", path: "/api/workspace/create", reason: "dashboard only: New project creates a folder the owner named and picked on this computer; an agent creates folders with its own tools" },
   { method: "PUT", path: "/api/whatsnew/seen", reason: "dashboard only: the owner's Mark all as seen and the update toast on the What's new page; the route refuses agent callers, and `claude-manager whatsnew` only reads" },
+  { method: "PUT", path: "/api/tools/seen", reason: "dashboard only: the owner opening Team › Tools clears its \"new\" marks; the route refuses agent callers" },
   { method: "PUT", path: "/api/workspace/sidebar", reason: "dashboard only: the owner arranges the Workspace projects sidebar (groups, order, pins, unread); the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/chats/trash", reason: "dashboard only: the owner deletes Workspace chats to the trash; the route refuses agent callers and running chats" },
   { method: "POST", path: "/api/workspace/shells", reason: "dashboard only: interactive terminal, the owner types into it on this computer; an agent runs commands with its own tools" },
