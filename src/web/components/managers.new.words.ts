@@ -7,7 +7,7 @@ export const NEW_SAY = words(
     working: "Working…", continuePinned: "Continue pinned manager", start: "Start",
   },
   {
-    title: "Manager baru", loading: "Memuat proyek…", separate: "Mulai manager terpisah, bukan manager bawaan proyek", cancel: "Batal",
+    title: "Manager baru", loading: "Memuat proyek…", separate: "Mulai manager terpisah, bukan manager bawaan proyek", cancel: "Tidak jadi",
     working: "Memproses…", continuePinned: "Lanjutkan manager bawaan", start: "Mulai",
   },
 );
@@ -19,6 +19,6 @@ export const FIELDS_SAY = words(
   },
   {
     project: "Proyek", otherFolder: "Folder lain…", folder: "Lokasi folder", folderHint: "Lokasi lengkap, misalnya /Users/anda/code/app.", folderPlaceholder: "/lokasi/lengkap",
-    agent: "Agen", agentHint: (name) => `Biarkan ${name} untuk memakai divisi di atas.`, firstMessage: "Pesan pertama (boleh dikosongkan)",
+    agent: "Agent", agentHint: (name) => `Biarkan ${name} untuk memakai division di atas.`, firstMessage: "Pesan pertama (boleh dikosongkan)",
   },
 );

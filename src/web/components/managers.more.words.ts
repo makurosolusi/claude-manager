@@ -31,7 +31,7 @@ export const AUTOPILOT_SAY = words(
     stale: "Settings changed since this page loaded.", settings: "Manager settings",
   },
   {
-    help: "Menghidupkan kembali manager dan membereskan sisa kerja agen.",
+    help: "Menghidupkan kembali manager dan membereskan sisa kerja agent.",
     detail: "Kalau aktif, manager yang terputus karena layanan latar aplikasi dimulai ulang akan lanjut sendiri, yang terus-menerus gagal dicoba lagi setelah jeda, dan pengingat proyek yang jatuh tempo membangunkan manager-nya. Manager yang dijeda karena anggaran tetap dijeda.",
     stale: "Pengaturan sudah berubah sejak halaman ini dibuka.", settings: "Pengaturan manager",
   },

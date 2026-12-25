@@ -13,7 +13,7 @@ export const DIALOG_SAY = words(
   },
   {
     close: "Tutup", name: "Nama", nameHint: (max) => `1 sampai ${max} karakter. Tampil menggantikan nama folder proyek.`,
-    useProject: "Pakai nama proyek", cancel: "Batal", save: "Simpan nama", rename: "Ganti nama manager",
+    useProject: "Pakai nama proyek", cancel: "Tidak jadi", save: "Simpan nama", rename: "Ganti nama manager",
   },
 );
 

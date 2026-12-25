@@ -2,6 +2,14 @@ import type { ReactNode } from "react";
 import { BOT_COLORS, BOT_DESIGN, BOT_IDS, BOT_LABEL, type BotColor, type BotId } from "./bots.catalog.ts";
 import { BotFace } from "./bot.face.tsx";
 
+/** English words of the gallery and swatches; an app passes its own to translate them. */
+export const GALLERY_WORDS = {
+  useLabel: "Use for an agent…", size: "Size", preview: "Preview", pageTheme: "Page theme",
+  themeName: { page: "page", light: "light", dark: "dark" }, theme: (name: string) => `${name} theme`,
+  copied: "Copied", clickToCopy: "Click a bot to copy its ref.", colour: "Colour", ownColour: "Each bot's own colour", own: "Own",
+};
+export type GalleryWords = typeof GALLERY_WORDS;
+
 /** One native radio with a custom face: arrow keys, focus ring and checked state come from the browser. */
 export function Choice({ name, checked, label, onSelect, children, className = "" }: {
   name: string; checked: boolean; label: string; onSelect: () => void; children: ReactNode; className?: string;
@@ -17,11 +25,13 @@ export function Choice({ name, checked, label, onSelect, children, className = "
 }
 
 /** Colour swatches as a radio group; `own` adds a first "each bot's own colour" choice. */
-export function BotSwatches({ name, value, onChange, own }: { name: string; value: BotColor | "own"; onChange: (c: BotColor | "own") => void; own?: boolean }) {
+export function BotSwatches({ name, value, onChange, own, say = GALLERY_WORDS }: {
+  name: string; value: BotColor | "own"; onChange: (c: BotColor | "own") => void; own?: boolean; say?: GalleryWords;
+}) {
   return (
-    <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-2">
-      {own && <Choice name={name} checked={value === "own"} label="Each bot's own colour" onSelect={() => onChange("own")} className="h-11 px-0">
-        <span className="px-3 text-sm">Own</span>
+    <div role="radiogroup" aria-label={say.colour} className="flex flex-wrap gap-2">
+      {own && <Choice name={name} checked={value === "own"} label={say.ownColour} onSelect={() => onChange("own")} className="h-11 px-0">
+        <span className="px-3 text-sm">{say.own}</span>
       </Choice>}
       {BOT_COLORS.map((c) => (
         <Choice key={c} name={name} checked={value === c} label={c} onSelect={() => onChange(c)} className="size-11">
