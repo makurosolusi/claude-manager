@@ -29,6 +29,13 @@ export const zombieReason = (ppid: number) => `already exited; its parent pid ${
 
 export type ProcReason = (typeof PROC_REASONS)[keyof typeof PROC_REASONS] | ReturnType<typeof zombieReason>;
 
+/** The units an idle time is given in. */
+export const IDLE_UNITS = { min: "min", hour: "h", day: "d" } as const;
+export type IdleUnit = (typeof IDLE_UNITS)[keyof typeof IDLE_UNITS];
+
+/** Why an app is suggested for closing; `size` as "2.0 GB", `idle` as "3 h". */
+export const suggestReason = (name: string, size: string, idle: string): string => `${name} · ${size} · not used for ${idle}`;
+
 /** Why an app is never suggested for closing. */
 export const PROTECT_REASONS = {
   background: "menu-bar or background app",

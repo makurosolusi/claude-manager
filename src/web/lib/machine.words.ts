@@ -1,5 +1,6 @@
 import { words } from "../../lang/lang.ts";
-import { PROC_REASONS, PROTECT_REASONS, zombieReason } from "../../machine/reasons.ts";
+import { IDLE_UNITS, PROC_REASONS, PROTECT_REASONS, suggestReason, zombieReason, type IdleUnit } from "../../machine/reasons.ts";
+import { fmtFixed } from "./format.ts";
 
 const REASONS_EN = { ...PROC_REASONS, ...PROTECT_REASONS };
 const REASONS = words(
@@ -49,6 +50,22 @@ export function reasonText(reason: string): string {
   if (ppid && reason === zombieReason(Number(ppid))) return t.zombie(ppid);
   const key = (Object.keys(REASONS_EN) as (keyof typeof REASONS_EN)[]).find((k) => REASONS_EN[k] === reason);
   return key ? t[key] : reason;
+}
+
+const SUGGEST = words(
+  { why: suggestReason, units: IDLE_UNITS as Record<keyof typeof IDLE_UNITS, string> },
+  { why: (name, size, idle) => `${name} · ${size} · tidak dipakai selama ${idle}`, units: { min: "mnt", hour: "jam", day: "hari" } },
+);
+const SUGGEST_WHY = new RegExp(`^${suggestReason("([\\s\\S]*)", "([\\d.]+) (GB|MB)", `(\\d+) (${Object.values(IDLE_UNITS).join("|")})`)}$`);
+
+/** The reason an app is suggested for closing, in the language in use; any other text is shown as it came. */
+export function suggestText(why: string): string {
+  const found = SUGGEST_WHY.exec(why);
+  if (!found) return why;
+  const [, name, size, sizeUnit, idle, unit] = found as unknown as [string, string, string, string, string, IdleUnit];
+  const key = (Object.keys(IDLE_UNITS) as (keyof typeof IDLE_UNITS)[]).find((k) => IDLE_UNITS[k] === unit)!;
+  const t = SUGGEST();
+  return t.why(name, `${fmtFixed(Number(size), sizeUnit === "GB" ? 1 : 0)} ${sizeUnit}`, `${idle} ${t.units[key]}`);
 }
 
 /** The words of `#/machine`. Other text the server sends (process labels, scan notes, refusals) is shown as it came. */

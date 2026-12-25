@@ -12,7 +12,7 @@ import { managerPersona, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
-import { fmtDuration } from "@/lib/format.ts";
+import { fmtDuration, fmtFixed } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtMb, groupProcs, stopAllLabel } from "@/lib/machine.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
@@ -50,9 +50,9 @@ function Row({ p, onStop, stopLabel, busy, indent }: { p: ProcRow; onStop?: (p: 
           <span className="font-mono text-fg-subtle">pid {p.pid}</span>
           {p.why ? ` · ${p.why}` : ""}
         </span>
-        <span className="block text-xs tabular-nums text-muted-foreground sm:hidden">{t.cpu} {p.cpu.toFixed(1)}% · {fmtMb(p.rssMb)} · {t.up(up)}</span>
+        <span className="block text-xs tabular-nums text-muted-foreground sm:hidden">{t.cpu} {fmtFixed(p.cpu)}% ·{fmtMb(p.rssMb)} · {t.up(up)}</span>
       </td>
-      <Metric>{p.cpu.toFixed(1)}%</Metric>
+      <Metric>{fmtFixed(p.cpu)}%</Metric>
       <Metric>{fmtMb(p.rssMb)}</Metric>
       <Metric>{up}</Metric>
       <td className="py-1.5 pl-2 text-right max-sm:block max-sm:empty:hidden">

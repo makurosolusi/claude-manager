@@ -11,7 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtBytes, machineError } from "@/lib/machine.ts";
 import { closeApp, plainLine, shownApps, suggestLine } from "@/lib/machine.apps.ts";
-import { MACHINE_SAY } from "@/lib/machine.words.ts";
+import { MACHINE_SAY, suggestText } from "@/lib/machine.words.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 
 const TAP = "min-h-8";
@@ -34,7 +34,7 @@ function AppItem({ a, cap, canClose, busy, ignored, onShow, onQuit, onForce }: I
         <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{fmtBytes(a.memBytes)}</span>
       </div>
       {a.suggest
-        ? <p className="text-xs"><span className="text-muted-foreground">{a.suggest.why}. </span>{suggestLine(a, cap)}</p>
+        ? <p className="text-xs"><span className="text-muted-foreground">{suggestText(a.suggest.why)}. </span>{suggestLine(a, cap)}</p>
         : <p className="text-xs text-muted-foreground">{plainLine(a)}</p>}
       {canClose && !a.protected && (
         <div className="flex gap-2 pt-1">
