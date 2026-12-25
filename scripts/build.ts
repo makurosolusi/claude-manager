@@ -1,8 +1,8 @@
-import tailwind from "./tailwind.plugin.ts";
 import { shouldSign, signBuild } from "./sign.ts";
 import { existsSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { APP_EMBED_DIR, APP_PAGE, buildApp, compress, SUFFIX, type Encoding } from "../src/server/app.assets.ts";
 import { buildMonaco, MONACO_EMBED_DIR } from "../src/server/monaco.assets.ts";
 import { buildNotesEditor, NOTES_EMBED_DIR } from "../src/server/notes.editor.assets.ts";
 import { VAD_EMBED_DIR, vadSources } from "../src/server/vad.assets.ts";
@@ -19,6 +19,8 @@ const TARGETS = [
 ] as const;
 type Target = (typeof TARGETS)[number];
 
+// The dashboard's page, script and style, compressed (src/server/app.assets.ts).
+export const APP_OUT = join("dist", ".build", APP_EMBED_DIR);
 // The prebuilt Monaco bundle; its folder name is the path the binary finds it under (compile.assets keeps the basename).
 export const MONACO_OUT = join("dist", ".build", MONACO_EMBED_DIR);
 // The lazy notes editor bundle (TipTap); embedded the same way.
@@ -35,6 +37,19 @@ export async function writeMonaco(dir: string): Promise<void> {
   for (const [name, blob] of await buildMonaco()) await Bun.write(join(dir, name), blob);
 }
 
+/** Writes the dashboard bundle to `dir`: the page as it is, every other file as .br and .gz only. */
+export async function writeApp(dir: string, build: () => Promise<Map<string, Blob>> = buildApp): Promise<void> {
+  await rm(dir, { recursive: true, force: true });
+  await mkdir(dir, { recursive: true });
+  for (const [name, blob] of await build()) {
+    if (name === APP_PAGE) await Bun.write(join(dir, name), blob);
+    else {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      for (const encoding of Object.keys(SUFFIX) as Encoding[]) await Bun.write(join(dir, name + SUFFIX[encoding]), compress(bytes, encoding));
+    }
+  }
+}
+
 /** Writes the notes editor bundle to `dir` so the binary can embed it (same reason as Monaco). */
 export async function writeNotesEditor(dir: string): Promise<void> {
   await rm(dir, { recursive: true, force: true });
@@ -49,25 +64,24 @@ export async function writeVad(dir: string): Promise<void> {
   for (const [name, path] of vadSources()) await Bun.write(join(dir, name), Bun.file(path));
 }
 
-/** Compiles the CLI (with the Tailwind-styled dashboard UI), the prebuilt Monaco bundle and the release notes into one executable. */
+/** Compiles the CLI, the prebuilt dashboard and Monaco bundles and the release notes into one executable. */
 export async function buildBinary(outfile: string, target?: Target): Promise<void> {
+  await writeApp(APP_OUT);
   await writeMonaco(MONACO_OUT);
   await writeNotesEditor(NOTES_EDITOR_OUT);
   await writeVad(VAD_OUT);
   writeWhatsnew(WHATSNEW_OUT, process.cwd());
   const result = await Bun.build({
     entrypoints: ["src/cli.ts"],
-    // The JS API (not the CLI) is needed so bun-plugin-tailwind runs on the dashboard's HTML import.
-    plugins: [tailwind],
     minify: true,
     // Keeps every `await import()` in its own chunk. In one file a hook parses the whole CLI on every tool call.
     splitting: true,
-    // Bundles React's production build into the dashboard instead of the dev build.
+    // Bundles React's production build (the CLI renders a few pieces of it) instead of the dev build.
     define: { "process.env.NODE_ENV": JSON.stringify("production") },
     compile: {
       outfile,
       ...(target ? { target } : {}),
-      assets: [MONACO_OUT, NOTES_EDITOR_OUT, WHATSNEW_OUT, VAD_OUT],
+      assets: [APP_OUT, MONACO_OUT,NOTES_EDITOR_OUT, WHATSNEW_OUT, VAD_OUT],
       // Without these the binary would load .env/bunfig.toml from the user's cwd (RND/03 §1). The other two are off by
       // default in 1.4.2; stated so a Bun upgrade can't turn them on. BUN_BE_BUN and BUN_OPTIONS have no switch (hook.command.form.ts).
       autoloadDotenv: false,
