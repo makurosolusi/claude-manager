@@ -47,7 +47,7 @@ export function carriedRefs(path: string, at: number): Set<string> {
   return new Set([...text.matchAll(/^- (T-\d+(?= \[)|Q-\d+)/gm)].map((m) => m[1]!));
 }
 
-/** Rounds of condensing and moving on for one refused message; after that it waits for his next one. */
+/** Rounds of condensing and sending again for one refused message; after that it waits for his next one. */
 const REPAIRS_MAX = 3;
 const TOO_LONG = "The conversation is too long for the model's context window.";
 const REFUSED = "The Claude connection refused the request.";
@@ -56,8 +56,8 @@ const SMALL_SHARE = 0.5;
 /** Rough size of waiting text, which the last count does not hold yet. */
 const CHARS_PER_TOKEN = 4;
 
-/** What only the host's task store and the hand-over know (chat.next.ts gives them at start). `next`: the chat goes on in a new one, everything along. */
-export interface CondenseDesk { db: Database; next: (id: string) => Promise<ManagerRecord> }
+/** What only the host's task store knows (chat.next.ts gives it at start). */
+export interface CondenseDesk { db: Database }
 /** What the registry tells the condenser. */
 export interface CondenseHooks {
   /** A turn of the chat ended, other than a condensing. */
@@ -139,7 +139,10 @@ export class Condenser implements CondenseHooks {
     return !m || !!m.ownerStopHeld || (m.pid === null && !!m.exit && !COMES_BACK.has(m.exit.reason));
   }
 
-  /** Condense and send it again; when that was done already or does not work, go on in a new chat. "busy": nothing could be begun now. */
+  /**
+   * Condense and send it again; when that was done already or does not work, it goes the way of a refusal that is not about size. Never
+   * a new chat: only the owner's click starts one. "busy": nothing could be begun now.
+   */
   private async round(id: string): Promise<"done" | "busy" | "failed" | "stopped"> {
     const { reg, log, paused } = this.d;
     if (!reg.keepsRefused(id)) return "done"; // another turn took it along
@@ -155,9 +158,7 @@ export class Condenser implements CondenseHooks {
       return last ? this.condenseLast(id) : this.elsewhere(id);
     }
     // Asked before anything that costs. The message is due again at every look, so it goes as soon as this says yes.
-    // A new chat is a spawn of the app: it takes a connection without a mark only, though this child may still answer.
-    const k = reg.repairOf(id);
-    if (reg.connectionHeld(id) || (k?.condensed === "spent" && !k.moved && !reg.connectionUsable(id))) return await this.waits(id), "busy";
+    if (reg.connectionHeld(id)) return await this.waits(id), "busy";
     if (rec!.pid === null && !(await this.wake(id))) return "busy"; // put to sleep meanwhile
     if (!reg.repairOf(id)?.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX) {
       const run = await reg.condense(id, () => !paused(id), true);
@@ -165,29 +166,15 @@ export class Condenser implements CondenseHooks {
       log(`manager ${id}: the conversation was refused as too long; condensing its memory (known tokens ${reg.condenseTokens(id) ?? "unknown"}, small under ${this.smallUnder(id)})`);
       const ok = await run.ended;
       if (!ok && this.stopped(id)) return "stopped";
-      if (!ok) log(`manager ${id}: condensing failed; going on in a new chat`);
-      else if (!reg.keepsRefused(id)) return log(`manager ${id}: memory condensed; the refused message went along with another turn`), "done";
+      if (!ok) return paused(id) ? "busy" : this.elsewhere(id, "condensing failed");
+      if (!reg.keepsRefused(id)) return log(`manager ${id}: memory condensed; the refused message went along with another turn`), "done";
     }
     if (reg.repairOf(id)?.condensed === "fresh") {
       const n = await reg.resendRefused(id);
       log(`manager ${id}: memory condensed; ${n} refused message(s) sent again`);
       return "done";
     }
-    const desk = reg.condenseDesk();
-    if (reg.repairOf(id)?.moved) return log(`manager ${id}: still too long in the new chat; not moved again`), "failed";
-    if (!desk || paused(id) || reg.list().find((m) => m.id === id)?.continuedIn) return "failed";
-    // Takes the messages along, or puts everything back and throws.
-    const fresh = await desk.next(id).catch((err: unknown) => {
-      if (noConnection(err)) return null;
-      throw err;
-    });
-    if (!fresh) {
-      // Not condensed again for the next try. Refused although one looks usable: that try is spaced out.
-      reg.noteRepair(id, { condensed: "spent", ...(reg.connectionUsable(id) ? { at: this.now() + QUIET_MS } : {}) });
-      return await this.waits(id), "busy";
-    }
-    log(`manager ${id}: too long to go on; it goes on in ${fresh.id}`);
-    return "done";
+    return this.elsewhere(id, "condensing did not help");
   }
 
   /** False while no connection is usable: the message waits for one, and that is no failed round. */
@@ -208,7 +195,7 @@ export class Condenser implements CondenseHooks {
     if (!stands || (stands.class === "context" && stands.message !== KEPT_WAITS)) this.tell(id, KEPT_WAITS, "ignore");
   }
 
-  /** One condensing, then the message once more; never a new chat from here. */
+  /** One condensing, then the message once more, as the last try. */
   private async condenseLast(id: string): Promise<"done" | "busy" | "stopped"> {
     const { reg, log, paused } = this.d;
     await Promise.resolve(); // the refused turn is still being recorded
@@ -243,8 +230,8 @@ export class Condenser implements CondenseHooks {
     return tokens !== undefined && tokens + waiting < this.smallUnder(id);
   }
 
-  /** Not about size: the connection failover switches or waits and sends it; without one it waits here and goes as it is. */
-  private async elsewhere(id: string): Promise<"done" | "busy"> {
+  /** Not about size, or condensing is no help: the connection failover switches or waits and sends it; without one it waits here and goes as it is. */
+  private async elsewhere(id: string, why = "not about size"): Promise<"done" | "busy"> {
     const { reg, log } = this.d;
     await Promise.resolve(); // the refused turn is still being recorded
     const k = reg.repairOf(id);
@@ -260,7 +247,7 @@ export class Condenser implements CondenseHooks {
     reg.shortenRefused(id);
     reg.noteRepair(id, { away: "gone", failed: k.failed + 1, at: this.now() + QUIET_MS });
     const moved = !!reg.refusalRoute()?.refused(id);
-    log(`manager ${id}: refused as too long, not about size (known tokens ${tokens}, small under ${this.smallUnder(id)}); ${moved ? "connection failover" : "waiting to send it again"}`);
+    log(`manager ${id}: refused as too long, ${why} (known tokens ${tokens}, small under ${this.smallUnder(id)}); ${moved ? "connection failover" : "waiting to send it again"}`);
     if (!moved) {
       reg.noteRepair(id, { away: "wait" });
       this.tell(id, `${REFUSED} Your message is kept; the app waits and sends it again by itself`, "ignore");

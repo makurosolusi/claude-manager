@@ -7,7 +7,7 @@ import { withoutKeptMark } from "./host.condense.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
-// `recover { how: "next" }` (P10): a chat whose memory is nearly full goes on in a new one. The hand-over is the app's takeover turn
+// `recover { how: "next" }` (P10): the owner moves a chat on to a new one, by his click only. The hand-over is the app's takeover turn
 // (project brain, last messages), the one turn it costs. Open requests, questions and unread messages move in one write, before that
 // turn; when anything fails, or the host dies before it, everything is put back and the new chat is removed.
 
@@ -72,11 +72,11 @@ async function retire({ reg, log }: NextDeps, id: string): Promise<void> {
 /**
  * At start, before anything is sent: a hand-over the last host died in. The new chat was told (it works, or has a conversation): it is
  * finished. It was not: requests and questions go back, and the new chat goes.
- * From here on the registry can also move a chat that got too long by itself, and has the task store at hand for it (host.condense.ts).
+ * From here on the registry has the task store at hand for condensing (host.condense.ts).
  */
 export async function settleHandOvers(d: NextDeps): Promise<void> {
   const { reg, db, log } = d;
-  reg.useDesk({ db, next: (id) => goOnInNew(d, id) });
+  reg.useDesk({ db });
   for (const fresh of reg.list().filter((m) => m.takesOver)) {
     try {
       const old = reg.list().find((m) => m.id === fresh.takesOver);

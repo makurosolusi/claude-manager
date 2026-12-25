@@ -80,7 +80,7 @@ describe("going on", () => {
     const fresh = now((await next()).id);
     expect(fresh).toMatchObject({ model: "sonnet", permissionMode: "plan", workspace: true, name: "Exports", callName, pinned, continuedFrom: { session: old.id, title: "Exports" } });
     expect(now(old.id).continuedIn).toBe(fresh.id);
-    expect(now(old.id).callName).not.toBe(callName);
+    expect(now(old.id)).toMatchObject({ callName: `${callName}-old`, animal: fresh.animal, callNameSource: "auto" });
   });
 
   test("\"Don't ask\" is not taken along, for good or for one task", async () => {

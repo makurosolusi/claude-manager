@@ -92,13 +92,15 @@ describe("a refusal that cannot be about size", () => {
     expect(s.compacts()).toBe(1);
   }, 15_000);
 
-  test("a new chat refused on its first prompt is not moved, and the hand-over is not written twice", async () => {
+  test("a new chat he starts, refused on its first prompt, does not move on, and the hand-over is not written twice", async () => {
     const takeover = "[claude-manager] You are taking over. QUOTA";
     const s = await chat({ conns: one(), compact: "fail", takeover });
     await s.say("BIG");
     s.quota("tok-aa");
     await send(s, MSG);
-    const next = await s.until(() => s.rec().continuedIn, "the new chat");
+    await s.until(() => (s.fire(), s.log.some((l) => l.includes("is kept and goes with the next one")) ? true : undefined), "the end");
+    await s.until(() => (s.reg.quietChild(s.id) || s.rec().pid === null ? true : undefined), "rest");
+    const { id: next } = await s.goOn(s.id);
     const rec = () => s.reg.list().find((m) => m.id === next)!;
     await s.until(() => (rec().pid === null && rec().resumeAt ? true : undefined), "the parked new chat");
     s.quota("tok-aa", false);

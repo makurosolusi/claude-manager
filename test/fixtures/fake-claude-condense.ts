@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 // test-only: stand-in for `claude -p` whose turns do what their text says, for the condensing tests (host.condense.ts). The lines have the
 // shape of the real capture in stream-json/compact.jsonl. Every message read is a `user <text>` line in FAKE_LOG.
-//   BIG       the conversation now holds 300,000 tokens
+//   BIG       the conversation now holds 300,000 tokens      HEAVY  122,000 tokens
 //   HELPER    leaves a background Agent running        SHELL  leaves a background shell running
 //   LONG      refused as "prompt is too long" until a /compact went through       ENDLESS  always refused so
 //   HIDDEN    as LONG, though the tokens it reports stay small
@@ -69,6 +69,7 @@ async function turn(uuid: string, text: string, content: unknown): Promise<void>
     end(uuid, { num_turns: 0 });
   } else {
     if (text.includes("BIG")) tokens = 300_000;
+    else if (text.includes("HEAVY")) tokens = 122_000;
     // A chat that is refused for its size holds a lot: under the host's own condensing size, over what every model takes.
     else if (!condensed && /LONG|WORKED|ENDLESS|MOVED/.test(text)) tokens = Math.max(tokens, 110_000);
     out({ type: "user", isReplay: true, uuid, message: { role: "user", content } });
