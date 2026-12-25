@@ -69,6 +69,8 @@ import { FRESH_MS } from "../voice/voice.replies.ts";
 import { inQuietHours, telegramSettings } from "../telegram/telegram.config.ts";
 import { sleepingNow } from "../policy/policy.sleep.ts";
 import { soundFor, soundSettingsOf } from "../sounds/sounds.config.ts";
+import { soundVerbs } from "../sounds/sounds.frame.ts";
+import type { SoundEvent } from "../sounds/sounds.types.ts";
 import { createBurst, type Ring, type RingEvent } from "../sounds/sounds.ring.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
 import { uncapture } from "../tasks/tasks.inbox.ts";
@@ -382,6 +384,13 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   // A friend's message (review.notice.ts): a notice on every dashboard page, its sound and, when no tab is on screen, an OS notice, and
   // Telegram when it needs the owner; nothing while muted, silent during sleep mode and quiet hours.
   const tabs = tabVisibility();
+  const soundOn = (event: SoundEvent) => {
+    try {
+      return !!soundFor(soundSettingsOf(loadConfigSync() as unknown as Record<string, unknown>).events, event);
+    } catch (err) {
+      return log(`sounds: no ${event} sound, config unreadable: ${msg(err)}`), false; // a listener must not throw
+    }
+  };
   const noticeRules = {
     asleep: sleeping, port: DASHBOARD_PORT, log, tabVisible: tabs.visible, burst: createBurst(),
     quiet: () => {
@@ -391,13 +400,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
         return log(`peers: quiet hours unreadable, notices go out as usual: ${msg(err)}`), false;
       }
     },
-    soundOn: (event: RingEvent) => {
-      try {
-        return !!soundFor(soundSettingsOf(loadConfigSync() as unknown as Record<string, unknown>).events, event);
-      } catch (err) {
-        return log(`peers: no ${event} sound, config unreadable: ${msg(err)}`), false; // a listener must not throw
-      }
-    },
+    soundOn,
     emit: (e: HostEvent) => subscribers.emit(e),
     play: async (ring: Ring) => playRing((await loadConfig()) as unknown as Record<string, unknown>, ring),
     osNotify: (title: string) => runNotify(settings.notifyCommand, { kind: "message", managerId: "peers", title }),
@@ -448,7 +451,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const toolbox = toolboxHost({ log, dashboardKey });
   return {
     handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
-      "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
+      "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }), ...soundVerbs({ soundOn, emit: (e) => subscribers.emit(e), port: DASHBOARD_PORT }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
     // The stopping flag, before the socket closes: no tick, resume, wake or checkpoint (model run) starts from here on,
