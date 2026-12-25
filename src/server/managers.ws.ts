@@ -118,7 +118,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
     const window = windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
-    const data: WsData = { own: ownComputer(req, ip), window,deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const data: WsData = { own: ownComputer(req, ip), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 
