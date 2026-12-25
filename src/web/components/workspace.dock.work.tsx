@@ -56,6 +56,9 @@ export function workMeta(board: Board | null, count?: CardCount): string {
   return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
 }
 
+/** Every status that is not finished. */
+const OPEN_STATUSES = "backlog,todo,in_progress,review,blocked";
+
 /** The Tasks `status` filter each section's "See all work" link opens. */
 export const WORK_STATUSES: Record<TaskSection, string> = { next: "todo", check: "review", stuck: "blocked", doing: "in_progress", done: "done,cancelled" };
 
@@ -108,16 +111,21 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
   const noWrite = useWriteMode() === false;
   const w = board && workSummary(board);
   const fetched = useDoneTasks(board?.managerId, `${w?.done.length ?? 0}`);
-  // Open tasks are all on the board and filtered here; the finished ones that match are asked from the server.
+  // Open tasks are all on the board; which match, and the finished ones, are asked from the server, so both look in the same texts.
   const q = search?.q.trim() ?? "";
   const find = searchWords(q);
-  const found = useDoneTasks(find.length ? board?.managerId : undefined, `${w?.done.length ?? 0}`, q);
-  const hit = (step: Step) => matchesSearch(find, taskNumber(step.id), step.text);
+  const searched = find.length ? board?.managerId : undefined;
+  const found = useDoneTasks(searched, `${w?.done.length ?? 0}`, q);
+  const open = useDoneTasks(searched, `${w?.waiting ?? 0}:${w?.doing.length ?? 0}`, q, OPEN_STATUSES);
+  // By title and number at once, before the server has answered.
+  const hit = (step: Step) => matchesSearch(find, taskNumber(step.id), step.text) || !!open.rows?.some((o) => o.id === step.id);
 
   const steps = w ? [...w.stuck, ...w.check, ...w.doing, ...w.next].filter(hit) : [];
   const done = !w ? [] : !find.length ? doneItems(fetched.rows, w.done) : found.rows ? doneItems(found.rows, []) : doneItems(null, w.done).filter((i) => hit(i.step));
   const items = taskOrder([...steps.map((step) => ({ step })), ...done]);
-  const error = find.length ? found.error : fetched.error;
+  const error = find.length ? found.error ?? open.error : fetched.error;
+  // A page holds so many finished ones; past that the server's own total is said.
+  const matches = steps.length + (found.total ?? done.length);
   const count = (section: TaskSection) => items.filter((i) => taskSection(i) === section).length;
   // A filter that ran empty lets go by itself.
   const active = filter && count(filter) > 0 ? filter : null;
@@ -148,8 +156,8 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
         <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: r.undo, onClick: notice.undo }}>{notice.text}</Toast>
       )}
       {search?.field}
-      {/* The count waits for the finished ones that match; when they could not be read, the error below says so. */}
-      {find.length > 0 && (found.rows ? <MatchLine q={q} n={items.length} onClear={search?.clear} /> : !found.error && <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>)}
+      {/* The count waits for both reads; when one could not be read, the error below says so. */}
+      {find.length > 0 && (found.rows && open.rows ? <MatchLine q={q} n={matches} onClear={search?.clear} /> : !error && <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>)}
       {items.length === 0 ? !find.length && <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
         <>
           <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}

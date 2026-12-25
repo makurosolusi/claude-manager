@@ -109,7 +109,7 @@ function timelinePlan(path: string, q: URLSearchParams): { verb: string; args: u
   if (path === TIMELINE_PROJECTS) return { verb: "tasks.timeline.projects", args: { kind, from, to } };
   const state = q.get("state") ?? undefined;
   if (state !== undefined && !TIMELINE_FILTERS.some((s) => s === state)) return fail("state must be open, done or cancelled");
-  return { verb: "tasks.timeline", args: { project, kind, from, to, cursor: q.get("cursor") ?? undefined, state } };
+  return { verb: "tasks.timeline", args: { project, kind, from, to, cursor: q.get("cursor") ?? undefined, state, q: searchOf(q) } };
 }
 
 function readPlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {

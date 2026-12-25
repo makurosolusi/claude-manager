@@ -54,6 +54,19 @@ describe("the search rule", () => {
   });
 });
 
+describe("letters outside ASCII", () => {
+  test("the task list takes any case, as the page does", () => {
+    const s = setup();
+    const a = s.ask("Über den Export reden", NOW);
+    const b = s.ask("Привет from the header", NOW + 1);
+    const c = s.ask("show the ÜBERSICHT [a*?] page", NOW + 2);
+    const ids = (q: string) => listTasks(s.db, { q }).items.map((t) => t.id);
+    expect([ids("über"), ids("ÜBER")]).toEqual([[c.id, a.id], [c.id, a.id]]);
+    expect([ids("привет"), ids("ПРИВЕТ header")]).toEqual([[b.id], [b.id]]);
+    expect([ids("übersicht [a*?]"), ids("ü*"), ids("ü?")]).toEqual([[c.id], [], []]);
+  });
+});
+
 describe("a word naming a task number", () => {
   test("matches the number from its start, a bare one also inside texts", () => {
     const hit = (q: string, id: number, title = "fix it") => matchesSearch(searchWords(q), id, title);

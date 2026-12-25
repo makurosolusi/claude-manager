@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { titleFirst } from "../../tasks/search.match.ts";
+import { TASKS_PAGE_MAX } from "../../tasks/tasks.types.ts";
 import { getInbox, type InboxRow } from "./feedback.client.ts";
 import { listNotes } from "./notes.client.ts";
 import { fetchTask, fetchTasks, whyFailed } from "./tasks.client.ts";
@@ -57,11 +59,12 @@ export function reportRefs(rows: readonly InboxRow[], { q, reports }: RefQuery, 
 
 export interface Found { items: Ref[]; failed: string[] }
 
-/** The project's tasks that fit: a number finds that task, words search the titles, nothing gives the newest. */
+/** The project's tasks that fit: a number finds that task, words search (title matches first), nothing gives the newest. */
 async function findTasks(project: string, q: string): Promise<Ref[]> {
   const n = taskNumber(q);
-  const page = await fetchTasks({ project, q: n === null ? q || undefined : undefined, limit: n === null ? REF_MAX : 1 });
-  if (n === null) return page.items.map((t) => ({ kind: "task", id: t.id, title: t.title }));
+  // A search reads a whole page, so newer matches in a body cannot push a title match out of the menu.
+  const page = await fetchTasks({ project, q: n === null ? q || undefined : undefined, limit: n !== null ? 1 : q ? TASKS_PAGE_MAX : REF_MAX });
+  if (n === null) return titleFirst(q, page.items).slice(0, REF_MAX).map((t) => ({ kind: "task", id: t.id, title: t.title }));
   const own = page.items[0]?.project;
   if (!own) return []; // the project has no tasks
   const found = await fetchTask(n).catch((e: unknown) => { if ((e as { status?: number }).status === 404) return null; throw e; });

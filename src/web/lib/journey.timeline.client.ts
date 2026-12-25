@@ -1,6 +1,7 @@
 // The timeline's two reads, its further pages, the poll of page one while the shown stretch holds now, and what the chart
 // remembers: how far back it reaches, which steps are open and whether its box is narrow.
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { matchesSearch } from "../../tasks/search.match.ts";
 import { TIMELINE_DAYS_MAX, type TimelineFilter, type TimelineKind, type TimelinePage, type TimelineProject, type TimelineRow } from "../../tasks/timeline.types.ts";
 import { WINDOW_DAYS, windowOf } from "./gantt.scale.ts";
 import { dayStart, type JourneyRange, type Span } from "./journey.timeline.scale.ts";
@@ -11,8 +12,16 @@ import { failOf, useDockRead, type ReadFail } from "./workspace.dock.read.ts";
 const PATH = "/api/tasks/timeline";
 export const TIMELINE_POLL_MS = 30_000;
 
-export const readTimeline = (project: string, kind: TimelineKind, { from, to }: Span, cursor?: string, state?: TimelineFilter): Promise<TimelinePage> =>
-  getJsonWithToken<TimelinePage>(PATH, { project, kind, from: String(from), to: String(to), ...(cursor ? { cursor } : {}), ...(state ? { state } : {}) });
+export const readTimeline = (project: string, kind: TimelineKind, { from, to }: Span, cursor?: string, state?: TimelineFilter, q?: string): Promise<TimelinePage> =>
+  getJsonWithToken<TimelinePage>(PATH, { project, kind, from: String(from), to: String(to), ...(cursor ? { cursor } : {}), ...(state ? { state } : {}), ...(q ? { q } : {}) });
+
+/** The rows of a searched page. The host has narrowed them; an older one ignores `q`, and they are cut down here by number or title. */
+export const searchedRows = (page: TimelinePage, find: readonly string[]): TimelineRow[] =>
+  (page.matched !== undefined ? page.rows : page.rows.filter((r) => matchesSearch(find, r.id, r.title)));
+
+/** How many match over all pages; null while an older host's rows are not all read. */
+export const matchCount = (page: TimelinePage, find: readonly string[]): number | null =>
+  page.matched ?? (page.next ? null : searchedRows(page, find).length);
 
 export const readTimelineProjects = async (kind: TimelineKind, { from, to }: Span): Promise<TimelineProject[]> =>
   (await getJsonWithToken<{ projects: TimelineProject[] }>(`${PATH}/projects`, { kind, from: String(from), to: String(to) })).projects;
@@ -46,9 +55,10 @@ function joined(page: TimelinePage, further: Further | undefined): TimelinePage 
  * For one project and kind: the caller remounts (by `key`) when either changes. A new start of the span reads again, and the
  * rows already read stay until the new ones land. `live`: the span holds now.
  */
-export function useTimeline(project: string, kind: TimelineKind, span: Span, live: boolean, state?: TimelineFilter): TimelineRead {
-  const key = state ?? "";
-  // Page one per state: a late answer for a state he has left never shows under the one he picked.
+export function useTimeline(project: string, kind: TimelineKind, span: Span, live: boolean, state?: TimelineFilter, q = ""): TimelineRead {
+  const keyOf = (picked: TimelineFilter | undefined) => `${picked ?? ""}\n${q}`;
+  const key = keyOf(state);
+  // Page one per state and search: a late answer for one he has left never shows under the one he picked.
   const pages = useRef(new Map<string, TimelinePage>());
   const further = useRef(new Map<string, Further>());
   // A poll and `more` take turns: each starts from the pages the other left.
@@ -60,16 +70,16 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
   };
   /** Page one of a state, and as many further pages as were loaded for it, from its new cursor on. */
   const readState = async (picked: TimelineFilter | undefined) => {
-    const page = await readTimeline(project, kind, span, undefined, picked);
-    const loaded = further.current.get(picked ?? "")?.pages ?? 0;
+    const page = await readTimeline(project, kind, span, undefined, picked, q);
+    const loaded = further.current.get(keyOf(picked))?.pages ?? 0;
     const under: Further = { rows: [], next: page.next, pages: 0 };
     while (under.pages < loaded && under.next) {
-      const got = await readTimeline(project, kind, span, under.next, picked);
+      const got = await readTimeline(project, kind, span, under.next, picked, q);
       under.rows.push(...got.rows);
       under.next = got.next;
       under.pages++;
     }
-    return { key: picked ?? "", page, under };
+    return { key: keyOf(picked), page, under };
   };
   const first = useDockRead(() => inTurn(async () => {
     // A narrowed answer holds no open rows: with a state picked the rows without one are read as well.
@@ -92,7 +102,8 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
   };
   // The same page and rows between draws until a read brings others, so nothing below draws again for nothing.
   const page = useMemo(() => of(key), [pages.current.get(key), further.current.get(key)]);
-  const unfiltered = useMemo(() => of("")?.rows ?? [], [pages.current.get(""), further.current.get("")]);
+  const all = keyOf(undefined);
+  const unfiltered = useMemo(() => of(all)?.rows ?? [], [pages.current.get(all), further.current.get(all)]);
   const more = async () => {
     if (!page?.next || loading) return;
     setLoading(true);
@@ -101,7 +112,7 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
       await inTurn(async () => {
         const cursor = of(key)?.next;
         if (!cursor) return;
-        const got = await readTimeline(project, kind, span, cursor, state);
+        const got = await readTimeline(project, kind, span, cursor, state, q);
         const under = further.current.get(key);
         further.current.set(key, { rows: [...(under?.rows ?? []), ...got.rows], next: got.next, pages: (under?.pages ?? 0) + 1 });
         setGrown((n) => n + 1);

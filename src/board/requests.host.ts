@@ -60,15 +60,21 @@ function entries(db: Database, projects: string, before: number): Entry[] {
   return [...tasks, ...inbox].filter((e) => e.at < before).sort((a, b) => b.at - a.at || b.id - a.id);
 }
 
-/** The entries a search keeps: a request by its number, title, short name and his messages on it; a message by its own text. */
-function matching(db: Database, projects: string, list: Entry[], find: readonly string[]): Entry[] {
+/** What a search reads of each request, by its number: title, short name and his messages on it. */
+export function requestTexts(db: Database, projects: string): Map<number, string[]> {
   const texts = new Map<number, string[]>(db.query<{ id: number; title: string; label: string | null }, [string]>(
     `SELECT id, title, label FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`,
   ).all(projects).map((t) => [t.id, [t.title, t.label ?? ""]]));
   for (const m of db.query<{ id: number; text: string }, [string]>(
     `SELECT task_id AS id, text FROM task_inbox WHERE ${IN_PROJECTS} AND task_id IS NOT NULL AND state IN ('filed','merged')`,
   ).all(projects)) texts.get(m.id)?.push(stripPointing(m.text));
-  const unfiled = new Map(db.query<{ id: number; text: string }, [string]>(
+  return texts;
+}
+
+/** The entries a search keeps: a request by its number and `requestTexts`; a message by its own text. */
+function matching(db: Database, projects: string, list: Entry[], find: readonly string[]): Entry[] {
+  const texts = requestTexts(db, projects);
+  const unfiled =new Map(db.query<{ id: number; text: string }, [string]>(
     `SELECT id, text FROM task_inbox WHERE ${IN_PROJECTS} AND state IN ('open','question')`,
   ).all(projects).map((m) => [m.id, stripPointing(m.text)]));
   return list.filter((e) => (e.kind === "task" ? matchesSearch(find, e.id, ...texts.get(e.id)!) : matchesSearch(find, null, unfiled.get(e.id))));

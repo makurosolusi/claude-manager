@@ -29,8 +29,8 @@ export interface MessageTask { uuid: string; taskId: number; status: TaskStatus;
 export interface RequestsVerbs {
   /** Every request the owner gave in the project (a DB key), or with `all` in every project not hidden, in whole days of `tz`; `before` is the previous page's `next`; `q` keeps what matches a search (search.match.ts). */
   "tasks.requests": { args: { project?: string; all?: true; tz: string; before?: string; q?: string }; result: RequestsPage };
-  /** One project's requests or tasks with their whole life, of the rows that lived in `from`..`to`; `cursor` is the previous page's `next`. */
-  "tasks.timeline": { args: { project: string; kind: TimelineKind; from: number; to: number; cursor?: string; state?: TimelineFilter }; result: TimelinePage };
+  /** One project's requests or tasks with their whole life, of the rows that lived in `from`..`to`; `cursor` is the previous page's `next`; `q` keeps what matches a search (search.match.ts). */
+  "tasks.timeline": { args: { project: string; kind: TimelineKind; from: number; to: number; cursor?: string; state?: TimelineFilter; q?: string }; result: TimelinePage };
   /** One summary line per project not hidden. */
   "tasks.timeline.projects": { args: { kind: TimelineKind; from: number; to: number }; result: { projects: TimelineProject[] } };
   /** One owner request's journey and messages; 404 for any other task. */

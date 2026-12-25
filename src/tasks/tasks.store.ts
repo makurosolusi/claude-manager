@@ -4,7 +4,7 @@ import { projectScopes } from "../board/project.scope.ts";
 import { OWNER_REQUEST } from "../board/requests.host.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
-import { likeWord, numberOf, searchWords } from "./search.match.ts";
+import { numberOf, searchWords, textTest } from "./search.match.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
   emptyCounts, isOpen, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
@@ -184,8 +184,9 @@ function filters(a: TasksListArgs, withStatus: boolean, shown: string | null): {
   if (a.agent) { w.push("(t.assignee_name = ? OR t.assignee_role = ?)"); binds.push(a.agent, a.agent); }
   for (const word of searchWords(a.q)) {
     const number = numberOf(word);
-    w.push(`(${[...SEARCHED.map((c) => `${c} LIKE ? ESCAPE '\\'`), ...(number ? ["t.id LIKE ?"] : [])].join(" OR ")})`);
-    binds.push(...SEARCHED.map(() => likeWord(word)), ...(number ? [`${number}%`] : []));
+    const { condition, pattern } = textTest(word);
+    w.push(`(${[...SEARCHED.map((c) => `${c} ${condition}`), ...(number ? ["t.id LIKE ?"] : [])].join(" OR ")})`);
+    binds.push(...SEARCHED.map(() => pattern), ...(number ? [`${number}%`] : []));
   }
   if (a.docs === "only") w.push("t.kind IN ('research','plan')");
   else if (a.docs === "hide") w.push("(t.kind IS NULL OR t.kind NOT IN ('research','plan'))");

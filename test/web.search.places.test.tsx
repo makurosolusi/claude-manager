@@ -5,6 +5,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Board } from "../src/board/board.types.ts";
 import type { NeedItem, NeedsView } from "../src/needs/needs.types.ts";
+import { JourneyTimeline } from "../src/web/components/journey.timeline.view.tsx";
 import { NeedsSection } from "../src/web/components/needs.list.tsx";
 import type { CardSearch } from "../src/web/components/search.results.tsx";
 import { DockCard } from "../src/web/components/workspace.dock.cards.tsx";
@@ -84,5 +85,67 @@ describe("the Tasks card's count", () => {
     flushSync(() => root.unmount());
     // React still has work queued that reads `window`.
     await new Promise((r) => setTimeout(r, 0));
+  });
+
+  test("an open task the host finds by more than its title is shown", async () => {
+    globalThis.fetch = (async (url: string) => Response.json({
+      items: new URL(String(url), "http://x").searchParams.get("status")?.includes("todo") ?[{ id: 4, title: "paint the footer", status: "todo" }] : [], next: null,
+    })) as unknown as typeof fetch;
+    const box = tinyBox();
+    const root = createRoot(box);
+    flushSync(() => root.render(createElement(WorkBody, { board, search: found("logo") })));
+    await new Promise((r) => setTimeout(r, 10));
+    flushSync(() => {});
+    expect(markupOf(box)).toContain("1 match");
+    expect(markupOf(box)).toContain("paint the footer");
+    flushSync(() => root.unmount());
+    await new Promise((r) => setTimeout(r, 0));
+  });
+});
+
+describe("the timeline while searching", () => {
+  let restore = () => {};
+  const realFetch = globalThis.fetch;
+  let proto: { getBoundingClientRect: () => { width: number } };
+  let realRect: () => { width: number };
+  beforeAll(() => {
+    restore = installTinyDom();
+    proto = Object.getPrototypeOf(tinyBox());
+    realRect = proto.getBoundingClientRect;
+    proto.getBoundingClientRect = () => ({ width: 320 });
+  });
+  afterAll(async () => {
+    await new Promise((r) => setTimeout(r, 20));
+    proto.getBoundingClientRect = realRect;
+    restore();
+    globalThis.fetch = realFetch;
+  });
+
+  test("asks the host, shows what it found by any field, and a late older answer changes nothing", async () => {
+    const row = (id: number, title: string) => ({ id, title, state: "working", status: "in_progress", askedAt: AT, closedAt: null, pieces: [], marks: [], managerId: null, steps: [], moreSteps: 0 });
+    let late = () => {};
+    globalThis.fetch = (async (url: string) => {
+      if (String(url).endsWith("/api/session")) return Response.json({ write: true, token: "t" });
+      const q = new URL(String(url), "http://x").searchParams.get("q");
+      const rows = q === "slow" ? [row(1, "older answer")] : [row(2, "paint the footer")];
+      if (q === "slow") await new Promise<void>((r) => { late = r; });
+      return Response.json({ place: { root: "/p", name: "p" }, rows, next: "1:2", knownFrom: null, counts: { open: 200, done: 0, cancelled: 0 }, matched: 130 });
+    }) as unknown as typeof fetch;
+    const box = tinyBox();
+    const root = createRoot(box);
+    const show = async (q: string) => {
+      flushSync(() => root.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "day", at: null }, onRange: () => {}, hidePaths: false, q })));
+      await new Promise((r) => setTimeout(r, 10));
+      flushSync(() => {});
+      return markupOf(box);
+    };
+    await show("slow");
+    await show("logo");
+    late();
+    const html = await show("logo");
+    expect(html).toContain("paint the footer");
+    expect(html).toContain("130 matches");
+    expect(html).not.toContain("older answer");
+    flushSync(() => root.unmount());
   });
 });

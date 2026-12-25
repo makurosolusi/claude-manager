@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { TimelineBar, TimelineKind, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
-import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
+import { searchWords } from "../../tasks/search.match.ts";
 import { MatchLine } from "@/components/search.results.tsx";
 import { GanttArrows } from "@/components/gantt.arrows.tsx";
 import { GanttFrame, type GanttFrameProps } from "@/components/gantt.frame.tsx";
@@ -18,7 +18,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { GanttUnit } from "@/lib/gantt.scale.ts";
-import { countsOf, matchesRow, oldestOf, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
+import { countsOf, matchCount, matchesRow, oldestOf, searchedRows, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
 import { includesNow, SCALES, spanOf, step, type JourneyRange, type Span } from "@/lib/journey.timeline.scale.ts";
 import { longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
 import type { RequestFilter } from "@/lib/requests.filter.ts";
@@ -48,9 +48,9 @@ export interface JourneyTimelineProps {
   bar?: false;
   /** False: the caller draws the legend and says what is not recorded, once for several timelines. */
   notes?: false;
-  /** A search: only the rows of the stretch that match it by number or title. */
+  /** A search: the host keeps the rows of the stretch that match it. */
   q?: string;
-  /** Set: the caller says how many match, this gets the number of this timeline, null while rows are not all read. */
+  /** Set: the caller says how many match, this gets the number of this timeline, null while it is not known. */
   onFound?: (found: number | null) => void;
 }
 
@@ -193,18 +193,18 @@ function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFo
   const gantt = useGanttView(range, now, tz);
   const span: Span = narrow ? spanOf(range, now, tz) : gantt.view;
   const picked = filter === "done" || filter === "cancelled" ? filter : undefined;
-  const read = useTimeline(project, kind, span, !narrow || includesNow(span, now), picked);
+  const read = useTimeline(project, kind, span, !narrow || includesNow(span, now), picked, find.length ? q : "");
   const steps = useOpenSteps();
   const [selected, setSelected] = useState<number | null>(null);
   const open = useStable((bar: TimelineBar) => (onOpen ? onOpen(bar) : setSelected((id) => (id === bar.id ? null : bar.id))));
   const { page, latest, unfiltered } = read;
   useOpenBar([...(page?.rows ?? []), ...unfiltered], { openId, onBar });
-  const found = find.length && page && !page.next ? page.rows.filter((r) => matchesSearch(find, r.id, r.title)).length : null;
+  const found = find.length && page ? matchCount(page, find) : null;
   useEffect(() => onFound?.(found), [found]);
-  if (!latest)return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
+  if (!latest) return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
 
   const counts = countsOf(latest, unfiltered);
-  const rows = page?.rows.filter((r) => matchesRow(r, filter) && matchesSearch(find, r.id, r.title)) ?? [];
+  const rows = page ? searchedRows(page, find).filter((r) => matchesRow(r, filter)) : [];
   // Open and its parts are filtered here, so further pages add nothing once every open row is loaded.
   const nothingMore = filter !== "all" && !picked && unfiltered.filter((r) => r.closedAt === null).length >= counts.open;
   const states = new Set<TimelineState>(rows.flatMap((r) => [r, ...(steps.isOpen(r.id) ? r.steps : [])]).flatMap((bar) => drawn(bar, { span, now }).map((p) => p.state)));

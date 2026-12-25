@@ -130,7 +130,13 @@ export function DockCard({ id, title, count, meta, head, action, tool, collapsed
         )}
         {reorder && <ReorderHandle title={title} r={reorder} />}
         {tool && (
-          <span className="contents" onClickCapture={() => { const card = document.getElementById(dockCardDomId(id)); if (card instanceof HTMLDetailsElement) card.open = true; }}>{tool}</span>
+          <span className="contents" onClickCapture={(e) => {
+            const card = document.getElementById(dockCardDomId(id));
+            if (!(card instanceof HTMLDetailsElement) || card.open) return;
+            card.open = true;
+            // A tool already on, in a closed card, is only brought into view: the press must not turn it off.
+            if ((e.target as Element).closest('[aria-pressed="true"]')) e.stopPropagation();
+          }}>{tool}</span>
         )}
         {onExpand &&<ExpandButton id={id} title={title} onClick={onExpand} />}
       </div>

@@ -3,7 +3,7 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import type { TimelineBar, TimelineKind, TimelineProject, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
 import type { ProjectPlace } from "../../tasks/requests.types.ts";
-import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
+import { searchWords } from "../../tasks/search.match.ts";
 import { MatchLine } from "@/components/search.results.tsx";
 import { GanttFrame } from "@/components/gantt.frame.tsx";
 import { STATE_ICON } from "@/components/gantt.history.tsx";
@@ -12,7 +12,7 @@ import { chartNow, GanttLines, JourneyTimeline, Legend, MoreRows, paneOf,RangeBa
 import { FilterChips } from "@/components/requests.chips.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
-import { countsOf, matchesRow, oldestOf, readTimelineProjects, TIMELINE_POLL_MS, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
+import { countsOf, matchCount, matchesRow, oldestOf, readTimelineProjects, searchedRows, TIMELINE_POLL_MS, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
 import { includesNow, spanOf, type Span } from "@/lib/journey.timeline.scale.ts";
 import { shortDay, TIMELINE_WORDS } from "@/lib/journey.timeline.words.ts";
 import { FILTERS, type RequestFilter } from "@/lib/requests.filter.ts";
@@ -88,9 +88,9 @@ export function JourneyProjects(props: JourneyProjectsProps) {
 type ListProps = JourneyProjectsProps & { list: readonly TimelineProject[]; projects: Projects };
 
 /** What an open project tells the chart around it. */
-interface Report { rows: readonly TimelineRow[]; counts: Record<RequestFilter, number>; oldest: number; /** `rows` is all there is. */ whole: boolean }
+interface Report { rows: readonly TimelineRow[]; counts: Record<RequestFilter, number>; oldest: number; /** A search: how many match, null while not known. */ found: number | null }
 
-/** The matches of all projects; nothing while one is closed or not all read. */
+/** The matches of all projects; nothing while one is closed or not read. */
 function FoundLine({ q, list, found }: { q: string; list: readonly TimelineProject[]; found: (root: string) => number | null | undefined }) {
   const each = list.map((p) => found(p.place.root));
   return each.every((n) => typeof n === "number") ? <MatchLine q={q} n={each.reduce<number>((sum, n) => sum + n!, 0)} /> : null;
@@ -122,7 +122,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
   const details = place && renderDetails && ((row: TimelineRow) => renderDetails(row, place));
   return (
     <>
-      {searching && <FoundLine q={q!} list={list} found={(root) => { const r = projects.isOpen(root) ? reports.get(root) : undefined; return r?.whole ? r.rows.length : null; }} />}
+      {searching && <FoundLine q={q!} list={list} found={(root) => (projects.isOpen(root) ? reports.get(root)?.found : null)} />}
       {!searching && (counts.all > 0 || filter !== "all") && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <FilterChips counts={counts} filter={filter} onPick={setFilter} />
@@ -175,11 +175,11 @@ function GroupLines({ root, kind, view, filter, onReport, openId, onBar, q, ...l
   const find = searchWords(q);
   const words = REQUEST_WORDS();
   const picked = filter === "done" || filter === "cancelled" ? filter : undefined;
-  const read = useTimeline(root, kind, view, true, picked);
+  const read = useTimeline(root, kind, view, true, picked, find.length ? q : "");
   const { page, latest, unfiltered } = read;
-  const rows = page?.rows.filter((r) => matchesRow(r, filter) && matchesSearch(find, r.id, r.title)) ?? [];
+  const rows = page ? searchedRows(page, find).filter((r) => matchesRow(r, filter)) : [];
   useEffect(() => {
-    if (latest) onReport(root, { rows, counts: countsOf(latest, unfiltered), oldest: oldestOf(latest, [...unfiltered, ...rows]), whole: !!page && !page.next });
+    if (latest) onReport(root, { rows, counts: countsOf(latest, unfiltered), oldest: oldestOf(latest, [...unfiltered, ...rows]), found: page ? matchCount(page, find) : null });
   }, [page, latest, unfiltered, filter, q]);
   useEffect(() => () => onReport(root, null), []);
   useOpenBar([...(page?.rows ?? []), ...unfiltered], { openId, onBar });
@@ -213,7 +213,7 @@ function Sections({ list, projects, ...props }: ListProps) {
   );
 }
 
-function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref, q, onFound }:JourneyProjectsProps & { project: TimelineProject; open: boolean; onToggle: () => void; onFound: (n: number | null) => void }) {
+function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref, q, onFound }: JourneyProjectsProps &{ project: TimelineProject; open: boolean; onToggle: () => void; onFound: (n: number | null) => void }) {
   const t = TIMELINE_WORDS();
   const id = useId();
   const { place, asked, finished, open: stillOpen } = project;
