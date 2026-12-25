@@ -34,6 +34,8 @@ the built-in sound at a fixed volume.
    several chats at the same moment ring once.
 8. **Settings › Sounds.** Test plays in the page on another device and on the computer when the page is on that computer. One line under the title says where sounds play.
 
+"On the host's own computer" is the dashboard server's answer in the socket's `ready` frame (`own`, `own.computer.ts`), so a LAN or Tailscale address or `<machine>.local` counts too; without one, a loopback name at the dashboard's port.
+
 ## Not now
 
 Web push for closed pages; a switch per device. Telegram already reaches him when nothing is open.
