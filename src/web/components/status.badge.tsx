@@ -16,7 +16,7 @@ export function SessionStatusBadge({ lastTs, now, iconOnly }: { lastTs: string |
   const label = LIVE_SAY().status[status];
   if (iconOnly) {
     return (
-      <span role="img" aria-label={label} title={label}className={cn("inline-flex", TONE_CLASSES[tone].text)}>
+      <span role="img" aria-label={label} title={label} className={cn("inline-flex", TONE_CLASSES[tone].text)}>
         {mark ?? <Icon aria-hidden className="size-3.5" />}
       </span>
     );
