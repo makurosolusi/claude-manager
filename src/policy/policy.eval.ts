@@ -43,8 +43,8 @@ const TOOLSMITH_NEVER: readonly Capability[] = ["web", "push", "secrets"];
 const RANK: Record<Decision, number> = { allow: 0, default: 1, ask: 2, deny: 3 };
 const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the owner for", deny: "may not use", default: "" };
 
-/** The main session: no `agent_id` (a subagent or teammate always carries one). */
-export const isMainSession = (input: HookInput) => input.agent_id === undefined || input.agent_id === null;
+/** The main session: no `agent_id`, or an empty one (a subagent or teammate always carries one). */
+export const isMainSession = (input: HookInput) => input.agent_id === undefined || input.agent_id === null || input.agent_id === "";
 
 /** The row whose owner cells apply: the agent's own when it has one, else main (main session) or unknown. */
 export function selectRow(input: HookInput, snap: PolicySnapshot): string {

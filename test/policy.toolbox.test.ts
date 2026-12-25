@@ -329,6 +329,12 @@ describe("only the installed reviewer and toolsmith judge and propose", () => {
     expect(ask("reviewer", REVIEW).decision).toBe("default");
   });
 
+  test("an empty agent id is no agent: the main session does not review", () => {
+    tool("t1", reach());
+    const call = { ...input("reviewer", "Bash", { command: `claude-manager tools ${REVIEW}` }), agent_id: "" };
+    expect(decide(call, snap("off"), fs, { HOME: home() }).rule).toBe("agent:tool-role");
+  });
+
   test("too many files to look at is refused", () => {
     for (let i = 0; i <= 500; i++) agent(cwd(), `${i}.txt`, "");
     expect(ask("reviewer", REVIEW).reason).toContain("too many files");
