@@ -119,7 +119,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, limit, allH
   const closeAccepted = useCallback(() => setAccepted(null), []);
   const closeError = useCallback(() => setUndoError(null), []);
   const undoAccept = async (t: TaskListItem) => {
-    try { await setStatus(t.id, "review", "done"); onChanged(); } catch (e) { setUndoError(say.failed(say.verb.undo, taskRef(t.id), whyFailed(e))); }
+    try { await setStatus(t.id, "review", "done", true); onChanged(); } catch (e) { setUndoError(say.failed(say.verb.undo, taskRef(t.id), whyFailed(e))); }
   };
   const cap = useShowMore(signals);
   const shown = limit == null ? cap.visible : signals.slice(0, limit);

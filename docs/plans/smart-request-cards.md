@@ -87,7 +87,7 @@ The same row, slot, tones, sections and head, from the same components: Stuck, T
 
 ## Full page and phone
 
-The same view. From 40rem the row is one line: name and sentence · progress · asked · still-time · actions, in fixed columns so the ages line up. On the phone as in the card.
+The same view. From 54rem the row is wide: name · progress · asked · still-time · actions, in fixed columns so the ages line up, with the sentence below spanning the columns; narrower, it is stacked. On the phone as in the card.
 
 ## Data
 

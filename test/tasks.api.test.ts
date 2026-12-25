@@ -1,4 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { listTasks, upsertTask } from "../src/tasks/tasks.store.ts";
+import type { TaskPage } from "../src/tasks/tasks.types.ts";
+import type { TasksListArgs } from "../src/tasks/tasks.verbs.types.ts";
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { hostDownOk } from "../src/server/api.routes.ts";
 import { makeTasksModule, type TasksHostCaller } from "../src/server/tasks.api.ts";
@@ -50,6 +57,19 @@ describe("GET /api/tasks", () => {
     await get(mod, "/api/tasks?docs=only");
     await get(mod, "/api/tasks?docs=hide");
     expect(sent.map((s) => s.args.docs)).toEqual(["only", "hide"]);
+  });
+  test("requests=hide leaves out his request itself; another value is a 400", async () => {
+    const store = openTasksDb(join(mkdtempSync(join(tmpdir(), "cm-api-")), "tasks.db"));
+    const add = (title: string, parentId?: number) => upsertTask(store, { project: "p", cwd: "/p", title, source: "owner", parentId }, "test", 1).task;
+    const ask = add("Make the login");
+    const piece = add("Add the form", ask.id);
+    const { sent, mod } = fakeHost((r) => listTasks(store, r.args as TasksListArgs));
+    const res = await get(mod, "/api/tasks?requests=hide");
+    expect(res.status).toBe(200);
+    expect((await res.json() as TaskPage).items.map((i) => i.id)).toEqual([piece.id]);
+    expect((await get(mod, "/api/tasks?requests=all")).status).toBe(400);
+    expect(sent).toHaveLength(1);
+    store.close();
   });
   test("limit, status, cursor and manager are validated before the host", async () => {
     const { sent, mod } = fakeHost();

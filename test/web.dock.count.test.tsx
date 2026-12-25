@@ -64,7 +64,7 @@ describe("each card counts the rows of its list", () => {
   test("Work: what waits for the team", () => {
     const step = (id: string, state: Step["state"]): Step => ({ id, text: id, state });
     const board: Board = { managerId: "m1", at: ISO, now: [], card: null, debt: [], steps: [step("T-1", "next"), step("T-2", "review"), step("T-3", "blocked"), step("T-4", "doing")] };
-    const chips = [...html(WorkBody, { board }).matchAll(/>(\d+) (?!now)[^<]*<\/button>/g)].map((m) => Number(m[1]));
+    const chips = [...html(WorkBody, { board }).matchAll(/>(?:Stuck|To check|Up next) <span class="tabular-nums">(\d+)</g)].map((m) => Number(m[1]));
     expect(workCount(board)?.n).toBe(chips.reduce((a, b) => a + b, 0));
     expect(workMeta(board, workCount(board))).toBe("waiting for the team · 1 in progress");
     expect(workCount({ ...board, steps: [] })).toBeUndefined();

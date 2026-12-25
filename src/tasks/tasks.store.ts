@@ -1,5 +1,7 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
+import type { StepFrom } from "../board/board.types.ts";
 import { projectScopes } from "../board/project.scope.ts";
+import { OWNER_REQUEST } from "../board/requests.host.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
@@ -131,14 +133,23 @@ export function listHistory(db: Database, taskId: number, before?: number, limit
   return { items: items.slice(0, limit), next: more ? items[limit - 1]!.id : null };
 }
 
+/** In a status row's `ref`, before the id of the status row it takes back: neither of the two counts as a move. */
+export const UNDONE = "undo:";
+
 /**
- * When each task last moved: a run started or ended, its status changed, or a decision was made. A task that never did is left out.
- * One query over all history, not a page of it, so later field rows cannot hide a status row.
+ * When each task last moved: a run started or ended, its status changed, or a decision was made; a move that was undone does not
+ * count. A task that never did is left out. One query over all history, not a page of it, so later field rows cannot hide a status row.
  */
 export function movedTimes(db: Database, ids: readonly number[]): Map<number, number> {
-  const rows = db.query<{ id: number; at: number }, [string]>(`WITH ids AS (SELECT value AS id FROM json_each(?1))
+  const rows = db.query<{ id: number; at: number }, [string]>(`WITH ids AS (SELECT value AS id FROM json_each(?1)),
+    moves AS (SELECT id AS row, task_id, at, field, new, ref FROM task_history
+      WHERE task_id IN (SELECT id FROM ids) AND (kind = 'status' OR (kind = 'field' AND field = 'decision'))),
+    taken AS (SELECT row, CASE
+        WHEN field = 'status' AND instr(ref, '${UNDONE}') > 0 THEN CAST(substr(ref, instr(ref, '${UNDONE}') + ${UNDONE.length}) AS INTEGER)
+        WHEN field = 'decision' AND new = 'undo' THEN json_extract(ref, '$.row') END AS undone FROM moves),
+    gone AS (SELECT row FROM taken WHERE undone IS NOT NULL UNION SELECT undone FROM taken WHERE undone IS NOT NULL)
     SELECT id, MAX(at) AS at FROM (
-      SELECT task_id AS id, at FROM task_history WHERE task_id IN (SELECT id FROM ids) AND (kind = 'status' OR (kind = 'field' AND field = 'decision'))
+      SELECT task_id AS id, at FROM moves WHERE row NOT IN (SELECT row FROM gone)
       UNION ALL SELECT task_id AS id, MAX(started_at, COALESCE(ended_at, 0)) AS at FROM task_runs WHERE task_id IN (SELECT id FROM ids)
     ) GROUP BY id`).all(JSON.stringify(ids));
   return new Map(rows.map((r) => [r.id, r.at]));
@@ -170,8 +181,23 @@ function filters(a: TasksListArgs, withStatus: boolean, shown: string | null): {
   if (a.q) { w.push("t.title LIKE ? ESCAPE '\\'"); binds.push(`%${a.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); }
   if (a.docs === "only") w.push("t.kind IN ('research','plan')");
   else if (a.docs === "hide") w.push("(t.kind IS NULL OR t.kind NOT IN ('research','plan'))");
+  if (a.requests === "hide") w.push(`t.id NOT IN (SELECT id FROM tasks WHERE ${OWNER_REQUEST})`);
   if (withStatus && a.status?.length) { w.push(`t.status IN (${a.status.map(() => "?").join(",")})`); binds.push(...a.status); }
   return { sql: w.length ? w.join(" AND ") : "1", binds };
+}
+
+/** Where each of `ids` comes from (one query): his request itself, a piece of one, a plan or research file, the notes, else the manager. */
+export function taskOrigins(db: Database, ids: readonly number[]): Map<number, StepFrom> {
+  const rows = db.query<{ id: number; source: string; own: number; pid: number | null; ptitle: string | null; pkind: string | null; pown: number | null }, [string]>(
+    `WITH o AS (SELECT id, title, kind, source, parent_id, (${OWNER_REQUEST}) AS own FROM tasks)
+      SELECT t.id, t.source, t.own, p.id AS pid, p.title AS ptitle, p.kind AS pkind, p.own AS pown FROM o t LEFT JOIN o p ON p.id = t.parent_id
+      WHERE t.id IN (SELECT value FROM json_each(?))`).all(JSON.stringify(ids));
+  return new Map(rows.map((r): [number, StepFrom] => {
+    if (r.own) return [r.id, { kind: "own" }];
+    if (r.pown) return [r.id, { kind: "request", id: r.pid!, title: r.ptitle! }];
+    if (r.pkind === "research" || r.pkind === "plan") return [r.id, { kind: "plan", title: r.ptitle! }];
+    return [r.id, { kind: r.source === "brain" ? "notes" : "manager" }];
+  }));
 }
 
 /**
@@ -198,6 +224,10 @@ export function listTasks(db: Database, a: TasksListArgs): TaskPage {
     const ids: string[] = agents ? String(agents).split(",") : [];
     return { ...rowTask(r), agentIds: ids.some((id) => shared.has(id)) ? [] : ids, lastRun: lastRun ? JSON.parse(lastRun) : null } as TaskListItem;
   });
+  if (a.requests === "hide") {
+    const origins = taskOrigins(db, items.map((i) => i.id));
+    for (const i of items) i.from = origins.get(i.id);
+  }
   const last = items.at(-1);
   const c = filters(a, false, shown);
   const counts = emptyCounts();

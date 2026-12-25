@@ -12,6 +12,8 @@ export interface TasksListArgs {
   q?: string;
   /** `only`: research and plan documents; `hide`: everything else. Absent: both. */
   docs?: "only" | "hide";
+  /** `hide`: leaves out the owner's requests themselves, and each row says where it comes from. */
+  requests?: "hide";
   /** 1-200, default 50. */
   limit?: number;
   /** `"<updatedAt>:<id>"` from the previous page's `next`. */
@@ -45,7 +47,7 @@ export interface TasksVerbs {
   "tasks.create": { args: { cwd: string; /** Absent: the task stays unassigned in todo and no manager is told. */ managerId?: string; title: string; body?: string; priority?: TaskPriority; parentId?: number; by: string }; result: { task: Task } };
   "tasks.priority": { args: { id: number; priority: TaskPriority; by: string }; result: { task: Task } };
   /** The owner moves a task to any status (board drag or Alt+←/→); `from` is the status the board showed, 409 when it moved since. */
-  "tasks.status": { args: { id: number; status: TaskStatus; from: TaskStatus; by: string }; result: { task: Task } };
+  "tasks.status": { args: { id: number; status: TaskStatus; from: TaskStatus; by: string; /** His Undo of his last move: reason and time come back too. */ undo?: true }; result: { task: Task } };
   "tasks.comment": { args: { id: number; text: string; by: string }; result: { history: TaskHistory } };
   /** `since` in epoch ms. */
   "tasks.analytics": { args: { since: number; project?: string; visible?: true }; result: TaskAnalytics };

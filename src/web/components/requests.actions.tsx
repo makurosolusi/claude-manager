@@ -136,7 +136,7 @@ export function RequestActions({ name, now, ...run }: Run & { name: string; now:
         <>
           {button(main.label, main.click, "outline")}
           {/* "Not right yet" stands beside "Done" only where the row is wide enough for both. */}
-          {kind === "accept" && button(t.act.reopen, () => go("reopen"), "ghost", "hidden @[20rem]:inline-flex @[40rem]:hidden @[56rem]:inline-flex")}
+          {kind === "accept" && button(t.act.reopen, () => go("reopen"), "ghost", "hidden @[20rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex")}
         </>
       )}
       ask={onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={point} />}

@@ -26,8 +26,8 @@ afterEach(() => setCurrentLang("en"));
 test("the whole board is Indonesian for an Indonesian owner", () => {
   setCurrentLang("id");
   const out = text(html(board)) + text(html(null)) + text(html({ ...board, now: [], steps: [], debt: [], card: null }));
-  // "Work board" is the page's name, English in both languages.
-  expect(out.replaceAll("Work board", " ")).not.toMatch(ENGLISH);
-  for (const word of ["Sekarang", "Tugas", "Dikerjakan", "Perlu dicek", "Berikutnya", "Macet", "Selesai", "Belum dirilis", "Belum diperiksa", "Tanya tentang: Halaman 1", "Memuat"]) expect(out).toContain(word);
+  // "Work board" is the page's name and "Tasks" the card's, English in both languages.
+  expect(out.replaceAll("Work board", " ").replaceAll("Tasks", " ")).not.toMatch(ENGLISH);
+  for (const word of ["Sekarang", "Tasks","Berjalan", "Perlu dicek", "Berikutnya", "Macet", "Selesai", "Belum dirilis", "Belum diperiksa", "Tanya tentang Halaman 1","Memuat"]) expect(out).toContain(word);
   expect(text(html(null, "host"))).toContain("Work board tidak bisa dibaca: host");
 });
