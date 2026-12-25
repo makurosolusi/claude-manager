@@ -4,6 +4,7 @@ import { words } from "../../lang/lang.ts";
 import type { ManagerRecord, RecoverHow } from "../../host/host.types.ts";
 import type { UiMessage } from "../../managers/transcript.read.ts";
 import { brainApi, type CheckpointResult } from "@/lib/brain.client.ts";
+import type { Loaded } from "@/lib/chat.locate.ts";
 import { continueAs, restartConnection, restartText, type ContinueMode, type RestartOutcome } from "@/lib/health.action.ts";
 import { fetchTranscript, forget, interrupt, ManagersApiError, NotConfirmedError, pin, recover, rename, sendMessage, sendUntilLanded, stop, whyOf } from "@/lib/managers.client.ts";
 import { setMode, type Mode } from "@/lib/managers.term.ts";
@@ -109,12 +110,10 @@ export function useSessionActions(id: string) {
   };
 
   // The pager's cursor, read through a ref: Locate calls loadEarlier again and again from one render, whose `earlier` is stale.
-  const cursor = useRef<{ before: number | null | undefined; loading: boolean }>({ before: undefined, loading: false });
-  /** Loads the previous page; resolves true when one came in, false when none was loaded (start reached, busy or failed). */
-  const loadEarlier = async (): Promise<boolean> => {
+  const cursor = useRef<{ before: number | null | undefined; coming: Promise<Loaded> | null }>({ before: undefined, coming: null });
+  const fetchPage = async (): Promise<Loaded> => {
     const c = cursor.current;
-    if (c.loading || c.before === null) return false;
-    c.loading = true;
+    if (c.before === null) return false;
     setEarlier((e) => ({ ...e, loading: true, error: null }));
     try {
       const page = await fetchTranscript(id, c.before);
@@ -126,12 +125,14 @@ export function useSessionActions(id: string) {
       if (e instanceof ManagersApiError && e.status === 404) {
         c.before = null;
         setEarlier((x) => ({ ...x, before: null, loading: false }));
-      } else setEarlier((x) => ({ ...x, loading: false, error: whyOf(e) }));
-      return false;
-    } finally {
-      c.loading = false;
+        return false;
+      }
+      setEarlier((x) => ({ ...x, loading: false, error: whyOf(e) }));
+      return "failed";
     }
   };
+  /** Loads the previous page. Whoever asks while one is on its way gets that one's outcome. */
+  const loadEarlier = (): Promise<Loaded> => cursor.current.coming ??= fetchPage().finally(() => { cursor.current.coming = null; });
 
   const actions: SessionActions = {
     send: (text) => {

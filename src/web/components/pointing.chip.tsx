@@ -1,10 +1,10 @@
 import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { MousePointer2, X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
-import { locateParam } from "@/lib/chat.locate.ts";
+import { askLocate } from "@/lib/chat.locate.ts";
 import { gist, previewWords } from "@/lib/chat.reply.ts";
 import { getFocusPick, onFocusPick, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
-import { isChatPath, parseHash, withParams } from "@/lib/hash.route.ts";
+import { isChatPath, parseHash } from "@/lib/hash.route.ts";
 import { splitQuote } from "@/lib/selection.actions.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
@@ -76,7 +76,7 @@ function QuoteBack({ quote, find }: { quote: string; find: string }) {
   if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span className={look}>{body}</span>;
   const go = (e: MouseEvent) => {
     const asked = e.currentTarget.closest("li")?.id.replace(/^msg-/, "");
-    if (asked) location.hash = withParams(parseHash(location.hash), { locate: locateParam({ kind: "quote", asked, words: find }) });
+    if (asked) askLocate({ kind: "quote", asked, words: find });
   };
   return <button type="button" onClick={go} aria-label={SAY().quoted(quote)} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
@@ -92,7 +92,7 @@ function RepliedTo({ reply }: { reply: ReplyQuote }) {
     </>
   );
   if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span data-reply-to={reply.id} className={look}>{body}</span>;
-  const go = () => { location.hash = withParams(parseHash(location.hash), { locate: locateParam({ kind: "msg", id: reply.id, words: reply.quote }) }); };
+  const go = () => askLocate({ kind: "msg", id: reply.id, words: reply.quote });
   return <button type="button" data-reply-to={reply.id} onClick={go} aria-label={t.toMessage(previewWords(reply.quote).slice(0, NAMED_CHARS))} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
 

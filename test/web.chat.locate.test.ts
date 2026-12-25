@@ -42,6 +42,19 @@ describe("locate", () => {
   });
 });
 
+describe("why a jump ended", () => {
+  const never = { reveal: async () => false, settle: async () => {} };
+  test("a page that could not be fetched is not a message that is gone", async () => {
+    expect(await locateImage(target, async () => "failed", never)).toBe("failed");
+  });
+  test("a jump replaced by a newer one stops without loading on", async () => {
+    let stale = false, loads = 0;
+    const load = async () => { loads++; stale = true; return true; };
+    expect(await locateImage(target, load, { ...never, stale: () => stale })).toBe("stopped");
+    expect(loads).toBe(1);
+  });
+});
+
 // A stand-in for the chat page: rows 100 px high in a scroll box whose top is at 50.
 interface FakeRow { id: string; mid?: string; text: string; marked: string[]; focused: boolean; scrolled: number }
 let rows: FakeRow[] = [];
@@ -120,6 +133,30 @@ describe("jump to the message replied to", () => {
     page(["a1", "I will look.", "msg_1"], ["a2", "The build is green.", "msg_1"]);
     await jumpTo(to("msg_1", "not on the page"), "c", none, deps);
     expect(landed()).toEqual(["a1"]);
+  });
+
+  test("the quote is found by the words as drawn, not by its markdown", async () => {
+    page(["a1", "I will look.", "msg_1"], ["a2", "Changes Click the device main", "msg_1"]);
+    await jumpTo(to("msg_1", "## Changes\n- **Click the device** `main`…"), "c", none, deps);
+    expect(landed()).toEqual(["a2"]);
+    page(["a1", "I will look.", "msg_1"], ["a2", "const a = 1;", "msg_1"]);
+    await jumpTo(to("msg_1", "```ts\nconst a = 1;\n```"), "c", none, deps);
+    expect(landed()).toEqual(["a2"]);
+  });
+
+  test("focus stays in a box he is writing in", async () => {
+    const doc = document as unknown as { activeElement: unknown };
+    for (const holds of [{ tagName: "TEXTAREA" }, { tagName: "INPUT" }, { tagName: "DIV", isContentEditable: true }]) {
+      doc.activeElement = holds;
+      page(["u1", "ship it"]);
+      expect(await jumpTo(to("u1"), "c", none, deps)).toBe(true);
+      await returnTo({ chat: "c", row: "msg-u1", top: 0 }, settle);
+      expect(landed()).toEqual([]);
+    }
+    doc.activeElement = { tagName: "BUTTON" };
+    await jumpTo(to("u1"), "c", none, deps);
+    expect(landed()).toEqual(["u1"]);
+    doc.activeElement = null;
   });
 
   test("the task filter is cleared first, as it hides rows", async () => {

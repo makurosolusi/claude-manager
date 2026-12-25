@@ -1,6 +1,7 @@
 // Where he was reading in a chat, kept per chat in this browser, so coming back continues there. A place is a few rows of the chat with how
 // far each stood from the top of the view: rows have no fixed height, and some have another id once the chat went to sleep.
 import { useEffect, useRef, useState } from "react";
+import type { Loaded } from "./chat.locate.ts";
 import { parseHash } from "./hash.route.ts";
 import { AT_BOTTOM_PX, isAtBottom } from "./stick.bottom.ts";
 
@@ -55,7 +56,7 @@ export const comesBack = (place: ChatPlace | null, o: { linked: boolean; unread:
 
 interface Scroll { ref: { current: HTMLElement | null }; hold: (where: (el: HTMLElement) => number | null) => void }
 /** Keeps and restores the reading place of one chat. `ready`: its first messages are on the page. */
-export function useChatPlace(chatId: string, scroll: Scroll, o: { ready: boolean; answer: string | null; unread: () => boolean; loadEarlier: () => Promise<boolean> }): void {
+export function useChatPlace(chatId: string, scroll: Scroll, o: { ready: boolean; answer: string | null; unread: () => boolean; loadEarlier: () => Promise<Loaded> }): void {
   const [linked] = useState(() => parseHash(location.hash).params.has("locate"));
   const now = useRef(o);
   now.current = o;
@@ -78,7 +79,7 @@ export function useChatPlace(chatId: string, scroll: Scroll, o: { ready: boolean
       if (place && comesBack(place, { linked, unread: now.current.unread(), answer: now.current.answer })) {
         const there = () => place.rows.some(([id]) => document.getElementById(id));
         for (let page = 0; live && !there() && page < BACK_PAGES; page++) {
-          if (!(await now.current.loadEarlier())) break;
+          if ((await now.current.loadEarlier()) !== true) break;
           await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
         }
         if (live && there()) scroll.hold((el) => placeTop(place, el, (id) => document.getElementById(id)));

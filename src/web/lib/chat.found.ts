@@ -2,6 +2,7 @@
 // message it belongs to, then by the words. Nothing in the chat's own rows is changed.
 import { messageAnchor } from "@/components/approval.parts.tsx";
 import { marksOf } from "../../search/search.line.ts";
+import { previewWords } from "./chat.reply.ts";
 
 /** A found message: itself, the owner's message it answers (null: none before it), and the words looked for. */
 export interface FoundTarget { message: string; near: string | null; words: string }
@@ -91,19 +92,32 @@ function quoteRow(t: QuoteTarget, rows: readonly Element[]): { row: Element; ran
 /** A message replied to: its exact id (`id` or `mid`), and what was quoted of it. */
 export interface ReplyTarget { id: string; words: string }
 
-/** The row of exactly that message, never a guess by words; among rows sharing a `mid`, the one holding the quote, else the first. */
-function replyRow(t: ReplyTarget, rows: readonly Element[]): { row: Element; ranges: Range[] } | null {
-  const own = rows.filter((r) => r.id === messageAnchor(t.id) || r.getAttribute("data-mid") === t.id);
-  const find = t.words.replace(/…$/, "");
-  for (const row of own) {
-    const r = rangeIn(row, find);
-    if (r) return { row, ranges: [r] };
+/** The quoted lines a row holds, and how many characters of the quote that is. The quote is markdown: it is looked for as drawn, else as written (code). */
+function quotedIn(row: Element, quote: string): { row: Element; ranges: Range[]; size: number } {
+  const ranges: Range[] = [];
+  let size = 0;
+  for (const line of quote.replace(/…$/, "").split("\n")) {
+    for (const find of [previewWords(line), line.trim()]) {
+      const r = find && rangeIn(row, find);
+      if (!r) continue;
+      ranges.push(r);
+      size += find.length;
+      break;
+    }
   }
-  return own[0] ? { row: own[0], ranges: [] } : null;
+  return { row, ranges, size };
 }
 
-/** Puts the keyboard where the jump landed, without scrolling again. */
+/** The row of exactly that message, never a guess by words; among rows sharing a `mid`, the one holding most of the quote, else the first. */
+function replyRow(t: ReplyTarget, rows: readonly Element[]): { row: Element; ranges: Range[] } | null {
+  const own = rows.filter((r) => r.id === messageAnchor(t.id) || r.getAttribute("data-mid") === t.id);
+  return own.map((r) => quotedIn(r, t.words)).sort((a, b) => b.size - a.size)[0] ?? null;
+}
+
+/** Puts the keyboard where the jump landed, without scrolling again; never out of a box he is writing in. */
 export function focusRow(row: Element): void {
+  const held = document.activeElement as (Element & { isContentEditable?: boolean }) | null;
+  if (held && (held.tagName === "INPUT" || held.tagName === "TEXTAREA" || held.isContentEditable)) return;
   const el = row as HTMLElement;
   el.tabIndex = -1;
   el.focus({ preventScroll: true });
