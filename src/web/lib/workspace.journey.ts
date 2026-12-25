@@ -45,7 +45,7 @@ export function progressOf(j: Journey): { percent: number | null; text: string }
   if (isOwnStep(j)) {
     const step = j.steps[0];
     // A held request's badge already says why it rests.
-    const now = j.waiting[0] ?? (j.held ? SAY().heldIdle : (step?.why ? taskWhy(step.why) : undefined) ?? j.work?.detail ?? step?.who);
+    const now = j.waiting[0] ?? (j.held ? SAY().heldIdle : (step?.why ? taskWhy(step.why) : undefined) ?? (j.work?.detail ? taskWhy(j.work.detail) : step?.who));
     return { percent: null, text: now ?? (j.total === 0 ? SAY().notStarted : journeyWord(j.state)) };
   }
   const percent = Math.round((j.done / j.total) * 100);

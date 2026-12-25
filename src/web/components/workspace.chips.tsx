@@ -78,7 +78,7 @@ function useRoles(cwd: string | undefined, on: boolean): { key: AgentKey; label:
 const Guarded = () => <ul className="list-disc space-y-1 pl-4">{STILL_GUARDED.map((g) => <li key={g}>{g}</li>)}</ul>;
 
 /** One of the three buttons: its value in words, everything in its name; a click opens its panel. `under`: a panel that opens from inside that one. */
-function OptionButton({ id, icon: Icon, name, short, state, panel, children, under }: { id?: string; icon: LucideIcon; name: string; short: string; state: string; panel: string; children: ReactNode; under?: ReactNode }) {
+function OptionButton({ id, icon: Icon, name, short, state, panel, children, under }: { id?: string; icon: LucideIcon; name: string; short: ReactNode; state: string; panel: string; children: ReactNode; under?: ReactNode }) {
   return (
     <span className="relative inline-flex min-w-0 [&>span]:min-w-0">
       <Popover label={panel} trigger={(p) => (
@@ -111,6 +111,10 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
   // There the mode's whole name matters more than the model's, so the model's goes.
   const words = optionsWords(shown.mode ? { ...shown, model: undefined } : shown);
   const all = t.all([roleName, modelName, modeName].filter(Boolean).join(", "));
+  // "Plain Claude" is cut off in a narrow box; the button's name still says it whole.
+  const roleShown = pickable?.value === "claude"
+    ? <><span className="@max-[26rem]/box:hidden">{roleName}</span><span className="hidden @max-[26rem]/box:inline">Claude</span></>
+    : roleName;
   const pickRole = (key: AgentKey) => (key === pickable?.value ? undefined : pickable?.confirm ? setTo(key) : pickable?.onPick(key));
   const pickMode = (m: PermissionMode) => (needsYes(m, lent ? null : mode.running) ? setAsking("chat") : mode.onPick(m));
   const rolePanel = pickable && (
@@ -149,7 +153,7 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
           <Popover label={t.options} trigger={(p) => (
             <Tooltip side="top" content={all} suppressed={p["aria-expanded"]}>
               <button type="button" id={id} aria-haspopup="menu" aria-label={all} {...p} className={BUTTON}>
-                {words.role && <span className="min-w-6 truncate">{words.role} ·</span>}
+                {words.role && <span className="min-w-6 truncate">{pickable?.value === "claude" ? roleShown : words.role} ·</span>}
                 <span className={words.role ? "max-w-full flex-none truncate" : "truncate"}>{words.state}</span>
                 <ChevronDown aria-hidden className="size-3 shrink-0 opacity-60" />
               </button>
@@ -169,7 +173,7 @@ export function ChatOptionsView({ role, model, mode, one = false }: { role: Role
         </>
       ) : (
         <>
-          {rolePanel && <OptionButton icon={Bot} name={t.role} short={roleName} state={roleName} panel={t.chooseRole}>{rolePanel}</OptionButton>}
+          {rolePanel && <OptionButton icon={Bot} name={t.role} short={roleShown} state={roleName} panel={t.chooseRole}>{rolePanel}</OptionButton>}
           {role && "fixed" in role && (
             <span role="note" aria-label={t.fixed(role.fixed, role.reason)} title={role.reason} className="inline-flex h-8 min-w-0 items-center gap-1 px-2 text-[13px] text-muted-foreground"><Bot aria-hidden className="size-3.5 shrink-0" /><span className="truncate">{role.fixed}</span></span>
           )}

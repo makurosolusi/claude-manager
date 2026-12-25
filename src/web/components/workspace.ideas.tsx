@@ -1,10 +1,11 @@
-import { useCallback, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Lightbulb } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { takeEscape } from "@/lib/escape.ts";
 import { deleteIdea, patchIdea, refreshIdeas, useIdeaList } from "@/lib/ideas.client.ts";
 import { keepOver, type IdeaBox } from "@/lib/ideas.use.ts";
+import { useShortWindow } from "@/lib/short.window.ts";
 import { useRoots } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
 import type { Idea, IdeaList } from "../../ideas/ideas.types.ts";
@@ -136,6 +137,7 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
 /** The open strip: search, the open ideas in his order, then the two folds. */
 export function IdeasPanel({ list, box, act, readOnly, onDeleted, onBoth }: { list: IdeaList; box: IdeaBox; act: Act; readOnly: boolean; onDeleted: (id: string) => void; onBoth: () => void }) {
   const t = SAY();
+  const short = useShortWindow();
   const [search, setSearch] = useState("");
   const [folds, setFolds] = useState({ discussed: false, deleted: false });
   const q = search.trim().toLowerCase();
@@ -143,7 +145,7 @@ export function IdeasPanel({ list, box, act, readOnly, onDeleted, onBoth }: { li
   const move = (id: string, after: string | null) => () => act(() => patchIdea(id, { after }));
   const row = { box, act, readOnly, onDeleted, onBoth };
   return (
-    <div className="max-h-[min(20rem,45dvh)] overflow-y-auto border-t px-2 py-2">
+    <div className={`${short ? "max-h-[min(20rem,28dvh)]" : "max-h-[min(20rem,45dvh)]"} overflow-y-auto border-t px-2 py-2`}>
       <input type="search" aria-label={t.search} placeholder={t.search} value={search} onChange={(e) => setSearch(e.target.value)} className={`${FIELD} mb-1 min-h-8 max-sm:min-h-11`} />
       <ul>
         {found(list.open).map((idea, i) => (
@@ -175,6 +177,14 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   const [both, setBoth] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const closeToast = useCallback(() => setDeleted(null), []);
+  /** "Discuss now" was pressed in the list: it closes once the idea is in the box, and stays when that failed. */
+  const [discussing, setDiscussing] = useState(false);
+  useEffect(() => {
+    if (!discussing || box.busy) return;
+    setDiscussing(false);
+    if (box.note?.kind !== "failed") setOpen(false);
+  }, [discussing, box.busy]);
+  const fromList: IdeaBox = { ...box, discuss: (id, undo) => { setDiscussing(true); box.discuss(id, undo); } };
   const act: Act = (work) => { setError(null); setBoth(false); box.dismiss(); work().catch((e: unknown) => setError((e as Error).message)); };
   const count = list ? list.open.length + list.discussed.length + list.deleted.length : 0;
   const failed = error ?? (box.note?.kind === "failed" ? box.note.why : null);
@@ -196,7 +206,7 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
           <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full justify-start gap-2`}>
             <Lightbulb aria-hidden className="size-3.5" />{t.strip} · {list.open.length}
           </button>
-          {open && <IdeasPanel list={list} box={box} act={act} readOnly={readOnly} onDeleted={(id) => setDeleted({ id, text: t.gone })} onBoth={() => setBoth(true)} />}
+          {open && <IdeasPanel list={list} box={fromList} act={act} readOnly={readOnly} onDeleted={(id) => setDeleted({ id, text: t.gone })} onBoth={() => setBoth(true)} />}
         </div>
       )}
       {deleted && <UndoToast toast={deleted} onClose={closeToast} onUndo={() => { setDeleted(null); act(() => patchIdea(deleted.id, { deleted: false })); }} />}

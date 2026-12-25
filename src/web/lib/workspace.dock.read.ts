@@ -13,6 +13,9 @@ const unanswered = (e: unknown): boolean => (e as { status?: unknown } | null)?.
 
 export const failOf = (e: unknown): ReadFail => ({ offline: unanswered(e), message: e instanceof FilesError ? e.serverMessage : whyOf(e) });
 
+/** He stopped the service himself, which the page already says: not a failed check of a card that has something to show. */
+const stoppedByOwner = (e: unknown): boolean => e instanceof FilesError && e.status === 503 && e.body.hostStoppedByOwner === true;
+
 export interface DockRead<T> { data: T | null; fail: ReadFail | null; okAt: number | null; reload: () => Promise<void> }
 
 /**
@@ -28,7 +31,7 @@ export function useDockRead<T>(read: () => Promise<T>, { on, ms, key = "" }: { o
       const data = await now.current();
       setState({ data, fail: null, okAt: Date.now() });
     } catch (e) {
-      setState((s) => ({ ...s, fail: failOf(e) }));
+      setState((s) => ({ ...s, fail: s.data !== null && stoppedByOwner(e) ? null : failOf(e) }));
     }
   }, []);
   useEffect(() => {
