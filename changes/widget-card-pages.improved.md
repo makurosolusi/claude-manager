@@ -1,1 +1,1 @@
-The Working now, Work, Coming up, made files and Central cards now show their lists five rows at a time, with previous and next buttons, instead of growing longer.
+The cards beside your Workspace chat now show long lists five at a time (pictures two rows), with previous and next buttons, instead of growing longer, and turning a page never skips an item or loses your place.
