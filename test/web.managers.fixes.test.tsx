@@ -5,6 +5,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { HealthItem } from "../src/server/managers.types.ts";
 import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
 import { HostDownPanel } from "../src/web/components/managers.states.tsx";
+import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
+import type { Range } from "../src/web/lib/range.ts";
 import { reasonOf } from "../src/web/lib/managers.reason.ts";
 import type { RowCtl } from "../src/web/lib/managers.row.use.ts";
 import { unifiedRows } from "../src/web/lib/managers.unified.ts";
@@ -15,6 +17,18 @@ const noop = () => {};
 const rec = { id: "shop", cwd: "/Users/dev/code/shop", projectKey: "shop", brainKey: "shop", agent: "manager", mode: "chat", pinned: false, status: "exited", transcriptPath: null,
   createdAt: "2026-11-28T10:00:00.000Z", lastEventAt: "2026-11-28T10:05:00.000Z", pid: null, restarts: [], exit: { reason: "missing-transcript", at: "2026-11-28T10:05:00.000Z" } } as unknown as ManagerRecord;
 const health = { shop: { code: "session-missing", severity: "warn", message: "", primaryAction: { label: "", verb: "recover", args: { how: "vault" } } } } as unknown as Record<string, HealthItem>;
+
+describe("breadcrumb of a manager whose name is not known", () => {
+  test("says Manager, never the raw id", () => {
+    const id = "0b9c2f4e-1111-4222-8333-944455556666";
+    for (const lang of ["en", "id"] as const) {
+      setCurrentLang(lang);
+      const html = renderToStaticMarkup(<Breadcrumb path={`/managers/${id}`} range={"7d" as Range} />);
+      expect(html).toContain(">Manager</span>");
+      expect(html).not.toContain(id);
+    }
+  });
+});
 
 describe("peek of a manager whose transcript is lost", () => {
   const [row] = unifiedRows({ managers: [rec], others: [], now: Date.parse("2026-11-28T10:06:00Z"), home: "/Users/dev" }).saved;
