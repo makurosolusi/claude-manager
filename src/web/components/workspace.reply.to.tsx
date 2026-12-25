@@ -91,9 +91,9 @@ export function ReplyStrip({ chat, name, topics }: { chat: string; name: string;
   const { task } = ref;
   const topic = task === undefined ? undefined : topicOfStep(topics, String(task));
   return (
-    <div role="group" aria-label={`${t.strip} ${to}${task === undefined ? "" : `, ${replyTaskName(task, topic)}`}`} onKeyDown={onKey} className="flex min-w-0 items-center gap-1">
+    <div role="group" aria-label={`${t.strip} ${to}${task === undefined ? "" : `, ${replyTaskName(task, topic)}`}`} onKeyDown={onKey} className="mb-1.5 flex min-w-0 items-center gap-1">
       <p className="min-w-0 flex-1 truncate border-l-2 pl-2.5 text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">{t.strip} {to}:</span>{task !== undefined && <> <ReplyTask task={task} topic={topic} className="inline-flex max-w-1/2 align-bottom" /></>} {previewWords(ref.part ?? ref.text)}
+        <span className="font-medium text-foreground">{t.strip} {to}:</span>{task !== undefined && <> <ReplyTask task={task} topic={topic} className="inline-flex max-w-1/2 align-bottom" /> ·</>} {previewWords(ref.part ?? ref.text)}
       </p>
       <Tooltip side="top" content={t.never}>
         <button type="button" onClick={drop} aria-label={t.never} className={`inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 ${TOUCH}`}>

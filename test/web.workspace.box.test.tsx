@@ -14,6 +14,10 @@ const attach = { items: [], notice: null, add: async () => {}, remove: noop, cle
 const box = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(WorkspaceComposer, {
   managerId: "m1", allowQuestion: true, onSend: noop, working: false, onStop: noop, onNewChat: noop, meta: EMPTY_META, attach, placeholder: "Reply", ...over,
 } as never));
+test("what goes above the box stands directly on it", () => {
+  expect(box({ above: createElement("i", { id: "above" }) })).toContain('<i id="above"></i><div class="group/composer ');
+});
+
 /** The buttons on screen: menus are popovers, closed until opened, and parked triggers are hidden from everyone. */
 const onScreen = (html: string): string[] => {
   let depth = 0, out = "";

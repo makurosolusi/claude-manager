@@ -167,6 +167,8 @@ interface Props {
   onBrowse?: () => void;
   /** Told the box's text on every change (the new-chat page carries it into the folder Open folder lands on). */
   onDraft?: (text: string) => void;
+  /** Sits directly on the box, under the ideas row (the reply that waits to be sent). */
+  above?: ReactNode;
 }
 
 /** Text a fill takes over or goes in front of. */
@@ -179,7 +181,7 @@ export const escapeDoes = (s: { list: boolean; working: boolean; waiting: boolea
   s.list ? "close-list" : s.working && !s.waiting ? "stop" : null;
 
 /** claude.ai-style composer: auto-growing box, attachments, `/` menu, one row of controls (+, camera, Options, voice, Send / Stop). */
-export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside }: Props) {
+export function WorkspaceComposer({ managerId, onSend, draftKey, working, waiting = false, onStop, onSendNow, onNewChat, meta, attach, fill, insert, options, placeholder, blockedReason, starting = false, onBrowse, onDraft, allowQuestion = false, outside, onAside, above }: Props) {
   const readOnly = useWriteMode() === false;
   const [question, setQuestion] = useState(false);
   const [text, setText] = useState(() => initialDraftText(draftKey));
@@ -333,6 +335,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       <MentionDropZone {...drag} />
       {lists.node}
       <IdeasStrip box={ideas} readOnly={readOnly} />
+      {above}
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
