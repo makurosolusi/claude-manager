@@ -90,7 +90,15 @@ export interface ConnResult {
  * `<appDir>/claude-connection.state.json`; written by the host only. `current` is the sticky connection: new spawns use it
  * while it is usable, so a session never flaps back to the top entry on its own.
  */
-export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult>; quotas?: Record<string, ConnQuota & { fp: Fingerprint }> }
+export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult>; quotas?: Record<string, ConnQuotaRecord> }
+
+/** The share of a quota the owner was warned at. */
+export type ConnWarnLevel = 80 | 95;
+/** The kept quota of one entry's token: the latest numbers, the recent readings (for the forecast) and the warning sent. */
+export type ConnQuotaRecord = ConnQuota & { fp: Fingerprint; readings?: ConnQuotaReading[]; warned?: ConnWarnLevel };
+export interface ConnQuotaReading { at: number; used: number }
+/** What a proxy's usage answer says (connection.quota.ts). */
+export interface ConnUsage { used: number; limit: number }
 
 /** The latest quota numbers a refusal carried, per connection; `resetsAt` null when it gave none. */
 export interface ConnQuota { used: number; inFlight: number; limit: number; resetsAt: string | null; at: string }
@@ -152,8 +160,8 @@ export interface ConnEntryView {
   /** First 401/403 on this token, if any. */
   expiredAt: string | null;
   usedBy: ConnUsedBy;
-  /** Proxy quota polling is not done (owner order): always "unknown". */
-  quota: "unknown";
+  /** From the proxy's usage answer while a chat runs on it (host/connection.quota.watch.ts); "unknown" without one. */
+  quota: "unknown" | { usedPct: number; left: number; limit: number; at: string };
   /** An earlier entry with the same token (compared by full hash) or the same login, or null: offer Merge or Replace. */
   duplicateOf: { id: string; name: string } | null;
 }

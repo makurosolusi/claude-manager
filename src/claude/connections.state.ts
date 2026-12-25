@@ -5,7 +5,7 @@ import { CliError } from "../cli.error.ts";
 import { writeSecretFile } from "./connection.file.ts";
 import { entryFp } from "./connection.fingerprint.ts";
 import { readList } from "./connection.store.ts";
-import type { ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnQuota, ConnResult, ConnStateFile } from "./connections.types.ts";
+import type { ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnQuota, ConnQuotaRecord, ConnResult, ConnStateFile, ConnUsage, ConnWarnLevel } from "./connections.types.ts";
 
 // Health of each connection, `<appDir>/claude-connection.state.json`, marked only from real errors and written only by
 // the host (the one decider). A record applies only while its fingerprint equals the entry's current token: replacing a
@@ -123,8 +123,68 @@ export function noteQuota(e: ConnEntry, quota: ConnQuota): void {
   const fp = entryFp(e);
   if (fp === null) return;
   const state = readState();
-  state.quotas = { ...state.quotas, [e.id]: { ...quota, fp } };
+  const prev = state.quotas?.[e.id];
+  const { readings, warned } = prev?.fp === fp ? prev : {};
+  state.quotas = { ...state.quotas, [e.id]: { ...quota, fp, ...(readings ? { readings } : {}), ...(warned ? { warned } : {}) } };
   writeState(state);
+}
+
+/** The kept quota of `e`'s current token, or null. */
+export function quotaNow(e: ConnEntry, state: ConnStateFile): ConnQuotaRecord | null {
+  const q = state.quotas?.[e.id];
+  return q && q.fp === entryFp(e) ? q : null;
+}
+
+export const quotaKept = (e: ConnEntry): ConnQuotaRecord | null => quotaNow(e, readState());
+
+/** Host only: the warning level the owner was last told about for `e`'s token; null = none. */
+export function setQuotaWarned(e: ConnEntry, level: ConnWarnLevel | null): void {
+  const state = readState();
+  const q = quotaNow(e, state);
+  if (!q || (q.warned ?? null) === level) return;
+  if (level === null) delete q.warned;
+  else q.warned = level;
+  writeState(state);
+}
+
+/** A reading is kept at most this often, for this long. */
+export const READING_EVERY_MS = 5 * 60_000;
+export const READING_KEEP_MS = 3 * 3_600_000;
+/** A quota mark ends with this share left, and is held under `QUOTA_HELD_SHARE`; in between it stays as it is. */
+const QUOTA_BACK_SHARE = 0.1;
+const QUOTA_HELD_SHARE = 0.05;
+/** How long a reading of an empty quota holds its mark: longer than the time to the next reading of a marked entry. */
+export const QUOTA_LEASE_MS = 15 * 60_000;
+
+/**
+ * Host only: keeps a usage reading of `e` and makes its quota mark follow what is really left, not the claimed reset:
+ * "back" when a live mark ended, "held" when one is held, null otherwise.
+ */
+export function quotaRead(e: ConnEntry, q: ConnUsage, now = new Date()): "back" | "held" | null {
+  const fp = entryFp(e);
+  if (fp === null) return null;
+  const state = readState();
+  const prev = quotaNow(e, state);
+  const at = now.getTime();
+  // A lower count is a reset or a raise: what came before says nothing about the speed now.
+  const dropped = !!prev && q.used < prev.used;
+  const readings = dropped ? [] : (prev?.readings ?? []).filter((r) => at - r.at <= READING_KEEP_MS);
+  const last = readings.at(-1);
+  if (!last || at - last.at >= READING_EVERY_MS) readings.push({ at, used: q.used });
+  state.quotas = { ...state.quotas, [e.id]: { used: q.used, limit: q.limit, inFlight: 0, resetsAt: null, at: now.toISOString(), fp, readings, ...(prev?.warned ? { warned: prev.warned } : {}) } };
+  const mark = state.entries[e.id];
+  const share = (q.limit - q.used) / q.limit;
+  let outcome: "back" | "held" | null = null;
+  if (mark?.quota && mark.fp === fp && mark.status === "exhausted" && mark.until) {
+    const until = Date.parse(mark.until);
+    if (share >= QUOTA_BACK_SHARE) outcome = until > at && clearMarks(state, e, true, now) ? "back" : null;
+    else if (share < QUOTA_HELD_SHARE) {
+      mark.until = new Date(Math.max(until, at + QUOTA_LEASE_MS)).toISOString();
+      outcome = "held";
+    }
+  }
+  writeState(state);
+  return outcome;
 }
 
 /** The result record of `e` for its current token, or null (none yet, or recorded for an older token). */

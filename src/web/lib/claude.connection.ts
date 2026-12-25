@@ -2,6 +2,8 @@ import type {
   ConnBackupView, ConnHistoryView, ConnectionsInput, ConnectionsView, ConnEntryInput, ConnEntryView, ConnMode, ConnTestResult,
 } from "../../claude/connections.types.ts";
 import { parseBaseUrl } from "../../claude/connection.parse.ts";
+import { shortTokens } from "../../claude/connection.tokens.ts";
+import { currentLang, words } from "../../lang/lang.ts";
 import { ApiRequestError, withQuery } from "./api.client.ts";
 import { getSession, loadSession, sendJson } from "./api.write.ts";
 
@@ -129,6 +131,21 @@ export function sameAccountNote(entries: readonly ConnEntryView[], id: string): 
 /** What helps on a dead entry, under its row. */
 export const deadHelp = (e: ConnEntryView): string =>
   e.health.reason === "billing" ? "Top up the balance; it is checked again by itself." : "The token was refused. Replace it here; it stays red until you do.";
+const QUOTA_SAY = words(
+  { out: "Quota used up", line: (pct: number, left: string, at: string) => `Quota: ${pct}% used, ${left} left (${at})` },
+  { out: "Kuota habis", line: (pct: number, left: string, at: string) => `Kuota: ${pct}% terpakai, sisa ${left} (${at})` },
+);
+/** "14:05", with the day ahead when it is not from today: an idle connection is not asked again, so its number ages. */
+function readAt(iso: string, now: number): string {
+  const d = new Date(iso), today = new Date(now);
+  if (d.toDateString() === today.toDateString()) return clock(iso);
+  const year = d.getFullYear() === today.getFullYear() ? {} : { year: "numeric" as const };
+  return `${d.toLocaleDateString(currentLang() === "id" ? "id-ID" : undefined, { day: "numeric", month: "short", ...year })}, ${clock(iso)}`;
+}
+/** "Quota: 82% used, 720k left (14:05)"; null without a usage reading. */
+export const quotaText = (e: ConnEntryView, now = Date.now()): string | null =>
+  e.quota === "unknown" ? null : QUOTA_SAY().line(e.quota.usedPct, shortTokens(e.quota.left, currentLang()), readAt(e.quota.at, now));
+
 /** The one state chip of an entry: No balance left or Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
 export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
   const h = e.health;
@@ -136,6 +153,8 @@ export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone;
     if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: `Expired at ${clock(e.expiredAt)}` };
   if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "No balance left" : "Expired or rejected" };
   if (h.status === "exhausted" && h.reason === "server") return { tone: "warning", text: "Claude servers failing; retrying by itself" };
+  // With a usage reading the claimed reset time is not trusted: the mark follows what is left.
+  if (h.status === "exhausted" && h.quota && e.quota !== "unknown") return { tone: "warning", text: QUOTA_SAY().out };
   if (h.status === "exhausted") return { tone: "warning", text: h.until ? `Exhausted until ${clock(h.until)}` : "Exhausted" };
   if (active && e.connected === false) return { tone: "danger", text: `Failing: ${e.lastError?.class ?? "error"}` };
   if (active && e.connected === true) return { tone: "success", text: "Connected" };
