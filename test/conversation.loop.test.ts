@@ -43,6 +43,7 @@ describe("conversation loop", () => {
     expect(h.state()).toBe("off");
     expect(allReleased()).toBe(true);
     expect(fx.contexts[0]!.closed).toBe(true);
+    await advance(0); // a write goes out a tick later: it first waits for current data
     expect(fx.puts).toEqual([{ scope: "web", managerId: M, on: true }, { scope: "web", managerId: M, on: false }]); // on for the talk, off again after
     expect(h.notes.at(-1)).toBe(CONV_SAY.stopped);
   });

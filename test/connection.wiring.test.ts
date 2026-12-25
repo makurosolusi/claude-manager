@@ -226,6 +226,45 @@ describe("the learned window of a chat's connection", () => {
   });
 });
 
+describe("quota warnings in the wiring", () => {
+  test("a running chat's entry: one notice and one Telegram message at 80% and at 95%, taken back by a reset", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const recs = [rec("m1", "a", 1)];
+    const reg = { useConnections: () => undefined, list: () => recs, lastTurnUuid: () => null, noteTurn: () => undefined, workerControl: () => ({ workers: { list: () => [] } }) };
+    let clock = Date.parse("2026-12-25T03:00:00Z");
+    let used = 0;
+    const notices = new Map<string, string>();
+    const raised: string[] = [];
+    const tg: string[] = [];
+    const w = wireConnections(reg as never, {
+      notify: () => undefined, log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {},
+      probe: async () => ({ ok: true, message: "", fp: null, latencyMs: 1, errorClass: null }),
+      watchStore: { read: () => ({}), write: () => undefined }, reapply: async () => undefined,
+      watch: { refresh: async () => ({ added: [], latestChanged: [], ran: false }), latest: () => ({}), tiers: async () => ({ tiers: { think: "a", work: "w", basic: "b" }, auto: {} }) },
+      notice: (code, message) => void (notices.set(code, message), raised.push(message)),
+      withdraw: (code) => void notices.delete(code),
+      telegram: (_title, body) => void tg.push(body),
+      quota: { fetch: (async () => new Response(JSON.stringify({ used, limit: 100 }))) as unknown as typeof fetch, parse: (b) => b as { used: number; limit: number }, now: () => clock },
+    });
+    const at = async (pct: number) => {
+      used = pct;
+      clock += 5 * 60_000;
+      w.expiryTick();
+      await Bun.sleep(20);
+    };
+    await at(80);
+    await at(82);
+    expect([raised.length, tg.length]).toEqual([1, 1]);
+    await at(95);
+    await at(97);
+    expect([raised.length, tg.length, notices.size]).toEqual([2, 2, 1]);
+    expect(tg.map((t) => t.match(/\d+%/)![0])).toEqual(["80%", "95%"]);
+    await at(5);
+    expect([raised.length, tg.length, notices.size]).toEqual([2, 2, 0]);
+    w.dispose();
+  });
+});
+
 describe("outage alerts in the wiring", () => {
   test("an all-fail park alerts once (a second one is deduped) and the heal is told once", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);

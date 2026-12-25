@@ -19,7 +19,8 @@ Put one shared store under the unchanged `useApi`, save an allow-listed part of 
 - **Never shown from an earlier visit** (skeleton until fresh): `/api/approvals*`, `/api/needs`, `/api/policy*`, `/api/privacy`, `/api/session`, devices, shells, browser state, Claude auth and connections.
 
 **D2 Last view.** IndexedDB, not localStorage: localStorage is small and already holds prefs such as `cm-workspace-sidebar`.
-- Database `cm-view`: 4 MB total, 512 KB per entry, 7 days (24 h on a paired device).
+- Database `cm-view`: 4 MB total, 512 KB per entry, 24 h on every device.
+- A reader that is not on this computer (a paired device, or anything but loopback on the dashboard's own port, such as an ssh tunnel on another port) keeps no chat list. A tunnel on the same port cannot be told from this computer, so no chat name, title or label is kept anywhere, nor the name the owner calls a manager by (a row shows its usual nickname until it is read).
 - The server puts a boot tag into `/`, which is served only after the gate and `no-cache` (`src/server/app.shell.ts:34-42`): version, schema, viewer key, privacy flag. Never the token. Any mismatch drops the stored data.
 - Viewer key = hash of host name, home folder and device id (or "local"), because one localhost port can be a tunnel to another machine.
 - Privacy on: clear, show nothing, store nothing.
@@ -30,7 +31,7 @@ Put one shared store under the unchanged `useApi`, save an allow-listed part of 
 
 **D3 Queue.** `src/web/main.tsx:9` already wraps `window.fetch`, so one place covers `useApi`, `getJson`, `call` and about 30 raw `fetch` sites.
 - At most 5 GETs at once, at most 2 of them low priority. One of the six HTTP/1.1 connections stays free for writes.
-- Writes and streams bypass the queue.
+- Writes, keepalive requests, streams, `/api/session`, `/api/meta` and anything outside `/api/` bypass the queue.
 - Long-lived: one WebSocket per page (outside the six). On demand: `/api/remotes/events`, the browser video stream, the live speech socket.
 
 **D4 Bundle.** The binary build already sets `splitting: true` (`scripts/build.ts:64`), but pages are static imports (`src/web/app.routes.tsx`), so there is nothing to split.
@@ -54,6 +55,8 @@ Files: `test/app.assets.proof.test.ts` (new; F7 replaces it).
 - (d) `metafile: true` prints the 30 largest modules.
 
 Test: `bun test test/app.assets.proof.test.ts`. If (a) fails: use `src/web/main.tsx` as entry and write the HTML ourselves.
+
+Result (25 Dec, macOS, Bun 1.4.2, not the pinned 1.4.5): (a)-(d) hold. The script is one 4.5 MB chunk (gzip 1.47 MB, br 1.11 MB) until F8 splits the pages; CSS is 277 KB (gzip 39 KB); `minChunkSize: 16384` changes nothing yet. Largest scripts: react-dom 208 KB, tailwind-merge 30 KB, `settings.registry.ts` 23 KB.
 
 ### F1 Shared store (installable alone)
 Files: `src/web/lib/api.store.ts` (new), `src/web/lib/api.client.ts`, `test/api.store.test.ts` (new).
@@ -110,7 +113,7 @@ clearView(): Promise<void>
 Files: `src/web/lib/net.queue.ts` (new), `src/web/main.tsx`, `test/net.queue.test.ts` (new).
 ```ts
 createQueue(send: typeof fetch, o: { max: 5; maxLow: 2 }): typeof fetch
-priorityOf(path: string, init?: RequestInit): "high" | "low"
+priorityOf(url: string): "high" | "low"
 ```
 - Low: whatsnew, feedback, update, companion, usage. A slot frees when headers arrive for streams, when the body ends otherwise.
 - Tests: order, limits, abort removes a queued item, a failure frees its slot, writes and streams bypass.

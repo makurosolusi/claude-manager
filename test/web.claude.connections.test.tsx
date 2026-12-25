@@ -5,7 +5,8 @@ import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/cla
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
 import { ConnectionRow, priceText, type ConnRowFacts, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
 import { applyDetect, ConnectionFormDialog, retype, wireOf } from "../src/web/components/claude.connections.form.tsx";
-import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, quotaText, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { movedText, switchText } from "../src/web/lib/claude.connection.history.ts";
 
 // test-only fixtures; the token below must never appear in any output
@@ -85,6 +86,27 @@ describe("connection row", () => {
     expect(unknown).not.toContain("Reads images");
     expect(unknown).not.toContain("No images");
     expect(row(entry())).not.toContain("Reads images"); // absent = unknown
+  });
+
+  test("quota: a row line once read, and an empty one says so instead of the claimed time", () => {
+    const quota = { usedPct: 82, left: 720_000, limit: 4_000_000, at: "2026-12-25T07:05:00.000Z" };
+    const health = { status: "exhausted" as const, until: "2026-12-25T08:00:00.000Z", reason: "rate_limit" as const, quota: true as const };
+    const now = Date.parse(quota.at);
+    const later = now + 3 * 86_400_000;
+    expect(quotaText(entry({ quota }), now)).toBe(`Quota: 82% used, 720k left (${clock(quota.at)})`);
+    // an idle connection is not asked again: an older reading says its day
+    const day = (locale?: string) => new Date(quota.at).toLocaleDateString(locale, { day: "numeric", month: "short" });
+    expect(quotaText(entry({ quota }), later)).toBe(`Quota: 82% used, 720k left (${day()}, ${clock(quota.at)})`);
+    expect(quotaText(entry())).toBeNull();
+    expect(stateChip(entry({ quota, health }), false).text).toBe("Quota used up");
+    expect(stateChip(entry({ health }), false).text).toBe(`Exhausted until ${clock(health.until)}`);
+    setCurrentLang("id");
+    try {
+      expect(quotaText(entry({ quota }), later)).toBe(`Kuota: 82% terpakai, sisa 720 rb (${day("id-ID")}, ${clock(quota.at)})`);
+      expect(stateChip(entry({ quota, health }), false).text).toBe("Kuota habis");
+    } finally {
+      setCurrentLang("en");
+    }
   });
 
   test("estimated price line for a mapped non-Claude model; none when null or unknown; OpenAI and model badges stay", () => {

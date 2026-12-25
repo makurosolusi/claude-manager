@@ -6,8 +6,8 @@ import { duplicatesOf, entryFp } from "./connection.fingerprint.ts";
 import { connectionPath, loadList, parseListText, writeList, type LoadedList } from "./connection.store.ts";
 import { daysUntil, expiryWarnings, pickConnection } from "./connections.pick.ts";
 import { settingsEnvFindings } from "./connections.settings.ts";
-import { healthNow, readState, resultNow } from "./connections.state.ts";
-import type { ConnBackupView, ConnEntry, ConnectionsView, ConnEntryView, ConnResult, ConnUsedBy } from "./connections.types.ts";
+import { healthNow, quotaNow, readState, resultNow } from "./connections.state.ts";
+import type { ConnBackupView, ConnEntry, ConnectionsView, ConnEntryView, ConnQuotaRecord, ConnResult, ConnUsedBy } from "./connections.types.ts";
 
 // What the API and the CLI show of the connection list: fingerprints, health, expiry; never a token value.
 
@@ -49,12 +49,18 @@ export function entryPrice(e: ConnEntry, estimate: (model: string) => Rates | un
 export const connectedOf = (r: ConnResult | null): boolean | null =>
   !r || (!r.lastOk && !r.lastError) ? null : Boolean(r.lastOk && (!r.lastError || r.lastOk >= r.lastError.at));
 
+/** The quota shown: only from usage readings, so an entry known from a refusal alone looks as before. */
+export function quotaView(q: ConnQuotaRecord | null): ConnEntryView["quota"] {
+  if (!q?.readings?.length || q.limit <= 0) return "unknown";
+  return { usedPct: Math.min(100, Math.floor((q.used / q.limit) * 100)), left: Math.max(0, q.limit - q.used), limit: q.limit, at: q.at };
+}
+
 /** One entry as shown. */
-export function entryView(e: ConnEntry, health: ConnEntryView["health"], result: ConnResult | null, usedBy: ConnUsedBy, now = new Date(), duplicateOf: ConnEntryView["duplicateOf"] = null, deps: EntryFactsDeps = {}): ConnEntryRow {
+export function entryView(e: ConnEntry, health: ConnEntryView["health"], result: ConnResult | null, usedBy: ConnUsedBy, now = new Date(), duplicateOf: ConnEntryView["duplicateOf"] = null, deps: EntryFactsDeps = {}, quota: ConnQuotaRecord | null = null): ConnEntryRow {
   return {
     id: e.id, name: e.name, kind: e.kind, baseUrl: e.baseUrl ?? null, fingerprint: e.kind === "token" ? entryFp(e) : null, tokenSetAt: e.tokenSetAt,
     expiresOn: e.expiresOn ?? null, api: e.api ?? "anthropic", models: e.models ?? null, expiresInDays: e.expiresOn ? daysUntil(e.expiresOn, now) : null, health,
-    connected: connectedOf(result), lastOk: result?.lastOk ?? null, lastError: result?.lastError ?? null, expiredAt: result?.first401At ?? null, usedBy, quota: "unknown", duplicateOf,
+    connected: connectedOf(result), lastOk: result?.lastOk ?? null, lastError: result?.lastError ?? null, expiredAt: result?.first401At ?? null, usedBy, quota: quotaView(quota), duplicateOf,
     vision: entryVision(e, deps.caps ?? EMPTY_CAPS), price: entryPrice(e, deps.estimate),
     ...(e.paused ? { paused: true as const } : {}),
   };
@@ -75,7 +81,7 @@ export function viewOfLoaded({ list, text, etag }: LoadedList, cwd: string | nul
     mode: list.mode, preferred: list.preferred ?? null, setAt: text === undefined ? null : list.setAt || null, source: text === undefined ? null : list.source,
     entries: list.entries.map((e) => {
       const u = used[e.id] ?? nobody();
-      return entryView(e, healthNow(e, state, now), resultNow(e, state), { ...u, host: u.host || pick.entry?.id === e.id }, now, dups.get(e.id) ?? null, facts);
+      return entryView(e, healthNow(e, state, now), resultNow(e, state), { ...u, host: u.host || pick.entry?.id === e.id }, now, dups.get(e.id) ?? null, facts, quotaNow(e, state));
     }),
     usedByKnown: usedBy !== null, active: pick.entry?.id ?? null, allUnusable: pick.allUnusable, expiry: expiryWarnings(list, now), etag,
     envApiKey: Boolean(process.env.ANTHROPIC_API_KEY), settingsEnv: settingsEnvFindings(cwd),

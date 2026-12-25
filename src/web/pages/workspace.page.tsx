@@ -57,18 +57,20 @@ const SAY = words(
   {
     empty: "No projects yet", emptyLine: "Open a folder or create a new project to chat about it. Projects where you already used Claude Code show up here too.",
     openFolder: "Open folder…", newProject: "New project…", tasks: "Tasks", chat: "Chat", newChat: "New chat", retry: "Retry", dismiss: "Dismiss", renameWhat: "rename the chat", nextWhat: "go on in a new chat",
-    refresh: (why: string) => `Could not refresh the project list: ${why}`, couldnt: (what: string, why: string) => `Could not ${what}: ${why}`,
+    noProject: "This project is not available", noProjectLine: "It may have been moved or removed.", openProject: (name: string) => `Open ${name}`,
+    refresh: (why: string) => `Could not refresh the project list: ${why}`, refreshChats: (why: string) => `Could not refresh the chat list: ${why}`, couldnt: (what: string, why: string) => `Could not ${what}: ${why}`,
   },
   {
     empty: "Belum ada proyek", emptyLine: "Buka folder atau buat proyek baru untuk mengobrol tentangnya. Proyek yang sudah pernah Anda pakai dengan Claude Code juga muncul di sini.",
     openFolder: "Buka folder…", newProject: "Proyek baru…", tasks: "Tugas", chat: "Chat", newChat: "Chat baru", retry: "Coba lagi", dismiss: "Tutup", renameWhat: "mengganti nama chat", nextWhat: "lanjut di chat baru",
-    refresh: (why) => `Daftar proyek tidak bisa disegarkan: ${why}`, couldnt: (what, why) => `Tidak bisa ${what}: ${why}`,
+    noProject: "Proyek ini tidak tersedia", noProjectLine: "Mungkin sudah dipindah atau dihapus.", openProject: (name) => `Buka ${name}`,
+    refresh: (why) => `Daftar proyek tidak bisa disegarkan: ${why}`, refreshChats: (why) => `Daftar chat tidak bisa disegarkan: ${why}`, couldnt: (what, why) => `Tidak bisa ${what}: ${why}`,
   },
 );
 
 /** `#/workspace?root=<id>&chat=<managerId>`: a claude.ai-like chat over the manager chat, for people who do not use a terminal. */
 export function WorkspacePage({ params }: Pick<PageProps, "params">) {
-  const { roots, error, refreshError, reload } = useRoots();
+  const { roots, error, refreshError, reload, fresh: rootsFresh, readFailed } = useRoots();
   const rootId = params.get("root");
   const chat = params.get("chat") ?? undefined;
   const first = usePhoneFirst(usePhone(), chat);
@@ -85,30 +87,43 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   // A list from memory can show a chat, not say that one is gone: that waits for this visit's read (`fresh`).
   const lastKnown = !!lastChat && recents.live.some((m) => m.id === lastChat && !isCentralRow(m));
-  const restoring = !!lastChat && !lastKnown && !recents.fresh;
+  // A bare link stays loading until it is settled where it lands. Once its new-chat box is shown, a later read moves nothing.
+  const landed = useRef(false);
+  if (!bare) landed.current = false;
+  const restoring = bare && !landed.current && !!root && ((!rootsFresh && !refreshError) || lastKnown || (!!lastChat && !recents.fresh && !recents.failure));
+  // Waiting on a read that failed: it is not waited for again.
+  const listRead = recents.fresh || !!recents.failure;
   // Central has its own page: a link to its chat goes there, and it is never remembered as a project's chat.
   const managers = recents.all ?? recents.live;
   const central = isCentralChat(chat, managers);
   // Until the list is read, a link that jumps to a message waits: the chat would use the jump up before the page changes.
-  const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !recents.fresh);
+  const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !listRead);
   // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
-  const linkOnly = !!chat && !central && !!roots && !roots.some((r) => r.id === rootId);
+  const linkOnly = !!chat && !central && rootsFresh && !!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
-  const finding = linkOnly && (!!ownRoot || !recents.fresh);
+  // A project the list from memory does not have may be new: a link to it waits for the read, or for its failure.
+  const unlisted = !central && !rootsFresh && !roots?.some((r) => r.id === rootId);
+  const unknownRoot = (!!rootId || !!chat) && unlisted && !readFailed;
+  // The read failed and the link's project is not among the kept ones: the one shown instead takes nothing from this link.
+  const elsewhere = !!rootId && unlisted && readFailed;
+  // The read succeeded and has no such project: said so, never another project's new chat in its place.
+  const absent = !chat && !!rootId && !!root && rootsFresh && !roots!.some((r) => r.id === rootId);
+  const here = elsewhere || absent ? undefined : root;
+  const finding = unknownRoot || (elsewhere && !chat) || (linkOnly && (!!ownRoot || !listRead));
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
-    if (!root || !roots || finding) return;
-    if (!bare) { rememberRoot(root.id); rememberChat(root.id, central ? null : chat ?? null); return; }
+    if (!root || !roots || finding || absent || (!rootsFresh && !refreshError)) return;
+    if (!bare) { if (rootsFresh) { rememberRoot(root.id); rememberChat(root.id, central ? null : chat ?? null); } return; }
     if (!lastChat) return;
+    if (lastKnown) { if (!landed.current) location.replace(workspaceHref(root.id, lastChat)); }
     // A chat that was deleted since is forgotten instead of opened, and so is Central's.
-    if (lastKnown) location.replace(workspaceHref(root.id, lastChat));
-    else if (recents.fresh) rememberChat(root.id, null);
-  }, [root?.id, roots, bare, chat, central, lastChat, lastKnown, recents.fresh, finding]);
+    else if (recents.fresh && rootsFresh) rememberChat(root.id, null);
+  }, [root?.id, roots, rootsFresh, refreshError, bare, chat, central, lastChat, lastKnown, recents.fresh, finding, absent]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
   // A read-only dashboard has no token for the files routes (decision 2): no panel there.
-  const showPanel = !readOnly && !!root && !!roots;
+  const showPanel = !readOnly && !!here && !!roots;
   const changes = useChanges(root?.id, showPanel);
   const [mention, setMention] = useQuoteInsert();
   usePanelLink(ctl, root?.id, params);
@@ -134,9 +149,10 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
     if (!opened || !roots) return;
     const r = rootForOpened(roots, opened);
     if (r) location.replace(workspaceHref(r.id));
+    else if (!rootsFresh) return;
     else if (reloadedFor.current !== opened) { reloadedFor.current = opened; reload(); }
     else setUnfound(opened);
-  }, [opened, roots, reload]);
+  }, [opened, roots, rootsFresh, reload]);
   // Until the opened folder is known the page still points at the previous project: wait instead of offering a chat there.
   const awaitingOpen = openPending(opened, unfound, !!refreshError);
   // The new-chat draft goes with an Open folder to the folder it lands on; an abandoned one is dropped (see DraftCarry).
@@ -180,19 +196,26 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
 
   const browse = showPanel ? () => { ctl.setTab("files"); ctl.setOpen(true); } : undefined;
 
-  const tasksView = place !== "off" && <TasksView params={params} root={root} recents={recents} readOnly={readOnly} roots={roots} />;
+  const tasksView = place !== "off" && <TasksView params={params} root={here} recents={recents} readOnly={readOnly} roots={roots} />;
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
     : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring || finding || awaitingOpen || toCentral) body = <ConnectingSkeleton />;
+  else if (absent) body = (
+    <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
+      <h2 className="text-lg font-medium">{SAY().noProject}</h2>
+      <p className="text-sm text-muted-foreground">{SAY().noProjectLine}</p>
+      <a href={workspaceHref(root!.id)} className={`${CTA} bg-primary text-primary-foreground`}>{SAY().openProject(root!.name)}</a>
+    </div>
+  );
   else if (tasksTab) body = <TasksPanel place="full" params={params}>{tasksView}</TasksPanel>;
   else if (requestsTab) body = <RequestsScreen project={root?.id} readOnly={readOnly} askHref={() => closeHref(params)} backHref={closeHref(params)} params={params}
     viewHref={(extra) => workspaceHref(params.get("root") ?? undefined, chat, { view: "requests", ...extra })} />;
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
   else if (chat && wantsReopen(params) && recents.fresh && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">{SAY().empty}</h2>
@@ -207,11 +230,14 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       )}
     </div>
   );
-  else body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
+  else {
+    landed.current = bare;
+    body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
+  }
 
   const header = chatHeader(!tasksTab && !requestsTab && !termId && central,
-    tasksTab ? SAY().tasks : requestsTab ? REQUESTS_NAME().requests : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat ? SAY().chat : SAY().newChat,
-    awaitingOpen || finding ? undefined : root?.name);
+    tasksTab ? SAY().tasks : requestsTab ? REQUESTS_NAME().requests : live ? chatTitle(live) : termId ? recents.terminal?.find((o) => o.sessionId === termId)?.title ?? TERMINAL_UNTITLED : chat || absent ? SAY().chat : SAY().newChat,
+    awaitingOpen || finding || absent ? undefined : root?.name);
   return (
     <WorkspaceFrame
       open={open}
@@ -223,13 +249,18 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       chat={chatMenu()}
       newChatHref={workspaceHref(root?.id)}
       notice={tidy.toast && <div className={`${CHAT_COLUMN} pb-2`}><UndoToast toast={tidy.toast} onUndo={tidy.toast.undo && tidy.undo} onClose={tidy.dismiss} /></div>}
-      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={root.id} ctl={ctl} rootId={root.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
+      panel={showPanel ? { open: ctl.open, toggle: ctl.toggle, max: ctl.max && (ctl.tab === "preview" || ctl.tab === "terminal"), min: ctl.min && ctl.tab === "terminal", node: <WorkspacePanel key={here.id} ctl={ctl} rootId={here.id} chatId={chat ?? null} changes={changes} onMention={(path) => { const text = mentionToken(path); if (text) setMention((m) => ({ text, n: (m?.n ?? 0) + 1 })); }} onMentionItems={(items) => setMention((m) => ({ items, n: (m?.n ?? 0) + 1 }))} onAsk={(text) => setMention((m) => ({ text, n: (m?.n ?? 0) + 1 }))} /> } : undefined}
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={() => { close(); first.close(); }} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
       {refreshError && (
         <div className={`${CHAT_COLUMN} pt-2`}>
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={reload}>{SAY().retry}</Button>}>{SAY().refresh(refreshError.message)}</Strip>
+        </div>
+      )}
+      {recents.outage && !error && (
+        <div className={`${CHAT_COLUMN} pt-2`}>
+          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={recents.reload}>{SAY().retry}</Button>}>{SAY().refreshChats(recents.outage.message)}</Strip>
         </div>
       )}
       {headerFailure && (

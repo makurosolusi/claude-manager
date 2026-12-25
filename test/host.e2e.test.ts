@@ -165,7 +165,7 @@ describe("host end to end", () => {
     await send(m.id, "u-2");
     await sub.turnEnd("u-2");
     expect(readFileSync(transcript, "utf8")).toContain('"uuid":"t1"');
-    expect(sub.events).toContainEqual({ type: "ev", managerId: m.id, ev: { type: "system", kind: "restored", text: "Restored from vault" } });
+    expect(sub.events).toContainEqual({ type: "ev", managerId: m.id, ev: { type: "system", kind: "restored", text: "Restored from vault", at: expect.any(Number) } }); // `at`: the page tells a replayed note by it
     // the cut brain mode starts a fresh manager in the same cwd, pinned in place of the old one
     const fresh = await hostCall<ManagerRecord>({ verb: "recover", args: { managerId: m.id, how: "brain" } });
     expect(fresh).toMatchObject({ cwd: m.cwd, pinned: true });
@@ -188,8 +188,8 @@ describe("host end to end", () => {
     await expect(hostCall({ verb: "recover", args: { managerId: id, how: "later" as never } })).rejects.toMatchObject({ status: 400 });
     expect((await list())[0]!.note).toBe(HOST_RESTART_NOTE); // stored on the record, so it survives another restart
     await hostCall({ verb: "recover", args: { managerId: id, how: "resume", note: true } });
-    const note = { type: "ev", managerId: id, ev: { type: "system", kind: "host-restart", text: "Host restarted" } };
-    await until(() => sub.events.some((e) => JSON.stringify(e) === JSON.stringify(note)), "host-restart note");
+    const note = await until(() => sub.events.find((e) => e.type === "ev" && (e.ev as UiEvent).type === "system"), "host-restart note");
+    expect(note).toEqual({ type: "ev", managerId: id, ev: { type: "system", kind: "host-restart", text: "Host restarted", at: expect.any(Number) } });
     await until(() => sub.events.some((e) => e.type === "status" && e.status === "working"), "the note's turn");
   }, 20_000);
 

@@ -1,9 +1,13 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { createElement, type ComponentProps } from "react";
+import { createElement, Profiler, type ComponentProps } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, tinyBox }from "./tiny.dom.helpers.ts";
 import { GanttFrame } from "../src/web/components/gantt.frame.tsx";
 import { StateHistory } from "../src/web/components/gantt.history.tsx";
-import { GanttGroupRow, GanttTask, type GanttTaskProps } from "../src/web/components/gantt.row.tsx";
+import { MoreRows } from "../src/web/components/journey.timeline.view.tsx";
+import { GanttGroupRow, GanttSeen, ganttSeen, GanttTask, type GanttTaskProps }from "../src/web/components/gantt.row.tsx";
 import { PX_PER_DAY, windowOf } from "../src/web/lib/gantt.scale.ts";
 import { TABLE_DEFAULT_PX } from "../src/web/lib/gantt.table.width.ts";
 import { barText } from "../src/web/lib/journey.timeline.words.ts";
@@ -153,6 +157,128 @@ describe("frame", () => {
     expect(html).toContain('data-piece="waiting"');
     expect(html).not.toContain("someone");
   });
+});
+
+describe("edge arrows", () => {
+  const seen = (from: number, to: number, shown: (ms: number) => void = () => {}) => {
+    const store = ganttSeen(shown);
+    store.set({ from: NOW + from * DAY, to: NOW + to * DAY });
+    return store;
+  };
+  const task = (over: Partial<TimelineRow>) => createElement(GanttTask, { row: row(over), open: false, now: NOW, from: FROM, unit: "day", hidePaths: true, onToggle: () => {} });
+  const within = (store: ReturnType<typeof ganttSeen>, over: Partial<TimelineRow> = {}) =>
+    renderToStaticMarkup(createElement(GanttSeen.Provider, { value: store }, task(over)));
+
+  test("a bar beyond an edge gets a named button there; one in view gets none", () => {
+    expect(within(seen(-9, -5))).toContain('data-gantt-edge="right" aria-label="Go to the bar later: Build the chart"');
+    expect(within(seen(1, 5), { closedAt: NOW - DAY })).toContain('data-gantt-edge="left" aria-label="Go to the bar earlier: Build the chart"');
+    expect(within(seen(-4, 1))).not.toContain("data-gantt-edge");
+    setCurrentLang("id");
+    expect(within(seen(-9, -5))).toContain("Ke batang yang lebih akhir: Build the chart");
+    setCurrentLang("en");
+  });
+
+  test("scrolling draws again only the line whose side changes, and the arrow goes to its bar", async () => {
+    const restore = installTinyDom();
+    const shown: number[] = [];
+    const store = seen(-4, 1, (ms) => shown.push(ms));
+    const drawn: string[] = [];
+    const box = tinyBox();
+    const root = createRoot(box);
+    const line = (id: string, over: Partial<TimelineRow>) => createElement(Profiler, { id, onRender: () => drawn.push(id) }, task(over));
+    flushSync(() => root.render(createElement(GanttSeen.Provider, { value: store },
+      line("old", { id: 1, askedAt: NOW - 8 * DAY, closedAt: NOW - 6 * DAY }), line("new", { id: 2 }))));
+    drawn.length = 0;
+    flushSync(() => store.set({ from: NOW - 4.5 * DAY, to: NOW + DAY }));
+    expect(drawn).toEqual([]);
+    flushSync(() => store.set({ from: NOW - 9 * DAY, to: NOW - 5 * DAY }));
+    expect(drawn).toEqual(["old", "new"]);
+    drawn.length = 0;
+    flushSync(() => store.set({ from: NOW - 4 * DAY, to: NOW + DAY }));
+    expect(drawn).toEqual(["old", "new"]);
+    type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null };
+    const find = (n: Node): Node | undefined => (n.getAttribute?.("data-gantt-edge") === "left" ? n : n.childNodes.map(find).find(Boolean));
+    const arrow = find(box as unknown as Node)!;
+    const props = Object.entries(arrow).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onClick: (e: object) => void };
+    props.onClick({ currentTarget: { closest: () => null } });
+    expect(shown).toEqual([NOW - 8 * DAY]);
+    root.unmount();
+    await Bun.sleep(20); // React's scheduler still looks at `window` once after the last unmount
+    restore();
+  });
+});
+
+describe("full screen", () => {
+  async function mount(supported: boolean) {
+    const restore = installTinyDom();
+    const page = Object.assign(document, { fullscreenEnabled: supported, fullscreenElement: null as Element | null,exitFullscreen: async () => change(null) });
+    let changed = () => {};
+    const change = (element: Element | null) =>{ page.fullscreenElement = element; flushSync(() => changed()); };
+    page.addEventListener = ((type: string, run: () => void) => { if (type === "fullscreenchange") changed = run; }) as typeof document.addEventListener;
+    Object.assign(document.documentElement, { requestFullscreen: async () => change(document.documentElement) });
+    const box = tinyBox();
+    const root = createRoot(box);
+    flushSync(() => root.render(createElement(GanttFrame, {
+      label: "Timeline", unit: "day", onUnit: () => {}, view: windowOf("day", null, NOW, timeZone()), at: null, now: NOW, hidePaths: true,
+      onOpenAll: () => {}, onCloseAll: () => {}, children: null,
+    })));
+    await Bun.sleep(20);
+    const done = async () => { root.unmount(); await Bun.sleep(20); restore(); };
+    return { box, change, done, page };
+  }
+  type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null };
+  const find = (n: Node, label: string): Node | undefined =>
+    n.getAttribute?.("aria-label") === label ? n : n.childNodes.map((c) => find(c, label)).find(Boolean);
+  const click = (node: Node) => (Object.entries(node).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onClick: () => void }).onClick();
+  const chart = (box: HTMLElement) => find(box as unknown as Node, "Timeline")!.getAttribute!("class")!;
+
+  test("the button lays the chart over the full-screen page, and leaving by Escape puts it back", async () => {
+    const m = await mount(true);
+    click(find(m.box as unknown as Node, "Full screen")!);
+    await Bun.sleep(20);
+    expect(m.page.fullscreenElement).toBe(document.documentElement);
+    expect(chart(m.box)).toContain("fixed inset-0");
+    expect(find(m.box as unknown as Node, "Exit full screen")).toBeDefined();
+    m.change(null); // the browser's own Escape
+    expect(chart(m.box)).not.toContain("fixed");
+    await m.done();
+  });
+
+  test("no button where the browser lacks full screen", async () => {
+    const m = await mount(false);
+    expect(find(m.box as unknown as Node, "Full screen")).toBeUndefined();
+    await m.done();
+  });
+});
+
+test("Show more loads once each time it comes into view, never by itself after a failure", async () => {
+  const restore = installTinyDom();
+  const real = globalThis.IntersectionObserver;
+  let see = (_: boolean) => {};
+  globalThis.IntersectionObserver = class {
+    constructor(tell: (entries: { isIntersecting: boolean }[]) => void) { see = (isIntersecting) => tell([{ isIntersecting }]); }
+    observe() {}
+    disconnect() {}
+  } as unknown as typeof IntersectionObserver;
+  let loads = 0;
+  const root = createRoot(tinyBox());
+  const show = (failed: boolean) => flushSync(() => root.render(createElement(MoreRows, { loading: false, failed, onMore: () => { loads++; } })));
+  show(false);
+  await Bun.sleep(20);
+  see(true);
+  see(true);
+  expect(loads).toBe(1);
+  see(false);
+  see(true);
+  expect(loads).toBe(2);
+  show(true);
+  see(false);
+  see(true);
+  expect(loads).toBe(2);
+  root.unmount();
+  await Bun.sleep(20);
+  globalThis.IntersectionObserver = real;
+  restore();
 });
 
 test("history lists the states and marks in words", () => {

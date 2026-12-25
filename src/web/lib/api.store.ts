@@ -174,12 +174,26 @@ export function seed(entries: Entry[]): void {
   trim();
 }
 
+let elsewhere = 0;
+
+/** A restored answer shown from outside this store: `whenFresh` also waits until the returned function is called. */
+export function awaitRead(): () => void {
+  let open = true;
+  elsewhere++;
+  return () => {
+    if (!open) return;
+    open = false;
+    elsewhere--;
+    for (const w of waiters) w();
+  };
+}
+
 /**
  * Resolves once no restored entry on screen is still waiting for its read, and after `maxMs` at the latest. A page that is
  * closing or in the background does not wait: its timers may be slowed or never run.
  */
 export function whenFresh(maxMs: number): Promise<void> {
-  const fresh = () => ![...slots.values()].some((s) => s.listeners.size && s.entry?.restored && !s.entry.error);
+  const fresh = () => !elsewhere && ![...slots.values()].some((s) => s.listeners.size && s.entry?.restored && !s.entry.error);
   const page = globalThis.document;
   if (fresh() || page?.visibilityState === "hidden") return Promise.resolve();
   return new Promise((resolve) => {

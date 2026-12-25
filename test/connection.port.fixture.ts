@@ -1,4 +1,4 @@
-import type { ConnEntry, ConnFailure, ConnHealthNow, ConnList, ConnPick, ConnQuota } from "../src/claude/connections.types.ts";
+import type { ConnEntry, ConnFailure, ConnHealthNow, ConnList, ConnPick, ConnQuota, ConnQuotaRecord } from "../src/claude/connections.types.ts";
 import type { ConnectionsPort, Env } from "../src/host/connections.port.ts";
 
 // test-only: an in-memory connection list with the same pick, mark and sticky-current rules as the files (T1).
@@ -8,6 +8,8 @@ export interface MemPort extends ConnectionsPort {
   current: string | null;
   health_: Map<string, { fp: string; status: "exhausted" | "dead"; until?: string; reason?: "billing"; quota?: true }>;
   quotas: { id: string; quota: ConnQuota }[];
+  /** The kept usage readings and warnings, by id. */
+  kept: Map<string, ConnQuotaRecord>;
   marks: { id: string; failure: ConnFailure }[];
   results: { id: string; ok: boolean }[];
   /** Ids with no real call recorded for their current token (`tested` is false); a token replace adds one, a result removes it. */
@@ -24,8 +26,30 @@ export function memPort(entries: ConnEntry[]): MemPort {
   const fp = (e: ConnEntry) => (e.token ? `fp-${e.token.slice(-2)}` : "login");
   const OK: ConnHealthNow = { status: "ok", until: null, reason: null };
   const p: MemPort = {
-    entries, current: null, health_: new Map(), marks: [], results: [], quotas: [], fresh: new Set(), settings: [],
+    entries, current: null, health_: new Map(), marks: [], results: [], quotas: [], kept: new Map(), fresh: new Set(), settings: [],
     noteQuota: (e, quota) => void p.quotas.push({ id: e.id, quota }),
+    // as connections.state.ts, without the readings' pacing
+    quotaRead: (e, q, now) => {
+      const prev = p.quotaKept(e);
+      p.kept.set(e.id, { used: q.used, limit: q.limit, inFlight: 0, resetsAt: null, at: now.toISOString(), fp: fp(e), readings: [...(prev?.readings ?? []), { at: now.getTime(), used: q.used }], ...(prev?.warned ? { warned: prev.warned } : {}) });
+      const h = p.health_.get(e.id);
+      const share = (q.limit - q.used) / q.limit;
+      if (!h?.quota || h.fp !== fp(e)) return null;
+      if (share >= 0.1) return (p.health_.delete(e.id), "back");
+      if (share >= 0.05) return null;
+      h.until = new Date(Math.max(Date.parse(h.until!), now.getTime() + 15 * 60_000)).toISOString();
+      return "held";
+    },
+    quotaKept: (e) => {
+      const q = p.kept.get(e.id);
+      return q && q.fp === fp(e) ? q : null;
+    },
+    setQuotaWarned: (e, level) => {
+      const q = p.quotaKept(e);
+      if (!q) return;
+      if (level) q.warned = level;
+      else delete q.warned;
+    },
     replaceToken: (id, token) => { p.entries = p.entries.map((e) => (e.id === id ? { ...e, token } : e)); p.fresh.add(id); },
     list: (): ConnList => ({ version: 2, mode: "auto", setAt: "x", source: "ui", entries: p.entries }),
     health: (e, now) => {
