@@ -101,7 +101,7 @@ Every message in a chat, yours and the manager's, has a **Reply** button (always
 
 ## Ideas in the message box
 
-**Save for later** (or Ctrl/Cmd+S) keeps what is in the box, text and pictures, as an idea without sending it. The box is emptied only after it is stored. The strip **Ideas · n** over the box lists this project's ideas: **Discuss now** puts one into the box (it never sends; what was there is saved first), and you can edit, reorder, search, move to another project or delete with Undo. An idea counts as discussed once its message is accepted; deleted ones can be restored for 30 days.
+**Save for later** (or Ctrl/Cmd+S) keeps what is in the box, text and pictures, as an idea without sending it. The box is emptied only after it is stored. The strip over the box shows the title of the top idea and how many more there are; open it for this project's ideas, each with a title from its own words, when it was saved and its pictures. **Discuss now** puts one into the box (it never sends; what was there is saved first). **Edit** changes the text and the pictures (paste, drop or **Add picture**); reorder, move to another project and delete with Undo are under **⋯**, and search looks through the whole text. An idea counts as discussed once its message is accepted; deleted ones can be restored for 30 days.
 
 ## Workspace panel
 

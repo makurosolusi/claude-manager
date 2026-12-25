@@ -245,6 +245,8 @@ export function useAttachments(rootId: string | undefined) {
     undoDraw,
     remove: (key: string) => { revokePreviews(live.current.filter((x) => x.key === key)); update((l) => l.filter((x) => x.key !== key)); },
     clear: () => { revokePreviews(live.current); update(() => []); setNotice(null); },
+    /** The server no longer has these uploads: they stay in place, as pictures to add again. */
+    expire: (ids: readonly string[]) => update((l) => l.map((a) => (a.id && ids.includes(a.id) ? { ...a, status: "error", error: SAY().expired, expiredId: a.id, id: undefined } : a))),
     /** Puts back the images of a send that failed (still staged), unless already there. Returns how many pictures were there before them. */
     restore: (images: readonly DraftImage[]): number => {
       const before = live.current.filter((a) => a.image).length;

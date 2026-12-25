@@ -32,7 +32,12 @@ beforeEach(() => {
       : Response.json({ error: "missing or invalid token" }, { status: 403 });
   }) as unknown as typeof fetch;
 });
-afterAll(() => { globalThis.fetch = realFetch; warn.mockRestore(); });
+afterAll(async () => {
+  saved.length = 0; // the save above filled every list read so far, and they are kept for the whole run
+  await Promise.all(["", "/p"].map(refreshIdeas));
+  globalThis.fetch = realFetch;
+  warn.mockRestore();
+});
 
 test("reading the idea list sends the session token the server asks for", async () => {
   await refreshIdeas("/p");

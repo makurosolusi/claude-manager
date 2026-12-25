@@ -34,7 +34,11 @@ beforeEach(() => {
   };
 });
 afterEach(() => setLang("en"));
-afterAll(() => { globalThis.fetch = realFetch; });
+afterAll(async () => {
+  reply = () => ({ open: [], discussed: [], deleted: [] });
+  await refreshIdeas("/p"); // the list is kept per project for the whole run: the next file's box would show it
+  globalThis.fetch = realFetch;
+});
 
 /** A message box as the composer presents it. */
 function fakeBox(text = "", link: IdeaLink | null = null) {
@@ -214,8 +218,8 @@ describe("the strip", () => {
   });
 
   test.each([
-    ["en", ["Ideas · 2", "Your text was saved to Ideas", "Undo", "From your ideas", "Put back"], ["Discuss now", "Edit", "Up", "Down", "Delete", "Discussed", "Privacy mode hides"]],
-    ["id", ["Ide · 2", "Teks tadi disimpan ke Ide", "Batalkan", "Dari Ide", "Kembalikan"], ["Bahas sekarang", "Ubah", "Naik", "Turun", "Hapus", "Sudah dibahas", "Mode privasi"]],
+    ["en", ["Ideas: </span>", "Text of one", "+1 more","Your text was saved to Ideas", "Undo", "From your ideas", "Put back"], ["Discuss now", "Edit", "Up", "Down", "Delete", "Discussed", "Privacy mode hides"]],
+    ["id", ["Ide: </span>", "+1 lagi","Teks tadi disimpan ke Ide", "Batalkan", "Dari Ide", "Kembalikan"], ["Bahas sekarang", "Ubah", "Naik", "Turun", "Hapus", "Sudah dibahas", "Mode privasi"]],
   ] as const)("speaks %s", async (lang, strip, panel) => {
     setLang(lang);
     await serve(list);

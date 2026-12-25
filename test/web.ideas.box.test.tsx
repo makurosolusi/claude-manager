@@ -94,6 +94,8 @@ const find = (what: (p: Props, n: Node) => boolean): Node => {
 const button = (name: string) => find((p, n) => n.nodeName === "BUTTON" && (p["aria-label"] === name || n.textContent === name));
 const press = async (name: string) => { flushSync(() => propsOf(button(name)).onClick({ currentTarget: { closest: () => null } })); await settle(); };
 const area = () => find((p) => p.id === "workspace-composer");
+/** The closed strip of a list whose top idea is `idea-one1`: it says that idea's title. */
+const CLOSED = "Ideas: Text of idea-one1";
 const value = (): string => propsOf(area()).value;
 const type = async (text: string) => { flushSync(() => propsOf(area()).onChange({ target: { value: text } })); await settle(); };
 const ctrlS = async () => {
@@ -121,6 +123,81 @@ const close = async () => { flushSync(() => root!.unmount()); root = null; await
 const writes = () => calls.map((c) => `${c.method} ${c.path.replace("/api/ideas", "")}`);
 
 describe("the box hook-up", () => {
+  test("a picture pasted on an idea's edit form goes to that form, not into the message box", async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    let uploads = 0;
+    put("XMLHttpRequest", class { upload = {}; open() {} setRequestHeader() {} send() { uploads++; } });
+    const boxAdds: unknown[] = [];
+    await open({ attach: { add: (files: unknown) => { boxAdds.push(files); return []; } } });
+    await type("untouched");
+    await press(CLOSED);
+    await press("Edit");
+    const form = find((p) => p["data-own-drop"] === "");
+    const field = all(form).find((n) => n.nodeName === "TEXTAREA")!;
+    Object.assign(field, { value: "text of idea-one1", selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {} });
+    // Every paste handler from the edit's text field outwards, as the browser's bubbling would reach them.
+    const path = (n: Node): Node[] | null => (n === field ? [n] : n.childNodes.reduce<Node[] | null>((hit, c) => hit ?? path(c)?.concat(n) ?? null, null));
+    const event = { target: field, clipboardData: { files: [new File(["x"], "shot.png", { type: "image/png" })], getData: () => "" }, preventDefault() {} };
+    for (const n of path(box as unknown as Node)!) flushSync(() => propsOf(n).onPaste?.({ ...event, currentTarget: n }));
+    await settle();
+    expect(uploads).toBe(1);
+    expect(boxAdds).toEqual([]);
+    expect(value()).toBe("untouched");
+    delete (globalThis as unknown as Record<string, unknown>).XMLHttpRequest;
+  });
+
+  test("Esc closes the list only from inside it: not from a viewer (a portal), not after the menu took it", async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    await open();
+    await press(CLOSED);
+    const card = find((p) => !!p.onKeyDown && String(p.className).includes("rounded-xl"));
+    const inside = find((p) => p.type === "search");
+    const esc = (target: unknown, defaultPrevented = false) => {
+      flushSync(() => propsOf(card).onKeyDown({ target, currentTarget: card, stopPropagation() {}, nativeEvent: { key: "Escape", defaultPrevented, preventDefault() {} } }));
+    };
+    const isOpen = () => all().some((n) => propsOf(n).type === "search");
+    esc(tinyBox());
+    expect(isOpen()).toBe(true);
+    esc(inside, true);
+    expect(isOpen()).toBe(true);
+    esc(inside);
+    expect(isOpen()).toBe(false);
+  });
+
+  test("a file dropped on the edit form goes to it alone; dropped elsewhere it goes to the message box", async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    let uploads = 0;
+    put("XMLHttpRequest", class { upload = {}; open() {} setRequestHeader() {} send() { uploads++; } });
+    const drops: ((e: unknown) => void)[] = [];
+    const win = window as unknown as { addEventListener: (type: string, fn: (e: unknown) => void) => void };
+    const listen = win.addEventListener;
+    win.addEventListener = (type, fn) => { if (type === "drop") drops.push(fn); };
+    const doc = document as unknown as { elementsFromPoint?: () => object[] };
+    try {
+      const boxAdds: unknown[] = [];
+      await open({ attach: { add: (files: unknown) => { boxAdds.push(files); return []; } } });
+      await press(CLOSED);
+      await press("Edit");
+      const form = find((p) => p["data-own-drop"] === "");
+      const field = all(form).find((n) => n.nodeName === "TEXTAREA")!;
+      Object.assign(field, { value: "text of idea-one1", selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {}, closest: () => form });
+      const drop = async (over: object) => {
+        doc.elementsFromPoint = () => [over];
+        const event = { clientX: 1, clientY: 1, dataTransfer: { types: ["Files"], files: [new File(["x"], "shot.png", { type: "image/png" })] }, preventDefault() {} };
+        for (const fn of drops) flushSync(() => fn(event));
+        await settle();
+      };
+      await drop(field);
+      expect([uploads, boxAdds.length]).toEqual([1, 0]);
+      await drop({ closest: () => null });
+      expect([uploads, boxAdds.length]).toEqual([1, 1]);
+    } finally {
+      win.addEventListener = listen;
+      delete doc.elementsFromPoint;
+      delete (globalThis as unknown as Record<string, unknown>).XMLHttpRequest;
+    }
+  });
+
   test("Ctrl+S saves the text and empties the box", async () => {
     await open();
     await type("a thought");
@@ -198,7 +275,7 @@ describe("a short window", () => {
   test("the open idea list takes less of it",() => onShortWindow(async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open();
-    await press("Ideas · 1");
+    await press(CLOSED);
     expect(find((p) => String(p.className).includes("overflow-y-auto")).nodeName).toBe("DIV");
     expect(all().some((node) => String(propsOf(node).className).includes("max-h-[min(20rem,28dvh)]"))).toBe(true);
   }));
@@ -211,7 +288,7 @@ describe("a window with no room for all of the foot", () => {
   const openIdeas = async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open({ beside: createElement("div", { role: "group" }, "NOTICE") });
-    await press("Ideas · 1");
+    await press(CLOSED);
     return find((p) => String(p.className).includes("overflow-y-auto"));
   };
 
@@ -271,11 +348,11 @@ describe("the one Options button on a short window", () => {
 });
 
 describe("Discuss now", () => {
-  const listOpen = () => propsOf(button("Ideas · 1"))["aria-expanded"];
+  const listOpen = () => propsOf(find((p, n) => p["aria-expanded"] !== undefined && n.textContent.startsWith("Ideas")))["aria-expanded"];
   const pressIt = async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open();
-    await press("Ideas · 1");
+    await press(CLOSED);
     await press("Discuss now");
     await settle();
   };
@@ -334,7 +411,7 @@ describe("an answer that comes late", () => {
   test("he switched chat during Discuss now: nothing is linked or replaced", async () => {
     list = { open: [idea("idea-old1", { project: "" })], discussed: [], deleted: [] };
     const { key } = await open();
-    await press("Ideas · 1");
+    await press("Ideas: Text of idea-old1");
     holding = true;
     await press("Discuss now");
     await close();
@@ -421,7 +498,7 @@ describe("the list", () => {
   const openList = async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open();
-    await press("Ideas · 1");
+    await press(CLOSED);
   };
 
   test("a second press on Save while the edit is saving does nothing", async () => {
@@ -438,9 +515,9 @@ describe("the list", () => {
     await openList();
     let prevented = false, stopped = false;
     const holder = find((p) => typeof p.onKeyDown === "function" && p.id !== "workspace-composer" && !p.role);
-    flushSync(() => propsOf(holder).onKeyDown({ key: "Escape", nativeEvent: { key: "Escape", defaultPrevented: false, preventDefault: () => { prevented = true; } }, stopPropagation: () => { stopped = true; } }));
+    flushSync(() => propsOf(holder).onKeyDown({ target: holder, currentTarget: holder, key: "Escape", nativeEvent: { key: "Escape", defaultPrevented: false, preventDefault: () => { prevented = true; } }, stopPropagation: () => { stopped = true; } }));
     await settle();
-    expect(propsOf(button("Ideas · 1"))["aria-expanded"]).toBe(false);
+    expect(propsOf(button(CLOSED))["aria-expanded"]).toBe(false);
     expect([prevented, stopped]).toEqual([true, true]);
   });
 });
