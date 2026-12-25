@@ -11,7 +11,8 @@ import { PeopleThread } from "@/components/people.thread.tsx";
 import { RemoteOnly } from "@/components/remote.only.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { LIST_SAY, PAGE_SAY } from "@/lib/inbox.words.ts";
 import { useNewCount } from "@/lib/feedback.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { CODE_HREF, INVITE_HREF, loadConversations, peopleRows, personHref, personOf, type InboxLoad } from "@/lib/inbox.conversations.ts";
@@ -88,8 +89,8 @@ export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: P
   const need = sortRows(data.conversations).filter(needsYou);
   if (need.length > 0) {
     return (
-      <section aria-label="Needs you" className="flex flex-col gap-3">
-        <h2 className="text-center text-base font-semibold">{need.length === 1 ? "1 needs you" : `${need.length} need you`}</h2>
+      <section aria-label={PAGE_SAY().needs} className="flex flex-col gap-3">
+        <h2 className="text-center text-base font-semibold">{PAGE_SAY().needYou(need.length)}</h2>
         <ul className="flex flex-col gap-2">
           {need.slice(0, NEED_SHOWN).map((c) => (
             <li key={c.id}>
@@ -103,15 +104,15 @@ export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: P
             </li>
           ))}
         </ul>
-        {need.length > NEED_SHOWN && <a href={listHref("needs")} className="focus-ring self-center rounded-md px-2 py-1 text-sm text-muted-foreground underline max-md:min-h-11">See all {need.length}</a>}
+        {need.length > NEED_SHOWN && <a href={listHref("needs")} className="focus-ring self-center rounded-md px-2 py-1 text-sm text-muted-foreground underline max-md:min-h-11">{PAGE_SAY().seeAll(need.length)}</a>}
       </section>
     );
   }
   if (isFirstRun(data, peers)) {
-    return <EmptyState title="No people yet" size="compact" icon={Users} line="Send someone a code. Once they join, you can write to each other."
-      action={{ label: "Connect someone", href: INVITE_HREF }} secondary={{ label: "I have a code", href: CODE_HREF }} />;
+    return <EmptyState title={PAGE_SAY().noPeople} size="compact" icon={Users} line={PAGE_SAY().noPeopleLine}
+      action={{ label: PAGE_SAY().connect, href: INVITE_HREF }} secondary={{ label: PAGE_SAY().haveCode, href: CODE_HREF }} />;
   }
-  return <EmptyState title="Nothing needs you" size="compact" icon={Check} line="Choose a conversation, or write to someone." action={{ label: "New message", href: composeHref(show) }} />;
+  return <EmptyState title={PAGE_SAY().allClear} size="compact" icon={Check} line={PAGE_SAY().allClearLine} action={{ label: PAGE_SAY().newMessage, href: composeHref(show) }} />;
 }
 
 const PANE = "flex min-h-0 min-w-0 flex-col";
@@ -137,7 +138,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
       setData((prev) => (prev && next.failed.length ? { ...next, conversations: [...next.conversations, ...prev.conversations.filter((p) => !next.conversations.some((n) => n.id === p.id))] } : next));
       setError(null);
     } catch (e) {
-      setError(couldnt("load the inbox", e instanceof Error ? e.message : String(e)));
+      setError(COULDNT()(PAGE_SAY().load, e instanceof Error ? e.message : String(e)));
     }
   }, []);
   useEffect(() => { void load(); }, [load, dataVersion]);
@@ -188,7 +189,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
 
   const pane = at.compose ? <InboxNew key={at.to ?? "new"} conversations={items} handle={at.to} onPerson={openPerson} onOpen={openConversation} onClose={() => go(home)} />
     : person ? <PeopleThread device={person} onBack={() => go(home)} backClass="md:hidden" />
-    : chat ? <div className="flex flex-1 items-center justify-center bg-muted/50"><EmptyState size="compact" icon={MessagesSquare} title="Choose a chat" line="Only you and the other person. Your managers don't see it." /></div>
+    : chat ? <div className="flex flex-1 items-center justify-center bg-muted/50"><EmptyState size="compact" icon={MessagesSquare} title={PAGE_SAY().chooseChat} line={PAGE_SAY().chooseChatLine} /></div>
     : at.c === "telegram" ? <TelegramView onBack={() => go(home)} />
     : thread ? <InboxThread key={thread} id={thread} onBack={() => go(home)} onChanged={() => void load()} />
     : data ? <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center p-4"><NothingChosen data={data} peers={peers} show={at.show} /></div></div> : null;
@@ -197,13 +198,13 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
     <div ref={root} data-companion-clear="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className={cn("flex shrink-0 items-center gap-2 border-b px-3 py-2", (at.c || at.compose) && "max-md:hidden")}>
         <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">Inbox</h1>
-        <Button ref={peopleRef} type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-haspopup="dialog" onClick={() => go(peopleHref(at.show, at.c ?? undefined))}><Users aria-hidden />People</Button>
-        <Button type="button" size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label="New message" title="New message (N)" onClick={() => go(composeHref(at.show))}>
-          <PenSquare aria-hidden /><span className="max-sm:sr-only">New message</span>
+        <Button ref={peopleRef} type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-haspopup="dialog" onClick={() => go(peopleHref(at.show, at.c ?? undefined))}><Users aria-hidden />{PAGE_SAY().people}</Button>
+        <Button type="button" size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label={PAGE_SAY().newMessage} title={PAGE_SAY().newMessageKey} onClick={() => go(composeHref(at.show))}>
+          <PenSquare aria-hidden /><span className="max-sm:sr-only">{PAGE_SAY().newMessage}</span>
         </Button>
       </header>
-      {[...(error ? [error] : []), ...(data?.failed.map((f) => couldnt(`read ${f}`, "it did not answer")) ?? [])].map((m) => (
-        <div key={m} role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1 text-sm text-tone-danger-fg">{m}<Button size="sm" variant="outline" className="min-h-11" onClick={() => void load()}>Try again</Button></div>
+      {[...(error ? [error] : []), ...(data?.failed.map((f) => COULDNT()(PAGE_SAY().read(f), PAGE_SAY().noAnswer)) ?? [])].map((m) => (
+        <div key={m} role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1 text-sm text-tone-danger-fg">{m}<Button size="sm" variant="outline" className="min-h-11" onClick={() => void load()}>{PAGE_SAY().tryAgain}</Button></div>
       ))}
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 md:grid-cols-[minmax(17rem,23rem)_minmax(0,1fr)]">
         {feedback ? (
@@ -216,10 +217,10 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
                   <InboxChips items={items} show={at.show} feedbackNew={feedbackNew} />
                   <PeopleList current={person} onOpen={openPerson} inviteHref={INVITE_HREF} codeHref={CODE_HREF} className="h-auto flex-1 border-t" />
                 </>
-              ) : !data && !error ? <p role="status" className="px-3 text-sm text-muted-foreground">Loading the inbox…</p>
+              ) : !data && !error ? <p role="status" className="px-3 text-sm text-muted-foreground">{PAGE_SAY().loading}</p>
                 : <InboxList items={items} show={at.show} current={at.c ?? undefined} feedbackNew={feedbackNew} searchRef={searchRef} />}
             </div>
-            <section aria-label="Conversation" className={paneClass}>{pane}</section>
+            <section aria-label={LIST_SAY().conversation} className={paneClass}>{pane}</section>
           </>
         )}
       </div>

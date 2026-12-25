@@ -5,7 +5,8 @@ import { fileLine, type PeerFileView } from "@/components/peers.chat.file.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Select } from "@/components/ui/select.tsx";
-import { asksWork, HIDDEN_NOTE, mustRead, outcomeText, revealHidden, type ThreadManager } from "@/lib/inbox.thread.view.ts";
+import { asksWork, mustRead, outcomeText, revealHidden, type ThreadManager } from "@/lib/inbox.thread.view.ts";
+import { REQUEST_SAY } from "@/lib/inbox.words.ts";
 import type { MessageReview, ReviewAction } from "@/lib/messages.client.ts";
 
 const TAP = "max-sm:min-h-11";
@@ -31,6 +32,7 @@ export interface RequestAnswerProps {
 
 /** A request's buttons, in the conversation and on the pop-up card. Do it covers the whole message, so it is offered only once all of it was shown. */
 export function RequestAnswer(p: RequestAnswerProps) {
+  const t = REQUEST_SAY();
   const words = p.text === null ? null : revealHidden(p.text);
   const box = useRef<HTMLQuoteElement>(null);
   // "Read it all" is gone once pressed: the focus goes to the words, and the card with its buttons comes into view.
@@ -42,18 +44,18 @@ export function RequestAnswer(p: RequestAnswerProps) {
   return (
     <>
       {p.opened && words && (
-        <blockquote ref={box} tabIndex={0} aria-label={`${p.from}'s own words`} className="focus-ring max-h-[30dvh] overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {words.text || "No text, only a file."}
+        <blockquote ref={box} tabIndex={0} aria-label={t.ownWords(p.from)}className="focus-ring max-h-[30dvh] overflow-y-auto rounded-md bg-muted/50 px-2 py-1.5 whitespace-pre-wrap [overflow-wrap:anywhere]">
+          {words.text || t.onlyFile}
         </blockquote>
       )}
-      {p.opened && words?.hidden && <p className="text-xs text-tone-warning-fg">{HIDDEN_NOTE}</p>}
-      {p.file && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">Attached: {fileLine(p.file)} (the manager only learns the file exists)</p>}
-      {!words && <p className="text-xs text-muted-foreground">The text is not stored on this device, so you can only say No.</p>}
-      {words && !p.able && <p className="text-xs text-muted-foreground">The manager it was written to is not here any more.</p>}
+      {p.opened && words?.hidden && <p className="text-xs text-tone-warning-fg">{t.hidden}</p>}
+      {p.file && <p className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{t.attached(fileLine(p.file))}</p>}
+      {!words && <p className="text-xs text-muted-foreground">{t.noText}</p>}
+      {words && !p.able && <p className="text-xs text-muted-foreground">{t.gone}</p>}
       <div className="flex flex-wrap items-center gap-2">
-        {words && p.unread && <Button type="button" size="sm" className={TAP} onClick={p.onRead}>Read it all</Button>}
-        {words && !p.unread && p.able && <Button type="button" size="sm" className={TAP} disabled={p.busy} onClick={() => p.onDecide("forward")}>Do it</Button>}
-        <Button type="button" size="sm" variant="outline" className={TAP} disabled={p.busy} onClick={() => p.onDecide("reject")}>No</Button>
+        {words && p.unread && <Button type="button" size="sm" className={TAP} onClick={p.onRead}>{t.readAll}</Button>}
+        {words && !p.unread && p.able && <Button type="button" size="sm" className={TAP} disabled={p.busy} onClick={() => p.onDecide("forward")}>{t.doIt}</Button>}
+        <Button type="button" size="sm" variant="outline" className={TAP} disabled={p.busy} onClick={() => p.onDecide("reject")}>{t.no}</Button>
         {p.children}
       </div>
     </>
@@ -84,7 +86,8 @@ export function InboxRequest(p: InboxRequestProps) {
   const [confirming, setConfirming] = useState(false);
   const [acted, setActed] = useState(false);
   const after = useRef<HTMLParagraphElement>(null);
-  const done = outcomeText(p.review, p.manager?.name ?? "Another manager");
+  const t = REQUEST_SAY();
+  const done = outcomeText(p.review, p.manager?.name ?? t.anotherName);
   // The pressed button is gone or was off meanwhile: focus goes to what it led to.
   useEffect(() => { if (acted && !p.busy && (done || p.note)) { after.current?.focus(); setActed(false); } }, [acted, done, p.note, p.busy]);
 
@@ -102,35 +105,35 @@ export function InboxRequest(p: InboxRequestProps) {
   }
   if (!asksWork(p.review)) return null;
 
-  const title = `${p.from} asks: ${revealHidden(p.review.ask!).text}`;
+  const title = t.asks(p.from, revealHidden(p.review.ask!).text);
   const choices = p.choices.filter((c) => c.handle !== p.manager?.handle);
   return (
     <section aria-label={title} data-companion-row="never" className="flex min-w-0 flex-col gap-2 rounded-xl border border-tone-warning-border bg-card p-3 text-sm text-card-foreground">
       <p className="font-medium [overflow-wrap:anywhere]">{title}</p>
       <RequestAnswer from={p.from} text={p.text} file={p.file} able={p.manager !== null} opened={opened} unread={!opened && p.text !== null && mustRead(p.text, p.file, "chat")}
         busy={p.busy} onRead={() => setOpened(true)} onDecide={act}>
-        <Popover label="More answers" trigger={(t) => (
-          <Button {...t} type="button" size="icon" variant="ghost" className="size-11 text-muted-foreground sm:size-8" aria-label="More answers"><MoreHorizontal aria-hidden /></Button>
+        <Popover label={t.more} trigger={(trigger) => (
+          <Button {...trigger} type="button" size="icon" variant="ghost" className="size-11 text-muted-foreground sm:size-8" aria-label={t.more}><MoreHorizontal aria-hidden /></Button>
         )}>
           <div className="flex flex-col gap-1 p-2">
             {/* Another manager's yes covers the same words, so they are shown first. */}
-            {!p.phone && <Button type="button" variant="ghost" className={`justify-start ${TAP}`} disabled={p.busy || p.text === null || !choices.length} aria-expanded={picking} onClick={(e) => { hideMenu(e.currentTarget); setOpened(true); setPicking(true); }}>Another manager…</Button>}
-            <Button type="button" variant="ghost" className={`justify-start text-tone-danger-fg ${TAP}`} disabled={p.busy} onClick={(e) => { hideMenu(e.currentTarget); setConfirming(true); }}>Block</Button>
+            {!p.phone && <Button type="button" variant="ghost" className={`justify-start ${TAP}`} disabled={p.busy || p.text === null || !choices.length} aria-expanded={picking} onClick={(e) => { hideMenu(e.currentTarget); setOpened(true); setPicking(true); }}>{t.otherPick}</Button>}
+            <Button type="button" variant="ghost" className={`justify-start text-tone-danger-fg ${TAP}`} disabled={p.busy} onClick={(e) => { hideMenu(e.currentTarget); setConfirming(true); }}>{t.block}</Button>
           </div>
         </Popover>
       </RequestAnswer>
       {picking && (
         <div className="flex flex-wrap items-center gap-2">
-          <Select label="Another manager" className={`min-w-0 flex-1 ${TAP}`} value={to} onChange={(e) => setTo(e.target.value)}>
-            <option value="">Pick a manager</option>
+          <Select label={t.otherManager} className={`min-w-0 flex-1 ${TAP}`} value={to} onChange={(e) => setTo(e.target.value)}>
+            <option value="">{t.pick}</option>
             {choices.map((c) => <option key={c.handle} value={c.handle}>{revealHidden(c.label).text}</option>)}
           </Select>
-          <Button type="button" size="sm" className={TAP} disabled={p.busy || !to} onClick={() => act("redirect", to)}>Give it to them</Button>
+          <Button type="button" size="sm" className={TAP} disabled={p.busy || !to} onClick={() => act("redirect", to)}>{t.give}</Button>
         </div>
       )}
       {note}
-      <ConfirmDialog open={confirming} destructive busy={p.busy} title={`Block ${p.from}?`} confirmLabel="Block"
-        body="They can no longer reach you, and their other waiting messages are turned away. You can unblock them later."
+      <ConfirmDialog open={confirming} destructive busy={p.busy} title={t.blockTitle(p.from)} confirmLabel={t.block}
+        body={t.blockBody}
         onConfirm={() => { setConfirming(false); act("reject-block"); }} onCancel={() => setConfirming(false)} />
     </section>
   );

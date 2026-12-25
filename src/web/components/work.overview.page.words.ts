@@ -12,7 +12,7 @@ export const WORK_SAY = words(
   {
     title: "Work overview", description: "Yang sedang dikerjakan tiap manager, di mesin ini dan di mesin lain Anda.",
     loadFailed: (why) => `List manager belum bisa dibaca: ${why}`, loading: "Memuat…", none: "Tidak ada manager yang berjalan.",
-    thisMachine: "Mesin ini", machine: "Mesin", manager: "Manager", project: "Project", step: "Langkah", done: "Selesai", stalled: "Macet", stalledBadge: "macet", debt: "Sisa kerja", card: "Kartu",
+    thisMachine: "Mesin ini", machine: "Mesin", manager: "Manager", project: "Proyek", step: "Langkah",done: "Selesai", stalled: "Macet", stalledBadge: "macet", debt: "Sisa kerja", card: "Kartu",
     notStalled: "Tidak", empty: "Belum ada", unknown: "Tidak diketahui",
     debtHelp: "Pekerjaan yang belum tuntas: laporan yang belum diperiksa, pekerjaan yang belum dikirim atau dirilis, pemeriksaan yang dilewati, TODO yang tersisa, dan pertanyaan yang menunggu Anda.",
   },

@@ -12,7 +12,8 @@ import { RemoteOnly } from "@/components/remote.only.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { PEOPLE_SAY } from "@/lib/inbox.words.ts";
 import {
   acceptDevice, cancelInvite, contactLine, fetchPeers, fetchThreads, groupContacts, mainManager, makeInvite, managerName, phoneHint, presenceText, refreshDirectories, setBlocked, splitInvites, unlinkDevice,
   type PeerContact, type PeerManager, type PeerProject, type PeersOverview, type PeerThread,
@@ -27,7 +28,7 @@ import { onPeerDirectory } from "@/lib/use.managers.ts";
 /** The list is read again this often; faster while a new link is being made. */
 const PEOPLE_POLL_MS = 15_000;
 const CONNECT_POLL_MS = 3_000;
-export const DIRECT_OFF_LINE = "What they write to your managers waits for you";
+export const DIRECT_OFF_LINE = PEOPLE_SAY("en").directOff;
 
 /** Where a message goes: the private chat with a person (`device`), a conversation with a manager, or a new one with it. */
 export interface WriteTarget { device?: string; threadId?: string; handle?: string }
@@ -42,7 +43,7 @@ export function managerTarget(device: string, project: string, m: PeerManager, t
 
 /** Under a linked person's name: whether they are there, and only what is out of the ordinary. */
 export const personLine = (c: PeerContact, now: number): string =>
-  [c.heard !== false && presenceText(c, now), c.trust !== "mine" && c.direct === false && DIRECT_OFF_LINE, muteLine(c.mutedUntil, now)].filter(Boolean).join(" · ");
+  [c.heard !== false && presenceText(c, now), c.trust !== "mine" && c.direct === false && PEOPLE_SAY().directOff,muteLine(c.mutedUntil, now)].filter(Boolean).join(" · ");
 
 export interface PeopleListProps {
   data: PeersOverview;
@@ -76,14 +77,14 @@ function Managers({ of, projects, onPick }: { of: string; projects: readonly Pee
   if (!managers.length) return null;
   const shown = all ? managers : managers.slice(0, MANAGERS_SHOWN);
   return (
-    <div role="group" aria-label={`Managers of ${of}`} className="flex min-w-0 basis-full flex-wrap gap-1.5 sm:pl-12">
+    <div role="group" aria-label={PEOPLE_SAY().managersOf(of)} className="flex min-w-0 basis-full flex-wrap gap-1.5 sm:pl-12">
       {shown.map(({ m, project }) => (
-        <Button key={m.handle} type="button" size="sm" variant="outline" className="max-w-full min-w-0 shrink gap-1.5 rounded-full px-2 font-normal" aria-label={`Write to ${managerName(m)}, manager in ${project}`} onClick={() => onPick(m, project)}>
+        <Button key={m.handle} type="button" size="sm" variant="outline" className="max-w-full min-w-0 shrink gap-1.5 rounded-full px-2 font-normal" aria-label={PEOPLE_SAY().writeManager(managerName(m), project)} onClick={() => onPick(m, project)}>
           <Face animal={m.animal} name={managerName(m)} size={20} />
           <span className="min-w-0 truncate">{managerName(m)} <span className="text-muted-foreground">{project}</span></span>
         </Button>
       ))}
-      {shown.length < managers.length && <Button type="button" size="sm" variant="ghost" className="text-muted-foreground" aria-expanded={false} onClick={() => setAll(true)}>{managers.length - shown.length} more</Button>}
+      {shown.length < managers.length && <Button type="button" size="sm" variant="ghost" className="text-muted-foreground" aria-expanded={false} onClick={() => setAll(true)}>{PEOPLE_SAY().more(managers.length - shown.length)}</Button>}
     </div>
   );
 }
@@ -111,42 +112,43 @@ export function PeopleList({ data, threads, now, manageHint, links, onWrite, onD
   const { mine, friends, requests } = groupContacts(data.contacts);
   const firstRun = data.contacts.length === 0 && data.linking.length === 0 && splitInvites(data.invites).friends.length === 0;
   const face = (c: PeerContact) => <PeopleFace chat={{ device: c.deviceId, name: c.name, nickname: null }} size={36} />;
-  const details = (c: PeerContact) => <Button size="sm" variant="ghost" className="min-h-11" aria-label={`Details of ${c.name}`} onClick={() => onDetails(c.deviceId)}>Details</Button>;
+  const t = PEOPLE_SAY();
+  const details = (c: PeerContact) => <Button size="sm" variant="ghost" className="min-h-11" aria-label={t.detailsOf(c.name)} onClick={() => onDetails(c.deviceId)}>{t.details}</Button>;
   const person = (c: PeerContact) => (
     <Person key={c.deviceId} face={face(c)} name={c.name} line={c.blocked ? undefined : personLine(c, now)} note={contactLine(c)}
       managers={!c.blocked && <Managers of={c.name} projects={c.projects} onPick={(m, project) => onWrite(managerTarget(c.name, project, m, threads))} />}>
-      {c.blocked ? <Button size="sm" variant="outline" className="min-h-11" aria-label={`Unblock ${c.name}`} onClick={() => onUnblock(c.deviceId)}>Unblock</Button>
-        : <Button size="sm" className="min-h-11" aria-label={`Write to ${c.name}`} onClick={() => onWrite({ device: c.deviceId })}>Write</Button>}
+      {c.blocked ? <Button size="sm" variant="outline" className="min-h-11" aria-label={t.unblockName(c.name)} onClick={() => onUnblock(c.deviceId)}>{t.unblock}</Button>
+        : <Button size="sm" className="min-h-11" aria-label={t.writeName(c.name)} onClick={() => onWrite({ device: c.deviceId })}>{t.write}</Button>}
       {details(c)}
     </Person>
   );
   return (
     <div className="flex flex-col gap-5">
-      {firstRun && <p className="text-sm text-muted-foreground">Send someone a code. Once they join, you can write to each other.</p>}
+      {firstRun && <p className="text-sm text-muted-foreground">{t.firstRun}</p>}
       <ConnectChoices onPick={onConnect} phone={manageHint !== undefined} />
       {manageHint && <p className={NOTE}>{manageHint}</p>}
       {requests.length > 0 && (
-        <Group title="Just joined">
+        <Group title={t.justJoined}>
           {requests.map((c) => (
             <Person key={c.deviceId} face={face(c)} name={c.name} note={contactLine(c)}>
-              <ManageButton size="sm" className="min-h-11" hint={manageHint} aria-label={`Accept ${c.name}`} onClick={() => onAccept(c.deviceId)}>Accept</ManageButton>
-              <ManageButton size="sm" variant="outline" className="min-h-11" hint={manageHint} aria-label={`Decline ${c.name}`} onClick={() => onDecline(c.deviceId)}>Decline</ManageButton>
+              <ManageButton size="sm" className="min-h-11" hint={manageHint} aria-label={t.acceptName(c.name)} onClick={() => onAccept(c.deviceId)}>{t.accept}</ManageButton>
+              <ManageButton size="sm" variant="outline" className="min-h-11" hint={manageHint} aria-label={t.declineName(c.name)} onClick={() => onDecline(c.deviceId)}>{t.decline}</ManageButton>
               {details(c)}
             </Person>
           ))}
         </Group>
       )}
-      {friends.length > 0 && <Group title="Friends">{friends.map(person)}</Group>}
+      {friends.length > 0 && <Group title={t.friends}>{friends.map(person)}</Group>}
       {(mine.length > 0 || data.linking.length > 0) && (
-        <Group title="My devices">
+        <Group title={t.myDevices}>
           {mine.map(person)}
           {data.linking.map((l) => <LinkingRow key={l.node} linking={l} />)}
         </Group>
       )}
       <PendingInvites invites={data.invites} links={links} onCancel={onCancelInvite} />
-      <Group title="This computer">
-        <Person face={<Face animal={mainManager(data.me.projects)?.animal} name={data.me.name} />} name={data.me.name} line={`#${data.me.tag} · its name and what others see`}>
-          <Button size="sm" variant="ghost" className="min-h-11" aria-label="Details of this computer" onClick={() => onDetails("me")}>Details</Button>
+      <Group title={t.thisComputer}>
+        <Person face={<Face animal={mainManager(data.me.projects)?.animal} name={data.me.name} />} name={data.me.name} line={t.tagLine(data.me.tag)}>
+          <Button size="sm" variant="ghost" className="min-h-11" aria-label={t.detailsMe} onClick={() => onDetails("me")}>{t.details}</Button>
         </Person>
       </Group>
     </div>
@@ -185,7 +187,7 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
 
   const failed = useCallback((what: string, e: unknown) => {
     if (isLocalOnly(e) || isUnpaired(e)) setRefused(true);
-    else setError(couldnt(what, e instanceof Error ? e.message : String(e)));
+    else setError(COULDNT()(what, e instanceof Error ? e.message : String(e)));
   }, []);
   const load = useCallback(async () => {
     try {
@@ -194,7 +196,7 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
       setThreads(list.threads);
       setError(null);
     } catch (e) {
-      failed("load people", e);
+      failed(PEOPLE_SAY().load, e);
     }
   }, [failed]);
   useEffect(() => { void load(); }, [load]);
@@ -214,7 +216,7 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
       setBusy(false);
     }
   };
-  const invite = (mine: boolean) => void run("make an invite", async () => {
+  const invite = (mine: boolean) => void run(PEOPLE_SAY().invite,async () => {
     // Read the linked devices first, so the one that uses this code is recognised as new.
     const known = (await fetchPeers()).contacts.map((c) => c.deviceId);
     const m = await makeInvite(mine);
@@ -245,9 +247,9 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
   const ready = joined?.state === "active" ? joined.deviceId : null;
   useEffect(() => { if (ready) onWrite({ device: ready }); }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps -- once per device
 
-  const askDevices = () => void run("ask the devices", async () => {
+  const askDevices = () => void run(PEOPLE_SAY().ask, async () => {
     const { stale } = await refreshDirectories();
-    setNote(stale.length ? `${stale.length} device(s) did not answer: they may be offline.` : null);
+    setNote(stale.length ? PEOPLE_SAY().stale(stale.length) : null);
   });
   const details = (device: string) => {
     opener.current = document.activeElement as HTMLElement | null;
@@ -262,26 +264,27 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
     onWrite(managerTarget(device, projects.find((p) => p.managers.some((x) => x.handle === m.handle))?.project ?? "", m, threads));
   const waiting = (text: string) => <p role="status" className="text-sm text-muted-foreground">{text}</p>;
 
+  const t = PEOPLE_SAY();
   return (
     <>
-      <SidePanel open title="People" description="Friends, your devices and this computer." onClose={onClose}>
+      <SidePanel open title={t.people} description={t.description} onClose={onClose}>
         <div data-companion-clear="" className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 sm:px-6">
-          {refused ? <RemoteOnly what="People" /> : <>
-            {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>Try again</Button></div>}
+          {refused ? <RemoteOnly what={t.people} /> : <>
+            {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>{t.tryAgain}</Button></div>}
             {note && <p role="status" className={NOTE}>{note}</p>}
-            {view && <Button size="sm" variant="ghost" className="min-h-11 self-start" onClick={() => connect(null)}>Back to people</Button>}
-            {view === "join" && manageHint && <p role="status" className={NOTE}>To use a code, open this page on your computer.</p>}
+            {view && <Button size="sm" variant="ghost" className="min-h-11 self-start" onClick={() => connect(null)}>{t.back}</Button>}
+            {view === "join" && manageHint && <p role="status" className={NOTE}>{t.useCode}</p>}
             {(view === "friend" || view === "mine") && (made
-              ? <InvitePanel made={made} contacts={data?.contacts ?? []} now={Date.now()} onRenew={() => invite(made.mine)} onAccept={(d) => void run("accept this device", () => acceptDevice(d))} />
-              : error && !busy ? <Button size="sm" className="min-h-11 self-start" onClick={() => invite(view === "mine")}>Make a code</Button>
-                : waiting("Making a code…"))}
+              ? <InvitePanel made={made} contacts={data?.contacts ?? []} now={Date.now()} onRenew={() => invite(made.mine)} onAccept={(d) => void run(t.accepting, () => acceptDevice(d))} />
+              : error && !busy ? <Button size="sm" className="min-h-11 self-start" onClick={() => invite(view === "mine")}>{t.makeCode}</Button>
+                : waiting(t.making))}
             {view === "join" && !manageHint && <JoinPanel key={code} initial={code} onJoined={(c) => onWrite({ device: c.deviceId })} />}
-            {!view && !data && !error && waiting("Loading people…")}
+            {!view && !data && !error && waiting(t.loading)}
             {!view && data && <>
               <PeopleList data={data} threads={threads} now={Date.now()} manageHint={manageHint} links={links} onWrite={onWrite} onDetails={details} onConnect={(k) => { setCode(""); connect(k); }}
-                onAccept={(d) => void run("accept this device", () => acceptDevice(d))} onDecline={(d) => void run("decline this device", () => unlinkDevice(d))}
-                onUnblock={(d) => void run("unblock this device", () => setBlocked(d, false))} onCancelInvite={(id) => void run("cancel this invite", () => cancelInvite(id))} />
-              {data.contacts.length > 0 && <Button size="sm" variant="ghost" className="min-h-11 self-start" disabled={busy} onClick={askDevices}>{busy ? "Asking them…" : "Refresh their managers"}</Button>}
+                onAccept={(d) => void run(t.accepting, () => acceptDevice(d))} onDecline={(d) => void run(t.declining, () => unlinkDevice(d))}
+                onUnblock={(d) => void run(t.unblocking, () => setBlocked(d, false))} onCancelInvite={(id) => void run(t.cancelling, () => cancelInvite(id))} />
+              {data.contacts.length > 0 && <Button size="sm" variant="ghost" className="min-h-11 self-start" disabled={busy} onClick={askDevices}>{busy ? t.asking : t.refresh}</Button>}
             </>}
           </>}
         </div>

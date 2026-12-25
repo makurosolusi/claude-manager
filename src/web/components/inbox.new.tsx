@@ -3,9 +3,10 @@ import { ArrowLeft } from "lucide-react";
 import { Face } from "@/components/inbox.list.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
+import { SearchField } from "@/components/search.field.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { NEW_SAY } from "@/lib/inbox.words.ts";
 import { INVITE_HREF, type Conversation } from "@/lib/inbox.conversations.ts";
 import { rowName } from "@/lib/inbox.view.ts";
 import { contactLine, fetchPeers, managerName, openThread, presenceText, type PeerContact, type PeerProject, type PeersOverview } from "@/lib/peers.client.ts";
@@ -76,18 +77,19 @@ export function Choices({ groups, unavailable, conversations, onPerson, onOpen, 
   groups: readonly TargetGroup[]; unavailable: readonly Unavailable[]; conversations: readonly Conversation[];
   onPerson: (device: string) => void; onOpen: (conversationId: string) => void; onCompose: (t: Target) => void;
 }) {
+  const say = NEW_SAY();
   return (
     <>
       {groups.map((g) => (
-        <section key={g.label} aria-label={g.label}>
-          <h3 className={HEADING}>{g.label}</h3>
+        <section key={g.label} aria-label={say.groups[g.label]}>
+          <h3 className={HEADING}>{say.groups[g.label]}</h3>
           <ul className="divide-y">
             {g.targets.map((t) => {
               const { person } = t;
               const open = person ? undefined : newestWith(conversations, t);
               return (
                 <li key={t.key} className="flex min-w-0 items-center gap-2 pr-2">
-                  <button type="button" data-companion-row="" onClick={() => (person ? onPerson(person) : open ? onOpen(open.id) : onCompose(t))} title={open ? `Open ${rowName(open)}` : undefined}
+                  <button type="button" data-companion-row="" onClick={() => (person ? onPerson(person) : open ? onOpen(open.id) : onCompose(t))} title={open ? say.open(rowName(open)) : undefined}
                     className="focus-ring-inset flex min-h-11 min-w-0 flex-1 items-center gap-3 px-3 py-2 text-left hover:bg-accent/50">
                     {person ? <PeopleFace chat={{ device: person, name: t.name, nickname: null }} size={36} /> : <Face animal={t.animal} name={t.name} />}
                     <span className="flex min-w-0 flex-col">
@@ -95,7 +97,7 @@ export function Choices({ groups, unavailable, conversations, onPerson, onOpen, 
                       <span className={cn("text-xs text-muted-foreground", person ? "line-clamp-2 [overflow-wrap:anywhere]" : "truncate")}>{t.detail}</span>
                     </span>
                   </button>
-                  {open && <Button type="button" size="sm" variant="ghost" className="min-h-11 shrink-0" aria-label={`New topic with ${t.name}`} onClick={() => onCompose(t)}>New topic</Button>}
+                  {open && <Button type="button" size="sm" variant="ghost" className="min-h-11 shrink-0" aria-label={say.newTopicWith(t.name)} onClick={() => onCompose(t)}>{say.newTopic}</Button>}
                 </li>
               );
             })}
@@ -103,13 +105,13 @@ export function Choices({ groups, unavailable, conversations, onPerson, onOpen, 
         </section>
       ))}
       {unavailable.length > 0 && (
-        <section aria-label="Can't be written to">
-          <h3 className={HEADING}>Can't be written to</h3>
+        <section aria-label={say.cannot}>
+          <h3 className={HEADING}>{say.cannot}</h3>
           <ul className="divide-y">
             {unavailable.map((u) => (
               <li key={u.name} data-companion-row="" className="flex min-h-11 items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-medium text-foreground">{u.name}</span> · {u.why}</span>
-                <a href={inboxPartHref("/contacts")} aria-label={`Open People for ${u.name}`} className="focus-ring inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-sm text-foreground underline">Open People</a>
+                <a href={inboxPartHref("/contacts")} aria-label={say.openPeopleFor(u.name)} className="focus-ring inline-flex min-h-11 shrink-0 items-center rounded-md px-2 text-sm text-foreground underline">{say.openPeople}</a>
               </li>
             ))}
           </ul>
@@ -133,7 +135,7 @@ function Compose({ target, handle, onSent }: { target: Target; handle: string; o
     try {
       onSent((await openThread(handle, body, body.split("\n")[0]!.slice(0, TITLE_MAX))).thread);
     } catch (err) {
-      setError(couldnt(`send the message to ${target.name}`, err instanceof Error ? err.message : String(err)));
+      setError(COULDNT()(NEW_SAY().sendTo(target.name), err instanceof Error ? err.message : String(err)));
       setBusy(false);
     }
   }
@@ -141,12 +143,12 @@ function Compose({ target, handle, onSent }: { target: Target; handle: string; o
     <form onSubmit={(e) => void send(e)} className="flex flex-col gap-3 p-3">
       <div className="flex min-w-0 items-center gap-3">
         <Face animal={target.animal} name={target.name} />
-        <p className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">To <span className="font-medium text-foreground">{target.name}</span><br />{target.detail}</p>
+        <p className="min-w-0 text-sm text-muted-foreground [overflow-wrap:anywhere]">{NEW_SAY().to} <span className="font-medium text-foreground">{target.name}</span><br />{target.detail}</p>
       </div>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
-      <textarea autoFocus aria-label={`Message to ${target.name}`} placeholder={`Write to ${target.name}…`} rows={4} value={text} onChange={(e) => setText(e.target.value)}
+      <textarea autoFocus aria-label={NEW_SAY().messageTo(target.name)} placeholder={NEW_SAY().writeTo(target.name)} rows={4} value={text} onChange={(e) => setText(e.target.value)}
         className="focus-ring w-full resize-none rounded-md border bg-transparent px-3 py-2 text-base sm:text-sm" />
-      <Button type="submit" className="min-h-11 self-end" disabled={busy || !text.trim()}>{busy ? "Sending…" : "Send"}</Button>
+      <Button type="submit" className="min-h-11 self-end" disabled={busy || !text.trim()}>{busy ? NEW_SAY().sending : NEW_SAY().send}</Button>
     </form>
   );
 }
@@ -161,6 +163,8 @@ interface Props {
   onClose: () => void;
 }
 
+const focusSearch = (el: HTMLInputElement | null): void => el?.focus();
+
 /** The choices keep to a readable column; the room beside it is where the companion sits. */
 const COLUMN = "mx-auto w-full max-w-xl";
 
@@ -172,7 +176,7 @@ export function InboxNew({ conversations, handle, onPerson, onOpen, onClose }: P
   const [chosen, setChosen] = useState<Target | null>(null);
   const load = useCallback(() => {
     setError(null);
-    fetchPeers().then(setOverview, (e: unknown) => setError(couldnt("load who you can write to", e instanceof Error ? e.message : String(e))));
+    fetchPeers().then(setOverview, (e: unknown) => setError(COULDNT()(NEW_SAY().loadWho, e instanceof Error ? e.message : String(e))));
   }, []);
   useEffect(load, [load]);
   const all = overview ? newTargets(overview) : null;
@@ -181,22 +185,24 @@ export function InboxNew({ conversations, handle, onPerson, onOpen, onClose }: P
   return (
     <>
       <div className="flex items-center gap-2 border-b px-2 py-1">
-        <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => (chosen ? setChosen(null) : onClose())}><ArrowLeft aria-hidden />Back</Button>
-        <h2 className="text-sm font-semibold">New message</h2>
+        <Button type="button" variant="ghost" size="sm" className="min-h-11" onClick={() => (chosen ? setChosen(null) : onClose())}><ArrowLeft aria-hidden />{NEW_SAY().back}</Button>
+        <h2 className="text-sm font-semibold">{NEW_SAY().newMessage}</h2>
       </div>
       {target?.handle ? <div className={cn(COLUMN, "min-h-0 flex-1 overflow-y-auto")}><Compose key={target.key} target={target} handle={target.handle} onSent={(id) => onOpen(`t:${id}`)} /></div> : (
         <>
-          <div className={cn(COLUMN, "p-3")}><Input type="search" autoFocus aria-label="Search people and managers" placeholder="Search people and managers" value={query} onChange={(e) => setQuery(e.target.value)} className="min-h-11"
-            onKeyDown={(e) => { if (e.key === "Escape") { e.preventDefault(); if (query) setQuery(""); else onClose(); } }} /></div>
+          {/* SearchField clears on Esc; on an empty field Esc leaves New message. */}
+          <div className={cn(COLUMN, "p-3")} onKeyDown={(e) => { if (e.key === "Escape" && !query) { e.preventDefault(); onClose(); } }}>
+            <SearchField ref={focusSearch} label={NEW_SAY().search} value={query} onChange={setQuery} />
+          </div>
           <div className="min-h-0 flex-1 overflow-y-auto max-md:pb-20">
             <div className={COLUMN}>
-              {error && <div role="alert" className="flex flex-wrap items-center gap-2 px-3 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={load}>Try again</Button></div>}
-              {!all && !error && <p role="status" className="px-3 text-sm text-muted-foreground">Loading…</p>}
+              {error && <div role="alert" className="flex flex-wrap items-center gap-2 px-3 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={load}>{NEW_SAY().tryAgain}</Button></div>}
+              {!all && !error && <p role="status" className="px-3 text-sm text-muted-foreground">{NEW_SAY().loading}</p>}
               {overview?.contacts.length === 0 && !query && (
-                <p className="flex flex-wrap items-center gap-x-2 px-3 pb-2 text-sm text-muted-foreground">No people yet.<a href={INVITE_HREF} className="focus-ring inline-flex min-h-11 items-center rounded-md text-foreground underline">Connect someone</a></p>
+                <p className="flex flex-wrap items-center gap-x-2 px-3 pb-2 text-sm text-muted-foreground">{NEW_SAY().noPeople}<a href={INVITE_HREF} className="focus-ring inline-flex min-h-11 items-center rounded-md text-foreground underline">{NEW_SAY().connect}</a></p>
               )}
               {all && <Choices groups={groups} unavailable={query ? [] : all.unavailable} conversations={conversations} onPerson={onPerson} onOpen={onOpen} onCompose={setChosen} />}
-              {all && groups.length === 0 && query && <p role="status" className="px-3 py-2 text-sm text-muted-foreground">Nobody by that name.</p>}
+              {all && groups.length === 0 && query && <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{NEW_SAY().nobody}</p>}
             </div>
           </div>
         </>
