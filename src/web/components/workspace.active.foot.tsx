@@ -10,7 +10,7 @@ import { ActivityStrip } from "@/components/workspace.activity.tsx";
 import { BudgetStrip } from "@/components/workspace.budget.strip.tsx";
 import { ChatOptions } from "@/components/workspace.chips.tsx";
 import { ComposerFold } from "@/components/workspace.composer.fold.tsx";
-import { composerText, focusComposer, WorkspaceComposer, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { COMPOSER_ID, composerText, focusComposer, WorkspaceComposer,type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { HostDownBar } from "@/components/workspace.host.bar.tsx";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
@@ -22,6 +22,7 @@ import { planMessageId } from "@/lib/approval.summary.ts";
 import { wentOnLine } from "@/lib/budget.stop.ts";
 import { CENTRAL_NAME, centralAgentHint, replyPlaceholder } from "@/lib/central.ts";
 import { chatDraftKey } from "@/lib/chat.draft.ts";
+import { createMover, flyFrom, setOrigin, shownRect, takeOrigin } from "@/lib/move.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { useShortWindow } from "@/lib/short.window.ts";
@@ -51,12 +52,46 @@ interface Props {
   onBrowse?: () => void;
 }
 
+/** The message about to be sent leaves from the message box: its new bubble in the chat flies from there. */
+export function sentHero(chat: () => HTMLElement | null): void {
+  const box = shownRect(document.getElementById(COMPOSER_ID));
+  if (!box) return;
+  setOrigin("sent", box);
+  const bubbles = () => [...(chat()?.querySelectorAll<HTMLElement>('[data-hero="sent"]') ?? [])];
+  const before = new Set(bubbles());
+  // The next frame: the bubble is drawn by then, and the list's own fade has started, so the flight wins over its rise.
+  requestAnimationFrame(() => {
+    const sent = bubbles().find((b) => !before.has(b));
+    if (sent) flyFrom(sent, takeOrigin("sent"));
+  });
+}
+
+/** The strips above the message box glide when one of them comes, goes or changes size. */
+function useStackGlide() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const stack = ref.current;
+    if (!stack) return;
+    const mover = createMover();
+    const settle = () => mover.settle(stack.children as HTMLCollectionOf<HTMLElement>, { quiet: false });
+    const sizes = new ResizeObserver(settle);
+    const watch = () => { for (const child of stack.children) sizes.observe(child); };
+    const list = new MutationObserver(() => { watch(); settle(); });
+    list.observe(stack, { childList: true });
+    watch();
+    return () => { list.disconnect(); sizes.disconnect(); mover.stop(); };
+  }, []);
+  return ref;
+}
+
 /** Everything over and with the message box: what stands in the way, what waits for his answer, what the team does, and the box with its options. */
 export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f, insert, onBrowse }: Props) {
   const { s, act, out, smart, meta, attach, side, draft, host, hosted, hidePaths, readOnly, scroll, unsent, waiting, modePick, setStopped } = d;
   const { startup, budgetStop, strip, crashed, live, pool, central } = f;
   const { chat } = s.view;
   const { box, ...still } = useStandStill(m, d, f);
+  const stack = useStackGlide();
+  const leaving = () => { sentHero(() => scroll.ref.current); scroll.follow(); };
   // A send may fail after he went to another chat, whose box must not be read for this one.
   const shown = useRef(true);
   useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
@@ -71,7 +106,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   return (
     <div className="flex min-h-0 flex-col pb-[env(safe-area-inset-bottom)]">
       {/* On a window too low for all of it only the box's own wrapper shrinks, down to the Ideas list; the rest stays whole. */}
-      <div data-composer-stack="" className={`${CHAT_COLUMN} flex min-h-0 flex-col gap-2 pt-2 pb-6 *:shrink-0 max-sm:pb-2`}>
+      <div ref={stack} data-composer-stack="" className={`${CHAT_COLUMN} flex min-h-0 flex-col gap-2 pt-2 pb-6 *:shrink-0 max-sm:pb-2`}>
         <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
         {still.stand?.kind === "budget" && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
         <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
@@ -96,9 +131,9 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           managerId={id}
           draftKey={chatDraftKey(id)}
           allowQuestion
-          onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t), named(t)), typed); }}
+          onSend={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t), named(t)), typed); }}
           onAside={readOnly || side.running ? undefined : side.ask}
-          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed, undefined, named(t)), typed); }}
+          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed, undefined, named(t)), typed); }}
           working={f.working}
           waiting={waiting > 0}
           onStop={() => { setStopped(true); act.actions.interrupt(); }}
