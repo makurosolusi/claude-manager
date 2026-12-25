@@ -1,3 +1,4 @@
+import { LIVE_SAY } from "@/components/live.page.words.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { contextLevel } from "@/lib/context.level.ts";
@@ -15,11 +16,11 @@ export function ContextBar({ used, window, size = "sm" }: { used: number; window
     <div className="flex min-w-0 items-center gap-2">
       <div
         role="meter"
-        aria-label="Context used"
+        aria-label={LIVE_SAY().contextUsed}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.min(pct, 100)}
-        aria-valuetext={`${pct}% used`}
+        aria-valuetext={LIVE_SAY().usedPct(pct)}
         className={cn("flex-1 overflow-hidden rounded-full bg-muted", size === "sm" ? "h-1.5" : "h-2")}
       >
         <div className={cn("h-full rounded-full", tone.dot)} style={{ width: `${Math.min(pct, 100)}%` }} />
