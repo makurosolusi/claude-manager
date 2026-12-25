@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { daySections, type FeedItem, fromAnswers, fromReminders, fromWork, groupProblems, mergeFeed,mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
+import { daySections, type FeedItem, fromAnswers, fromReminders, fromWork, groupProblems, mergeFeed, mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
 import type { HistoryLine } from "../src/web/lib/reminders.client.ts";
 
 const line = (at: string, id = "r1"): HistoryLine => ({ at, by: "owner", op: "add", id });

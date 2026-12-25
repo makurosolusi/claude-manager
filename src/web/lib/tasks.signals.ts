@@ -61,7 +61,7 @@ export const elapsedMin = (t: Pick<TaskListItem, "startedAt">, now: number): num
 
 /**
  * What stands still, most urgent first: reviews (oldest first; a stale one says the merge was not seen), inbox messages,
- * stuck in-progress tasks (`stuck`),tasks past OVER_EST_FACTOR × their estimate, then open tasks with no manager.
+ * stuck in-progress tasks (`stuck`), tasks past OVER_EST_FACTOR × their estimate, then open tasks with no manager.
  */
 export function attention(items: readonly TaskListItem[], inbox: readonly InboxItem[], now: number): Attention[] {
   const work = items.filter((t) => isWork(t) && isOpen(t.status));

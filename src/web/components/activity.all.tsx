@@ -11,7 +11,7 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { WorkPanel } from "@/components/work.panel.tsx";
 import { WorkRow } from "@/components/work.row.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, groupProblems, mergeFeed,mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
+import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, groupProblems, mergeFeed, mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
 import type { WindowsView } from "../../server/windows.api.ts";
 import { WindowRow } from "@/components/windows.row.tsx";
 import { WINDOWS_API } from "@/lib/windows.rows.ts";
@@ -30,14 +30,14 @@ const AUDIT_SIZE = 50;
 const SAY = words(
   {
     source: { work: "Work", notices: "What happened", decisions: "Decisions", answers: "Answers", reminders: "Reminders" },
-    decision:"Decision", openChat: "Open chat", allDecisions: "All decisions", reminder: "Reminder", openReminders: "Open reminders",
+    decision: "Decision", openChat: "Open chat", allDecisions: "All decisions", reminder: "Reminder", openReminders: "Open reminders",
     load: (source: string) => `load ${source.toLowerCase()}`, skipped: "Skipped here.", retry: "Try again", loading: "Loading…", more: "Show more",
     quiet: "All quiet", quietLine: "What agents did, managers' decisions, your answers and reminder changes show here.",
     workLine: "What each manager and helper did shows here.",
   },
   {
     source: { work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
-    decision:"Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka Reminders",
+    decision: "Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka Reminders",
     load: (source) => `memuat ${source.toLowerCase()}`, skipped: "Dilewati di sini.", retry: "Coba lagi", loading: "Memuat…", more: "Tampilkan lebih banyak",
     quiet: "Sedang tenang", quietLine: "Yang dilakukan agent, keputusan manager, jawaban Anda, dan perubahan pengingat muncul di sini.",
     workLine: "Yang dikerjakan setiap manager dan helper muncul di sini.",
