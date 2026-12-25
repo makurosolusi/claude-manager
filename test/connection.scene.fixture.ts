@@ -46,6 +46,11 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
       Object.assign(recs.find((m) => m.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason } });
       return recs.find((m) => m.id === id)!;
     },
+    stopWhenQuiet: async (id, reason) => {
+      calls.push(`stop-quiet ${id} ${reason}`);
+      Object.assign(recs.find((m) => m.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason } });
+      return true;
+    },
     recordExit: (id, p) => Object.assign(recs.find((m) => m.id === id)!, { note: p.note }),
     sendNote: (id) => work("note", id),
     resendTurn: (id, uuid) => (uuid && resent.set(id, uuid), work("resend", id).then(() => true)),

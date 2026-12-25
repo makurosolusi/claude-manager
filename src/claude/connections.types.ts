@@ -30,6 +30,8 @@ export interface ConnEntry {
   models?: TierModels;
   /** ISO time the token (or the entry) was last set. */
   tokenSetAt: string;
+  /** The owner paused it: never picked automatically until resumed. Absent when not paused, never `false`. */
+  paused?: true;
 }
 
 /** The whole list file, version 2. Order of `entries` is the failover order. */
@@ -142,6 +144,7 @@ export interface ConnEntryView {
   /** Whole days until `expiresOn` (negative once past); null without a date. */
   expiresInDays: number | null;
   health: ConnHealthNow;
+  paused?: true;
   /** Honest status: true only when the latest real call on this token succeeded; null = no call recorded yet. */
   connected: boolean | null;
   lastOk: string | null;
@@ -181,7 +184,7 @@ export interface ConnectionsView {
 }
 
 /** One entry in PUT: `id` keeps an existing entry; `token` undefined = keep the saved token, a string = replace it. */
-export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown; api?: unknown; models?: unknown }
+export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown; api?: unknown; models?: unknown; paused?: unknown }
 /** PUT /api/claude/connections body: the whole list in order. */
 export interface ConnectionsInput { mode?: unknown; preferred?: unknown; entries?: unknown }
 

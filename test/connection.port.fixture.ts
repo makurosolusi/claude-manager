@@ -34,7 +34,7 @@ export function memPort(entries: ConnEntry[]): MemPort {
       return { status: h.status, until: h.until ?? null, reason: h.reason ?? (h.status === "dead" ? "rejected" : "rate_limit"), ...(h.quota ? { quota: true } : {}) };
     },
     pick: (now, o): ConnPick => {
-      const skipped = (e: ConnEntry) => (!!o?.skipSame && fp(e) === fp(o.skipSame) && e.baseUrl === o.skipSame.baseUrl) || !!o?.avoid?.includes(e.id);
+      const skipped = (e: ConnEntry) => !!e.paused || (!!o?.skipSame && fp(e) === fp(o.skipSame) && e.baseUrl === o.skipSame.baseUrl) || !!o?.avoid?.includes(e.id);
       const usable = (e: ConnEntry) => !skipped(e) && p.health(e, now).status === "ok";
       const cur = o?.fromTop ? undefined : p.entries.find((e) => e.id === p.current);
       const exhausted = (e: ConnEntry) => p.health(e, now).status === "exhausted";
@@ -61,6 +61,7 @@ export function memPort(entries: ConnEntry[]): MemPort {
       if (outcome.ok) for (const [id, h] of p.health_) if ((id === e.id || (h.fp === fp(e) && sameRoute(id))) && !held(h)) p.health_.delete(id);
     },
     setCurrent: (id) => void (p.current = id),
+    resume: (e) => void (p.entries = p.entries.map((x) => (x.id === e.id ? (({ paused: _, ...rest }) => rest)(x) : x))),
     tested: (e) => !p.fresh.has(e.id),
     env: (base: Env, e: ConnEntry) => ({ ...p.bare(base), ...(e.kind === "token" ? { ANTHROPIC_BASE_URL: e.baseUrl, ANTHROPIC_AUTH_TOKEN: e.token } : {}) }),
     bare: (base) => Object.fromEntries(Object.entries(base).filter(([k]) => !["ANTHROPIC_BASE_URL", "ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY"].includes(k))),

@@ -38,6 +38,7 @@ function scene(port: MemPort) {
   const registry: FailoverRegistry = {
     list: () => [{ ...rec }],
     stop: async (_id, reason) => (calls.push(`stop ${reason}`), Object.assign(rec, { pid: null, exit: { code: 0, signal: null, at: "x", reason } })),
+    stopWhenQuiet: async () => false,
     recordExit: (_id, p) => Object.assign(rec, { note: p.note, ...(p.resumeAt ? { resumeAt: p.resumeAt } : {}) }),
     sendNote: () => work("note"),
     resendTurn: () => work("resend").then(() => true),

@@ -14,7 +14,7 @@ const noop = () => {};
 const drag: RowDrag = { dragging: null, over: null, onStart: noop, onOver: noop, onDrop: noop, onEnd: noop };
 const row = (e: ConnEntryView, sameNote: string | null) => renderToStaticMarkup(createElement(ConnectionRow, {
   e, usedByKnown: true, index: 0, count: 2, active: false, manual: false, preferred: false, canWrite: true, busy: false, drag, testNote: null, sameNote,
-  onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop,
+  onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop, onPause: noop, lastActive: false,
 }));
 
 describe("same account note", () => {

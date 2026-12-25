@@ -143,6 +143,26 @@ export class ConnectionFailover {
     }
   }
 
+  /**
+   * The owner paused the connection chats run on and no other is usable: each stops once quiet (now, or at its turn's
+   * end) and waits like any parked chat. With another usable one, the registry's hot swap moves them instead.
+   */
+  paused(ids: readonly string[] = this.d.registry.list().map((m) => m.id)): void {
+    for (const id of ids) this.guard(id, "leaving a paused connection", () => this.leavePaused(id));
+  }
+
+  private leavePaused(id: string): void {
+    if (this.handling.has(id) || this.parking.has(id)) return;
+    const rec = this.running(id);
+    const entry = rec?.conn?.id ? this.d.port.list().entries.find((e) => e.id === rec.conn!.id) : undefined;
+    if (!rec || rec.mode === "terminal" || !entry?.paused) return;
+    const pick = this.d.port.pick(new Date(this.now()), { avoid: this.avoid(id, rec.model) });
+    if (pick.entry) return;
+    void this.d.registry.stopWhenQuiet(id, "connection")
+      .then((stopped) => void (stopped && this.parking.park({ id, from: entry.name, why: "paused" }, pick.waitUntil)))
+      .catch((err: unknown) => this.d.log(`manager ${id}: stopping on a paused connection failed: ${msg(err)}`));
+  }
+
   /** The owner's Test of entry `entryId` went through: its model-access blocks go, and parked chats resume. */
   tested(entryId: string): number {
     this.blocks.cleared(entryId);
@@ -192,6 +212,7 @@ export class ConnectionFailover {
     this.switches.delete(id);
     if (entry) (this.serverFails.delete(entry.id), this.blocks.ok(id, entry, this.modelOf(id)));
     if (entry && this.parking.size) this.release(true, true); // a turn went through: parked chats go now, and the heal is told
+    this.paused([id]);
   }
 
   /** Clears the timers; later events and fires are ignored (host shutdown). */

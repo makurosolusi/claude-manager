@@ -131,7 +131,7 @@ export class ConnectionRecheck {
           if (seen) map.set(id, { since: this.now(), step: seen.step + 1 }); // unless it clears, the next check waits longer
         }
         const entry = this.d.port.list().entries.find((e) => e.id === id);
-        if (entry && !(await this.one(entry))) return later(ids.slice(i));
+        if (entry && !entry.paused && !(await this.one(entry))) return later(ids.slice(i));
       }
     } finally {
       this.busy = false;

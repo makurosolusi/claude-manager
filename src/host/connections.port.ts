@@ -6,6 +6,7 @@ import { entryFp } from "../claude/connection.fingerprint.ts";
 import { readList } from "../claude/connection.store.ts";
 import { expiryWarnings, pickConnection, type PickOptions } from "../claude/connections.pick.ts";
 import { settingsEnvFindings } from "../claude/connections.settings.ts";
+import { resumeEntry } from "../claude/connections.use.ts";
 import { healthNow, markFailure, noteQuota, readState, recordResult, resultNow, setCurrent } from "../claude/connections.state.ts";
 import { routeEnv } from "../gateway/gateway.env.ts";
 
@@ -31,6 +32,8 @@ export interface ConnectionsPort {
   tested(entry: ConnEntry): boolean;
   /** Makes `id` the sticky current entry (null = none). */
   setCurrent(id: string | null): void;
+  /** Saves `entry` as not paused (the owner's "Switch now" on a paused one). */
+  resume(entry: ConnEntry, now: Date): void;
   /** The child env for `entry`: routing variables dropped, then its base URL and token (none for a login entry); an OpenAI-type entry gets the local gateway. */
   env(base: Env, entry: ConnEntry): Env;
   /** `base` without the credentials inherited from the host's own env (ANTHROPIC_BASE_URL, _AUTH_TOKEN, _API_KEY). */
@@ -54,6 +57,7 @@ export function fileConnections(): ConnectionsPort {
     pick: (now, o) => pickConnection(readList(), readState(), now, o),
     mark: (entry, failure, now) => markFailure(byId(entry.id) ?? entry, failure, now),
     setCurrent,
+    resume: (entry, now) => resumeEntry(entry.id, now),
     noteQuota: (entry, quota) => noteQuota(byId(entry.id) ?? entry, quota),
     tested: (entry) => {
       const e = byId(entry.id) ?? entry;

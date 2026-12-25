@@ -77,17 +77,17 @@ type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnection
  */
 export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void; cause?: ConnSwitchCause; announce?: (ev: ConnSwitchEvent) => void }) {
   const now = o.now ?? new Date();
-  const list = port.list();
-  const to = findEntry(list, idOrName);
+  const to = findEntry(port.list(), idOrName);
   if (port.health(to, now).status === "dead") throw new CliError(`${to.name} was rejected (401/403); replace its token in Settings › Claude › Connections first`, 1, "conflict");
   const from = port.pick(now).entry;
+  if (to.paused && (o.cause ?? "owner") === "owner") port.resume(to, now);
   port.setCurrent(to.id);
   const moved = reg.list().filter((m) => m.pid !== null && reg.connStale(m)).map((m) => m.id);
   const applied = await reg.applyConnections();
   const released = o.release?.() ?? 0; // chats parked with no usable connection go now
   if (released) o.log(`connections: ${released} waiting chat(s) resume on ${to.name}`);
   const ref = (e: ConnEntry): ConnRef => ({ id: e.id, name: e.name, fp: port.fp(e) });
-  const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
+  const top = tryOrder(port.list())[0];
   const back = to.id === top?.id && from !== null && from.id !== to.id;
   const cause = o.cause ?? "owner";
   const kind = back ? "back-to-primary" : cause === "owner" ? "owner-pick" : "switch";
@@ -206,6 +206,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
       "connections.apply": async () => {
         const applied = await reg.applyConnections();
         failover.release(true); // the owner fixed the list: chats parked with no usable connection go now
+        failover.paused(); // chats on a just-paused connection with no other usable one wait
         later("the recheck after an owner change", recheck.ownerChanged());
         return applied;
       },

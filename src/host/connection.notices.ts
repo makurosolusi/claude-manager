@@ -1,6 +1,7 @@
 import type { ConnEntry, ConnRef, ConnStamp, ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.types.ts";
 import type { ParkJob } from "./connection.park.ts";
 import { hostLabel } from "../claude/connections.history.ts";
+import { tryOrder } from "../claude/connections.pick.ts";
 import { announce } from "./connection.announce.ts";
 import type { FailoverDeps } from "./connection.types.ts";
 import { runningWorkers } from "./connection.views.ts";
@@ -10,7 +11,7 @@ import type { WorkerView } from "./workers.types.ts";
 // report (`announce`), naming from and to, the managers and workers that moved, and one "all out" notice per spell.
 
 /** How a turn error says what the connection did. */
-export const VERB: Record<ParkJob["why"], string> = { "rate-limited": "rate-limited", rejected: "rejected", "out of balance": "had no balance left for", failing: "failed" };
+export const VERB: Record<ParkJob["why"], string> = { "rate-limited": "rate-limited", rejected: "rejected", "out of balance": "had no balance left for", failing: "failed", paused: "was paused for" };
 
 /** The side a running chat leaves: its stamped entry, or the environment token. */
 export const fromRef = (conn: ConnStamp): ConnRef => ({ id: conn.id ?? "env", name: conn.name ?? "the environment token", fp: conn.fp });
@@ -27,8 +28,7 @@ export class SwitchNotices {
 
   /** True when `to` is the top of the try order (manual: the preferred entry) and `fromId` is not. */
   toTop(to: ConnEntry | null, fromId: string | null): boolean {
-    const list = this.d.port.list();
-    const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
+    const top = tryOrder(this.d.port.list())[0];
     return !!to && to.id === top?.id && fromId !== top.id;
   }
 
