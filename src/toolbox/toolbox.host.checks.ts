@@ -1,9 +1,10 @@
-import { realpathSync } from "node:fs";
 import { hostname } from "node:os";
-import { basename } from "node:path";
+import { basename, sep } from "node:path";
+import { appDir } from "../app.paths.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { projectRootOf } from "../host/pins.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
+import { realPath } from "../storage/path.real.ts";
 import { projectOf } from "../supervise/token.state.ts";
 import { accessOf, auditSnapshot } from "../tools/tools.access.ts";
 import { declaredReach, isArchived, mayRun } from "./rules.state.ts";
@@ -25,7 +26,7 @@ const NO_PERMIT = "no permit for this command: run it as one plain command of it
 
 /** A project's id in the history: its root folder's name and a hash, the same for every worktree of it. */
 export function toolProject(cwd: string): string {
-  const root = projectRootOf(projectOf(realpathSync(cwd)));
+  const root = projectRootOf(projectOf(realPath(cwd)));
   return `${basename(root)}-${new Bun.CryptoHasher("sha256").update(root).digest("hex").slice(0, 8)}`;
 }
 
@@ -120,6 +121,17 @@ export async function checkStart(permit: Permit, words: string[]): Promise<Start
   const project = toolProject(permit.cwd);
   // The runner itself refuses a computer that cannot confine.
   if (!mayRun(events, version, project, true)) throw new Refused(`tool ${id} v${version} is a draft of another project, or the owner said no to it.`);
+  const projectRoot = projectRootOf(realPath(permit.cwd));
+  if (reach.project !== "none" && inAppDir(projectRoot)) {
+    throw new Refused(`tool ${id} works on the project, so it cannot start inside claude-manager's own data folder.`);
+  }
   await checkRole(permit, reach);
-  return { id, version, args, loaded, reach, project, projectRoot: projectRootOf(realpathSync(permit.cwd)) };
+  return { id, version, args, loaded, reach, project, projectRoot };
+}
+
+/** Whether a resolved folder is the app's data folder or lies inside it. Case is ignored: macOS file systems do. */
+function inAppDir(folder: string): boolean {
+  const app = realPath(appDir()).toLowerCase();
+  const path = folder.toLowerCase();
+  return path === app || path.startsWith(app + sep);
 }
