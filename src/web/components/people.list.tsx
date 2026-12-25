@@ -7,11 +7,12 @@ import { Input } from "@/components/ui/input.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { ROLE_CLASSES } from "@/lib/color.tokens.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { PEOPLE_SAY } from "@/lib/people.say.ts";
 import { useNow } from "@/lib/now.ts";
 import type { PeopleStore } from "@/lib/people.store.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
-import { badgeText, chatName, lastLine, listTime, NO_CONTACTS, PRIVACY, receiptsHint, tickLabel, troubleText } from "@/lib/people.words.ts";
+import { badgeText, chatName, lastLine, listTime, NO_CONTACTS, receiptsHint, tickLabel, troubleText } from "@/lib/people.words.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -107,7 +108,7 @@ export function PeopleLoading({ label }: { label: string }) {
 
 /** Privacy mode: nothing of the chat shows, not even who is in it. */
 export function PeopleHidden() {
-  return <div className="flex flex-1 items-center justify-center"><EmptyState size="compact" icon={EyeOff} title={PRIVACY} /></div>;
+  return <div className="flex flex-1 items-center justify-center"><EmptyState size="compact" icon={EyeOff} title={PEOPLE_SAY().privacy} /></div>;
 }
 
 export interface PeopleListProps {
@@ -130,7 +131,7 @@ export function PeopleList({ current = null, onOpen, inviteHref, codeHref, class
   const t = SAY();
   if (trouble?.kind === "privacy") return <section aria-label={t.chats} data-drive="private" className={cn("flex h-full min-h-0 flex-col", className)}><PeopleHidden /></section>;
   const rows = sortChats(chats ?? [], query);
-  const setReceipts = (on: boolean) => { setError(null); people.receipts(on).catch((e: unknown) => setError(couldnt(t.change, whyFailed(e)))); };
+  const setReceipts = (on: boolean) => { setError(null); people.receipts(on).catch((e: unknown) => setError(COULDNT()(t.change, whyFailed(e)))); };
   return (
     <section aria-label={t.chats} data-drive="private" className={cn("flex h-full min-h-0 flex-col", className)}>
       {!!chats?.length && (

@@ -9,6 +9,7 @@ import { Fold } from "@/components/ui/fold.tsx";
 import { contactOff, turnOn } from "@/lib/inbox.thread.view.ts";
 import { fetchReview, type MessageSettings } from "@/lib/messages.client.ts";
 import { acceptDevice, deviceLine, muteTarget, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PermsPatch } from "@/lib/peers.client.ts";
+import { PEERS_SAY } from "@/lib/peers.words.ts";
 
 // The detail of one linked device, in the side panel (a full-screen sheet on a phone): mute, which of this
 // device's projects it may see, its managers with Call, and Block / Unlink. Its name and managers are its own text: plain text only.
@@ -61,59 +62,60 @@ export function ContactDetail({ contact: c, myProjects, hidden, now, manageHint,
     fetchReview().then((r) => { if (alive) setSettings(r.settings); }, (e: unknown) => console.warn(`person details: cannot read the message settings: ${e instanceof Error ? e.message : String(e)}`));
     return () => { alive = false; };
   }, [c]);
-  const perm = (patch: PermsPatch) => void run("change what this device may do", () => setPerms(c.deviceId, patch));
-  const kind = c.trust === "mine" ? "Your device" : "Friend";
+  const t = PEERS_SAY();
+  const perm = (patch: PermsPatch) => void run(t.changePerms, () => setPerms(c.deviceId, patch));
+  const kind = c.trust === "mine" ? t.yourDevice : t.friend;
   const pending = c.state === "pending";
-  const description = `#${c.tag} · ${pending ? `${kind} · waits for your Accept` : deviceLine(c, now)}${c.via ? ` · via ${c.via}` : ""}`;
+  const description = `#${c.tag} · ${pending ? t.waitsAccept(kind) : deviceLine(c, now)}${c.via ? ` · ${t.via(c.via)}` : ""}`;
   return (
     <SidePanel open title={c.name} description={description} onClose={onClose}>
       <div className="min-h-0 flex-1 overflow-y-auto">
         {manageHint && <p className="border-b px-4 py-3 text-sm text-muted-foreground sm:px-6">{manageHint}</p>}
         {pending && (
-          <Section title="Request">
-            <p className="text-sm text-muted-foreground">This device joined with your invite. What it sends is kept unopened until you accept.</p>
+          <Section title={t.request}>
+            <p className="text-sm text-muted-foreground">{t.joinedInvite}</p>
             <div className="flex gap-2">
-              <ManageButton size="sm" hint={manageHint} onClick={() => void run("accept this device", () => acceptDevice(c.deviceId))}>Accept</ManageButton>
-              <ManageButton size="sm" variant="outline" hint={manageHint} onClick={() => void run("decline this device", () => unlinkDevice(c.deviceId)).then(closeIf(onClose))}>Decline</ManageButton>
+              <ManageButton size="sm" hint={manageHint} onClick={() => void run(t.acceptIt, () => acceptDevice(c.deviceId))}>{t.accept}</ManageButton>
+              <ManageButton size="sm" variant="outline" hint={manageHint} onClick={() => void run(t.declineIt, () => unlinkDevice(c.deviceId)).then(closeIf(onClose))}>{t.decline}</ManageButton>
             </div>
           </Section>
         )}
         {contactOff(c, settings) && (
-          <Section title="Messages">
-            <ContactOff contact={c} settings={settings} hint={manageHint} onTurnOn={(l) => void run("turn their messages on", () => turnOn(l.device, l.on))} />
+          <Section title={t.messages}>
+            <ContactOff contact={c} settings={settings} hint={manageHint} onTurnOn={(l) => void run(t.messagesOn, () => turnOn(l.device, l.on))} />
           </Section>
         )}
-        <Section title="Notifications">
+        <Section title={t.notifications}>
           <MuteControl name={c.name} mutedUntil={c.mutedUntil} now={now} hint={manageHint}
-            onMute={(span) => void run("mute this device", () => muteTarget({ device: c.deviceId }, span))} />
-          <p className="text-xs text-muted-foreground">Muted: no sound and no Telegram. Its requests still wait for you in the Inbox.</p>
+            onMute={(span) => void run(t.muteIt, () => muteTarget({ device: c.deviceId }, span))} />
+          <p className="text-xs text-muted-foreground">{t.mutedMeans}</p>
         </Section>
-        <Fold title={`What ${c.name} can see`} className="border-b">
+        <Fold title={t.canSee(c.name)} className="border-b">
           <div className="flex flex-col px-4 py-2 sm:px-6">
-            <Toggle label="See my projects" checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
-            {myProjects.length === 0 && <p className="text-sm text-muted-foreground">This device has no projects with managers yet.</p>}
+            <Toggle label={t.seeProjects} checked={c.perms.directory} hint={manageHint} onChange={(on) => perm({ directory: on })} />
+            {myProjects.length === 0 && <p className="text-sm text-muted-foreground">{t.noProjects}</p>}
             {myProjects.map((p) => hidden.includes(p)
-              ? <Toggle key={p} label={`${p} (hidden from everyone)`} checked={false} disabled />
+              ? <Toggle key={p} label={t.hiddenAll(p)} checked={false} disabled />
               : <Toggle key={p} label={p} checked={sharesProject(c.perms, p)} hint={manageHint} onChange={() => perm(projectPatch(c.perms, p))} />)}
           </div>
         </Fold>
-        <Section title="Managers">
-          {c.blocked ? <p className="text-sm text-muted-foreground">Blocked: nothing from this device reaches you.</p>
+        <Section title={t.managers}>
+          {c.blocked ? <p className="text-sm text-muted-foreground">{t.blockedNothing}</p>
             : <PeerProjects projects={c.projects} onCall={pending ? undefined : onCall} />}
         </Section>
-        <Section title="Danger zone">
-          {!c.blocked && <p className="text-sm text-muted-foreground">Block: nothing they write reaches you, and their waiting messages are turned away. You can unblock them later.</p>}
+        <Section title={t.danger}>
+          {!c.blocked && <p className="text-sm text-muted-foreground">{t.blockMeans}</p>}
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline"
-              onClick={() => void run(c.blocked ? "unblock this device" : "block this device", () => setBlocked(c.deviceId, !c.blocked))}>{c.blocked ? "Unblock" : "Block"}</Button>
+              onClick={() => void run(c.blocked ? t.unblockIt : t.blockIt, () => setBlocked(c.deviceId, !c.blocked))}>{c.blocked ? t.unblock : t.block}</Button>
             {confirm
               ? <>
-                <ManageButton size="sm" variant="destructive" hint={manageHint} onClick={() => void run("unlink this device", () => unlinkDevice(c.deviceId)).then(closeIf(onClose))}>Unlink for sure</ManageButton>
-                <ManageButton size="sm" variant="ghost" onClick={() => setConfirm(false)}>Keep</ManageButton>
+                <ManageButton size="sm" variant="destructive" hint={manageHint} onClick={() => void run(t.unlinkIt, () => unlinkDevice(c.deviceId)).then(closeIf(onClose))}>{t.unlinkSure}</ManageButton>
+                <ManageButton size="sm" variant="ghost" onClick={() => setConfirm(false)}>{t.keep}</ManageButton>
               </>
-              : <ManageButton size="sm" variant="ghost" hint={manageHint} onClick={() => setConfirm(true)}>Unlink</ManageButton>}
+              : <ManageButton size="sm" variant="ghost" hint={manageHint} onClick={() => setConfirm(true)}>{t.unlink}</ManageButton>}
           </div>
-          {confirm && <p role="alert" className="text-sm text-muted-foreground">Unlinking removes {c.name} here. It needs a new invite to link again.</p>}
+          {confirm && <p role="alert" className="text-sm text-muted-foreground">{t.unlinkMeans(c.name)}</p>}
         </Section>
       </div>
     </SidePanel>

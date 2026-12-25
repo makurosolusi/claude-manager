@@ -3,26 +3,30 @@ import { Check, Copy, Share2 } from "lucide-react";
 import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { copyText } from "@/lib/copy.text.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { PEERS_SAY } from "@/lib/peers.words.ts";
 import { clock, contactLine, findCode, JoinRefused, joinWithLink, type PeerContact } from "@/lib/peers.client.ts";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** What "Copy invite" puts on the clipboard. The code has its own line: an older version takes the bare code only. */
-export const tellSentence = ({ link, mine }: Pick<MadeInvite, "link" | "mine">): string =>
-  `${mine ? "On the other computer, open" : "Write to me in claude-manager: open"} Inbox, People, choose "I have a code"${mine ? ', tick "This is one of my devices"' : ""} and paste this:\n\n${link}`;
+export const tellSentence = ({ link, mine }: Pick<MadeInvite, "link" | "mine">): string => PEERS_SAY().tell(link, mine);
 
 /** An invite: its QR code (black on white: phone cameras read it reliably) and one button. No link: this dashboard's address opens on this computer only. */
 export function InviteQr({ link, mine = false }: { link: string; mine?: boolean }) {
   const qr = useMemo(() => qrPath(link), [link]);
   const [note, setNote] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
+  const t = PEERS_SAY();
   const copy = async () => {
     try {
       await copyText(tellSentence({ link, mine }));
-      setNote(mine ? "Copied. Paste it on the other computer." : "Copied. Send it to them in any chat.");
+      setCopied(true);
+      setNote(mine ? t.copiedMine : t.copiedFriend);
     } catch (e) {
       console.warn(`invite: copy failed: ${msg(e)}`);
-      setNote("This browser did not copy it. Select the code and copy it yourself.");
+      setCopied(false);
+      setNote(t.noCopy);
     }
   };
   const share = async () => {
@@ -31,18 +35,19 @@ export function InviteQr({ link, mine = false }: { link: string; mine?: boolean 
     } catch (e) {
       if (e instanceof Error && e.name === "AbortError") return; // closed without picking anyone
       console.warn(`invite: share failed: ${msg(e)}`);
-      setNote("This browser did not share it. Copy it instead.");
+      setCopied(false);
+      setNote(t.noShare);
     }
   };
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-      <svg role="img" aria-label="Invite code as a QR code" viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-44 shrink-0 self-center rounded-md border bg-white">
+      <svg role="img" aria-label={t.qrLabel} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-44 shrink-0 self-center rounded-md border bg-white">
         <path d={qr.d} fill="#000" />
       </svg>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <Button className="min-h-11 w-full sm:w-auto sm:self-start" onClick={() => void copy()}>{note?.startsWith("Copied") ? <Check aria-hidden /> : <Copy aria-hidden />}Copy invite</Button>
+        <Button className="min-h-11 w-full sm:w-auto sm:self-start" onClick={() => void copy()}>{copied ? <Check aria-hidden /> : <Copy aria-hidden />}{t.copyInvite}</Button>
         {/* The phone's own share sheet; browsers have it on secure pages only. */}
-        {typeof navigator.share === "function" && <Button variant="outline" className="min-h-11 w-full sm:w-auto sm:self-start" onClick={() => void share()}><Share2 aria-hidden />Share invite</Button>}
+        {typeof navigator.share === "function" && <Button variant="outline" className="min-h-11 w-full sm:w-auto sm:self-start" onClick={() => void share()}><Share2 aria-hidden />{t.shareInvite}</Button>}
         <p role="status" className="text-sm text-muted-foreground empty:hidden">{note}</p>
         <code className="text-xs break-all text-muted-foreground select-all">{link}</code>
       </div>
@@ -57,26 +62,27 @@ export const joinedWith = (made: MadeInvite, contacts: readonly PeerContact[]): 
   contacts.find((c) => c.trust === (made.mine ? "mine" : "contact") && !made.known.includes(c.deviceId)) ?? null;
 
 /** "14:05", or "14:05 tomorrow": a code lives 24 hours, so the time alone would read as now. */
-const until = (at: number, now: number): string => `${clock(at)}${new Date(at).toDateString() === new Date(now).toDateString() ? "" : " tomorrow"}`;
+const until = (at: number, now: number): string => (new Date(at).toDateString() === new Date(now).toDateString() ? clock(at) : PEERS_SAY().tomorrow(clock(at)));
 
 /** An open invite and what became of it. Once they are in, their chat opens by itself (inbox.people.tsx); only a server that still asks for Accept stops here. */
 export function InvitePanel({ made, contacts, now, onRenew, onAccept }: {
   made: MadeInvite; contacts: readonly PeerContact[]; now: number; onRenew: () => void; onAccept: (device: string) => void;
 }) {
   const joined = joinedWith(made, contacts);
+  const t = PEERS_SAY();
   if (joined) {
     return (
       <div role="status" className="flex flex-col items-start gap-3 text-sm">
-        <span className="[overflow-wrap:anywhere]">{joined.state === "pending" ? contactLine(joined) : `${joined.name} joined with your code.`}</span>
-        {joined.state === "pending" && <Button className="min-h-11" onClick={() => onAccept(joined.deviceId)}>Accept</Button>}
+        <span className="[overflow-wrap:anywhere]">{joined.state === "pending" ? contactLine(joined) : t.joined(joined.name)}</span>
+        {joined.state === "pending" && <Button className="min-h-11" onClick={() => onAccept(joined.deviceId)}>{t.accept}</Button>}
       </div>
     );
   }
   if (now >= made.expiresAt) {
     return (
       <div role="alert" className="flex flex-col items-start gap-3 text-sm">
-        This code expired before anyone used it.
-        <Button className="min-h-11" onClick={onRenew}>Make a new code</Button>
+        {t.expired}
+        <Button className="min-h-11" onClick={onRenew}>{t.newCode}</Button>
       </div>
     );
   }
@@ -84,14 +90,12 @@ export function InvitePanel({ made, contacts, now, onRenew, onAccept }: {
     <div className="flex min-w-0 flex-col gap-4">
       <InviteQr link={made.link} mine={made.mine} />
       <div className="flex flex-col gap-1 text-sm">
-        <p role="status" className="flex items-center gap-2 font-medium"><span aria-hidden className="size-2 shrink-0 rounded-full bg-tone-info motion-safe:animate-pulse" />{made.mine ? "Waiting for it to join" : "Waiting for them to join"}</p>
-        <p className="text-muted-foreground">Works once, until {until(made.expiresAt, now)}. Your chat opens here as soon as they join.</p>
+        <p role="status" className="flex items-center gap-2 font-medium"><span aria-hidden className="size-2 shrink-0 rounded-full bg-tone-info motion-safe:animate-pulse" />{made.mine ? t.waitingIt : t.waitingThem}</p>
+        <p className="text-muted-foreground">{t.onceUntil(until(made.expiresAt, now))}</p>
       </div>
     </div>
   );
 }
-
-const NO_CODE = "There is no code in this text. Paste the whole message they sent you.";
 
 /**
  * Joins the device that made a code. Pasting is enough: whatever holds a code joins. `initial` comes from a `?join=` link, which
@@ -104,6 +108,7 @@ export function JoinPanel({ onJoined, initial = "" }: { onJoined: (contact: { de
   const [busy, setBusy] = useState(false);
   const tried = useRef<string | null>(null);
   const code = findCode(text);
+  const t = PEERS_SAY();
   const join = async (link: string) => {
     tried.current = link;
     setBusy(true);
@@ -111,7 +116,7 @@ export function JoinPanel({ onJoined, initial = "" }: { onJoined: (contact: { de
     try {
       onJoined((await joinWithLink(link, mine)).contact);
     } catch (err) {
-      setError(err instanceof JoinRefused ? { text: err.message, final: err.final } : { text: couldnt("join with this code", msg(err)), final: false });
+      setError(err instanceof JoinRefused ? { text: err.message, final: err.final } : { text: COULDNT()(t.joinIt, msg(err)), final: false });
     } finally {
       setBusy(false);
     }
@@ -125,16 +130,16 @@ export function JoinPanel({ onJoined, initial = "" }: { onJoined: (contact: { de
     if (found) void join(found);
   };
   return (
-    <section aria-label="Join with a code" className="flex flex-col gap-3">
-      <p className="text-sm">Paste the message they sent you. You are connected as soon as you paste it.</p>
+    <section aria-label={t.joinTitle} className="flex flex-col gap-3">
+      <p className="text-sm">{t.paste}</p>
       {/* Before the box, because pasting already joins. */}
-      <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9"><input type="checkbox" className="size-4" checked={mine} disabled={busy} onChange={(e) => setMine(e.target.checked)} /> This is one of my devices</label>
-      <textarea autoFocus aria-label="Message with the invite code" placeholder="Paste here" rows={4} value={text} readOnly={busy} onChange={(e) => write(e.target.value)} spellCheck={false}
+      <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9"><input type="checkbox" className="size-4" checked={mine} disabled={busy} onChange={(e) => setMine(e.target.checked)} /> {t.myDevice}</label>
+      <textarea autoFocus aria-label={t.codeBox} placeholder={t.pasteHere} rows={4} value={text} readOnly={busy} onChange={(e) => write(e.target.value)} spellCheck={false}
         className="focus-ring w-full resize-none rounded-md border border-input bg-transparent px-3 py-2 text-base [overflow-wrap:anywhere] sm:text-sm" />
-      {busy ? <p role="status" className="text-sm text-muted-foreground">Connecting…</p>
+      {busy ? <p role="status" className="text-sm text-muted-foreground">{t.connecting}</p>
         : error ? <p role="alert" className="text-sm text-tone-danger-fg">{error.text}</p>
-        : text.trim() && !code && <p role="status" className="text-sm text-muted-foreground">{NO_CODE}</p>}
-      {code && !busy && !error?.final && <Button className="min-h-11 self-start" onClick={() => void join(code)}>{error ? "Try again" : "Join"}</Button>}
+        : text.trim() && !code && <p role="status" className="text-sm text-muted-foreground">{t.noCode}</p>}
+      {code && !busy && !error?.final && <Button className="min-h-11 self-start" onClick={() => void join(code)}>{error ? t.tryAgain : t.join}</Button>}
     </section>
   );
 }

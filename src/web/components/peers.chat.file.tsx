@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { shown } from "@/lib/inbox.thread.view.ts";
 import { PEERS_PATH } from "@/lib/peers.client.ts";
+import { PEERS_SAY } from "@/lib/peers.words.ts";
 
 // Files in a conversation with another device (server: peers.files.ts checks every byte again). The owner attaches one small
 // png, jpg, txt, md or json file. A thread lists only each file's reference; its bytes are fetched once, by hash, from
@@ -21,8 +22,8 @@ export interface PeerFileView { name: string; type: string; size: number; sha256
 
 /** Reads a picked file for sending; throws with the reason when it is too big or not an allowed kind (the server checks the content). */
 export async function readPeerFile(f: Pick<File, "name" | "size" | "arrayBuffer">): Promise<PeerFileUpload> {
-  if (!EXT_RE.test(f.name)) throw new Error("only png, jpg, txt, md and json files can be sent");
-  if (f.size > PEER_FILE_MAX) throw new Error(`a file holds at most ${PEER_FILE_MAX / 1024} KiB`);
+  if (!EXT_RE.test(f.name)) throw new Error(PEERS_SAY().badKind);
+  if (f.size > PEER_FILE_MAX) throw new Error(PEERS_SAY().tooBig(PEER_FILE_MAX / 1024));
   const bytes = new Uint8Array(await f.arrayBuffer());
   let bin = "";
   for (const b of bytes) bin += String.fromCharCode(b);
@@ -40,12 +41,12 @@ export const postWithFile = (thread: string, text: string, file?: PeerFileUpload
 
 /** A stored file's bytes and the type the server read from them. */
 export async function fetchPeerFile(sha: string): Promise<{ type: string; bytes: Uint8Array }> {
-  if (!SHA_RE.test(sha)) throw new Error("not a file hash");
+  if (!SHA_RE.test(sha)) throw new Error(PEERS_SAY().notHash);
   const token = (getSession() ?? (await loadSession())).token;
   const res = await fetch(`${PEERS_PATH}/files/${sha}`, { headers: token ? { "X-CM-Token": token } : {} });
-  if (!res.ok) throw new Error(res.status === 404 ? "no longer stored here" : `the dashboard answered ${res.status}`);
+  if (!res.ok) throw new Error(res.status === 404 ? PEERS_SAY().goneFile : PEERS_SAY().answered(res.status));
   const bytes = new Uint8Array(await res.arrayBuffer());
-  if (bytes.length > PEER_FILE_MAX) throw new Error("too large");
+  if (bytes.length > PEER_FILE_MAX) throw new Error(PEERS_SAY().tooLarge);
   return { type: (res.headers.get("content-type") ?? "").split(";")[0]!.trim(), bytes };
 }
 
@@ -60,7 +61,7 @@ function PeerImage({ file, head }: { file: PeerFileView; head: string }) {
     let alive = true;
     fetchPeerFile(file.sha256).then((f) => {
       if (!alive) return;
-      if (!isSafeImage(f.type, f.bytes) || f.type !== file.type) return setError("can't be shown");
+      if (!isSafeImage(f.type, f.bytes) || f.type !== file.type) return setError(PEERS_SAY().cantShow);
       url = URL.createObjectURL(new Blob([f.bytes as BlobPart], { type: f.type }));
       setSrc(url);
     }, (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
@@ -81,7 +82,7 @@ function PeerText({ file, head }: { file: PeerFileView; head: string }) {
   return (
     <details className="rounded-md border px-2 py-1 text-sm" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) open(); }}>
       <summary className="cursor-pointer text-xs text-muted-foreground max-sm:flex max-sm:min-h-11 max-sm:items-center">{head}</summary>
-      {error ? <p className="text-xs text-tone-danger-fg">{error}</p> : <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap break-words">{text ?? "Loading…"}</pre>}
+      {error ? <p className="text-xs text-tone-danger-fg">{error}</p> : <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap break-words">{text ?? PEERS_SAY().loading}</pre>}
     </details>
   );
 }
