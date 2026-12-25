@@ -20,6 +20,8 @@ export interface Exec {
   signal: AbortSignal;
   /** The whole time a test may take. */
   testMs: number;
+  /** Keeps the run's mark on disk, for the next host should this one crash. */
+  onMark: (path: string) => void;
   /** What happened so far, also when the run ends in a refusal. */
   seen: { ran: boolean };
 }
@@ -73,6 +75,7 @@ async function once(exec: Exec, toolDir: string, start: Start, o: Pick<ToolRunIn
     grant: { project, network, hosts },
     maxOutput: MAX_OUTPUT + MASK_MARGIN,
     signal: exec.signal,
+    onMark: exec.onMark,
   });
   if (result.kind === "ran" || result.ran) exec.seen.ran = true;
   if (result.kind === "refused") throw new Refused(`${result.ran ? "the run did not end cleanly" : "this computer could not run it confined"}: ${masked(result.detail).text}`);

@@ -77,7 +77,7 @@ export function runsText(id?: string): string {
   const ended = new Map(lines.filter((l) => l.phase === "end").map((l) => [l.runId, l]));
   const out = lines.filter((l) => l.phase === "start").slice(-RUNS_SHOWN).map((l) => {
     const end = ended.get(l.runId);
-    const how = !end ? "no end recorded" : end.refused ? `${end.ran ? "started, then stopped" : "refused"}: ${end.refused}` : `${end.ok ? "ok" : "failed"}${end.exitCode === undefined ? "" : ` (exit ${end.exitCode})`}`;
+    const how = !end ? "no end recorded" : end.interrupted ? "interrupted: the host stopped before it ended" : end.refused ? `${end.ran ? "started, then stopped" : "refused"}: ${end.refused}` : `${end.ok ? "ok" : "failed"}${end.exitCode === undefined ? "" : ` (exit ${end.exitCode})`}`;
     return `${l.at} ${l.verb} ${l.id} v${l.version} by ${l.agentType ?? "manager"}: ${how}${l.args ? ` args: ${l.args}` : ""}`;
   });
   return asData("tool runs", out.join("\n"));

@@ -71,8 +71,11 @@ const message = (err: unknown) => (err instanceof Error ? err.message : String(e
 /** `ran`: refused only after the script was started, so it may have done its work. */
 export type RunToolResult = Extract<ToolRunResult, { kind: "ran" }> | (Extract<ToolRunResult, { kind: "refused" }> & { ran?: true });
 
+/** `onMark` hears the run's mark before anything is started (macOS); when it throws, nothing is. */
+export type RunToolInput = ToolRunInput & { onMark?: (path: string) => void };
+
 /** Runs one tool script confined to its grant. It never runs a script unconfined. */
-export async function runTool(input: ToolRunInput, deps: ToolboxDeps = toolboxDeps): Promise<RunToolResult> {
+export async function runTool(input: RunToolInput, deps: ToolboxDeps = toolboxDeps): Promise<RunToolResult> {
   let prepared;
   try {
     prepared = await prepare(input, deps.runtime);
@@ -95,6 +98,7 @@ export async function runTool(input: ToolRunInput, deps: ToolboxDeps = toolboxDe
       proxy = spec.grant.network ? await startProxy(spec.grant.hosts!, deps.net) : undefined;
       mark = deps.platform === "darwin" ? await makeMark() : undefined;
       if (input.signal?.aborted) return { kind: "refused", reason: "cancelled", detail: "the run was cancelled before it started" };
+      if (mark) input.onMark?.(mark.path);
       const { started, ...result } = await runConfined({ ...deps, spawn }, { ...spec, proxyPort: proxy?.port, mark: mark?.path }, command, {
         cwd: spec.workDir,
         env: toolEnv(spec.workDir, proxy?.url),

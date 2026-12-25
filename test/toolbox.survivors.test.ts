@@ -45,6 +45,23 @@ describe.skipIf(process.platform !== "darwin")("processes that left the group", 
     }
   });
 
+  // Asks only, kills nothing: with a wrong answer here every program of the user would count as the run's.
+  test("a mark that lost its neighbour or itself is true of nobody", async () => {
+    const bystander = Bun.spawn(["/bin/sleep", "10"]);
+    const mark = await makeMark();
+    try {
+      await rm(`${mark.path}-not`);
+      expect(isMarked(bystander.pid, mark.path)).toBe(false);
+      expect(isMarked(process.pid, mark.path)).toBe(false);
+      await rm(mark.path);
+      expect(isMarked(bystander.pid, mark.path)).toBe(false);
+    } finally {
+      bystander.kill("SIGKILL");
+      await bystander.exited;
+      await mark.remove();
+    }
+  });
+
   test("a clean-up that fails after the script ran is not told as a run that never was", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "toolbox-clean-")));
     try {
