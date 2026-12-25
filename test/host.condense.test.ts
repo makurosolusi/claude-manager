@@ -229,7 +229,7 @@ describe("a chat that is too long", () => {
     writeFileSync(`${s.file}.limit-tok-aa`, "");
     s.quota("tok-bb");
     await send(s, "LIMIT QUOTA please");
-    await s.until(() => (s.fire(), s.log.some((l) => l.includes("refused as too long, condensing failed")) ? true : undefined), "the failed condensing");
+    await s.until(() => (s.fire(), s.rec().continuedIn || s.log.some((l) => l.includes("refused as too long, condensing failed")) ? true : undefined), "what follows the failed condensing");
     expect([s.reg.list().length, s.rec().continuedIn, s.compacts()]).toEqual([1, undefined, 1]);
     const before = s.lines().filter((l) => l === "LIMIT QUOTA please").length;
     rmSync(`${s.file}.limit-tok-aa`);
