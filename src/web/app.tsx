@@ -41,6 +41,7 @@ import { useSidebar } from "@/lib/sidebar.prefs.ts";
 import { readLastRoot } from "@/lib/workspace.restore.ts";
 import { isWorkingShortcut, openWorkingMenu } from "@/lib/presence.menu.ts";
 import { useAppBadge } from "@/lib/app.badge.ts";
+import { useSoundRing } from "@/lib/sound.ring.ts";
 import { useTabStatus } from "@/lib/tab.status.use.ts";
 import { useVoiceSeen } from "@/lib/use.voice.seen.ts";
 import { TOAST_MS, useVoiceClips } from "@/lib/voice.browser.ts";
@@ -86,6 +87,7 @@ export function App() {
   const [menu, setMenu] = useState(false);
   const [palette, dispatchPalette] = useReducer(paletteReducer, PALETTE_INIT);
   useVoiceSeen();
+  useSoundRing();
   const voice = useVoiceClips();
   const closeMenu = useCallback(() => setMenu(false), []);
   const openPalette = useCallback(() => dispatchPalette({ type: "open" }), []);

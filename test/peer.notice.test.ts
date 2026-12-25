@@ -9,6 +9,7 @@ import { setPrivacy } from "../src/server/privacy.state.ts";
 import { appSoundWav } from "../src/sounds/sounds.synth.ts";
 import { DEFAULT_SOUND_VOLUME } from "../src/sounds/sounds.types.ts";
 import { addCard, frameKey, isFrame, onceAcrossTabs, ring, sameComputer, tabPlays, type PeerMessage, type PopupCard } from "../src/web/lib/peer.notice.ts";
+import { resetSoundRing } from "../src/web/lib/sound.ring.ts";
 
 const arrival = (msgId: string, o: Record<string, unknown> = {}) =>
   ({ fromDevice: "DEVICE0000000001", msgId, threadId: "thread-1", target: "me/otter", state: "waiting" as const, from: "linked device named Rina, manager fox", to: "otter", text: "hello\n\u0007‮there", muted: false, ...o });
@@ -224,14 +225,13 @@ describe("the dashboard tab", () => {
     expect(played).toEqual(["chat", "request", "message"]);
   });
 
-  test("the tab plays the event's own sound at the volume, a soft one at a part of it, then lets the context go", async () => {
+  test("with the settings out of reach the tab plays the event's own sound at the volume, a soft one at a part of it", async () => {
     const real = globalThis.AudioContext;
     const heard: { bytes: number; gain: number }[] = [];
-    let closed = 0;
+    resetSoundRing();
     globalThis.AudioContext = class {
       destination = {};
       resume = async () => undefined;
-      close = async () => void closed++;
       decodeAudioData = async (b: ArrayBuffer) => ({ bytes: b.byteLength });
       createGain = () => ({ gain: { value: 1 }, connect: () => undefined });
       createBufferSource = () => {
@@ -245,9 +245,9 @@ describe("the dashboard tab", () => {
       await ring({ event: "message", soft: true });
     } finally {
       globalThis.AudioContext = real;
+      resetSoundRing();
     }
     expect(heard).toEqual([{ bytes: appSoundWav("needs-you").length, gain: DEFAULT_SOUND_VOLUME }, { bytes: appSoundWav("message").length, gain: DEFAULT_SOUND_VOLUME * SOFT_VOLUME }]);
-    expect(closed).toBe(2);
   });
 });
 

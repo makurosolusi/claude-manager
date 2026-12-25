@@ -1,5 +1,7 @@
 import { loadConfigSync } from "../config/config.store.ts";
+import { hostCall } from "../host/host.client.ts";
 import { sleepingNow } from "../policy/policy.sleep.ts";
+import { TELL_HOST_MS } from "../sounds/sounds.hook.ts";
 import { previewSound } from "../sounds/sounds.preview.ts";
 import type { SeenView } from "./browser.seen.hub.ts";
 
@@ -16,6 +18,8 @@ export interface ChimeSession { id: string; startedBy?: "agent" | "owner" }
 export interface ChimeDeps {
   /** Plays the sound; a failure is the caller's to log. */
   play(): Promise<unknown>;
+  /** Tells the host, so open dashboard pages ring too. A rejection is ignored. */
+  tell?(): Promise<unknown>;
   /** The owner sleeps now. */
   sleeping(): boolean;
   /** A sound that did not play. */
@@ -41,6 +45,8 @@ export function createBrowserChime(deps: ChimeDeps, clock: () => number = Date.n
       const fresh = sessions.some((s) => !before.has(s.id) && chimes({ session: s })) || (!scanning && seen.some((s) => !before.has(s.id) && chimes({ seen: s })));
       if (!fresh || deps.sleeping()) return;
       deps.play().catch((err: unknown) => deps.onError(err instanceof Error ? err : new Error(String(err))));
+      // Silent by design: no host, one without the verb, or a slow one only means the pages stay quiet this time.
+      deps.tell?.().catch(() => undefined);
     },
   };
 }
@@ -49,6 +55,7 @@ export function createBrowserChime(deps: ChimeDeps, clock: () => number = Date.n
 export function realChimeDeps(): ChimeDeps {
   return {
     play: () => (process.env.CLAUDE_MANAGER_NO_OS_NOTIFY === "1" ? Promise.resolve() : previewSound({ event: "browser_open" })),
+    tell: () => (process.env.CLAUDE_MANAGER_NO_OS_NOTIFY === "1" ? Promise.resolve() : hostCall({ verb: "sound.rang", args: { event: "browser_open" } }, { timeoutMs: TELL_HOST_MS, gapRetry: false })),
     sleeping: () => {
       try {
         return sleepingNow(loadConfigSync().policy?.sleep, new Date());

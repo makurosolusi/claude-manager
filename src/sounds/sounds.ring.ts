@@ -8,6 +8,8 @@ import type { SoundEvent } from "./sounds.types.ts";
 export type RingEvent = Extract<SoundEvent, "chat" | "message" | "request">;
 export interface Ring { event: RingEvent; /** Nothing is asked of the owner: play it at SOFT_VOLUME. */ soft: boolean }
 
+/** The dashboard's default port (server/dashboard.api.ts); the host is not told of a `--port` override. */
+export const DASHBOARD_PORT = 5757;
 /** The part of the volume a soft ring gets. */
 export const SOFT_VOLUME = 0.5;
 /** Messages arriving this close together ring once. */

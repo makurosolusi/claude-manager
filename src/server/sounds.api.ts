@@ -1,9 +1,12 @@
+import { statSync } from "node:fs";
+import { extname } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { aiffToWav } from "../sounds/sounds.aiff.ts";
 import { adoptLegacy } from "../sounds/sounds.legacy.ts";
-import { saveSound } from "../sounds/sounds.catalog.ts";
+import { resolveSound, saveSound } from "../sounds/sounds.catalog.ts";
 import { previewSound, type PreviewOpts } from "../sounds/sounds.preview.ts";
 import { setEventSound, setVolume } from "../sounds/sounds.store.ts";
-import { isSoundEvent, MAX_SOUND_BYTES, SOUND_EVENTS } from "../sounds/sounds.types.ts";
+import { isSoundEvent, MAX_SOUND_BYTES, SOUND_EVENTS, SOUND_ID_RE } from "../sounds/sounds.types.ts";
 import { soundsView } from "../sounds/sounds.view.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
@@ -11,11 +14,17 @@ import { checkWrite } from "./write.guard.ts";
 
 // GET/PUT /api/sounds, POST /api/sounds/{test,upload,adopt}. Sounds play on the computer that runs this server.
 // PUT { event, sound: id|null } or { volume }; test { event } or { sound }; upload is multipart with a `file` part.
+// GET /api/sounds/file?id= gives a catalog sound's bytes, for a dashboard page on another device (AIFF is sent as WAV).
 
 export const SOUNDS_PATH = "/api/sounds";
 const TEST_PATH = `${SOUNDS_PATH}/test`;
 const UPLOAD_PATH = `${SOUNDS_PATH}/upload`;
 const ADOPT_PATH = `${SOUNDS_PATH}/adopt`;
+const FILE_PATH = `${SOUNDS_PATH}/file`;
+/** A sound's bytes may change under the same id (a re-upload), so the browser keeps them only for a short while. */
+const FILE_MAX_AGE_S = 300;
+const TOO_LARGE = 413;
+const FILE_TYPES: Record<string, string> = { ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aiff": "audio/aiff", ".aif": "audio/aiff", ".oga": "audio/ogg", ".ogg": "audio/ogg" };
 /** Room for the multipart envelope around a sound of the largest size. */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
@@ -35,6 +44,20 @@ async function upload(type: string, bytes: Uint8Array): Promise<string> {
   return saveSound(file.name, new Uint8Array(await file.arrayBuffer()));
 }
 
+/** The bytes of one catalog sound. The id never becomes a path by itself: `resolveSound` looks it up in its own folder. */
+async function soundFile(id: string, deps: SoundsApiDeps): Promise<Response> {
+  if (!SOUND_ID_RE.test(id)) return fail(STATUS.badRequest, "id: expected a sound id");
+  const path = resolveSound(id, deps);
+  if (!path) return fail(STATUS.notFound, "no such sound");
+  if (statSync(path).size > MAX_SOUND_BYTES) return fail(TOO_LARGE, "the sound is too large");
+  const ext = extname(path).toLowerCase();
+  const raw = await Bun.file(path).bytes();
+  const wav = ext === ".aiff" || ext === ".aif" ? aiffToWav(raw) : null; // unreadable AIFF goes as it is: the page falls back
+  return new Response(new Uint8Array(wav ?? raw), {
+    headers: { "Content-Type": wav ? "audio/wav" : FILE_TYPES[ext] ?? "application/octet-stream", "X-Content-Type-Options": "nosniff", "Cache-Control": `private, max-age=${FILE_MAX_AGE_S}` },
+  });
+}
+
 export function makeSoundsModule(deps: SoundsApiDeps = {}): ApiModule {
   const isWrite = (m: string, p: string) => {
     const path = trim(p);
@@ -42,9 +65,10 @@ export function makeSoundsModule(deps: SoundsApiDeps = {}): ApiModule {
   };
   const view = () => soundsView(deps);
   return {
-    matches: (p) => [SOUNDS_PATH, TEST_PATH, UPLOAD_PATH, ADOPT_PATH].includes(trim(p)),
+    matches: (p) => [SOUNDS_PATH, TEST_PATH, UPLOAD_PATH, ADOPT_PATH, FILE_PATH].includes(trim(p)),
     isWrite,
     read: (_db, url) => {
+      if (trim(url.pathname) === FILE_PATH) return soundFile(url.searchParams.get("id") ?? "", deps).catch((err) => errorResponse(err, `GET ${FILE_PATH}`));
       if (trim(url.pathname) !== SOUNDS_PATH) return undefined;
       return view().then((v) => Response.json(v, { headers: { "Cache-Control": "no-store" } }), (err) => errorResponse(err, `GET ${SOUNDS_PATH}`));
     },
