@@ -30,6 +30,7 @@ const FacesPage = lazyPage("FacesPage", () => import("@/pages/faces.page.tsx").t
 const FacesRedirect = lazyPage("FacesRedirect", () => import("@/pages/faces.page.tsx").then((m) => m.FacesRedirect));
 const DivisionsPage = lazyPage("DivisionsPage", () => import("@/pages/divisions.page.tsx").then((m) => m.DivisionsPage));
 const DivisionDetailPage = lazyPage("DivisionDetailPage", () => import("@/pages/division-detail.page.tsx").then((m) => m.DivisionDetailPage));
+const ToolsPage = lazyPage("ToolsPage", () => import("@/pages/tools.page.tsx").then((m) => m.ToolsPage));
 const RolesPage = lazyPage("RolesPage", () => import("@/pages/roles.page.tsx").then((m) => m.RolesPage));
 const LivePage = lazyPage("LivePage", () => import("@/pages/live.page.tsx").then((m) => m.LivePage));
 const WorkOverviewPage = lazyPage("WorkOverviewPage", () => import("@/components/work.overview.page.tsx").then((m) => m.WorkOverviewPage));
@@ -89,6 +90,7 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else if (section && isSettingsSection(section)) page = <SettingsPage section={section} since={since} range={range} dataVersion={dataVersion} params={params} tiers={tiers} roles={roles} />;
   else if (divisionId) page = <DivisionDetailPage id={decodeURIComponent(divisionId)} dataVersion={dataVersion} />;
   else if (path === "/divisions") page = <DivisionsPage dataVersion={dataVersion} />;
+  else if (path === "/tools") page = <ToolsPage dataVersion={dataVersion} params={params} />;
   else if (path === "/faces") page = <FacesPage dataVersion={dataVersion} />;
   else if (OLD_BOTS_PATH.test(path)) page = <FacesRedirect />;
   else if (path === "/market") page = <MarketPage dataVersion={dataVersion} params={params} />;

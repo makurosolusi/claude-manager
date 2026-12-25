@@ -5,13 +5,13 @@ import { words } from "../../lang/lang.ts";
 
 /** The left bar's own names, in the page's language when drawn. */
 const SAY = words(
-  { work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", hire: "Hire",
+  { work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire",
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
     connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live", roles: "Roles", market: "Market", notFound: "Not found" },
   {
     reminders: "Pengingat", jobs: "Tugas terjadwal", notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh",
     connect: "Hubungkan perangkat", faces: "Wajah bot", whatsnew: "Yang baru", workOverview: "Ringkasan kerja", needsYou: "Menunggu Anda", brain: "Otak", global: "Global", live: "Langsung", roles: "Peran", market: "Pasar", notFound: "Tidak ditemukan",
-    work: "Kerja", workspace: "Ruang kerja", central: "Central", tasks: "Tugas", myRequests: "Permintaan saya", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", hire: "Rekrut" },
+    work: "Kerja", workspace: "Ruang kerja", central: "Central", tasks: "Tugas", myRequests: "Permintaan saya", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agent", divisions: "Divisi", tools: "Alat", hire: "Rekrut" },
 );
 
 /** `labels` (as drawn now) in both languages, so the quick search finds a page by either name. */
@@ -67,6 +67,7 @@ export const NAV_GROUPS: NavGroup[] = [
       { path: "/managers", get label() { return SAY().managers; }, also: ["/live", "/managers/needs-you", "/managers/work"] },
       { path: "/agents", get label() { return SAY().agents; }, also: ["/roles"] },
       { path: "/divisions", get label() { return SAY().divisions; } },
+      { path: "/tools", get label() { return SAY().tools; } },
     ] },
     { path: "/reminders", get label() { return SAY().schedule; }, icon: NAV_ICON.reminders, badge: "reminders", tabs: [
       { path: "/reminders", get label() { return SAY().reminders; } },

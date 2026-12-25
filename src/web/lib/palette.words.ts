@@ -29,6 +29,7 @@ export const PAGE_WORDS: Record<string, string> = {
   "/managers": "tim manajer pengelola",
   "/agents": "agen pembantu pekerja",
   "/divisions": "divisi bagian kelompok",
+  "/tools": "alat perkakas kemampuan izin",
   "/reminders": "pengingat ingatkan alarm jadwal",
   "/jobs": "jadwal pekerjaan terjadwal otomatis berulang",
   "/notes": "catatan tulis rekaman pengetahuan",

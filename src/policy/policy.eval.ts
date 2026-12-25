@@ -26,7 +26,7 @@ export { nodePolicyFs };
 // `default`: no output, Claude Code's own mode decides. A seat belt, not a sandbox.
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
-const TOOL_CAP: Record<string, Capability> = {
+export const TOOL_CAP: Record<string, Capability> = {
   Read: "read", Grep: "read", Glob: "read", LSP: "read", Edit: "edit", Write: "edit", MultiEdit: "edit", NotebookEdit: "edit",
   WebFetch: "web", WebSearch: "web", Agent: "agents", Task: "agents", SendMessage: "agents", TaskStop: "agents",
   CronCreate: "agents", ScheduleWakeup: "agents", RemoteTrigger: "agents",
