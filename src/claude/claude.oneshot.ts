@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { AT_SIGNS } from "../nodes/nodes.text.ts";
 import { appendWork, type WorkEvent } from "../work/work.log.ts";
 import { classify } from "./connection.check.ts";
+import { BRAIN_RUN_ENV } from "./run.env.ts";
 
 const ERROR_CHARS = 300;
 const DEFAULT_TIMEOUT_MS = 120_000;
@@ -13,8 +14,6 @@ const DEFAULT_TIMEOUT_MS = 120_000;
 export const STREAM_GRACE_MS = 1500;
 /** Generic marker for any isolated one-shot run. */
 export const ONESHOT_ENV = "CLAUDE_MANAGER_ONESHOT";
-/** Legacy marker the hooks already gate on; keep it set next to `ONESHOT_ENV`. */
-export const BRAIN_RUN_ENV = "CLAUDE_MANAGER_BRAIN_RUN";
 
 /** A one-shot run failed; `cause` is a short text safe to show (capped, no env); `costUsd` is what the run still cost. */
 export class OneshotError extends Error {
