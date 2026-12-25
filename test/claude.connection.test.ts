@@ -6,7 +6,7 @@ import { backupsDir, CONNECTION_BACKUPS } from "../src/claude/connection.backup.
 import { explain, probeConnection, resetTestGate, testConnection, TEST_COOLDOWN_MS } from "../src/claude/connection.check.ts";
 import { entryEnv } from "../src/claude/connection.env.ts";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
-import { connectionPath, loadList, readConnection, readList, StaleConnectionError, writeList } from "../src/claude/connection.store.ts";
+import { connectionPath, loadList, readList, StaleConnectionError, writeList } from "../src/claude/connection.store.ts";
 import { markFailure } from "../src/claude/connections.state.ts";
 import { spawnEnv } from "../src/claude/connections.spawn.ts";
 import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
@@ -135,14 +135,12 @@ describe("env builder", () => {
 
   test("spawnEnv (one-shot, auth): empty list = bare env; the picked entry; a dead entry is never used", () => {
     expect(spawnEnv(base)).toEqual(entryEnv(base, { id: "l", name: "L", kind: "login", tokenSetAt: "" }));
-    expect(readConnection()).toBeNull();
     const e = writeList(listOf(tok("a", SECRET), tok("b", "sk-second-token-wxyz")), "none");
     expect(spawnEnv(base)).toMatchObject({ ANTHROPIC_BASE_URL: URL_OK, ANTHROPIC_AUTH_TOKEN: SECRET });
     markFailure(tok("a", SECRET), { kind: "rejected" });
     expect(spawnEnv(base).ANTHROPIC_AUTH_TOKEN).toBe("sk-second-token-wxyz");
     markFailure(tok("b", "sk-second-token-wxyz"), { kind: "rejected" });
     expect(() => spawnEnv(base)).toThrow(/no Claude connection is usable/);
-    expect(() => readConnection()).toThrow(/no Claude connection is usable/);
     expect(e).not.toBe("none");
   });
 });

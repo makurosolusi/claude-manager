@@ -89,7 +89,6 @@ describe("progress line and tail", () => {
   });
 });
 
-const call = (id: string, input: Record<string, unknown>): UiEvent => ({ type: "message", msgId: "m", text: "", toolUses: [{ id, name: "Bash", input }] });
 const started = (toolUseId: string): UiEvent & { type: "task" } => ({ type: "task", phase: "started", taskId: "sh1", toolUseId }) as never;
 const launched = (path: string): UiEvent => ({ type: "tool_result", toolUseId: "b1", isError: false, preview: `Command running in background with ID: sh1. Output is being written to: ${path}. You will be notified.` });
 

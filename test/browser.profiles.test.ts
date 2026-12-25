@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { clonesDir, profileDir, profilesDir, profilesFile } from "../src/browser/browser.paths.ts";
+import { clonesDir, profileDir,profilesFile } from "../src/browser/browser.paths.ts";
 import { acquireProfile, CLONE_WARNING, listProfiles, noteProfile, removeProfile, setCopyFn, setHolderCheck, sweepClones } from "../src/browser/browser.profiles.ts";
 
 let home: string;

@@ -1,15 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { EffectiveKey, MdEntry, PluginsView, SettingsView } from "../src/server/claude.types.ts";
-import { ADD_ENV, EnvAdd, EnvValueForm, REDIRECT_WARNING, SET_NEW_VALUE } from "../src/web/components/claude.env.tsx";
+import type { EffectiveKey, SettingsView } from "../src/server/claude.types.ts";
+import { ADD_ENV, EnvAdd, EnvValueForm, REDIRECT_WARNING } from "../src/web/components/claude.env.tsx";
 import { NewMdForm } from "../src/web/components/claude.md.new.tsx";
 import { SettingsGroups as SettingsTable, VALUE_HIDDEN } from "../src/web/components/claude.settings.group.tsx";
 
 // Claude page phase 2 controls (PLAN/18 §9, §10). Split from web.claude.test.ts, which is at its size limit.
 
 const html = (el: ReactElement) => renderToStaticMarkup(el);
-const count = (s: string, needle: string) => s.split(needle).length - 1;
 const noop = () => {};
 
 describe("env rows", () => {

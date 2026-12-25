@@ -3,7 +3,6 @@ import type { SettingsView, WritableScope } from "../../server/claude.types.ts";
 import { EnvAdd, needsConfirm } from "@/components/claude.env.tsx";
 import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
 import { ENV_PREFIX } from "@/components/claude.settings.control.tsx";
-import { defaultScope } from "@/components/claude.settings.edit.tsx";
 import { SettingsGroups } from "@/components/claude.settings.group.tsx";
 import { SettingsRaw } from "@/components/claude.settings.raw.tsx";
 import { Async, ClaudeNotice, TAP } from "@/components/claude.ui.tsx";
@@ -12,9 +11,6 @@ import { etagForScope, noOpText, patchEnv, patchSetting, useClaude, useClaudeWri
 import { matchesQuery } from "@/lib/claude.params.ts";
 import { catalogEntry, settingLabel } from "@/lib/claude.settings.catalog.ts";
 import { SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
-
-/** The one banner a read-only dashboard shows instead of a reason on every row. */
-export const READ_ONLY_BANNER = SETTINGS_SAY("en").readOnlyBanner;
 
 /** `view` with only the keys whose key, label or description match the search text. */
 export const filterView = (view: SettingsView, q: string): SettingsView =>

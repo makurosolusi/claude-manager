@@ -3,9 +3,6 @@ import { words } from "../../lang/lang.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
 import { displayOf } from "./projects.tree.ts";
-import type { ToneKey } from "./color.tokens.ts";
-import type { Tone } from "./managers.model.ts";
-
 const createdAt = (m: Pick<ManagerRecord, "createdAt">) => Date.parse(m.createdAt) || 0;
 
 /**
@@ -37,9 +34,6 @@ export function withManager(list: ManagersList, m: ManagerRecord): ManagersList 
   const has = list.managers.some((x) => x.id === m.id);
   return { ...list, managers: has ? list.managers.map((x) => (x.id === m.id ? { ...m, ...(x.cwdMissing ? { cwdMissing: true as const } : {}) } : x)) : [...list.managers, m] };
 }
-
-/** Badge tone → design-token tone. */
-export const TONE_KEY: Record<Tone, ToneKey> = { ok: "success", info: "info", warn: "warning", bad: "danger", muted: "neutral" };
 
 /** Project label ("acme/web") and its `~` path for a manager cwd. */
 export function projectLabel(cwd: string, home: string | null): { name: string; path: string } {

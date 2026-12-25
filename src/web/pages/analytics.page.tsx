@@ -26,7 +26,7 @@ import { cn } from "@/lib/cn.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { cacheHitRate, fmtDelta, fmtInt, fmtPct, fmtProject, fmtUsd, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { DEFAULT_RANGE, sinceFor, type Range } from "@/lib/range.ts";
+import { DEFAULT_RANGE, sinceFor } from "@/lib/range.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { costByTier } from "@/lib/tier.cost.ts";
 import { words } from "../../lang/lang.ts";

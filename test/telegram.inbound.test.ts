@@ -320,7 +320,7 @@ describe("telegram inbound: commands and buttons", () => {
     await s.press(s.issue("approval.allow", "ap0", 1000));
     expect(s.pushed.map((p) => p.text).filter((text) => /allowed|diizinkan/i.test(text))).toEqual([
       "Not allowed: the project or file changed while this waited, so nothing ran.",
-      "Tidak diizinkan: proyek atau berkasnya berubah selama menunggu, jadi tidak ada yang dijalankan.",
+      "Tidak diizinkan: proyek atau file itu berubah selama menunggu, jadi tidak ada yang dijalankan.",
     ]);
   });
 

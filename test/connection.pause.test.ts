@@ -17,7 +17,7 @@ import { ConnectionRecheck } from "../src/host/connection.recheck.ts";
 import { useConnection } from "../src/host/connection.wiring.ts";
 import { inputsOf, onlyActive, stateChip } from "../src/web/lib/claude.connection.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
-import { scene, T0 } from "./connection.scene.fixture.ts";
+import { scene } from "./connection.scene.fixture.ts";
 
 const NOW = new Date("2026-12-10T10:00:00.000Z");
 const EMPTY: ConnStateFile = { version: 1, entries: {} };

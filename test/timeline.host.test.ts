@@ -399,6 +399,25 @@ describe("tasks.timeline.projects", () => {
     expect(said(rows.get(checked.id)!.steps[0]!)).toEqual([undefined, true]);
   });
 
+  test("a search looks in the list's own fields and pages over the matches", () => {
+    const s = setup();
+    const labelled = s.ask("one");
+    s.db.run("UPDATE tasks SET label = 'spreadsheet' WHERE id = ?", [labelled.id]);
+    const old = Array.from({ length: TIMELINE_PAGE }, (_, i) => s.ask(`spreadsheet work ${i}`).id);
+    for (const id of [labelled.id, ...old]) s.move(id, "done");
+    for (let i = 0; i < 5; i++) s.move(s.ask(`other work ${i}`).id, "done");
+    const first = s.page({ q: "SPREADSHEET" });
+    expect(first).toMatchObject({ matched: TIMELINE_PAGE + 1, counts: { done: TIMELINE_PAGE + 6 } });
+    expect(first.rows).toHaveLength(TIMELINE_PAGE);
+    expect(s.page({ q: "spreadsheet", cursor: first.next! }).rows.map((r) => r.id)).toEqual([labelled.id]);
+    expect(s.page({}).matched).toBeUndefined();
+
+    const task = s.add("fix the header");
+    s.db.run("UPDATE tasks SET body = 'the logo overlaps' WHERE id = ?", [task.id]);
+    const found = (q: string) => s.page({ kind: "tasks", q }).rows.map((r) => r.id);
+    expect([found("overlaps"), found(`T-${task.id}`), found("nowhere")]).toEqual([[task.id], [task.id], []]);
+  });
+
   test.if(process.platform === "darwin" || process.platform === "win32")("two spellings of one folder are one project", () => {
     const s = setup();
     s.ask("one", NOW - DAY, "-Work-App", "/Work/App");

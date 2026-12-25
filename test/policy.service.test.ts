@@ -1,6 +1,6 @@
 import { devNull } from "node:os";
 import { describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { StaleConfigError } from "../src/config/config.apply.ts";
@@ -17,7 +17,6 @@ import {
 } from "../src/policy/policy.service.ts";
 import { disablePolicy } from "./policy.eval.fixture.ts";
 import { policySnapshotPath as compiledPolicyPath } from "../src/policy/policy.paths.ts";
-import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
 import { isWin } from "./test.platform.ts";
 

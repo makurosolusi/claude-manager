@@ -29,9 +29,6 @@ const SAY = words(
   },
 );
 
-/** What the file store is, said plainly (the same words are in docs/troubleshooting.md). */
-export const FILE_STORE_WARNING = SAY("en").warning;
-
 /** Settings: where the bot token and other secrets are saved, and, when it is the fallback file store, why and the fix. */
 export function SecretStoreNote({ store }: { store: SecretStoreStatus | undefined }) {
   if (!store) return null;

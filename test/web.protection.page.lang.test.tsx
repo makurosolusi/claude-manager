@@ -52,10 +52,12 @@ test("preset cards and editor are Indonesian, the mode names stay Claude Code's"
   expect(cardText({ ...skip, ready: false }).bestFor).toBe("Preset buatan Anda.");
 });
 
-test("the not-set-up note is chosen from the server's fields, not from its text", () => {
-  expect(whyText({ why: "server words", can_apply: true }, null)).toBe("Penyiapan claude-manager belum dilakukan. Jalankan claude-manager install.");
-  expect(whyText({ why: "server words", can_apply: false }, null)).toContain("jalankan claude-manager dashboard");
-  expect(whyText({ why: null, can_apply: true }, null)).toBeNull();
+test("the reason presets can't be applied is chosen from the server's fields, not from its text", () => {
+  const project = { scope: "project" } as PolicyResponse["config"];
+  expect(whyText("server words", { can_apply: false, config: null })).toContain("jalankan claude-manager dashboard");
+  expect(whyText("server words", { can_apply: true, config: project })).toContain("hanya terpasang di satu proyek");
+  expect(whyText("server words", { can_apply: true, config: null })).toBe("Penyiapan claude-manager belum dilakukan. Jalankan claude-manager install.");
+  expect(whyText(null, { can_apply: true, config: null })).toBeNull();
 });
 
 test("sleep form, sleep status and grants are Indonesian", () => {

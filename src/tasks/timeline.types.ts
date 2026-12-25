@@ -60,6 +60,8 @@ export interface TimelinePage {
   knownFrom: number | null;
   /** Every row of this project, kind and range, whatever the picked state and the cursor are. */
   counts: Record<TimelineFilter, number>;
+  /** With `q` only: how many rows match, over all pages. Absent from a host that ignored `q`. */
+  matched?: number;
 }
 /** One project in the all-projects view, counted over the range that was asked for; `open` is still open now, of what existed in it. */
 export interface TimelineProject { place: ProjectPlace; asked: number; finished: number; open: number }

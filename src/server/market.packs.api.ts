@@ -1,8 +1,7 @@
 import { CliError } from "../cli.error.ts";
-import { applyConfig, configEtag } from "../config/config.apply.ts";
-import { configPath, loadConfig } from "../config/config.store.ts";
+import { applyConfig } from "../config/config.apply.ts";
+import { loadConfig } from "../config/config.store.ts";
 import { toolRisk } from "../agents/agents.hire.ts";
-import { readText } from "../install/install.target.ts";
 import { LIST_LIMIT_DEFAULT, LIST_LIMIT_MAX } from "../market/contract/contract.types.ts";
 import { parsePackDetail, parsePackList } from "../market/contract/contract.pack.validate.ts";
 import { marketGetJson } from "../market/market.fetch.ts";

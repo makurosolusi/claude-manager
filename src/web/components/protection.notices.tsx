@@ -41,7 +41,6 @@ const SAY = words(
     noun: "kejadian",
   },
 );
-export const nothingYet = (): string => SAY().nothing;
 const FACET_ICON = { decision: Info, role: NAV_ICON.roles, cap: Shield, project: Folder } as const;
 const label = (id: keyof typeof FACET_ICON, v: string) =>
   (id === "decision" ? (SAY().outcome as Record<string, string>)[v] : id === "role" ? agentLabel(v) : id === "project" ? fmtProject(v) : CAP_PLAIN[v as keyof typeof CAP_PLAIN]) ?? v;

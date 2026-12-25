@@ -59,6 +59,9 @@ test("the header's phone Managers link is 44 px wide as well as tall", async () 
 
 test("a disabled Telegram composer has a short placeholder and keeps the reason as the line under it", async () => {
   const src = await read("src/web/components/telegram.composer.tsx");
-  expect(src).toMatch(/OFF_PLACEHOLDER = "Message to your phone"/);
+  expect(src).toMatch(/placeholder=\{off \? TG_SAY\(\)\.offPlaceholder : TG_SAY\(\)\.placeholder\}/);
+  const said = await read("src/web/lib/telegram.words.ts");
+  expect(said).toMatch(/offPlaceholder: "Message to your phone",/);
+  expect(said).toMatch(/offPlaceholder: "Pesan ke ponsel Anda",/);
   expect(src).toMatch(/id="tg-composer-why"[^>]*>\{disabledReason\}/);
 });

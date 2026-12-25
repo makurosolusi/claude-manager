@@ -3,9 +3,6 @@ import { cn } from "@/lib/cn.ts";
 import { CLAUDE_TABS, claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
 import { PAGE_SAY } from "@/lib/claude.page.words.ts";
 
-/** Visible text of the no-project scope option. */
-export const USER_SCOPE = PAGE_SAY("en").userScope;
-
 /** Tab links for the Claude page; the project stays in the URL while the tab changes and the search with it. */
 export function ClaudeTabs({ tab, project, q }: { tab: ClaudeTab; project: string | undefined; q?: string }) {
   return (

@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { runtimeDir } from "../src/browser/browser.launch.ts";
 import { readSessions } from "../src/browser/browser.registry.ts";
-import { failOnLeak, recordedPids } from "./browser/leak.guard";
+import { failOnLeak, leakedUnder, recordedPids } from "./browser/leak.guard";
 import { TEST_REAL_HOME_ENV } from "../src/app.paths.ts";
 import { findChrome } from "../src/browser/browser.chrome.ts";
 import { realDeps } from "../src/browser/browser.deps.ts";
@@ -24,6 +24,8 @@ const chrome = await findChrome();
 const CALLER = { agent: false, id: null, by: "cli" } as const;
 const PASSWORD = "wonderland"; // test-only, the local page's fake account
 const SMOKE_TIMEOUT_MS = 120_000;
+/** Longest a closed daemon may take to leave the process list. */
+const DAEMON_EXIT_MS = 10_000;
 
 let site: PageServer;
 const opened: string[] = [];
@@ -61,6 +63,10 @@ afterAll(async () => {
   try {
     for (const id of ids) await closeById(id, CALLER, deps).catch((e: unknown) => console.error(`smoke cleanup: close ${id} failed: ${(e as Error).message}`));
     await site.stop();
+    // `agent-browser close` returns while its daemon is still exiting, so a busy machine can still list it for a moment.
+    // Bounded: a daemon that stays is a leak, and failOnLeak stops it and fails.
+    const deadline = Date.now() + DAEMON_EXIT_MS;
+    while (leakedUnder(home, pids).length && Date.now() < deadline) await Bun.sleep(50);
     failOnLeak(home, pids);
   } finally {
     setHolderCheck(null); // realDeps() registered the registry-backed check; later files in this process expect the default

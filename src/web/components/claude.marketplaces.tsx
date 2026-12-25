@@ -3,8 +3,6 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { PLUGIN_SAY } from "@/lib/claude.extras.words.ts";
 
-export const UPDATE_MARKETPLACE = PLUGIN_SAY("en").updateMarketplace;
-
 /** Known marketplaces, each with "Update marketplace" (runs `claude plugin marketplace update`). Hook-free. */
 export function MarketplaceList({ marketplaces, readOnly, locked, pending, onUpdate }: {
   marketplaces: PluginsView["marketplaces"]; readOnly: boolean; locked: boolean; pending: string | null; onUpdate: (name: string) => void;

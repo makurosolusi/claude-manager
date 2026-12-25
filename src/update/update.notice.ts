@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
-import { type AutoMarker, readMarker, WAIT_NOTICE_MS, writeMarker } from "./update.auto.ts";
+import { type AutoMarker, WAIT_NOTICE_MS } from "./update.auto.ts";
 import type { UpdateRunState } from "./update.progress.ts";
 
 // The owner's plain-language notice about an automatic update: one dashboard notice and one Telegram alert per outcome.

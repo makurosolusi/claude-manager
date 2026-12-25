@@ -101,6 +101,14 @@ describe("E6: # finds tasks, notes and reports", () => {
     expect(lib?.refFailed(["tasks", "reports"])).toBe("Couldn't read the tasks and the reports.");
   });
 
+  test("a title match is listed before newer matches in a body, within the menu's room", async () => {
+    const lib = await refsLib();
+    const newer = [1, 2, 3, 4, 5, 6].map((i) => task(20 + i, `Body hit ${i}`));
+    serve({ "/api/tasks": { items: [...newer, task(3, "Payment page")] }, "/api/notes": { items: [] } });
+    const items = (await lib!.findRefs("/p", "payment")).items;
+    expect(items.map((r) => (r.kind === "task" ? r.id : 0))).toEqual([3, 21, 22, 23, 24]);
+  });
+
   test("a number finds that task, only in this project; one that is not there is no failure", async () => {
     const lib = await refsLib();
     serve({ "/api/tasks": { items: [task(7, "x")] }, "/api/tasks/1044": { task: task(1044, "Payment page") }, "/api/tasks/9": { task: task(9, "Other", "-other") }, "/api/notes": { items: [] } });

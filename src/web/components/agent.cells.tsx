@@ -2,7 +2,7 @@ import type { AgentRow, AgentScope } from "../../server/agents.types.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { toolsLabel, toolsTitle } from "@/lib/agents.table.ts";
+import { toolsLabel } from "@/lib/agents.table.ts";
 import { words } from "../../lang/lang.ts";
 
 /** Scope states that need attention (a warning dot beside the chip). */
@@ -30,10 +30,4 @@ export function ScopeChip({ scope }: { scope: AgentScope }) {
       {warn && <span className="sr-only"> ({scopeState(scope.state)})</span>}
     </span>
   );
-}
-
-/** Scope chips of a row; a dash when not installed anywhere. */
-export function ScopeCell({ scopes }: { scopes: AgentScope[] }) {
-  if (!scopes.length) return <span className="text-fg-subtle">—</span>;
-  return <span className="inline-flex gap-1">{scopes.map((s) => <ScopeChip key={s.scope} scope={s} />)}</span>;
 }

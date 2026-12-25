@@ -4,6 +4,7 @@ import { projectScopes } from "../board/project.scope.ts";
 import { OWNER_REQUEST } from "../board/requests.host.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
+import { numberOf, searchWords, textTest } from "./search.match.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
   emptyCounts, isOpen, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
@@ -170,6 +171,9 @@ export function shownProjects(db: Database): string {
   return JSON.stringify(projectScopes(db, { all: true }, loadConfigSync().hiddenProjects ?? []).flatMap((s) => s.keys));
 }
 
+/** The texts `q` looks in; a word naming a number also looks at the start of the id (search.match.ts). */
+const SEARCHED = ["t.title", "t.label", "t.body"];
+
 /** WHERE clause and binds of the list filters; `withStatus` false leaves out the status filter (for the per-status counts). */
 function filters(a: TasksListArgs, withStatus: boolean, shown: string | null): { sql: string; binds: SQLQueryBindings[] } {
   const w: string[] = [];
@@ -178,7 +182,12 @@ function filters(a: TasksListArgs, withStatus: boolean, shown: string | null): {
   if (a.project) { w.push("t.project = ?"); binds.push(a.project); }
   if (a.managerId) { w.push("t.manager_id = ?"); binds.push(a.managerId); }
   if (a.agent) { w.push("(t.assignee_name = ? OR t.assignee_role = ?)"); binds.push(a.agent, a.agent); }
-  if (a.q) { w.push("t.title LIKE ? ESCAPE '\\'"); binds.push(`%${a.q.replace(/[\\%_]/g, (c) => `\\${c}`)}%`); }
+  for (const word of searchWords(a.q)) {
+    const number = numberOf(word);
+    const { condition, pattern } = textTest(word);
+    w.push(`(${[...SEARCHED.map((c) => `${c} ${condition}`), ...(number ? ["t.id LIKE ?"] : [])].join(" OR ")})`);
+    binds.push(...SEARCHED.map(() => pattern), ...(number ? [`${number}%`] : []));
+  }
   if (a.docs === "only") w.push("t.kind IN ('research','plan')");
   else if (a.docs === "hide") w.push("(t.kind IS NULL OR t.kind NOT IN ('research','plan'))");
   if (a.requests === "hide") w.push(`t.id NOT IN (SELECT id FROM tasks WHERE ${OWNER_REQUEST})`);

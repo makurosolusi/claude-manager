@@ -17,7 +17,7 @@ import { NAV_GROUPS, NAV_PAGES, OFF_NAV_PAGES, SETTINGS_NAV } from "../src/web/l
 import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
 import { useTempHome } from "./test.home.ts";
 
-const ctx = useTempHome();
+useTempHome();
 const WORDS_MAX = 270; // the sleep line took it from 250, the peers line and remotes forward from 260; the 2,000-char cap is the hard limit
 const words = (t: string) => t.split(/\s+/).filter(Boolean).length;
 // test-only fixtures: a set-up laptop and a fresh device

@@ -91,9 +91,6 @@ export const putVoiceSetting = <K extends VoiceKey>(key: K, value: VoiceSettings
 /** A test or preview answer; `id` is a clip for this tab to play (where "here", and every preview). */
 export interface VoiceTestResult { ok: boolean; ms?: number; error?: string; kind?: string; id?: string }
 export const testVoice = (where?: Exclude<VoiceWhere, "auto"> | "here") => sendJson<VoiceTestResult>("POST", `${VOICE_API}/test`, where ? { where } : {}, ANY);
-export const previewVoice = (voice: string) => sendJson<VoiceTestResult>("POST", `${VOICE_API}/preview`, { voice }, ANY);
-export const putVoiceKey = (token: string) => sendJson<{ saved: boolean }>("PUT", `${VOICE_API}/key`, { token }, ANY);
-export const removeVoiceKey = () => sendJson<{ removed: boolean }>("DELETE", `${VOICE_API}/key`, undefined, ANY);
 export const markVoiceSeen = (body: SeenBody) => sendJson<{ ok: boolean }>("POST", `${VOICE_API}/seen`, body, ANY);
 /** The owner cut a spoken reply short: the host stops making the rest of it and tells his other tabs to stop playing (T-877). */
 export const stopVoiceReply = () => sendJson<{ ok: boolean; stopped?: boolean }>("POST", `${VOICE_API}/stop`, {}, ANY);
@@ -102,10 +99,6 @@ const ROUTE_WORDS: Record<VoiceRoute, string> = { text: "nowhere right now (you 
 /** With "also speak while I'm at the screen" on, text only means no open tab can play sound and this Mac has no player. */
 const PRESENT_TEXT_WORDS = "nowhere right now (no dashboard tab with sound on and no player on this computer, so updates stay text)";
 export const WHERE_LABELS: Record<VoiceWhere, string> = { auto: "Auto", computer: "This computer", browser: "This browser" };
-
-/** `voice.model` value for "pick it for me". */
-export const AUTO_MODEL = "auto";
-export const PREVIEW_GAP_MS = 3000;
 
 /** F1..F5 read as "Female 1..5", M1..M5 as "Male 1..5"; other names as they are. */
 export function voiceLabel(name: string): string {

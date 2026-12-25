@@ -6,13 +6,14 @@ const read = (p: string) => Bun.file(p).text();
 
 // FAIL Workspace > Tasks (default tab, "Needs you" strip) at 390 and 280 px: with a 150-character unbroken task title the card
 // list is 858 px wide in a 366 px (256 px) container (ul.grid scrollWidth 858 vs clientWidth 366; every li right edge at 870).
-// The grid has one implicit auto track, whose minimum is the title's min-content; it needs minmax(0, 1fr) (grid-cols-1 in
-// Tailwind 4) or min-w-0 on the items, plus break-words/anywhere on the link.
-test("the Needs you strip grid cannot be widened by a long unbroken task title", async () => {
+// The strip has been a one-column list, not a grid, since df6d99b2: the list and each card need min-w-0, and the title
+// must wrap anywhere.
+test("the Needs you strip list cannot be widened by a long unbroken task title", async () => {
   const src = await read("src/web/components/tasks.attention.tsx");
-  const grid = /<ul className="(grid gap-2[^"]*)">/.exec(src)?.[1] ?? "";
-  expect(grid).not.toBe("");
-  expect(grid).toMatch(/grid-cols-1|grid-cols-\[minmax\(0,1fr\)\]|\*:min-w-0/);
+  const list = /<ul className="([^"]*)">/.exec(src)?.[1] ?? "";
+  expect(list).toMatch(/\bflex-col\b/);
+  expect(list).toMatch(/\bmin-w-0\b/);
+  expect(src).toMatch(/<p className="min-w-0 \[overflow-wrap:anywhere\][^"]*">\s*<span[^\n]*\n\s*<a href=\{href\}/);
 });
 
 test("a Needs you card has min-w-0 so its title cannot push the card past the strip", async () => {

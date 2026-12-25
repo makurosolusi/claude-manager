@@ -12,7 +12,6 @@ import { stripInvisible } from "../nodes/nodes.text.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
 import { assertMayTalk, isDirect, wakeTargets } from "./peers.settings.ts";
 import { attachmentRef, type FileRef, type SendFile } from "./peers.files.ts";
-import type { Identity } from "./peers.types.ts";
 
 // Threads between two or more managers and the humans who join them. One path for every message, local or remote: it is stored,
 // routed once on this device (thread, loop guard, work for the host), and only then sent on to the other devices.

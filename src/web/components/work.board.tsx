@@ -4,6 +4,7 @@ import type { Board, Debt, NowRow } from "../../board/board.types.ts";
 import { SMART_PAGE_ROWS } from "@/components/requests.smart.list.tsx";
 import { WorkBody, workCount } from "@/components/workspace.dock.work.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
+import { FIND_WORDS, useCardSearch, type CardSearch } from "@/components/search.results.tsx";
 import { DebtLine, debtLine } from "@/components/work.card.debt.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -100,6 +101,7 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
   const closeNow = useRef(onClose);
   closeNow.current = onClose;
   useReturnFocus();
+  const search = useCardSearch(FIND_WORDS().tasks);
   useEffect(() => {
     close.current?.focus();
     // A dialog stacked over the board (Verify Details) takes the Esc; the board closes on the next one.
@@ -112,17 +114,18 @@ export function WorkBoard({ board, loading, error, onClose, shells = [], onOpenS
       <header className="flex items-center gap-2 border-b p-3">
         <ListChecks aria-hidden className="size-4 text-muted-foreground" />
         <h2 className="flex-1 text-sm font-semibold">{t.title}</h2>
+        {!!board?.steps.length && search.button}
         <button ref={close} type="button" aria-label={t.close} onClick={onClose} className={`inline-flex size-8 items-center justify-center rounded-md hover:bg-accent max-sm:size-11 ${FOCUS}`}><X aria-hidden className="size-4" /></button>
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-3">
-        <BoardBody board={board} loading={loading} error={error} shells={shells} onOpenShell={onOpenShell} onAsk={onAsk} />
+        <BoardBody board={board} loading={loading} error={error} shells={shells} onOpenShell={onOpenShell} onAsk={onAsk} search={search} />
       </div>
     </SideView>
   );
 }
 
 /** The board's sections: Now, Tasks, Debt and the last card. `roomy` (the expanded panel) lays them out in two columns where there is room. */
-export function BoardBody({ board, loading, error, shells = [], onOpenShell, roomy = false, onAsk }: Pick<Props, "board" | "loading" | "error" | "shells" | "onOpenShell"> & { roomy?: boolean; onAsk?: () => void }) {
+export function BoardBody({ board, loading, error, shells = [], onOpenShell, roomy = false, onAsk, search }: Pick<Props, "board" | "loading" | "error" | "shells" | "onOpenShell"> & { roomy?: boolean; onAsk?: () => void; search?: CardSearch }) {
   const t = SAY();
   return (
     <>
@@ -132,7 +135,7 @@ export function BoardBody({ board, loading, error, shells = [], onOpenShell, roo
         <div className={roomy ? "grid gap-6 lg:grid-cols-2" : "contents"}>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
             <Section title={t.now} count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">{t.idle}</p>}</Section>
-            <Section title={t.tasks} count={workCount(board)?.n}>{board.steps.length ? <WorkBody board={board} onAsk={onAsk} readOnly={!onAsk} size={SMART_PAGE_ROWS} /> : <p className="text-sm text-muted-foreground">{t.noTasks}</p>}</Section>
+            <Section title={t.tasks} count={workCount(board)?.n}>{board.steps.length ? <WorkBody board={board} onAsk={onAsk} readOnly={!onAsk} size={SMART_PAGE_ROWS} search={search} /> : <p className="text-sm text-muted-foreground">{t.noTasks}</p>}</Section>
           </div>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
             <Section title={t.debt} count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => (d.kind === "unverified" ? <DebtLine key={i} debt={d} at={board.at} /> : <li key={i} className="text-sm break-words">{labelled(d)}</li>))}</ul> : <p className="text-sm text-muted-foreground">{t.noDebt}</p>}</Section>
