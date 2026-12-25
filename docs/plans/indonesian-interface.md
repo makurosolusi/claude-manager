@@ -172,4 +172,9 @@ Already English: chat, manager, model, token, prompt, file, folder, terminal, br
 - **Stay Indonesian:** jendela, perangkat, halaman, tombol, kotak pesan, pengingat, catatan, jadwal, tugas, proyek, permintaan, ingatan, muat ulang, salin, tempel.
 - **Words he may type** (search synonyms in `palette.words.ts`, patterns that read his messages, `RISKY_NAME`, `RISKY_RE`) keep the Indonesian words beside the English ones.
 - **The guard:** `src/web/lib/workspace.words.ts` lists the words of the right column as banned on the Indonesian side, and `test/web.lang.test.ts` walks every table, so a new text with one of them fails.
-- **Menu and tab names** (Tasks, Team, Schedule, Settings ...): the owner's choice, asked as Q-45.
+- **Menu and tab names are English** (owner, 2026-12-25, Q-45: "Ya, menu dan tab Inggris, kalimat Indonesia"). A *name* is what he clicks to go somewhere: sidebar groups and items, page tabs, view switches (Board, List, Timeline, Grid), Settings sections, page titles and breadcrumbs. They read the same in both languages: Workspace, Tasks, My requests, Inbox, Team, Schedule, Knowledge, Activity, Usage, Devices, Settings, Overview, Reminders, Notes, Memory, Market ...
+  - A sentence that points at such a place uses its name: "Buka Settings", "Lihat di Tasks". The thing itself stays Indonesian in a sentence: "3 tugas selesai", "pengingat ini", "catatan baru".
+  - A card title that is also a menu or tab name uses that name (Reminders, Notes, Tasks). Any other card title says what is in it and stays Indonesian ("Sedang berjalan", "Menunggu Anda").
+  - Buttons, states and filters are not names: "Simpan", "Selesai", "Dijeda", "Semua" stay Indonesian.
+  - The quick search still finds every place by its old Indonesian name (Tugas, Tim, Jadwal, Pengaturan, Ruang kerja, Pasar ...).
+  - The guard lets the names through as written (with a capital), and still bans the lower-case English twin ("task", "reminder") inside an Indonesian sentence.
