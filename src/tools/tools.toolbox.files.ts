@@ -62,7 +62,7 @@ export function readDiskVersion(id: string, version: number): DiskVersion {
   try {
     walk(versionDir(id, version), "", 1);
   } catch (err) {
-    warnOnce(`tools: reading ${id} v${version}:${(err as Error).message}`);
+    warnOnce(`tools: reading ${id} v${version}: ${(err as Error).message}`);
     out.odd = true;
   }
   return out;

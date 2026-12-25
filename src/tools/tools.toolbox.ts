@@ -57,7 +57,7 @@ export function toolboxRunLines(): { lines: RunLine[]; failed: boolean } {
     const lines = readRuns().filter((l) => typeof l?.id === "string" && typeof l.at === "string");
     return { lines, failed: false };
   } catch (err) {
-    warnOnce(`tools: reading the toolbox runs:${(err as Error).message}`);
+    warnOnce(`tools: reading the toolbox runs: ${(err as Error).message}`);
     return { lines: [], failed: true };
   }
 }
@@ -75,7 +75,7 @@ function openTool(id: string): Tool {
     tool.distrust = changed ? "changed" : broken.length ? "unreadable" : undefined;
     tool.versions = listVersions(id);
   } catch (err) {
-    warnOnce(`tools: reading tool ${id}:${(err as Error).message}`);
+    warnOnce(`tools: reading tool ${id}: ${(err as Error).message}`);
     tool.distrust = "unreadable";
   }
   // A version the history knows but whose folder is gone is still shown.
@@ -92,7 +92,7 @@ function problemOf(tool: Tool, version: number, disk: DiskVersion): ToolboxProbl
     loadVersion(tool.id, version);
     return undefined;
   } catch (err) {
-    warnOnce(`tools: ${tool.id} v${version}:${(err as Error).message}`);
+    warnOnce(`tools: ${tool.id} v${version}: ${(err as Error).message}`);
     const code = (err as NodeJS.ErrnoException).code;
     return code && code !== "ENOENT" ? "unreadable" : "changed";
   }
@@ -106,7 +106,7 @@ function parsed<T>(disk: DiskVersion, path: string, check: (value: T) => void): 
     check(value);
     return value;
   } catch (err) {
-    warnOnce(`tools: a toolbox ${path} is not usable:${(err as Error).message}`);
+    warnOnce(`tools: a toolbox ${path} is not usable: ${(err as Error).message}`);
     return undefined;
   }
 }
@@ -154,7 +154,7 @@ function toolIds(): string[] {
   try {
     return listTools();
   } catch (err) {
-    warnOnce(`tools: listing the toolbox:${(err as Error).message}`);
+    warnOnce(`tools: listing the toolbox: ${(err as Error).message}`);
     return [];
   }
 }
