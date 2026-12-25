@@ -1,1 +1,1 @@
-On/off settings are easy to read at a glance, and in Indonesian the Settings titles, sounds, Telegram set-up, secrets note, Feedback, About, Messages, Models, status line and chat image storage read in Indonesian. [Open Settings](#/settings/general)
+On/off settings are easy to read at a glance, and in Indonesian the Settings titles, sounds, Telegram set-up and chat, secrets note, Feedback settings, About, Messages, Models, status line, chat image storage, background service and other devices read in Indonesian. [Open Settings](#/settings/general)
