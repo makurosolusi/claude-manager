@@ -124,7 +124,8 @@ describe("saved managers table at 1280 px", () => {
 
   test("below xl the source sits under the name instead of in its own column", () => {
     const table = list().split("</table>")[0]!;
-    expect(table).toMatch(/<th [^>]*class="[^"]*max-xl:hidden[^"]*"[^>]*>Source/);
+    // Not `max-xl:hidden`: Chrome matches it and `xl:` both at exactly 1280 px, which hid the source in both places.
+    expect(table).toMatch(/<th [^>]*class="[^"]*hidden px-1.5 xl:table-cell[^"]*"[^>]*>Source/);
     expect(table).toMatch(/<div class="[^"]*xl:hidden/);
   });
 });
