@@ -25,6 +25,8 @@ export interface Opts {
   /** The owner's connections, wired to the failover as connection.wiring.ts does; its timers run by `fire`. */
   conns?: ConnEntry[];
   takeover?: string;
+  /** The window learned for the chat's connection. */
+  window?: number;
 }
 
 /** One host, wired as host.timers.ts and telegram.host.ts do. */
@@ -48,7 +50,7 @@ function host(o: Opts) {
   if (o.conns) {
     s.reg.useConnections(port);
     turns.useKept({ keeps: (id) => s.reg.keepsRefused(id), send: async (id) => (await s.reg.resume(id), s.reg.resendRefused(id)) });
-    s.reg.useRefusalRoute({ refused: (id) => turns.refusedTooLong(id), holds: (id) => turns.holds(id) });
+    s.reg.useRefusalRoute({ refused: (id) => turns.refusedTooLong(id), holds: (id) => turns.holds(id), window: () => o.window ?? null });
   }
   /** Every pending timer of the failover comes due. */
   const fire = () => timers.splice(0).forEach((fn) => fn());

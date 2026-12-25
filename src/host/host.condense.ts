@@ -35,7 +35,12 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 const WORKING = new Set(["running", "stopping"]);
 
 /** The connection failover, for a refusal that is not about size. `refused`: it switches or waits and then sends what is kept; false when this chat has no connection to move. */
-export interface RefusalRoute { refused(id: string): boolean; holds(id: string): boolean }
+export interface RefusalRoute {
+  refused(id: string): boolean;
+  holds(id: string): boolean;
+  /** The tokens `id`'s connection can hold, when that was learned. */
+  window?(id: string): number | null;
+}
 
 /** A child that ended so did not end the repair: the host brings the chat back for it. Any other end leaves the message to his next turn. */
 export const COMES_BACK: ReadonlySet<ExitReason> = new Set(["reaped", "restart", "connection", "host-restart", "host-stop"]);
@@ -411,7 +416,12 @@ export abstract class RegistryCondense extends TerminalLedger {
   /** A waiting turn of the app (the hand-over) is in the chat already: written whole again it would stand there twice, so a short line asks for it. */
   shortenRefused(id: string): void {
     this.store.edit(id, (k) => {
-      for (const t of k.turns) if (!t.sent && t.app && !t.tail && t.text !== GO_ON) t.text = ANSWER_ABOVE;
+      for (const t of k.turns) {
+        // A tail shorter than the text is a message behind a note of the app: that one goes again whole.
+        if (t.sent || !t.app || t.tail?.his || (t.tail && t.tail.chars < t.text.length) || t.text === GO_ON) continue;
+        t.text = ANSWER_ABOVE;
+        delete t.tail;
+      }
     });
   }
 

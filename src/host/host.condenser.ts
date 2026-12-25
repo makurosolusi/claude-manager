@@ -47,8 +47,8 @@ export function carriedRefs(path: string, at: number): Set<string> {
 const REPAIRS_MAX = 3;
 const TOO_LONG = "The conversation is too long for the model's context window.";
 const REFUSED = "The Claude connection refused the request.";
-/** A chat holding less than this fits the smallest window there is, so "too long" is not about its size. */
-const SMALL_TOKENS = DEFAULT_CONTEXT_WINDOW / 2;
+/** A request under this share of the window has room to spare, so "too long" is not about its size. */
+const SMALL_SHARE = 0.5;
 /** Rough size of waiting text, which the last count does not hold yet. */
 const CHARS_PER_TOKEN = 4;
 
@@ -144,7 +144,7 @@ export class Condenser implements CondenseHooks {
     if (!reg.repairOf(id)?.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX) {
       const run = await reg.condense(id, () => !paused(id), true);
       if (!run) return "busy";
-      log(`manager ${id}: the conversation was refused as too long; condensing its memory (known tokens ${reg.condenseTokens(id) ?? "unknown"}, small under ${SMALL_TOKENS})`);
+      log(`manager ${id}: the conversation was refused as too long; condensing its memory (known tokens ${reg.condenseTokens(id) ?? "unknown"}, small under ${this.smallUnder(id)})`);
       const ok = await run.ended;
       if (!ok && this.stopped(id)) return "stopped";
       if (!ok) log(`manager ${id}: condensing failed; going on in a new chat`);
@@ -163,17 +163,24 @@ export class Condenser implements CondenseHooks {
     return "done";
   }
 
+  /** Under this many tokens "too long" is wrong: a share of the chat's known window, else of the default one. */
+  private smallUnder(id: string): number {
+    return (this.d.reg.refusalRoute()?.window?.(id) ?? DEFAULT_CONTEXT_WINDOW) * SMALL_SHARE;
+  }
+
   /**
-   * Evidence that "too long" is wrong: it was decided already, the chat was just condensed, this is a new chat's first prompt, or it is
-   * known to hold little. An unknown size alone proves nothing: condensing is tried then.
+   * Evidence that "too long" is wrong: it was decided already, or the request is known to be small. A new chat, or one just moved,
+   * holds little but the waiting text. An unknown size in an older chat proves nothing: condensing is tried then.
    */
   private notAboutSize(id: string): boolean {
     const { reg } = this.d;
     const k = reg.repairOf(id)!;
-    if (k.away || k.moved || k.condensed === "spent" || reg.list().find((m) => m.id === id)?.takesOver) return true;
-    const tokens = reg.condenseTokens(id);
+    if (k.away) return true;
+    if (k.condensed === "fresh") return false; // no refusal since the condensing: they only wait to go
+    const fresh = k.moved || !!reg.list().find((m) => m.id === id)?.takesOver;
+    const tokens = fresh ? 0 : reg.condenseTokens(id);
     const waiting = k.turns.reduce((n, t) => n + (t.sent ? 0 : t.text.length), 0) / CHARS_PER_TOKEN;
-    return tokens !== undefined && tokens + waiting < SMALL_TOKENS;
+    return tokens !== undefined && tokens + waiting < this.smallUnder(id);
   }
 
   /** Not about size: the connection failover switches or waits and sends it; without one it waits here and goes as it is. */
@@ -193,7 +200,7 @@ export class Condenser implements CondenseHooks {
     reg.shortenRefused(id);
     reg.noteRepair(id, { away: "gone", failed: k.failed + 1, at: this.now() + QUIET_MS });
     const moved = !!reg.refusalRoute()?.refused(id);
-    log(`manager ${id}: refused as too long, not about size (known tokens ${tokens}, small under ${SMALL_TOKENS}); ${moved ? "connection failover" : "waiting to send it again"}`);
+    log(`manager ${id}: refused as too long, not about size (known tokens ${tokens}, small under ${this.smallUnder(id)}); ${moved ? "connection failover" : "waiting to send it again"}`);
     if (!moved) {
       reg.noteRepair(id, { away: "wait" });
       this.tell(id, `${REFUSED} Your message is kept; the app waits and sends it again by itself`, "ignore");

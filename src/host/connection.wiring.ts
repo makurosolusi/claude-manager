@@ -7,6 +7,7 @@ import type { ConnEntry, ConnErrorClass, ConnRef, ConnSwitchCause, ConnSwitchEve
 import { findEntry } from "../claude/connections.use.ts";
 import { probeConnection } from "../claude/connection.check.ts";
 import { CliError } from "../cli.error.ts";
+import { compactWindow, readLimits, smallContext } from "../gateway/gateway.limits.ts";
 import { announce, fileOnNode, reportTextOnNode } from "./connection.announce.ts";
 import { entryFacts, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import { refreshCaps } from "./connection.caps.probe.ts";
@@ -171,7 +172,14 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, facts, topUntil, store: o.alertStore ?? fileAlertStore(), log: o.log });
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
   failover.useKept({ keeps: (id) => reg.keepsRefused(id), send: async (id) => (await reg.resume(id), reg.resendRefused(id)) });
-  (reg as unknown as { useRefusalRoute?: (r: RefusalRoute) => void }).useRefusalRoute?.({ refused: (id) => failover.refusedTooLong(id), holds: (id) => failover.holds(id) });
+  const learnedWindow = (id: string) => guarded("the learned window", null, () => {
+    const entry = port.list().entries.find((e) => e.id === reg.list().find((m) => m.id === id)?.conn?.id);
+    if (!entry) return null;
+    const known = [readLimits(), entry.id, port.fp(entry), Date.now()] as const;
+    return smallContext(...known) ?? compactWindow(...known);
+  });
+  // Optional call: a test wires a registry without it.
+  (reg as Partial<ManagerRegistry>).useRefusalRoute?.({ refused: (id) => failover.refusedTooLong(id), holds: (id) => failover.holds(id), window: learnedWindow });
   failover.boot(); // chats a previous host run stopped for a switch
   // A recheck that goes through releases like a timer (one chat first, announced), so the heal is told once; an entry
   // above the current one (Claude back after a failover) takes every chat back after its turn, told through the outage

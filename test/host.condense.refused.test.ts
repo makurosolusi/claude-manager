@@ -96,6 +96,14 @@ describe("a refusal that cannot be about size", () => {
     expect(count(s, ANSWER_ABOVE)).toBe(1);
   }, 15_000);
 
+  test("a chat that is small, but not for its connection's learned window, is condensed", async () => {
+    const s = await chat({ conns: one(), window: 1_000 });
+    await s.say("hi");
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await s.until(() => (s.compacts() ? true : undefined), "the condensing");
+  }, 15_000);
+
   test("a really big chat still condenses and sends again", async () => {
     const s = await chat({ conns: two() });
     await s.say("BIG");
