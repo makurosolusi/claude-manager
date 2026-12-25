@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import type { ApiError } from "../../server/dashboard.types.ts";
+import { TOPICS, topicOf, type Versions } from "../../server/topics.ts";
 import { peek, read, subscribe } from "./api.store.ts";
 
 /** Rows per page for every paginated table (server caps pageSize at 200). */
@@ -29,13 +30,64 @@ export class ApiRequestError extends Error {
 /** True when `err` is a 404 from `getJson`. */
 export const isNotFound = (err: unknown): boolean => err instanceof ApiRequestError && err.status === 404;
 
-/** GETs a dashboard API path and parses JSON; non-2xx responses throw with the server's `{error}` message. */
-export function getJson<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
-  return getUrl<T>(withQuery(path, query), path, signal);
+/**
+ * A data tick (`dataVersion`, sync.meta.ts) moves in steps of this, so a `tick` that moved by a whole number of steps
+ * holds no retry, reload or timer of the page's own.
+ */
+export const DATA_STEP = 2 ** 32;
+const MAX_STAMPS = 500;
+
+/** The server's topic counters as last heard; undefined with an older server, and then nothing is ever skipped. */
+let server: Versions | undefined;
+/** Per resource, the counters when its held answer was asked for. */
+const stamps = new Map<string, Versions>();
+
+export const topicsDiffer = (a: Versions | undefined, b: Versions | undefined): boolean =>
+  a?.boot !== b?.boot || TOPICS.some((t) => a?.v[t] !== b?.v[t]);
+
+/** Records the server's counters; true when they moved since the ones heard before. */
+export function noteTopics(next: Versions | undefined): boolean {
+  const changed = server !== undefined && topicsDiffer(server, next);
+  server = next;
+  return changed;
 }
 
-/** `getJson` for a URL already built; errors name `path`. */
+export const knownTopics = (): Versions | undefined => server;
+
+/** Makes the next data tick read everything. */
+export function forgetReads(): void {
+  stamps.clear();
+}
+
+/** True only when the server is known to hold nothing newer for `url` than the answer last read. */
+export function isUnchanged(url: string): boolean {
+  const then = stamps.get(identityOf(url));
+  if (!server || !then || then.boot !== server.boot) return false;
+  const topic = topicOf(url.split("?", 1)[0]!);
+  // "other" has no list of sources, so any change counts for it.
+  return topic === "other" ? !topicsDiffer(then, server) : then.v[topic] === server.v[topic];
+}
+
+/** GETs a dashboard API path and parses JSON; non-2xx responses throw with the server's `{error}` message. */
+export function getJson<T>(path: string, query: Query = {}, signal?: AbortSignal): Promise<T> {
+  return fetchJson<T>(withQuery(path, query), path, signal);
+}
+
+/** `getJson` for a URL already built, for a reader that holds the answer (api.store.ts): it is noted for `isUnchanged`. */
 export async function getUrl<T>(url: string, path: string, signal?: AbortSignal): Promise<T> {
+  const key = identityOf(url);
+  const at = server;
+  stamps.delete(key);
+  const body = await fetchJson<T>(url, path, signal);
+  if (at) {
+    if (stamps.size >= MAX_STAMPS) stamps.clear();
+    stamps.set(key, at);
+  }
+  return body;
+}
+
+/** Errors name `path`. */
+async function fetchJson<T>(url: string, path: string, signal?: AbortSignal): Promise<T> {
   let res: Response;
   try {
     res = await fetch(url, { signal });
@@ -101,6 +153,13 @@ export function viewOf<S extends { key: string; path: string; data: unknown; err
   return { cur: held ? state : undefined, stale: held };
 }
 
+/** A data tick (or a slid `since`) on a resource the server says is unchanged; anything less certain reads. */
+export function skipsRead(last: { key: string; tick: number } | undefined, key: string, url: string, tick: number): boolean {
+  if (last?.key !== key || (tick - last.tick) % DATA_STEP !== 0) return false;
+  const held = peek(key);
+  return held?.data !== undefined && !held.error && !held.restored && isUnchanged(url);
+}
+
 /** Fetches `path` whenever it, `query`, or `tick` changes (stale-while-revalidate): a refresh of the same resource (identity ignores the sliding `since`) keeps the old data silently; a new query on the same endpoint keeps it flagged `stale` until the new data lands; another endpoint drops it. The data is shared (api.store.ts), so a resource read before shows at once. A `null` path skips the fetch. */
 export function useApi<T>(path: string | null, query: Query = {}, tick = 0): ApiState<T> {
   const url = path === null ? "" : withQuery(path, query);
@@ -112,6 +171,7 @@ export function useApi<T>(path: string | null, query: Query = {}, tick = 0): Api
     if (path === null) return;
     const last = asked.current;
     asked.current = { key, url, tick };
+    if (skipsRead(last, key, url, tick)) return;
     // Coming to a resource may reuse what is held; a tick or retry on it always reads.
     read(url, { force: last?.key === key && (last.url !== url || last.tick !== tick) });
   }, [url, tick]);
@@ -136,7 +196,9 @@ export function useApiMany<T>(urls: readonly string[], tick = 0): Record<string,
     const before = asked.current;
     asked.current = new Map(urls.map((u) => [identityOf(u), { url: u, tick }]));
     for (const u of urls) {
-      const last = before.get(identityOf(u));
+      const key = identityOf(u);
+      const last = before.get(key);
+      if (skipsRead(last && { key, tick: last.tick }, key, u, tick)) continue;
       read(u, { force: !!last && (last.url !== u || last.tick !== tick) });
     }
   }, [sig, tick]);

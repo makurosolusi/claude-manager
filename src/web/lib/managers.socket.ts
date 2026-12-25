@@ -76,6 +76,11 @@ export class ManagersSocket {
     void this.connect(false);
   }
 
+  /** True between `ready` and the close of that connection. */
+  get up(): boolean {
+    return this.ready;
+  }
+
   /** Subscribes `cb` to a frame type; returns the unsubscribe function. */
   on(event: SocketEvent, cb: Listener): () => void {
     const set = this.listeners.get(event) ?? new Set<Listener>();

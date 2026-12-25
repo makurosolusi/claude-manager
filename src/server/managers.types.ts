@@ -8,6 +8,7 @@ import type { ShellHint } from "./workspace.shells.hints.ts";
 import type { BrowserSessionView } from "./browser.api.ts";
 import type { SeenView } from "./browser.seen.hub.ts";
 import type { LedgerRow } from "../browser/browser.ledger.ts";
+import type { Versions } from "./topics.ts";
 
 // REST and WebSocket contract of /api/managers* and /api/approvals* (PLAN/10 §12).
 
@@ -162,6 +163,8 @@ export type ServerFrame =
   /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */
   | { type: "ready"; you: string }
   | { type: "pong" }
+  /** Sent after `ready` and after data changes: counters only (topics.ts), never content. */
+  | ({ type: "changed" } & Versions)
   | { type: "revoked" }
   | { type: "error"; managerId?: string; status?: number; error: string }
   /** A refused terminal action (`id` = the manager): 400 bad frame, 403 no input rights, else the host's status (503 host down). */

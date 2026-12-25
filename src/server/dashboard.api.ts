@@ -22,6 +22,7 @@ import { PRESET_ROLES } from "../roles/roles.presets.ts";
 import { projectInsightsResponse, projectsResponse } from "./projects.api.ts";
 import { privateSession } from "./privacy.state.ts";
 import { pendingView } from "./dashboard.bind.pending.ts";
+import { bumpWrite } from "./topics.ts";
 /** Port the dashboard listens on unless config or --port says otherwise. */
 export const DEFAULT_DASHBOARD_PORT = 5757;
 /** How often the running dashboard re-imports new transcript bytes. */
@@ -137,5 +138,9 @@ export function handleRequest(req: Request, db: Database, port = DEFAULT_DASHBOA
   if (!mod) return handleApi(req, db, port, meta, hosts);
   const denied = guard(req, url, port, hosts);
   if (denied) return denied;
-  return req.method === "GET" ? mod.read(db, url, req, session, port) : mod.write(req, db, url.pathname, session, port);
+  if (req.method === "GET") return mod.read(db, url, req, session, port);
+  return mod.write(req, db, url.pathname, session, port).then((res) => {
+    if (res.ok) bumpWrite(url.pathname);
+    return res;
+  });
 }

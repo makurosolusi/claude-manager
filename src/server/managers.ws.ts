@@ -7,6 +7,7 @@ import { hostSubscribe } from "../host/host.client.ts";
 import { createBroker, type BrokerOptions } from "./browser.broker.ts";
 import { createFeeds, type FeedOptions } from "./managers.hub.ts";
 import { createTerms, keyboardIdOf, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
+import { onBump, versions } from "./topics.ts";
 import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type BrowserFrame, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
 import { createShellFrames } from "./workspace.shells.api.ts";
 import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
@@ -22,6 +23,8 @@ export type { WsData } from "./managers.term.ts";
 export const HELLO_TIMEOUT_MS = 5000;
 /** How often devices.json is re-read so a CLI revoke (another process) closes sockets within ~1 s. */
 export const REVOKE_CHECK_MS = 1000;
+/** Bumps this close together go out as one `changed` frame. */
+export const CHANGED_BURST_MS = 100;
 const HTTP = { badRequest: 400, unauthorized: 401, forbidden: 403 } as const;
 
 export interface HubOptions extends FeedOptions, Omit<TermOptions, "resubscribeMs" | "resubscribeMaxMs"> {
@@ -80,6 +83,15 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     }
   }, opts.revokeCheckMs ?? REVOKE_CHECK_MS);
 
+  let burst: ReturnType<typeof setTimeout> | null = null;
+  const offBump = onBump(() => {
+    burst ??= setTimeout(() => {
+      burst = null;
+      const frame = { type: "changed" as const, ...versions() };
+      for (const ws of sockets) if (ws.data.hello) send(ws, frame);
+    }, CHANGED_BURST_MS);
+  });
+
   const local = LOCAL_HOSTS.map((h) => `${h}:${port}`);
   // Read from `access` on every upgrade: the computer's addresses can change while the dashboard runs.
   const hostAllowed = (host: string) => (session.access?.hosts ?? local).includes(host);
@@ -110,7 +122,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         ws.data.hello = true;
         clearTimeout(ws.data.helloTimer!);
         if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws);
-        return send(ws, { type: "ready", you: ws.data.keyboard });
+        send(ws, { type: "ready", you: ws.data.keyboard });
+        return send(ws, { type: "changed", ...versions() });
       }
       if (!frame) return send(ws, { type: "error", error: "frames must be JSON objects with a type" });
       if (frame.type === "ping") return send(ws, { type: "pong" });
@@ -147,6 +160,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     broker,
     stop() {
       offRevoke();
+      offBump();
+      if (burst) clearTimeout(burst);
       clearInterval(revokeTimer);
       feeds.stop();
       terms.stop();
