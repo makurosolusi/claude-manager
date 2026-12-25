@@ -1,8 +1,11 @@
 import { useMemo } from "react";
 import { encode } from "uqr";
 import { ExternalLink } from "lucide-react";
+import { words } from "../../lang/lang.ts";
 
 // A Telegram link as a QR code plus a tappable button: scan it from a laptop screen, or tap it on the phone itself.
+
+const SAY = words({ open: "Open in Telegram" }, { open: "Buka di Telegram" });
 
 /** Quiet zone, in modules, around the code. */
 const QR_BORDER = 2;
@@ -15,7 +18,7 @@ export function qrPath(link: string): { size: number; d: string } {
 }
 
 /** The QR code and an "Open in Telegram" link. Black on white in both themes: phone cameras read dark-on-light codes reliably. */
-export function TelegramQr({ link, label, open = "Open in Telegram" }: { link: string; label: string; open?: string }) {
+export function TelegramQr({ link, label, open = SAY().open }: { link: string; label: string; open?: string }) {
   const qr = useMemo(() => qrPath(link), [link]);
   return (
     <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">

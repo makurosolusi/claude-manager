@@ -4,6 +4,7 @@ import type { BotInfo, TelegramSettings } from "../../telegram/telegram.types.ts
 import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.verbs.types.ts";
 import { useEffect, useState } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
+import { words } from "../../lang/lang.ts";
 
 // Client of /api/telegram (src/server/telegram.api.ts) and the pure rules of the Settings › Telegram wizard: which step to
 // show from the server's state (so a reload resumes where the owner left off), the checklist and the recovery texts.
@@ -72,7 +73,41 @@ export const putTelegramSetting =<K extends keyof TelegramSettings>(key: K, valu
 
 /** 1 BotFather, 2 paste the token, 3 the bot Telegram confirmed, 4 the one-time link, 5 test message and checklist. */
 export type WizardStep = 1 | 2 | 3 | 4 | 5;
-export const STEP_TITLES: Record<WizardStep, string> = { 1: "Create a bot", 2: "Paste its token", 3: "Check the bot", 4: "Connect your account", 5: "Send a test" };
+export const STEP_TITLES = words<Record<WizardStep, string>>(
+  { 1: "Create a bot", 2: "Paste its token", 3: "Check the bot", 4: "Connect your account", 5: "Send a test" },
+  { 1: "Buat bot", 2: "Tempel token-nya", 3: "Periksa bot", 4: "Hubungkan akun Anda", 5: "Kirim tes" },
+);
+
+const SAY = words(
+  {
+    tokenAccepted: "Token accepted by Telegram", tokenRefused: "Telegram refused the token: paste a new one.", pasteToken: "Paste the bot token.",
+    listening: "Listening for your messages", conflict: "Another program or computer uses this bot. Stop it, or create a separate bot for this computer.",
+    waiting: "Waiting for the first check; make sure the claude-manager host is running.",
+    account: "Your Telegram account connected", openLink: "Open the one-time link and confirm here.",
+    delivered: "Test message delivered", pressTest: "Press Send test.",
+    badToken: "That doesn't look like a bot token. Copy the whole line BotFather sent under \"Use this token to access the HTTP API\" (digits, a colon, then 35 characters).",
+    localOnly: "Set up Telegram on the computer that runs claude-manager, or through your own ssh tunnel.",
+    refused: (why: string) => `Telegram refused this token: it is wrong or was revoked. In BotFather send /mybots, pick your bot, then API Token to copy the current one. (${why})`,
+    unreachable: (why: string) => `Couldn't reach Telegram. Check this computer's internet connection, or a firewall or VPN blocking api.telegram.org, then try again. (${why})`,
+    hostStopped: "The claude-manager host isn't running. Start it from the Managers page, then try again.",
+    notReady: (why: string) => `Not ready to send yet: ${why}`,
+    listHostDown: "The claude-manager host isn't running, so the manager list can't be read. Start it from the Managers page to pick one.",
+  },
+  {
+    tokenAccepted: "Token diterima Telegram", tokenRefused: "Telegram menolak token ini: tempel token baru.", pasteToken: "Tempel token bot.",
+    listening: "Menunggu pesan Anda", conflict: "Program atau komputer lain memakai bot ini. Hentikan, atau buat bot terpisah untuk komputer ini.",
+    waiting: "Menunggu pemeriksaan pertama; pastikan host claude-manager berjalan.",
+    account: "Akun Telegram Anda terhubung", openLink: "Buka link sekali pakai dan konfirmasi di sini.",
+    delivered: "Pesan tes terkirim", pressTest: "Tekan Kirim tes.",
+    badToken: "Itu tidak seperti token bot. Salin seluruh baris yang dikirim BotFather di bawah \"Use this token to access the HTTP API\" (angka, titik dua, lalu 35 karakter).",
+    localOnly: "Siapkan Telegram di komputer yang menjalankan claude-manager, atau lewat ssh tunnel Anda sendiri.",
+    refused: (why: string) => `Telegram menolak token ini: salah atau sudah dicabut. Di BotFather kirim /mybots, pilih bot Anda, lalu API Token untuk menyalin token yang berlaku. (${why})`,
+    unreachable: (why: string) => `Telegram tidak bisa dihubungi. Periksa koneksi internet komputer ini, atau firewall atau VPN yang memblokir api.telegram.org, lalu coba lagi. (${why})`,
+    hostStopped: "Host claude-manager tidak berjalan. Jalankan dari halaman Managers, lalu coba lagi.",
+    notReady: (why: string) => `Belum siap mengirim: ${why}`,
+    listHostDown: "Host claude-manager tidak berjalan, jadi list manager tidak bisa dibaca. Jalankan dari halaman Managers untuk memilih.",
+  },
+);
 
 /**
  * Where the wizard resumes from the server's state alone: no token → 1, a dead or unreadable one → 2, a valid token with no
@@ -98,29 +133,31 @@ export interface CheckItem { id: "token" | "polling" | "owner" | "test"; label: 
 /** The four things the last step verifies, each with what to do when it is not done. */
 export function checklist(s: TelegramStatus, now: number): CheckItem[] {
   const polled = s.lastPollAt !== null && now - Date.parse(s.lastPollAt) < POLL_FRESH_MS;
+  const t = SAY();
   return [
-    { id: "token", label: "Token accepted by Telegram", ok: s.tokenState === "ok", hint: s.tokenState === "dead" ? "Telegram refused the token: paste a new one." : "Paste the bot token." },
-    { id: "polling", label: "Listening for your messages", ok: polled && !s.conflict, hint: s.conflict ? "Another program or computer uses this bot. Stop it, or create a separate bot for this computer." : "Waiting for the first check; make sure the claude-manager host is running." },
-    { id: "owner", label: "Your Telegram account connected", ok: s.owner !== null, hint: "Open the one-time link and confirm here." },
-    { id: "test", label: "Test message delivered", ok: s.testAt !== null, hint: "Press Send test." },
+    { id: "token", label: t.tokenAccepted, ok: s.tokenState === "ok", hint: s.tokenState === "dead" ? t.tokenRefused : t.pasteToken },
+    { id: "polling", label: t.listening, ok: polled && !s.conflict, hint: s.conflict ? t.conflict : t.waiting },
+    { id: "owner", label: t.account, ok: s.owner !== null, hint: t.openLink },
+    { id: "test", label: t.delivered, ok: s.testAt !== null, hint: t.pressTest },
   ];
 }
 
 /** A failed write as the owner should read it: what happened and what to do next. */
 export function recoveryText(err: unknown): string {
   if (!(err instanceof ApiWriteError)) return err instanceof Error ? err.message : String(err);
-  if (err.code === "token-format") return "That doesn't look like a bot token. Copy the whole line BotFather sent under \"Use this token to access the HTTP API\" (digits, a colon, then 35 characters).";
-  if (err.code === "local-only") return "Set up Telegram on the computer that runs claude-manager, or through your own ssh tunnel.";
-  if (err.path.endsWith("/token") && err.status === 400) return `Telegram refused this token: it is wrong or was revoked. In BotFather send /mybots, pick your bot, then API Token to copy the current one. (${err.serverMessage})`;
-  if (err.status === 502) return `Couldn't reach Telegram. Check this computer's internet connection, or a firewall or VPN blocking api.telegram.org, then try again. (${err.serverMessage})`;
-  if (err.status === 503) return "The claude-manager host isn't running. Start it from the Managers page, then try again.";
-  if (err.status === 409 && err.path.endsWith("/test")) return `Not ready to send yet: ${err.serverMessage}`;
+  const t = SAY();
+  if (err.code === "token-format") return t.badToken;
+  if (err.code === "local-only") return t.localOnly;
+  if (err.path.endsWith("/token") && err.status === 400) return t.refused(err.serverMessage);
+  if (err.status === 502) return t.unreachable(err.serverMessage);
+  if (err.status === 503) return t.hostStopped;
+  if (err.status === 409 && err.path.endsWith("/test")) return t.notReady(err.serverMessage);
   return err.serverMessage;
 }
 
 /** GET /api/managers: the list, or `{ hostDown: true }` while the host is stopped (hostDownOk turns its 503 into a 200). */
 export type ManagersReply = ManagersList | { hostDown: true };
-export const TELEGRAM_HOST_DOWN_TEXT = "The claude-manager host isn't running, so the manager list can't be read. Start it from the Managers page to pick one.";
+export const telegramHostDownText = (): string => SAY().listHostDown;
 
 /** The managers "Messages go to" may name (job runs left out), or "host-down"; still loading reads as none. */
 export function managerChoices(reply: ManagersReply | undefined): ManagersList["managers"] | "host-down" {

@@ -11,6 +11,7 @@ import { BotFatherStep, BotStep, TokenStep } from "@/components/telegram.steps.t
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { STEP_TITLES, stepOf, useTelegram, type WizardStep } from "@/lib/telegram.client.ts";
+import { words } from "../../lang/lang.ts";
 
 // Settings › Telegram: the five-step setup wizard, then the everyday settings. The step comes from the server's state (GET
 // /api/telegram), so a reload resumes where the owner left off; only "go back" and "just saved" live in the page.
@@ -19,16 +20,41 @@ import { STEP_TITLES, stepOf, useTelegram, type WizardStep } from "@/lib/telegra
 export const PAIR_POLL_MS = 3000;
 const STEPS: readonly WizardStep[] = [1, 2, 3, 4, 5];
 
+const SAY = words(
+  {
+    steps: "Telegram setup steps", done: "(done)", step: (n: number, title: string) => `Step ${n}: ${title}`,
+    failed: "Couldn't load Telegram.", loading: "Loading…",
+    hostDown: "The claude-manager host isn't running. Start it from the Managers page to set up Telegram.",
+    readOnly: "This dashboard is read-only; change Telegram on the computer that runs claude-manager.",
+    conflict: "Another program or computer is reading this bot's messages. Stop it, or create a separate bot for this computer.",
+    dead: "Telegram no longer accepts the saved token (revoked). Paste a new one from BotFather.",
+    unreadable: "The saved token couldn't be read from the secret store in time. Unlock the keychain, reload, or paste the token again.",
+    otherBot: "Use a different bot",
+  },
+  {
+    steps: "Langkah penyiapan Telegram", done: "(selesai)", step: (n: number, title: string) => `Langkah ${n}: ${title}`,
+    failed: "Telegram tidak bisa dimuat.", loading: "Memuat…",
+    hostDown: "Host claude-manager tidak berjalan. Jalankan dari halaman Managers untuk menyiapkan Telegram.",
+    readOnly: "Dashboard ini hanya bisa dibaca; ubah Telegram di komputer yang menjalankan claude-manager.",
+    conflict: "Program atau komputer lain sedang membaca pesan bot ini. Hentikan, atau buat bot terpisah untuk komputer ini.",
+    dead: "Telegram tidak lagi menerima token yang tersimpan (sudah dicabut). Tempel token baru dari BotFather.",
+    unreadable: "Token tersimpan tidak sempat terbaca dari penyimpanan rahasia. Buka kunci keychain, muat ulang, atau tempel token lagi.",
+    otherBot: "Pakai bot lain",
+  },
+);
+
 /** The stepper: done steps ticked, the current one marked for screen readers. */
 export function Stepper({ step }: { step: WizardStep }) {
+  const t = SAY();
+  const titles = STEP_TITLES();
   return (
-    <ol aria-label="Telegram setup steps" className="flex flex-wrap gap-x-4 gap-y-1">
+    <ol aria-label={t.steps} className="flex flex-wrap gap-x-4 gap-y-1">
       {STEPS.map((n) => (
         <li key={n} aria-current={n === step ? "step" : undefined} className={cn("flex items-center gap-1.5 text-xs", n === step ? "font-medium text-foreground" : "text-muted-foreground")}>
           <span className={cn("flex size-5 items-center justify-center rounded-full border text-[11px]", n < step && "border-tone-success-fg text-tone-success-fg", n === step && "border-foreground")}>
             {n < step ? <Check aria-hidden className="size-3" /> : n}
           </span>
-          {STEP_TITLES[n]}{n < step && <span className="sr-only"> (done)</span>}
+          {titles[n]}{n < step && <span className="sr-only"> {t.done}</span>}
         </li>
       ))}
     </ol>
@@ -68,29 +94,30 @@ export function TelegramWizard({ write }: { write: boolean }) {
     return () => clearInterval(t);
   }, [waiting]);
 
+  const t = SAY();
   if (!view.data) {
     return view.error
-      ? <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load Telegram. {view.error.message}</p>
-      : <p role="status" className="text-sm text-muted-foreground">Loading…</p>;
+      ? <p role="alert" className="text-sm text-tone-danger-fg">{t.failed} {view.error.message}</p>
+      : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>;
   }
-  if (!status) return <p role="status" className="text-sm text-muted-foreground">The claude-manager host isn't running. Start it from the Managers page to set up Telegram.</p>;
+  if (!status) return <p role="status" className="text-sm text-muted-foreground">{t.hostDown}</p>;
   const step = manual ?? stepOf(status);
   const go = (s: WizardStep | null) => { setManual(s); if (s === null) { setSaved(null); reload(); } };
   const onSaved = (bot: BotInfo, leaked: boolean) => { setSaved({ bot, leaked }); setManual(3); reload(); };
   const setup = step < 5 || manual !== null;
   return (
     <div className="flex min-w-0 flex-col gap-4">
-      {!write && <p className="text-xs text-fg-subtle">This dashboard is read-only; change Telegram on the computer that runs claude-manager.</p>}
-      {status.conflict && <p role="alert" className="text-sm text-tone-warning-fg">Another program or computer is reading this bot's messages. Stop it, or create a separate bot for this computer.</p>}
-      {status.tokenState === "dead" && <p role="alert" className="text-sm text-tone-danger-fg">Telegram no longer accepts the saved token (revoked). Paste a new one from BotFather.</p>}
-      {status.tokenState === "unreadable" && <p role="alert" className="text-sm text-tone-warning-fg">The saved token couldn't be read from the secret store in time. Unlock the keychain, reload, or paste the token again.</p>}
+      {!write && <p className="text-xs text-fg-subtle">{t.readOnly}</p>}
+      {status.conflict && <p role="alert" className="text-sm text-tone-warning-fg">{t.conflict}</p>}
+      {status.tokenState === "dead" && <p role="alert" className="text-sm text-tone-danger-fg">{t.dead}</p>}
+      {status.tokenState === "unreadable" && <p role="alert" className="text-sm text-tone-warning-fg">{t.unreadable}</p>}
       <SecretStoreNote store={status.secretStore} />
       <Stepper step={step} />
-      <section aria-label={`Step ${step}: ${STEP_TITLES[step]}`} className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium text-foreground">{step}. {STEP_TITLES[step]}</h3>
+      <section aria-label={t.step(step, STEP_TITLES()[step])} className="flex flex-col gap-3">
+        <h3 className="text-sm font-medium text-foreground">{step}. {STEP_TITLES()[step]}</h3>
         <StepBody step={step} status={status} saved={saved} write={write} now={Date.now()} go={go} reload={reload} setStatus={setOverride} onSaved={onSaved} />
       </section>
-      {step === 4 && manual === null && write && <div><Button type="button" variant="ghost" size="sm" onClick={() => setManual(2)}>Use a different bot</Button></div>}
+      {step === 4 && manual === null && write && <div><Button type="button" variant="ghost" size="sm" onClick={() => setManual(2)}>{t.otherBot}</Button></div>}
       {!setup && status.owner && view.data.settings && (
         <TelegramPrefs status={status} settings={view.data.settings} disabled={!write} onChange={reload} onReplaceToken={() => setManual(2)} />
       )}
