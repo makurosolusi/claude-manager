@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { capKey, fileCapsStore, type CapsState } from "../src/host/connection.caps.ts";
 import { entryFp } from "../src/claude/connection.fingerprint.ts";
 import { entryPrice, entryView, entryVision, viewOfLoaded } from "../src/claude/connections.view.ts";
-import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
+import type { ConnEntry, ConnList, ConnQuotaRecord } from "../src/claude/connections.types.ts";
 import type { Rates } from "../src/ingest/pricing.service.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -21,6 +21,16 @@ const stored = (e: ConnEntry, vision: boolean | null): CapsState => ({
 const usedBy = { host: false, managers: [], workers: [] };
 const health = { status: "ok" as const, until: null, reason: null };
 const rates = (input: number, output: number): Rates => ({ inputTokens: input, outputTokens: output, promptCacheWriteTokens: input, promptCacheWrite1hTokens: input, promptCacheReadTokens: 0 });
+
+describe("quota per entry", () => {
+  test("shown from usage readings only; numbers from a refusal alone look as before", () => {
+    const q = { used: 3_280_000, limit: 4_000_000, inFlight: 0, resetsAt: null, at: "2026-12-25T07:05:00.000Z", fp: entryFp(token())! };
+    const view = (quota: ConnQuotaRecord | null) => entryView(token(), health, null, usedBy, new Date(), null, {}, quota).quota;
+    expect(view(null)).toBe("unknown");
+    expect(view(q)).toBe("unknown");
+    expect(view({ ...q, readings: [{ at: 1, used: 3_280_000 }] })).toEqual({ usedPct: 82, left: 720_000, limit: 4_000_000, at: q.at });
+  });
+});
 
 describe("vision fact per entry", () => {
   test("login and api.anthropic.com read images; other proxies are unknown until a stored cap says otherwise", () => {

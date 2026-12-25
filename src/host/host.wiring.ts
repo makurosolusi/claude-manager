@@ -290,8 +290,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   for (const m of reg.list()) if (unsentCount(m)) unsent.add(m.id);
   /** One dismissable host notice per code (or one with its own action); `withdraw` drops it again. */
   const notice = (code: string, message: string, action?: PrimaryAction) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
-  const conn = (conns = wireConnections(reg, { log, notice, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   const withdraw = (code: string) => void dismiss({ code });
+  const conn = (conns = wireConnections(reg, { log, notice, withdraw, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   const goOn = goOnAfterPause({ reg, log, db: () => tasksDb, settings: () => smartSettings(loadConfigSync()).settings.goOn, paused: (id) => budget?.paused(id) ?? false });
   let tasksDb: ReturnType<typeof startTasks>["db"] = null; // opened below; until then no request counts as open
   budget = new HostBudget({ reg, log, onEvent: (e) => (subscribers.emit(e), needs?.changed([])), writeModState: o.writeModState ?? writeModState, modBase,

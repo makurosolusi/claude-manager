@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
-import { BACKOFF_MS, getCurrent, healthNow, markFailure, markOk, nextHealth, readState, recordResult, setCurrent, statePath } from "../src/claude/connections.state.ts";
+import { BACKOFF_MS, getCurrent, healthNow, markFailure, markOk, nextHealth, noteQuota, quotaKept, quotaRead, readState, recordResult, resultNow, setCurrent, setQuotaWarned, statePath } from "../src/claude/connections.state.ts";
 import { writeList } from "../src/claude/connection.store.ts";
 import type { ConnEntry } from "../src/claude/connections.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -12,6 +12,41 @@ const SECRET = "sk-test-secret-token-abcd"; // test-only
 const NOW = new Date("2026-12-12T10:00:00.000Z");
 const entry = (token = SECRET): ConnEntry => ({ id: "a", name: "A", kind: "token", baseUrl: "https://proxy.example.test", token, tokenSetAt: "" });
 const min = (n: number) => new Date(NOW.getTime() + n * 60_000);
+
+describe("usage readings", () => {
+  const used = (pct: number) => ({ used: pct * 10, limit: 1_000 });
+  const saved = () => writeList({ version: 2, mode: "auto", setAt: "x", source: "ui", entries: [entry()] }, "none");
+  const quotaMark = () => markFailure(entry(), { kind: "rate_limit", quota: true, resetsAt: min(60).toISOString() }, NOW);
+
+  test("a mark ends early with a tenth left, stays in between, and is held past the claimed reset when empty", () => {
+    saved();
+    quotaMark();
+    expect(quotaRead(entry(), used(93), min(1))).toBeNull();
+    expect(healthNow(entry(), readState(), min(2)).until).toBe(min(60).toISOString());
+    expect(quotaRead(entry(), used(100), min(55))).toBe("held");
+    expect(healthNow(entry(), readState(), min(61))).toMatchObject({ status: "exhausted", until: min(70).toISOString() });
+    // a silent address: the lease lapses and the entry is tried again
+    expect(healthNow(entry(), readState(), min(71)).status).toBe("ok");
+    quotaMark();
+    expect(quotaRead(entry(), used(90), min(2))).toBe("back");
+    expect(healthNow(entry(), readState(), min(3)).status).toBe("ok");
+    expect(resultNow(entry(), readState())).toBeNull(); // no "last real call" was made up
+  });
+
+  test("readings are kept every 5 minutes for 3 hours and dropped when the count falls; a 429 keeps them and the warning", () => {
+    saved();
+    for (const [at, pct] of [[0, 10], [1, 11], [5, 12], [200, 20]] as const) quotaRead(entry(), used(pct), min(at));
+    expect(quotaKept(entry())!.readings).toEqual([{ at: min(200).getTime(), used: 200 }]);
+    quotaRead(entry(), used(30), min(205));
+    setQuotaWarned(entry(), 80);
+    noteQuota(entry(), { used: 990, inFlight: 0, limit: 1_000, resetsAt: null, at: min(206).toISOString() });
+    expect(quotaKept(entry())).toMatchObject({ used: 990, warned: 80, readings: [{ used: 200 }, { used: 300 }] });
+    quotaRead(entry(), used(5), min(210));
+    expect(quotaKept(entry())!.readings).toEqual([{ at: min(210).getTime(), used: 50 }]);
+    expect(quotaKept(entry("a-brand-new-token-value"))).toBeNull();
+    expect(readFileSync(statePath(), "utf8")).not.toContain(SECRET);
+  });
+});
 
 describe("connection health", () => {
   test("401/403 marks dead until the token is replaced; the fp reset needs no write", () => {
