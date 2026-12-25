@@ -1,19 +1,19 @@
 import { useEffect, useState } from "react";
-import { ArrowDownUp, SearchX, Search, WifiOff } from "lucide-react";
+import { ArrowDownUp, SearchX, WifiOff } from "lucide-react";
 import type { AgentCard, CatalogueResponse } from "../../server/market.types.ts";
 import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { CardSkeleton, MarketCard } from "@/components/market.card.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
+import { SearchField } from "@/components/search.field.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { categoriesOf, MARKET_API, MARKET_PATH, MARKET_SORTS } from "@/lib/market.view.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
 
 const SKELETONS = 6;
 /** Pause after the last keystroke before the search runs. */
 export const SEARCH_DEBOUNCE_MS = 300;
-const CHIP = "inline-flex min-h-9 shrink-0 items-center rounded-full border px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
 
 /** Banner for a market that did not answer: the grid below is the last copy we have. */
 export const StaleBanner = () => (
@@ -39,7 +39,7 @@ export function Catalogue({ items, market, stale, q, filtered, next, busy, onMor
             <EmptyState icon={SearchX} title={filtered ? (q ? `No agents match “${q}”` : "No agents match these filters") : "This market lists no agents yet"}
               line={filtered ? "Try a shorter search or another category." : undefined} action={filtered ? { label: "Clear search and filters", href: hashHref(MARKET_PATH, { market }) } : undefined} />
           )
-        : <ul aria-label="Agents" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><MarketCard card={c} market={market} onHire={onHire} hiring={hiring === c.id} /></li>)}</ul>}
+        : <ul aria-label="Agents" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><MarketCard card={c} market={market} onHire={onHire} hiring={hiring === c.id} /></li>)}</ul>}
       {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? "Loading…" : "Load more"}</Button>}
     </div>
   );
@@ -59,12 +59,8 @@ export function SearchBox({ q, onSearch, what = "agents" }: { q: string; onSearc
   }, [text]);
   return (
     <form role="search" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onSearch(text.trim()); }}>
-      <div className="relative min-w-0 flex-1">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3.5 size-5 -translate-y-1/2 text-muted-foreground" />
-        <input name="q" type="search" value={text} onChange={(e) => setText(e.target.value)} placeholder={`Search ${what} by name, skill or author`} aria-label={`Search ${what}`}
-          className="h-12 w-full rounded-xl border border-input bg-card pr-4 pl-11 text-base shadow-xs outline-hidden placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-ring dark:bg-input/30" />
-      </div>
-      <Button type="submit" className="h-12 rounded-xl px-5 max-sm:min-h-11">Search</Button>
+      <SearchField value={text} onChange={setText} onEnter={() => onSearch(text.trim())} label={`Search ${what}`} placeholder={`Search ${what} by name, skill or author`} className="flex-1" />
+      <Button type="submit" className="max-sm:min-h-11">Search</Button>
     </form>
   );
 }
@@ -96,21 +92,15 @@ export function Browse({ market, params, dataVersion, onHire, hiring }: BrowsePr
     }
   }
 
-  const chip = (value: string, label: string) => (
-    <button key={value || "all"} type="button" aria-pressed={category === value} onClick={() => go({ category: value || undefined })}
-      className={`${CHIP} ${category === value ? SELECTED : "text-muted-foreground hover:bg-muted hover:text-foreground"}`}>{label}</button>
-  );
   return (
     <div className="flex flex-col gap-4">
       <SearchBox q={q} onSearch={(v) => go({ q: v || undefined })} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div role="group" aria-label="Category" className="-mx-4 flex min-w-0 flex-1 gap-2 overflow-x-auto px-4 pb-1 max-sm:pr-10 max-sm:[mask-image:linear-gradient(to_right,#000_80%,transparent)] sm:mx-0 sm:flex-wrap sm:px-0">
-          {chip("", "All")}
-          {categoriesOf(items, category).map((c) => chip(c, c))}
-        </div>
+        <FilterChips label="Category" className="flex-1" value={category} allValue="" onChange={(c) => go({ category: c || undefined })}
+          options={[{ value: "", label: "All" }, ...categoriesOf(items, category).map((c) => ({ value: c, label: c }))]} />
         <ChoiceMenu label="Sort" showLabel icon={ArrowDownUp} value={sort} options={MARKET_SORTS.map((o) => ({ value: o.id, label: o.label }))} onChange={(v) => go({ sort: v === "downloads" ? undefined : v })} />
       </div>
-      {first.loading && !first.data && <div role="status" aria-label="Loading agents" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
+      {first.loading && !first.data && <div role="status" aria-label="Loading agents" className="grid grid-cols-1 gap-3sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
       {first.error && !first.data && <Err what="the catalogue" error={first.error} />}
       {moreError && <Err what="more agents" error={moreError} />}
       {first.data && <Catalogue items={items} market={market} stale={first.data.stale} q={q} filtered={!!(q || category)} next={next} busy={busy} onMore={() => void loadMore()} onHire={onHire} hiring={hiring} />}

@@ -49,7 +49,7 @@ export function PackGrid({ items, q, market, onHire }: { items: PackCard[]; q: s
       <EmptyState icon={SearchX} title={q ? `No divisions match “${q}”` : "This market lists no divisions yet"} action={q ? { label: "Clear search", href: hashHref(MARKET_PATH, { tab: "divisions", market }) } : undefined} />
     );
   }
-  return <ul aria-label="Divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><PackCardView card={c} market={market} onHire={onHire} /></li>)}</ul>;
+  return <ul aria-label="Divisions" className="grid grid-cols-1 gap-3sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><PackCardView card={c} market={market} onHire={onHire} /></li>)}</ul>;
 }
 
 interface Props { market: string; params: URLSearchParams; dataVersion: number; onHire?: (c: PackCard) => void }
@@ -97,7 +97,7 @@ export function PacksView({ state: first, items, next, busy, moreError, q, marke
   return (
     <div className="flex flex-col gap-4">
       <SearchBox q={q} what="divisions" onSearch={onSearch} />
-      {first.loading && !first.data && <div role="status" aria-label="Loading divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
+      {first.loading && !first.data && <div role="status" aria-label="Loading divisions" className="grid grid-cols-1 gap-3sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
       {first.error && !first.data && <Err what="divisions" error={first.error} />}
       {moreError && <Err what="more divisions" error={moreError} />}
       {first.data && <PackGrid items={items} q={q} market={market} onHire={onHire} />}

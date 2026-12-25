@@ -23,6 +23,7 @@ import { cn } from "@/lib/cn.ts";
 import { useInstalledSkills } from "@/lib/agent.skills.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 import { words } from "../../lang/lang.ts";
+import { Switch } from "@/components/ui/switch.tsx";
 
 const SAY = words(
   {
@@ -135,9 +136,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
           {kind === "custom" && <SkillFields state={cur} set={set} installed={skills} />}
           {isCreate && <div className="text-sm"><DivisionChoice divisions={teams.error ?? (teams.data ? pickableDivisions(teams.data.items) : null)} picked={picked} onChange={setPicked} /></div>}
           {isPreset && (
-            <label className="inline-flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={cur.enabled} onChange={(e) => set({ enabled: e.target.checked })} className="accent-primary" />{t.enabled}
-            </label>
+            <Switch checked={cur.enabled} onCheckedChange={(v) => set({ enabled: v })} label={t.enabled} showLabel />
           )}
         </div>
       </div>
