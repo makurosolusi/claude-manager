@@ -11,6 +11,7 @@ import { liveWorkers, ManagerList } from "@/components/managers.list.tsx";
 import { ManagerPeek } from "@/components/managers.peek.tsx";
 import { useTeams } from "@/components/managers.persona.ts";
 import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
+import { VIEW_SAY } from "@/components/managers.page.words.ts";
 import { RunningSection, SavedSection } from "@/components/managers.sections.tsx";
 import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBanner } from "@/components/managers.states.tsx";
 import { SummaryStrip, type HostState } from "@/components/managers.summary.tsx";
@@ -87,14 +88,15 @@ export function ManagersView(p: ManagersViewState) {
   const working = running.flatMap((r) => (r.m ? liveWorkers(p.workersOf?.[r.m.id] as WorkerView[] | undefined) : []))
     .filter((w) => w.status === "running").map((w) => ({ name: w.type, presence: "working" as const }));
   const failed = p.otherFail ? others.find((o) => o.sessionId === p.otherFail!.sessionId) : undefined;
+  const t = VIEW_SAY();
 
   return (
     <div className="flex flex-col gap-4 pb-20 md:pb-0">
       <PageHeader
-        title="Managers"
+        title={t.title}
         icon={Bot}
-        description="Managers plan work and hand it to helpers. Your main Claude session is one too."
-        actions={<>{p.settings}{canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />New manager</Button>}</>}
+        description={t.description}
+        actions={<>{p.settings}{canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />{t.newManager}</Button>}</>}
         tabs={<ViewSwitch active="managers" />}
       />
       <div id={`${VIEW_TABS}-panel-managers`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-managers`} className="flex flex-col gap-4">
@@ -111,7 +113,7 @@ export function ManagersView(p: ManagersViewState) {
           </>
         )}
         {live.error && !hostDown && (
-          <p role="alert" className="text-sm text-tone-danger-fg">Couldn't load managers. {live.error.message.replace(/\.$/, "")}. <Button size="xs" variant="outline" onClick={live.reload} className="max-sm:min-h-11">Try again</Button></p>
+          <p role="alert" className="text-sm text-tone-danger-fg">{t.loadFailed(live.error.message.replace(/\.$/, ""))} <Button size="xs" variant="outline" onClick={live.reload} className="max-sm:min-h-11">{t.retry}</Button></p>
         )}
         {live.loading && <ListSkeleton />}
         {live.data && !hostDown && (
@@ -126,9 +128,9 @@ export function ManagersView(p: ManagersViewState) {
                 {saved.length > SAVED_FIRST && (
                   <details className="rounded-lg border bg-card/50">
                     <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-sm font-semibold outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
-                      Older saved managers<span className="font-normal text-muted-foreground tabular-nums">{saved.length - SAVED_FIRST}</span>
+                      {t.older}<span className="font-normal text-muted-foreground tabular-nums">{saved.length - SAVED_FIRST}</span>
                     </summary>
-                    <div className="border-t p-3"><ManagerList {...list} rows={saved.slice(SAVED_FIRST)} caption="Older saved managers" /></div>
+                    <div className="border-t p-3"><ManagerList {...list} rows={saved.slice(SAVED_FIRST)} caption={t.older} /></div>
                   </details>
                 )}
               </>
@@ -139,7 +141,7 @@ export function ManagersView(p: ManagersViewState) {
       {canWrite && <RowDialogs asking={asking} ctl={ctl} onClose={() => setAsking(null)} />}
       <ManagerPeek row={peeked} teams={teams} workers={peeked?.m ? p.workersOf?.[peeked.m.id] : undefined} onClose={() => setPeek(null)} />
       {canWrite && (
-        <Button onClick={p.onNew} aria-label="New manager" className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 h-12 rounded-full px-5 shadow-lg md:hidden"><Plus aria-hidden />New manager</Button>
+        <Button onClick={p.onNew} aria-label={t.newManager} className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 h-12 rounded-full px-5 shadow-lg md:hidden"><Plus aria-hidden />{t.newManager}</Button>
       )}
     </div>
   );
