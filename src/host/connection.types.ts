@@ -50,7 +50,7 @@ export interface ConnectionVerbs {
 }
 
 /** What ConnectionFailover (connection.failover.ts) needs from the registry. */
-export type FailoverRegistry = Pick<ManagerRegistry, "list" | "stop" | "recordExit" | "sendNote" | "resendTurn" | "lastTurnUuid" | "workerControl" | "noteTurn" | "childStderr">;
+export type FailoverRegistry = Pick<ManagerRegistry, "list" | "stop" | "stopWhenQuiet" | "recordExit" | "sendNote" | "resendTurn" | "lastTurnUuid" | "workerControl" | "noteTurn" | "childStderr">;
 
 export interface FailoverDeps {
   registry: FailoverRegistry;

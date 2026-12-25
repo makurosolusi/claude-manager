@@ -1,0 +1,272 @@
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { Idea, IdeaList } from "../src/ideas/ideas.types.ts";
+import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { loadDraft, saveDraft } from "../src/web/lib/chat.draft.ts";
+import { IdeasRoot, readLink } from "../src/web/lib/ideas.use.ts";
+import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+
+// The idea list wired into the real message box (T-1393, T-1395): nothing he wrote is overwritten, doubled or misplaced.
+
+const put = (name: string, value: unknown) => Object.defineProperty(globalThis, name, { value, configurable: true, writable: true });
+const names = ["fetch", "localStorage"] as const;
+const real = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const);
+const saved = new Map<string, string>();
+let restore = (): void => undefined;
+
+interface Call { method: string; path: string; body: Record<string, unknown> }
+let calls: Call[] = [];
+let list: IdeaList;
+let answer: (c: Call) => unknown;
+/** Writes wait here while `holding`. */
+let holding = false;
+let held: (() => void)[] = [];
+
+const idea = (id: string, over: Partial<Idea> = {}): Idea =>
+  ({ id, project: "/p", text: `text of ${id}`, pos: 1, rev: 1, createdAt: 0, updatedAt: 0, discussedAt: null, sentUuid: null, deletedAt: null, pictures: [], ...over });
+
+beforeAll(() => {
+  restore = installTinyDom();
+  // The tiny page has no focus; the box and the list move it.
+  Object.assign(Object.getPrototypeOf(tinyBox()), { focus() {}, setSelectionRange() {} });
+  put("localStorage", {
+    getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k),
+    get length() { return saved.size; }, key: (i: number) => [...saved.keys()][i] ?? null,
+  });
+});
+beforeEach(() => {
+  saved.clear();
+  calls = [];
+  held = [];
+  holding = false;
+  list = { open: [], discussed: [], deleted: [] };
+  resetSession();
+  answer = (c) => (c.path.endsWith("/take")
+    ? { text: "the old idea", rev: 3, images: [] }
+    : { idea: idea(String(c.body.id ?? "idea-0001"), { text: String(c.body.text ?? ""), rev: 2 }) });
+  put("fetch", async (url: string, init?: RequestInit) => {
+    if (url === "/api/session") return Response.json({ write: true, token: "t" });
+    const c: Call = { method: init?.method ?? "GET", path: url, body: init?.body ? JSON.parse(String(init.body)) : {} };
+    if (c.method === "GET") return Response.json(url.startsWith("/api/ideas") ? list : { settings: [] });
+    calls.push(c);
+    if (holding) await new Promise<void>((done) => held.push(done));
+    return Response.json(answer(c));
+  });
+});
+let root: Root | null = null;
+let box: HTMLElement;
+afterEach(() => {
+  flushSync(() => root?.unmount());
+  root = null;
+  setCurrentLang("en");
+});
+afterAll(async () => {
+  await Bun.sleep(20); // React's scheduler looks at `window` once after the last unmount
+  restore();
+  for (const [name, d] of real) {
+    if (d) Object.defineProperty(globalThis, name, d);
+    else delete (globalThis as unknown as Record<string, unknown>)[name];
+  }
+});
+
+const settle = () => Bun.sleep(10);
+const release = async () => { holding = false; held.splice(0).forEach((done) => done()); await settle(); };
+
+interface Node { nodeName: string; textContent: string; childNodes: Node[] }
+type Props = Record<string, any>;
+const propsOf = (n: Node): Props => (Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] ?? {}) as Props;
+const all = (n: Node = box as unknown as Node): Node[] => [n, ...n.childNodes.flatMap((c) => all(c))];
+const find = (what: (p: Props, n: Node) => boolean): Node => {
+  const hit = all().find((n) => what(propsOf(n), n));
+  if (!hit) throw new Error("not on screen");
+  return hit;
+};
+const button = (name: string) => find((p, n) => n.nodeName === "BUTTON" && (p["aria-label"] === name || n.textContent === name));
+const press = async (name: string) => { flushSync(() => propsOf(button(name)).onClick({ currentTarget: { closest: () => null } })); await settle(); };
+const area = () => find((p) => p.id === "workspace-composer");
+const value = (): string => propsOf(area()).value;
+const type = async (text: string) => { flushSync(() => propsOf(area()).onChange({ target: { value: text } })); await settle(); };
+const ctrlS = async () => {
+  flushSync(() => propsOf(area()).onKeyDown({ key: "s", ctrlKey: true, metaKey: false, shiftKey: false, altKey: false, nativeEvent: {}, preventDefault() {} }));
+  await settle();
+};
+
+let n = 0;
+/** A message box with its own draft; `draw` again changes its props. */
+async function open(over: Props = {}, ideasRoot?: string) {
+  const key = over.draftKey ?? `chat:${++n}`;
+  const attach = { items: [], notice: null, add: async () => {}, remove() {}, clear() {}, restore: () => 0, uploading: false, failed: false, rootId: "/p", ...over.attach };
+  const draw = async (more: Props = {}) => {
+    const composer = createElement(WorkspaceComposer, { onSend: () => {}, working: false, onStop() {}, onNewChat() {}, meta: EMPTY_META, placeholder: "Reply", ...over, ...more, draftKey: key, attach } as never);
+    box ??= tinyBox();
+    root ??= createRoot(box);
+    flushSync(() => root!.render(ideasRoot === undefined ? composer : createElement(IdeasRoot.Provider, { value: ideasRoot }, composer)));
+    await settle();
+  };
+  box = tinyBox();
+  await draw();
+  return { key, draw };
+}
+const close = async () => { flushSync(() => root!.unmount()); root = null; await settle(); };
+const writes = () => calls.map((c) => `${c.method} ${c.path.replace("/api/ideas", "")}`);
+
+describe("the box hook-up", () => {
+  test("Ctrl+S saves the text and empties the box", async () => {
+    await open();
+    await type("a thought");
+    await ctrlS();
+    expect(calls[0]!.body).toMatchObject({ root: "/p", text: "a thought" });
+    expect(value()).toBe("");
+  });
+
+  test("so does the button", async () => {
+    await open();
+    await type("a thought");
+    await press("Save for later");
+    expect(writes()).toEqual(["POST "]);
+    expect(value()).toBe("");
+  });
+
+  test("sending a loaded idea marks it discussed", async () => {
+    saveDraft("chat:loaded", "from the list", []);
+    saved.set("cm.idea.chat:loaded", JSON.stringify({ id: "idea-mine", rev: 1, shas: {} }));
+    await open({ draftKey: "chat:loaded" });
+    await press("Send message");
+    expect(calls[0]).toMatchObject({ method: "PATCH", body: { discussed: true } });
+    expect(readLink("chat:loaded")).toBeNull();
+  });
+
+  test("Central's ideas belong to no project, whatever folder its uploads use", async () => {
+    await open({}, "");
+    await type("a thought");
+    await ctrlS();
+    expect(calls[0]!.body.root).toBe("");
+    expect(await Bun.file(new URL("../src/web/pages/central.page.tsx", import.meta.url)).text()).toMatch(/<IdeasRoot\.Provider value="">\s*<ActiveChat/);
+  });
+
+  test.each([["uploading", "A file is still uploading."], ["failed", "A file did not upload."]])("Ctrl+S says why while a picture is %s", async (flag, why) => {
+    await open({ attach: { [flag]: true } });
+    await type("a thought");
+    await ctrlS();
+    expect(box.textContent).toContain(why);
+    expect(calls).toEqual([]);
+    expect(value()).toBe("a thought");
+  });
+});
+
+describe("an answer that comes late", () => {
+  const savingThen = async (meanwhile: () => Promise<void>) => {
+    const b = await open();
+    await type("first");
+    holding = true;
+    await ctrlS();
+    await meanwhile();
+    await release();
+    return b;
+  };
+
+  test("he sent meanwhile: the empty box gets no link", async () => {
+    const { key } = await savingThen(() => press("Send message"));
+    expect(readLink(key)).toBeNull();
+  });
+
+  test("he cleared the box meanwhile: no link", async () => {
+    const { key } = await savingThen(() => type(""));
+    expect(readLink(key)).toBeNull();
+  });
+
+  test("he sent and typed something new: the new text is not linked", async () => {
+    const { key } = await savingThen(async () => { await press("Send message"); await type("unrelated"); });
+    expect(readLink(key)).toBeNull();
+    expect(value()).toBe("unrelated");
+  });
+
+  test("he switched chat during Save: draft and link agree, so saving again makes no duplicate", async () => {
+    const { key } = await savingThen(close);
+    expect(loadDraft(key)?.text).toBe("first");
+    expect(readLink(key)?.id).toBe(String(calls[0]!.body.id));
+    await open({ draftKey: key });
+    await ctrlS();
+    expect(writes()[1]).toBe(`PATCH /${calls[0]!.body.id}`);
+  });
+
+  test("he switched chat during Discuss now: nothing is linked or replaced", async () => {
+    list = { open: [idea("idea-old1", { project: "" })], discussed: [], deleted: [] };
+    const { key } = await open();
+    await press("Ideas · 1");
+    holding = true;
+    await press("Discuss now");
+    await close();
+    await release();
+    expect(writes()).toEqual(["POST /idea-old1/take"]);
+    expect(readLink(key)).toBeNull();
+  });
+});
+
+describe("a refused send", () => {
+  const refused = async () => {
+    saveDraft("chat:refused", "from the list", []);
+    saved.set("cm.idea.chat:refused", JSON.stringify({ id: "idea-mine", rev: 1, shas: {} }));
+    const b = await open({ draftKey: "chat:refused", onSend: async () => false });
+    await press("Send message");
+    return b;
+  };
+
+  test("gives the link back when the text comes back into the box", async () => {
+    const { key, draw } = await refused();
+    await draw({ fill: { text: "from the list", n: 1 } });
+    expect(readLink(key)).toMatchObject({ id: "idea-mine" });
+    await ctrlS();
+    expect(writes()).toEqual(["PATCH /idea-mine"]);
+  });
+
+  test("gives it back to the kept draft when the page was left", async () => {
+    const { key } = await refused();
+    await close();
+    await open({ draftKey: key });
+    expect(value()).toBe("from the list");
+    await ctrlS();
+    expect(writes()).toEqual(["PATCH /idea-mine"]);
+  });
+
+  test("not to something else he typed", async () => {
+    const { key } = await refused();
+    await type("unrelated");
+    expect(readLink(key)).toBeNull();
+    await ctrlS();
+    expect(writes()).toEqual(["POST "]);
+  });
+});
+
+describe("the list", () => {
+  const openList = async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    await open();
+    await press("Ideas · 1");
+  };
+
+  test("a second press on Save while the edit is saving does nothing", async () => {
+    await openList();
+    await press("Edit");
+    holding = true;
+    await press("Save");
+    await press("Save");
+    await release();
+    expect(writes()).toEqual(["PATCH /idea-one1"]);
+  });
+
+  test("Esc closes the list and goes no further", async () => {
+    await openList();
+    let prevented = false, stopped = false;
+    const holder = find((p) => typeof p.onKeyDown === "function" && p.id !== "workspace-composer" && !p.role);
+    flushSync(() => propsOf(holder).onKeyDown({ key: "Escape", nativeEvent: { key: "Escape", defaultPrevented: false, preventDefault: () => { prevented = true; } }, stopPropagation: () => { stopped = true; } }));
+    await settle();
+    expect(propsOf(button("Ideas · 1"))["aria-expanded"]).toBe(false);
+    expect([prevented, stopped]).toEqual([true, true]);
+  });
+});

@@ -17,11 +17,15 @@ export interface LimitRecord {
   ratio: number | null;
   /** Epoch ms of the last change. */
   at: number;
+  /** Epoch ms of the last refusal; only `learnFail` sets it, and a fail point without it is ignored. */
+  failAt?: number;
 }
 export interface LimitsState { version: 1; limits: Record<string, LimitRecord> }
 
 /** Weight of the newest sample in the ratio average. */
 const EMA = 0.3;
+/** Only requests this big (estimated) sample the ratio: a small one is mostly fixed overhead and would inflate it. */
+const RATIO_MIN_EST = 10_000;
 /** Claude Code compacts at about 92% of its window; 85% of the fail point keeps compaction clear of it. */
 const WINDOW_SHARE = 0.85;
 /** A window is never set below this: a too-low value would compact constantly. */
@@ -29,7 +33,7 @@ export const MIN_WINDOW = 100_000;
 /** A failure older than this no longer sets the window (the provider may have raised its limit). */
 export const WINDOW_TTL_MS = 7 * 24 * 3_600_000;
 /** A failure older than this no longer refuses a request early. */
-export const REFUSE_TTL_MS = 24 * 3_600_000;
+export const REFUSE_TTL_MS = 3_600_000;
 
 export const limitKey = (entryId: string, fp: string | null, model: string): string => `${entryId}|${fp ?? ""}|${model}`;
 
@@ -53,14 +57,28 @@ export function writeLimits(s: LimitsState, path: string = limitsPath()): void {
 const num = (n: unknown): n is number => typeof n === "number" && Number.isFinite(n) && n > 0;
 const fresh = (now: number): LimitRecord => ({ okTokens: null, failTokens: null, ratio: null, at: now });
 
+/** A request's real prompt size, as far as this key's answers tell. */
+export const realTokens = (r: LimitRecord | undefined, est: number): number => Math.floor(est * (r?.ratio ?? 1));
+
+/** The fail point that counts: none without its own time, or at or below a size the provider has accepted. */
+export function failPoint(r: LimitRecord | undefined): { tokens: number; at: number } | null {
+  if (!r || !num(r.failTokens) || typeof r.failAt !== "number" || r.failTokens <= (r.okTokens ?? 0)) return null;
+  return { tokens: r.failTokens, at: r.failAt };
+}
+
 /** A success: `promptTokens` is the provider's real count. True when the state changed. */
 export function learnOk(s: LimitsState, key: string, est: number, promptTokens: number, now: number): boolean {
   if (!num(promptTokens) || !num(est)) return false;
   const r = s.limits[key] ?? fresh(now);
-  const sample = promptTokens / est;
-  r.ratio = r.ratio === null ? sample : r.ratio * (1 - EMA) + sample * EMA;
+  if (est >= RATIO_MIN_EST) {
+    const sample = promptTokens / est;
+    r.ratio = r.ratio === null ? sample : r.ratio * (1 - EMA) + sample * EMA;
+  }
   r.okTokens = Math.max(r.okTokens ?? 0, promptTokens);
-  if (r.failTokens !== null && promptTokens >= r.failTokens) r.failTokens = null;
+  if (!failPoint(r)) {
+    r.failTokens = null;
+    delete r.failAt;
+  }
   r.at = now;
   s.limits[key] = r;
   return true;
@@ -70,8 +88,12 @@ export function learnOk(s: LimitsState, key: string, est: number, promptTokens: 
 export function learnFail(s: LimitsState, key: string, est: number, now: number): boolean {
   if (!num(est)) return false;
   const r = s.limits[key] ?? fresh(now);
-  const tokens = Math.floor(est * (r.ratio ?? 1));
-  r.failTokens = r.failTokens === null ? tokens : Math.min(r.failTokens, tokens);
+  const tokens = realTokens(r, est);
+  if (tokens <= (r.okTokens ?? 0)) return false; // the provider has accepted this much: not a size limit
+  const last = failPoint(r);
+  // An older point has had its re-test: the new refusal replaces it instead of renewing its lower size.
+  r.failTokens = last && now - last.at < REFUSE_TTL_MS ? Math.min(last.tokens, tokens) : tokens;
+  r.failAt = now;
   r.at = now;
   s.limits[key] = r;
   return true;
@@ -93,14 +115,16 @@ function learnedSize(s: LimitsState, entryId: string, fp: string | null, now: nu
   const prefix = `${entryId}|${fp ?? ""}|`;
   let min: number | null = null;
   for (const [k, r] of Object.entries(s.limits)) {
-    if (!k.startsWith(prefix) || !num(r?.failTokens) || now - r.at >= WINDOW_TTL_MS) continue;
-    min = min === null ? r.failTokens : Math.min(min, r.failTokens);
+    const fail = k.startsWith(prefix) ? failPoint(r) : null;
+    if (!fail || now - fail.at >= WINDOW_TTL_MS) continue;
+    min = min === null ? fail.tokens : Math.min(min, fail.tokens);
   }
   return min === null ? null : Math.floor(min * WINDOW_SHARE);
 }
 
-/** True when a request estimated at `est` would be refused anyway: it is at or over a fail point seen within 24 h. */
+/** True when a request estimated at `est` would be refused anyway: it is at or over a fail point seen within the last hour. */
 export function tooBig(r: LimitRecord | undefined, est: number, now: number): boolean {
-  if (!r || !num(r.failTokens) || now - r.at >= REFUSE_TTL_MS) return false;
-  return est * (r.ratio ?? 1) >= r.failTokens;
+  const fail = failPoint(r);
+  if (!fail || now - fail.at >= REFUSE_TTL_MS) return false;
+  return realTokens(r, est) >= fail.tokens;
 }

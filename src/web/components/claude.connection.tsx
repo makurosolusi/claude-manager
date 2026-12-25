@@ -15,7 +15,7 @@ import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
 import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import {
-  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, onlyActive, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
 
 /** What the card says when the list can't be read; never the raw status, path or error. */
@@ -177,6 +177,9 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
     void put(v, how === "merge" ? `Merged ${e.name} into ${e.duplicateOf!.name}.` : `${e.name} replaced ${e.duplicateOf!.name}.`, { preferred: v.preferred === gone ? kept : v.preferred }, entries);
   };
 
+  const pause = (v: ConnectionsView, e: ConnEntryView) =>
+    void put(v, e.paused ? `Resumed ${e.name}. ${APPLIES_NEW}` : `Paused ${e.name}. ${APPLIES_NEW}`, {}, inputsOf(v).map((x) => (x.id === e.id ? { ...x, paused: !e.paused } : x)));
+
   const canWrite = !readOnly;
   return (
     <Card>
@@ -219,7 +222,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
                     <ConnectionRow
                       key={e.id} e={e} usedByKnown={v.usedByKnown} index={i} count={v.entries.length} active={v.active === e.id} manual={v.mode === "manual"} preferred={v.preferred === e.id} canWrite={canWrite} busy={busy}
                       drag={drag(v)} testNote={tests[e.id] ?? null} sameNote={sameAccountNote(v.entries, e.id)}
-                      onMove={(by) => order(v, e.id, by)}
+                      onMove={(by) => order(v, e.id, by)} onPause={() => pause(v, e)} lastActive={onlyActive(v.entries, e.id)}
                       onPrefer={() => void put(v, `${e.name} is preferred. ${APPLIES_NEW}`, { preferred: e.id })}
                       onEdit={() => setEdit({ entry: e })} onRemove={() => setRemove(e)} onTest={() => test(v, e)} onDedupe={(how) => dedupe(v, e, how)} onSwitch={() => void run(`Switched to ${e.name}.`, () => switchNow(e.id, v.etag))}
                     />

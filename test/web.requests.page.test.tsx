@@ -101,9 +101,9 @@ describe("the timeline", () => {
   }
 
   test("the switch moves between List and Timeline, keeping the stretch", async () => {
-    const list = await mount("/p", "#/requests?scale=day&at=5");
+    const list = await mount("/p", "#/requests?scale=week&at=5");
     press(list.box, "Timeline");
-    expect(moved).toEqual(["#/requests?mode=timeline&scale=day&at=5"]);
+    expect(moved).toEqual(["#/requests?mode=timeline&scale=week&at=5"]);
     press(list.box, "List");
     expect(moved[1]).toBe("#/requests");
     const html = renderToStaticMarkup(createElement(RequestsScreen, { project: "/p", readOnly: false, askHref: () => undefined, params: params("#/requests?mode=timeline"), viewHref }));
@@ -121,6 +121,23 @@ describe("the timeline", () => {
     const every = await mount(ALL_PROJECTS, "#/requests?mode=timeline");
     expect(every.asked.some((u) => u.includes("/api/tasks/timeline/projects?kind=requests"))).toBe(true);
     expect(every.asked.some((u) => u.includes("/api/tasks/requests"))).toBe(false);
+  });
+
+  test.each(["/p", ALL_PROJECTS])("the chart of %s scrolls inside its own box, so its dates, scrollbar and pane stay in sight", async (project) => {
+    const { box } = await mount(project, "#/requests?mode=timeline");
+    type El = Element & { parentNode: El | null };
+    const nodes = (n: El): El[] => [n, ...[...n.childNodes].flatMap((c) => nodes(c as El))];
+    const classes = (n: El) => (n.getAttribute?.("class") ?? "").split(" ");
+    const header = nodes(box as unknown as El).find((n) => n.getAttribute?.("data-gantt-header") != null)!;
+    const above: El[] = [];
+    for (let n = header.parentNode; n && n.getAttribute?.("id") !== "workspace-requests"; n = n.parentNode) above.push(n);
+    const frame = above.findIndex((n) => n.tagName === "SECTION");
+    // Where the page itself scrolls (#/requests) no parent bounds the chart, so it is bounded by the window.
+    expect(classes(above[frame]!)).toContain("max-h-[calc(100dvh-6rem)]");
+    // Where a parent is bounded, no box in between may grow to its content's height.
+    const stretched = above.slice(frame + 1).filter((n) => classes(n).includes("flex-1"));
+    expect(stretched.length).toBeGreaterThan(0);
+    for (const n of stretched) expect(classes(n)).toContain("min-h-0");
   });
 
   test("Ask follows the list's rule and a row opens its details", async () => {

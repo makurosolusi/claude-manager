@@ -15,9 +15,10 @@ const esc = { key: "Escape", defaultPrevented: false };
 describe("the timeline's stretch", () => {
   test("round trip; defaults are left out and bad values fall back", () => {
     expect(rangeOf(at("#/tasks?scale=month&at=1700000000000"))).toEqual({ scale: "month", at: 1_700_000_000_000 });
-    expect(rangeParams({ scale: "day", at: 5 })).toEqual({ scale: "day", at: "5" });
-    expect(rangeParams({ scale: "week", at: null })).toEqual({});
-    for (const bad of ["scale=year&at=-1", "scale=&at=1.5", "at=1e99", "at=99999999999999999", "at=soon"]) expect(rangeOf(new URLSearchParams(bad))).toEqual({ scale: "week", at: null });
+    expect(rangeParams({ scale: "week", at: 5 })).toEqual({ scale: "week", at: "5" });
+    expect(rangeParams({ scale: "day", at: null })).toEqual({});
+    for (const scale of ["hour", "day", "week", "month"]) expect(rangeOf(new URLSearchParams({ scale })).scale).toBe(scale as "day");
+    for (const bad of ["scale=year&at=-1", "scale=&at=1.5", "at=1e99", "at=99999999999999999", "at=soon"]) expect(rangeOf(new URLSearchParams(bad))).toEqual({ scale: "day", at: null });
   });
 
   test("panel and full view keep it, closing drops it", () => {

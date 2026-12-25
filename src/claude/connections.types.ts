@@ -30,6 +30,8 @@ export interface ConnEntry {
   models?: TierModels;
   /** ISO time the token (or the entry) was last set. */
   tokenSetAt: string;
+  /** The owner paused it: never picked automatically until resumed. Absent when not paused, never `false`. */
+  paused?: true;
 }
 
 /** The whole list file, version 2. Order of `entries` is the failover order. */
@@ -65,6 +67,8 @@ export interface ConnHealth {
   /** ISO time an "exhausted" entry may be tried again. */
   until?: string;
   reason?: ConnReason;
+  /** The mark comes from a quota reading: only the owner's own check, or `until`, ends it. */
+  quota?: true;
   /** Consecutive rate-limit marks without a reset time; picks the backoff step. */
   strikes: number;
   at: string;
@@ -86,15 +90,18 @@ export interface ConnResult {
  * `<appDir>/claude-connection.state.json`; written by the host only. `current` is the sticky connection: new spawns use it
  * while it is usable, so a session never flaps back to the top entry on its own.
  */
-export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult> }
+export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult>; quotas?: Record<string, ConnQuota & { fp: Fingerprint }> }
+
+/** The latest quota numbers a refusal carried, per connection; `resetsAt` null when it gave none. */
+export interface ConnQuota { used: number; inFlight: number; limit: number; resetsAt: string | null; at: string }
 
 /** The health an entry has now: stored health whose fp matches the token and whose `until` has not passed, else ok. */
-export interface ConnHealthNow { status: ConnStatus; until: string | null; reason: ConnReason | null }
+export interface ConnHealthNow { status: ConnStatus; until: string | null; reason: ConnReason | null; quota?: true }
 
 /** A real failure the host saw on a child using an entry. */
 export type ConnFailure =
   | { kind: "rejected" | "billing" | "server" }
-  | { kind: "rate_limit"; resetsAt?: string; retryDelayMs?: number };
+  | { kind: "rate_limit"; resetsAt?: string; retryDelayMs?: number; quota?: true };
 
 /** Where a running child's connection came from; settings:<scope> = a settings.json env override (failover cannot work). */
 export type ConnSource = "list" | "env" | "settings:user" | "settings:project" | "settings:local" | "login";
@@ -137,6 +144,7 @@ export interface ConnEntryView {
   /** Whole days until `expiresOn` (negative once past); null without a date. */
   expiresInDays: number | null;
   health: ConnHealthNow;
+  paused?: true;
   /** Honest status: true only when the latest real call on this token succeeded; null = no call recorded yet. */
   connected: boolean | null;
   lastOk: string | null;
@@ -176,7 +184,7 @@ export interface ConnectionsView {
 }
 
 /** One entry in PUT: `id` keeps an existing entry; `token` undefined = keep the saved token, a string = replace it. */
-export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown; api?: unknown; models?: unknown }
+export interface ConnEntryInput { id?: unknown; name?: unknown; kind?: unknown; baseUrl?: unknown; token?: unknown; expiresOn?: unknown; api?: unknown; models?: unknown; paused?: unknown }
 /** PUT /api/claude/connections body: the whole list in order. */
 export interface ConnectionsInput { mode?: unknown; preferred?: unknown; entries?: unknown }
 
@@ -186,8 +194,8 @@ export interface ConnBackupView { id: string; at: string; names: string[]; finge
 /** POST /api/claude/connections/test answer (and `connection test`). */
 export interface ConnTestResult { ok: boolean; message: string; fp: Fingerprint | null; latencyMs: number; errorClass: ConnErrorClass | null }
 
-/** Why a failover event happened: the HTTP class of the real error, an expiry date, or the owner's pick. */
-export type ConnSwitchCause = "401" | "403" | "billing" | "429" | "5xx" | "timeout" | "expiry" | "owner";
+/** Why a failover event happened: the HTTP class of the real error, an expiry date, a refusal of the request itself ("too long" that is not), or the owner's pick. */
+export type ConnSwitchCause = "401" | "403" | "billing" | "429" | "5xx" | "timeout" | "expiry" | "owner" | "refused";
 /** What a failover history line records. */
 export type ConnSwitchKind = "switch" | "dead" | "all-exhausted" | "back-to-primary" | "owner-pick";
 /** One side of a switch: name and masked fingerprint, never a value. */
@@ -206,6 +214,10 @@ export interface ConnSwitchEvent {
   /** Workers that moved with their managers: their ids, or a count when ids are not known. */
   workers: number | string[];
   kind: ConnSwitchKind;
+  /** A 429 without quota evidence: the connection only limits requests for the moment. */
+  busy?: true;
+  /** A 429 whose numbers showed the quota used up: the share used, 0-100. */
+  usedPct?: number;
 }
 
 /** GET /api/claude/connections/history?limit= answer, newest first. */

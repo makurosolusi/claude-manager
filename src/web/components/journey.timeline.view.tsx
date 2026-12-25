@@ -1,24 +1,28 @@
-// The timeline of one project: every request or task as a bar over time, so the owner sees how the work went and where it got stuck.
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+// The timeline of one project: a Gantt of every request or task, so the owner sees how the work went and where it got stuck.
+// On a narrow box it is a list per day.
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { TimelineKind, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
+import type { TimelineBar, TimelineKind, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
+import { GanttFrame, type GanttFrameProps } from "@/components/gantt.frame.tsx";
+import { drawn, STATE_ICON } from "@/components/gantt.history.tsx";
+import { GanttTask } from "@/components/gantt.row.tsx";
 import { TimelineDays } from "@/components/journey.timeline.days.tsx";
-import { drawn, STATE_ICON, timelineColumns, TimelineRowView, type TimelineContext } from "@/components/journey.timeline.row.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { useTimeline } from "@/lib/journey.timeline.client.ts";
-import { includesNow, percent, SCALES, spanOf, step, ticks, type JourneyRange, type Span } from "@/lib/journey.timeline.scale.ts";
+import type { GanttUnit } from "@/lib/gantt.scale.ts";
+import { countsOf, matchesRow, oldestOf, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
+import { includesNow, SCALES, spanOf, step, type JourneyRange, type Span } from "@/lib/journey.timeline.scale.ts";
 import { longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
-import { FILTERS, matches, type RequestFilter } from "@/lib/requests.filter.ts";
+import type { RequestFilter } from "@/lib/requests.filter.ts";
 import { timeZone } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 
-/** Below this width of its box the bars give way to the list per day. */
-const NARROW_PX = 640;
+/** The chart's "now" moves once a minute, so a redraw for anything else leaves the memoised rows alone. */
+export const chartNow = (): number => Math.ceil(Date.now() / 60_000) * 60_000;
 
 export interface JourneyTimelineProps {
   project: string;
@@ -26,12 +30,15 @@ export interface JourneyTimelineProps {
   range: JourneyRange;
   onRange: (range: JourneyRange) => void;
   hidePaths: boolean | undefined;
-  /** Drawn under an opened row; absent: pressing a row opens its steps. */
+  /** Drawn for a pressed request: in the pane under the chart, or under the line of the list per day. */
   renderDetails?: (row: TimelineRow) => ReactNode;
   /** Undefined for a row: no Ask on it. */
   onAskFor?: (row: TimelineRow) => (() => void) | undefined;
-  /** Given: pressing a row calls it; the arrow still opens the steps. */
-  onOpen?: (row: TimelineRow) => void;
+  /** Given: pressing a request or a step calls it, and there is no pane. */
+  onOpen?: (bar: TimelineBar) => void;
+  /** The request or step the caller has open: `onBar` is told it as each read has it. */
+  openId?: number | null;
+  onBar?: (bar: TimelineBar) => void;
   /** False: the caller draws the `RangeBar` itself. */
   bar?: false;
   /** False: the caller draws the legend and says what is not recorded, once for several timelines. */
@@ -53,6 +60,7 @@ export function Legend({ states }: { states: readonly TimelineState[] }) {
   );
 }
 
+/** The controls of the list per day; the chart has its own toolbar. */
 export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" | "onRange">) {
   const t = TIMELINE_WORDS();
   const now = Date.now();
@@ -73,7 +81,7 @@ export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" 
       <Button ref={previous} type="button" size="xs" variant="outline" className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
       <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={(e) => { const to = step(range, 1, now, tz); if (spanOf(to, now, tz).to > now) keepFocus(e.currentTarget); onRange(to); }}><ChevronRight aria-hidden /></Button>
       {range.at !== null && <Button type="button" size="xs" variant="outline" className={nav} onClick={(e) => { keepFocus(e.currentTarget); onRange({ scale: range.scale, at: null }); }}>{t.today}</Button>}
-      <span className="text-xs text-muted-foreground tabular-nums">{range.scale === "day" ? longDay(span.from) : `${shortDay(span.from)} – ${shortDay(span.to - 1)}`}</span>
+      <span className="text-xs text-muted-foreground tabular-nums">{range.scale === "hour" ? longDay(span.from) : `${shortDay(span.from)} – ${shortDay(span.to - 1)}`}</span>
     </div>
   );
 }
@@ -87,98 +95,104 @@ export function TimelineFailed({ message, retry }: { message: string; retry: () 
   );
 }
 
+export interface GanttLinesProps {
+  rows: readonly TimelineRow[];
+  isOpen: (id: number) => boolean;
+  selected: number | null;
+  now: number;
+  from: number;
+  unit: GanttUnit;
+  hidePaths: boolean | undefined;
+  onOpen?: (bar: TimelineBar) => void;
+  onToggle: (id: number, open: boolean) => void;
+  onAskFor?: (row: TimelineRow) => (() => void) | undefined;
+}
+
+/** The chart's lines for these requests. */
+export function GanttLines({ rows, isOpen, selected, onAskFor, ...shared }: GanttLinesProps) {
+  // Only request lines carry Ask, so the bar handed back is the row itself.
+  const ask = useStable((bar: TimelineBar) => onAskFor?.(bar as TimelineRow)?.());
+  return rows.map((row) => <GanttTask key={row.id} {...shared} row={row} open={isOpen(row.id)} selected={selected ?? undefined} onAsk={onAskFor?.(row) ? ask : undefined} />);
+}
+
+/** The docked pane for the picked line: a request with its details, a step with its history only. */
+export function paneOf(rows: readonly TimelineRow[], selected: number | null, render: ((row: TimelineRow) => ReactNode) | undefined, onClose: () => void): GanttFrameProps["pane"] {
+  const row = rows.find((r) => r.id === selected || r.steps.some((s) => s.id === selected));
+  if (!row) return undefined;
+  const own = row.id === selected;
+  return { bar: own ? row : row.steps.find((s) => s.id === selected)!, onClose, children: own ? render?.(row) : undefined };
+}
+
+export function useOpenBar(rows: readonly TimelineRow[], { openId, onBar }: Pick<JourneyTimelineProps, "openId" | "onBar">): void {
+  const bar = openId == null ? undefined : rows.flatMap((r) => [r, ...r.steps]).find((b) => b.id === openId);
+  useEffect(() => { if (bar) onBar?.(bar); }, [bar]);
+}
+
 export function JourneyTimeline(props: JourneyTimelineProps) {
   const { project, kind, range, onRange } = props;
-  const now = Date.now();
-  const tz = timeZone();
-  const span = spanOf(range, now, tz);
-  const box = useRef<HTMLDivElement>(null);
-  const [narrow, setNarrow] = useState(false);
-  useLayoutEffect(() => {
-    const el = box.current!;
-    // Width 0 is a box that is not laid out (a hidden tab): keep what was shown.
-    const measure = () => { const { width } = el.getBoundingClientRect(); if (width) setNarrow(width < NARROW_PX); };
-    measure();
-    const seen = new ResizeObserver(measure);
-    seen.observe(el);
-    return () => seen.disconnect();
-  }, []);
+  const [box, narrow] = useNarrow();
   // The picked filter outlives a change of stretch; another project or kind starts at All.
   const of = `${project}|${kind}`;
   const [picked, setPicked] = useState<{ of: string; filter: RequestFilter }>({ of, filter: "all" });
   if (picked.of !== of) setPicked({ of, filter: "all" });
   return (
-    <div ref={box} className="flex min-w-0 flex-col gap-2">
-      {props.bar !== false && <RangeBar range={range} onRange={onRange} />}
-      {/* A new stretch is a new read: nothing of the last one stays on screen. */}
-      <Rows key={`${of}|${span.from}|${span.to}`} {...props} span={span} now={now} narrow={narrow}
-        filter={picked.filter} onFilter={(filter) => setPicked({ of, filter })} />
+    <div ref={box} className={cn("flex min-w-0 flex-col gap-2", narrow === false && "min-h-0 flex-1")}>
+      {narrow && props.bar !== false && <RangeBar range={range} onRange={onRange} />}
+      {narrow !== null && <Rows key={of} {...props} narrow={narrow} filter={picked.filter} onFilter={(filter) => setPicked({ of, filter })} />}
     </div>
   );
 }
 
-const match = (r: TimelineRow, filter: RequestFilter): boolean =>
-  r.state === "unknown" ? filter === "all" || (filter === "open" && r.closedAt === null) : matches({ state: r.state }, filter);
+type RowsProps = JourneyTimelineProps & { narrow: boolean; filter: RequestFilter; onFilter: (filter: RequestFilter) => void };
 
-type RowsProps = JourneyTimelineProps & { span: Span; now: number; narrow: boolean; filter: RequestFilter; onFilter: (filter: RequestFilter) => void };
-
-function Rows({ project, kind, range, hidePaths, renderDetails, onAskFor, onOpen, notes, span, now, narrow, filter, onFilter }: RowsProps) {
+function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, notes, narrow, filter, onFilter }: RowsProps) {
   const t = TIMELINE_WORDS();
   const words = REQUEST_WORDS();
+  const now = chartNow();
+  const tz = timeZone();
+  const gantt = useGanttView(range, now, tz);
+  const span: Span = narrow ? spanOf(range, now, tz) : gantt.view;
   const picked = filter === "done" || filter === "cancelled" ? filter : undefined;
-  const read = useTimeline(project, kind, span, includesNow(span, now), picked);
-  const [steps, setSteps] = useState<ReadonlySet<number>>(new Set());
-  const [details, setDetails] = useState<number | null>(null);
-  const buttons = useRef(new Map<number, HTMLButtonElement>());
+  const read = useTimeline(project, kind, span, !narrow || includesNow(span, now), picked);
+  const steps = useOpenSteps();
+  const [selected, setSelected] = useState<number | null>(null);
+  const open = useStable((bar: TimelineBar) => (onOpen ? onOpen(bar) : setSelected((id) => (id === bar.id ? null : bar.id))));
   const { page, latest, unfiltered } = read;
+  useOpenBar([...(page?.rows ?? []), ...unfiltered], { openId, onBar });
   if (!latest) return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
 
-  const ctx: TimelineContext = { span, now, hidePaths, renderDetails, onAskFor, onOpen };
-  const openRows = unfiltered.filter((r) => r.closedAt === null);
-  // An older host sends no counts: then the loaded rows are all there is to count.
-  const sums = latest.counts ?? { open: openRows.length, done: unfiltered.filter((r) => r.state === "done").length, cancelled: unfiltered.filter((r) => r.state === "cancelled").length };
-  const total = sums.open + sums.done + sums.cancelled;
-  const counts = {
-    ...(Object.fromEntries(FILTERS.map((f) => [f, openRows.filter((r) => match(r, f)).length])) as Record<RequestFilter, number>),
-    ...sums, all: total,
-  };
-  const rows = page?.rows.filter((r) => match(r, filter)) ?? [];
+  const counts = countsOf(latest, unfiltered);
+  const rows = page?.rows.filter((r) => matchesRow(r, filter)) ?? [];
   // Open and its parts are filtered here, so further pages add nothing once every open row is loaded.
-  const nothingMore = filter !== "all" && !picked && openRows.length >= sums.open;
-  const states = new Set<TimelineState>(rows.flatMap((r) => [r, ...(steps.has(r.id) ? r.steps : [])]).flatMap((bar) => drawn(bar, ctx).map((p) => p.state)));
+  const nothingMore = filter !== "all" && !picked && unfiltered.filter((r) => r.closedAt === null).length >= counts.open;
+  const states = new Set<TimelineState>(rows.flatMap((r) => [r, ...(steps.isOpen(r.id) ? r.steps : [])]).flatMap((bar) => drawn(bar, { span, now }).map((p) => p.state)));
   for (const r of rows) states.add(r.state);
-  const move = (from: number, by: -1 | 1) => {
-    const to = rows[from + by];
-    if (to) buttons.current.get(to.id)?.focus();
-  };
+  const empty = page && !rows.length ? (counts.all > 0 || filter !== "all" ? words.noMatch : t.empty) : !page && !read.fail ? words.loading : null;
+  const more = read.moreFail ? <TimelineFailed message={read.moreFail.message} retry={() => void read.more()} />
+    : page?.next && !nothingMore ? <Button type="button" size="xs" variant="outline" className="self-start max-sm:h-11" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button>
+    : null;
+  const note = empty && <p role={page ? undefined : "status"} className="text-sm text-muted-foreground">{empty}</p>;
   return (
-    <div className="flex min-w-0 flex-col gap-2">
+    <div className={cn("flex min-w-0 flex-col gap-2", !narrow && "min-h-0 flex-1")}>
       {read.fail && <TimelineFailed message={read.fail.message} retry={() => void read.reload()} />}
-      {(total > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
-      {!page && !read.fail && <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>}
-      {page && !rows.length && <p className="text-sm text-muted-foreground">{total > 0 || filter !== "all" ? words.noMatch : t.empty}</p>}
-      {rows.length > 0 && narrow && <TimelineDays rows={rows} ctx={ctx} />}
-      {rows.length > 0 && !narrow && (
-        <div data-timeline="bars" className="min-w-0">
-          <div aria-hidden className={cn(timelineColumns(!!onAskFor), "text-[11px] text-muted-foreground")}>
-            <span className="relative col-start-4 h-4 min-w-0 overflow-hidden">
-              {ticks(range.scale, span, timeZone(), words.locale).map((tick) => <span key={tick.at} className="absolute whitespace-nowrap" style={{ left: `${percent(tick.at, span)}%` }}>{tick.label}</span>)}
-            </span>
-          </div>
-          <ul aria-label={t.list} className="flex min-w-0 flex-col">
-            {rows.map((row, i) => (
-              <TimelineRowView key={row.id} row={row} ctx={ctx} stepsOpen={steps.has(row.id)} detailsOpen={details === row.id}
-                onSteps={(open) => setSteps((s) => new Set(open ? [...s, row.id] : [...s].filter((id) => id !== row.id)))}
-                onDetails={(open) => setDetails(open ? row.id : null)}
-                onMove={(by) => move(i, by)}
-                buttonRef={(el) => { if (el) buttons.current.set(row.id, el); else buttons.current.delete(row.id); }} />
-            ))}
-          </ul>
-        </div>
+      {(counts.all > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
+      {narrow ? (
+        <>
+          {note}
+          {rows.length > 0 && <TimelineDays rows={rows} ctx={{ span, now, hidePaths, renderDetails, onAskFor, onOpen }} />}
+          {more}
+        </>
+      ) : (
+        <GanttFrame className="min-h-96 flex-1" label={t.list} unit={range.scale} onUnit={(scale) => onRange({ scale, at: range.at })}
+          view={span} at={range.at} onAt={(at) => onRange({ scale: range.scale, at })} onNearStart={() => gantt.older(oldestOf(latest, [...unfiltered, ...rows]))}
+          now={now} hidePaths={hidePaths} onOpenAll={() => steps.setAll(true)} onCloseAll={() => steps.setAll(false)}
+          footer={(note || more) && <>{note}{more}</>}
+          pane={onOpen ? undefined : paneOf(rows, selected, renderDetails, () => setSelected(null))}>
+          <GanttLines rows={rows} isOpen={steps.isOpen} selected={selected} now={now} from={span.from} unit={range.scale} hidePaths={hidePaths}
+            onOpen={onOpen || renderDetails ? open : undefined} onToggle={steps.toggle} onAskFor={onAskFor} />
+        </GanttFrame>
       )}
       {notes !== false && states.size > 0 && !narrow && <Legend states={[...states]} />}
-      {read.moreFail && <TimelineFailed message={read.moreFail.message} retry={() => void read.more()} />}
-      {page?.next && !nothingMore && !read.moreFail && <Button type="button" size="xs" variant="outline" className="self-start max-sm:h-11" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button>}
       {(notes !== false || latest.knownFrom !== null) && (
         <p className="text-xs text-muted-foreground">{[notes !== false && t.notRecorded, latest.knownFrom !== null && t.since(shortDay(latest.knownFrom))].filter(Boolean).join(" ")}</p>
       )}

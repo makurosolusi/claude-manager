@@ -7,16 +7,16 @@ import { SCALES, type JourneyRange, type TimelineScale } from "./journey.timelin
 /** Latest moment a link may name (end of the year 9999); later ones are no date. */
 const AT_MAX = 253_402_214_400_000;
 
-/** The timeline's stretch from the page params (`scale`, `at`); anything bad is the default: the week that ends today. */
+/** The timeline's unit and centre from the page params (`scale`, `at`); anything bad is the default: days, with today in view. */
 export function rangeOf(p: URLSearchParams): JourneyRange {
   const scale = p.get("scale") as TimelineScale;
   const at = p.get("at") ?? "";
-  return { scale: SCALES.includes(scale) ? scale : "week", at: /^\d+$/.test(at) && Number(at) <= AT_MAX ? Number(at) : null };
+  return { scale: SCALES.includes(scale) ? scale : "day", at: /^\d+$/.test(at) && Number(at) <= AT_MAX ? Number(at) : null };
 }
 
-/** The params that carry a stretch; defaults are left out. */
+/** The params that carry them; defaults are left out. */
 export const rangeParams = ({ scale, at }: JourneyRange): Record<string, string> =>
-  ({ ...(scale === "week" ? {} : { scale }), ...(at === null ? {} : { at: String(at) }) });
+  ({ ...(scale === "day" ? {} : { scale }), ...(at === null ? {} : { at: String(at) }) });
 
 export type TasksPlace = "off" | "panel" | "full";
 

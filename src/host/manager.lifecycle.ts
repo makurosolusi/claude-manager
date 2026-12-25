@@ -62,8 +62,13 @@ export abstract class RegistryCore extends RegistryBase {
     },
     changed: (rec) => this.setStatus(rec, rec.status, true),
     closing: () => this.closing,
-    paused: (id) => this.d.budget?.paused?.(id) ?? false,
+    paused: (id) => (this.d.budget?.paused?.(id) ?? false) || this.heldByPause(id),
   });
+
+  /** Overridden where the connections are known (manager.connection.ts). */
+  protected heldByPause(_id: string): boolean {
+    return false;
+  }
 
   constructor(d: RegistryDeps) {
     super(d);

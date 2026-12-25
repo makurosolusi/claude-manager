@@ -32,6 +32,8 @@ import type { ChatMeta } from "@/lib/workspace.meta.ts";
 import { withMentions, type Mention } from "@/lib/workspace.mention.ts";
 import { Z } from "@/lib/layers.ts";
 import { initialDraftText, useChatDraft } from "@/lib/chat.draft.use.ts";
+import { useIdeaBox } from "@/lib/ideas.use.ts";
+import { IdeasStrip, SaveLater } from "@/components/workspace.ideas.tsx";
 import { onFreeEscape } from "@/lib/escape.ts";
 
 /** From the Files panel: `text` goes in at the cursor (one `@path` mention), `items` become chips (a selection); `n` changes on every one. */
@@ -257,13 +259,25 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     );
   };
   const t = SAY();
-  const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
-    : attach.notice || mentions.notice || againError || blockedReason || (attach.failed ? t.failedUpload : null);
   /** What in the box itself keeps it from going. */
   const why = tooLong ? t.tooLong(excess) : attach.failed ? t.failedUpload : attach.uploading ? t.uploading : null;
+  /** He pressed Ctrl/Cmd+S while the box could not be saved: the reason shows for as long as it lasts. */
+  const [askedSave, setAskedSave] = useState(false);
+  useEffect(() => { if (why === null) setAskedSave(false); }, [why]);
+  const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
+    : attach.notice || mentions.notice || againError || (askedSave ? why : null) || blockedReason || (attach.failed ? t.failedUpload : null);
   const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
+  const holds = text.trim() !== "" || attach.items.length > 0 || mentions.items.length > 0;
+  const ideas = useIdeaBox(draftKey, attach.rootId ?? "", {
+    read: () => {
+      const done = attach.items.filter((a) => a.status === "done");
+      const saved = textWithFiles(sent, done);
+      return { text: saved, images: done.filter((a) => a.image && a.id).map(stagedImage), sig: JSON.stringify([text, saved, attach.items.map((a) => a.key)]), holds, why };
+    },
+    replace: (next, images) => { setText(next); attach.clear(); attach.restore(images); mentions.clear(); },
+  });
   /** This drawing of the box was sent: a second press before the next one has nothing left to send. */
   const gone = useRef(false);
   /** False: nothing was done with it, it stays in the box. */
@@ -275,17 +289,17 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     gone.current = true;
     setAccepting(false);
     const done = attach.items.filter((a) => a.status === "done");
-    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => draft.sent());
+    const discussed = ideas.sent();
+    const result = (now && onSendNow ? onSendNow : onSend)(textWithFiles(sent, done), done.filter((a) => a.image && a.id).map(stagedImage), allowQuestion && question, dictated, () => { draft.sent(); discussed(true); });
     setQuestion(false);
     draft.hold();
     // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
-    void Promise.resolve(result).then((ok) => { if (ok !== false) draft.sent(); }, () => undefined);
+    void Promise.resolve(result).then((ok) => { if (ok !== false) draft.sent(); discussed(ok); }, () => discussed(false));
     setText("");
     attach.clear();
     mentions.clear();
     return true;
   };
-  const holds = text.trim() !== "" || attach.items.length > 0 || mentions.items.length > 0;
   useLayoutEffect(() => outside?.onState({ holds, why }), [holds, why]);
   useLayoutEffect(() => {
     gone.current = false;
@@ -299,7 +313,9 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
-    if (e.nativeEvent.isComposing || lists.onKey(e)) return;
+    if (e.nativeEvent.isComposing) return;
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); if (!readOnly) { setAskedSave(why !== null); ideas.save(); } return; }
+    if (lists.onKey(e)) return;
     if (e.key !== "Enter" || e.shiftKey || isTouch()) return;
     e.preventDefault();
     submit(working && (e.metaKey || e.ctrlKey));
@@ -314,6 +330,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
       )}
       <MentionDropZone {...drag} />
       {lists.node}
+      <IdeasStrip box={ideas} readOnly={readOnly} />
       <div className={`group/composer flex flex-col rounded-2xl border bg-card shadow-sm transition-shadow focus-within:border-ring/60 focus-within:shadow-md motion-reduce:transition-none ${drag.over ? "border-ring ring-2 ring-ring/40" : ""}`}>
         <MentionChips items={mentions.items} onRemove={mentions.remove} onEmpty={focusComposer} />
         <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
@@ -355,6 +372,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
                   <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>{t.aside}</button>
                 </Tooltip>
               )}
+              {holds && !readOnly && <SaveLater disabled={ideas.busy || why !== null} onSave={ideas.save} className={`${TEXT_ACT} @[64rem]/box:hidden`} />}
               {working && canSend && onSendNow && (
                 <Tooltip side="top" content={t.nowTip}>
                   <button type="button" onClick={() => submit(true)} className={TEXT_ACT}>{t.now}</button>
@@ -388,6 +406,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
             </div>
           )}
           <div className="col-start-5 row-start-2 flex items-center justify-end gap-1 @[64rem]/box:row-start-1">
+            {holds && !readOnly && <SaveLater disabled={ideas.busy || why !== null} onSave={ideas.save} className={`${TEXT_ACT} hidden! @[64rem]/box:inline-flex!`} />}
             {working && (
               <Tooltip side="top" content={waiting ? t.stop : t.stopEsc}>
                 <button type="button" aria-label={t.stop}onClick={() => { onStop(); focusComposer(); }} className={`${SEND} bg-foreground text-background hover:bg-foreground/85`}>

@@ -101,6 +101,9 @@ marks are best-effort (decision 1).
 8. `POST /changes/undo` `{entryId,path?,force?}` -> `UndoResult`; 409 `{error:"changed since",code:"changed-since",conflicts}`; other host statuses pass through.
 9. `GET /assets/monaco/<name>` (Host check only): `^[\w-]+(\.[\w-]+)*$` else 404; hashed files cached a year, entries `no-cache`. Dependency `monaco-editor ^0.58.0` (MIT).
 
+### Ideas in the message box
+The page reads `GET /api/ideas?root=` when a box opens, on window focus, when the list is opened and after each write, never on a timer (shapes: `src/ideas/ideas.types.ts`). The box is emptied or replaced only after the write is confirmed and only if it did not change meanwhile; a 409 keeps both versions. The idea loaded in a box is remembered as `localStorage` `cm.idea.<draftKey>`, an unsaved edit as `cm.idea.edit.<id>`.
+
 ### Server notes (track F, as built)
 - Modules: `workspace.files.api.ts` (routes 1-5), `workspace.changes.api.ts` (7-8), `monaco.assets.ts` (9); `workspace.api.ts` wraps the non-chat upload in marks. The host caller is injectable (`makeFilesModule`, `makeChangesModule`, `makeWorkspaceModule`).
 - `tracked` is `true` only when both the `before` and `after` marks were tracked; a down, refusing or erroring host gives `false` and never blocks the write.

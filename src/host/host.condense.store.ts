@@ -23,6 +23,8 @@ export interface KeptTurn {
   sent?: string;
   /** The child read it: when that child is gone, crash recovery looks after it like any turn. */
   read?: true;
+  /** A turn with it was refused as too long: it stands in the chat already. */
+  refused?: true;
 }
 
 export interface KeptChat {
@@ -34,10 +36,16 @@ export interface KeptChat {
   condensed?: "fresh" | "spent";
   /** This chat was made for a refused message: it must not make another one. */
   moved?: true;
+  /** The refusal was not about size. "wait": they go again as they are at `at`; "gone": a connection switch or a resend has them. */
+  away?: "wait" | "gone";
+  /** A chat that looked small was condensed as its last try: refused once more, or not condensed, the host gives up. */
+  lastTry?: true;
   /** The host gave up; the messages go with the next turn. */
   gaveUp?: true;
   /** When it was last condensed, by whomever, until its carry-over was checked. */
   compactAt?: number;
+  /** Tokens the chat held after its last turn: a child started again does not know it before its first answer. */
+  tokens?: number;
   /** Condensings on `day` (yyyy-mm-dd). */
   day?: string;
   count?: number;
@@ -45,7 +53,7 @@ export interface KeptChat {
 
 export const condensePath = (): string => join(hostDir(), "condense.json");
 const empty = (): KeptChat => ({ turns: [], failed: 0, at: 0 });
-const idle = (k: KeptChat): boolean => !k.turns.length && !k.failed && !k.condensed && !k.moved && !k.compactAt && !k.count;
+const idle = (k: KeptChat): boolean => !k.turns.length && !k.failed && !k.condensed && !k.moved && !k.compactAt && !k.count && k.tokens === undefined;
 
 export class CondenseStore {
   private readonly chats: Map<string, KeptChat>;

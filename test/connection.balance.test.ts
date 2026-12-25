@@ -23,7 +23,7 @@ const r402 = ev(402);
 const end = (o: object = {}) => ({ type: "turn_end", subtype: "success", isError: false, costUsd: 0, durationMs: 1, terminalReason: null, userMessageUuid: null, ...o });
 const failedEnd = end({ isError: true, userMessageUuid: "turn-m0", error: { text: said(402, "Insufficient Balance"), errors: [] } });
 const accepted = { type: "user", uuid: "turn-m0", text: "hi" };
-const limited = (iso: string) => ({ type: "rate_limit", window: "five_hour", resetsAt: iso });
+const limited = (iso: string) => ({ type: "rate_limit", window: "five_hour", resetsAt: iso, rejected: true });
 const RESET = new Date(T0 + 10 * MIN).toISOString();
 const answer = (ok: boolean, errorClass: ConnTestResult["errorClass"] = null): ConnTestResult => ({ ok, message: "", fp: null, latencyMs: 1, errorClass });
 const two = () => memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);

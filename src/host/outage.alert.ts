@@ -12,13 +12,13 @@ import { hostDir } from "./host.paths.ts";
 // restart does not send it again. Wire it as the failover's `announce` (`outageAnnouncer`).
 
 /** The plain cause the owner reads: a rejected token, an empty balance, a rate limit, or no network. */
-export type OutageCause = "rejected" | "balance" | "rate-limit" | "network";
+export type OutageCause = "rejected" | "balance" | "rate-limit" | "network" | "refused";
 /** How long a sent alert of one cause is not repeated. */
 export const OUTAGE_DEDUPE_MS = 6 * 3_600_000;
 /** How long a switch notice for one destination entry is not repeated. */
 export const SWITCH_DEDUPE_MS = 30 * 60_000;
 
-const CAUSES: Record<ConnSwitchCause, OutageCause> = { "401": "rejected", "403": "rejected", billing: "balance", expiry: "rejected", owner: "rejected", "429": "rate-limit", "5xx": "network", timeout: "network" };
+const CAUSES: Record<ConnSwitchCause, OutageCause> = { "401": "rejected", "403": "rejected", billing: "balance", expiry: "rejected", owner: "rejected", "429": "rate-limit", "5xx": "network", timeout: "network", refused: "refused" };
 const FIX = "Settings > Claude > Connections";
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`;
@@ -155,6 +155,7 @@ export class OutageAlerts {
     if (cause === "balance") return `The balance of ${name} is empty and no other Claude connection is free. Chats wait and go on by themselves ${until ? `at about ${clock(until)}` : "when one works again"}. A top-up helps sooner; it is checked again by itself.`;
     if (cause === "rejected") return `Every Claude connection was rejected, so chats are paused. Replace the token in ${FIX}.`;
     if (cause === "rate-limit") return `Every Claude connection is rate limited ${until ? `until ${clock(until)}` : "for now"}; chats resume by themselves. To keep working now, add a connection from another account in ${FIX}.`;
+    if (cause === "refused") return `${name} refused the request and no other Claude connection is free; chats wait and send it again by themselves.`;
     return "Claude is not reachable (network or an Anthropic outage); chats retry by themselves. Check this machine's internet connection.";
   }
 
@@ -163,6 +164,7 @@ export class OutageAlerts {
     if (cause === "balance") return [`Saldo ${name} habis dan belum ada koneksi Claude lain yang bisa dipakai.`, `Chat menunggu dan lanjut sendiri ${until ? `sekitar jam ${clock(until)}` : "saat ada yang pulih"}.\nYang bisa kamu lakukan: isi ulang saldonya; dicek lagi otomatis.`];
     if (cause === "rejected") return ["Semua koneksi Claude gagal (token ditolak).", "Manager menunggu dan lanjut sendiri saat pulih.\nYang bisa kamu lakukan: ganti token di Settings › Claude."];
     if (cause === "rate-limit") return [`Semua koneksi Claude kena batas pemakaian${until ? ` sampai ${clock(until)}` : ""}.`, "Manager menunggu dan lanjut sendiri.\nYang bisa kamu lakukan: tambah koneksi dari akun lain di Settings › Claude."];
+    if (cause === "refused") return [`${name} menolak permintaan dan belum ada koneksi Claude lain yang bisa dipakai.`, "Chat menunggu dan mengirimnya lagi sendiri."];
     return ["Semua koneksi Claude gagal (jaringan atau gangguan Anthropic).", "Manager mencoba lagi sendiri.\nYang bisa kamu lakukan: cek koneksi internet mesin ini."];
   }
 

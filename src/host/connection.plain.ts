@@ -5,7 +5,7 @@ import type { ConnSwitchCause, ConnSwitchEvent } from "../claude/connections.typ
 // the image note and the time, and still reads naturally.
 
 /** What is known about the entry the chat moved to, and when the top entry is usable again (ms epoch). */
-export interface PlainFacts { model?: string; vision?: boolean; until?: number | null }
+export interface PlainFacts { model?: string; vision?: boolean; until?: number | null; busy?: boolean; usedPct?: number }
 
 const pad = (n: number) => String(n).padStart(2, "0");
 const hour = (ms: number) => `jam ${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`;
@@ -25,7 +25,10 @@ export function plainMove(cause: ConnSwitchCause, from: string | null, to: strin
   const back = f.until ? ` Kembali otomatis sekitar ${hour(f.until)}.` : "";
   if (REJECTED.has(cause)) return `Token ${from ?? "Claude"} ditolak; sementara pakai ${via}${image}. Ganti token di Settings › Claude.`;
   if (cause === "billing") return `Saldo ${from ?? "Claude"} habis, sementara pakai ${via}${image}.${back || ` ${from ?? "Claude"} dicek lagi otomatis.`}`;
+  if (cause === "429" && f.usedPct !== undefined) return `${f.usedPct}% kuota ${from ?? "Claude"} sudah terpakai, sisanya tidak cukup untuk permintaan ini; sementara pakai ${via}${image}.${back}`;
+  if (cause === "429" && f.busy) return `${from ?? "Claude"} sedang membatasi permintaan, sementara pakai ${via}${image}.${back}`;
   if (cause === "429") return `Kuota ${from ?? "Claude"} habis, sementara pakai ${via}${image}.${back}`;
+  if (cause === "refused") return `${from ?? "Claude"} menolak permintaan, sementara pakai ${via}${image}.${back}`;
   return `${from ?? "Claude"} sedang tidak terjangkau, sementara pakai ${via}${image}.${back}`;
 }
 
@@ -33,6 +36,6 @@ export function plainMove(cause: ConnSwitchCause, from: string | null, to: strin
 export function plainSwitch(ev: ConnSwitchEvent, f: PlainFacts = {}): string | null {
   if (!ev.to) return null;
   if (ev.kind === "back-to-primary") return `Kembali ke ${ev.to.name}.`;
-  if (ev.kind === "switch" || ev.kind === "dead") return plainMove(ev.cause, ev.from?.name ?? null, ev.to.name, f);
+  if (ev.kind === "switch" || ev.kind === "dead") return plainMove(ev.cause, ev.from?.name ?? null, ev.to.name, { ...f, busy: ev.busy, usedPct: ev.usedPct });
   return null;
 }

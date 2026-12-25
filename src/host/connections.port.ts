@@ -1,12 +1,13 @@
 import type {
-  ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ExpiryWarning, Fingerprint, SettingsEnvFinding,
+  ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ConnQuota, ExpiryWarning, Fingerprint, SettingsEnvFinding,
 } from "../claude/connections.types.ts";
 import { cloudRouted, stripInherited } from "../claude/connection.env.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { readList } from "../claude/connection.store.ts";
 import { expiryWarnings, pickConnection, type PickOptions } from "../claude/connections.pick.ts";
 import { settingsEnvFindings } from "../claude/connections.settings.ts";
-import { healthNow, markFailure, readState, recordResult, resultNow, setCurrent } from "../claude/connections.state.ts";
+import { resumeEntry } from "../claude/connections.use.ts";
+import { healthNow, markFailure, noteQuota, readState, recordResult, resultNow, setCurrent } from "../claude/connections.state.ts";
 import { routeEnv } from "../gateway/gateway.env.ts";
 
 // What the host needs from the owner's connection list (src/claude/connection*.ts, T1). The registry and the failover
@@ -23,12 +24,16 @@ export interface ConnectionsPort {
   pick(now: Date, o?: PickOptions): ConnPick;
   /** Records a real failure of `entry`; idempotent per (id, fp): null when it was already marked (nothing to announce). */
   mark(entry: ConnEntry, failure: ConnFailure, now: Date): ConnHealth | null;
+  /** Keeps the latest quota numbers a refusal on `entry` carried. */
+  noteQuota(entry: ConnEntry, quota: ConnQuota): void;
   /** Records a real call's outcome on `entry` (the honest "connected" state the Connections card shows). */
-  result(entry: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now: Date): void;
+  result(entry: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now: Date, owner?: boolean): void;
   /** A real call's outcome is recorded for `entry`'s current token (an entry with nothing to record counts as tested). */
   tested(entry: ConnEntry): boolean;
   /** Makes `id` the sticky current entry (null = none). */
   setCurrent(id: string | null): void;
+  /** Saves `entry` as not paused (the owner's "Switch now" on a paused one). */
+  resume(entry: ConnEntry, now: Date): void;
   /** The child env for `entry`: routing variables dropped, then its base URL and token (none for a login entry); an OpenAI-type entry gets the local gateway. */
   env(base: Env, entry: ConnEntry): Env;
   /** `base` without the credentials inherited from the host's own env (ANTHROPIC_BASE_URL, _AUTH_TOKEN, _API_KEY). */
@@ -52,11 +57,13 @@ export function fileConnections(): ConnectionsPort {
     pick: (now, o) => pickConnection(readList(), readState(), now, o),
     mark: (entry, failure, now) => markFailure(byId(entry.id) ?? entry, failure, now),
     setCurrent,
+    resume: (entry, now) => resumeEntry(entry.id, now),
+    noteQuota: (entry, quota) => noteQuota(byId(entry.id) ?? entry, quota),
     tested: (entry) => {
       const e = byId(entry.id) ?? entry;
       return entryFp(e) === null || resultNow(e, readState()) !== null;
     },
-    result: (entry, outcome, now) => recordResult(byId(entry.id) ?? entry, outcome, now),
+    result: (entry, outcome, now, owner) => recordResult(byId(entry.id) ?? entry, outcome, now, owner),
     env: routeEnv,
     bare: stripInherited,
     cloudRouted,

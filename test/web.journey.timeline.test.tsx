@@ -1,19 +1,22 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
-import { TimelineRowView } from "../src/web/components/journey.timeline.row.tsx";
+import { StateHistory } from "../src/web/components/gantt.history.tsx";
+import { GanttTask } from "../src/web/components/gantt.row.tsx";
 import { TimelineDays } from "../src/web/components/journey.timeline.days.tsx";
 import { timeOf } from "../src/web/lib/journey.timeline.words.ts";
 import { REQUEST_WORDS } from "../src/web/lib/requests.words.ts";
 import { timeZone } from "../src/web/lib/requests.store.ts";
-import type { TimelinePage, TimelineRow } from "../src/tasks/timeline.types.ts";
+import { TIMELINE_DAYS_MAX, type TimelinePage, type TimelineRow } from "../src/tasks/timeline.types.ts";
+import * as visible from "../src/web/lib/poll.visible.ts";
+import { WINDOW_DAYS, windowOf } from "../src/web/lib/gantt.scale.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { JourneyTimeline, type JourneyTimelineProps } from "../src/web/components/journey.timeline.view.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { dayStart, daysIn, percent, spanOf, step, ticks } from "../src/web/lib/journey.timeline.scale.ts";
-import { useTimeline, type TimelineRead } from "../src/web/lib/journey.timeline.client.ts";
+import { dayStart, daysIn, percent, spanOf, step, type JourneyRange } from "../src/web/lib/journey.timeline.scale.ts";
+import { useGanttView, useTimeline, type TimelineRead } from "../src/web/lib/journey.timeline.client.ts";
 import { installTinyDom, press, tinyBox }from "./tiny.dom.helpers.ts";
 
 const HOUR = 3_600_000;
@@ -33,8 +36,8 @@ describe("scale", () => {
   const TZ = "Europe/Berlin"; // the clock jumps on 29 March 2026
   const at = Date.parse("2026-03-31T10:00:00Z");
 
-  test("a week across a clock change keeps midnights and has one short day", () => {
-    const span = spanOf({ scale: "week", at }, at, TZ);
+  test("seven days across a clock change keep midnights and have one short day", () => {
+    const span = spanOf({ scale: "day", at }, at, TZ);
     expect(new Date(span.from).toISOString()).toBe("2026-03-24T23:00:00.000Z");
     expect(new Date(span.to).toISOString()).toBe("2026-03-31T22:00:00.000Z");
     const days = daysIn(span, TZ);
@@ -44,10 +47,11 @@ describe("scale", () => {
     expect(percent(span.from - HOUR, span)).toBe(0);
   });
 
-  test("day ticks follow the wall clock on the short day", () => {
-    const span = spanOf({ scale: "day", at: Date.parse("2026-03-29T10:00:00Z") }, at, TZ);
-    expect((span.to - span.from) / HOUR).toBe(23);
-    expect((ticks("day", span, TZ, "en-GB")[1]!.at - span.from) / HOUR).toBe(2);
+  test("the list per day shows 1, 7 or 28 days by unit", () => {
+    const long = (scale: "hour" | "day" | "week") => daysIn(spanOf({ scale, at }, at, TZ), TZ).length;
+    expect([long("hour"), long("day"), long("week")]).toEqual([1, 7, 28]);
+    const short = spanOf({ scale: "hour", at: Date.parse("2026-03-29T10:00:00Z") }, at, TZ);
+    expect((short.to - short.from) / HOUR).toBe(23);
   });
 
   test.each(["America/Santiago", "America/Havana", "Asia/Beirut", "Europe/Berlin", "Asia/Makassar"])("every day of a year starts once and in order in %s", (tz) => {
@@ -65,9 +69,9 @@ describe("scale", () => {
   });
 
   test("back and forward return to today, month is the calendar month", () => {
-    const back = step({ scale: "week", at: null }, -1, at, TZ);
-    expect(spanOf(back, at, TZ).to).toBe(spanOf({ scale: "week", at: null }, at, TZ).from);
-    expect(step(back, 1, at, TZ)).toEqual({ scale: "week", at: null });
+    const back = step({ scale: "day", at: null }, -1, at, TZ);
+    expect(spanOf(back, at, TZ).to).toBe(spanOf({ scale: "day", at: null }, at, TZ).from);
+    expect(step(back, 1, at, TZ)).toEqual({ scale: "day", at: null });
     const month = spanOf({ scale: "month", at }, at, TZ);
     expect(daysIn(month, TZ)).toHaveLength(31);
     expect(spanOf(step({ scale: "month", at: null }, -1, at, TZ), at, TZ).to).toBe(month.from);
@@ -123,72 +127,141 @@ function serve(...pages: (TimelinePage | "fail")[]): string[] {
 async function mount(over: Partial<JourneyTimelineProps> = {}): Promise<HTMLElement> {
   const box = tinyBox();
   root = createRoot(box);
-  flushSync(() => root!.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "week", at: null }, onRange: () => {}, hidePaths: true, ...over })));
+  flushSync(() => root!.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "day", at: null }, onRange: () => {}, hidePaths: true, ...over })));
   await settle();
   return box;
 }
-const key = async (node: Node, name: string) => { propsOf(node).onKeyDown!({ key: name, preventDefault: () => {} }); await settle(); };
 
-/** One wide row with its steps open, over the last 100 hours up to `ahead` hours from now. */
-function wide(over: Partial<TimelineRow>, ahead = 0): string {
-  const ctx = { span: { from: NOW - (100 - ahead) * HOUR, to: NOW + ahead * HOUR }, now: NOW, hidePaths: true };
-  return renderToStaticMarkup(createElement(TimelineRowView, { row: row(1, over), ctx, stepsOpen: true, detailsOpen: false, onSteps: () => {}, onDetails: () => {}, onMove: () => {}, buttonRef: () => {} }));
-}
+/** One Gantt line with its steps open. */
+const gantt = (over: Partial<TimelineRow>): string =>
+  renderToStaticMarkup(createElement(GanttTask, { row: row(1, over), open: true, now: NOW, from: NOW - 100 * HOUR, unit: "day", hidePaths: true, onToggle: () => {} }));
+const history = (over: Partial<TimelineRow>): string => renderToStaticMarkup(createElement(StateHistory, { bar: row(1, over), now: NOW }));
 const tags = (html: string, attr: string): string[] => html.match(new RegExp(`<span ${attr}="[^>]*>`, "g")) ?? [];
 const finished = (hoursAgo: number, over: Partial<TimelineRow> = {}): Partial<TimelineRow> =>
-  ({ state: "done", status: "done", closedAt: NOW - hoursAgo * HOUR, pieces: [piece(50, hoursAgo, "working")], marks: [{ at: NOW - hoursAgo * HOUR, kind: "finished" }], ...over });
+  ({ askedAt: NOW - 50 * HOUR, state: "done", status: "done", closedAt: NOW - hoursAgo * HOUR, pieces: [piece(50, hoursAgo, "working")], marks: [{ at: NOW - hoursAgo * HOUR, kind: "finished" }], ...over });
 
-describe("wide row", () => {
-  test("a row and each step say their state in words", () => {
-    const html = wide({ state: "waiting", steps: [row(9, { state: "stuck" })] });
+describe("gantt line and its history", () => {
+  test("a line and each step say their state in words", () => {
+    const html = gantt({ state: "waiting", steps: [row(9, { state: "stuck" })] });
     expect(tags(html, "data-state").map((t) => t.match(/data-state="(\w+)"/)![1])).toEqual(["waiting", "stuck"]);
     expect(html).toContain(">Waiting for you</span>");
     expect(html).toContain(">Stuck</span>");
   });
 
-  test("a finished bar ends in a check that stays in the track, instead of the small mark", () => {
-    const html = wide(finished(10));
+  test("a finished history ends in a check instead of the small mark; a dropped one says so", () => {
+    const html = history(finished(10));
     expect(tags(html, "data-cap")).toHaveLength(1);
     expect(tags(html, "data-cap")[0]).toContain('data-cap="done" title="Finished ');
-    expect(tags(html, "data-cap")[0]).toContain("left-[max(0px,calc(var(--at)-1rem))]");
-    expect(tags(html, "data-cap")[0]).toContain('style="--at:90%"');
     expect(html.match(/title="Finished /g)).toHaveLength(1);
+    expect(tags(history(finished(10, { state: "cancelled", marks: [] })), "data-cap")[0]).toContain('data-cap="cancelled" title="Dropped ');
+    expect(tags(history({}), "data-cap")).toHaveLength(0);
   });
 
-  test("closed without history still gets its cap; a reopened earlier finish keeps its small mark", () => {
-    expect(tags(wide(finished(10, { state: "cancelled", marks: [] })), "data-cap")[0]).toContain('data-cap="cancelled" title="Dropped ');
-    const again = wide(finished(10, { pieces: [piece(50, 40, "working"), piece(30, 10, "working")], marks: [{ at: NOW - 40 * HOUR, kind: "finished" }, { at: NOW - 10 * HOUR, kind: "finished" }] }));
+  test("a reopened earlier finish keeps its small mark", () => {
+    const again = history(finished(10, { pieces: [piece(50, 40, "working"), piece(30, 10, "working")], marks: [{ at: NOW - 40 * HOUR, kind: "finished" }, { at: NOW - 10 * HOUR, kind: "finished" }] }));
     expect(again.match(/title="Finished /g)).toHaveLength(2);
-    expect(tags(wide(finished(200, { marks: [] })), "data-cap")).toHaveLength(0);
+  });
+});
+
+describe("the calendar's left edge", () => {
+  const TZ = "Europe/Berlin";
+  function calendar(first: JourneyRange) {
+    let read!: ReturnType<typeof useGanttView>;
+    function Probe({ range }: { range: JourneyRange }) { read = useGanttView(range, NOW, TZ); return null; }
+    root = createRoot(tinyBox());
+    const show = (range: JourneyRange) => flushSync(() => root!.render(createElement(Probe, { range })));
+    show(first);
+    return { show, read: () => read, older: (oldest: number) => flushSync(() => read.older(oldest)) };
+  }
+
+  test("grows by one window each time, and not past the oldest moment known of", () => {
+    const c = calendar({ scale: "day", at: null });
+    const { from, to } = c.read().view;
+    c.older(from);
+    expect(c.read().view.from).toBe(from);
+    c.older(from - HOUR);
+    expect(c.read().view).toEqual({ from: dayStart(from, TZ, -WINDOW_DAYS.day), to });
+    c.older(from - HOUR);
+    expect(c.read().view.from).toBe(dayStart(from, TZ, -WINDOW_DAYS.day));
   });
 
-  test("nothing of a finished bar is drawn past its cap: pieces and marks are cut there, an open bar is not", () => {
-    const html = wide(finished(10, { pieces: [piece(50, 10.01, "working"), piece(10.01, 10, "checking")] }));
-    const [bar] = tags(html, "data-bar");
-    expect(bar).toContain('style="--cap:90%"');
-    expect(bar).toContain("[clip-path:inset(-0.25rem_calc(100%-max(1rem,var(--cap)))_-0.25rem_-0.5rem)]");
-    expect(html.indexOf("data-piece")).toBeGreaterThan(html.indexOf("data-bar"));
-    expect(html.indexOf("data-cap")).toBeGreaterThan(html.lastIndexOf("data-piece"));
-    expect(tags(wide({}), "data-bar")[0]).not.toContain("clip-path");
+  test("stops at the host's longest range", () => {
+    const c = calendar({ scale: "month", at: null });
+    const floor = dayStart(c.read().view.to, TZ, 1 - TIMELINE_DAYS_MAX);
+    for (let i = 0; i < 3; i++) c.older(0);
+    expect(c.read().view.from).toBe(floor);
   });
 
-  test("a short piece is not widened; only the running one is, and it ends at now", () => {
-    const html = wide({ pieces: [piece(2, 1.9, "checking"), piece(0.1, null, "working")] }, 50);
-    const [short, open] = tags(html, "data-piece");
-    expect(html).toContain('style="--now:50%"');
-    expect(short).toContain("left-[max(0px,min(var(--at),calc(var(--now)-2px)))] min-w-0.5");
-    expect(short).toContain("--at:48%");
-    expect(short).not.toContain("min-w-4");
-    expect(open).toContain("left-[max(0px,min(var(--at),calc(var(--now)-1rem)))] min-w-4");
-    expect(open).toContain("--at:49.9%");
+  test("another unit starts again at its own window", () => {
+    const c = calendar({ scale: "day", at: null });
+    c.older(0);
+    c.show({ scale: "week", at: null });
+    expect(c.read().view).toEqual(windowOf("week", null, NOW, TZ));
+    c.show({ scale: "day", at: null });
+    expect(c.read().view).toEqual(windowOf("day", null, NOW, TZ));
   });
 });
 
 describe("view", () => {
+  const names = (box: HTMLElement) => byAttr(box, "data-gantt-name");
+  const lines = (box: HTMLElement) => byAttr(box, "data-gantt-row").map((n) => Number(n.getAttribute!("data-gantt-row")));
+  const panes = (box: HTMLElement) => byAttr(box, "data-gantt-pane");
+  const click = async (node: Node) => { propsOf(node).onClick!(); await settle(); };
+  const stepped = () => row(1, { steps: [row(9, { title: "A small step", state: "stuck" })], moreSteps: 2 });
+
+  test("a pressed line opens the pane with its history and details, a step with its history only", async () => {
+    serve(page({ rows: [stepped(), row(2)] }));
+    const box = await mount({ renderDetails: (r) => createElement("p", null, `Details of ${r.id}`) });
+    expect(panes(box)).toHaveLength(0);
+    await click(names(box)[0]!);
+    expect(panes(box)[0]!.textContent).toContain("T-1 Request 1");
+    expect(panes(box)[0]!.textContent).toContain("Details of 1");
+    await click(byAttr(box, "aria-label", (v) => v === "Steps: Request 1")[0]!);
+    await click(names(box)[1]!);
+    expect(panes(box)[0]!.textContent).toContain("T-9 A small step");
+    expect(panes(box)[0]!.textContent).toContain("Stuck");
+    expect(panes(box)[0]!.textContent).not.toContain("Details of");
+    await click(names(box)[1]!);
+    expect(panes(box)).toHaveLength(0);
+  });
+
+  test("a poll keeps the picked line and the opened steps", async () => {
+    let tick!: () => void;
+    const spy = spyOn(visible, "startVisiblePoll").mockImplementation((fn: () => unknown) => { tick = () => void fn(); return () => {}; });
+    try {
+      const asked = serve(page({ rows: [stepped()] }), page({ rows: [stepped(), row(2)] }));
+      const box = await mount({ renderDetails: () => null });
+      await click(byAttr(box, "aria-label", (v) => v === "Steps: Request 1")[0]!);
+      await click(names(box)[1]!);
+      tick();
+      await settle();
+      expect(asked).toHaveLength(2);
+      expect(lines(box)).toEqual([1, 9, 2]);
+      expect(panes(box)[0]!.textContent).toContain("T-9 A small step");
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  test("Open all shows every line's steps, rows read later too; Close all hides them", async () => {
+    serve(page({ rows: [stepped()], next: "c2" }), page({ rows: [row(3, { steps: [row(8)] })] }));
+    const box = await mount();
+    press(box, "Open all");
+    await settle();
+    press(box, "Show more");
+    await settle();
+    expect(lines(box)).toEqual([1, 9, 3, 8]);
+    press(box, "Close all");
+    await settle();
+    expect(lines(box)).toEqual([1, 3]);
+  });
+
   test("a narrow list says the state now, and a closing the history lacks, once", async () => {
     width = 390;
-    const closed: Partial<TimelineRow> = { state: "done", status: "done", closedAt: NOW - HOUR, pieces: [piece(2, 1, "working")] };
-    serve(page({ rows: [row(1, closed), row(2, { ...closed, marks: [{ at: NOW - HOUR, kind: "finished" }] })] }));
+    // All of it on one day, whatever the time of the run: rows that cross midnight are listed under two days.
+    const noon = dayStart(NOW, timeZone(), -1) + 12 * HOUR;
+    const closed: Partial<TimelineRow> = { state: "done", status: "done", askedAt: noon - HOUR, closedAt: noon + HOUR, pieces: [{ from: noon - HOUR, to: noon, state: "working" }] };
+    serve(page({ rows: [row(1, closed), row(2, { ...closed, marks: [{ at: noon + HOUR, kind: "finished" }] })] }));
     const box = await mount();
     expect(byAttr(box, "data-state", (v) => v === "done")).toHaveLength(2);
     expect(box.textContent.split("Finished").length - 1).toBe(2);
@@ -202,52 +275,77 @@ describe("view", () => {
     expect(box.textContent).toContain(date);
     const name = rowButtons(box)[0]!.getAttribute!("aria-label")!;
     expect(name).toContain(`Not recorded from ${date}`);
-    expect(name).toContain(`Started ${date}`);
     expect(byAttr(box, "aria-label", (v) => v === "Colours and icons")[0]!.textContent).toBe("Not recordedWorking");
     expect(box.textContent).toContain(`History exists since ${date}.`);
     expect(byAttr(box, "data-today").length).toBe(1);
   });
 
+  test("the moment told after scrolling uses what is current when scrolling has settled, not at the scroll", async () => {
+    serve(page());
+    const told: string[] = [];
+    const show = (name: string) => flushSync(() => root!.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "day", at: null }, onRange: () => told.push(name), hidePaths: true })));
+    const box = await mount({ onRange: () => told.push("before") });
+    const scroller = all(box as unknown as Node, (n) => !!(Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onScroll?: () => void } | undefined)?.onScroll)[0]!;
+    (propsOf(scroller) as { onScroll: () => void }).onScroll();
+    show("after");
+    await Bun.sleep(600);
+    expect(told).toEqual(["after"]);
+  });
+
+  test("the open line is told as it is read, on every poll", async () => {
+    let tick!: () => void;
+    const spy = spyOn(visible, "startVisiblePoll").mockImplementation((fn: () => unknown) => { tick = () => void fn(); return () => {}; });
+    try {
+      serve(page({ rows: [stepped()] }), page({ rows: [row(1, { steps: [row(9, { state: "done", closedAt: NOW })] })] }));
+      const seen: [number, string][] = [];
+      await mount({ openId: 9, onBar: (bar) => seen.push([bar.id, bar.state]) });
+      tick();
+      await settle();
+      expect(seen).toEqual([[9, "stuck"], [9, "done"]]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   test("Up and Down move between rows, Right and Left open and close the steps, which show only then", async () => {
-    serve(page({ rows: [row(1, { steps: [row(9, { title: "A small step" })], moreSteps: 2 }), row(2)] }));
+    serve(page({ rows: [stepped(), row(2)] }));
     const box = await mount();
-    const [first, second] = rowButtons(box);
-    await key(first!, "ArrowDown");
+    /** The tiny page has no selectors: the chart's two look-ups are answered here. */
+    const searchable = () => names(box).forEach((n) => Object.assign(n, {
+      closest: (selector: string) => (selector === "[data-gantt-rows]" ? { querySelectorAll: () => names(box) } : { querySelector: () => names(box)[0] }),
+    }));
+    const arrow = async (node: Node, name: string) => {
+      searchable();
+      propsOf(node).onKeyDown!({ key: name, preventDefault: () => {}, currentTarget: node } as never);
+      await settle();
+    };
+    const [first, second] = names(box);
+    await arrow(first!, "ArrowDown");
     expect(focused).toBe(second!);
-    await key(second!, "ArrowUp");
+    await arrow(second!, "ArrowUp");
     expect(focused).toBe(first!);
     expect(box.textContent).not.toContain("A small step");
-    await key(first!, "ArrowRight");
+    await arrow(first!, "ArrowRight");
     expect(box.textContent).toContain("A small step");
     expect(box.textContent).toContain("2 more steps not shown");
-    await key(first!, "ArrowLeft");
+    focused = null;
+    await arrow(names(box)[1]!, "ArrowLeft");
+    expect(focused as Node | null).toBe(names(box)[0]!);
     expect(box.textContent).not.toContain("A small step");
   });
 
-  test("dates, an earlier start, a row with Ask and a step share one grid template", async () => {
-    const asked = NOW - 30 * 24 * HOUR;
-    serve(page({ rows: [row(1, { askedAt: asked, steps: [row(9)] }), row(2)] }));
-    const box = await mount({ onAskFor: (r) => (r.id === 2 ? () => {} : undefined) });
-    await key(rowButtons(box)[0]!, "ArrowRight");
-    const grids = byAttr(box, "class", (v) => v.includes("grid-cols-[")).map((n) => n.getAttribute!("class")!.match(/grid-cols-\[[^\]]+\]/)![0]);
-    expect(grids).toHaveLength(4); // dates, two rows, one step
-    expect(new Set(grids).size).toBe(1);
-    expect(grids[0]!.endsWith("_4rem]")).toBe(true);
-  });
-
-  test("with onOpen a row press hands the row over, and the arrow still opens the steps", async () => {
-    serve(page({ rows: [row(1, { steps: [row(9, { title: "A small step" })] })] }));
+  test("with onOpen a press hands over the line or the step, there is no pane, and the arrow opens the steps", async () => {
+    serve(page({ rows: [stepped()] }));
     const opened: number[] = [];
-    const box = await mount({ onOpen: (r) => opened.push(r.id) });
+    const box = await mount({ onOpen: (r) => opened.push(r.id), renderDetails: () => null });
     const main = rowButtons(box)[0]!;
-    propsOf(main).onClick!();
-    await settle();
-    expect(opened).toEqual([1]);
+    await click(main);
     expect(main.getAttribute!("aria-expanded")).toBeFalsy();
     expect(box.textContent).not.toContain("A small step");
-    propsOf(byAttr(box, "aria-label", (v) => v === "Steps: Request 1")[0]!).onClick!();
-    await settle();
-    expect(box.textContent).toContain("A small step");
+    await click(byAttr(box, "aria-label", (v) => v === "Steps: Request 1")[0]!);
+    await click(names(box)[1]!);
+    expect(opened).toEqual([1, 9]);
+    expect(panes(box)).toHaveLength(0);
   });
 
   test("a narrow box lists the changes per day instead of bars, and keeps unfinished rows without a change", async () => {
@@ -256,7 +354,7 @@ describe("view", () => {
     serve(page({ rows: [row(1), row(2, { askedAt: old, pieces: [{ from: old, to: null, state: "waiting" }] })] }));
     const box = await mount();
     expect(byAttr(box, "data-timeline", (v) => v === "days")).toHaveLength(1);
-    expect(byAttr(box, "data-piece")).toHaveLength(0);
+    expect(byAttr(box, "data-gantt-row")).toHaveLength(0);
     expect(box.textContent).toContain("Stuck");
     expect(box.textContent).toContain("Nothing changed in this range");
     expect(box.textContent).toContain("Request 2");
@@ -376,6 +474,33 @@ describe("view", () => {
     expect(h.read().page!.next).toBeNull();
   });
 
+  test("growing the range keeps the rows on screen until the new ones land", async () => {
+    const answers: Record<string, TimelinePage | "fail"> = { ":": page({ rows: [row(2)] }) };
+    let open = () => {};
+    let gate = Promise.resolve();
+    const asked: string[] = [];
+    globalThis.fetch = (async (url: string) => {
+      if (url === "/api/session") return Response.json({ token: "tok" });
+      asked.push(url);
+      await gate;
+      return Response.json(answers[":"]);
+    }) as unknown as typeof fetch;
+    let read!: TimelineRead;
+    function Probe({ from }: { from: number }) { read = useTimeline("/p", "tasks", { from, to: NOW }, false); return null; }
+    root = createRoot(tinyBox());
+    flushSync(() => root!.render(createElement(Probe, { from: NOW - HOUR })));
+    await settle();
+    gate = new Promise<void>((done) => { open = done; });
+    answers[":"] = page({ rows: [row(2), row(1)] });
+    flushSync(() => root!.render(createElement(Probe, { from: NOW - 2 * HOUR })));
+    await Bun.sleep(5);
+    expect(asked).toHaveLength(2);
+    expect(read.page!.rows.map((r) => r.id)).toEqual([2]);
+    open();
+    await settle();
+    expect(read.page!.rows.map((r) => r.id)).toEqual([2, 1]);
+  });
+
   test("with a state picked, every poll reads the rows without a state too", async () => {
     const answers: Record<string, TimelinePage | "fail"> = { "done:": page({ rows: [] }), ":": page({ rows: [row(1)] }) };
     const h = await hook(answers, "done");
@@ -390,14 +515,11 @@ describe("view", () => {
     const words = REQUEST_WORDS();
     const done = (id: number, over: Partial<TimelineRow>) => row(id, { state: "done", status: "done", closedAt: NOW, pieces: [], ...over });
     for (const [over, word] of [[{ unverified: true as const }, words.unchecked], [{ checked: true as const }, words.checked]] as const) {
-      const ctx = { span: { from: NOW - 24 * HOUR, to: NOW + HOUR }, now: NOW, hidePaths: true };
-      const html = renderToStaticMarkup(createElement(TimelineRowView, {
-        row: done(1, { ...over, steps: [done(2, over)] }), ctx, stepsOpen: true, detailsOpen: false, onSteps: () => {}, onDetails: () => {}, onMove: () => {}, buttonRef: () => {},
-      }));
+      const html = gantt({ ...done(1, over), steps: [done(2, over)] });
       // Shown and spoken, for the row and for its step.
       expect(html.split(`>${word}</span>`)).toHaveLength(3);
       expect(html).toContain(`aria-label="Request 1. ${word}`);
-      expect(html).toContain(`>Request 2. ${word}`);
+      expect(html).toContain(`aria-label="Request 2. ${word}`);
     }
   });
 
