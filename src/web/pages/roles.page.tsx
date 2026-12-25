@@ -14,7 +14,6 @@ import { fmtInt } from "@/lib/format.ts";
 import { withParams } from "@/lib/hash.route.ts";
 import { CUSTOM_ROLE_ICON, FAMILY_ICON, KPI_ICON, NAV_ICON, ROLE_ICON, TIER_ICON } from "@/lib/icon.map.ts";
 import { FAMILY_LABEL, TIER_ORDER, modelFamily } from "@/lib/model.tier.ts";
-import { RANGE_LABEL } from "@/lib/range.ts";
 import { ROLE_KINDS, roleKind, sumUsage, withTier, type TieredRow } from "@/lib/roles.aggregate.ts";
 import { DEFAULT_VIEW, flipsFor, groupKeyOf, parseView, type RolesView } from "@/lib/roles.view.ts";
 import { runClientTable } from "@/lib/table.client.ts";
@@ -82,9 +81,9 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles, pat
 
   return (
     <div className="flex flex-col gap-4">
-      {path ? <p className="text-[13px] text-muted-foreground">{RANGE_LABEL[range]}{counts && ` · ${counts}`}</p> : <PageHeader
+      {path ? <p className="text-[13px] text-muted-foreground">{SAY().ranges[range]}{counts && ` · ${counts}`}</p> : <PageHeader
         icon={NAV_ICON.roles} title="Roles"
-        description={<>{RANGE_LABEL[range]} · {SAY().lead} <a href="#/agents" className="rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{SAY().agentsPage}</a>.</>}
+        description={<>{SAY().ranges[range]} · {SAY().lead} <a href="#/agents" className="rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{SAY().agentsPage}</a>.</>}
         actions={counts && <span className="text-[13px] text-muted-foreground tabular-nums">{counts}</span>}
       />}
       <div className="flex flex-wrap items-center gap-2">

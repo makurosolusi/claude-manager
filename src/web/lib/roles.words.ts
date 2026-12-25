@@ -2,6 +2,7 @@ import { words } from "../../lang/lang.ts";
 
 /** Texts of the Roles page and its table. */
 export const SAY = words({
+  ranges: { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" },
   externalHint: "Claude Code built-in, plugin or ~/.claude/agents agent, not managed by claude-manager",
   kinds: { preset: "Preset", custom: "Custom", external: "External" },
   count: (n: string, one: boolean, noun: "role" | "model") => `${n} ${noun}${one ? "" : "s"}`,
@@ -17,6 +18,7 @@ export const SAY = words({
   billed: (hint: string, tier: string) => `Configured for ${hint}, billed as ${tier}`,
   openAgent: (role: string) => `Open ${role} on the Agents page`,
 }, {
+  ranges: { "24h": "24 jam terakhir", "7d": "7 hari terakhir", "30d": "30 hari terakhir", "90d": "90 hari terakhir", all: "Sepanjang waktu" },
   externalHint: "Agent bawaan Claude Code, plugin, atau ~/.claude/agents. Tidak dikelola claude-manager",
   kinds: { preset: "Preset", custom: "Custom", external: "Eksternal" },
   count: (n: string, _one: boolean, noun: "role" | "model") => `${n} ${noun}`,
