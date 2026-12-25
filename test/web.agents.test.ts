@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { routedText } from "../src/web/lib/agents.owner.ts";
+import { routedText, statusText } from "../src/web/lib/agents.owner.ts";
 import type { AgentRow } from "../src/server/agents.types.ts";
 import { AGENTS_DEFAULT_GROUP, AGENTS_SPEC, agentGroupKey, agentTableOptions, chainText, levelKey, levelLabel, orderByGroup, scopeKey, tierKey, toolsLabel, toolsTitle } from "../src/web/lib/agents.table.ts";
 import { agentRerouteNote } from "../src/web/lib/reroute.ts";
@@ -34,6 +34,20 @@ test("facet counts per kind, tier, scope and status", () => {
   expect(Object.fromEntries(counts.tier!)).toEqual({ work: 1, pinned: 1, think: 1, none: 2 });
   expect(Object.fromEntries(counts.scope!)).toEqual({ user: 1, both: 1, none: 3 });
   expect(Object.fromEntries(counts.status!)).toEqual({ enabled: 4, disabled: 1 });
+});
+
+test("the status filter and its counts say what the card badge says", () => {
+  const installed = [{ scope: "user" as const, path: "/u", state: "installed" as const }];
+  const list = [
+    mk({ name: "on", scopes: installed }),
+    mk({ name: "not-installed", scopes: [] }),
+    mk({ name: "blocked", scopes: installed, denied: true }),
+    mk({ name: "lost", kind: "external", source: "unknown" }),
+  ];
+  expect(list.map((r) => statusText(r).word)).toEqual(["Active", "Off", "Off", "Unknown"]);
+  const out = runClientTable(list, { ...base, filters: { status: ["disabled"] } }, agentTableOptions);
+  expect(names(out.filtered)).toEqual(["blocked", "not-installed"]);
+  expect(Object.fromEntries(out.counts.status!)).toEqual({ enabled: 1, disabled: 2, unknown: 1 });
 });
 
 test("facet filter ANDs across facets and Pinned selects pinned agents", () => {

@@ -11,17 +11,28 @@ import { cn } from "@/lib/cn.ts";
 import { cacheHitRate, fmtInt, fmtPct } from "@/lib/format.ts";
 import type { Agg } from "@/lib/projects.tree.ts";
 import { CACHE_GOOD, CACHE_POOR, cacheLevel } from "@/lib/status.level.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    status: "Status", sessions: "Sessions", requests: "Requests", tokens: "Tokens", cache: "Cache hit", cost: "Cost (est.)", share: "Share", last: "Last active",
+    project: "Project", copyPath: "Copy path",
+    cacheTip: (good: number, fair: number) => `Cache hit: ${good}%+ good, ${fair}%+ fair, below that poor`,
+  },
+  {
+    status: "Status", sessions: "Session", requests: "Panggilan AI", tokens: "Token", cache: "Cache hit", cost: "Biaya (perk.)", share: "Porsi", last: "Terakhir aktif",
+    project: "Proyek", copyPath: "Salin path",
+    cacheTip: (good, fair) => `Cache hit: ${good}%+ baik, ${fair}%+ cukup, di bawahnya buruk`,
+  },
+);
+const hideable = (id: "status" | "sessions" | "requests" | "tokens" | "cache" | "share" | "last") => ({ id, get label() { return SAY()[id]; } });
 
 /** Columns the View menu may hide (the Project column always stays). */
-export const PROJECT_HIDEABLE = [
-  { id: "status", label: "Status" }, { id: "sessions", label: "Sessions" }, { id: "requests", label: "Requests" }, { id: "tokens", label: "Tokens" },
-  { id: "cache", label: "Cache hit" }, { id: "share", label: "Share" }, { id: "last", label: "Last active" },
-];
-const CACHE_TIP = `Cache hit: ${CACHE_GOOD * 100}%+ good, ${CACHE_POOR * 100}%+ fair, below that poor`;
+export const PROJECT_HIDEABLE = [hideable("status"), hideable("sessions"), hideable("requests"), hideable("tokens"), hideable("cache"), hideable("share"), hideable("last")];
 
 /** Cache-hit ratio as tone-coloured text (the number is the second cue). */
 export function CacheText({ ratio }: { ratio: number }) {
-  return <span title={CACHE_TIP} className={cn("tabular-nums", TONE_CLASSES[cacheLevel(ratio)].text)}>{fmtPct(ratio)}</span>;
+  return <span title={SAY().cacheTip(CACHE_GOOD * 100, CACHE_POOR * 100)}className={cn("tabular-nums", TONE_CLASSES[cacheLevel(ratio)].text)}>{fmtPct(ratio)}</span>;
 }
 
 /** Usage a column reads: a project row, or a tree node's subtree sum. */
@@ -29,23 +40,24 @@ export type UsageOf = Omit<Agg, "count">;
 
 /** Status and usage columns over whatever `u` reads from a row; shared by the List table and the Tree view. */
 export function usageColumns<T>(u: (r: T) => UsageOf, totalCost: number, now: number): Column<T>[] {
+  const t = SAY();
   return [
-    { id: "status", header: "Status", cell: (r) => <SessionStatusBadge lastTs={u(r).last_ts} now={now} />, width: "w-24", hideBelow: "sm" },
-    { id: "sessions", header: "Sessions", cell: (r) => fmtInt(u(r).sessions), align: "right", sortKey: "sessions", width: "w-20", hideBelow: "sm" },
-    { id: "requests", header: "Requests", cell: (r) => fmtInt(u(r).requests), align: "right", sortKey: "requests", width: "w-24", hideBelow: "md" },
-    { id: "tokens", header: "Tokens", cell: (r) => <TokenCell usage={u(r)} />, align: "right", sortKey: "tokens", width: "w-20", hideBelow: "sm" },
-    { id: "cache", header: "Cache hit", cell: (r) => <CacheText ratio={cacheHitRate(u(r))} />, align: "right", width: "w-20", hideBelow: "lg" },
-    { id: "cost", header: "Cost (est.)", cell: (r) => <CostCell usd={u(r).cost_usd} unpriced={u(r).unpriced} />, align: "right", sortKey: "cost", width: "w-28" },
-    { id: "share", header: "Share", cell: (r) => <ShareBar share={totalCost > 0 ? u(r).cost_usd / totalCost : 0} />, align: "right", width: "w-36", hideBelow: "md" },
-    { id: "last", header: "Last active", cell: (r) => <RelativeTime iso={u(r).last_ts} />, align: "right", sortKey: "last", width: "w-24" },
+    { id: "status", header: t.status, cell: (r) => <SessionStatusBadge lastTs={u(r).last_ts} now={now} />, width: "w-24", hideBelow: "sm" },
+    { id: "sessions", header: t.sessions, cell: (r) => fmtInt(u(r).sessions), align: "right", sortKey: "sessions", width: "w-20", hideBelow: "sm" },
+    { id: "requests", header: t.requests, cell: (r) => fmtInt(u(r).requests), align: "right", sortKey: "requests", width: "w-24", hideBelow: "md" },
+    { id: "tokens", header: t.tokens, cell: (r) => <TokenCell usage={u(r)} />, align: "right", sortKey: "tokens", width: "w-20", hideBelow: "sm" },
+    { id: "cache", header: t.cache, cell: (r) => <CacheText ratio={cacheHitRate(u(r))} />, align: "right", width: "w-20", hideBelow: "lg" },
+    { id: "cost", header: t.cost, cell: (r) => <CostCell usd={u(r).cost_usd} unpriced={u(r).unpriced} />, align: "right", sortKey: "cost", width: "w-28" },
+    { id: "share", header: t.share, cell: (r) => <ShareBar share={totalCost > 0 ? u(r).cost_usd / totalCost : 0} />, align: "right", width: "w-36", hideBelow: "md" },
+    { id: "last", header: t.last, cell: (r) => <RelativeTime iso={u(r).last_ts} />, align: "right", sortKey: "last", width: "w-24" },
   ];
 }
 
 /** Projects table columns; `totalCost` is the cost sum of every loaded project (denominator of Share) and `now` drives status. */
 export function projectColumns(totalCost: number, now: number): Column<ProjectRow>[] {
   return [
-    { id: "project", header: "Project", cell: (r) => <ProjectCell r={r} />, primary: true },
-    { id: "copy", header: <span className="sr-only">Copy path</span>, cell: (r) => <CopyPath r={r} />, width: "w-10", hideable: false, hideBelow: "sm" },
+    { id: "project", header: SAY().project, cell: (r) => <ProjectCell r={r} />, primary: true },
+    { id: "copy", header: <span className="sr-only">{SAY().copyPath}</span>,cell: (r) => <CopyPath r={r} />, width: "w-10", hideable: false, hideBelow: "sm" },
     ...usageColumns<ProjectRow>((r) => r, totalCost, now),
   ];
 }

@@ -8,6 +8,12 @@ import { tierFamily, type Tiers } from "@/lib/model.tier.ts";
 import type { TierModelRow, TierRow } from "@/lib/tier.cost.ts";
 import { cn } from "@/lib/cn.ts";
 import { ShareBar } from "@/components/share.bar.tsx";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { tier: "Tier", requests: "Requests", cache: "Cache hit", per: "Cost / request", cost: "Cost (est.)", share: "Share", label: "Cost by tier" },
+  { tier: "Tingkat", requests: "Permintaan", cache: "Cache hit", per: "Biaya / permintaan", cost: "Biaya (perkiraan)", share: "Porsi", label: "Biaya per tingkat" },
+);
 
 /** Flattened row: a tier header or one of its model sub-rows. */
 type Row = { kind: "tier"; tier: TierRow } | { kind: "model"; tier: TierRow; model: TierModelRow };
@@ -35,16 +41,17 @@ function ModelLabel({ model }: { model: string }) {
 const sub = (r: Row) => r.kind === "model" && "text-xs text-fg-subtle";
 
 function columns(tiers: Tiers | undefined): Column<Row>[] {
+  const t = SAY();
   return [
-    { id: "tier", header: "Tier", cell: (r) => (r.kind === "tier" ? <TierLabel row={r.tier} tiers={tiers} /> : <ModelLabel model={r.model.model} />) },
-    { id: "requests", header: "Requests", align: "right", width: "w-24", hideBelow: "sm", cell: (r) => <span className={cn(sub(r))}>{fmtInt(sums(r).requests)}</span> },
-    { id: "cache", header: "Cache hit", align: "right", width: "w-24", hideBelow: "md", cell: (r) => <span className={cn(sub(r))}>{sums(r).requests ? fmtPct(cacheHitRate(sums(r))) : "—"}</span> },
+    { id: "tier", header: t.tier, cell: (r) => (r.kind === "tier" ? <TierLabel row={r.tier} tiers={tiers} /> : <ModelLabel model={r.model.model} />) },
+    { id: "requests", header: t.requests,align: "right", width: "w-24", hideBelow: "sm", cell: (r) => <span className={cn(sub(r))}>{fmtInt(sums(r).requests)}</span> },
+    { id: "cache", header: t.cache,align: "right", width: "w-24", hideBelow: "md", cell: (r) => <span className={cn(sub(r))}>{sums(r).requests ? fmtPct(cacheHitRate(sums(r))) : "—"}</span> },
     {
-      id: "per", header: "Cost / request", align: "right", width: "w-28", hideBelow: "md",
+      id: "per", header: t.per,align: "right", width: "w-28", hideBelow: "md",
       cell: (r) => <span className={cn(sub(r))}>{sums(r).requests ? fmtUsd(sums(r).cost_usd / sums(r).requests) : "—"}</span>,
     },
-    { id: "cost", header: "Cost (est.)", align: "right", width: "w-28", cell: (r) => <span className={cn(sub(r))}><CostCell usd={sums(r).cost_usd} unpriced={sums(r).unpriced} /></span> },
-    { id: "share", header: "Share", align: "right", width: "w-28", hideBelow: "sm", cell: (r) => <ShareBar share={sums(r).share} dim={r.kind === "model"} fill={FAMILY_CLASSES[tierFamily(r.tier.tier, tiers)].dot} /> },
+    { id: "cost", header: t.cost, align: "right", width: "w-28", cell: (r) => <span className={cn(sub(r))}><CostCell usd={sums(r).cost_usd} unpriced={sums(r).unpriced} /></span> },
+    { id: "share", header: t.share,align: "right", width: "w-28", hideBelow: "sm", cell: (r) => <ShareBar share={sums(r).share} dim={r.kind === "model"} fill={FAMILY_CLASSES[tierFamily(r.tier.tier, tiers)].dot} /> },
   ];
 }
 
@@ -53,7 +60,7 @@ export function TierTable({ rows, tiers, loading, error, onRetry }: { rows: Tier
   const flat = rows?.flatMap((t): Row[] => [{ kind: "tier", tier: t }, ...t.models.map((m): Row => ({ kind: "model", tier: t, model: m }))]);
   return (
     <DataTable
-      label="Cost by tier"
+      label={SAY().label}
       rows={flat}
       columns={columns(tiers)}
       rowKey={(r) => (r.kind === "tier" ? r.tier.tier : `${r.tier.tier}/${r.model.model}`)}

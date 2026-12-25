@@ -13,17 +13,17 @@ import { CacheText } from "@/components/projects.columns.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt, fmtTokens } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { bucketOf, CACHE_HEALTH, projectTotals, type ProjectGroup } from "@/lib/projects.table.ts";
 
+const SAY = words(
+  { folder: "Folder", kind: "Kind", none: "No grouping", status: "Status", cache: "Cache hit", live: "Live", idle: "Idle", ended: "Ended", good: "Good", fair: "Fair", poor: "Poor" },
+  { folder: "Folder", kind: "Jenis", none: "Tanpa kelompok", status: "Status", cache: "Cache hit", live: "Aktif", idle: "Diam", ended: "Selesai", good: "Baik", fair: "Cukup", poor: "Buruk" },
+);
+const groupOption = (value: ProjectGroup) => ({ value, get label() { return SAY()[value]; } });
 /** Group dropdown choices, in resolved values (the page maps them to and from URL values). */
-export const PROJECT_GROUP_OPTIONS: { value: ProjectGroup; label: string }[] = [
-  { value: "folder", label: "Folder" },
-  { value: "kind", label: "Kind" },
-  { value: "none", label: "No grouping" },
-];
+export const PROJECT_GROUP_OPTIONS: { value: ProjectGroup; label: string }[] = [groupOption("folder"), groupOption("kind"), groupOption("none")];
 
-const STATUS_LABEL = { live: "Live", idle: "Idle", ended: "Ended" } as const;
-const CACHE_LABEL = { good: "Good", fair: "Fair", poor: "Poor" } as const;
 const CACHE_TONE = { good: "success", fair: "warning", poor: "danger" } as const;
 
 /** Status, Kind and Cache hit facets of the Projects toolbar (every layout), with counts from the client table run. */
@@ -31,23 +31,23 @@ export function projectFacets(view: TableView, counts: Record<string, Map<string
   const { filters } = view.state;
   return [{
     id: "status",
-    label: "Status",
+    label: SAY().status,
     icon: STATUS_ICON.live,
-    options: facetOptions(SESSION_STATUSES.map((v) => ({ value: v, label: STATUS_LABEL[v], icon: STATUS_ICON[v], tone: STATUS_TONE[v] })), counts?.status),
+    options: facetOptions(SESSION_STATUSES.map((v) => ({ value: v, label: SAY()[v],icon: STATUS_ICON[v], tone: STATUS_TONE[v] })), counts?.status),
     selected: filters.status ?? [],
     onChange: (next: string[]) => view.go({ filters: { ...filters, status: next } }),
   }, {
     id: "kind",
-    label: "Kind",
+    label: SAY().kind,
     icon: NAV_ICON.projects,
     options: facetOptions(PROJECT_KINDS.map((v) => ({ value: v, label: KIND_META[v].label, icon: KIND_META[v].icon, tone: KIND_META[v].tone })), counts?.kind),
     selected: filters.kind ?? [],
     onChange: (next: string[]) => view.go({ filters: { ...filters, kind: next } }),
   }, {
     id: "cache",
-    label: "Cache hit",
+    label: SAY().cache,
     icon: Gauge,
-    options: facetOptions(CACHE_HEALTH.map((v) => ({ value: v, label: CACHE_LABEL[v], tone: CACHE_TONE[v] })), counts?.cache),
+    options: facetOptions(CACHE_HEALTH.map((v) => ({ value: v, label: SAY()[v],tone: CACHE_TONE[v] })), counts?.cache),
     selected: filters.cache ?? [],
     onChange: (next: string[]) => view.go({ filters: { ...filters, cache: next } }),
   }];

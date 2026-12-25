@@ -16,7 +16,7 @@ import { FAMILY_LABEL, type ModelFamily } from "@/lib/model.tier.ts";
 import { useNow } from "@/lib/now.ts";
 import { RANGE_LABEL } from "@/lib/range.ts";
 import { STATUS_TONE } from "@/lib/status.level.ts";
-import { DAY_GROUP, DAY_SORT_HINT, DEFAULT_SESSIONS_GROUP, SESSION_FACET_IDS, isServerGroup, panelHref, parseSessionsQuery, patchSessions, sessionsApi, sessionsApiPath, sessionsCountLabel, sessionsHref, summaryApi, type GroupRef, type SessionsState } from "@/lib/sessions.query.ts";
+import { DAY_GROUP, daySortHint, DEFAULT_SESSIONS_GROUP, SESSION_FACET_IDS, isServerGroup, panelHref, parseSessionsQuery, patchSessions, sessionsApi, sessionsApiPath, sessionsCountLabel, sessionsHref, summaryApi, type GroupRef, type SessionsState } from "@/lib/sessions.query.ts";
 import { groupByDay, type DayGroup } from "@/lib/sessions.day.ts";
 import { PermissionError, ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import { SelectBox } from "@/components/project.select.tsx";
@@ -32,9 +32,26 @@ import { checkState, shownIds, splitUnarchive } from "@/lib/sessions.archive.ts"
 import { saveText, sessionsCsv, stepRow } from "@/lib/sessions.view.ts";
 import { useViewPrefs } from "@/lib/use.view.prefs.ts";
 import { GROUP_PREVIEW_ROWS, NO_GROUP } from "@/lib/table.query.ts";
+import { statusWord } from "@/components/session.row.tsx";
+import { words } from "../../lang/lang.ts";
 import { HEADER_LABEL, sessionColumns, sessionSelectColumn } from "./sessions.columns.tsx";
 import { daySpecs, groupSpecs } from "./sessions.groups.tsx";
 import { FACET_ICON, FACET_LABEL, FIXED_FACETS, GROUP_NOUN, GROUP_OPTIONS, SORT_OPTIONS, TABLE_ID } from "./sessions.page.config.ts";
+
+const SAY = words(
+  {
+    archivedSuffix: " · Archived", search: "Search title, id or project…", searchLabel: "Search sessions", keys: "j/k to move · Enter to open · / to search",
+    loadFailed: (why: string) => `Couldn't load sessions. ${why}`, noun: "sessions", noArchived: "No archived sessions in this range.", none: "No sessions in this range.",
+    appear: "Sessions appear here as Claude Code runs. Try a longer range, or", start: "start a chat in Workspace",
+    selectPage: "Select all sessions on this page", selectDay: (day: string) => `Select all sessions on ${day}`,
+  },
+  {
+    archivedSuffix: " · Diarsipkan", search: "Cari judul, id atau proyek…", searchLabel: "Cari session", keys: "j/k untuk pindah · Enter untuk membuka · / untuk mencari",
+    loadFailed: (why) => `Session tidak bisa dimuat. ${why}`, noun: "session", noArchived: "Belum ada session yang diarsipkan di periode ini.", none: "Belum ada session di periode ini.",
+    appear: "Session muncul di sini saat Claude Code berjalan. Coba periode yang lebih panjang, atau", start: "mulai chat di Workspace",
+    selectPage: "Pilih semua session di halaman ini", selectDay: (day) => `Pilih semua session pada ${day}`,
+  },
+);
 
 function facetOptions(id: (typeof SESSION_FACET_IDS)[number], counts: { value: string; count: number }[] = [], roles?: readonly RoleMeta[]): FacetOption[] {
   const byValue = new Map(counts.map((c) => [c.value, c.count]));
@@ -42,7 +59,7 @@ function facetOptions(id: (typeof SESSION_FACET_IDS)[number], counts: { value: s
   return values.map((value) => ({
     value,
     count: byValue.get(value) ?? 0,
-    label: id === "project" ? fmtProject(value) : id === "family" ? FAMILY_LABEL[value as ModelFamily] ?? value : id === "status" ? value.charAt(0).toUpperCase() + value.slice(1) : value,
+    label: id === "project" ? fmtProject(value) : id === "family" ? FAMILY_LABEL[value as ModelFamily] ?? value : id === "status" ? statusWord(value as "live" | "idle" | "ended") : value,
     icon: id === "family" ? FAMILY_ICON[value as ModelFamily] : id === "status" ? STATUS_ICON[value as keyof typeof STATUS_ICON] : id === "role" ? roleIcon(value, roles) : undefined,
     tone: id === "status" ? STATUS_TONE[value as keyof typeof STATUS_TONE] : undefined,
   }));
@@ -77,6 +94,7 @@ function useListKeys(ids: readonly string[], onOpen: (id: string) => void) {
 
 /** Sessions: period summary, a filterable list (server-side filters, sort, paging and grouping) and a side panel per session; all state lives in the URL hash. */
 export function SessionsPage({ since, range, dataVersion, params, roles }: PageProps) {
+  const t = SAY();
   const state = parseSessionsQuery(params);
   const grouped = isServerGroup(state.group); // "day" groups the loaded page client-side, so it uses the plain list call
   const go = (patch: Partial<SessionsState>) => (location.hash = sessionsHref(patchSessions(state, patch), range));
@@ -111,7 +129,7 @@ export function SessionsPage({ since, range, dataVersion, params, roles }: PageP
 
   const byDay = state.group === DAY_GROUP;
   const period = summary.data?.current;
-  const base = sessionColumns({ now, reason: state.archived, sortHint: byDay ? DAY_SORT_HINT : undefined, periodCost: period?.cost_usd ?? 0, periodSessions: period?.sessions ?? 0, actions, canWrite, onArchive: (id) => flow.archive([id]) });
+  const base = sessionColumns({ now, reason: state.archived, sortHint: byDay ? daySortHint() : undefined, periodCost: period?.cost_usd ?? 0, periodSessions: period?.sessions ?? 0, actions, canWrite, onArchive: (id) => flow.archive([id]) });
   const facets: FacetDef[] = SESSION_FACET_IDS.map((id) => ({
     id, label: FACET_LABEL[id], icon: FACET_ICON[id], options: facetOptions(id, list.data?.facets?.[id], roles), selected: state.filters[id] ?? [],
     onChange: (next) => go({ filters: { ...state.filters, [id]: next } }),
@@ -145,26 +163,26 @@ export function SessionsPage({ since, range, dataVersion, params, roles }: PageP
   const reasons = new Map(onScreen.map((r) => [r.id, r.archived_reason]));
   const restore = splitUnarchive(picked, (id) => reasons.get(id));
   const box = (all: string[], label: string) => <SelectBox state={checkState(all, selection.selected)} label={label} onPick={() => selection.toggleAll(all)} />;
-  const columns = canWrite ? [sessionSelectColumn({ selected: selection.selected, header: box(ids, "Select all sessions on this page"), onPick: (r, shift) => selection.pick(ids, r.id, shift) }), ...base] : base;
-  const dayBox = canWrite ? (d: DayGroup<SessionListRow>) => box(d.rows.map((r) => r.id), `Select all sessions on ${d.label}`) : undefined;
+  const columns = canWrite ? [sessionSelectColumn({ selected: selection.selected, header: box(ids, t.selectPage), onPick: (r, shift) => selection.pick(ids, r.id, shift) }), ...base] : base;
+  const dayBox = canWrite ? (d: DayGroup<SessionListRow>) => box(d.rows.map((r) => r.id), t.selectDay(d.label)) : undefined;
   const daySpec = days.length ? daySpecs(days, { collapsed, toggle: toggleDay, totals: dayTotals, action: dayBox }) : undefined;
   const specs = grouped ? (serverSpecs?.length ? serverSpecs : undefined) : daySpec;
   const tableRows = specs ? undefined : grouped ? (groupList ? [] : undefined) : flat; // no groups at all = the empty state, not a blank table
-  const emptyState = filtered ? <NoMatchState noun="sessions" onReset={reset} />
-    : state.archived ? "No archived sessions in this range."
-    : <span className="flex flex-col items-center gap-1"><span className="text-foreground">No sessions in this range.</span><span>Sessions appear here as Claude Code runs. Try a longer range, or <a className="underline" href="#/workspace">start a chat in Workspace</a>.</span></span>;
+  const emptyState = filtered ? <NoMatchState noun={t.noun} onReset={reset} />
+    : state.archived ? t.noArchived
+    : <span className="flex flex-col items-center gap-1"><span className="text-foreground">{t.none}</span><span>{t.appear} <a className="underline" href="#/workspace">{t.start}</a>.</span></span>;
   const badge = write.status === "read-only" ? <ReadOnlyBadge /> : write.status === "error" ? <PermissionError onRetry={write.retry} /> : null;
   const exportRows = (rows: SessionListRow[]) => saveText(sessionsCsv(rows), `sessions-${new Date(now).toISOString().slice(0, 10)}.csv`);
   const panelRow = onScreen.find((r) => r.id === state.open) ?? (summary.data?.biggest?.id === state.open ? summary.data?.biggest ?? undefined : undefined);
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Sessions" icon={NAV_ICON.sessions} description={`${RANGE_LABEL[range]}${state.archived ? " · Archived" : ""}`} />
+      <PageHeader title="Sessions" icon={NAV_ICON.sessions} description={`${RANGE_LABEL[range]}${state.archived ? t.archivedSuffix : ""}`} />
       {flow.notice}
       {actions.notice}
       {!state.archived && <SessionsSummaryStrip data={summary.data} periodLabel={range} openHref={(id) => openHref(id)} />}
       <TableToolbar
-        search={{ value: state.q, onChange: (q) => go({ q }), placeholder: "Search title, id or project…", label: "Search sessions" }}
+        search={{ value: state.q, onChange: (q) => go({ q }), placeholder: t.search, label: t.searchLabel }}
         facets={facets}
         actions={<SortSelect value={`${state.sort}:${state.dir}`} options={SORT_OPTIONS} onChange={(v) => { const [sort, dir] = v.split(":") as [string, "asc" | "desc"]; go({ sort, dir }); }} />}
         group={{ value: state.group, options: GROUP_OPTIONS, onChange: (group) => go({ group }) }}
@@ -174,7 +192,11 @@ export function SessionsPage({ since, range, dataVersion, params, roles }: PageP
         }}
         more={<SessionsMoreMenu exportCount={onScreen.length} onExport={() => exportRows(onScreen)} />}
         onReset={reset}
-        summary={<><span className="tabular-nums">{sessionsCountLabel(list.data?.total, !!list.error)}</span>{!list.error && <span className="ml-2"><ArchivedChip count={list.data?.archived_count ?? 0} shown={state.archived} onToggle={() => go({ archived: !state.archived })} /></span>}{badge && <span className="ml-2">{badge}</span>}<span className="ml-3 text-xs text-fg-subtle max-md:hidden">j/k to move · Enter to open · / to search</span></>}
+        summary={<span className="flex flex-wrap items-center gap-2">
+          {(!!list.error || list.data === undefined) && <span className="tabular-nums">{sessionsCountLabel(list.data?.total, !!list.error)}</span>}
+          {!list.error && <ArchivedChip count={list.data?.archived_count ?? 0} shown={state.archived} onToggle={() => go({ archived: !state.archived })} />}
+          {badge}<span className="ml-auto text-xs text-fg-subtle max-md:hidden">{t.keys}</span>
+        </span>}
       />
       {canWrite && <SessionBulkBar count={picked.length} empty={restore.empty} archived={state.archived} busy={flow.busy} onArchive={() => flow.archive(picked)} onUnarchive={() => flow.unarchive(restore.manual, restore.empty)} onForget={() => flow.askForget(picked)} onExport={() => exportRows(pickedRows)} onClear={selection.clear} />}
       <DataTable
@@ -182,10 +204,10 @@ export function SessionsPage({ since, range, dataVersion, params, roles }: PageP
         rowKey={(r) => r.id} rowHref={(r) => openHref(r.id)}
         rowClass={(r) => (r.id === state.open ? "bg-accent/60" : r.id === active ? "bg-surface-hover outline-2 -outline-offset-2 outline-ring/60" : undefined)}
         sort={{ key: state.sort, dir: state.dir }} onSort={(s) => go({ sort: s.key, dir: s.dir })}
-        loading={grouped ? groupsApi.loading : list.loading} stale={grouped ? groupsApi.stale : list.stale} error={error && new Error(`Couldn't load sessions. ${error.message}`)} onRetry={() => setRetry((n) => n + 1)}
+        loading={grouped ? groupsApi.loading : list.loading} stale={grouped ? groupsApi.stale : list.stale} error={error && new Error(t.loadFailed(error.message))} onRetry={() => setRetry((n) => n + 1)}
         empty={emptyState}
       />
-      {!error && <TablePagination label="Sessions" noun={grouped ? GROUP_NOUN[state.group] : "sessions"} page={state.page} pageSize={state.size} total={total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
+      {!error && <TablePagination label="Sessions" noun={grouped ? GROUP_NOUN[state.group] : t.noun} page={state.page} pageSize={state.size} total={total ?? 0} onPage={(page) => go({ page })} onPageSize={(size) => go({ size })} />}
       <SessionSidePanel id={state.open} row={panelRow} tick={tick} canWrite={canWrite} actions={actions} onArchive={(id) => { flow.archive([id]); location.hash = openHref(undefined); }} onClose={() => (location.hash = openHref(undefined))} />
       {flow.dialog}
     </div>

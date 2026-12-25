@@ -6,10 +6,15 @@ import { MOBILE_COL_W, TreeRow, type TreeRowCtx } from "@/components/project.tre
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { treeKey } from "@/lib/projects.table.ts";
+import { words } from "../../lang/lang.ts";
 import type { FlatRow } from "@/lib/projects.tree.ts";
 
 const HEAD = "z-10 h-9 border-b bg-[var(--table-bg,var(--background))] px-3 text-xs font-medium whitespace-nowrap text-muted-foreground max-sm:px-1.5 sm:sticky sm:top-12";
 const SKELETON_ROWS = 8;
+const SAY = words(
+  { retry: "Try again", details: "Details", projects: "Projects", project: "Project", actions: "Actions" },
+  { retry: "Coba lagi", details: "Rincian", projects: "Proyek", project: "Proyek", actions: "Tindakan" },
+);
 
 function Head({ c, sort, onSort }: { c: Column<FlatRow>; sort: Sort; onSort: (s: Sort) => void }) {
   const active = sort.key === c.sortKey;
@@ -68,8 +73,8 @@ export function ProjectTree({ rows, ctx, selectAll, sort, onSort, stale, error, 
     body = (
       <tr><td colSpan={span} role="alert" className="h-30 px-3 text-center text-muted-foreground">
         <span className="inline-flex flex-col items-center gap-2">
-          <span className="inline-flex items-center gap-2"><TriangleAlert aria-hidden className="size-4 text-destructive" /><span className="text-foreground">{title}</span><Button size="xs" variant="outline" onClick={onRetry} className="max-sm:min-h-11">Try again</Button></span>
-          <details className="font-mono text-xs text-fg-subtle"><summary className="cursor-pointer">Details</summary>{detail}</details>
+          <span className="inline-flex items-center gap-2"><TriangleAlert aria-hidden className="size-4 text-destructive" /><span className="text-foreground">{title}</span><Button size="xs" variant="outline" onClick={onRetry} className="max-sm:min-h-11">{SAY().retry}</Button></span>
+          <details className="font-mono text-xs text-fg-subtle"><summary className="cursor-pointer">{SAY().details}</summary>{detail}</details>
         </span>
       </td></tr>
     );
@@ -85,13 +90,13 @@ export function ProjectTree({ rows, ctx, selectAll, sort, onSort, stale, error, 
 
   return (
     <div className="w-full">
-      <table ref={ref} role="treegrid" aria-label="Projects" aria-multiselectable={ctx.selectable || undefined} aria-busy={stale || undefined} onKeyDown={onKeyDown} className={cn("w-full border-collapse transition-opacity", stale && "opacity-60")}>
+      <table ref={ref} role="treegrid" aria-label={SAY().projects}aria-multiselectable={ctx.selectable || undefined} aria-busy={stale || undefined} onKeyDown={onKeyDown} className={cn("w-full border-collapse transition-opacity", stale && "opacity-60")}>
         <thead>
           <tr>
             {ctx.selectable && <th scope="col" className={cn(HEAD, "w-10 text-left max-sm:w-8")}>{selectAll}</th>}
-            <th scope="col" className={cn(HEAD, "w-full max-w-0 text-left")}>Project</th>
+            <th scope="col" className={cn(HEAD, "w-full max-w-0 text-left")}>{SAY().project}</th>
             {ctx.columns.map((c) => <Head key={c.id} c={c} sort={sort} onSort={onSort} />)}
-            <th scope="col" className={cn(HEAD, "w-20 max-sm:w-9 max-sm:px-0")}><span className="sr-only">Actions</span></th>
+            <th scope="col" className={cn(HEAD, "w-20 max-sm:w-9 max-sm:px-0")}><span className="sr-only">{SAY().actions}</span></th>
           </tr>
         </thead>
         <tbody>{body}</tbody>

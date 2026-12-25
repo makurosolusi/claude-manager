@@ -13,6 +13,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { colorOf, iconOf } from "@/lib/divisions.view.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 import { divisionLabel } from "@/lib/workspace.manager.mark.ts";
 import { fmtInt, fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -136,7 +137,7 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
         <span aria-hidden className={cn("flex size-10 flex-none items-center justify-center rounded-xl", colorOf(team))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-sm font-semibold"><a href={divisionHref(team.id)} className={`inline-flex rounded-sm underline-offset-2 hover:underline max-sm:min-h-11 max-sm:items-center ${FOCUS}`}>{divisionLabel(team.name)}</a></h2>
-          {team.purpose && <p className="line-clamp-2 text-xs text-muted-foreground">{team.purpose}</p>}
+          {team.purpose && <p className="line-clamp-2 text-xs text-muted-foreground">{purposeText(team)}</p>}
           <p className="text-xs text-muted-foreground">{t.bots(bots.length)} · {t.busy(busy)}</p>
         </div>
       </header>

@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
+import { PAGE_SAY } from "@/lib/claude.page.words.ts";
 
 /** One row of a ClaudeList; every slot but `id` and `name` is optional. */
 export interface ClaudeListItem {
@@ -32,7 +33,7 @@ export function Clamp({ text }: { text: string }) {
       <p className={cn("break-words", long && !open && "line-clamp-2")}>{text}</p>
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="min-h-11 text-xs text-foreground underline-offset-2 hover:underline md:min-h-0">
-          {open ? "Show less" : "Show more"}
+          {open ? PAGE_SAY().showLess : PAGE_SAY().showMore}
         </button>
       )}
     </div>
@@ -44,7 +45,7 @@ export function Clamp({ text }: { text: string }) {
  * headed by its name (`<h3>` by default), so screen readers can jump row to row.
  */
 export function ClaudeList({ items, label, heading = "h3", empty }: { items: ClaudeListItem[]; label: string; heading?: "h3" | "h4"; empty?: ReactNode }) {
-  if (!items.length) return <p className="py-4 text-sm text-muted-foreground">{empty ?? "Nothing here yet."}</p>;
+  if (!items.length) return <p className="py-4 text-sm text-muted-foreground">{empty ?? PAGE_SAY().empty}</p>;
   const H = heading;
   return (
     <ul aria-label={label} className="flex flex-col gap-2 md:gap-0 md:divide-y">

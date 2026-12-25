@@ -176,6 +176,6 @@ describe("on the real registry", () => {
 test("the two switches stand beside the budget and save one key each", () => {
   const html = renderToStaticMarkup(createElement(GoOnAfterPause, { goOn: smartDefaults().goOn, readOnly: false, busy: false, onSave: async () => true }));
   expect(html).toContain("Go on by itself after a pause");
-  expect(html.match(/type="checkbox"/g)).toHaveLength(2);
-  expect(html.match(/checked=""/g)).toHaveLength(1);
+  expect(html.match(/role="switch"/g)).toHaveLength(2);
+  expect(html.match(/aria-checked="true"/g)).toHaveLength(1);
 });

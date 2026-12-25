@@ -7,13 +7,14 @@ import { RemoteSkeleton } from "@/components/remote.skeleton.tsx";
 import { useRemoteToasts } from "@/components/remote.toasts.tsx";
 import { RemotesEmpty } from "@/components/remotes.empty.tsx";
 import { RemotesFilterBar, RemotesSummaryStrip } from "@/components/remotes.summary.tsx";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { fetchNodes, type NodeSummary } from "@/lib/nodes.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
 import { useRemotesStream } from "@/lib/remotes.client.ts";
 import { remotesLine, summarize, visibleRemotes, type RemoteFilter } from "@/lib/remotes.view.ts";
+import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
 /** A burst of stream pushes (one per probe or state change) makes one reload of the list this long after the last. */
 export const PUSH_RELOAD_DEBOUNCE_MS = 1_000;
@@ -21,8 +22,7 @@ export const PUSH_RELOAD_DEBOUNCE_MS = 1_000;
 export const LIST_POLL_MS = 60_000;
 const SKELETONS = 3;
 
-const DESCRIPTION = "Remote machines that report to this one, and the tunnel that opens their dashboard here. Their reports are text they wrote, shown as data.";
-const header = (line?: string) => <PageHeader icon={NAV_ICON.nodes} title="Remotes" description={line ?? DESCRIPTION} />;
+const header = (line?: string) => <PageHeader icon={NAV_ICON.nodes} title="Remotes" description={line ?? REMOTES_SAY().description} />;
 
 /** `#/remotes` (`#/nodes` too): the remote machines as collapsed cards under a summary and a sticky search; it follows the engine's stream, so there is no Refresh. On a tunnelled dashboard it says remotes are managed from the laptop. */
 export function RemotesPage({ dataVersion }: { dataVersion: number }) {
@@ -59,18 +59,20 @@ function RemotesBoard({ dataVersion }: { dataVersion: number }) {
   const shown = useMemo(() => (nodes ? visibleRemotes(nodes, tunnels, query, filter) : []), [nodes, tunnels, query, filter]);
   const summary = useMemo(() => summarize(nodes ?? []), [nodes]);
   const attention = useMemo(() => (nodes ? visibleRemotes(nodes, tunnels, "", "attention").length : 0), [nodes, tunnels]);
+  const t = REMOTES_SAY();
 
   if (error && isLocalOnly(error)) return <div className="flex flex-col gap-4">{header()}<RemoteOnly /></div>;
   return (
     <div className="flex flex-col gap-4">
       {header(nodes ? remotesLine(summary) : undefined)}
       {nodes && <RemotesSummaryStrip summary={summary} />}
-      <RemotesFilterBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} onAdd={() => setAdding(true)} shown={shown.length} total={nodes?.length ?? 0} attention={attention} />
+      {/* With no remotes there is nothing to search or filter, and the empty page has the one add button. */}
+      {nodes?.length !== 0 && <RemotesFilterBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} onAdd={() => setAdding(true)} shown={shown.length} total={nodes?.length ?? 0} online={summary.online} attention={attention} />}
       {adding && <RemoteAddWizard notify={notify} onAdded={() => void load()} onClose={() => setAdding(false)} />}
-      {error && !nodes ? <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load remotes", error.message)}</p>
-        : !nodes ? <div role="status" aria-label="Loading remotes" className="flex flex-col gap-2">{Array.from({ length: SKELETONS }, (_, i) => <RemoteSkeleton key={i} />)}</div>
+      {error && !nodes ? <p role="alert" className="text-sm text-tone-danger-fg">{COULDNT()(t.loadWhat, error.message)}</p>
+        : !nodes ? <div role="status" aria-label={t.loading} className="flex flex-col gap-2">{Array.from({ length: SKELETONS }, (_, i) => <RemoteSkeleton key={i} />)}</div>
         : nodes.length === 0 ? (adding ? null : <RemotesEmpty onAdd={() => setAdding(true)} />)
-        : shown.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">No remote matches. Clear the search or pick All.</p>
+        : shown.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t.noMatch}</p>
         : <ul className="flex flex-col gap-2">{shown.map((n) => <RemoteCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} forwards={forwards ? (forwards.get(n.name) ?? []) : null} notify={notify} onChanged={() => void load()} />)}</ul>}
       {toasts}
     </div>

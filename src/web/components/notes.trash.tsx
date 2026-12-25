@@ -6,7 +6,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { empty: "The trash is empty.", list: "Deleted notes", changed: (when: string) => `Last changed ${when}`, restore: "Restore" },
-  { empty: "Sampah kosong.", list: "Catatan terhapus", changed: (when) => `Terakhir diubah: ${when}`, restore: "Pulihkan" },
+  { empty: "Trash kosong.", list: "Catatan terhapus", changed: (when) => `Terakhir diubah: ${when}`, restore: "Pulihkan" },
 );
 
 /** Deleted notes: Restore brings one back to the list. */

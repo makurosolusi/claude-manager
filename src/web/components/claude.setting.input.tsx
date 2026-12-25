@@ -6,7 +6,8 @@ import { Switch } from "@/components/claude.ui.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { controlFor } from "@/lib/claude.setting.control.ts";
-import { CLAUDE_DEFAULT, optionLabel } from "@/lib/claude.settings.catalog.ts";
+import { optionLabel } from "@/lib/claude.settings.catalog.ts";
+import { DEFAULT_SAY, SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
 
 /**
  * The one control for a setting, chosen by its type: switch (boolean), radio (enum of up to four) or select (more),
@@ -21,7 +22,7 @@ export function SettingControl({ name, kind, spec, draft, busy, onChange }: {
     return (
       <span className="flex items-center gap-2 text-sm">
         <Switch on={draft === true} label={name} busy={busy} onToggle={() => onChange(draft !== true)} />
-        <span aria-hidden>{draft === true ? "On" : "Off"}</span>
+        <span aria-hidden>{draft === true ? SETTINGS_SAY().on : SETTINGS_SAY().off}</span>
       </span>
     );
   }
@@ -39,7 +40,7 @@ export function SettingControl({ name, kind, spec, draft, busy, onChange }: {
   if (kind.type === "enum") {
     return (
       <Select label={name} value={String(draft)} disabled={busy} onChange={(e) => onChange(e.target.value)}>
-        <option value="">{CLAUDE_DEFAULT}</option>
+        <option value="">{DEFAULT_SAY().claudeDefault}</option>
         {kind.values.map((v) => <option key={v} value={v} title={v}>{optionLabel(name, v) ?? v}</option>)}
       </Select>
     );

@@ -114,11 +114,14 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 | Need | Shared part (`src/web/components/`) | Pattern it follows |
 |---|---|---|
 | Pagination | `Pager` (cards), `TablePagination` (tables), both drawn by `pagination.tsx` | Previous, clickable page numbers, next; current page filled and `aria-current="page"`; "…" jumps 5 pages |
-| Filter chips | No shared part yet; follow `FilterChips` (`requests.chips.tsx`) | Toggle buttons with `aria-pressed` and counts |
+| On/off switch | `Switch` (`ui/switch.tsx`) | Radix/shadcn Switch: `role="switch"`, busy spinner, reason when disabled, 44 px touch area |
+| Filter chips | `FilterChips` (`filter.chips.tsx`), one choice | Toggle buttons with `aria-pressed` and counts; nothing when there is nothing to filter |
+| Search box | `SearchField` (`search.field.tsx`) | `type="search"` with icon and clear button; Esc clears |
+| Sort or choose one | `ChoiceMenu` (`choice.menu.tsx`) | Menu button: current choice checked, arrow keys, Esc and Tab close it |
 | Row with a "⋯" menu | `CardActions` (`card.actions.tsx`) | One main action, the rest in an overflow menu |
 | Tabs | `ui/tabs.tsx` | ARIA tabs with arrow keys |
 | Dialog | `ConfirmDialog`, native `<dialog>` | Modal: Esc closes, focus returns |
-| Popover | `ui/popover.tsx` | Opens from a button, closes on Esc and outside click |
+| Popover | `ui/popover.tsx` | Opens from a button and takes focus; arrows, Home, End move in lists; Esc and outside click close; follows its button |
 | Tooltip | `ui/tooltip.tsx` | Shows on hover and focus |
 | Toast with Undo | `UndoToast` (`workspace.toast.tsx`), `NoticeBar` | Snackbar with one Undo |
 | Table | `DataTable`, `ui/table.tsx` | Sortable headers, pagination below |
@@ -158,6 +161,10 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 - **Labels.** Every input has a visible `<label>` or `aria-label`. Placeholder text is not a label (3.3.2, 1.3.1). Icon-only buttons need `aria-label`, and decorative icons need `aria-hidden`.
 - **Status changes.** Announce them with `role="status"` / `aria-live="polite"`, or `role="alert"` for errors (4.1.3). `NoticeBar` already does. Do not move focus for a plain notice.
 - **Motion.** Respect `prefers-reduced-motion`. Use `motion-safe:` or `motion-reduce:` on transitions and animation. Nothing flashes more than 3 times a second.
+  - Live status keeps one fixed slot; only its content changes.
+  - No size or presence depends on scroll position.
+  - Whole blocks move through `lib/move.ts`; never streamed text or history.
+  - Hero only with a visible origin and destination; motion never blocks input.
 - **Errors.** Identify the field in text, not only with a red border (3.3.1), and keep `aria-invalid` and a described-by message together.
 - Don't use hover as the only way to reach a function (1.4.13, 2.5.1).
 

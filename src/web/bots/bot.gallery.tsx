@@ -1,7 +1,7 @@
 import { useState, type CSSProperties, type ReactNode } from "react";
 import { BOT_DESIGN, BOT_IDS, BOT_LABEL, botRef, type BotColor, type BotId } from "./bots.catalog.ts";
 import { BotFace } from "./bot.face.tsx";
-import { BotSwatches, Choice } from "./bot.picker.tsx";
+import { BotSwatches, Choice, GALLERY_WORDS, type GalleryWords } from "./bot.picker.tsx";
 
 export const GALLERY_SIZES = [40, 96, 160] as const;
 type Size = (typeof GALLERY_SIZES)[number];
@@ -59,7 +59,7 @@ export function BotGrid({ color, size, theme, picked, onPick }: { color: BotColo
  * a size toggle and a forced light/dark preview. Clicking a bot copies its `bot:<id>:<colour>` ref; `onUse` adds a
  * "Use for an agent…" action for the picked bot.
  */
-export function BotGallery({ onUse, useLabel = "Use for an agent…" }: { onUse?: (ref: string) => void; useLabel?: string }) {
+export function BotGallery({ onUse, say = GALLERY_WORDS, useLabel = say.useLabel }: { onUse?: (ref: string) => void; say?: GalleryWords; useLabel?: string }) {
   const [color, setColor] = useState<BotColor | "own">("own");
   const [size, setSize] = useState<Size>(96);
   const [theme, setTheme] = useState<Theme>("page");
@@ -71,21 +71,21 @@ export function BotGallery({ onUse, useLabel = "Use for an agent…" }: { onUse?
   return (
     <div className="flex min-w-0 flex-col gap-4">
       <div className="flex flex-col gap-3">
-        <BotSwatches name="gallery-color" value={color} onChange={setColor} own />
+        <BotSwatches name="gallery-color" value={color} onChange={setColor} own say={say} />
         <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <Group label="Size">
+          <Group label={say.size}>
             {GALLERY_SIZES.map((s) => <Choice key={s} name="gallery-size" checked={size === s} label={`${s} px`} onSelect={() => setSize(s)} className="h-11 min-w-11"><span className="px-3 text-sm">{s}</span></Choice>)}
           </Group>
-          <Group label="Preview">
-            {(["page", "light", "dark"] as const).map((t) => <Choice key={t} name="gallery-theme" checked={theme === t} label={t === "page" ? "Page theme" : `${t} theme`} onSelect={() => setTheme(t)} className="h-11 min-w-11"><span className="px-3 text-sm capitalize">{t}</span></Choice>)}
+          <Group label={say.preview}>
+            {(["page", "light", "dark"] as const).map((t) => <Choice key={t} name="gallery-theme" checked={theme === t} label={t === "page" ? say.pageTheme : say.theme(say.themeName[t])} onSelect={() => setTheme(t)} className="h-11 min-w-11"><span className="px-3 text-sm capitalize">{say.themeName[t]}</span></Choice>)}
           </Group>
         </div>
       </div>
       <p role="status" className="flex min-h-11 flex-wrap items-center gap-3 text-sm">
         {picked ? <>
-          <span>{picked.copied ? "Copied" : "Ref"} <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{picked.ref}</code></span>
+          <span>{picked.copied ? say.copied : "Ref"} <code className="rounded bg-muted px-1.5 py-0.5 font-mono">{picked.ref}</code></span>
           {onUse && <button type="button" onClick={() => onUse(picked.ref)} className="inline-flex min-h-11 items-center rounded-md border px-3 font-medium hover:bg-muted">{useLabel}</button>}
-        </> : <span className="text-muted-foreground">Click a bot to copy its ref.</span>}
+        </> : <span className="text-muted-foreground">{say.clickToCopy}</span>}
       </p>
       <BotGrid color={color} size={size} theme={theme} picked={picked?.id} onPick={pick} />
     </div>

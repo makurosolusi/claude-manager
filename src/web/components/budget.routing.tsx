@@ -1,14 +1,32 @@
 import { useId } from "react";
 import type { RoutingMode } from "../../config/config.smart.ts";
-import { CHECK_BOX, CHECK_ROW, FIELD_ROW, Panel, SELECT } from "@/components/budget.panel.tsx";
+import { FIELD_ROW, Panel, SELECT, useSaved } from "@/components/budget.panel.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
 import type { SmartPatch } from "@/lib/smart.client.ts";
+import { words } from "../../lang/lang.ts";
 
-const MODES: { value: RoutingMode; label: string; text: string }[] = [
-  { value: "auto", label: "Auto", text: "Built-in subagents run on cheaper models unless a call names one." },
-  { value: "saver", label: "Saver", text: "Like Auto, and refuses per-call upgrades above the role's tier." },
-  { value: "off", label: "Off", text: "Nothing is rewritten; every subagent runs as asked." },
-];
-export const PLAN_GUARD_TEXT = "Keeps plan mode on the manager's model (stops a hidden Sonnet switch)";
+const SAY = words(
+  {
+    title: "Routing", hint: "Applies to built-in helpers only. The budget never changes it.", mode: "Routing mode", guard: "Plan guard",
+    guardText: "Keeps plan mode on the manager's model (stops a hidden Sonnet switch)",
+    modes: {
+      auto: { label: "Auto", text: "Built-in helpers run on cheaper models unless a call names one." },
+      saver: { label: "Saver", text: "Like Auto, and refuses per-call upgrades above the role's tier." },
+      off: { label: "Off", text: "Nothing is rewritten; every helper runs as asked." },
+    },
+  },
+  {
+    title: "Routing", hint: "Hanya berlaku untuk helper bawaan. Anggaran tidak pernah mengubahnya.", mode: "Mode routing", guard: "Plan guard",
+    guardText: "Plan mode tetap memakai model manager (mencegah pindah diam-diam ke Sonnet)",
+    modes: {
+      auto: { label: "Auto", text: "Helper bawaan memakai model lebih murah, kecuali panggilan menyebut model." },
+      saver: { label: "Hemat", text: "Seperti Auto, dan menolak kenaikan model di atas tier perannya." },
+      off: { label: "Mati", text: "Tidak ada yang diubah; setiap helper berjalan sesuai permintaan." },
+    },
+  },
+);
+const MODES: readonly RoutingMode[] = ["auto", "saver", "off"];
+export const PLAN_GUARD_TEXT = SAY("en").guardText;
 
 interface Props {
   routing: RoutingMode;
@@ -21,21 +39,20 @@ interface Props {
 /** Subagent routing mode and the plan-mode guard; each change saves at once. */
 export function RoutingSettings({ routing, planGuard, readOnly, busy, onSave }: Props) {
   const id = useId();
-  const mode = MODES.find((m) => m.value === routing) ?? MODES[0]!;
+  const { saved, save } = useSaved(onSave);
+  const t = SAY();
+  const mode = MODES.includes(routing) ? routing : "auto";
   return (
-    <Panel title="Routing" hint="Applies to built-in subagents only. The budget never changes it.">
+    <Panel title={t.title} hint={t.hint} saved={saved}>
       <label className={FIELD_ROW}>
-        <span className="w-28 shrink-0">Routing mode</span>
-        <select value={routing} disabled={readOnly || busy} aria-describedby={`${id}-r`} className={SELECT} onChange={(e) => void onSave({ routing: e.target.value as RoutingMode })}>
-          {MODES.map((m) => <option key={m.value} value={m.value}>{m.label}</option>)}
+        <span className="w-28 shrink-0">{t.mode}</span>
+        <select value={routing} disabled={readOnly || busy} aria-describedby={`${id}-r`} className={SELECT} onChange={(e) => void save({ routing: e.target.value as RoutingMode })}>
+          {MODES.map((m) => <option key={m} value={m}>{t.modes[m].label}</option>)}
         </select>
       </label>
-      <p id={`${id}-r`} className="text-xs text-muted-foreground">{mode.text}</p>
-      <label className={CHECK_ROW}>
-        <input type="checkbox" checked={planGuard} disabled={readOnly || busy} aria-describedby={`${id}-g`} className={CHECK_BOX} onChange={(e) => void onSave({ planGuard: e.target.checked })} />
-        Plan guard
-      </label>
-      <p id={`${id}-g`} className="text-xs text-muted-foreground">{PLAN_GUARD_TEXT}</p>
+      <p id={`${id}-r`} className="text-xs text-muted-foreground">{t.modes[mode].text}</p>
+      <Switch showLabel label={t.guard} checked={planGuard} disabled={readOnly} busy={busy} onCheckedChange={(on) => void save({ planGuard: on })} />
+      <p className="text-xs text-muted-foreground">{t.guardText}</p>
     </Panel>
   );
 }

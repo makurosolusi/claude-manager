@@ -56,6 +56,10 @@ test("model calls and problems draw in both languages", () => {
   expect(html(problem)).toContain("Catatan teknis");
   expect(html(model)).toContain("Hasil tidak diketahui");
   expect(html(problem)).toContain("Kendala kecil, 3 kali");
+  // A plain sentence first; the raw error is folded away until asked for.
+  expect(html(problem)).toContain("Ada yang tidak berjalan semestinya di aplikasi latar.");
+  expect(html(problem)).toMatch(/<details[^>]*><summary[\s\S]*disk slow[\s\S]*<\/details>/);
+  expect(html(problem)).not.toMatch(/<details[^>]* open/);
 });
 
 test("steps are named in plain words", () => {

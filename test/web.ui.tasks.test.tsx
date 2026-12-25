@@ -11,9 +11,10 @@ describe("tasks and work overview (phase C)", () => {
   });
   test("an unnamed local manager shows its persona and project, not an id slice", () => {
     const m = { id: "0aaec48d-4a2a", name: null, agent: "manager", cwd: "/work/shop-web", board: null } as unknown as ManagerRow;
-    const name = mergeOverview([m], [])[0]!.name;
-    expect(name).toContain("shop-web");
-    expect(name).not.toContain("0aaec48d");
+    const row = mergeOverview([m], [])[0]!;
+    expect(row.project).toBe("shop-web");
+    expect(row.name).not.toContain("shop-web");
+    expect(row.name).not.toContain("0aaec48d");
     expect(mergeOverview([{ ...m, name: "Shop chat" } as ManagerRow], [])[0]!.name).toBe("Shop chat");
   });
 });

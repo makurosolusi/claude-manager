@@ -1,6 +1,6 @@
 // Where he was reading in a chat, kept per chat in this browser, so coming back continues there. A place is a few rows of the chat with how
 // far each stood from the top of the view: rows have no fixed height, and some have another id once the chat went to sleep.
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Loaded } from "./chat.locate.ts";
 import { parseHash } from "./hash.route.ts";
 import { AT_BOTTOM_PX, isAtBottom } from "./stick.bottom.ts";
@@ -60,6 +60,21 @@ export function useChatPlace(chatId: string, scroll: Scroll, o: { ready: boolean
   const [linked] = useState(() => parseHash(location.hash).params.has("locate"));
   const now = useRef(o);
   now.current = o;
+  /** The place as he left it. `over`: this opening is settled; `held`: the view was already put there. */
+  const kept = useRef<{ chat: string; place: ChatPlace | null; over: boolean; held: boolean } | null>(null);
+  if (kept.current?.chat !== chatId) kept.current = { chat: chatId, place: readPlace(chatId), over: false, held: false };
+  const onPage = (place: ChatPlace) => place.rows.some(([id]) => document.getElementById(id));
+  const back = () => !!kept.current!.place && comesBack(kept.current!.place, { linked, unread: now.current.unread(), answer: now.current.answer });
+  const restore = (place: ChatPlace) => scroll.hold((el) => placeTop(place, el, (id) => document.getElementById(id)));
+  // A row of the place is already on the page: stand there before it is painted. `ready` only comes after a paint of the end.
+  useLayoutEffect(() => {
+    const k = kept.current!;
+    if (k.over || !k.place || !scroll.ref.current || !onPage(k.place)) return;
+    k.over = true;
+    if (!back()) return;
+    k.held = true;
+    restore(k.place);
+  });
   useEffect(() => {
     const box = scroll.ref.current;
     if (!o.ready || !box) return;
@@ -74,15 +89,15 @@ export function useChatPlace(chatId: string, scroll: Scroll, o: { ready: boolean
       timer ??= setTimeout(write, SAVE_MS);
     };
     box.addEventListener("scroll", onScroll, { passive: true });
-    const place = readPlace(chatId);
+    const { place, held } = kept.current!;
+    kept.current!.over = true;
     void (async () => {
-      if (place && comesBack(place, { linked, unread: now.current.unread(), answer: now.current.answer })) {
-        const there = () => place.rows.some(([id]) => document.getElementById(id));
-        for (let page = 0; live && !there() && page < BACK_PAGES; page++) {
+      if (place && !held && back()) {
+        for (let page = 0; live && !onPage(place) && page < BACK_PAGES; page++) {
           if ((await now.current.loadEarlier()) !== true) break;
           await new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done())));
         }
-        if (live && there()) scroll.hold((el) => placeTop(place, el, (id) => document.getElementById(id)));
+        if (live && onPage(place)) restore(place);
       }
       keeps = true;
     })();

@@ -31,7 +31,7 @@ export const AUTOPILOT_SAY = words(
     stale: "Settings changed since this page loaded.", settings: "Manager settings",
   },
   {
-    help: "Menghidupkan kembali manager dan membereskan sisa kerja agen.",
+    help: "Menghidupkan kembali manager dan membereskan sisa kerja agent.",
     detail: "Kalau aktif, manager yang terputus karena layanan latar aplikasi dimulai ulang akan lanjut sendiri, yang terus-menerus gagal dicoba lagi setelah jeda, dan pengingat proyek yang jatuh tempo membangunkan manager-nya. Manager yang dijeda karena anggaran tetap dijeda.",
     stale: "Pengaturan sudah berubah sejak halaman ini dibuka.", settings: "Pengaturan manager",
   },
@@ -50,9 +50,9 @@ export const PROFILE_SAY = words(
     goodFor: "Good for", rules: "Division rules",
   },
   {
-    back: "Agents", readOnly: "Hanya bisa dilihat: aturan dan timnya diatur di halaman divisi.", open: (name) => `Buka ${name}`,
-    handOff: (who) => `Kepada siapa ${who} bisa membagi pekerjaan`, noTeam: "Belum ada anggota tim", addAgents: "Tambahkan agen di halaman divisi.",
+    back: "Agents", readOnly: "Hanya bisa dilihat: aturan dan timnya diatur di halaman division.", open: (name) => `Buka ${name}`,
+    handOff: (who) => `Kepada siapa ${who} bisa membagi pekerjaan`, noTeam: "Belum ada anggota tim", addAgents: "Tambahkan agent di halaman division.",
     running: "Manager yang berjalan", notRunning: (who) => `${who} sedang tidak berjalan`, startOne: (team) => `Mulai manager di ${team} untuk memberinya pekerjaan.`,
-    goodFor: "Cocok untuk", rules: "Aturan divisi",
+    goodFor: "Cocok untuk", rules: "Aturan division",
   },
 );

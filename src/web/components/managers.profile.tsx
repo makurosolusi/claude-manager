@@ -15,10 +15,11 @@ import { botName, personaFor, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { personaText } from "@/lib/persona.text.ts";
-import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
+import { privacyHidden } from "@/lib/privacy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 import { useNow } from "@/lib/now.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 
 interface Props {
   /** The division whose manager this page is about (its `agent` is `<id>-manager`). */
@@ -48,7 +49,7 @@ export function ManagerProfile({ team, teams, tick }: Props) {
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 id="mp-name" className="text-2xl font-semibold tracking-[-0.01em]">{f.nickname}</h1>
           <p className="text-sm text-muted-foreground">{f.line}{persona.title !== "Custom agent" ? ` · ${text.title}` : ""}</p>
-          {team.purpose && <p className="max-w-prose text-sm">{team.purpose}</p>}
+          {team.purpose && <p className="max-w-prose text-sm">{purposeText(team)}</p>}
           <span className="flex flex-wrap items-center gap-2"><TeamChip name={team.name} team={team} /><span className="text-xs text-muted-foreground">{t.readOnly}</span></span>
         </div>
         <a href={division} className={cn(buttonVariants(), "max-sm:w-full max-sm:min-h-11")}>{t.open(team.name)}</a>
@@ -67,7 +68,7 @@ export function ManagerProfile({ team, teams, tick }: Props) {
                   const s = managerStatus(m, now, m.workers ?? 0);
                   return (
                     <li key={m.id} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
-                      <BotIdentity name={f.role} manager size="md" label={callNameOf(m, f.nickname)} line={m.name ?? projectOf(m.cwd) ?? PRIVACY_HIDDEN} presence={presenceOf(s.key)} act={actOfStatus(s)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
+                      <BotIdentity name={f.role} manager size="md" label={callNameOf(m, f.nickname)} line={m.name ?? projectOf(m.cwd) ?? privacyHidden()} presence={presenceOf(s.key)} act={actOfStatus(s)} href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} />
                       <StatusPill status={s} mark={false} />
                     </li>
                   );

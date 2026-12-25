@@ -74,6 +74,6 @@ test("the switch renders with its help text, and is disabled read-only", () => {
   expect(html(false)).toContain("Autopilot");
   expect(html(false)).toContain(AUTOPILOT_HELP);
   expect(html(false)).toContain("max-sm:min-h-11");
-  expect(html(false)).not.toContain("disabled");
-  expect(html(true)).toContain("disabled");
+  expect(html(false)).not.toContain('disabled=""');
+  expect(html(true)).toContain('disabled=""');
 });

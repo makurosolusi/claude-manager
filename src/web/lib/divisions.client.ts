@@ -2,7 +2,7 @@ import type { DivisionCreateBody, DivisionsResponse, DivisionView } from "../../
 import { holdNotice, type Notice } from "./agent.write.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { copyBody } from "./divisions.list.ts";
-import { STALE_TEXT } from "./divisions.view.ts";
+import { DIV_SAY } from "./divisions.words.ts";
 import { fmtProject } from "./format.ts";
 
 const BASE = "/api/divisions";
@@ -21,17 +21,17 @@ export type DivisionWrite = <R extends { etag: string }>(work: (etag: string) =>
 
 /** Makes `path` default to the division; resolves false when it failed. */
 export const addProject = (onWrite: DivisionWrite, d: Pick<DivisionView, "id" | "name">, path: string): Promise<boolean> =>
-  onWrite((etag) => changeProjects(d.id, { add: path }, etag), () => ({ tone: "success", text: `New managers in ${fmtProject(path)} now start in ${d.name}.` }));
+  onWrite((etag) => changeProjects(d.id, { add: path }, etag), () => ({ tone: "success", text: DIV_SAY().nowStarts(fmtProject(path), d.name) }));
 
 /** Stops `path` defaulting to the division; the notice carries Undo, which adds it back. */
 export const removeProject = (onWrite: DivisionWrite, d: Pick<DivisionView, "id" | "name">, path: string): Promise<boolean> =>
   onWrite((etag) => changeProjects(d.id, { remove: path }, etag), () => ({
-    tone: "success", text: `${fmtProject(path)} no longer opens ${d.name}.`, undo: () => void addProject(onWrite, d, path),
+    tone: "success", text: DIV_SAY().noLongerOpens(fmtProject(path), d.name),undo: () => void addProject(onWrite, d, path),
   }));
 
 /** A failed division write as page text; `reload` is set for a 412 (someone else changed the config). */
 export function divisionFailure(err: unknown): { text: string; reload: boolean } {
-  if (err instanceof ApiWriteError) return err.status === 412 ? { text: STALE_TEXT, reload: true } : { text: err.serverMessage, reload: false };
+  if (err instanceof ApiWriteError) return err.status === 412 ? { text: DIV_SAY().stale, reload: true } : { text: err.serverMessage, reload: false };
   return { text: err instanceof Error ? err.message : String(err), reload: false };
 }
 
@@ -39,6 +39,6 @@ export function divisionFailure(err: unknown): { text: string; reload: boolean }
 export async function duplicateDivision(d: DivisionView, data: Pick<DivisionsResponse, "items" | "etag">): Promise<void> {
   const body = copyBody(d, new Set(data.items.map((x) => x.id)), new Set(data.items.map((x) => x.name)));
   await createDivision(body, data.etag);
-  holdNotice({ tone: "success", text: `Created ${body.name}, a copy of ${d.name}.` }, `/divisions/${body.id}`);
+  holdNotice({ tone: "success", text: DIV_SAY().copied(body.name!, d.name) }, `/divisions/${body.id}`);
   location.hash = `#/divisions/${encodeURIComponent(body.id)}`;
 }

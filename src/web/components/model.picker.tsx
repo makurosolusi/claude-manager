@@ -5,7 +5,7 @@ import { FAMILY_CLASSES, TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { FAMILY_LABEL, type ModelFamily } from "@/lib/model.tier.ts";
-import { fmtPrice, groupByFamily, isNewer, LATEST_MODEL as LATEST, validateModelId } from "@/lib/tier.models.ts";
+import { fmtPrice, groupByFamily, isNewer, LATEST_MODEL as LATEST, per30d, validateModelId } from "@/lib/tier.models.ts";
 
 const FOCUS = "focus-ring";
 const MIN = "−";
@@ -35,7 +35,7 @@ function Delta({ id, current, estimate }: { id: string; current: string; estimat
   const diff = base == null ? null : cost - base;
   return (
     <span className="ml-auto text-xs whitespace-nowrap tabular-nums">
-      {`≈ ${fmtUsd(cost)} / 30d`}
+      {`≈ ${per30d(fmtUsd(cost))}`}
       {diff != null && id !== current && (
         <span className={cn("ml-1", TONE_CLASSES[diff <= 0 ? "success" : "warning"].text)}>
           {`(${diff <= 0 ? MIN : "+"}${fmtUsd(Math.abs(diff))})`}

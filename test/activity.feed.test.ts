@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { daySections, FEED_SOURCES, type FeedItem, fromAnswers, fromReminders, fromWork, mergeFeed, mergeFirstPage, shownSources, type SourceState, toggleShown } from "../src/web/lib/activity.feed.ts";
+import { daySections, type FeedItem, fromAnswers, fromReminders, fromWork, groupProblems, mergeFeed, mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
 import type { HistoryLine } from "../src/web/lib/reminders.client.ts";
 
 const line = (at: string, id = "r1"): HistoryLine => ({ at, by: "owner", op: "add", id });
@@ -48,17 +48,24 @@ test("work rows sort into the feed by last activity, and a refreshed first page 
   expect(mergeFirstPage([{ id: "a", v: 1 }, { id: "b", v: 1 }], [{ id: "c", v: 2 }, { id: "a", v: 2 }], id)).toEqual([{ id: "c", v: 2 }, { id: "a", v: 2 }, { id: "b", v: 1 }]);
 });
 
+test("equal problems become one row, the newest, with their times added up", () => {
+  const problem = (id: string, h: number, text: string, times: number, where: "host" | "dashboard" = "host") => ({ kind: "problem" as const, id, at: T(h), where, text, times });
+  const rows = groupProblems(fromWork([problem("a", 12, "run 41 failed", 2), problem("b", 11, "disk slow", 1), problem("c", 10, "run 7 failed", 3), problem("d", 9, "run 7 failed", 1, "dashboard")]));
+  expect(rows.map((r) => r.source === "work" && r.item.kind === "problem" && [r.item.id, r.item.times])).toEqual([["a", 5], ["b", 1], ["d", 1]]);
+});
+
+test("failed background calls with one purpose and reason become one row; other calls stay", () => {
+  const call = (id: string, state: "failed" | "ok", purpose: string, why?: string) => ({ kind: "model" as const, id, at: T(9), purpose, why, state, model: "m", costUsd: 0.5 });
+  const rows = groupProblems(fromWork([
+    call("a", "failed", "memory_update", "other"), call("b", "failed", "memory_update", "other"), call("c", "failed", "memory_update", "timeout"),
+    call("d", "ok", "memory_update"), call("e", "ok", "memory_update"), call("f", "failed", "memory_update", "other"),
+  ]));
+  expect(rows.map((r) => r.source === "work" && r.item.kind === "model" && [r.item.id, r.times ?? 1, r.item.costUsd])).toEqual([["a", 3, 1.5], ["c", 1, 0.5], ["d", 1, 0.5], ["e", 1, 0.5]]);
+});
+
 test("answers without a time are left out", () => {
   const row = { id: "a", kind: "policy", at: undefined } as never;
   expect(fromAnswers([row, { id: "b", kind: "approval", at: T(9) } as never]).map((i) => i.key)).toEqual(["a:approval:b"]);
-});
-
-test("?show= picks sources in a fixed order; missing, invalid or empty means all", () => {
-  const all = [...FEED_SOURCES];
-  expect(shownSources(new URLSearchParams("show=reminders,notices"))).toEqual(["notices", "reminders"]);
-  expect(shownSources(new URLSearchParams(""))).toEqual(all);
-  expect(shownSources(new URLSearchParams("show="))).toEqual(all);
-  expect(shownSources(new URLSearchParams("show=nope"))).toEqual(all);
 });
 
 test("daySections cuts by local day with Today and Yesterday labels", () => {
@@ -67,12 +74,4 @@ test("daySections cuts by local day with Today and Yesterday labels", () => {
   const s = daySections(decisions(at(20, 14), at(20, 9), at(19, 20), at(10, 8)), now);
   expect(s.map((d) => [d.label, d.items.length])).toEqual([["Today", 2], ["Yesterday", 1], [s[2]!.label, 1]]);
   expect(s[2]!.label).not.toBe("Today");
-});
-
-test("a chip click from all narrows to that source, then toggles sources in and out, and none left returns to all", () => {
-  expect(toggleShown([...FEED_SOURCES], "decisions")).toBe("decisions");
-  expect(toggleShown(["decisions"], "answers")).toBe("decisions,answers");
-  expect(toggleShown(["decisions", "answers"], "decisions")).toBe("answers");
-  expect(toggleShown(["decisions"], "decisions")).toBeUndefined();
-  expect(toggleShown(["work", "notices", "decisions", "answers"], "reminders")).toBeUndefined();
 });

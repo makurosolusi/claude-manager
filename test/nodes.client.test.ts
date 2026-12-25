@@ -13,10 +13,10 @@ test("statusOf: online, offline and mismatch, with live data winning over the st
   expect(statusOf(row, null).text).toBe("Online");
 });
 
-test("diskText shows a dash when the free disk is unknown", () => {
-  expect(diskText(null)).toBe("—");
-  expect(diskText(undefined)).toBe("—");
-  expect(diskText(0)).not.toBe("—");
+test("diskText says so in words when the free disk is unknown", () => {
+  expect(diskText(null)).toBe("Not reported");
+  expect(diskText(undefined)).toBe("Not reported");
+  expect(diskText(0)).not.toBe("Not reported");
   expect(diskText(5 * 1024 ** 3)).toMatch(/5/);
 });
 

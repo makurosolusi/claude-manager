@@ -8,7 +8,7 @@ const SAY = words(
     note: "Costs · Estimated at public API list prices. This is not your subscription bill.",
   },
   {
-    unpriced: (n) => `${fmtInt(n)} permintaan tanpa harga tidak dihitung`,
+    unpriced: (n) => `${fmtInt(n)} panggilan AI tanpa harga tidak dihitung`,
     note: "Biaya · Perkiraan dari harga resmi API publik. Ini bukan tagihan langganan Anda.",
   },
 );

@@ -5,6 +5,7 @@ import { cacheHitRate } from "@/lib/format.ts";
 import { cacheLevel, sessionStatus } from "@/lib/status.level.ts";
 import { groupBy, type ClientTableOptions } from "@/lib/table.client.ts";
 import { NO_GROUP, type TableSpec } from "@/lib/table.query.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Hash route of the Projects page. */
 export const PROJECTS_PATH = "/projects";
@@ -45,12 +46,16 @@ const dirOf = (display: string) => (display.lastIndexOf("/") > 0 ? display.slice
 /** Folder a project is listed under; a worktree with a known repo sits in its repo's folder, next to the repo. */
 export const folderOf = (r: Pick<ProjectRow, "kind" | "repo" | "parent">): string => (r.kind === "worktree" && r.repo ? dirOf(r.repo) : r.parent);
 
+const SAY = words(
+  { other: "Outside home", temp: "Temporary directories", missing: "Removed folders", home: "Home directory (~)" },
+  { other: "Di luar folder home", temp: "Folder sementara", missing: "Folder yang sudah dihapus", home: "Folder home (~)" },
+);
 /** Named buckets for kinds whose literal parent folder means nothing; each has a fixed label and sorts after folder groups in this order. */
 export const BUCKETS = {
-  other: { label: "Outside home", rank: 1 },
-  temp: { label: "Temporary directories", rank: 2 },
-  missing: { label: "Removed folders", rank: 2 },
-  home: { label: "Home directory (~)", rank: 3 },
+  other: { get label() { return SAY().other; }, rank: 1 },
+  temp: { get label() { return SAY().temp; }, rank: 2 },
+  missing: { get label() { return SAY().missing; }, rank: 2 },
+  home: { get label() { return SAY().home; }, rank: 3 },
 } as const;
 type BucketKind = keyof typeof BUCKETS;
 

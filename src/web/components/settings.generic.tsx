@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { CHECK_BOX, SELECT } from "@/components/budget.panel.tsx";
+import { SELECT } from "@/components/budget.panel.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { LanguagePicker } from "@/components/language.picker.tsx";
 import { AddDevicesFirst,BIND_KEYS, BindApply } from "@/components/settings.bind.apply.tsx";
@@ -26,7 +27,7 @@ const SAY = words(
     } satisfies Record<RowLock, string>,
     advanced: "Advanced",
     onComputer: (labels: string | null) => `${labels === null ? "These settings are" : `${labels} are`} changed on the computer that runs claude-manager, not from this device.`,
-    follow: "Follow my messages", on: "On", off: "Off", hidden: "Hidden", none: "None", save: "Save",
+    follow: "Follow my messages", hidden: "Hidden", none: "None", save: "Save", saved: "Saved",
     resetTo: (value: string) => `Reset to ${value || "none"}`, reset: "Reset", showing: " Showing the current value.",
     stale: "Settings changed since this page loaded.",
     exposeTitle: "Make the dashboard reachable from other devices?", allow: "Allow",
@@ -40,7 +41,7 @@ const SAY = words(
     },
     advanced: "Lanjutan",
     onComputer: (labels) => `${labels ?? "Pengaturan ini"} diubah di komputer yang menjalankan claude-manager, bukan dari perangkat ini.`,
-    follow: "Ikuti bahasa pesan saya", on: "Nyala", off: "Mati", hidden: "Disembunyikan", none: "Tidak ada", save: "Simpan",
+    follow: "Ikuti bahasa pesan saya", hidden: "Disembunyikan", none: "Tidak ada", save: "Simpan", saved: "Tersimpan",
     resetTo: (value) => `Setel ulang ke ${value || "tidak ada"}`, reset: "Setel ulang", showing: " Menampilkan nilai saat ini.",
     stale: "Pengaturan sudah berubah sejak halaman ini dimuat.",
     exposeTitle: "Buat dashboard bisa dijangkau dari perangkat lain?", allow: "Izinkan",
@@ -48,6 +49,8 @@ const SAY = words(
 );
 
 export const READ_ONLY_NOTE = SAY("en").readOnly;
+/** The same note in the owner's language; call it while drawing. */
+export const readOnlyNote = (): string => SAY().readOnly;
 /** The lock of a row that only a page on the computer itself may change. */
 export const ON_COMPUTER: RowLock = "this-computer";
 export const LOCK_NOTES: Record<RowLock, string> = SAY("en").lock;
@@ -106,6 +109,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
   const id = useId();
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<SaveFailure | null>(null);
+  const [saved, setSaved] = useState(false);
   const [draft, setDraft] = useState(() => draftOf(row));
   const [invalid, setInvalid] = useState<string | null>(null);
   const [confirming, setConfirming] = useState<{ change: SettingChange; text: string } | null>(null);
@@ -116,8 +120,10 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
   const save = async (change: SettingChange) => {
     setBusy(true);
     setFailure(null);
+    setSaved(false);
     try {
       await putSetting(row.key, change, etag);
+      setSaved(true);
       if (language) refreshMeta(); // the interface follows it at once
     } catch (err) {
       setFailure(failureOf(err));
@@ -143,13 +149,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
   if (language) {
     control = <LanguagePicker label={entry.label} none={t.follow} saved={typeof row.value === "string" ? row.value : null} disabled={off} onPick={(code) => void save({ value: code })} />;
   } else if (row.type === "bool") {
-    control = (
-      <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 text-sm sm:min-h-0">
-        <input type="checkbox" role="switch" checked={row.value === true} disabled={off} aria-label={entry.label} className={cn(CHECK_BOX, "accent-primary")}
-          onChange={(e) => void save({ value: e.target.checked })} />
-        <span className="text-muted-foreground">{row.value === true ? t.on : t.off}</span>
-      </label>
-    );
+    control = <Switch showState label={entry.label} checked={row.value === true} disabled={locked} busy={busy} onCheckedChange={(value) => void save({ value })} />;
   } else if (row.values) {
     control = (
       <select aria-label={entry.label} value={String(row.value ?? "")} disabled={off} className={SELECT} onChange={(e) => request({ value: e.target.value })}>
@@ -180,6 +180,7 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
       {row.range && row.type !== "bool" && <span className="text-xs text-fg-subtle tabular-nums">{row.range[0]}–{row.range[1]}</span>}
       {applies && <span className="text-xs text-fg-subtle">{applies}</span>}
       {(row.lock || !write) && !(lockNoted && row.lock === ON_COMPUTER) && <span className="text-xs text-fg-subtle">{row.lock ? t.lock[row.lock] : t.readOnly}</span>}
+      <span role="status" className="text-xs text-muted-foreground empty:hidden">{saved ? t.saved : ""}</span>
       {invalid && <span id={`${id}-err`} role="alert" className="text-xs text-tone-danger-fg">{invalid}</span>}
       {failure && (
         <span role="alert" className="flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg">

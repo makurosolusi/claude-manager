@@ -10,9 +10,10 @@ import { Button } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { MARKET_API, MARKET_PATH } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.words.ts";
+import { SAY as PACK_SAY } from "@/lib/market.publish.words.ts";
 
 const SKELETONS = 6;
-const NO_DIVISIONS = "This market doesn't offer divisions yet";
 
 /** One pack card: the title links to its detail; Hire sits above that link so no controls nest. */
 export function PackCardView({ card, market, onHire }: { card: PackCard; market: string; onHire?: (c: PackCard) => void }) {
@@ -29,13 +30,13 @@ export function PackCardView({ card, market, onHire }: { card: PackCard; market:
       </div>
       <p className="line-clamp-2 min-h-10 text-sm text-muted-foreground">{card.purpose}</p>
       <div className="flex flex-wrap gap-1">
-        <ToneBadge icon={Users}>Manager + {card.members} agent{card.members === 1 ? "" : "s"}</ToneBadge>
+        <ToneBadge icon={Users}>{PACK_SAY().members(card.members)}</ToneBadge>
         <RiskBadge tools={card.tools} />
-        {card.installed && <ToneBadge tone="success">Hired v{card.installed.version}</ToneBadge>}
+        {card.installed && <ToneBadge tone="success">{PACK_SAY().hiredV(card.installed.version)}</ToneBadge>}
       </div>
       {onHire && (
         <div className="mt-auto flex justify-end border-t pt-3">
-          <Button size="sm" aria-label={`Hire ${card.name}`} onClick={() => onHire(card)} className="relative z-10 max-sm:min-h-11"><UserPlus aria-hidden />Hire</Button>
+          <Button size="sm" aria-label={PACK_SAY().hireAria(card.name)} onClick={() => onHire(card)} className="relative z-10 max-sm:min-h-11"><UserPlus aria-hidden />{PACK_SAY().hire}</Button>
         </div>
       )}
     </article>
@@ -46,10 +47,10 @@ export function PackCardView({ card, market, onHire }: { card: PackCard; market:
 export function PackGrid({ items, q, market, onHire }: { items: PackCard[]; q: string; market: string; onHire?: (c: PackCard) => void }) {
   if (items.length === 0) {
     return (
-      <EmptyState icon={SearchX} title={q ? `No divisions match “${q}”` : "This market lists no divisions yet"} action={q ? { label: "Clear search", href: hashHref(MARKET_PATH, { tab: "divisions", market }) } : undefined} />
+      <EmptyState icon={SearchX} title={q ? PACK_SAY().noMatch(q) : PACK_SAY().none} action={q ? { label: PACK_SAY().clearSearch, href: hashHref(MARKET_PATH, { tab: "divisions", market }) } : undefined} />
     );
   }
-  return <ul aria-label="Divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><PackCardView card={c} market={market} onHire={onHire} /></li>)}</ul>;
+  return <ul aria-label="Divisions" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><PackCardView card={c} market={market} onHire={onHire} /></li>)}</ul>;
 }
 
 interface Props { market: string; params: URLSearchParams; dataVersion: number; onHire?: (c: PackCard) => void }
@@ -92,16 +93,16 @@ interface ViewProps {
 /** What the Divisions tab shows for a list state: skeletons, the "no divisions yet" state of an older market, errors, grid and Load more. */
 export function PacksView({ state: first, items, next, busy, moreError, q, market, onHire, onMore, onSearch }: ViewProps) {
   if (first.error && !first.data && isNotFound(first.error)) {
-    return <p role="status" className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{NO_DIVISIONS}. Agents are still available under Browse.</p>;
+    return <p role="status" className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{PACK_SAY().noOffer}. {PACK_SAY().stillBrowse}</p>;
   }
   return (
     <div className="flex flex-col gap-4">
-      <SearchBox q={q} what="divisions" onSearch={onSearch} />
-      {first.loading && !first.data && <div role="status" aria-label="Loading divisions" className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
-      {first.error && !first.data && <Err what="divisions" error={first.error} />}
-      {moreError && <Err what="more divisions" error={moreError} />}
+      <SearchBox q={q} what={SAY().divisionsNoun} onSearch={onSearch} />
+      {first.loading && !first.data && <div role="status" aria-label={PACK_SAY().loadingDivisions} className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
+      {first.error && !first.data && <Err what={PACK_SAY().divisions} error={first.error} />}
+      {moreError && <Err what={PACK_SAY().moreDivisions} error={moreError} />}
       {first.data && <PackGrid items={items} q={q} market={market} onHire={onHire} />}
-      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? "Loading…" : "Load more"}</Button>}
+      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? PACK_SAY().loading : PACK_SAY().loadMore}</Button>}
     </div>
   );
 }

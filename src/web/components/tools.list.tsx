@@ -84,17 +84,23 @@ function Section({ section, open, onToggle, ...rest }: { section: ToolSection; o
   );
 }
 
-/** The tools by what they are for; every section starts open and can be folded. */
-export function ToolsList({ rows, ...rest }: Props) {
-  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
-  const toggle = (id: string) => setClosed((c) => {
-    const next = new Set(c);
-    if (!next.delete(id)) next.add(id);
-    return next;
-  });
+const flip = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => {
+  const next = new Set(set);
+  if (!next.delete(id)) next.add(id);
+  return next;
+};
+
+/**
+ * The tools by what they are for. Sections start closed; while a search or filter narrows the list the rows are the matches, so
+ * their sections start open. What is opened by hand is kept apart from what is closed during a search.
+ */
+export function ToolsList({ rows, filtering = false, ...rest }: Props & { filtering?: boolean }) {
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
-      {toolSections(rows).map((s) => <Section key={s.id} section={s} open={!closed.has(s.id)} onToggle={() => toggle(s.id)} {...rest} />)}
+      {toolSections(rows).map((s) => <Section key={s.id} section={s} open={filtering ? !shut.has(s.id) : opened.has(s.id)}
+        onToggle={() => (filtering ? setShut : setOpened)((set) => flip(set, s.id))} {...rest} />)}
     </div>
   );
 }

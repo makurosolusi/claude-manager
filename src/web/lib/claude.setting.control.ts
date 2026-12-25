@@ -1,6 +1,7 @@
 import type { SettingSpec } from "../../claude/settings.schema.ts";
 import type { EditableKind, WritableScope } from "../../server/claude.types.ts";
 import { catalogEntry } from "@/lib/claude.settings.catalog.ts";
+import { SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
 
 // Which control edits a setting, and how a control's draft turns into the value that is saved. Pure, so it is testable.
 
@@ -54,11 +55,11 @@ export function valueOf(kind: EditableKind, draft: unknown): unknown {
 /** Why a draft can't be saved yet (shown under the control), or null when it can. */
 export function draftError(kind: EditableKind, draft: unknown): string | null {
   if (kind.type === "json" && String(draft).trim() !== "") {
-    try { JSON.parse(String(draft)); } catch (err) { return `Not valid JSON: ${(err as Error).message}`; }
+    try { JSON.parse(String(draft)); } catch (err) { return SETTINGS_SAY().notJson((err as Error).message); }
   }
   if (kind.type === "int" && draft !== "") {
     const n = Number(draft);
-    if (!Number.isInteger(n) || n < kind.min || n > kind.max) return `Enter a whole number from ${kind.min} to ${kind.max}.`;
+    if (!Number.isInteger(n) || n < kind.min || n > kind.max) return SETTINGS_SAY().wholeNumber(kind.min, kind.max);
   }
   return null;
 }

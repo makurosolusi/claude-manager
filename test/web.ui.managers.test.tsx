@@ -33,10 +33,9 @@ describe("managers and remotes (phase C)", () => {
     expect(remotesLine({ remotes: 2, online: 1, unread: 0, blockers: 0 })).toBe("2 remotes · 1 online");
     expect(remotesLine({ remotes: 1, online: 1, unread: 3, blockers: 1 })).toBe("1 remote · 1 online · 1 blocker");
   });
-  test("the Needs attention chip carries a styled count; the search takes the shared control height (D34)", () => {
-    const bar = (attention: number) => html(<RemotesFilterBar query="" onQuery={() => {}} filter="all" onFilter={() => {}} onAdd={() => {}} shown={2} total={2} attention={attention} />);
-    expect(bar(2)).toMatch(/Needs attention<span class="[^"]*rounded-full[^"]*">2<\/span>/);
-    expect(bar(0)).not.toContain("rounded-full");
-    expect(bar(0)).toContain("h-hit");
+  test("the Needs you chip carries its count and is left out at zero", () => {
+    const bar = (attention: number) => html(<RemotesFilterBar query="" onQuery={() => {}} filter="all" onFilter={() => {}} onAdd={() => {}} shown={2} total={2} online={1} attention={attention} />);
+    expect(bar(2)).toMatch(/Needs you<span class="tabular-nums">2<\/span>/);
+    expect(bar(0)).not.toContain("Needs you");
   });
 });

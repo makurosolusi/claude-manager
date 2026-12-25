@@ -5,6 +5,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { bannerOf, getFeedback, FEEDBACK_POLL_MS, type FeedbackView } from "@/lib/feedback.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
+import { FEEDBACK_INBOX_SAY } from "@/lib/feedback.inbox.words.ts";
 
 // The dashboard's feedback banner: it shows only when the saved server address can't be used. A missing token, a paused
 // server or a server that is down never nags: reports wait in the queue and go out by themselves.
@@ -22,7 +23,7 @@ export function FeedbackBannerBar({ view }: { view: Pick<FeedbackView, "queue"> 
         <p>{b.text}</p>
         <p className="mt-1 text-xs">{b.fix}</p>
       </div>
-      <a href={settingsHref("feedback")} className={buttonVariants({ size: "sm", className: BTN })}>Open Feedback settings</a>
+      <a href={settingsHref("feedback")} className={buttonVariants({ size: "sm", className: BTN })}>{FEEDBACK_INBOX_SAY().openSettings}</a>
     </div>
   );
 }

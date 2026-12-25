@@ -3,6 +3,7 @@ import type { AppRow } from "../server/machine.types.ts";
 import type { AppActivity } from "./apps.activity.ts";
 import type { AppGroup } from "./apps.group.ts";
 import { protectedReason, type ProtectCtx } from "./apps.protect.ts";
+import { IDLE_UNITS, suggestReason } from "./reasons.ts";
 
 const MS_PER_MIN = 60_000;
 const GIB = 1024 ** 3;
@@ -28,7 +29,8 @@ export const extraWorkers = (m: MachineLoad, freed: number): number => workerCap
 
 const size = (bytes: number) => (bytes >= GIB ? `${(bytes / GIB).toFixed(1)} GB` : `${Math.round(bytes / MIB)} MB`);
 /** "45 min", "3 h", "2 d". */
-export const fmtIdle = (min: number): string => (min < 60 ? `${Math.round(min)} min` : min < 2880 ? `${Math.round(min / 60)} h` : `${Math.round(min / 1440)} d`);
+export const fmtIdle = (min: number): string =>
+  min < 60 ? `${Math.round(min)} ${IDLE_UNITS.min}` : min < 2880 ? `${Math.round(min / 60)} ${IDLE_UNITS.hour}` : `${Math.round(min / 1440)} ${IDLE_UNITS.day}`;
 
 /** Minutes the app went unused: since it was last in front, or since sampling began, never longer than the app has run. Null with no sampling yet. */
 export function idleMinutes(g: AppGroup, a: AppActivity | null, now: number): number | null {
@@ -49,7 +51,7 @@ export function rankApps(groups: AppGroup[], ctx: ProtectCtx, a: AppActivity | n
     if (!reason && idleMin !== null && idleMin >= MIN_IDLE_MIN && freed >= MIN_FREED_BYTES) {
       const quiet = g.cpu < QUIET_CPU ? WEIGHT.quiet : g.cpu < FAIR_CPU ? WEIGHT.fair : WEIGHT.busy;
       const score = (freed / GIB) * Math.min(1, idleMin / IDLE_FULL_MIN) * quiet;
-      suggest = { score, extraWorkers: extraWorkers(m, freed), why: `${g.app.name} · ${size(g.footprintBytes)} · not used for ${fmtIdle(idleMin)}` };
+      suggest = { score, extraWorkers: extraWorkers(m, freed), why: suggestReason(g.app.name, size(g.footprintBytes), fmtIdle(idleMin)) };
     }
     return {
       asn: g.app.asn, pid: g.app.pid, startedAt: new Date(now - (main?.ageSec ?? 0) * 1000).toISOString(), bundleId: g.app.bundleId ?? "", name: g.app.name,

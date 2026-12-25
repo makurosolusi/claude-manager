@@ -14,7 +14,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
-import type { AgentTab } from "@/lib/agents.owner.ts";
+import { unknownStatusLabel, type AgentTab } from "@/lib/agents.owner.ts";
 import { loadLayout, runAgents, saveLayout, SOURCE_LABEL, type AgentsCtx, type AgentsLayout } from "@/lib/agents.facets.ts";
 import { AGENT_SOURCES, AGENTS_DEFAULT_GROUP, AGENTS_PATH, AGENTS_SPEC, TIER_NONE, TIER_PINNED, agentGroupKey, levelLabel, orderByGroup } from "@/lib/agents.table.ts";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
@@ -50,8 +50,8 @@ const SAY = words(
   },
 );
 const KINDS = ["preset", "custom", "external"], TIERS = ["think", "work", "basic", TIER_PINNED, TIER_NONE];
-const SCOPES = ["user", "project", "both", "none"], STATUSES = ["enabled", "disabled"];
-const opts = (vs: readonly string[]) => vs.map((value) => ({ value, label: SAY().kinds[value] ?? (value === TIER_PINNED ? SAY().pinned : value === "enabled" ? SAY().on : value === "disabled" ? SAY().off : cap(value)), icon: Object.hasOwn(TIER_ICON, value) ? TIER_ICON[value as TierKey] : undefined }));
+const SCOPES = ["user", "project", "both", "none"], STATUSES = ["enabled", "disabled", "unknown"];
+const opts = (vs: readonly string[]) => vs.map((value) => ({ value, label: SAY().kinds[value] ?? (value === TIER_PINNED ? SAY().pinned : value === "enabled" ? SAY().on : value === "disabled" ? SAY().off : value === "unknown" ? unknownStatusLabel() : cap(value)), icon: Object.hasOwn(TIER_ICON, value) ? TIER_ICON[value as TierKey] : undefined }));
 /** Phones: the filter chip row scrolls sideways; its right edge fades so it is clear more chips follow. */
 const CHIPS_FADE = "max-sm:[&_.overflow-x-auto]:[mask-image:linear-gradient(to_right,#000_80%,transparent)] max-sm:[&_.overflow-x-auto]:pr-10";
 

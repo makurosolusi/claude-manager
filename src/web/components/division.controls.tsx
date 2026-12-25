@@ -3,6 +3,7 @@ import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 import type { Layout } from "@/lib/use.layout.pref.ts";
 
 export { menuStep } from "@/components/ui/popover.tsx";
@@ -19,13 +20,14 @@ export function DivisionMenu({ name, items, className }: { name: string; items: 
     : <button key={i.id} type="button" role="menuitem" disabled={i.disabled} className={cn(ITEM, i.destructive && "text-tone-danger-fg")} onClick={(e) => closeMenu(e, i.onSelect ?? (() => {}))}>{i.label}</button>;
   const danger = items.filter((i) => i.destructive);
   if (!items.length) return null;
+  const say = DIV_SAY();
   return (
-    <Popover label={`Actions for ${name}`} align="end" trigger={(t) => (
-      <Button size="icon-sm" variant="ghost" aria-label={`More actions for ${name}`} aria-haspopup="menu" className={cn("max-sm:size-11", className)} {...t}><Ellipsis aria-hidden /></Button>
+    <Popover label={say.actionsFor(name)} align="end" trigger={(t) => (
+      <Button size="icon-sm" variant="ghost" aria-label={say.moreActionsFor(name)} aria-haspopup="menu" className={cn("max-sm:size-11", className)} {...t}><Ellipsis aria-hidden /></Button>
     )}>
-      <div role="menu" aria-label={`Actions for ${name}`} className="flex w-56 flex-col py-1">
+      <div role="menu" aria-label={say.actionsFor(name)} className="flex w-56 flex-col py-1">
         {items.filter((i) => !i.destructive).map(item)}
-        {danger.length > 0 && <div role="group" aria-label="Destructive" className="mt-1 flex flex-col border-t pt-1">{danger.map(item)}</div>}
+        {danger.length > 0 && <div role="group" aria-label={say.destructive}className="mt-1 flex flex-col border-t pt-1">{danger.map(item)}</div>}
       </div>
     </Popover>
   );
@@ -36,5 +38,6 @@ export function LayoutToggle({ value, onChange }: { value: Layout; onChange: (l:
   const btn = (l: Layout, Icon: typeof List, label: string) => (
     <Button size="sm" variant={value === l ? "secondary" : "ghost"} aria-pressed={value === l} className="max-sm:min-h-11" onClick={() => onChange(l)}><Icon aria-hidden />{label}</Button>
   );
-  return <div role="group" aria-label="Layout" className="flex shrink-0 gap-1">{btn("grid", LayoutGrid, "Grid")}{btn("list", List, "List")}</div>;
+  const say = DIV_SAY();
+  return <div role="group" aria-label={say.layout} className="flex shrink-0 gap-1">{btn("grid", LayoutGrid, say.grid)}{btn("list", List, say.list)}</div>;
 }

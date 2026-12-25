@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { FRAME_MS, runTab, startFrames } from "../src/web/lib/tab.status.loop.ts";
 import { countLegible, drawIcon, type Ctx } from "../src/web/lib/tab.status.icon.ts";
 import { tabState, tabStatus, titleFor } from "../src/web/lib/tab.status.ts";
@@ -23,6 +24,12 @@ test("titleFor", () => {
   expect(titleFor({ mode: "idle", count: 0 }, "claude-manager")).toBe("claude-manager");
   expect(titleFor({ mode: "working", count: 3 }, "claude-manager")).toBe("(3) working · claude-manager");
   expect(titleFor({ mode: "needs", count: 2, severity: "red" }, "claude-manager")).toBe("! 2 need you · claude-manager");
+  setCurrentLang("id");
+  try {
+    expect(titleFor({ mode: "needs", count: 3, severity: "amber" }, "claude-manager")).toBe("! 3 menunggu Anda · claude-manager");
+  } finally {
+    setCurrentLang("en");
+  }
 });
 
 function fakeTimers() {

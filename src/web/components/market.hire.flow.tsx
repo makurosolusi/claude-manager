@@ -10,6 +10,7 @@ import { toFailure } from "@/lib/agent.write.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { MARKET_API } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.hire.words.ts";
 
 /** What was hired, for the success toast. */
 export interface Hired { name: string; market: string; divisions: string[] }
@@ -57,7 +58,7 @@ export function HireDialog({ target, etag, onClose, onHired, onNotice, onReload 
 
   return (
     <ConfirmDialog
-      open={!!target && !!preview} busy={busy} confirmDisabled={codeBlocked(!!preview?.code, codeOk)} title={`Install ${preview?.name ?? "agent"}?`} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
+      open={!!target && !!preview} busy={busy} confirmDisabled={codeBlocked(!!preview?.code, codeOk)} title={SAY().installTitle(preview?.name ?? null)} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
       body={preview && (
         <div className="flex flex-col gap-4">
           <MarketHireBody preview={preview} />

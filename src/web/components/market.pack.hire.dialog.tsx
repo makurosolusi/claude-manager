@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button.tsx";
 import type { PackHirePlanView } from "../../server/market.types.ts";
 import { toFailure } from "@/lib/agent.write.ts";
 import { hireFailure, hirePack, previewPackHire, singleFlight } from "@/lib/market.packs.ts";
+import { SAY } from "@/lib/market.publish.words.ts";
 
 export interface PackTarget { market: string; id: string; name: string }
 export interface PackHired { divisionId: string; name: string; hired: number; reused: number; warning: string | null }
@@ -16,7 +17,7 @@ interface Props { target: PackTarget | null; etag: string; onClose: () => void; 
 export function PackHireDialog({ target, etag, onClose, onHired, onReload }: Props) {
   const [busy, setBusy] = useState(false);
   return (
-    <Modal open={!!target} title={`Hire ${target?.name ?? "division"}?`} onClose={() => { if (!busy) onClose(); }} wide>
+    <Modal open={!!target} title={SAY().hireTitle(target?.name ?? null)} onClose={() => { if (!busy) onClose(); }} wide>
       {target && <PackHireForm target={target} etag={etag} busy={busy} onBusy={setBusy} onClose={onClose} onHired={onHired} onReload={onReload} />}
     </Modal>
   );
@@ -65,13 +66,13 @@ export function PackHireForm({ target, etag, busy, onBusy, onClose, onHired, onR
 
   return (
     <form className="flex flex-col gap-4 text-sm" onSubmit={(e) => { e.preventDefault(); if (plan) void confirm(plan, divisionId.trim()); }}>
-      {checking && !plan && <p role="status" className="text-muted-foreground">Checking the pack…</p>}
+      {checking && !plan && <p role="status" className="text-muted-foreground">{SAY().checkingPack}</p>}
       {plan && <PlanBody plan={plan} divisionId={divisionId} onDivisionId={setDivisionId} disabled={busy} />}
       {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onClose}>Cancel</Button>
-        {!plan && !checking && <Button type="button" className="max-sm:min-h-11" onClick={() => void check("")}>Retry</Button>}
-        <Button type="submit" className="max-sm:min-h-11" disabled={!plan || busy || checking || !divisionId.trim()}>{busy ? "Hiring…" : "Hire division"}</Button>
+        <Button type="button" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={onClose}>{SAY().cancel}</Button>
+        {!plan && !checking && <Button type="button" className="max-sm:min-h-11" onClick={() => void check("")}>{SAY().retry}</Button>}
+        <Button type="submit" className="max-sm:min-h-11" disabled={!plan || busy || checking || !divisionId.trim()}>{busy ? SAY().hiring : SAY().hireDivision}</Button>
       </div>
     </form>
   );
@@ -84,9 +85,9 @@ export function PackHiredNotice({ hired, onClose }: { hired: PackHired | null; o
   if (!hired) return null;
   return (
     <Toast tone={hired.warning ? "warning" : "success"} onClose={onClose} autoDismissMs={TOAST_MS}>
-        <p className="font-medium">Hired {hired.name}: {hired.hired} new, {hired.reused} reused</p>
+        <p className="font-medium">{SAY().hired(hired.name, hired.hired, hired.reused)}</p>
         {hired.warning && <p className="text-xs">{hired.warning}</p>}
-        <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={`#/divisions/${encodeURIComponent(hired.divisionId)}`}>Open division</a>
+        <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={`#/divisions/${encodeURIComponent(hired.divisionId)}`}>{SAY().openDivision}</a>
     </Toast>
   );
 }

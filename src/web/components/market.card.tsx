@@ -6,30 +6,31 @@ import { Button } from "@/components/ui/button.tsx";
 import { fmtTokens } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { MARKET_PATH, toolRiskOf } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.words.ts";
 
 /** Installed / Update chips of a card or detail; text, not colour alone. */
 export function InstallChips({ installed }: { installed: AgentCard["installed"] }) {
   if (!installed) return null;
   return (
     <span className="flex flex-wrap gap-1">
-      <ToneBadge tone="success" icon={CircleCheck}>Installed v{installed.version}</ToneBadge>
-      {installed.update && <ToneBadge tone="warning" icon={ArrowUpCircle}>Update available</ToneBadge>}
+      <ToneBadge tone="success" icon={CircleCheck}>{SAY().installed(installed.version)}</ToneBadge>
+      {installed.update && <ToneBadge tone="warning" icon={ArrowUpCircle}>{SAY().update}</ToneBadge>}
     </span>
   );
 }
 
 export const Rating = ({ rating }: { rating: AgentCard["rating"] }) =>
   rating.average === null || rating.count === 0
-    ? <span className="text-muted-foreground">No ratings</span>
+    ? <span className="text-muted-foreground">{SAY().noRatings}</span>
     : <span className="inline-flex items-center gap-1"><Star aria-hidden className="size-3.5 fill-current text-amber-500" />{rating.average.toFixed(1)} <span className="text-muted-foreground">({rating.count})</span></span>;
 
 /** Risk of an agent's tools: high when it can run commands, write files or reach the network. */
 export function RiskBadge({ tools }: { tools: readonly string[] }) {
   const risky = tools.map(toolRiskOf).filter((t) => t.risk === "high");
-  if (tools.length === 0) return <ToneBadge tone="danger" icon={ShieldAlert}>All tools</ToneBadge>;
+  if (tools.length === 0) return <ToneBadge tone="danger" icon={ShieldAlert}>{SAY().allTools}</ToneBadge>;
   return risky.length > 0
-    ? <ToneBadge tone="danger" icon={ShieldAlert} className="max-w-56">Can use {risky.map((t) => t.name).join(", ")}</ToneBadge>
-    : <ToneBadge tone="success" icon={ShieldCheck}>Read-only tools</ToneBadge>;
+    ? <ToneBadge tone="danger" icon={ShieldAlert} className="max-w-56">{SAY().canUse(risky.map((t) => t.name).join(", "))}</ToneBadge>
+    : <ToneBadge tone="success" icon={ShieldCheck}>{SAY().readOnlyTools}</ToneBadge>;
 }
 
 /**
@@ -47,7 +48,7 @@ export function MarketCard({ card, market, onHire, hiring }: { card: AgentCard; 
           </h3>
           <p className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
             <span className="truncate">{card.author.handle}</span>
-            {card.author.verified && <BadgeCheck aria-label="verified author" className="size-3.5 shrink-0 text-tone-info-fg" />}
+            {card.author.verified && <BadgeCheck aria-label={SAY().verified}className="size-3.5 shrink-0 text-tone-info-fg" />}
           </p>
         </div>
       </div>
@@ -56,12 +57,12 @@ export function MarketCard({ card, market, onHire, hiring }: { card: AgentCard; 
       <div className="mt-auto flex items-center justify-between gap-2 border-t pt-3 text-xs">
         <span className="flex items-center gap-3">
           <Rating rating={card.rating} />
-          <span className="inline-flex items-center gap-1" title={`${card.downloads} downloads`}><Download aria-hidden className="size-3.5" />{fmtTokens(card.downloads)}<span className="sr-only"> downloads</span></span>
+          <span className="inline-flex items-center gap-1" title={SAY().downloads(card.downloads)}><Download aria-hidden className="size-3.5" />{fmtTokens(card.downloads)}<span className="sr-only">{SAY().downloadsNoun}</span></span>
         </span>
         {onHire && !card.installed && (
-          <Button size="sm" disabled={hiring} aria-label={`Install ${card.title}`} onClick={() => onHire(card)}
+          <Button size="sm" disabled={hiring} aria-label={SAY().installAria(card.title)}onClick={() => onHire(card)}
             className="relative z-10 max-sm:min-h-11 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100 sm:focus-visible:opacity-100">
-            <UserPlus aria-hidden />{hiring ? "Checking…" : "Install"}
+            <UserPlus aria-hidden />{hiring ? SAY().checking : SAY().install}
           </Button>
         )}
       </div>

@@ -10,6 +10,7 @@ import type { Notice } from "@/lib/agent.write.ts";
 import { toFailure } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { MARKET_API } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.hire.words.ts";
 
 interface ChangeProps {
   /** Local name and whether the market has a newer version. */
@@ -49,19 +50,19 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
   async function confirm() {
     if (!dialog) return;
     if (dialog.kind === "update") {
-      if (dialog.preview.edited && !action) return setError("Choose Keep mine or Take update.");
-      if (dialog.preview.toolsAdded.length > 0 && !accept) return setError("Tick “I accept the new tools” to continue.");
-      if (dialog.preview.codeConsent && !codeOk) return setError("Tick “I've reviewed the code changes” to continue.");
-      if (dialog.downgrade && !olderOk) return setError("Tick “Install the older version” to continue.");
+      if (dialog.preview.edited && !action) return setError(SAY().chooseEdit);
+      if (dialog.preview.toolsAdded.length > 0 && !accept) return setError(SAY().tickTools);
+      if (dialog.preview.codeConsent && !codeOk) return setError(SAY().tickCode);
+      if (dialog.downgrade && !olderOk) return setError(SAY().tickOlder);
     }
     setBusy(true);
     try {
       if (dialog.kind === "update") {
         const r = await sendJson<{ skill_backup?: string }>("POST", `${MARKET_API}/update`, { name: installed.name, version: dialog.preview.to, ...(action ? { action } : {}), acceptNewTools: accept, ...(dialog.preview.codeConsent ? { acceptCodeChange: codeOk } : {}), ...(dialog.downgrade ? { allowDowngrade: olderOk } : {}) }, etag);
-        onNotice({ tone: "success", text: `Updated ${installed.name} to v${dialog.preview.to}.${r?.skill_backup ? ` Your edited skill folder was backed up to ${r.skill_backup}.` : ""}`, live: true });
+        onNotice({ tone: "success", text: SAY().updated(installed.name, dialog.preview.to, r?.skill_backup), live: true });
       } else {
         await sendJson("POST", `${MARKET_API}/fire`, { name: installed.name, force: edited }, etag);
-        onNotice({ tone: "success", text: `Fired ${installed.name}.`, live: true });
+        onNotice({ tone: "success", text: SAY().fired(installed.name), live: true });
       }
       close();
       onReload();
@@ -75,15 +76,15 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
   const element: ReactNode = (
     <ConfirmDialog
       open={!!dialog} busy={busy} destructive={dialog?.kind === "fire"}
-      title={dialog?.kind === "update" ? `Update ${installed.name}?` : `Fire ${installed.name}?`}
+      title={dialog?.kind === "update" ? SAY().updateTitle(installed.name) : SAY().fireTitle(installed.name)}
       confirmDisabled={dialog?.kind === "update" && (codeBlocked(!!dialog.preview.codeConsent, codeOk) || (dialog.downgrade && !olderOk))}
-      confirmLabel={dialog?.kind === "update" ? "Apply update" : edited ? "Fire and back up" : "Fire"}
+      confirmLabel={dialog?.kind === "update" ? SAY().applyUpdate : edited ? SAY().fireBackup : SAY().fire}
       onCancel={close} onConfirm={() => void confirm()}
       body={dialog?.kind === "update" ? (
         <>
           {dialog.downgrade && (
             <label className="mb-3 flex min-h-11 items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 text-tone-danger-fg">
-              <input type="checkbox" checked={olderOk} onChange={(e) => setOlderOk(e.target.checked)} />Install the older version (v{dialog.preview.to}; you have v{dialog.preview.from})
+              <input type="checkbox" checked={olderOk} onChange={(e) => setOlderOk(e.target.checked)} />{SAY().older(dialog.preview.to, dialog.preview.from)}
             </label>
           )}
           <MarketUpdateBody preview={dialog.preview} action={action} onAction={setAction} accept={accept} onAccept={setAccept} codeOk={codeOk} onCodeOk={setCodeOk} error={error} />
@@ -98,8 +99,8 @@ function ChangeButtons(p: ChangeProps) {
   const c = useMarketChange(p);
   return (
     <>
-      {p.installed.update && <Button disabled={c.busy} onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? "Checking…" : "Update"}</Button>}
-      <Button variant="outline" disabled={c.busy} onClick={c.openFire}><Flame aria-hidden />Fire</Button>
+      {p.installed.update && <Button disabled={c.busy} onClick={c.openUpdate}><ArrowUpCircle aria-hidden />{c.busy ? SAY().checking : SAY().update}</Button>}
+      <Button variant="outline" disabled={c.busy} onClick={c.openFire}><Flame aria-hidden />{SAY().fire}</Button>
       {c.dialog}
     </>
   );
@@ -127,7 +128,7 @@ export function MarketActions({ id, market, installed, edited, blockedReason, et
   return (
     <>
       <Button size="lg" disabled={!!target || !!blockedReason} aria-describedby={blockedReason ? "hire-blocked" : undefined} onClick={() => setTarget({ market, id })}>
-        <UserPlus aria-hidden />{target ? "Checking…" : "Hire"}
+        <UserPlus aria-hidden />{target ? SAY().checking : SAY().hire}
       </Button>
       {blockedReason && <p id="hire-blocked" className="basis-full text-sm text-tone-danger-fg">{blockedReason}</p>}
       <HireDialog target={target} etag={etag} onClose={() => setTarget(null)} onHired={(h) => onHired?.(h)} onNotice={onNotice} onReload={onReload} />

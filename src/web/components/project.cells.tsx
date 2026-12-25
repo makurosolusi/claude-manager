@@ -6,15 +6,45 @@ import { CopyButton } from "@/components/agent.copy.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    project: "Project", worktree: "Worktree", temp: "Temp dir", missing: "Removed", home: "Home", other: "Other",
+    projectTip: "A working directory under your home folder",
+    worktreeOf: (repo: string) => `of ${repo}`,
+    worktreeUnknown: "An agent worktree; its repo is unknown",
+    tempTip: "Temporary directory; probably not a real project",
+    missingTip: "The folder no longer exists on disk",
+    homeTip: "Sessions started in the home folder itself",
+    otherTip: "A directory outside your home folder",
+    homeName: "Home directory",
+    copyPath: (name: string) => `Copy path of ${name}`,
+  },
+  {
+    project: "Proyek", worktree: "Worktree", temp: "Sementara", missing: "Dihapus", home: "Home", other: "Lainnya",
+    projectTip: "Folder kerja di dalam folder home Anda",
+    worktreeOf: (repo) => `dari ${repo}`,
+    worktreeUnknown: "Worktree milik agent; repo asalnya tidak diketahui",
+    tempTip: "Folder sementara; mungkin bukan proyek sungguhan",
+    missingTip: "Folder ini sudah tidak ada di disk",
+    homeTip: "Session yang dimulai langsung di folder home",
+    otherTip: "Folder di luar folder home Anda",
+    homeName: "Folder home",
+    copyPath: (name) => `Salin path ${name}`,
+  },
+);
+type KindMeta = { label: string; icon: LucideIcon; tone: ToneKey; tip: (repo: string | null) => string };
+const kind = (key: Exclude<ProjectKind, "worktree">, icon: LucideIcon, tone: ToneKey): KindMeta => ({ get label() { return SAY()[key]; }, icon, tone, tip: () => SAY()[`${key}Tip`] });
 
 /** Badge per non-project kind: label, icon, tone and the tooltip sentence (`repo` completes the worktree one). */
-export const KIND_META: Record<ProjectKind, { label: string; icon: LucideIcon; tone: ToneKey; tip: (repo: string | null) => string }> = {
-  project: { label: "Project", icon: FolderOpen, tone: "success", tip: () => "A working directory under your home folder" },
-  worktree: { label: "Worktree", icon: GitBranch, tone: "info", tip: (repo) => (repo ? `of ${repo}` : "An agent worktree; its repo is unknown") },
-  temp: { label: "Temp dir", icon: Hourglass, tone: "warning", tip: () => "Temporary directory; probably not a real project" },
-  missing: { label: "Removed", icon: Folder, tone: "neutral", tip: () => "The folder no longer exists on disk" },
-  home: { label: "Home", icon: House, tone: "neutral", tip: () => "Sessions started in the home folder itself" },
-  other: { label: "Other", icon: Folder, tone: "neutral", tip: () => "A directory outside your home folder" },
+export const KIND_META: Record<ProjectKind, KindMeta> = {
+  project: kind("project", FolderOpen, "success"),
+  worktree: { get label() { return SAY().worktree; }, icon: GitBranch, tone: "info", tip: (repo) => (repo ? SAY().worktreeOf(repo) : SAY().worktreeUnknown) },
+  temp: kind("temp", Hourglass, "warning"),
+  missing: kind("missing", Folder, "neutral"),
+  home: kind("home", House, "neutral"),
+  other: kind("other", Folder, "neutral"),
 };
 
 /** Kind badge with its tooltip. */
@@ -41,7 +71,7 @@ export function ProjectCell({ r, hideKind = false, via }: { r: ProjectRow; hideK
   return (
     <span className="flex min-w-0 flex-col py-0.5">
       <span className="flex min-w-0 flex-wrap items-center gap-x-2">
-        <span className="max-w-full truncate" title={r.path_display}>{r.kind === "home" ? "Home directory" : r.name}</span>
+        <span className="max-w-full truncate" title={r.path_display}>{r.kind === "home" ? SAY().homeName : r.name}</span>
         {r.kind !== "project" && !hideKind && <KindBadge kind={r.kind} repo={r.repo} />}
       </span>
       <PathText path={r.path_display} />
@@ -51,4 +81,4 @@ export function ProjectCell({ r, hideKind = false, via }: { r: ProjectRow; hideK
 }
 
 /** Copy-path button for a row. */
-export const CopyPath = ({ r }: { r: ProjectRow }) => <CopyButton text={r.project} label={`Copy path of ${r.name}`} />;
+export const CopyPath = ({ r }: { r: ProjectRow }) => <CopyButton text={r.project} label={SAY().copyPath(r.name)} />;

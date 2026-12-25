@@ -2,6 +2,7 @@ import type { DivisionView, PoolAgent } from "../../server/divisions.types.ts";
 import { personaOf } from "../../roles/roles.persona.ts";
 import { changeRoster, type DivisionWrite } from "./divisions.client.ts";
 import { agentsText, jobOf } from "./divisions.view.ts";
+import { DIV_SAY } from "./divisions.words.ts";
 import { hashHref } from "./hash.route.ts";
 
 /** One team member as the Team tab shows it (grid card and list row). */
@@ -38,7 +39,7 @@ export function membersOf(d: Pick<DivisionView, "roster" | "labels">, pool: read
 }
 
 /** Model chip text: the pinned model, else the tier, else "Built-in". */
-export const modelChip = (m: Pick<Member, "tier" | "model" | "builtin">): string => m.model ?? m.tier ?? (m.builtin ? "Built-in" : "Unknown");
+export const modelChip = (m: Pick<Member, "tier" | "model" | "builtin">): string => m.model ?? m.tier ?? (m.builtin ? "Built-in" : DIV_SAY().unknownModel);
 
 /** Members whose name, nickname or job contains `q` (case-insensitive). */
 export function filterMembers(rows: readonly Member[], q: string): Member[] {
@@ -61,11 +62,11 @@ export const agentHref = (name: string): string => hashHref(`/agents/${encodeURI
 /** Title, body and button of the confirm before removing `names` from the division. */
 export function removeConfirm(names: readonly string[], division: string): { title: string; body: string; confirm: string } {
   const who = names.length === 1 ? names[0]! : agentsText(names.length);
-  const they = names.length === 1 ? "it" : "them";
+  const say = DIV_SAY();
   return {
-    title: `Remove ${who} from ${division}?`,
-    body: `Its manager can no longer delegate to ${they}. The agent${names.length === 1 ? " stays" : "s stay"} in your pool.`,
-    confirm: names.length === 1 ? "Remove" : `Remove ${agentsText(names.length)}`,
+    title: say.removeTitle(who, division),
+    body: say.removeBody(names.length),
+    confirm: names.length === 1 ? say.remove : say.removeAgents(names.length),
   };
 }
 
@@ -73,7 +74,7 @@ export function removeConfirm(names: readonly string[], division: string): { tit
 export function removeMembers(onWrite: DivisionWrite, d: Pick<DivisionView, "id" | "name">, names: readonly string[]): Promise<boolean> {
   const who = names.length === 1 ? names[0]! : agentsText(names.length);
   return onWrite((etag) => changeRoster(d.id, { unassign: [...names] }, etag), () => ({
-    tone: "success", text: `Removed ${who} from ${d.name}.`,
-    undo: () => void onWrite((etag) => changeRoster(d.id, { assign: [...names] }, etag), () => ({ tone: "success", text: `${who} ${names.length === 1 ? "is" : "are"} back on ${d.name}.` })),
+    tone: "success", text: DIV_SAY().removed(who, d.name),
+    undo: () => void onWrite((etag) => changeRoster(d.id, { assign: [...names] }, etag), () => ({ tone: "success", text: DIV_SAY().backOn(who, names.length, d.name) })),
   }));
 }

@@ -13,12 +13,12 @@ import { NEXT_SESSION, REMINDER_TEXT_MAX } from "../../reminders/reminder.types.
 
 const SAY = words(
   {
-    placeholder: "Remind me to…", long: (max: number, now: number) => `Keep it under ${max} characters (now ${now}).`, addIt: "add the reminder", label: "New reminder, with an optional time such as tomorrow 9am", options: "More options",
+    placeholder: "Remind me to…", long: (max: number, now: number) => `Keep it under ${max} characters (now ${now}).`, addIt: "add the reminder", label: "New reminder, with an optional time such as tomorrow 9am", options: "All options",
     will: "Will remind", repeat: "Reminds once here. To repeat it, use Remind me in a chat's Overview.", next: "No time found: reminds at your next session.", read: (phrase: string) => `Read “${phrase}” as the time.`,
     adding: "Adding…", add: "Add", couldnt: (what: string, why: string) => couldnt(what, why),
   },
   {
-    placeholder: "Ingatkan saya untuk…", long: (max, now) => `Maksimal ${fmtInt(max)} karakter (sekarang ${fmtInt(now)}).`, addIt: "menambah pengingat", label: "Pengingat baru, bisa dengan waktu, misalnya besok jam 9", options: "Opsi lain",
+    placeholder: "Ingatkan saya untuk…", long: (max, now) => `Maksimal ${fmtInt(max)} karakter (sekarang ${fmtInt(now)}).`, addIt: "menambah pengingat", label: "Pengingat baru, bisa dengan waktu, misalnya besok jam 9", options: "Semua opsi",
     will: "Akan mengingatkan", repeat: "Di sini mengingatkan sekali. Untuk mengulang, pakai Ingatkan saya di Overview sebuah chat.", next: "Waktu tidak ditemukan: diingatkan di sesi Anda berikutnya.", read: (phrase) => `“${phrase}” dibaca sebagai waktu.`,
     adding: "Menambahkan…", add: "Tambah", couldnt: (what, why) => COULDNT("id")(what, why),
   },

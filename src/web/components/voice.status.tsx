@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { CircleCheck, CircleX, Info, LoaderCircle, Mic, Play, type LucideIcon } from "lucide-react";
-import { READ_ONLY_NOTE, SettingGroup } from "@/components/settings.generic.tsx";
+import { readOnlyNote, SettingGroup } from "@/components/settings.generic.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
 import { TalkoverTest } from "@/components/voice.talkover.tsx";
@@ -73,7 +73,7 @@ export function StatusLine({ view, error, disabled, onRetry }: { view: SpeechVie
         {failed ? <Button type="button" variant="outline" className={ACTION} onClick={onRetry}>Try again</Button>
           : fix && !disabled && <Button type="button" className={cn(ACTION, "shrink-0")} onClick={() => void focusSpot(fix.spot)}>{fix.label}</Button>}
       </div>
-      {disabled && <p className="px-4 py-2 text-xs text-muted-foreground">{READ_ONLY_NOTE}</p>}
+      {disabled && <p className="px-4 py-2 text-xs text-muted-foreground">{readOnlyNote()}</p>}
     </section>
   );
 }

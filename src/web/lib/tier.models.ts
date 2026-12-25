@@ -2,6 +2,7 @@ import {
   ALIAS_VALUES, compareVersions as cmp, LATEST_MODEL, MODEL_ID_MAX, MODEL_ID_RE, modelVersion, type ClaudeModelVersion as ModelVersion,
 } from "../../roles/model.ids.ts";
 import { FAMILY_LABEL, modelFamily, normalizeModel, type ModelFamily } from "./model.tier.ts";
+import { words } from "../../lang/lang.ts";
 
 export { compareVersions, LATEST_MODEL, modelVersion } from "../../roles/model.ids.ts";
 
@@ -64,11 +65,42 @@ export function groupByFamily<T extends { id: string; created_at?: string | null
   })).filter((g) => g.items.length > 0);
 }
 
-const rate = (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`;
+const SAY = words(
+  {
+    rate: (n: number) => `$${Number.isInteger(n) ? n : n.toFixed(2)}`,
+    price: (input: string, output: string) => `${input} in · ${output} out / MTok`,
+    noPrice: "Price not known yet",
+    noList: "Model list not checked yet.",
+    builtIn: (failed: string) => `Showing the built-in list${failed ? `; couldn't reach ${failed}` : ""}.`,
+    checked: (when: string) => `Checked ${when}`,
+    notChecked: "Not checked yet",
+    noRoute: "Checking is not available yet.",
+    refreshFailed: (why: string) => `Couldn't check for new models. ${why}`,
+    idRequired: "model id is required", idAlias: (s: string) => `model must be a full model ID, not the alias "${s}"`, idInvalid: (s: string) => `invalid model id "${s}"`,
+    cost: (usd: string) => `${usd} / 30d`,
+  },
+  {
+    rate: (n) => `$${Number.isInteger(n) ? n : n.toFixed(2).replace(".", ",")}`,
+    price: (input, output) => `${input} masuk · ${output} keluar / MTok`,
+    noPrice: "Harga belum diketahui",
+    noList: "List model belum diperiksa.",
+    builtIn: (failed) => `Menampilkan list bawaan${failed ? `; tidak bisa menghubungi ${failed}` : ""}.`,
+    checked: (when) => `Diperiksa ${when}`,
+    notChecked: "Belum diperiksa",
+    noRoute: "Pemeriksaan belum tersedia.",
+    refreshFailed: (why) => `Tidak bisa memeriksa model baru. ${why}`,
+    idRequired: "id model wajib diisi", idAlias: (s) => `model harus berupa ID model lengkap, bukan alias "${s}"`, idInvalid: (s) => `id model "${s}" tidak valid`,
+    cost: (usd) => `${usd} / 30 hari`,
+  },
+);
+
+/** A 30-day cost: "$4 / 30d". */
+export const per30d = (usd: string): string => SAY().cost(usd);
 
 /** `$4 in · $20 out / MTok`, or "Price not known yet" when either rate is missing. */
 export function fmtPrice(input: number | null, output: number | null): string {
-  return input == null || output == null ? "Price not known yet" : `${rate(input)} in · ${rate(output)} out / MTok`;
+  const t = SAY();
+  return input == null || output == null ? t.noPrice : t.price(t.rate(input), t.rate(output));
 }
 
 /** True for the alias words Claude Code accepts instead of a model id. */
@@ -77,10 +109,10 @@ export const isAliasValue = (v: string) => ALIAS_VALUES.includes(v.trim().toLowe
 /** Error text for an invalid tier model, or null when the value is a full pinnable model id or `latest`. */
 export function validateModelId(v: string): string | null {
   const s = v.trim();
-  if (!s) return "model id is required";
+  if (!s) return SAY().idRequired;
   if (s === LATEST_MODEL) return null;
-  if (isAliasValue(s)) return `model must be a full model ID, not the alias "${s}"`;
-  if (s.length > MODEL_ID_MAX || !MODEL_ID_RE.test(s)) return `invalid model id "${s.slice(0, 40)}"`;
+  if (isAliasValue(s)) return SAY().idAlias(s);
+  if (s.length > MODEL_ID_MAX || !MODEL_ID_RE.test(s)) return SAY().idInvalid(s.slice(0, 40));
   return null;
 }
 
@@ -92,14 +124,15 @@ const sourceLabel = (name: string) => SOURCE_LABEL[name.toLowerCase()] ?? name;
 
 /** One plain line about where the model list came from: "Checked 2h ago · Anthropic ✓ OpenRouter ✗", or the built-in list and what failed. */
 export function catalogLine(c: CatalogStatus | undefined, now: number, ago: (iso: string, now: number) => string): string {
-  if (!c) return "Model list not checked yet.";
+  const t = SAY();
+  if (!c) return t.noList;
   const failed = c.sources.filter((s) => !s.ok).map((s) => sourceLabel(s.name));
-  if (c.state === "fallback") return `Showing the built-in list${failed.length ? `; couldn't reach ${failed.join(", ")}` : ""}.`;
-  const when = c.checked_at ? `Checked ${ago(c.checked_at, now)}` : "Not checked yet";
+  if (c.state === "fallback") return t.builtIn(failed.join(", "));
+  const when = c.checked_at ? t.checked(ago(c.checked_at, now)) : t.notChecked;
   const list = c.sources.map((s) => `${sourceLabel(s.name)} ${s.ok ? "✓" : "✗"}`).join(" ");
   return list ? `${when} · ${list}` : when;
 }
 
 /** Text for a failed "Check now": a 404 means this server has no refresh route yet. */
 export const refreshFailureText = (status: number | undefined, message: string): string =>
-  status === 404 ? "Checking is not available yet." : `Couldn't check for new models. ${message}`;
+  status === 404 ? SAY().noRoute : SAY().refreshFailed(message);

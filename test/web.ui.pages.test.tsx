@@ -6,10 +6,10 @@ import { TableToolbar } from "../src/web/components/table.toolbar.tsx";
 const html = (el: React.ReactElement) => renderToStaticMarkup(el);
 
 describe("page adoption of the shared controls", () => {
-  test("the sessions sort is the shared Select, named Sort, with a custom order kept when unknown", () => {
+  test("the sessions sort is the shared ChoiceMenu, named Sort, with a custom order kept when unknown", () => {
     const out = html(<SortSelect value="x:asc" options={[{ value: "a:desc", label: "Newest" }]} onChange={() => {}} />);
-    expect(out).toContain('aria-label="Sort"');
-    expect(out).toContain("h-hit");
+    expect(out).toContain('aria-label="Sort: Custom order"');
+    expect(out).toContain('role="menuitemradio"');
     expect(out).toContain("Custom order");
     expect(out).toContain("Newest");
   });

@@ -114,6 +114,8 @@
   --color-tone-info-fg: var(--tone-info-fg);
   --color-tone-info-bg: var(--tone-info-bg);
   --color-tone-info-border: var(--tone-info-border);
+  --color-switch-on: var(--switch-on);
+  --color-switch-thumb: var(--switch-thumb);
   --color-tone-neutral: var(--tone-neutral);
   --color-tone-neutral-fg: var(--tone-neutral-fg);
   --color-tone-neutral-bg: var(--tone-neutral-bg);
@@ -155,6 +157,8 @@
   --primary-foreground: oklch(0.99 0 0);
   --brand: oklch(0.53 0.19 255);
   --ring: var(--brand);
+  --switch-on: #0169cd; /* the "on" track, the same in light and dark: its white thumb passes 3:1 */
+  --switch-thumb: #ffffff;
   --ok: oklch(0.52 0.14 155);
   --warn: oklch(0.55 0.13 70);
   --destructive: oklch(0.55 0.21 27);

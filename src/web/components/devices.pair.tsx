@@ -2,6 +2,24 @@ import { useMemo, useState } from "react";
 import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { pairLink, type PairCode } from "@/lib/devices.add.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    expired: "That code has expired. Press Add a device for a new one.", which: "Which network is the other device on?",
+    qr: "QR code that opens the dashboard with this code", scan: "Scan this with the other device, or open this address there:",
+    type: "and type this code:", codeAria: "Pair code", once: (until: string) => `Works once, until ${until}.`,
+    http: "Over a plain http address the other device can't use its microphone, camera or system notifications: browsers allow those only over https.",
+    waiting: "Waiting for the device…", close: "Close",
+  },
+  {
+    expired: "Kode itu sudah kedaluwarsa. Tekan Tambah perangkat untuk kode baru.", which: "Perangkat lain ada di jaringan mana?",
+    qr: "Kode QR yang membuka dashboard dengan kode ini", scan: "Pindai ini dengan perangkat lain, atau buka alamat ini di sana:",
+    type: "lalu ketik kode ini:", codeAria: "Kode pasangan", once: (until: string) => `Hanya sekali pakai, sampai ${until}.`,
+    http: "Lewat alamat http biasa, perangkat lain tidak bisa memakai mikrofon, kamera atau notifikasi sistem: browser hanya mengizinkannya lewat https.",
+    waiting: "Menunggu perangkat…", close: "Tutup",
+  },
+);
 
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
@@ -16,14 +34,15 @@ export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expi
   const [picked, setPicked] = useState(usable[0]?.url);
   const address = usable.find((a) => a.url === picked) ?? usable[0];
   const qr = useMemo(() => (address ? qrPath(pairLink(address, pair.code)) : null), [address, pair.code]);
+  const t = SAY();
   if (expired) {
-    return <p role="status" className="rounded-md border bg-background p-3 text-sm text-muted-foreground">That code has expired. Press Add a device for a new one.</p>;
+    return <p role="status" className="rounded-md border bg-background p-3 text-sm text-muted-foreground">{t.expired}</p>;
   }
   return (
     <div className="flex flex-col gap-4 rounded-md border bg-background p-4">
       {usable.length > 1 && (
         <fieldset className="flex flex-col gap-1">
-          <legend className="mb-1 text-sm font-medium">Which network is the other device on?</legend>
+          <legend className="mb-1 text-sm font-medium">{t.which}</legend>
           {usable.map((a) => (
             <label key={a.url} className="flex min-h-11 cursor-pointer items-center gap-3 text-sm sm:min-h-8">
               <input type="radio" name="device-address" checked={a === address} onChange={() => setPicked(a.url)} className="size-4 shrink-0 accent-primary" />
@@ -34,23 +53,23 @@ export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expi
       )}
       {address && qr && (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <svg role="img" aria-label="QR code that opens the dashboard with this code" viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-40 shrink-0 rounded-md border bg-white">
+          <svg role="img" aria-label={t.qr} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-40 shrink-0 rounded-md border bg-white">
             <path d={qr.d} fill="#000" />
           </svg>
           <div className="flex min-w-0 flex-col gap-3">
-            <p className="text-sm text-muted-foreground">Scan this with the other device, or open this address there:<br /><span className="select-all break-all font-mono text-foreground">{address.url}</span></p>
+            <p className="text-sm text-muted-foreground">{t.scan}<br /><span className="select-all break-all font-mono text-foreground">{address.url}</span></p>
             <div>
-              <p className="text-sm text-muted-foreground">and type this code:</p>
-              <p aria-label="Pair code" className="select-all font-mono text-3xl font-semibold tracking-[0.15em]">{pair.code}</p>
-              <p className="text-xs text-muted-foreground">Works once, until {clock(pair.expiresAt)}.</p>
+              <p className="text-sm text-muted-foreground">{t.type}</p>
+              <p aria-label={t.codeAria} className="select-all font-mono text-3xl font-semibold tracking-[0.15em]">{pair.code}</p>
+              <p className="text-xs text-muted-foreground">{t.once(clock(pair.expiresAt))}</p>
             </div>
           </div>
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Over a plain http address the other device can't use its microphone, camera or system notifications: browsers allow those only over https.</p>
+      <p className="text-xs text-muted-foreground">{t.http}</p>
       <div className="flex flex-wrap items-center gap-3">
-        <p role="status" className="text-sm text-muted-foreground">Waiting for the device…</p>
-        <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-0" onClick={onCancel}>Close</Button>
+        <p role="status" className="text-sm text-muted-foreground">{t.waiting}</p>
+        <Button type="button" size="sm" variant="ghost" className="min-h-11 sm:min-h-0" onClick={onCancel}>{t.close}</Button>
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import { basename } from "node:path";
 import type { AppGroup } from "./apps.group.ts";
 import { isClaude } from "./orphans.ts";
+import { PROTECT_REASONS as WHY, type ProtectReason } from "./reasons.ts";
 
 /** What protection needs besides the group: the frontmost app and this process's own pids (self, host and dashboard parents). */
 export interface ProtectCtx { frontAsn: string | null; selfPids: readonly number[] }
@@ -20,27 +21,25 @@ const REMOTE_PROGS = new Set(["ssh", "sshd", "mosh-server", "mosh-client"]);
 const NO_TTY = new Set(["", "?", "??", "-"]);
 const CM_COMMAND = /(?:^|[\s/\\])(?:claude-manager|src[\\/]cli\.ts)(?:\s|$)/;
 const ANTHROPIC = /^com\.anthropic\./i;
-/** Shown for an app that is not a regular windowed app. */
-export const BACKGROUND_REASON = "menu-bar or background app";
 
 /**
  * Why this app must never be suggested, or null. First match wins. Protection errs wide: a doubt is protection, and a
  * terminal that hosts any process with a tty (a shell, ssh, Claude Code) is protected whole.
  */
-export function protectedReason(g: AppGroup, ctx: ProtectCtx): string | null {
+export function protectedReason(g: AppGroup, ctx: ProtectCtx): ProtectReason | null {
   const { app } = g;
-  if (app.type !== "Foreground") return BACKGROUND_REASON;
-  if (SYSTEM_PATHS.some((p) => app.bundlePath.startsWith(p))) return "part of macOS";
-  if (DESKTOP_NAMES.test(app.name) || DESKTOP_IDS.test(app.bundleId ?? "")) return "part of the desktop or a terminal";
+  if (app.type !== "Foreground") return WHY.background;
+  if (SYSTEM_PATHS.some((p) => app.bundlePath.startsWith(p))) return WHY.macos;
+  if (DESKTOP_NAMES.test(app.name) || DESKTOP_IDS.test(app.bundleId ?? "")) return WHY.desktop;
   // Fail closed: an app whose own process we cannot see in the group is not one we can vouch for.
-  if (!g.rows.some((r) => r.pid === app.pid)) return "its processes could not be read";
-  if (REMOTE_ACCESS.test(`${app.bundleId ?? ""} ${app.name} ${app.bundlePath}`)) return "remote access to this Mac";
-  if (g.rows.some((r) => REMOTE_ACCESS.test(r.command))) return "runs remote access or a VPN";
-  if (g.rows.some((r) => REMOTE_PROGS.has(basename(r.command.split(/\s+/)[0] ?? "")))) return "remote access to this Mac";
-  if (g.rows.some((r) => isClaude(r.command))) return "hosts Claude Code";
-  if (g.rows.some((r) => ctx.selfPids.includes(r.pid) || CM_COMMAND.test(r.command))) return "runs claude-manager";
-  if (ANTHROPIC.test(app.bundleId ?? "")) return "the Claude app";
-  if (g.rows.some((r) => !NO_TTY.has(r.tty))) return "has a terminal session open";
-  if (ctx.frontAsn !== null && app.asn === ctx.frontAsn) return "in front right now";
+  if (!g.rows.some((r) => r.pid === app.pid)) return WHY.unreadable;
+  if (REMOTE_ACCESS.test(`${app.bundleId ?? ""} ${app.name} ${app.bundlePath}`)) return WHY.remoteAccess;
+  if (g.rows.some((r) => REMOTE_ACCESS.test(r.command))) return WHY.remoteOrVpn;
+  if (g.rows.some((r) => REMOTE_PROGS.has(basename(r.command.split(/\s+/)[0] ?? "")))) return WHY.remoteAccess;
+  if (g.rows.some((r) => isClaude(r.command))) return WHY.claudeCode;
+  if (g.rows.some((r) => ctx.selfPids.includes(r.pid) || CM_COMMAND.test(r.command))) return WHY.claudeManager;
+  if (ANTHROPIC.test(app.bundleId ?? "")) return WHY.claudeApp;
+  if (g.rows.some((r) => !NO_TTY.has(r.tty))) return WHY.terminalSession;
+  if (ctx.frontAsn !== null && app.asn === ctx.frontAsn) return WHY.inFront;
   return null;
 }

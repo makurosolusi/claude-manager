@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { editPatch, editProblem, portProblem } from "../src/web/lib/remotes.edit.ts";
-import { REMOTE_HELP } from "../src/web/lib/remotes.help.ts";
+import { REMOTES_SAY } from "../src/web/lib/remotes.words.ts";
 
 const before = { name: "a", alias: "host-a", localPort: 5858 as number | null };
 const form = (over: Partial<{ name: string; alias: string; localPort: string }> = {}) => ({ name: "a", alias: "host-a", localPort: "5858", ...over });
@@ -28,6 +28,7 @@ test("editPatch sends only the changed fields", () => {
 });
 
 test("help texts are plain text and name what the owner asked", () => {
+  const REMOTE_HELP = REMOTES_SAY("en").help;
   for (const t of Object.values(REMOTE_HELP)) expect(t).not.toMatch(/[`*#]/);
   expect(REMOTE_HELP.protocol).toContain("upgrade claude-manager on both machines");
   expect(REMOTE_HELP.localPort).toContain("5858, 5859");

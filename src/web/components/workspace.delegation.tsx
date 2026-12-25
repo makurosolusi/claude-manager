@@ -110,8 +110,8 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
         <span className="flex min-w-0 flex-1 flex-col leading-tight">
           <span className="truncate"><span className="sr-only">{t.delegated} </span><span className="font-medium">{nick}</span>{nick !== d.bot && <span className="text-muted-foreground"> · {d.bot}</span>}{d.worker && <span className="text-muted-foreground"> · {d.worker}</span>}</span>
           {task && <span className="truncate text-xs text-muted-foreground">{task}</span>}
-          {now && <span className="truncate text-xs text-tone-info-fg">{now}…</span>}
-          {note && <span className="truncate text-xs text-muted-foreground">{noteLine(note, d.worker ?? worker?.name ?? nick)}</span>}
+          {/* One line for both, kept blank between two steps: the card keeps its height while the helper works. */}
+          {(now || note || state === "working") && <span className={`truncate text-xs ${now ? "text-tone-info-fg" : "text-muted-foreground"}`}>{now ? `${now}…` : note ? noteLine(note, d.worker ?? worker?.name ?? nick) : " "}</span>}
         </span>
         <span className="ml-auto flex shrink-0 items-center gap-2 text-xs text-muted-foreground tabular-nums">
           {entry && entry.files.length > 0 && <span className="max-sm:hidden">{t.files(entry.files.length)}</span>}

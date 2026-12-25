@@ -1,16 +1,18 @@
 import { Laptop } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
+import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
 /** The name of this machine as the address bar shows it ("noc" for noc.localhost), "remote" when unknown. */
 const placeName = (): string => (typeof location === "undefined" ? "" : location.hostname.replace(/\.localhost$/, "")) || "remote";
 
 /** The remote-only card for a known machine `label` and laptop port `home` (null = no link). */
 export function RemoteOnlyView({ label, home, what }: { label: string; home: number | null; what?: string }) {
+  const t = REMOTES_SAY();
   return (
-    <EmptyState icon={Laptop} size="compact" title={`This is the ${label} dashboard`}
-      line={what ? `${what} is only available on your laptop.` : "Remotes are managed from your laptop."}
-      action={home ? { label: "Open laptop dashboard", href: `http://127.0.0.1:${home}/#/remotes` } : undefined} />
+    <EmptyState icon={Laptop} size="compact" title={t.thisIs(label)}
+      line={what ? t.onlyLaptop(what) : t.managedLaptop}
+      action={home ? { label: t.openLaptop, href: `http://127.0.0.1:${home}/#/remotes` } : undefined} />
   );
 }
 

@@ -1,21 +1,40 @@
-import { BRAIN_SECTIONS, type BrainHistoryLine, type BrainItemSrc, type BrainListRow, type BrainSectionId } from "../../brain/brain.types.ts";
+import { BRAIN_SECTIONS, BRAIN_TITLES, type BrainHistoryLine, type BrainItemSrc, type BrainListRow, type BrainSectionId } from "../../brain/brain.types.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 
 // The Memory page's pure logic: sorting and filtering projects, note text pieces, links and undo lookup.
 
 /** `#/memory/_global`; a project key has no underscore, so it never collides. */
 export const GLOBAL_KEY = "_global";
 export type MemorySort = "recent" | "name" | "notes";
-export const SORT_LABEL: Record<MemorySort, string> = { recent: "Recent", name: "Name", notes: "Most notes" };
-
+const SAY = words(
+  {
+    sort: { recent: "Recent", name: "Name", notes: "Most notes" },
+    author: { owner: "You", update: "Manager", model: "Auto-summary" },
+    section: BRAIN_TITLES,
+    /** "3 tasks": the list's breakdown. */
+    short: {
+      goal: (n: number) => plural(n, "goal"), state: (n: number) => plural(n, "state note"), decisions: (n: number) => plural(n, "decision"), roadmap: (n: number) => plural(n, "next step"),
+      tasks: (n: number) => plural(n, "task"), conventions: (n: number) => plural(n, "convention"), donts: (n: number) => plural(n, "don't"), risks: (n: number) => plural(n, "risk"),
+    },
+  },
+  {
+    sort: { recent: "Terbaru", name: "Nama", notes: "Catatan terbanyak" },
+    author: { owner: "Anda", update: "Manager", model: "Ringkasan otomatis" },
+    section: { goal: "Tujuan", state: "Keadaan sekarang", decisions: "Keputusan", roadmap: "Langkah berikutnya", tasks: "Tugas terbuka", conventions: "Kebiasaan", donts: "Larangan", risks: "Risiko" },
+    short: {
+      goal: (n) => `${fmtInt(n)} tujuan`, state: (n) => `${fmtInt(n)} catatan keadaan`, decisions: (n) => `${fmtInt(n)} keputusan`, roadmap: (n) => `${fmtInt(n)} langkah berikutnya`,
+      tasks: (n) => `${fmtInt(n)} tugas`, conventions: (n) => `${fmtInt(n)} kebiasaan`, donts: (n) => `${fmtInt(n)} larangan`, risks: (n) => `${fmtInt(n)} risiko`,
+    },
+  },
+);
+export const sortLabel = (s: MemorySort): string => SAY().sort[s];
+export const SORTS: readonly MemorySort[] = ["recent", "name", "notes"];
 /** Who wrote a note, as the page says it. */
-export const AUTHOR_LABEL: Record<BrainItemSrc, string> = { owner: "You", update: "Manager", model: "Auto-summary" };
-
-/** Short section names for the list's breakdown ("3 tasks"). */
-const SHORT: Record<BrainSectionId, [string, string?]> = {
-  goal: ["goal"], state: ["state note"], decisions: ["decision"], roadmap: ["next step"], tasks: ["task"], conventions: ["convention"], donts: ["don't"], risks: ["risk"],
-};
+export const authorLabel = (a: BrainItemSrc): string => SAY().author[a];
+/** A section's title in the language in use. */
+export const sectionTitle = (s: BrainSectionId): string => SAY().section[s];
 
 export const notesOf = (r: Pick<BrainListRow, "counts">) => BRAIN_SECTIONS.reduce((n, s) => n + (r.counts[s] ?? 0), 0);
 export const worktreeNotes = (r: BrainListRow) => (r.worktrees ?? []).reduce((n, w) => n + notesOf(w), 0);
@@ -25,7 +44,7 @@ export const rowName = (r: BrainListRow) => r.name ?? r.key;
 /** "4 tasks · 3 decisions · 1 risk": the biggest sections first, at most `max`. */
 export function breakdown(r: Pick<BrainListRow, "counts">, max = 3): string {
   return BRAIN_SECTIONS.filter((s) => r.counts[s] > 0).sort((a, b) => r.counts[b] - r.counts[a]).slice(0, max)
-    .map((s) => plural(r.counts[s], SHORT[s][0], SHORT[s][1])).join(" · ");
+    .map((s) => SAY().short[s](r.counts[s])).join(" · ");
 }
 
 /** Projects matching `q` (name or path), empty and folder-missing ones dropped when `hideEmpty`, in `sort` order. */

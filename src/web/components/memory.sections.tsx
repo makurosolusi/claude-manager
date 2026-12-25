@@ -1,27 +1,36 @@
 import { useState } from "react";
 import { Archive, ChevronDown, Plus } from "lucide-react";
-import { BRAIN_TITLES, type ArchivedItem, type BrainSectionId, type BrainSections } from "../../brain/brain.types.ts";
+import { type ArchivedItem, type BrainSectionId, type BrainSections } from "../../brain/brain.types.ts";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { Marked, NoteCard } from "@/components/memory.note.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { sectionRows } from "@/lib/brain.model.ts";
-import { plural } from "@/lib/format.ts";
+import { fmtInt, plural } from "@/lib/format.ts";
 import type { MemoryDetail } from "@/lib/memory.actions.ts";
-import { ARCHIVE_STEP, AUTHOR_LABEL } from "@/lib/memory.model.ts";
+import { ARCHIVE_STEP, authorLabel, sectionTitle } from "@/lib/memory.model.ts";
+import { words } from "../../lang/lang.ts";
 
-/** What each section holds, under its title. */
-const HINT: Record<BrainSectionId, string> = {
-  goal: "What this project is for.",
-  state: "Where things stand right now.",
-  decisions: "Choices made, with the reason.",
-  roadmap: "What comes next, in order.",
-  tasks: "Open work; tick one off when it is done.",
-  conventions: "How things are done here.",
-  donts: "What never to do here.",
-  risks: "What could go wrong.",
-};
+const SAY = words(
+  {
+    /** What each section holds, under its title. */
+    hint: {
+      goal: "What this project is for.", state: "Where things stand right now.", decisions: "Choices made, with the reason.", roadmap: "What comes next, in order.",
+      tasks: "Open work; tick one off when it is done.", conventions: "How things are done here.", donts: "What never to do here.", risks: "What could go wrong.",
+    },
+    of: (n: number, cap: number) => `${n} of ${cap}`, full: (cap: number) => `Full (${cap}): adding moves an older note to the archive`, addTo: (s: string) => `Add to ${s}`, add: "Add",
+    newNote: (s: string) => `New note in ${s}`, archive: "Archive", inArchive: (n: number) => `${plural(n, "more note")} in archive`, notes: "notes",
+  },
+  {
+    hint: {
+      goal: "Untuk apa proyek ini.", state: "Keadaan sekarang.", decisions: "Pilihan yang sudah dibuat, beserta alasannya.", roadmap: "Yang dikerjakan berikutnya, berurutan.",
+      tasks: "Pekerjaan terbuka; centang kalau sudah selesai.", conventions: "Cara kerja di sini.", donts: "Yang tidak boleh dilakukan di sini.", risks: "Yang bisa salah.",
+    },
+    of: (n, cap) => `${n} dari ${cap}`, full: (cap) => `Penuh (${cap}): menambah akan memindahkan catatan lama ke arsip`, addTo: (s) => `Tambah ke ${s}`, add: "Tambah",
+    newNote: (s) => `Catatan baru di ${s}`, archive: "Arsip", inArchive: (n) => `${fmtInt(n)} catatan lagi di arsip`, notes: "catatan",
+  },
+);
 
 interface Props {
   sections: BrainSections;
@@ -41,21 +50,23 @@ export function MemorySections({ sections, readOnly, focusSection, focusNote, co
     <div className="flex flex-col gap-3">
       {sectionRows(sections).map((row) => {
         const full = row.items.length >= row.cap;
+        const t = SAY();
+        const title = sectionTitle(row.id);
         return (
           <section key={row.id} id={`section-${row.id}`} aria-labelledby={`memory-${row.id}`} tabIndex={-1}
             className={`scroll-mt-20 rounded-lg border bg-card px-3 py-3 outline-hidden sm:px-4 ${focusSection === row.id ? "ring-1 ring-ring" : ""}`}>
             <header className="flex items-start gap-2 px-2">
               <div className="flex min-w-0 flex-1 flex-col">
                 <h3 id={`memory-${row.id}`} className="flex items-baseline gap-2 text-sm font-semibold">
-                  {row.title}
-                  <span className="text-xs font-normal text-muted-foreground tabular-nums" aria-label={`${row.items.length} of ${row.cap}`}>{row.items.length}/{row.cap}</span>
+                  {title}
+                  <span className="text-xs font-normal text-muted-foreground tabular-nums" aria-label={t.of(row.items.length, row.cap)}>{row.items.length}/{row.cap}</span>
                 </h3>
-                <p className="text-xs text-muted-foreground">{HINT[row.id]}</p>
+                <p className="text-xs text-muted-foreground">{t.hint[row.id]}</p>
               </div>
               {!readOnly && composing !== row.id && (
-                <Button size="sm" variant="ghost" title={full ? `Full (${row.cap}): adding moves an older note to the archive` : undefined}
-                  className="shrink-0 max-sm:min-h-11" onClick={() => onCompose(row.id)} aria-label={`Add to ${row.title}`}>
-                  <Plus aria-hidden /> Add
+                <Button size="sm" variant="ghost" title={full ? t.full(row.cap) : undefined}
+                  className="shrink-0 max-sm:min-h-11" onClick={() => onCompose(row.id)} aria-label={t.addTo(title)}>
+                  <Plus aria-hidden /> {t.add}
                 </Button>
               )}
             </header>
@@ -74,7 +85,7 @@ export function MemorySections({ sections, readOnly, focusSection, focusNote, co
             )}
             {composing === row.id && (
               <div className="mt-2 px-2">
-                <ItemEditor label={`New note in ${row.title}`} onSave={async (t) => { const err = await d.add(row.id, t); if (!err) onCompose(null); return err; }} onCancel={() => onCompose(null)} />
+                <ItemEditor label={t.newNote(title)} onSave={async (t) => { const err = await d.add(row.id, t); if (!err) onCompose(null); return err; }} onCancel={() => onCompose(null)} />
               </div>
             )}
           </section>
@@ -89,20 +100,21 @@ export function MemorySections({ sections, readOnly, focusSection, focusNote, co
 export function MemoryArchive({ items, total, more, q }: { items: readonly ArchivedItem[] | null; total?: number; more?: () => void; q?: string }) {
   const [open, setOpen] = useState(false);
   if (!items?.length) return null;
+  const t = SAY();
   return (
-    <section aria-label="Archive" className="rounded-lg border border-dashed px-3 py-2 sm:px-4">
+    <section aria-label={t.archive} className="rounded-lg border border-dashed px-3 py-2 sm:px-4">
       <button type="button" aria-expanded={open} aria-controls="memory-archive" onClick={() => setOpen(!open)}
         className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">
         <Archive aria-hidden className="size-4" />
-        <span className="flex-1">{plural(total ?? items.length, "more note")} in archive</span>
+        <span className="flex-1">{t.inArchive(total ?? items.length)}</span>
         <ChevronDown aria-hidden className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <ul id="memory-archive" className="mt-1 flex flex-col divide-y">
-          <PaginatedList items={items} pageSize={ARCHIVE_STEP} noun="notes" inList {...(more && total !== undefined ? { more, hasMore: total > items.length, total } : {})} render={(i) => (
+          <PaginatedList items={items} pageSize={ARCHIVE_STEP} noun={t.notes} inList {...(more && total !== undefined ? { more, hasMore: total > items.length, total } : {})} render={(i) => (
             <li key={i.id} className="flex min-w-0 flex-col gap-0.5 px-2 py-2 text-sm text-muted-foreground">
               <span className="break-words"><Marked text={i.text} q={q} /></span>
-              <span className="text-xs">{BRAIN_TITLES[i.section]} · {AUTHOR_LABEL[i.src]}{i.at && <> · <RelativeTime iso={i.at} /></>}</span>
+              <span className="text-xs">{sectionTitle(i.section)} · {authorLabel(i.src)}{i.at && <> · <RelativeTime iso={i.at} /></>}</span>
             </li>
           )} />
         </ul>

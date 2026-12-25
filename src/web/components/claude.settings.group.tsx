@@ -9,32 +9,30 @@ import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { ValueView } from "@/components/claude.value.view.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
-import { catalogEntry, COMMON_KEYS, defaultHint, DEPRECATED, groupSettings, optionLabel, settingLabel, unsetText } from "@/lib/claude.settings.catalog.ts";
+import { catalogEntry, COMMON_KEYS, defaultHint, DEPRECATED, groupSettings, hostNote, optionLabel, settingLabel, unsetText } from "@/lib/claude.settings.catalog.ts";
+import { SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { hookCount } from "@/components/claude.hooks.group.tsx";
 /** Env values never reach the browser; the row says so instead of showing a placeholder. */
-export const VALUE_HIDDEN = "value hidden";
-/** Only when an older server sent no reason; the server's `why` is the real one. */
-const READ_ONLY_FALLBACK = "edit the settings file";
-const SCOPE_NAME: Record<string, string> = { managed: "managed", user: "user", project: "project", local: "local" };
+export const VALUE_HIDDEN = SETTINGS_SAY("en").valueHidden;
+const scopeName = (scope: string): string | undefined => (SETTINGS_SAY().scope as Readonly<Record<string, string>>)[scope];
 /** Most topics the fold line names before "…". */
 const FOLD_TOPICS = 3;
 
 /** What a row's writes call back with: a value (null deletes) and the file to save to. */
 export type SaveFn = (key: string, value: unknown, scope: WritableScope) => void;
 
-const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const lowerFirst = (s: string) => (/^[A-Z][a-z]/.test(s) ? s.charAt(0).toLowerCase() + s.slice(1) : s);
 const upperFirst = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 /** Keys another tab manages: one line with a link to that tab instead of a row each. */
-const ELSEWHERE: { prefix: string; tab: ClaudeTab; link: string; line: (rows: EffectiveKey[]) => string }[] = [
-  { prefix: "hooks.", tab: "hooks", link: "Open Hooks tab", line: (rows) => {
+const ELSEWHERE: { prefix: string; tab: ClaudeTab; link: () => string; line: (rows: EffectiveKey[]) => string }[] = [
+  { prefix: "hooks.", tab: "hooks", link: () => SETTINGS_SAY().openHooks, line: (rows) => {
     const n = rows.reduce((sum, k) => sum + hooksIn(k.value), 0);
-    return n ? hookCount(n) : `Hooks on ${plural(rows.length, "event")}`; // a fully masked value can't be counted
+    return n ? hookCount(n) : SETTINGS_SAY().hooksOn(rows.length); // a fully masked value can't be counted
   } },
-  { prefix: "enabledPlugins.", tab: "plugins", link: "Open Plugins tab", line: (rows) => `${plural(rows.length, "plugin")} turned on or off` },
-  { prefix: "extraKnownMarketplaces.", tab: "plugins", link: "Open Plugins tab", line: (rows) => plural(new Set(rows.map((k) => k.key.split(".")[1])).size, "plugin source") },
+  { prefix: "enabledPlugins.", tab: "plugins", link: () => SETTINGS_SAY().openPlugins, line: (rows) => SETTINGS_SAY().pluginsSet(rows.length) },
+  { prefix: "extraKnownMarketplaces.", tab: "plugins", link: () => SETTINGS_SAY().openPlugins, line: (rows) => SETTINGS_SAY().sources(new Set(rows.map((k) => k.key.split(".")[1])).size) },
 ];
 
 /** Hook entries in one `hooks.<event>` value (merged `{ value, source }` entries or the raw groups), as the Hooks tab counts them. */
@@ -48,7 +46,7 @@ export function hooksIn(value: unknown): number {
 }
 
 /** Title of the closed fold that holds every unset, non-common row. */
-export const moreSettingsTitle = (n: number): string => `More settings (${n})`;
+export const moreSettingsTitle = (n: number): string => SETTINGS_SAY().moreTitle(n);
 
 /** Whether the owner can change this row on this page; every other row leaves the main view. */
 export const changeable = (k: EffectiveKey): boolean => k.editable !== null && k.lockedBy === null;
@@ -63,10 +61,11 @@ export function splitGroup(items: EffectiveKey[]) {
 /** "3 more set by claude-manager (status line)": how many rows are folded, who sets them and what they are about. */
 export function foldLine(locked: EffectiveKey[], more: boolean): string {
   const by = new Set(locked.map((k) => k.lockedBy ?? "elsewhere"));
-  const who = by.size === 1 && by.has("managed") ? "set by managed settings" : by.size === 1 && by.has("claude-manager") ? "set by claude-manager" : "can't be changed here";
+  const t = SETTINGS_SAY();
+  const who = by.size === 1 && by.has("managed") ? t.byManaged : by.size === 1 && by.has("claude-manager") ? t.byOurs : t.byNobody;
   const topics = [...new Set(locked.map((k) => lowerFirst(settingLabel(k.key.startsWith(ENV_PREFIX) ? k.key : k.key.split(".")[0]!))))];
   const list = topics.slice(0, FOLD_TOPICS).join(", ") + (topics.length > FOLD_TOPICS ? ", …" : "");
-  return `${locked.length}${more ? " more" : ""} ${who} (${list})`;
+  return t.foldLine(locked.length, more, who, list);
 }
 
 /**
@@ -75,9 +74,10 @@ export function foldLine(locked: EffectiveKey[], more: boolean): string {
  */
 function SettingValue({ k }: { k: EffectiveKey }) {
   const spec = specFor(k.key);
+  const t = SETTINGS_SAY();
   // A switch with no documented default reads Off while unset, so the text must not claim otherwise.
-  if (k.source === null) return <span className="text-xs text-muted-foreground">{spec?.type === "boolean" && spec.default === null ? "Not turned on" : unsetText(k.key, spec)}</span>;
-  if (k.key.startsWith(ENV_PREFIX)) return <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5" />{VALUE_HIDDEN}</span>;
+  if (k.source === null) return <span className="text-xs text-muted-foreground">{spec?.type === "boolean" && spec.default === null ? t.notOn : unsetText(k.key, spec)}</span>;
+  if (k.key.startsWith(ENV_PREFIX)) return <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5" />{t.valueHidden}</span>;
   const label = optionLabel(k.key, k.value);
   if (label) return <span title={String(k.value)} className="text-xs">{label}</span>;
   return <ValueView name={settingLabel(k.key)} value={k.value} />;
@@ -86,10 +86,11 @@ function SettingValue({ k }: { k: EffectiveKey }) {
 /** "Overrides user, project", with a tooltip saying this file's value wins. */
 function Overrides({ k }: { k: EffectiveKey }) {
   if (!k.overridden.length) return null;
-  const names = k.overridden.map((o) => SCOPE_NAME[o.scope] ?? o.scope).join(", ");
+  const t = SETTINGS_SAY();
+  const names = k.overridden.map((o) => scopeName(o.scope) ?? o.scope).join(", ");
   return (
-    <Tooltip content={`Also set in ${names}; the ${SCOPE_NAME[k.source ?? ""] ?? "highest"} value wins.`} focusable>
-      <span className="text-xs text-muted-foreground">Overrides {names}</span>
+    <Tooltip content={t.alsoSet(names, scopeName(k.source ?? "") ?? t.highest)} focusable>
+      <span className="text-xs text-muted-foreground">{t.overrides(names)}</span>
     </Tooltip>
   );
 }
@@ -102,7 +103,7 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
   const hint = spec?.type === "boolean" && k.source !== null ? defaultHint(k.key, spec, k.value) : null;
   const env = k.key.startsWith(ENV_PREFIX);
   const name = settingLabel(k.key);
-  const deprecated = DEPRECATED[k.key];
+  const deprecated = DEPRECATED[k.key]?.();
   let actions: ReactNode = null;
   if (!readOnly && k.editable) {
     const hasProject = view.project !== null;
@@ -129,7 +130,9 @@ function rowOf(k: EffectiveKey, view: SettingsView, readOnly: boolean, busy: boo
 
 /** A folded row: label (raw key on hover), the value on one line, and why it can't change here (not on a read-only dashboard). */
 function LockedRow({ k, readOnly }: { k: EffectiveKey; readOnly: boolean }) {
-  const why = k.why ?? catalogEntry(k.key)?.readOnly ?? READ_ONLY_FALLBACK;
+  const sent = k.why ?? catalogEntry(k.key)?.readOnly;
+  // Only an older server sends no reason; the server's `why` is the real one.
+  const why = sent ? hostNote(sent) : SETTINGS_SAY().fallbackWhy;
   return (
     <li className="flex min-w-0 flex-col gap-1 py-2">
       <span title={k.key} className="block max-w-full truncate text-sm font-medium">{settingLabel(k.key)}</span>
@@ -146,8 +149,8 @@ function LockedFold({ locked, more, readOnly }: { locked: EffectiveKey[]; more: 
       <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-1 text-xs text-muted-foreground sm:min-h-8">
         <span className="min-w-0">{foldLine(locked, more)}</span>
         <span aria-hidden>·</span>
-        <span className="underline underline-offset-2 group-open/fold:hidden">Show</span>
-        <span className="hidden underline underline-offset-2 group-open/fold:inline">Hide</span>
+        <span className="underline underline-offset-2 group-open/fold:hidden">{SETTINGS_SAY().show}</span>
+        <span className="hidden underline underline-offset-2 group-open/fold:inline">{SETTINGS_SAY().hide}</span>
       </summary>
       <ul className="flex flex-col divide-y">{locked.map((k) => <LockedRow key={k.key} k={k} readOnly={readOnly} />)}</ul>
     </details>
@@ -162,7 +165,8 @@ function LockedFold({ locked, more, readOnly }: { locked: EffectiveKey[]; more: 
 export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChanged, searching = false }: { view: SettingsView; readOnly: boolean; pending: string | null; onSave: SaveFn; envAdd?: ReactNode; onChanged?: () => void; searching?: boolean }) {
   // A replaced key nobody set has nothing to show; a set one stays as a note.
   const effective = view.effective.filter((k) => !(k.key in DEPRECATED && k.source === null));
-  if (!effective.length && !envAdd) return <p className="py-4 text-sm text-muted-foreground">No settings are set here yet.</p>;
+  const t = SETTINGS_SAY();
+  if (!effective.length && !envAdd) return <p className="py-4 text-sm text-muted-foreground">{t.empty}</p>;
   const busy = pending !== null;
   const groups = groupSettings(effective).map(({ group, items }) => {
     const split = splitGroup(items);
@@ -179,13 +183,13 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
         return (
           <details key={group} open className="group rounded-md border">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
-              <h3 className="text-sm font-semibold">{group}</h3>
+              <h3 className="text-sm font-semibold">{t.groups[group]}</h3>
             </summary>
             <div className="flex min-w-0 flex-col gap-2 border-t px-3 py-2">
-              {shown.length > 0 && <ClaudeList label={group} heading="h4" items={shown.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />}
+              {shown.length > 0 && <ClaudeList label={t.groups[group]} heading="h4" items={shown.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />}
               {elsewhere.map((e) => (
                 <p key={e.prefix} className="text-xs text-muted-foreground">
-                  {e.line(e.rows)} ·<a href={claudeHref(e.tab, view.project ?? undefined)} className="underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{e.link}</a>
+                  {e.line(e.rows)} ·<a href={claudeHref(e.tab, view.project ?? undefined)} className="underline underline-offset-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{e.link()}</a>
                 </p>
               ))}
               {locked.length > 0 && <LockedFold locked={locked} more={shown.length > 0} readOnly={readOnly} />}
@@ -201,7 +205,7 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
             <h3 className="text-sm font-semibold">{moreSettingsTitle(quiet.length)}</h3>
           </summary>
           <div className="flex min-w-0 flex-col gap-2 border-t px-3 py-2">
-            <ClaudeList label="More settings" heading="h4" items={quiet.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />
+            <ClaudeList label={t.moreLabel} heading="h4" items={quiet.map((k) => rowOf(k, view, readOnly, busy, onSave, onChanged))} />
           </div>
         </details>
       )}

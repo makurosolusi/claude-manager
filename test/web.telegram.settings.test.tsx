@@ -5,7 +5,7 @@ import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import type { TelegramStatus } from "../src/telegram/telegram.verbs.types.ts";
 import type { ManagersList } from "../src/server/managers.types.ts";
 import { linkText, remoteRows, resultText, staleText, TelegramRemotes } from "../src/web/components/telegram.remotes.tsx";
-import { managerChoices, TELEGRAM_HOST_DOWN_TEXT } from "../src/web/lib/telegram.client.ts";
+import { managerChoices, telegramHostDownText } from "../src/web/lib/telegram.client.ts";
 import { TelegramScreenshots } from "../src/web/components/telegram.screenshots.tsx";
 
 // Settings › Telegram, part C: the screenshot mode and folders, and the remotes holding the send-only link.
@@ -83,6 +83,6 @@ describe("the manager list while the host is down", () => {
     expect(managerChoices(undefined)).toEqual([]);
     const managers = [{ id: "a", unattended: false }, { id: "j", unattended: true }] as unknown as ManagersList["managers"];
     expect((managerChoices({ managers } as ManagersList) as { id: string }[]).map((m) => m.id)).toEqual(["a"]);
-    expect(TELEGRAM_HOST_DOWN_TEXT).toContain("host isn't running");
+    expect(telegramHostDownText()).toContain("host isn't running");
   });
 });

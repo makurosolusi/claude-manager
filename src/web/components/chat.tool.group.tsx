@@ -18,9 +18,10 @@ const SAY = words(
  * Consecutive tool calls between the manager's messages as one quiet line: "3 work steps · 13s", collapsed by default.
  * The technical sentence ("Ran 4 commands, used brain_add") is its tooltip. While collapsed, running calls and the one that
  * ended the work in failure (`failedId`) stay visible under the line; other errors are only counted as grey notes. Opening
- * adds the rest in the same list (same keys), so a pinned row keeps its own open state.
+ * adds the rest in the same list (same keys), so a pinned row keeps its own open state. `live`: this group holds the turn's
+ * newest step, whose row also stays when it ends, so the text below does not jump up and down between two steps.
  */
-export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId }: { tools: ToolCall[]; hidePaths?: boolean; defaultOpen?: boolean; failedId?: string }) {
+export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, live = false }: { tools: ToolCall[]; hidePaths?: boolean; defaultOpen?: boolean; failedId?: string; live?: boolean }) {
   const [open, setOpen] = useState(defaultOpen);
   // A shell drawer's "show the call" asks the group holding the call to open, so its row exists to scroll to.
   useEffect(() => {
@@ -34,12 +35,12 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId }: {
   const s = groupSummary(tools);
   const broke = tools.some((t) => t.id === failedId && t.status === "error");
   const notes = s.failed - (broke ? 1 : 0);
-  const shown = open ? tools : tools.filter((t) => t.status === "running" || (broke && t.id === failedId));
+  const shown = open ? tools : tools.filter((t) => t.status === "running" || (live && t === tools.at(-1)) || (broke && t.id === failedId));
   // A running call stands right under this line with its own spinner and time: one sign, not two.
   const Status = s.running > 0 ? null
-    : broke ? <CircleAlert aria-label={SAY().failed}className="size-3.5 shrink-0 text-tone-danger-fg" />
+    : broke ? <CircleAlert aria-label={SAY().failed} className="size-3.5 shrink-0 text-tone-danger-fg" />
     : notes > 0 ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-    : <Check aria-label={SAY().done}className="size-3.5 shrink-0 text-tone-success-fg" />;
+    : <Check aria-label={SAY().done} className="size-3.5 shrink-0 text-tone-success-fg" />;
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border border-border/60">
       <button type="button" aria-expanded={open} title={s.text} onClick={() => setOpen((o) => !o)} className="flex min-h-8 w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">

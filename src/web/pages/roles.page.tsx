@@ -14,21 +14,19 @@ import { fmtInt } from "@/lib/format.ts";
 import { withParams } from "@/lib/hash.route.ts";
 import { CUSTOM_ROLE_ICON, FAMILY_ICON, KPI_ICON, NAV_ICON, ROLE_ICON, TIER_ICON } from "@/lib/icon.map.ts";
 import { FAMILY_LABEL, TIER_ORDER, modelFamily } from "@/lib/model.tier.ts";
-import { RANGE_LABEL } from "@/lib/range.ts";
 import { ROLE_KINDS, roleKind, sumUsage, withTier, type TieredRow } from "@/lib/roles.aggregate.ts";
 import { DEFAULT_VIEW, flipsFor, groupKeyOf, parseView, type RolesView } from "@/lib/roles.view.ts";
 import { runClientTable } from "@/lib/table.client.ts";
 import { NO_GROUP, parseTableQuery, patchTable, tableParams, type TableSpec, type TableState } from "@/lib/table.query.ts";
 import { useViewPrefs } from "@/lib/use.view.prefs.ts";
+import { SAY } from "@/lib/roles.words.ts";
 
 /** Rows fetched once; the table aggregates client-side. */
 const ROLES_FETCH_SIZE = 200;
 const Layers = KPI_ICON.tokens;
 const TABLE_ID = "roles";
-const EXTERNAL_HINT = "Claude Code built-in, plugin or ~/.claude/agents agent, not managed by claude-manager";
 /** Group sets larger than this start collapsed; the subtotal row is the summary. */
 const GROUP_AUTO_COLLAPSE = 6;
-const KIND_LABEL = { preset: "Preset", custom: "Custom", external: "External" };
 const KIND_ICON = { preset: NAV_ICON.roles, custom: CUSTOM_ROLE_ICON, external: ROLE_ICON.subagent! };
 const cap = (v: string) => v.charAt(0).toUpperCase() + v.slice(1);
 const SPEC: TableSpec = {
@@ -36,7 +34,7 @@ const SPEC: TableSpec = {
   groups: [NO_GROUP], facets: { tier: TIER_ORDER, family: FAMILIES, kind: [...ROLE_KINDS] },
 };
 const tokens = (r: TieredRow) => r.input + r.output + r.cache_read + r.cache_write;
-const countOf = (n: number, noun: string) => `${fmtInt(n)} ${noun}${n === 1 ? "" : "s"}`;
+const countOf = (n: number, noun: "role" | "model") => SAY().count(fmtInt(n), n === 1, noun);
 
 /** Spend and usage by role and model: one table, switchable between By role, By model and By tier, aggregated client-side from one fetch. */
 export function RolesPage({ since, range, dataVersion, params, tiers, roles, path }: PageProps & { /** Set by the page that shows this as a tab: links stay on it and it has the title. */ path?: string }) {
@@ -83,9 +81,9 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles, pat
 
   return (
     <div className="flex flex-col gap-4">
-      {path ? <p className="text-[13px] text-muted-foreground">{RANGE_LABEL[range]}{counts && ` · ${counts}`}</p> : <PageHeader
+      {path ? <p className="text-[13px] text-muted-foreground">{SAY().ranges[range]}{counts && ` · ${counts}`}</p> : <PageHeader
         icon={NAV_ICON.roles} title="Roles"
-        description={<>{RANGE_LABEL[range]} · Spend and usage by agent role and model. Manage agents on the <a href="#/agents" className="rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">Agents page</a>.</>}
+        description={<>{SAY().ranges[range]} · {SAY().lead} <a href="#/agents" className="rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{SAY().agentsPage}</a>.</>}
         actions={counts && <span className="text-[13px] text-muted-foreground tabular-nums">{counts}</span>}
       />}
       <div className="flex flex-wrap items-center gap-2">
@@ -93,24 +91,24 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles, pat
         <div className="sm:ml-auto"><ExpandAllButton allOpen={allOpen} onClick={() => setFlips(flipsFor(keys, !allOpen, collapsed))} /></div>
       </div>
       <TableToolbar
-        search={{ value: state.q, onChange: (q) => go({ q }), placeholder: "Search role or model", label: "Search roles" }}
+        search={{ value: state.q, onChange: (q) => go({ q }), placeholder: SAY().searchHint, label: SAY().searchLabel }}
         facets={[
-          facet("tier", "Tier", Layers, TIER_ORDER.map((v) => ({ value: v, label: cap(v), icon: TIER_ICON[v] }))),
-          facet("family", "Model", FAMILY_ICON.opus, FAMILIES.map((v) => ({ value: v, label: FAMILY_LABEL[v], icon: FAMILY_ICON[v] }))),
-          facet("kind", "Kind", NAV_ICON.roles, ROLE_KINDS.map((v) => ({ value: v, label: KIND_LABEL[v], icon: KIND_ICON[v], hint: v === "external" ? EXTERNAL_HINT : undefined }))),
+          facet("tier", SAY().tier, Layers, TIER_ORDER.map((v) => ({ value: v, label: cap(v), icon: TIER_ICON[v] }))),
+          facet("family", SAY().model,FAMILY_ICON.opus, FAMILIES.map((v) => ({ value: v, label: FAMILY_LABEL[v], icon: FAMILY_ICON[v] }))),
+          facet("kind", SAY().kind, NAV_ICON.roles, ROLE_KINDS.map((v) => ({ value: v, label: SAY().kinds[v], icon: KIND_ICON[v], hint: v === "external" ? SAY().externalHint : undefined }))),
         ]}
         view={{
           columns: columns.map((c) => ({ id: c.id, label: columnLabel(c), visible: !hidden.includes(c.id) })),
           onToggle: toggleCol, density, onDensity: setDensity,
         }}
         onReset={filtered || view !== DEFAULT_VIEW ? reset : undefined}
-        summary={data && data.total > data.items.length ? `Showing the first ${fmtInt(data.items.length)} of ${fmtInt(data.total)} role × model rows.` : undefined}
+        summary={data && data.total > data.items.length ? SAY().first(fmtInt(data.items.length), fmtInt(data.total)) : undefined}
       />
       <DataTable
-        label="Usage by role and model" rows={data ? t.filtered : undefined} groups={data && groups.length ? groups : undefined} columns={columns} rowKey={(r) => `${r.role}\u0000${r.model}`} hidden={hidden} density={density}
+        label={SAY().tableLabel}rows={data ? t.filtered : undefined} groups={data && groups.length ? groups : undefined} columns={columns} rowKey={(r) => `${r.role}\u0000${r.model}`} hidden={hidden} density={density}
         sort={{ key: state.sort, dir: state.dir }} onSort={(s) => go({ sort: s.key, dir: s.dir })}
-        loading={loading} stale={stale} error={error && new Error(`Couldn't load roles. ${error.message}`)} onRetry={() => setRetry((n) => n + 1)}
-        empty={filtered ? <NoMatchState noun="roles" onReset={reset} /> : "No role usage in this range. Try a longer range."}
+        loading={loading} stale={stale} error={error && new Error(SAY().loadFailed(error.message))} onRetry={() => setRetry((n) => n + 1)}
+        empty={filtered ? <NoMatchState noun={SAY().noun} onReset={reset} /> : SAY().empty}
       />
     </div>
   );

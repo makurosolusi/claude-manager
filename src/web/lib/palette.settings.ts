@@ -1,7 +1,7 @@
 import { fuzzyScore, wordHit, wordsOf } from "./palette.match.ts";
 import type { PaletteItem } from "./palette.sources.ts";
 import { ENTRY_WORDS, otherWordScore, SETTING_WORDS } from "./palette.words.ts";
-import { ENTRIES, entryOnDashboard, sectionOf } from "./settings.registry.ts";
+import { ENTRIES, entryOnDashboard, namesOf, sectionOf } from "./settings.registry.ts";
 import { settingsHref } from "./settings.routes.ts";
 import { SETTINGS_NAV } from "./shell.routes.ts";
 
@@ -14,7 +14,7 @@ const rows = (): Row[] => ENTRIES.filter(entryOnDashboard).flatMap((e) => {
   const text = wordsOf([e.group, section, e.help].filter(Boolean).join(" "));
   const entry: Row = {
     item: { id: `set:${e.id}`, group: "Settings", label: e.label, hint, href: settingsHref(e.section, { focus: e.id }), icon: SETTINGS_NAV.icon },
-    label: wordsOf(e.label), keywords: wordsOf((e.keywords ?? []).join(" ")), text, words: `${SETTING_WORDS[e.section] ?? ""} ${ENTRY_WORDS[e.id] ?? ""}`,
+    label: wordsOf(e.label), keywords: wordsOf((e.keywords ?? []).join(" ")), text: [...text, ...wordsOf(namesOf(e).join(" "))], words: `${SETTING_WORDS[e.section] ?? ""} ${ENTRY_WORDS[e.id] ?? ""}`,
   };
   return [entry, ...(e.spots ?? []).map((s): Row => ({
     item: { id: `set:${e.id}:${s.id}`, group: "Settings", label: s.label, hint: `${hint} › ${e.label}`, href: settingsHref(e.section, { focus: s.id }), icon: SETTINGS_NAV.icon },

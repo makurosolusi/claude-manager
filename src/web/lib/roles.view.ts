@@ -1,6 +1,7 @@
 import { NEUTRAL_ROLES } from "./color.tokens.ts";
 import { TIER_ORDER, type TierKey } from "./model.tier.ts";
 import { sumUsage, type TieredRow } from "./roles.aggregate.ts";
+import { SAY } from "./roles.words.ts";
 
 /** How the Roles table is grouped: one group per role, per model id or per billed tier. */
 export type RolesView = "role" | "model" | "tier";
@@ -8,7 +9,7 @@ export type RolesView = "role" | "model" | "tier";
 export const ROLES_VIEWS: readonly RolesView[] = ["role", "model", "tier"];
 /** View when the URL names none. */
 export const DEFAULT_VIEW: RolesView = "role";
-export const VIEW_LABEL: Record<RolesView, string> = { role: "By role", model: "By model", tier: "By tier" };
+export const VIEW_LABEL: Record<RolesView, string> = { get role() { return SAY().views.role; }, get model() { return SAY().views.model; }, get tier() { return SAY().views.tier; } };
 /** The pre-v0.3 `group` query values and the view each one became. */
 const LEGACY_GROUP: Record<string, RolesView> = { tier: "tier", role: "role", family: "model" };
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleStop, RefreshCw, X } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
@@ -6,6 +6,8 @@ import type { SubagentStep } from "../../managers/subagent.read.ts";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { delegationAnchor } from "@/components/workspace.activity.tsx";
+import { flyFrom, shownRect } from "@/lib/move.ts";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import { Elapsed, Face, STATE_TONE } from "@/components/workspace.team.tsx";
@@ -89,6 +91,12 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [onClose]);
+  // The header's face comes from the helper's card in the chat, when that one is in sight.
+  const flyFace = useCallback((header: HTMLElement | null) => {
+    if (!header || !w.toolUseId) return;
+    const card = document.getElementById(delegationAnchor(w.toolUseId));
+    flyFrom(header.firstElementChild as HTMLElement, shownRect(card?.querySelector("summary > :nth-child(2)")), { scale: true });
+  }, [w.toolUseId]);
   const state = botStateOf(w.status);
   const tone = STATE_TONE[state];
   const nick = personaFor(w.type, pool).nickname;
@@ -107,7 +115,7 @@ export function WorkerPanel({ managerId, worker: w, workers, groups, pool, hideP
   const t = SAY();
   return (
     <SideView place={place} label={t.view(nick)} overlayWidth="w-[min(480px,100vw)]">
-      <header className="flex items-start gap-3 border-b p-3">
+      <header ref={flyFace} className="flex items-start gap-3 border-b p-3">
         <Face role={w.type} size={32} act={state === "working" ? actOfTool(group?.lastTool ?? w.lastTool) : undefined} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h2 className="truncate text-sm font-semibold">{nick} <span className="font-normal text-muted-foreground">· {w.type}</span></h2>

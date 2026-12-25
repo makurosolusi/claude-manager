@@ -8,6 +8,7 @@ import type { Notice } from "@/lib/agent.write.ts";
 import { toFailure } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { agentCountText, MARKET_API, marketUrlError } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.hire.words.ts";
 
 /** Preview of the market the owner is asked to trust: name, address, size and the key fingerprint that will be pinned. */
 export function CandidateBody({ candidate: c }: { candidate: MarketCandidateView }) {
@@ -23,11 +24,11 @@ export function CandidateBody({ candidate: c }: { candidate: MarketCandidateView
         </div>
       </div>
       <div>
-        <p className="mb-1 flex items-center gap-1.5 font-medium"><KeyRound aria-hidden className="size-4" />Signing key fingerprint</p>
+        <p className="mb-1 flex items-center gap-1.5 font-medium"><KeyRound aria-hidden className="size-4" />{SAY().fingerprint}</p>
         <code className="block rounded-md border p-2 font-mono text-xs break-all">{c.fingerprint}</code>
-        <p className="mt-1 text-xs text-muted-foreground">Adding pins this key: every agent you hire from this market must be signed by it, and you'll be warned if this key ever changes.</p>
+        <p className="mt-1 text-xs text-muted-foreground">{SAY().pins}</p>
       </div>
-      <p className="text-xs text-muted-foreground">Compare it with the fingerprint the market publishes. A signature proves who published an agent, not that its prompt is safe: you still preview each agent before hiring it.</p>
+      <p className="text-xs text-muted-foreground">{SAY().compare}</p>
     </div>
   );
 }
@@ -71,7 +72,7 @@ export function AddMarketDialog({ open, candidate: given, etag, onClose, onNotic
     setBusy(true);
     try {
       await sendJson("POST", `${MARKET_API}/markets`, { url: candidate!.url, fingerprint: candidate!.fingerprint }, etag);
-      onNotice({ tone: "success", text: `Added ${candidate!.name}. Its agents are ready to browse.` });
+      onNotice({ tone: "success", text: SAY().added(candidate!.name) });
       close();
       onReload();
     } catch (err) {
@@ -85,17 +86,17 @@ export function AddMarketDialog({ open, candidate: given, etag, onClose, onNotic
   if (candidate) {
     return (
       <ConfirmDialog
-        open={open} busy={busy} title="Trust this market?" confirmLabel="Trust & add" onCancel={close} onConfirm={() => void add()}
+        open={open} busy={busy} title={SAY().trustTitle} confirmLabel={SAY().trust} onCancel={close} onConfirm={() => void add()}
         body={<><CandidateBody candidate={candidate} />{error && <p role="alert" className="mt-2 text-tone-danger-fg">{error}</p>}</>}
       />
     );
   }
   return (
     <ConfirmDialog
-      open={open} busy={busy} title="Add a market" confirmLabel="Check market" onCancel={close} onConfirm={() => void inspect()}
+      open={open} busy={busy} title={SAY().addMarket} confirmLabel={SAY().checkMarket} onCancel={close} onConfirm={() => void inspect()}
       body={(
         <form noValidate className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void inspect(); }}>
-          <label htmlFor="market-url" className="font-medium text-foreground">Market address</label>
+          <label htmlFor="market-url" className="font-medium text-foreground">{SAY().address}</label>
           <Input
             id="market-url" type="url" inputMode="url" autoComplete="url" placeholder="https://market.example.com" value={url}
             aria-invalid={!!shown} aria-describedby={shown ? "market-url-error" : "market-url-hint"}
@@ -103,7 +104,7 @@ export function AddMarketDialog({ open, candidate: given, etag, onClose, onNotic
           />
           {shown
             ? <p id="market-url-error" role="alert" className="text-tone-danger-fg">{shown}</p>
-            : <p id="market-url-hint">We fetch its name, agent count and signing key for you to review. Nothing is added yet.</p>}
+            : <p id="market-url-hint">{SAY().addressHint}</p>}
         </form>
       )}
     />
@@ -115,7 +116,7 @@ export function AddMarketButton({ etag, onNotice, onReload, variant = "outline" 
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant={variant} onClick={() => setOpen(true)}><Plus aria-hidden />Add a market</Button>
+      <Button variant={variant} onClick={() => setOpen(true)}><Plus aria-hidden />{SAY().addMarket}</Button>
       <AddMarketDialog open={open} etag={etag} onClose={() => setOpen(false)} onNotice={onNotice} onReload={onReload} />
     </>
   );

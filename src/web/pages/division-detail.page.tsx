@@ -15,6 +15,7 @@ import { divisionFailure, duplicateDivision, type DivisionWrite } from "@/lib/di
 import { tabOf, type DivisionTab } from "@/lib/divisions.list.ts";
 import { deleteWithText } from "@/lib/market.packs.ts";
 import { managerRows, runningFor } from "@/lib/divisions.view.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import type { PageProps } from "@/lib/page.props.ts";
@@ -25,7 +26,7 @@ const LINK = "inline-flex w-fit items-center gap-1 text-sm text-muted-foreground
 /** Placeholder of the header, tabs and first cards while the division loads. */
 export function DivisionSkeleton() {
   return (
-    <div role="status" aria-busy aria-label="Loading division" className="flex flex-col gap-4">
+    <div role="status" aria-busy aria-label={DIV_SAY().loadingOne}className="flex flex-col gap-4">
       <div className="flex items-center gap-3"><div className="size-11 rounded-xl bg-muted motion-safe:animate-pulse" /><div className="h-6 w-48 rounded bg-muted motion-safe:animate-pulse" /></div>
       <div className="h-11 w-2/3 rounded bg-muted motion-safe:animate-pulse" />
       <div className="grid gap-3 sm:grid-cols-3">{[0, 1, 2].map((i) => <div key={i} className="h-28 rounded-lg bg-muted motion-safe:animate-pulse" />)}</div>
@@ -64,11 +65,12 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
     }
   };
 
+  const t = DIV_SAY();
   const back = <a href={BACK} className={LINK}><UI_ICON.back aria-hidden className="size-4" />Divisions</a>;
   if (!data && error) {
     return (
       <div className="flex flex-col gap-4">{back}
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-tone-danger-border bg-tone-danger-bg p-4 text-sm text-tone-danger-fg">Could not load divisions: {error.message}<Button size="sm" variant="outline" onClick={reload}>Try again</Button></div>
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border border-tone-danger-border bg-tone-danger-bg p-4 text-sm text-tone-danger-fg">{t.loadFailed(error.message)}<Button size="sm" variant="outline" onClick={reload}>{t.tryAgain}</Button></div>
       </div>
     );
   }
@@ -77,8 +79,8 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
   if (!d) {
     return (
       <div className="flex flex-col items-center gap-3 p-8 text-center text-sm text-muted-foreground">
-        <p><span className="block font-medium text-foreground">Division "{id}" not found</span>It may have been deleted in another tab or the CLI.</p>
-        <a href={BACK} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Back to divisions</a>
+        <p><span className="block font-medium text-foreground">{t.notFound(id)}</span>{t.maybeDeleted}</p>
+        <a href={BACK} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{t.backTo}</a>
       </div>
     );
   }
@@ -100,7 +102,7 @@ export function DivisionDetailPage({ id, dataVersion }: Pick<PageProps, "dataVer
     }
   };
   const remove = async (fireHired: boolean) => {
-    let text = `${d.name} deleted.`;
+    let text = t.deleted(d.name);
     const ok = await onWrite((tag) => deleteWithText(d, fireHired, tag), (r) => ({ tone: "success", text: (text = r.text) }));
     setDeleting(false);
     if (ok) {

@@ -10,7 +10,8 @@ import type { LiveBot } from "@/lib/agents.live.ts";
 import { cn } from "@/lib/cn.ts";
 import { accentTile } from "@/lib/division.accent.ts";
 import { agentsText, iconOf } from "@/lib/divisions.view.ts";
-import { plural } from "@/lib/format.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
 /** Faces on a card before "+N". */
@@ -26,10 +27,11 @@ export const leadHref = (d: Pick<DivisionView, "agent">): string => hashHref(`/a
 /** "Frontend manager · idle on proj/shop-web", "· not running", or just the role while live state is unknown. */
 export function leadLine(d: Pick<DivisionView, "name" | "implicit" | "agent">, live?: ReadonlyMap<string, LiveBot>): string {
   const lead = live?.get(d.agent);
-  const role = d.implicit ? "Manager" : `${d.name} manager`;
+  const t = DIV_SAY();
+  const role = d.implicit ? "Manager" : t.managerOf(d.name);
   if (!live) return role;
-  if (!lead || lead.presence === "offline") return `${role} · not running`;
-  return `${role} · ${lead.presence === "working" ? "working" : lead.presence === "waiting" ? "needs you" : "idle"} on ${lead.project}`;
+  if (!lead || lead.presence === "offline") return `${role} · ${t.notRunning}`;
+  return t.on(role, t.presence[lead.presence === "working" || lead.presence === "waiting" ? lead.presence : "idle"], lead.project);
 }
 
 /** The roster as faces, ringed by what each one is doing now. */
@@ -57,6 +59,7 @@ interface Props {
 export function DivisionCard({ division: d, limits, running, menu = [], live, active, onPeek }: Props) {
   const Icon = iconOf(d);
   const bots = rosterBots(d, live);
+  const t = DIV_SAY();
   return (
     <article aria-label={d.name} className={cn("relative flex h-full min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-surface-hover")}>
       <div className="flex items-start gap-3">
@@ -66,21 +69,21 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
             <a href={divisionHref(d.id)} className={cn("rounded-sm after:absolute after:inset-0 after:rounded-xl max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}>{d.name}</a>
             {d.implicit && <ToneBadge tone="info">Default</ToneBadge>}
           </h3>
-          <p className="line-clamp-2 text-sm text-muted-foreground">{d.purpose || "No purpose written yet."}</p>
+          <p className="line-clamp-2 text-sm text-muted-foreground">{purposeText(d) || t.noPurpose}</p>
         </div>
         {menu.length > 0 && <div className="relative z-10 -mt-1 -mr-1"><DivisionMenu name={d.name} items={menu} /></div>}
       </div>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg bg-muted/40 p-2">
         <BotIdentity name="manager" manager presence={live?.get(d.agent)?.presence ?? (live ? "offline" : undefined)} line={leadLine(d, live)} href={leadHref(d)} className="relative z-10" />
-        <FaceStack bots={bots} label={`${d.name} team`} max={FACES} size={28} className="relative z-10" />
+        <FaceStack bots={bots} label={t.teamOf(d.name)} max={FACES} size={28} className="relative z-10" />
       </div>
       <p className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-        <span>{agentsText(d.roster.length)}{d.roster.length > limits.warn && <span className="text-tone-warning-fg">, over {limits.warn} recommended</span>}</span>
-        {!!running && <span>{plural(running, "manager")} running</span>}
-        {d.projects.length > 0 && <span>Default for {plural(d.projects.length, "project")}</span>}
-        {active && <span>Active <RelativeTime iso={active} /></span>}
+        <span>{agentsText(d.roster.length)}{d.roster.length > limits.warn && <span className="text-tone-warning-fg">{t.overRecommended(limits.warn)}</span>}</span>
+        {!!running && <span>{t.managersRunning(running)}</span>}
+        {d.projects.length > 0 && <span>{t.defaultFor(d.projects.length)}</span>}
+        {active && <span>{t.active} <RelativeTime iso={active} /></span>}
         {onPeek && (
-          <button type="button" onClick={onPeek} aria-label={`Peek at ${d.name}`} title="Peek"
+          <button type="button" onClick={onPeek} aria-label={t.peekAt(d.name)} title={t.peek}
             className={cn("relative z-10 ml-auto inline-flex size-8 items-center justify-center rounded-md hover:bg-background hover:text-foreground max-sm:size-11", FOCUS)}>
             <PanelRightOpen aria-hidden className="size-4" />
           </button>
@@ -94,7 +97,7 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
 export interface DivisionRow { d: DivisionView; running: number | undefined; active: string | null; menu: MenuItem[]; live?: ReadonlyMap<string, LiveBot> }
 
 /** Columns of the Divisions list view; the name links to the page, the last column holds the ⋯ menu. */
-export const divisionColumns: Column<DivisionRow>[] = [
+export const divisionColumns = (t = DIV_SAY()): Column<DivisionRow>[] => [
   {
     id: "name", header: "Division", primary: true, width: "w-64",
     cell: ({ d }) => {
@@ -107,11 +110,11 @@ export const divisionColumns: Column<DivisionRow>[] = [
       );
     },
   },
-  { id: "purpose", header: "Purpose", fill: true, hideBelow: "md", cell: ({ d }) => <span title={d.purpose} className="block truncate text-muted-foreground">{d.purpose || "—"}</span> },
-  { id: "team", header: "Team", width: "w-40", hideBelow: "sm", cell: ({ d, live }) => <FaceStack bots={rosterBots(d, live)} label={`${d.name} team`} max={4} size={22} /> },
+  { id: "purpose", header: t.purpose, fill: true, hideBelow: "md", cell: ({ d }) => <span title={purposeText(d)} className="block truncate text-muted-foreground">{purposeText(d) || "—"}</span> },
+  { id: "team", header: t.team, width: "w-40", hideBelow: "sm", cell: ({ d, live }) => <FaceStack bots={rosterBots(d, live)} label={t.teamOf(d.name)} max={4} size={22} /> },
   { id: "agents", header: "Agents", align: "right", width: "w-20", cell: ({ d }) => <span className="tabular-nums">{d.roster.length}</span> },
-  { id: "running", header: "Running", align: "right", width: "w-20", hideBelow: "sm", cell: ({ running }) => <span className="tabular-nums">{running ?? "—"}</span> },
-  { id: "projects", header: "Projects", align: "right", width: "w-20", hideBelow: "sm", cell: ({ d }) => <span className="tabular-nums">{d.projects.length}</span> },
-  { id: "active", header: "Last active", width: "w-28", hideBelow: "lg", cell: ({ active }) => <RelativeTime iso={active} /> },
-  { id: "menu", header: <span className="sr-only">Actions</span>, align: "right", width: "w-12", hideable: false, cell: ({ d, menu }) => <DivisionMenu name={d.name} items={menu} /> },
+  { id: "running", header: t.running, align: "right", width: "w-20", hideBelow: "sm", cell: ({ running }) => <span className="tabular-nums">{running ?? "—"}</span> },
+  { id: "projects", header: t.projects, align: "right", width: "w-20", hideBelow: "sm", cell: ({ d }) => <span className="tabular-nums">{d.projects.length}</span> },
+  { id: "active", header: t.lastActive, width: "w-28", hideBelow: "lg", cell: ({ active }) => <RelativeTime iso={active} /> },
+  { id: "menu", header: <span className="sr-only">{t.actions}</span>,align: "right", width: "w-12", hideable: false, cell: ({ d, menu }) => <DivisionMenu name={d.name} items={menu} /> },
 ];

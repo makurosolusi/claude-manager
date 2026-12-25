@@ -4,22 +4,27 @@ import { fmtDelta } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { projectTotals } from "@/lib/projects.table.ts";
 import { sessionStatus } from "@/lib/status.level.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Temp folders and folders that are gone: they wait behind "Temporary & removed" and stay out of search until it is opened. */
 export const isAside = (r: Pick<ProjectRow, "kind">): boolean => r.kind === "temp" || r.kind === "missing";
 
 /** The project key the server uses for sessions without a working directory. */
 export const UNKNOWN_PROJECT = "(unknown)";
+const SAY = words(
+  { noFolder: "No project folder", home: "Home directory", recent: "Recent", cost: "Cost", name: "Name", sessions: "Sessions" },
+  { noFolder: "Tanpa folder proyek", home: "Folder home", recent: "Terbaru", cost: "Biaya", name: "Nama", sessions: "Session" },
+);
 /** Display name of a project row. */
 export const projectName = (r: Pick<ProjectRow, "project" | "kind" | "name">): string =>
-  r.project === UNKNOWN_PROJECT ? "No project folder" : r.kind === "home" ? "Home directory" : r.name;
+  r.project === UNKNOWN_PROJECT ? SAY().noFolder : r.kind === "home" ? SAY().home : r.name;
 
 /** Sort choices of the toolbar: URL sort key, label and the direction it sorts in. */
 export const SORT_CHOICES = [
-  { id: "last", label: "Recent", dir: "desc" },
-  { id: "cost", label: "Cost", dir: "desc" },
-  { id: "name", label: "Name", dir: "asc" },
-  { id: "sessions", label: "Sessions", dir: "desc" },
+  { id: "last", get label() { return SAY().recent; }, dir: "desc" },
+  { id: "cost", get label() { return SAY().cost; }, dir: "desc" },
+  { id: "name", get label() { return SAY().name; }, dir: "asc" },
+  { id: "sessions", get label() { return SAY().sessions; }, dir: "desc" },
 ] as const;
 
 /** One card of the grid: a project, the worktrees of its repo folded under it, and `total` = its usage plus theirs (what the card shows and sorts by). */

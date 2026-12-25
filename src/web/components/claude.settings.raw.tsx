@@ -3,15 +3,17 @@ import type { SettingsSource } from "../../server/claude.types.ts";
 import { SourceBadge } from "@/components/claude.source.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { SETTINGS_SAY } from "@/lib/claude.settings.words.ts";
 
 /** Copies `path` to the clipboard and flips its label for a moment. */
 function CopyPath({ path }: { path: string }) {
   const [done, setDone] = useState(false);
+  const t = SETTINGS_SAY();
   return (
-    <Button size="xs" variant="outline" aria-label={`Copy path ${path}`} className="max-sm:min-h-11" onClick={() => {
+    <Button size="xs" variant="outline" aria-label={t.copyPathOf(path)} className="max-sm:min-h-11" onClick={() => {
       void navigator.clipboard?.writeText(path).then(() => { setDone(true); setTimeout(() => setDone(false), 1500); }, (e: unknown) => console.warn("copy failed", e));
     }}>
-      <UI_ICON.copy aria-hidden />{done ? "Copied" : "Copy path"}
+      <UI_ICON.copy aria-hidden />{done ? t.copied : t.copyPath}
     </Button>
   );
 }
@@ -28,7 +30,7 @@ export function SettingsRaw({ sources }: { sources: SettingsSource[] }) {
             <CopyPath path={s.path} />
           </div>
           {s.error && <p role="alert" className="text-xs text-tone-danger-fg">{s.error}</p>}
-          {!s.exists && !s.error && <p className="text-xs text-muted-foreground">File does not exist.</p>}
+          {!s.exists && !s.error && <p className="text-xs text-muted-foreground">{SETTINGS_SAY().noFile}</p>}
           {s.raw != null && <pre className="max-h-96 overflow-auto rounded-sm bg-muted p-2 text-xs">{JSON.stringify(s.raw, null, 2)}</pre>}
         </section>
       ))}

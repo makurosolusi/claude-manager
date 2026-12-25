@@ -31,7 +31,7 @@ const SAY = words(
     restoreLine: "Restore a note to open it again.", pickLine: "Pick a note on the left, or start a new one.",
   },
   {
-    restored: "Dipulihkan.", title: "Notes", description: "File markdown biasa yang disimpan di komputer ini, tidak pernah di repositori Anda.", trash: "Sampah",
+    restored: "Dipulihkan.", title: "Notes", description: "File markdown biasa yang disimpan di komputer ini, tidak pernah di repositori Anda.", trash: "Trash",
     readOnly: "Dashboard ini hanya bisa dibaca: Anda bisa membaca catatan tetapi tidak mengubahnya.", list: "List catatan", openNote: "Catatan terbuka", deleted: "Catatan terhapus", none: "Tidak ada catatan terbuka",
     restoreLine: "Pulihkan sebuah catatan untuk membukanya lagi.", pickLine: "Pilih catatan di kiri, atau buat yang baru.",
   },
@@ -133,7 +133,7 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
           </div>}
           {trash
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
-            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={openNote} onNew={canWrite ? () => void create("none") : undefined} actions={canWrite ? rowActions : undefined} />}
+            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={openNote} actions={canWrite ? rowActions : undefined} />}
         </aside>
         <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label={t.openNote}>
           {showPane ? <NotesPane at={at} open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import type { CleanupId, CleanupPreview } from "../../server/machine.types.ts";
 import { ApiWriteError } from "./api.write.ts";
-import { cleanupSummary, EXPIRED_TEXT, machineError, previewCleanup, runCleanup } from "./machine.ts";
+import { cleanupSummary, machineError, previewCleanup, runCleanup } from "./machine.ts";
+import { MACHINE_SAY } from "./machine.words.ts";
 
 /** What a finished write tells the page: plain text is a success; an object picks the tone. */
 export type Done = string | { tone: "success" | "danger"; text: string };
@@ -14,7 +15,7 @@ export async function runPlan(planId: string, reopen: () => void, run: typeof ru
   } catch (e) {
     if (!(e instanceof ApiWriteError) || e.status !== HTTP_GONE) throw e;
     reopen();
-    return { tone: "danger", text: EXPIRED_TEXT };
+    return { tone: "danger", text: MACHINE_SAY().expired };
   }
 }
 

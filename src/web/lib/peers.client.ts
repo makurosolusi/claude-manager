@@ -1,6 +1,6 @@
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { CENTRAL_NAME } from "./central.ts";
-import { couldnt } from "./error.copy.ts";
+import { COULDNT } from "./error.copy.ts";
 import { fmtInt } from "./format.ts";
 import { words } from "../../lang/lang.ts";
 import type { DeskState, MessageReview } from "./messages.client.ts";
@@ -79,18 +79,18 @@ export class JoinRefused extends Error {
     this.name = "JoinRefused";
   }
 }
-/** The plain-English sentence for a known join refusal (peers.invite.ts), or null for any other. */
+/** The plain sentence for a known join refusal (peers.invite.ts), or null for any other. */
 export function joinRefusal(code: string | undefined, serverMessage: string): string | null {
-  if (code === "not_found") return "This code was already used or has expired. Ask for a new one.";
-  if (/^not an invite link/.test(serverMessage)) return "This is not a valid code. It looks like cm-link:… Check it and try again.";
-  if (/made on this device/.test(serverMessage)) return "This code was made on this device. Enter it on the other device.";
-  if (/too many wrong attempts/.test(serverMessage)) return "Too many wrong tries. Wait a few minutes, then try again.";
+  if (code === "not_found") return SAY().usedCode;
+  if (/^not an invite link/.test(serverMessage)) return SAY().badCode;
+  if (/made on this device/.test(serverMessage)) return SAY().ownCode;
+  if (/too many wrong attempts/.test(serverMessage)) return SAY().manyTries;
   return null;
 }
 export const joinWithLink = (link: string, mine = false) => post<{ contact: { deviceId: string; name: string } }>("join", joinBody(link, mine)).catch((e: unknown) => {
   if (!(e instanceof ApiWriteError)) throw e;
   const known = joinRefusal(e.code, e.serverMessage);
-  throw new JoinRefused(known ?? couldnt("join with this code", e.serverMessage), e, known !== null && !/too many wrong attempts/.test(e.serverMessage));
+  throw new JoinRefused(known ?? COULDNT()(SAY().joinIt, e.serverMessage), e, known !== null && !/too many wrong attempts/.test(e.serverMessage));
 });
 export const refreshDirectories = () => post<{ stale: string[] }>("refresh");
 export const acceptDevice = (device: string) => post<unknown>("accept", { device });
@@ -164,9 +164,10 @@ const REASON_MAX = 80;
 
 /** "Linking… needs 3.26+ · retry 14:20": why a node is not linked yet, from its last attempt. */
 export function linkingLabel(l: PeerLinking): string {
-  const why = !l.reason ? "" : OLD_NODE.test(l.reason) ? `needs ${PEERS_MIN_VERSION}+` : l.reason.slice(0, REASON_MAX);
-  if (l.retryAt === null) return `Not linked${why ? ` · ${why}` : ""}`;
-  return `Linking…${why ? ` ${why}` : ""} · retry ${clock(l.retryAt)}`;
+  const t = SAY();
+  const why = !l.reason ? "" : OLD_NODE.test(l.reason) ? t.needs(PEERS_MIN_VERSION) : l.reason.slice(0, REASON_MAX);
+  if (l.retryAt === null) return `${t.notLinked}${why ? ` · ${why}` : ""}`;
+  return `${t.linking}${why ? ` ${why}` : ""} · ${t.retry(clock(l.retryAt))}`;
 }
 
 const SAY = words(
@@ -177,6 +178,11 @@ const SAY = words(
     unheard: (name: string) => `${name} has not answered yet. You can write: your messages are kept.`,
     none: "No managers there yet.", shareNone: (name: string) => `You can write to ${name}. They share no managers yet.`,
     online: "Online", unseen: "Not seen yet", seenMin: (n: number) => `Seen ${n}m ago`, seenHours: (n: number) => `Seen ${n}h ago`, seenDays: (n: number) => `Seen ${n}d ago`,
+    usedCode: "This code was already used or has expired. Ask for a new one.", badCode: "This is not a valid code. It looks like cm-link:… Check it and try again.",
+    ownCode: "This code was made on this device. Enter it on the other device.", manyTries: "Too many wrong tries. Wait a few minutes, then try again.",
+    joinIt: "join with this code", needs: (version: string) => `needs ${version}+`, notLinked: "Not linked", linking: "Linking…", retry: (at: string) => `retry ${at}`,
+    projects: (n: number) => `${n} project${n === 1 ? "" : "s"}`,
+    phoneManage: "On your phone you can invite a friend and block. The rest works on your computer.",
   },
   {
     mine: "Milik Anda", friend: "Teman", blockedMark: "Diblokir",
@@ -185,6 +191,11 @@ const SAY = words(
     unheard: (name) => `${name} belum menjawab. Anda bisa menulis: pesan Anda disimpan.`,
     none: "Belum ada manager di sana.", shareNone: (name) => `Anda bisa menulis ke ${name}. Belum ada manager yang dibagikan.`,
     online: "Online", unseen: "Belum pernah terlihat", seenMin: (n) => `Terlihat ${fmtInt(n)} mnt lalu`, seenHours: (n) => `Terlihat ${fmtInt(n)} jam lalu`, seenDays: (n) => `Terlihat ${fmtInt(n)} hari lalu`,
+    usedCode: "Kode ini sudah dipakai atau sudah kedaluwarsa. Minta kode baru.", badCode: "Kode ini tidak valid. Bentuknya cm-link:… Periksa lalu coba lagi.",
+    ownCode: "Kode ini dibuat di perangkat ini. Masukkan di perangkat yang lain.", manyTries: "Terlalu banyak percobaan salah. Tunggu beberapa menit, lalu coba lagi.",
+    joinIt: "bergabung dengan kode ini", needs: (version) => `perlu ${version}+`, notLinked: "Belum terhubung", linking: "Menghubungkan…", retry: (at) => `coba lagi ${at}`,
+    projects: (n) => `${fmtInt(n)} proyek`,
+    phoneManage: "Di ponsel Anda bisa mengundang teman dan memblokir. Selebihnya dilakukan di komputer Anda.",
   },
 );
 
@@ -195,12 +206,12 @@ export function deviceLine(c: PeerContact, now: number): string {
 }
 
 /** "2 projects", "1 project", "" for none. */
-export const projectCount = (n: number): string => (n === 0 ? "" : `${n} project${n === 1 ? "" : "s"}`);
+export const projectCount = (n: number): string => (n === 0 ? "" : SAY().projects(n));
 
 /** What a paired phone may change about people, and so why joining, Accept, Unlink, muting and what others see are off there (server: PHONE_VERBS). */
-export const PHONE_MANAGE_HINT = "On your phone you can invite a friend and block. The rest works on your computer.";
+export const PHONE_MANAGE_HINT = SAY("en").phoneManage;
 /** That line when the page is open on a paired phone; undefined where everything is allowed. */
-export const phoneHint = (place: { local: boolean | null; tunnel: boolean }): string | undefined => (place.local === false && !place.tunnel ? PHONE_MANAGE_HINT : undefined);
+export const phoneHint = (place: { local: boolean | null; tunnel: boolean }): string | undefined => (place.local === false && !place.tunnel ? SAY().phoneManage : undefined);
 
 /** Why an accepted contact shows no managers yet (the host asks for them by itself); null once its list is here. */
 export function unlistedLine(c: Pick<PeerContact, "listed" | "blocked" | "state" | "online" | "lastSeen">): string | null {

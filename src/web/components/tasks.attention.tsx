@@ -67,29 +67,33 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
   };
   return (
     <li tabIndex={a.kind === "review" && !readOnly ? 0 : undefined} aria-keyshortcuts={a.kind === "review" && !readOnly ? "a b" : undefined} onKeyDown={onKey}
-      className="flex min-w-0 flex-col gap-2 rounded-md border bg-background p-2.5 text-sm focus-ring">
-      <p className={cn("text-xs font-medium", REASON_TONE[a.kind])}>{a.reason}</p>
-      <a href={href} className="[overflow-wrap:anywhere] hover:underline focus-ring max-sm:py-3"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
+      className="flex min-w-0 flex-col gap-1.5 py-2 text-sm focus-ring first:pt-0 last:pb-0 @2xl:flex-row @2xl:flex-wrap @2xl:items-center @2xl:gap-x-3">
+      <p className="min-w-0 [overflow-wrap:anywhere] @2xl:flex-1">
+        <span className={cn("mr-2 text-xs font-medium", REASON_TONE[a.kind])}>{a.reason}</span>
+        <a href={href} className="hover:underline focus-ring max-sm:inline-block max-sm:py-3"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
+      </p>
       {!readOnly && back === null && (
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           {a.kind === "review" && <>
-            <Button size="sm" disabled={busy} onClick={() => void act(say.verb.accept, () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{say.accept}</Button>
-            <Button ref={backButton} size="sm" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{say.back}</Button>
+            <Button size="xs" disabled={busy} onClick={() => void act(say.verb.accept, () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{say.accept}</Button>
+            <Button ref={backButton} size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{say.back}</Button>
           </>}
           {(a.kind === "stuck" || a.kind === "over") && t.managerId && (
-            <Button size="sm" variant="outline" disabled={busy || nudged} onClick={() => void act(say.verb.nudge,() => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>
+            <Button size="xs" variant="outline" disabled={busy || nudged} onClick={() => void act(say.verb.nudge,() => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>
               <BellRing aria-hidden />{nudged ? say.nudged : say.nudge}
             </Button>
           )}
-          {a.kind === "unassigned" && <a href={href} className={buttonVariants({ size: "sm", variant: "outline" })}>{say.open}</a>}
+          {a.kind === "unassigned" && <a href={href} className={buttonVariants({ size: "xs", variant: "outline" })}>{say.open}</a>}
         </div>
       )}
       {back !== null && (
-        <SendBackForm note={back} onNote={setBack} busy={busy} onCancel={() => { setBack(null); setKept(""); }}
-          onSend={(note) => void act(say.verb.back,() => sendBack(t.id, note), () => { setBack(null); setKept(""); })}
-          onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} />
+        <div className="min-w-0 @2xl:basis-full">
+          <SendBackForm note={back} onNote={setBack} busy={busy} onCancel={() => { setBack(null); setKept(""); }}
+            onSend={(note) => void act(say.verb.back,() => sendBack(t.id, note), () => { setBack(null); setKept(""); })}
+            onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} />
+        </div>
       )}
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg @2xl:basis-full">{error}</p>}
     </li>
   );
 }
@@ -138,7 +142,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, limit, allH
         {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{say.seeAll(signals.length)}</a>}
       </h2>
       {toasts}
-      <ul className="grid gap-2 grid-cols-1 @xl:grid-cols-2 @4xl:grid-cols-3">
+      <ul className="flex min-w-0 flex-col divide-y rounded-md border bg-card p-3">
         {shown.map((a) => a.kind === "inbox"
           ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
           : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => { setUndoError(null); setAccepted(t); }} />)}

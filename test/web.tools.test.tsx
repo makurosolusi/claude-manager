@@ -82,6 +82,15 @@ describe("ToolsList", () => {
   });
 });
 
+describe("tool groups", () => {
+  test("closed with a count until a search or filter narrows the list", () => {
+    const draw = (filtering: boolean) => renderToStaticMarkup(createElement(ToolsList, { rows: ROWS, use: USE, useFailed: false, now: NOW, filtering, hrefOf: () => "#/tools" }));
+    expect(draw(false)).not.toContain('aria-expanded="true"');
+    expect(draw(false)).toMatch(/rounded-full bg-muted[^>]*>\d+</);
+    expect(draw(true)).not.toContain('aria-expanded="false"');
+  });
+});
+
 describe("ToolsSummary", () => {
   const summary = (use: typeof USE | undefined) => renderToStaticMarkup(createElement(ToolsSummary, {
     rows: ROWS, use, since: use ? "2026-10-14T00:00:00" : undefined, useFailed: false, onRetryUse: () => {}, filter: filter("show=new"), onFilter: () => {},

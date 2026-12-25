@@ -1,7 +1,8 @@
 import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
 import { FAMILIES, type DayModelRow } from "../../server/dashboard.types.ts";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart.tsx";
-import { fmtModel, fmtUsd, fmtUsdAxis, plural } from "@/lib/format.ts";
+import { fmtInt, fmtModel, fmtUsd, fmtUsdAxis, plural } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { FAMILY_ICON } from "@/lib/icon.map.ts";
 import { FAMILY_COLOR, FAMILY_LABEL, modelFamily, type ModelFamily } from "@/lib/model.tier.ts";
 
@@ -40,8 +41,18 @@ export function pivotCostByDay(rows: DayModelRow[], startDay: string, endDay: st
   return { series, points: [...points.values()].sort((a, b) => a.day.localeCompare(b.day)), models };
 }
 
-const dayLabel = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const fmtDay = (day: string) => dayLabel.format(new Date(`${day}T00:00:00Z`));
+const SAY = words(
+  {
+    locale: "en-US", total: "Total",
+    summary: (total: string, days: number, peak: { day: string; usd: string } | null) => `Cost per day: ${total} over ${plural(days, "day")}${peak ? `, highest on ${peak.day} at ${peak.usd}` : ""}.`,
+  },
+  {
+    locale: "id-ID", total: "Total",
+    summary: (total, days, peak) => `Perkiraan biaya per hari: ${total} selama ${fmtInt(days)} hari${peak ? `, tertinggi ${peak.day} sebesar ${peak.usd}` : ""}.`,
+  },
+);
+
+const fmtDay = (day: string) => new Intl.DateTimeFormat(SAY().locale, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
 /** Legend for the chart header: family icon + name in text ink, colour as a secondary mark. */
 export function CostLegend({ series }: { series: Series[] }) {
@@ -90,7 +101,7 @@ function DayTooltip({ active, label, payload, models }: TipProps & { models: Day
         );
       })}
       <div className="flex justify-between border-t pt-1.5 font-medium">
-        <span>Total</span>
+        <span>{SAY().total}</span>
         <span className="tabular-nums">{fmtUsd(total)}</span>
       </div>
     </div>
@@ -109,7 +120,7 @@ export function chartSummary(series: readonly Series[], points: readonly DayPoin
   const totals = points.map((p) => ({ day: p.day, usd: dayTotal(p, series) }));
   const total = totals.reduce((s, d) => s + d.usd, 0);
   const peak = totals.reduce<{ day: string; usd: number } | null>((m, d) => (d.usd > (m?.usd ?? 0) ? d : m), null);
-  return `Cost per day: ${fmtUsd(total)} over ${plural(totals.length, "day")}${peak ? `, highest on ${fmtDay(peak.day)} at ${fmtUsd(peak.usd)}` : ""}.`;
+  return SAY().summary(fmtUsd(total), totals.length, peak && { day: fmtDay(peak.day), usd: fmtUsd(peak.usd) });
 }
 
 /** Stacked daily cost bars, one series per model family; hover or tap a day for its models and total; no animation. */

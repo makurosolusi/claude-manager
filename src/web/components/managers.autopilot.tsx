@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { ApiWriteError, sendJson } from "@/lib/api.write.ts";
-import { cn } from "@/lib/cn.ts";
+import { Switch } from "@/components/ui/switch.tsx";
 
 export const AUTOPILOT_PATH = "/api/autopilot";
 /** The English help line. */
@@ -18,11 +18,7 @@ interface SwitchProps { on: boolean; busy: boolean; readOnly: boolean; error?: s
 export function AutopilotSwitch({ on, busy, readOnly, error, onChange }: SwitchProps) {
   return (
     <div className="flex flex-col gap-0.5 text-sm">
-      <label className="inline-flex items-center gap-2 font-medium max-sm:min-h-11">
-        <input type="checkbox" role="switch" checked={on} disabled={busy || readOnly} onChange={(e) => onChange(e.target.checked)}
-          className={cn("size-4 accent-primary outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")} />
-        Autopilot
-      </label>
+      <Switch showLabel label="Autopilot" checked={on} disabled={readOnly} busy={busy} onCheckedChange={onChange} />
       <span className="text-xs text-muted-foreground">{AUTOPILOT_SAY().help}</span>
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
     </div>

@@ -1,5 +1,6 @@
 // The page side of finding and moving between chats: opening at a found message, the reading place, the next waiting chat, a request asked before.
 import { describe, expect, test } from "bun:test";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { HitLine } from "../src/web/components/chat.hit.line.tsx";
@@ -78,6 +79,11 @@ describe("the place he last read", () => {
     expect(comesBack(place, { linked: false, unread: true, answer: "m2" })).toBe(false);
     expect(comesBack(place, { linked: false, unread: true, answer: "m1" })).toBe(true);
     expect(comesBack(null, { linked: false, unread: false, answer: null })).toBe(false);
+  });
+  test("with its row already on the page the view stands there before the first paint, and his own scroll wins after (T-1526)", async () => {
+    const p = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "chat.place.probe.ts")], { stdout: "pipe", stderr: "inherit" });
+    const out = JSON.parse((await new Response(p.stdout).text()).trim().split("\n").at(-1)!);
+    expect(out).toEqual({ first: { top: 480, atBottom: false, unseen: 0 }, afterHisScroll: 900 });
   });
   test("is kept per chat; junk and blocked storage read as none", () => {
     const m = new Map<string, string>();

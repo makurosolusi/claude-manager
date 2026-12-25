@@ -16,6 +16,51 @@ export function menuStep(key: string, at: number, count: number): number | null 
   return null;
 }
 
+/** What arrows move between: menu entries, else the choices of a list. */
+const LIST_ITEMS = `${ITEMS},[role=option]:not([aria-disabled=true]),input[type=checkbox]:not(:disabled),input[type=radio]:not(:disabled)`;
+const FOCUSABLE = "input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),a[href],[tabindex]:not([tabindex='-1'])";
+
+const TEXT_FIELD = "textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])";
+
+/**
+ * On open the focus moves into the panel (first menu entry, else first control, else the panel); what already holds it keeps it.
+ * On a touch screen a text field would bring up the keyboard, so the panel takes the focus instead.
+ */
+export function enterPanel(panel: HTMLElement, active: Element | null, touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false): void {
+  if (active && panel.contains(active)) return;
+  const first = panel.querySelector<HTMLElement>(`[role=menu] :is(${ITEMS})`) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
+  (touch && first.matches?.(TEXT_FIELD) ? panel : first).focus();
+}
+
+/**
+ * Arrows, Home and End between the entries of a panel; they then no longer scroll the page. From a search box only ArrowDown leaves it,
+ * and every other field keeps its own keys. A radio button keeps them too: arrows choose, as in any native group.
+ */
+export function panelKey(e: Pick<React.KeyboardEvent, "key" | "preventDefault">, panel: HTMLElement, active: Element | null): void {
+  if (active?.matches("input[type=radio]")) return;
+  const all = [...panel.querySelectorAll<HTMLElement>(LIST_ITEMS)];
+  const at = all.indexOf(active as HTMLElement);
+  const field = at < 0 && active?.matches("input,textarea,select");
+  if (!all.length || (field && !(e.key === "ArrowDown" && active!.matches("input[type=search]")))) return;
+  const next = at < 0 && e.key === "ArrowUp" ? all.length - 1 : menuStep(e.key, at, all.length);
+  if (next === null) return;
+  e.preventDefault();
+  all[next]!.focus();
+}
+
+/** While `open`, `place` runs again when the page or a box around the button scrolls or the window changes size. */
+export function useFollow(open: boolean, panel: React.RefObject<HTMLElement | null>, place: () => void): void {
+  const latest = useRef(place);
+  latest.current = place;
+  useEffect(() => {
+    if (!open) return;
+    const move = (e: Event) => { if (!(e.target instanceof Node && panel.current?.contains(e.target))) latest.current(); };
+    window.addEventListener("scroll", move, true);
+    window.addEventListener("resize", move);
+    return () => { window.removeEventListener("scroll", move, true); window.removeEventListener("resize", move); };
+  }, [open, panel]);
+}
+
 export interface PopoverProps {
   trigger: (props: { popoverTarget: string; "aria-expanded": boolean }) => ReactNode;
   children: ReactNode;
@@ -48,7 +93,9 @@ export function Popover({ trigger, children, align = "start", label }: PopoverPr
     document.querySelector<HTMLElement>(`[popovertarget="${CSS.escape(id)}"]`)?.focus();
   };
 
-  // Esc while the focus is not inside (it stays on the trigger of a panel without menu items): closes this and nothing under it.
+  useFollow(open, ref, place);
+
+  // Esc while the focus is not inside (it went back to the trigger or elsewhere): closes this and nothing under it.
   useEffect(() => {
     if (!open) return;
     const onKey = (e: KeyboardEvent) => {
@@ -62,7 +109,7 @@ export function Popover({ trigger, children, align = "start", label }: PopoverPr
     return () => document.removeEventListener("keydown", onKey, true);
   }, [open]);
 
-  /** Menu keys for any `role=menu` inside: arrows/Home/End move between items; Esc closes and returns focus to the trigger. */
+  /** Arrows/Home/End move between entries (panelKey); Esc closes and returns focus to the trigger. */
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.key === "Escape") {
       if (e.nativeEvent.isComposing) return;
@@ -70,11 +117,7 @@ export function Popover({ trigger, children, align = "start", label }: PopoverPr
       close();
       return;
     }
-    const all = [...e.currentTarget.querySelectorAll<HTMLElement>(ITEMS)];
-    const next = menuStep(e.key, all.indexOf(document.activeElement as HTMLElement), all.length);
-    if (next === null || !all.length || !e.currentTarget.querySelector("[role=menu]")) return;
-    e.preventDefault();
-    all[next]!.focus();
+    if (!e.defaultPrevented) panelKey(e, e.currentTarget, document.activeElement);
   };
 
   return (
@@ -86,15 +129,16 @@ export function Popover({ trigger, children, align = "start", label }: PopoverPr
         popover="auto"
         role="dialog"
         aria-label={label}
+        tabIndex={-1}
         onToggle={(e) => {
           setOpen(e.newState === "open");
           if (e.newState !== "open") return;
           place();
-          ref.current?.querySelector<HTMLElement>(`[role=menu] :is(${ITEMS})`)?.focus();
+          enterPanel(e.currentTarget, document.activeElement);
         }}
         onKeyDown={onKeyDown}
         className={cn(
-          "fixed inset-auto m-0 min-w-56 max-w-[calc(100vw-1rem)] overflow-auto rounded-md border bg-popover p-0 text-popover-foreground shadow-md",
+          "fixed inset-auto m-0 min-w-56 max-w-[calc(100vw-1rem)] overflow-auto rounded-md border bg-popover p-0 text-popover-foreground shadow-md outline-hidden",
         )}
       >
         {children}

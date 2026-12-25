@@ -16,6 +16,7 @@ import { DECISION_BADGE, DECISIONS_PATH, type DecisionsResponse } from "@/lib/de
 import { divisionActivity } from "@/lib/divisions.list.ts";
 import { agentHref } from "@/lib/divisions.team.ts";
 import { isRunning } from "@/lib/divisions.view.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON, UI_ICON } from "@/lib/icon.map.ts";
@@ -28,13 +29,10 @@ const ACTIVITY_SHOWN = 5;
 const LIMIT_NEAR = 0.8;
 const LINK = "rounded-sm underline-offset-4 outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
 
-/** Shown on every division: when an edit reaches the managers. */
-export const TAKES_EFFECT_NOTE = "Changes to the team and settings apply to managers started after you save. A running manager keeps the team it started with until it restarts.";
-
 /** The Agents stat's hint: over the recommended size, near the hard limit, or nothing (the limit alone is not news). */
 export function rosterNote(n: number, limits: { warn: number; max: number }): string | undefined {
-  if (n > limits.warn) return `Over the ${limits.warn} we recommend`;
-  return n >= Math.ceil(limits.max * LIMIT_NEAR) ? `Up to ${limits.max} per division` : undefined;
+  if (n > limits.warn) return DIV_SAY().overRecommend(limits.warn);
+  return n >= Math.ceil(limits.max * LIMIT_NEAR) ? DIV_SAY().upTo(limits.max) : undefined;
 }
 
 interface Props {
@@ -48,17 +46,18 @@ interface Props {
 
 /** The team as an org row: the manager (live, linking to its profile) leading every member, each ringed by what it is doing now. */
 function OrgRow({ d, live, tabHref }: { d: DivisionView; live: ReadonlyMap<string, LiveBot>; tabHref: (tab: string) => string }) {
+  const say = DIV_SAY();
   return (
-    <Panel title="Team" count={d.roster.length} action={<a href={tabHref("team")} className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">Manage team</a>}>
+    <Panel title={say.team} count={d.roster.length} action={<a href={tabHref("team")} className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.manageTeam}</a>}>
       <div className="flex flex-col gap-4 lg:flex-row lg:items-center">
         <div className="flex shrink-0 items-center gap-3">
           <BotIdentity name="manager" manager size="lg" presence={live.get(d.agent)?.presence ?? "offline"} line={leadLine(d, live)} href={leadHref(d)} />
           <ArrowRight aria-hidden className="size-4 text-muted-foreground max-lg:rotate-90" />
         </div>
         {d.roster.length === 0
-          ? <EmptyState size="compact" bot="manager" title="Nobody on this team yet" line="Add agents so the manager has someone to hand work to." action={{ label: "Add agents", href: tabHref("team") }} />
+          ? <EmptyState size="compact" bot="manager" title={say.nobodyTitle} line={say.nobodyLine} action={{ label: say.addAgents, href: tabHref("team") }} />
           : (
-            <ul aria-label={`${d.name} team`} className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
+            <ul aria-label={say.teamOf(d.name)}className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {d.roster.map((name) => {
                 const bot = live.get(name);
                 return (
@@ -80,23 +79,24 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
   const running = mine.filter(isRunning);
   const live = useLiveBots(managers);
   const working = d.roster.filter((n) => live.get(n)?.presence === "working");
+  const say = DIV_SAY();
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {(d.scope_missing || d.warning) && (
         <div role="note" className="flex items-start gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
-          <span>{d.scope_missing ? <>Red-team agents get no work until you write an approved scope. <a href={tabHref("settings")} className="underline">Open settings</a></> : d.warning}</span>
+          <span>{d.scope_missing ? <>{say.scopeNeeded} <a href={tabHref("settings")} className="underline">{say.openSettings}</a></> : d.warning}</span>
         </div>
       )}
       <OrgRow d={d} live={live} tabHref={tabHref} />
-      <StatStrip label={`${d.name} at a glance`} items={[
-        { label: "Agents", icon: NAV_ICON.roles, value: d.roster.length, hint: rosterNote(d.roster.length, limits), href: tabHref("team"), tone: d.roster.length > limits.warn ? "warning" : undefined },
-        { label: "Working now", icon: NAV_ICON.agents, value: working.length, tone: working.length ? "info" : undefined, hint: working.length ? working.map((n) => botName(n)).join(", ") : undefined },
-        { label: "Managers running", icon: NAV_ICON.managers, value: managers === null ? "—" : managers === undefined ? "…" : running.length, hint: managers === null ? "Managers can't be read" : undefined },
-        { label: "Projects using it", icon: UI_ICON.project, value: d.projects.length, href: tabHref("projects") },
+      <StatStrip label={say.glance(d.name)} items={[
+        { label: say.agentsStat,icon: NAV_ICON.roles, value: d.roster.length, hint: rosterNote(d.roster.length, limits), href: tabHref("team"), tone: d.roster.length > limits.warn ? "warning" : undefined },
+        { label: say.workingNow,icon: NAV_ICON.agents, value: working.length, tone: working.length ? "info" : undefined, hint: working.length ? working.map((n) => botName(n)).join(", ") : undefined },
+        { label: say.runningStat, icon: NAV_ICON.managers, value: managers === null ? "—" : managers === undefined ? "…" : running.length, hint: managers === null ? say.unreadable : undefined },
+        { label: say.usingIt,icon: UI_ICON.project, value: d.projects.length, href: tabHref("projects") },
       ]} />
       {running.length > 0 && (
-        <Panel title="Running managers" count={running.length}>
+        <Panel title={say.runningPanel}count={running.length}>
           <ul className="flex flex-col">
             {running.map((m) => (
               <li key={m.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-1.5 text-sm last:border-b-0">
@@ -113,7 +113,7 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
         </Panel>
       )}
       <Activity ids={managers ? mine.map((m) => m.id) : managers} />
-      <p role="note" className="flex items-start gap-2 text-[13px] text-muted-foreground"><Info aria-hidden className="mt-0.5 size-4 shrink-0" />{TAKES_EFFECT_NOTE}</p>
+      <p role="note" className="flex items-start gap-2 text-[13px] text-muted-foreground"><Info aria-hidden className="mt-0.5 size-4 shrink-0" />{say.takesEffect}</p>
     </div>
   );
 }
@@ -122,12 +122,13 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
 function Activity({ ids }: { /** This division's manager ids; undefined while loading, null when unknown. */ ids: string[] | null | undefined }) {
   const { data, error } = useApi<DecisionsResponse>(ids?.length ? DECISIONS_PATH : null, { limit: ACTIVITY_SCAN });
   const items = data && ids ? divisionActivity(data.items, ids).slice(0, ACTIVITY_SHOWN) : [];
+  const say = DIV_SAY();
   return (
-    <Panel title="Recent decisions" action={<a href="#/logs?source=decisions" className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">All decisions</a>}>
-      {error ? <p role="alert" className="text-sm text-tone-danger-fg">Could not load decisions: {error.message}</p>
-        : ids === null ? <p className="text-sm text-muted-foreground">Shows once managers can be read again.</p>
-        : ids === undefined || (ids.length > 0 && !data) ? <div role="status" aria-label="Loading activity" className="h-16 rounded-md bg-muted motion-safe:animate-pulse" />
-        : items.length === 0 ? <EmptyState size="compact" icon={UI_ICON.check} title="No decisions yet" line="When this team's manager allows or blocks a worker's action, it shows here." />
+    <Panel title={say.decisions} action={<a href="#/logs?source=decisions" className="text-xs text-muted-foreground hover:text-foreground max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.allDecisions}</a>}>
+      {error ? <p role="alert" className="text-sm text-tone-danger-fg">{say.decisionsFailed(error.message)}</p>
+        : ids === null ? <p className="text-sm text-muted-foreground">{say.decisionsLater}</p>
+        : ids === undefined || (ids.length > 0 && !data) ? <div role="status" aria-label={say.loadingActivity} className="h-16 rounded-md bg-muted motion-safe:animate-pulse" />
+        : items.length === 0 ? <EmptyState size="compact" icon={UI_ICON.check} title={say.noDecisions} line={say.noDecisionsLine} />
         : (
           <ul className="flex flex-col">
             {items.map((r) => {

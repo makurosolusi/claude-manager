@@ -2,6 +2,8 @@
 // edits them with (from src/claude/settings.schema.ts; docs: https://code.claude.com/docs/en/settings-reference.md, formerly
 // https://docs.claude.com/en/docs/claude-code/settings). Unknown keys land in "Other" and are edited as JSON.
 import { SETTING_SPECS, type SettingSpec } from "../../claude/settings.schema.ts";
+import { currentLang, words as table } from "../../lang/lang.ts";
+import { CATALOG_ID, DEFAULT_SAY, HOST_NOTE_ID, LEAF_SAY, OPTION_SAY } from "./claude.settings.words.ts";
 
 export const SETTING_GROUPS = [
   "Model and output", "Permissions", "Memory and context", "Interface", "Hooks and automation", "Environment", "Plugins and MCP", "Other",
@@ -67,17 +69,14 @@ export const SETTINGS_CATALOG: Readonly<Record<string, CatalogEntry>> = Object.f
   Object.entries(LABELS).map(([key, labels]) => [key, { ...labels, ...SETTING_SPECS[key]! }]),
 );
 
-/** Labels for keys the page shows but has no spec of their own (leaves of a JSON parent, claude-manager's env vars). */
-const LEAF_LABELS: Readonly<Record<string, string>> = {
-  "statusLine.command": "Status line command",
-  "statusLine.refreshInterval": "Status line refresh (seconds)",
-  "statusLine.type": "Status line type",
-  "env.ANTHROPIC_DEFAULT_OPUS_MODEL": "Model for Opus",
-  "env.ANTHROPIC_DEFAULT_SONNET_MODEL": "Model for Sonnet",
-  "env.ANTHROPIC_DEFAULT_HAIKU_MODEL": "Model for Haiku",
-};
+/** Label and explanation by key in the language in use. */
+const CATALOG_SAY = table(Object.fromEntries(Object.entries(LABELS).map(([key, { label, description }]) => [key, { label, description }])), CATALOG_ID);
 
-const labelAt = (key: string): string | undefined => LEAF_LABELS[key] ?? SETTINGS_CATALOG[key]?.label;
+/** Keys the page shows but has no spec of their own (leaves of a JSON parent, claude-manager's env vars). */
+const leafLabel = (key: string): string | undefined => (LEAF_SAY() as Readonly<Record<string, string>>)[key];
+const labelAt = (key: string): string | undefined => leafLabel(key) ?? CATALOG_SAY()[key]?.label;
+/** A note or read-only reason the host sent in English, in the language in use; an unknown one stays as it is. */
+export const hostNote = (text: string): string => (currentLang() === "id" ? HOST_NOTE_ID[text] ?? text : text);
 /** "refreshInterval" -> "refresh interval". */
 const words = (part: string): string => part.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").toLowerCase();
 
@@ -86,7 +85,8 @@ const words = (part: string): string => part.replace(/([a-z0-9])([A-Z])/g, "$1 $
  * An env var without a label keeps its own name.
  */
 export function settingLabel(key: string): string {
-  if (LEAF_LABELS[key]) return LEAF_LABELS[key];
+  const leaf = leafLabel(key);
+  if (leaf) return leaf;
   if (key.startsWith("env.")) return key.slice(4);
   const parts = key.split(".");
   for (let i = parts.length; i > 0; i--) {
@@ -97,43 +97,32 @@ export function settingLabel(key: string): string {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
-/** Plain labels of the values a key takes; the raw value only shows on hover. */
-const OPTION_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
-  "permissions.defaultMode": {
-    default: "Ask before risky actions", acceptEdits: "Accept file edits without asking", plan: "Plan only, change nothing", auto: "Let Claude decide what is safe",
-    dontAsk: "Only tools you approved", bypassPermissions: "Skip all permission prompts", manual: "Ask every time",
-  },
-  effortLevel: { low: "Low", medium: "Medium", high: "High", xhigh: "Extra high" },
-  autoUpdatesChannel: { latest: "Latest", stable: "Stable (about a week behind)" },
-  theme: {
-    auto: "Follows your system", dark: "Dark", light: "Light", "dark-daltonized": "Dark, color-blind friendly", "light-daltonized": "Light, color-blind friendly",
-    "dark-ansi": "Dark, terminal colors", "light-ansi": "Light, terminal colors",
-  },
-};
-
-/** The plain label of `value` for `key`, or null when it has none (the value is shown as it is). */
-export const optionLabel = (key: string, value: unknown): string | null => (typeof value === "string" ? OPTION_LABELS[key]?.[value] ?? null : null);
+/** The plain label of `value` for `key`, or null when it has none (the value is shown as it is, and only shows on hover otherwise). */
+export const optionLabel = (key: string, value: unknown): string | null =>
+  (typeof value === "string" ? (OPTION_SAY() as Readonly<Record<string, Readonly<Record<string, string>>>>)[key]?.[value] ?? null : null);
 
 /** Settings an owner may want even while unset; every other unset row folds into "More settings". */
 export const COMMON_KEYS: readonly string[] = ["model", "theme", "language", "effortLevel"];
 
 /** Keys Claude Code replaced: hidden while unset; when set they show this note and no switch. */
-export const DEPRECATED: Readonly<Record<string, string>> = { includeCoAuthoredBy: "Deprecated: replaced by Commit attribution" };
+export const DEPRECATED: Readonly<Record<string, () => string>> = { includeCoAuthoredBy: () => DEFAULT_SAY().deprecated };
 
-/** What applies while nothing sets a key, when the docs give nothing more. */
-export const CLAUDE_DEFAULT = "Claude Code's default";
+/** What applies while nothing sets a key, when the docs give nothing more. In English; on the page use DEFAULT_SAY. */
+export const CLAUDE_DEFAULT = DEFAULT_SAY("en").claudeDefault;
 
 /** A default value in plain words: "On by default", "Off by default" or "Latest (default)". */
 function defaultValueText(key: string, value: unknown): string {
-  if (typeof value === "boolean") return value ? "On by default" : "Off by default";
-  return `${optionLabel(key, value) ?? String(value)} (default)`;
+  const t = DEFAULT_SAY();
+  if (typeof value === "boolean") return value ? t.onByDefault : t.offByDefault;
+  return t.isDefault(optionLabel(key, value) ?? String(value));
 }
 
 /** What applies while no file sets `key`: its default in plain words, the docs' note, or Claude Code's default. */
 export function unsetText(key: string, spec: Pick<SettingSpec, "default" | "defaultNote"> | null): string {
   if (spec && spec.default !== null) return defaultValueText(key, spec.default);
   const note = spec?.defaultNote;
-  return note ? note.charAt(0).toUpperCase() + note.slice(1) : CLAUDE_DEFAULT;
+  const said = note ? hostNote(note) : DEFAULT_SAY().claudeDefault;
+  return said.charAt(0).toUpperCase() + said.slice(1);
 }
 
 /** The default next to a set value, only when the value differs from it ("Off by default"); null otherwise. */
@@ -147,7 +136,7 @@ export function catalogEntry(key: string): (CatalogEntry & { exact: boolean }) |
   const parts = key.split(".");
   for (let i = parts.length; i > 0; i--) {
     const hit = SETTINGS_CATALOG[parts.slice(0, i).join(".")];
-    if (hit) return { ...hit, exact: i === parts.length };
+    if (hit) return { ...hit, ...CATALOG_SAY()[parts.slice(0, i).join(".")]!, exact: i === parts.length };
   }
   return null;
 }

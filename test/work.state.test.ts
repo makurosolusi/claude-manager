@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  chatState, factsOfRow, projectState, requestState, stepState, stuckReason, STUCK_LIVE_MS, STUCK_MS,
+  chatState, factsOfRow, projectState, requestState, stepState, stuck, STUCK_LIVE_MS, STUCK_MS,
   type ChatFacts, type RequestFacts, type WorkReason, type WorkState, type WorkView,
 } from "../src/board/work.state.ts";
 import type { ExitReason, TurnError } from "../src/host/host.types.ts";
@@ -181,12 +181,12 @@ test("stepState: done, a live run, parked, then the task's own status", () => {
   expect([s("blocked"), s("review"), s("in_progress"), s("todo"), s("backlog")]).toEqual(["blocked", "review", "next", "next", "next"]);
 });
 
-test("stuckReason: silent past the limit, a longer one while a worker is live", () => {
+test("stuck: silent past the limit, a longer one while a worker is live", () => {
   const live = { name: null, role: "coder", model: null, wstatus: "running", startedAt: 0, endedAt: null, outcome: null };
-  expect(stuckReason({ runs: 0, updatedAt: NOW - STUCK_MS, lastRun: null }, NOW)).toBeNull();
-  expect(stuckReason({ runs: 1, updatedAt: at(-20), lastRun: { ...live, endedAt: 1 } }, NOW)).toBe("In progress, no worker running for 20 min");
-  expect(stuckReason({ runs: 1, updatedAt: NOW - STUCK_LIVE_MS, lastRun: live }, NOW)).toBeNull();
-  expect(stuckReason({ runs: 1, updatedAt: at(-61), lastRun: live }, NOW)).toBe("Worker running, no update for 61 min");
+  expect(stuck({ runs: 0, updatedAt: NOW - STUCK_MS, lastRun: null }, NOW)).toBeNull();
+  expect(stuck({ runs: 1, updatedAt: at(-20), lastRun: { ...live, endedAt: 1 } }, NOW)).toEqual({ live: false, idleMin: 20 });
+  expect(stuck({ runs: 1, updatedAt: NOW - STUCK_LIVE_MS, lastRun: live }, NOW)).toBeNull();
+  expect(stuck({ runs: 1, updatedAt: at(-61), lastRun: live }, NOW)).toEqual({ live: true, idleMin: 61 });
 });
 
 describe("factsOfRow", () => {

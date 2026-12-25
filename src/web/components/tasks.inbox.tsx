@@ -57,18 +57,20 @@ export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }
     }
   };
   return (
-    <li className="flex flex-col gap-2 rounded-md border bg-background p-2.5 text-sm">
-      {reason && <p className="text-xs font-medium text-tone-info-fg">{reason}</p>}
-      <p className="break-words" title={item.text}>{excerpt(item.text)}</p>
-      <p className="text-xs text-muted-foreground">{CHANNEL_LABEL[item.channel]} · {inboxAge(item.at, now)}</p>
+    <li className="flex min-w-0 flex-col gap-1.5 py-2 text-sm first:pt-0 last:pb-0 @2xl:flex-row @2xl:flex-wrap @2xl:items-center @2xl:gap-x-3">
+      <p className="min-w-0 break-words @2xl:flex-1">
+        {reason && <span className="mr-2 text-xs font-medium text-tone-info-fg">{reason}</span>}
+        <span className="mr-2" title={item.text}>{excerpt(item.text)}</span>
+        <span className="text-xs text-muted-foreground">{CHANNEL_LABEL[item.channel]} · {inboxAge(item.at, now)}</span>
+      </p>
       {!readOnly && mode === null && suggest && (
-        <div className="flex flex-wrap items-center gap-2">
-          {suggest.action === "merge" && <Button size="sm" disabled={busy} onClick={() => void send({ action: "merge", into: suggest.into.id })}>{say.merge(taskRef(suggest.into.id))}</Button>}
-          {suggest.action === "question" && <Button size="sm" disabled={busy} onClick={() => void send({ action: "question" })}>{say.question}</Button>}
-          {suggest.action === "file" && <Button size="sm" onClick={() => setMode("task")}>{say.file}</Button>}
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
+          {suggest.action === "merge" && <Button size="xs" disabled={busy} onClick={() => void send({ action: "merge", into: suggest.into.id })}>{say.merge(taskRef(suggest.into.id))}</Button>}
+          {suggest.action === "question" && <Button size="xs" disabled={busy} onClick={() => void send({ action: "question" })}>{say.question}</Button>}
+          {suggest.action === "file" && <Button size="xs" onClick={() => setMode("task")}>{say.file}</Button>}
           <details className="relative">
-            <summary className="inline-flex h-8 cursor-pointer list-none items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">{say.more}</summary>
-            <div className={cn(Z.raised, "absolute mt-1 flex min-w-40 flex-col gap-1 rounded-md border bg-popover p-1 shadow-md")}>
+            <summary className="inline-flex h-6 cursor-pointer list-none items-center rounded-md px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">{say.more}</summary>
+            <div className={cn(Z.raised, "absolute mt-1 flex min-w-40 flex-col gap-1 rounded-md border bg-popover p-1 shadow-md @2xl:right-0")}>
               {suggest.action !== "file" && <Button size="sm" variant="ghost" onClick={() => setMode("task")}>{say.asNew}</Button>}
               <Button size="sm" variant="ghost" disabled={open.length === 0} onClick={() => setMode("merge")}>{say.mergeInto}</Button>
               {suggest.action !== "question" && <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ action: "question" })}>{say.question}</Button>}
@@ -78,14 +80,14 @@ export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }
         </div>
       )}
       {!readOnly && mode === null && !suggest && (
-        <div className="flex flex-wrap gap-2">
-          <Button size="sm" onClick={() => setMode("task")}>{say.file}</Button>
-          <Button size="sm" variant="outline" disabled={open.length === 0} onClick={() => setMode("merge")}>{say.mergeInto}</Button>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => void send({ action: "question" })}>{say.question}</Button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <Button size="xs" onClick={() => setMode("task")}>{say.file}</Button>
+          <Button size="xs" variant="outline" disabled={open.length === 0} onClick={() => setMode("merge")}>{say.mergeInto}</Button>
+          <Button size="xs" variant="ghost" disabled={busy} onClick={() => void send({ action: "question" })}>{say.question}</Button>
         </div>
       )}
       {mode === "task" && (
-        <form className="flex flex-col gap-2" onSubmit={(e) => { e.preventDefault(); if (!problem) void send({ action: "task", title: title.trim() }); }}>
+        <form className="flex min-w-0 flex-col gap-2 @2xl:basis-full" onSubmit={(e) => { e.preventDefault(); if (!problem) void send({ action: "task", title: title.trim() }); }}>
           <div className="flex flex-wrap gap-2">
             <input aria-label={say.title}value={title} maxLength={REQUEST_TITLE_MAX} onChange={(e) => setTitle(e.target.value)} className={FIELD} />
             <Button type="submit" size="sm" disabled={busy || problem !== null}>{say.make}</Button>
@@ -96,7 +98,7 @@ export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }
         </form>
       )}
       {mode === "merge" && (
-        <form className="flex flex-wrap gap-2" onSubmit={(e) => { e.preventDefault(); if (into) void send({ action: "merge", into: Number(into) }); }}>
+        <form className="flex min-w-0 flex-wrap gap-2 @2xl:basis-full" onSubmit={(e) => { e.preventDefault(); if (into) void send({ action: "merge", into: Number(into) }); }}>
           <select aria-label={say.mergeTask} value={into} onChange={(e) => setInto(e.target.value)} className={FIELD}>
             <option value="">{say.choose}</option>
             {open.map((t) => <option key={t.id} value={t.id}>{taskRef(t.id)} {t.title}</option>)}
@@ -105,7 +107,7 @@ export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }
           <Button type="button" size="sm" variant="ghost" onClick={() => { setMode(null); setError(null); }}>{say.cancel}</Button>
         </form>
       )}
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
+      {error && <p role="alert" className="text-xs text-tone-danger-fg @2xl:basis-full">{error}</p>}
     </li>
   );
 }

@@ -11,19 +11,17 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { WorkPanel } from "@/components/work.panel.tsx";
 import { WorkRow } from "@/components/work.row.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, mergeFeed, mergeFirstPage, shownSources, type SourceState, toggleShown, withGaps } from "@/lib/activity.feed.ts";
+import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, groupProblems, mergeFeed, mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
 import type { WindowsView } from "../../server/windows.api.ts";
 import { WindowRow } from "@/components/windows.row.tsx";
 import { WINDOWS_API } from "@/lib/windows.rows.ts";
 import { fetchWork, type WorkRowItem } from "@/lib/work.client.ts";
 import type { WorkItem } from "../../work/work.types.ts";
 import { getJson, useApi } from "@/lib/api.client.ts";
-import { cn } from "@/lib/cn.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
 import { DECISION_BADGE, type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
 import { words } from "../../lang/lang.ts";
 import { COULDNT } from "@/lib/workspace.dock.read.ts";
-import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import { sinceFor } from "@/lib/range.ts";
 import { REMINDER_HISTORY_PATH, type ReminderHistory } from "@/lib/reminders.client.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
@@ -32,14 +30,14 @@ const AUDIT_SIZE = 50;
 const SAY = words(
   {
     source: { work: "Work", notices: "What happened", decisions: "Decisions", answers: "Answers", reminders: "Reminders" },
-    show: "Show", all: "All", decision: "Decision", openChat: "Open chat", allDecisions: "All decisions", reminder: "Reminder", openReminders: "Open reminders",
+    decision: "Decision", openChat: "Open chat", allDecisions: "All decisions", reminder: "Reminder", openReminders: "Open reminders",
     load: (source: string) => `load ${source.toLowerCase()}`, skipped: "Skipped here.", retry: "Try again", loading: "Loading…", more: "Show more",
     quiet: "All quiet", quietLine: "What agents did, managers' decisions, your answers and reminder changes show here.",
     workLine: "What each manager and helper did shows here.",
   },
   {
     source: { work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
-    show: "Tampilkan", all: "Semua", decision: "Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka Reminders",
+    decision: "Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka Reminders",
     load: (source) => `memuat ${source.toLowerCase()}`, skipped: "Dilewati di sini.", retry: "Coba lagi", loading: "Memuat…", more: "Tampilkan lebih banyak",
     quiet: "Sedang tenang", quietLine: "Yang dilakukan agent, keputusan manager, jawaban Anda, dan perubahan pengingat muncul di sini.",
     workLine: "Yang dikerjakan setiap manager dan helper muncul di sini.",
@@ -82,24 +80,6 @@ const ADAPT: Record<Net, (items: unknown[]) => FeedItem[]> = {
   reminders: (i) => fromReminders(i as ReminderHistory["items"]),
 };
 
-/** The source filter: "All" is pressed when nothing is filtered; a source chip is pressed only when it is a chosen filter. */
-export function FeedChips({ shown, onToggle, onAll }: { shown: readonly FeedSource[]; onToggle: (id: FeedSource) => void; onAll: () => void }) {
-  const all = shown.length === FEED_SOURCES.length;
-  const chip = (key: string, label: string, pressed: boolean, onClick: () => void) => (
-    <button key={key} type="button" aria-pressed={pressed} onClick={onClick}
-      className={cn("focus-ring inline-flex min-h-11 items-center rounded-full border px-3 text-sm sm:min-h-8",
-        pressed ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent hover:text-foreground")}>
-      {label}
-    </button>
-  );
-  return (
-    <div role="group" aria-label={SAY().show} className="flex flex-wrap gap-2">
-      {chip("all", SAY().all, all, onAll)}
-      {FEED_SOURCES.map((id) => chip(id, SAY().source[id],!all && shown.includes(id), () => onToggle(id)))}
-    </div>
-  );
-}
-
 function DecisionItem({ r }: { r: DecisionRecord }) {
   const b = DECISION_BADGE[r.decision];
   return (
@@ -123,7 +103,7 @@ function DecisionItem({ r }: { r: DecisionRecord }) {
 
 function FeedRow({ item, onOpen }: { item: FeedItem; onOpen: (row: WorkRowItem) => void }) {
   switch (item.source) {
-    case "work": return <WorkRow item={item.item} onOpen={onOpen} />;
+    case "work": return <WorkRow item={item.item} times={item.times} onOpen={onOpen} />;
     case "notices": return "gap" in item ? <WindowRow gap={item.gap} /> : <NoticeRow group={item.group} />;
     case "answers": return <AnswerItem r={item.answer} />;
     case "decisions": return <DecisionItem r={item.record} />;
@@ -139,11 +119,10 @@ function FeedRow({ item, onOpen }: { item: FeedItem; onOpen: (row: WorkRowItem) 
 
 /**
  * Logs › All: work done, what happened, manager decisions, your answers and reminder changes in one newest-first timeline.
- * `only` shows one source without the chips (Logs › Work). Not tied to the time-range picker.
+ * `only` shows one source (Logs › Work). Not tied to the time-range picker.
  */
 export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource }) {
-  const route = useHashRoute();
-  const shown = only ? [only] : shownSources(route.params);
+  const shown: readonly FeedSource[] = only ? [only] : FEED_SOURCES;
   const showKey = shown.join(",");
   const [open, setOpen] = useState<WorkRowItem>();
   const [slots, setSlots] = useState<Slots>({});
@@ -216,9 +195,6 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
   const loading = merged.items.length === 0 && merged.more.some((src) => src !== "answers" && !slots[src]);
   const errors = shown.filter((src) => states[src]?.error);
 
-  const toggle = (id: FeedSource) => {
-    location.hash = hashHref(route.path, { show: toggleShown(shown, id) });
-  };
   const retry = (src: FeedSource) => {
     if (src === "answers") return setAnswersRetry((n) => n + 1);
     put(src, undefined);
@@ -234,7 +210,6 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
   const sections = daySections(list.visible, Date.now());
   return (
     <div className="flex flex-col gap-3">
-      {!only && <FeedChips shown={shown} onToggle={toggle} onAll={() => { location.hash = hashHref(route.path, { show: undefined }); }} />}
       {errors.map((src) => (
         <div key={src} role="alert" className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-tone-danger-fg">{src === "answers" ? answers.error : slots[src as Net]?.error} {SAY().skipped}</span>
@@ -248,7 +223,7 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
       {sections.map((day) => (
         <section key={day.key} aria-label={day.label} className="rounded-lg border bg-card px-4 py-3">
           <h3 className="text-sm font-semibold">{day.label}</h3>
-          <ul className="flex flex-col divide-y">{day.items.map((item) => <FeedRow key={item.key} item={item} onOpen={setOpen} />)}</ul>
+          <ul className="flex flex-col divide-y">{groupProblems(day.items).map((item) => <FeedRow key={item.key} item={item} onOpen={setOpen} />)}</ul>
         </section>
       ))}
       {list.left > 0 && <ShowMore left={list.left} onMore={list.more} />}

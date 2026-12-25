@@ -10,14 +10,15 @@ import { CARD_SECONDS } from "@/components/message.popup.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { loadDraft, saveDraft } from "@/lib/chat.draft.ts";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { PEOPLE_SAY } from "@/lib/people.say.ts";
 import { addKeys, CLOSED_KEY, couldNotPlay, onceAcrossTabs, readKeys, ring, tabPlays } from "@/lib/peer.notice.ts";
 import { notifyChat } from "@/lib/peer.system.ts";
 import { looking } from "@/lib/people.scroll.ts";
 import { sendKey } from "@/lib/people.store.ts";
 import { chatFrame, peopleChatChanged, peopleStore, usePeopleChat } from "@/lib/people.use.ts";
 import { setBlocked } from "@/lib/peers.client.ts";
-import { BLOCK_BODY, chatName, joinedText, lastLine, listTime, unreadLine } from "@/lib/people.words.ts";
+import { chatName, lastLine, listTime, unreadLine } from "@/lib/people.words.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
 import { audioUnlocked } from "@/lib/voice.browser.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
@@ -82,7 +83,8 @@ export function PeopleCardView(p: PeopleCardViewProps) {
   const { chat } = p.card;
   const name = chatName(chat);
   const joined = chat.last?.kind === "joined";
-  const title = joined ? joinedText(name) : `New message from ${name}`;
+  const t = PEOPLE_SAY();
+  const title = joined ? t.joined(name) : t.newFrom(name);
   return (
     <section role="status" aria-label={title} data-drive="private" data-companion-row="never"
       className="pointer-events-auto flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0">
@@ -92,27 +94,27 @@ export function PeopleCardView(p: PeopleCardViewProps) {
           <h2 className="line-clamp-2 font-semibold [overflow-wrap:anywhere]">{title}</h2>
           <p className="text-xs text-muted-foreground">{listTime(chat.last?.at ?? p.now, p.now)}{chat.unread > 1 && ` · ${unreadLine(chat.unread)}`}</p>
         </div>
-        <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label="Close" onClick={p.onClose}><X aria-hidden /></Button>
+        <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label={t.close}onClick={p.onClose}><X aria-hidden /></Button>
       </header>
-      {joined ? <p className="text-muted-foreground">You can write to each other now.</p>
-        : p.showText ? <p dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{lastLine(chat.last)}</p> : <p className="text-muted-foreground">Message text is hidden.</p>}
+      {joined ? <p className="text-muted-foreground">{t.canWrite}</p>
+        : p.showText ? <p dir="auto" className="line-clamp-3 [overflow-wrap:anywhere]">{lastLine(chat.last)}</p> : <p className="text-muted-foreground">{t.textHidden}</p>}
       {joined ? (
         <div className="flex gap-2">
-          <Button type="button" size="sm" className={TAP} onClick={p.onOpen}>Say hello</Button>
-          <Button type="button" size="sm" variant="ghost" className={cn(TAP, "text-tone-danger-fg")} disabled={p.busy} onClick={p.onBlock}>Block</Button>
+          <Button type="button" size="sm" className={TAP} onClick={p.onOpen}>{t.sayHello}</Button>
+          <Button type="button" size="sm" variant="ghost" className={cn(TAP, "text-tone-danger-fg")} disabled={p.busy} onClick={p.onBlock}>{t.block}</Button>
         </div>
-      ) : p.done ? <p role="status" className="text-muted-foreground">Sent.</p> : (
+      ) : p.done ? <p role="status" className="text-muted-foreground">{t.sent}</p> : (
         <>
           <div className="flex gap-2">
-            {chat.link === "linked" && <Button type="button" size="sm" className={TAP} aria-expanded={p.replying} onClick={p.onReply}>Reply</Button>}
-            <Button type="button" size="sm" variant="ghost" className={TAP} onClick={p.onOpen}>Open</Button>
+            {chat.link === "linked" && <Button type="button" size="sm" className={TAP} aria-expanded={p.replying} onClick={p.onReply}>{t.reply}</Button>}
+            <Button type="button" size="sm" variant="ghost" className={TAP} onClick={p.onOpen}>{t.open}</Button>
           </div>
           {p.replying && (
             <div className="flex items-center gap-1">
-              <input autoFocus value={p.draft} maxLength={TEXT_MAX_CHARS} aria-label={`Reply to ${name}`} placeholder={`Message ${name}`} onChange={(e) => p.onDraft(e.target.value)}
+              <input autoFocus value={p.draft} maxLength={TEXT_MAX_CHARS} aria-label={t.replyTo(name)} placeholder={t.messageTo(name)} onChange={(e) => p.onDraft(e.target.value)}
                 onKeyDown={(e) => { if (e.key === "Enter" && !e.nativeEvent.isComposing) { e.preventDefault(); p.onSend(); } }}
                 className="focus-ring h-11 min-w-0 flex-1 rounded-full border border-input bg-transparent px-4 text-base sm:h-9 sm:text-sm" />
-              <Button type="button" size="icon" className="size-11 shrink-0 rounded-full sm:size-9" aria-label="Send reply" disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
+              <Button type="button" size="icon" className="size-11 shrink-0 rounded-full sm:size-9" aria-label={t.sendReply} disabled={p.busy || !p.draft.trim()} onClick={p.onSend}><SendHorizontal aria-hidden /></Button>
             </div>
           )}
         </>
@@ -166,7 +168,7 @@ export function PeopleNotice({ card, showText, order, hidden, replying, onReply,
       write("");
       setDone(true);
     } catch (e) {
-      setError(couldnt("send the message", whyFailed(e)));
+      setError(COULDNT()(PEOPLE_SAY().sendMessage, whyFailed(e)));
     } finally {
       setBusy(false);
     }
@@ -180,7 +182,7 @@ export function PeopleNotice({ card, showText, order, hidden, replying, onReply,
       void peopleStore.changed();
       onClose(card);
     } catch (e) {
-      setError(couldnt("block them", whyFailed(e)));
+      setError(COULDNT()(PEOPLE_SAY().blockThem, whyFailed(e)));
     } finally {
       setBusy(false);
     }
@@ -190,7 +192,7 @@ export function PeopleNotice({ card, showText, order, hidden, replying, onReply,
       onKeyDown={(e) => { if (e.key === "Escape" && !blocking) { e.preventDefault(); e.stopPropagation(); onClose(card); } }}>
       <PeopleCardView card={card} showText={showText} now={Date.now()} replying={replying} draft={draft} busy={busy} done={done} error={error} onReply={onReply}
         onDraft={(text) => { key.current = null; write(text); }} onSend={() => void send()} onOpen={() => { openPeopleChat(device); onClose(card); }} onClose={() => onClose(card)} onBlock={() => setBlocking(true)} />
-      <ConfirmDialog open={blocking} destructive title={`Block ${chatName(card.chat)}?`} confirmLabel="Block" body={BLOCK_BODY} onCancel={() => setBlocking(false)} onConfirm={() => void block()} />
+      <ConfirmDialog open={blocking} destructive title={PEOPLE_SAY().blockAsk(chatName(card.chat))} confirmLabel={PEOPLE_SAY().block} body={PEOPLE_SAY().blockBody} onCancel={() => setBlocking(false)} onConfirm={() => void block()} />
     </div>
   );
 }

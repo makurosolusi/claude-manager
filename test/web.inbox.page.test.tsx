@@ -95,10 +95,10 @@ describe("list", () => {
     expect(list({ items: [waiting], current: "t:other" })).not.toContain('data-inbox-row="true" data-companion-row="" aria-current');
   });
 
-  test("chips: All and Needs you always, the rest only with something under them, the chosen one stays", () => {
+  test("chips: only those with something under them, none with nothing to filter, the chosen one stays", () => {
     const chips = (items: Conversation[], show: "all" | "telegram" = "all", feedbackNew?: number) =>
-      [...html(createElement(InboxChips, { items, show, feedbackNew })).matchAll(/<a [^>]*>([^<]+)/g)].map((m) => m[1]);
-    expect(chips([])).toEqual(["All", "Needs you"]);
+      [...html(createElement(InboxChips, { items, show, feedbackNew })).matchAll(/<button [^>]*>([^<]+)/g)].map((m) => m[1]);
+    expect(chips([])).toEqual([]);
     expect(chips([rows[1]!])).toEqual(["All", "Needs you", "Managers"]);
     expect(chips([], "telegram")).toEqual(["All", "Needs you", "Telegram"]);
     expect(chips([], "all", 0)).toEqual(["All", "Needs you", "Feedback"]); // a reader token is set, nothing new
@@ -106,7 +106,7 @@ describe("list", () => {
 
   test("chips carry counts and mark the chosen filter", () => {
     const chips = html(createElement(InboxChips, { items: rows, show: "needs", feedbackNew: 4 }));
-    expect(chips).toContain('href="#/inbox?show=needs" aria-current="true"');
+    expect(chips).toMatch(/aria-pressed="true"[^>]*>Needs you</);
     expect(chips).toContain('All<span class="tabular-nums">3</span>');
     expect(chips).toContain('Needs you<span class="tabular-nums">1</span>');
     expect(chips).toContain('Feedback<span class="tabular-nums">4</span>');

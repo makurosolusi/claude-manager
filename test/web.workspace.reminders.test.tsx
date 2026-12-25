@@ -61,10 +61,10 @@ describe("reminders list render", () => {
   });
   test("the add form has Send to Telegram ticked; with no chat paired it offers Link Telegram instead", () => {
     const form = (linked?: boolean) => renderToStaticMarkup(<ReminderAddForm onAdd={async () => true} busy={false} linked={linked} />);
-    expect(form()).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Send to Telegram when due/);
+    expect(form()).toMatch(/role="switch" aria-checked="true" aria-label="Send to Telegram when due"/);
     expect(form(false)).toContain("Telegram not linked");
     expect(form(false)).toMatch(/href="#\/settings\/notifications\?focus=telegram"[^>]*>Link Telegram</);
-    expect(form(false)).not.toContain("type=\"checkbox\"");
+    expect(form(false)).not.toContain("role=\"switch\"");
     expect(form(true)).not.toContain("Telegram not linked");
     expect(form()).not.toContain("Telegram not linked");
     expect(quickBody("x", "2026-12-20T09:00:00Z", undefined, false)).toEqual({ text: "x", at: "2026-12-20T09:00:00Z", global: true, telegram: false });

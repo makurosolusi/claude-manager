@@ -11,12 +11,26 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { useMemoryDetail } from "@/lib/memory.actions.ts";
 import { isTyping, memoryHref } from "@/lib/memory.model.ts";
 import { useNow } from "@/lib/now.ts";
+import { words } from "../../lang/lang.ts";
 
-const BADGE = "inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs";
+const SAY = words(
+  {
+    back: "Back to all projects", project: "Project", missing: "Folder missing", mirroredTip: "A copy of this brain sits in Claude Code's auto memory, so Claude sees it outside claude-manager too.", mirrored: "Mirrored to Claude auto-memory",
+    open: "Open in Workspace", undo: "Undo", stale: "Changed elsewhere since this page loaded it.", reload: "Reload", loading: "Loading notes…", noBrain: "There is no brain with this key.",
+    loadFailed: (name: string, why: string) => `Couldn't load the notes of ${name}: ${why}`, empty: "No notes here yet. Managers fill this in as they work on the project", emptyAdd: "; press n or Add to write the first one yourself.",
+  },
+  {
+    back: "Kembali ke semua proyek", project: "Proyek", missing: "Folder tidak ada", mirroredTip: "Salinan catatan ini juga dipakai Claude Code, jadi Claude melihatnya di luar claude-manager.", mirrored: "Disalin ke Claude Code",
+    open: "Buka di Workspace", undo: "Batalkan", stale: "Sudah diubah di tempat lain sejak halaman ini memuatnya.", reload: "Muat ulang", loading: "Memuat catatan…", noBrain: "Tidak ada ingatan dengan kunci ini.",
+    loadFailed: (name, why) => `Tidak bisa memuat catatan ${name}: ${why}`, empty: "Belum ada catatan. Manager mengisinya sambil mengerjakan proyek", emptyAdd: "; tekan n atau Tambah untuk menulis yang pertama.",
+  },
+);
+
+const BADGE ="inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs";
 const BACK = "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden";
 
 /** The back arrow that turns the stacked phone layout back into the list. */
-export const BackToList = () => <a href={memoryHref()} aria-label="Back to all projects" className={BACK}><ChevronLeft aria-hidden className="size-5" /></a>;
+export const BackToList = () => <a href={memoryHref()} aria-label={SAY().back} className={BACK}><ChevronLeft aria-hidden className="size-5" /></a>;
 
 interface Props {
   brainKey: string;
@@ -59,7 +73,8 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
     el?.focus({ preventScroll: true });
   }, [ready, focusNote, focusSection, brainKey]);
 
-  const name = row?.name ?? "Project";
+  const t = SAY();
+  const name = row?.name ?? t.project;
   const path = row?.path;
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -69,39 +84,39 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
           <h2 className="truncate text-lg font-semibold tracking-[-0.01em]">{name}</h2>
           {path && <p className="truncate font-mono text-xs text-muted-foreground" title={path}>{path}</p>}
           <div className="flex flex-wrap items-center gap-1.5">
-            {row?.missing && <span className={`${BADGE} border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg`}><FolderX aria-hidden className="size-3" />Folder missing</span>}
-            {row?.mirrored && <span className={`${BADGE} text-muted-foreground`} title="A copy of this brain sits in Claude Code's auto memory, so Claude sees it outside claude-manager too."><Sparkles aria-hidden className="size-3" />Mirrored to Claude auto-memory</span>}
+            {row?.missing && <span className={`${BADGE} border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg`}><FolderX aria-hidden className="size-3" />{t.missing}</span>}
+            {row?.mirrored && <span className={`${BADGE} text-muted-foreground`} title={t.mirroredTip}><Sparkles aria-hidden className="size-3" />{t.mirrored}</span>}
             {ready && d.load.state === "ready" && <span className="text-xs text-muted-foreground tabular-nums">{costLine(d.load.view, now)}</span>}
           </div>
         </div>
         {path && !row?.missing && (
           <a href={hashHref("/workspace", { root: path })} className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-md border px-2.5 text-xs font-medium outline-hidden hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11">
-            <SquareArrowOutUpRight aria-hidden className="size-3.5" /><span className="max-sm:sr-only">Open in Workspace</span>
+            <SquareArrowOutUpRight aria-hidden className="size-3.5" /><span className="max-sm:sr-only">{t.open}</span>
           </a>
         )}
       </header>
       {d.notice && (
         <Toast tone="success" onClose={d.closeNotice} wide>
-          <span className="inline-flex flex-wrap items-center gap-2">{d.notice.text}{d.notice.undo && <Button size="xs" variant="outline" onClick={() => { d.notice?.undo?.(); d.closeNotice(); }}>Undo</Button>}</span>
+          <span className="inline-flex flex-wrap items-center gap-2">{d.notice.text}{d.notice.undo && <Button size="xs" variant="outline" onClick={() => { d.notice?.undo?.(); d.closeNotice(); }}>{t.undo}</Button>}</span>
         </Toast>
       )}
       {d.stale && (
         <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
-          <span className="min-w-0 flex-1">Changed elsewhere since this page loaded it.</span>
-          <Button size="sm" variant="outline" onClick={d.reload}>Reload</Button>
+          <span className="min-w-0 flex-1">{t.stale}</span>
+          <Button size="sm" variant="outline" onClick={d.reload}>{t.reload}</Button>
         </div>
       )}
       {d.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{d.error}</p>}
-      {d.load.state === "loading" && <p role="status" className="text-sm text-muted-foreground">Loading notes…</p>}
+      {d.load.state === "loading" && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {d.load.state === "host-down" && <HostDown cause={d.load.message} stoppedByOwner={d.load.stoppedByOwner} canStart={!readOnly} onStarted={d.reload} />}
-      {d.load.state === "none" && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">There is no brain with this key.</p>}
-      {d.load.state === "error" && <p role="alert" className="text-sm break-words text-tone-danger-fg">Couldn't load the notes of {name}: {d.load.message}</p>}
+      {d.load.state === "none" && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{t.noBrain}</p>}
+      {d.load.state === "error" && <p role="alert" className="text-sm break-words text-tone-danger-fg">{t.loadFailed(name, d.load.message)}</p>}
       {d.load.state === "ready" && (
         <>
           {isEmptyBrain(d.load.view.sections) && (
             <p className="flex items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
               <BookOpen aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>No notes here yet. Managers fill this in as they work on the project{readOnly ? "." : "; press n or Add to write the first one yourself."}</span>
+              <span>{t.empty}{readOnly ? "." : t.emptyAdd}</span>
             </p>
           )}
           {row && <MemoryWorktrees row={row} readOnly={readOnly} d={d} onChanged={onListChanged} />}

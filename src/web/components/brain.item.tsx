@@ -6,6 +6,18 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { SOURCE_LABEL } from "@/lib/brain.model.ts";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    save: "Save", cancel: "Cancel", pinned: "Pinned", unpin: "Unpin item", pin: "Pin item", text: "Item text", edit: "Edit",
+    everywhere: "Use in every project", remove: "Remove item",
+  },
+  {
+    save: "Simpan", cancel: "Tidak jadi", pinned: "Disematkan", unpin: "Lepas sematan catatan", pin: "Sematkan catatan", text: "Isi catatan", edit: "Ubah",
+    everywhere: "Pakai di semua proyek", remove: "Hapus catatan",
+  },
+);
 
 const TAP = "max-sm:size-11";
 const LINK_FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
@@ -47,8 +59,8 @@ export function ItemEditor({ initial = "", label, onSave, onCancel }: EditorProp
             else if (e.key === "Escape") onCancel();
           }}
         />
-        <Button size="sm" disabled={busy} className="max-sm:min-h-11" onClick={() => void save()}>Save</Button>
-        <Button size="sm" variant="ghost" disabled={busy} className="max-sm:min-h-11" onClick={onCancel}>Cancel</Button>
+        <Button size="sm" disabled={busy} className="max-sm:min-h-11" onClick={() => void save()}>{SAY().save}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} className="max-sm:min-h-11" onClick={onCancel}>{SAY().cancel}</Button>
       </div>
       {error && <p role="alert" className="text-xs break-words text-tone-danger-fg">{error}</p>}
     </div>
@@ -69,23 +81,24 @@ interface RowProps {
 export function BrainItemRow({ item, readOnly, onSave, onRemove, onPin, onMove }: RowProps) {
   const [editing, setEditing] = useState(false);
   const pinned = item.pinned === true;
+  const t = SAY();
   return (
     <li className="flex min-w-0 items-start gap-2 py-1.5">
       {readOnly ? (
-        pinned && <Pin aria-label="Pinned" className="mt-1 size-3.5 shrink-0 text-muted-foreground" />
+        pinned && <Pin aria-label={t.pinned} className="mt-1 size-3.5 shrink-0 text-muted-foreground" />
       ) : (
-        <Button size="icon-sm" variant="ghost" aria-label={pinned ? "Unpin item" : "Pin item"} aria-pressed={pinned} className={TAP} onClick={() => onPin(!pinned)}>
+        <Button size="icon-sm" variant="ghost" aria-label={pinned ? t.unpin : t.pin} aria-pressed={pinned} className={TAP} onClick={() => onPin(!pinned)}>
           {pinned ? <PinOff aria-hidden /> : <Pin aria-hidden />}
         </Button>
       )}
       {editing ? (
-        <ItemEditor initial={item.text} label="Item text" onSave={async (t) => { const err = await onSave(t); if (!err) setEditing(false); return err; }} onCancel={() => setEditing(false)} />
+        <ItemEditor initial={item.text} label={t.text} onSave={async (text) => { const err = await onSave(text); if (!err) setEditing(false); return err; }} onCancel={() => setEditing(false)} />
       ) : (
         <>
           {readOnly ? (
             <span className="min-w-0 flex-1 py-1 text-sm break-words">{item.text}</span>
           ) : (
-            <button type="button" title="Edit" className={cn("min-h-11 min-w-0 flex-1 rounded-sm py-1 text-left text-sm break-words hover:bg-surface-hover sm:min-h-8", LINK_FOCUS)} onClick={() => setEditing(true)}>
+            <button type="button" title={t.edit} className={cn("min-h-11 min-w-0 flex-1 rounded-sm py-1 text-left text-sm break-words hover:bg-surface-hover sm:min-h-8", LINK_FOCUS)} onClick={() => setEditing(true)}>
               {item.text}
             </button>
           )}
@@ -94,10 +107,10 @@ export function BrainItemRow({ item, readOnly, onSave, onRemove, onPin, onMove }
             <RelativeTime iso={item.at} />
           </span>
           {!readOnly && onMove && (
-            <Button size="icon-sm" variant="ghost" aria-label="Use in every project" title="Use in every project" className={TAP} onClick={onMove}><Globe aria-hidden /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={t.everywhere} title={t.everywhere} className={TAP} onClick={onMove}><Globe aria-hidden /></Button>
           )}
           {!readOnly && (
-            <Button size="icon-sm" variant="ghost" aria-label="Remove item" className={TAP} onClick={onRemove}><X aria-hidden /></Button>
+            <Button size="icon-sm" variant="ghost" aria-label={t.remove} className={TAP} onClick={onRemove}><X aria-hidden /></Button>
           )}
         </>
       )}
