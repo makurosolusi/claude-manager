@@ -193,18 +193,20 @@ describe("journeys", () => {
     s.db.run("UPDATE task_runs SET ended_at = ? WHERE run_key = 'ended'", [T0]);
     const { topics } = await s.board.handlers.board!({ managerId: MID }, undefined as never);
     expect(topics!.map((t) => ({ ...t, runs: t.runs.toSorted() }))).toEqual([
-      { id: plain.id, name: "Perbaiki login yang", hue: 1, steps: [step.id], runs: ["own", "step"] },
+      // A cut name never ends on a connecting word ("yang").
+      { id: plain.id, name: "Perbaiki login", hue: 1, steps: [step.id], runs: ["own", "step"] },
       { id: named.id, name: "Halaman rapi", hue: 0, steps: [], runs: [] },
     ]);
   });
 
-  test("topics keep the newest 50 requests, and a request keeps its colour while more come in", async () => {
+  test("topics keep the newest 50 requests and older open ones, and a request keeps its colour while more come in", async () => {
     const s = setup({ working: false });
-    const ids = Array.from({ length: 52 }, (_, i) => request(s, `Permintaan nomor ${i}`, { extId: `n${i}` }).id);
+    // The first is closed, the second still open: both are older than the newest 50.
+    const ids = Array.from({ length: 52 }, (_, i) => request(s, `Permintaan nomor ${i}`, { extId: `n${i}`, ...(i === 0 ? { status: "done" } : {}) }).id);
     const read = async () => (await s.board.handlers.board!({ managerId: MID }, undefined as never)).topics!;
     const before = await read();
-    expect(before.map((t) => t.id)).toEqual(ids.slice(2).reverse());
-    expect(before.at(-1)!.hue).toBe(2);
+    expect(before.map((t) => t.id)).toEqual(ids.slice(1).reverse());
+    expect(before.at(-1)!.hue).toBe(1);
     request(s, "Permintaan paling baru", { extId: "last" });
     expect((await read()).find((t) => t.id === ids[10])!.hue).toBe(before.find((t) => t.id === ids[10])!.hue);
   });
