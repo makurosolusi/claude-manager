@@ -1,4 +1,5 @@
-import { NeedsBadge } from "@/components/needs.badge.tsx";
+import { useEffect, useRef } from "react";
+import { NeedsBadge }from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
 import { ToolsTabNote, TOOLS_PATH } from "@/components/tools.tab.note.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -15,6 +16,16 @@ function TabBadge({ item, tick }: { item: NavItem; tick: number }) {
   return item.badge === "reminders" ? <DueBadge tick={tick} /> : null;
 }
 
+/** Scroll the strip sideways, at once, until its current link shows. Only `scrollLeft` moves, never the page. */
+export function revealCurrent(strip: HTMLElement) {
+  const current = strip.querySelector('[aria-current="page"]');
+  if (!current) return;
+  const box = strip.getBoundingClientRect();
+  const link = current.getBoundingClientRect();
+  if (link.right > box.right) strip.scrollLeft += link.right - box.right;
+  else if (link.left < box.left) strip.scrollLeft -= box.left - link.left;
+}
+
 /**
  * The section strip above a page: links to the sibling pages of its sidebar item (Team: Managers, Agents, Divisions), plus the item's
  * action (Hire, Connect a device). A `<nav>` of links with `aria-current`, not a tablist, so it never nests in a page's own tabs. Nothing on record
@@ -22,6 +33,17 @@ function TabBadge({ item, tick }: { item: NavItem; tick: number }) {
  */
 export function SectionTabs({ path, range, tick }: { path: string; range: Range; tick: number }) {
   const presence = useNavPresenceValue();
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    revealCurrent(el);
+    if (typeof ResizeObserver === "undefined") return;
+    // Badges and notes load after the strip and can push the current link out again.
+    const watch = new ResizeObserver(() => revealCurrent(el));
+    for (const child of el.children) watch.observe(child);
+    return () => watch.disconnect();
+  }, [path, presence]);
   const strip = stripFor(path);
   if (!strip) return null;
   const { item, tab } = strip;
@@ -31,7 +53,7 @@ export function SectionTabs({ path, range, tick }: { path: string; range: Range;
   const params = { range: rangeParam(range) };
   const place = navPlace(path);
   return (
-    <nav aria-label={item.label} className="flex gap-1 overflow-x-auto border-b">
+    <nav ref={nav} aria-label={item.label} className="flex gap-1 overflow-x-auto border-b">
       {tabs.map((t, i) => {
         const here = t === tab;
         return (
