@@ -4,6 +4,7 @@ import { CentralSide } from "@/components/central.side.tsx";
 import { SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ActiveChat } from "@/components/workspace.active.tsx";
+import { LazyChatDetails } from "@/components/workspace.chat.details.lazy.ts";
 import { WorkspaceFrame } from "@/components/workspace.frame.tsx";
 import { handOver } from "@/components/workspace.next.chat.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
@@ -114,6 +115,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
   const waiting = useNeeds().count;
   const [nextFailure, setNextFailure] = useState<string | null>(null);
   const live = rows?.find((m) => m.id === id);
+  const [detailsOf, setDetailsOf] = useState<string | null>(null);
   const onNext = live && !readOnly && live.mode === "chat"
     ? () => { setNextFailure(null); handOver(live).then((next) => { refreshInbox(); follow(next); location.hash = hashHref("/central", { chat: next }); }, (e: unknown) => setNextFailure(SAY().nextFailed(whyOf(e)))); }
     : undefined;
@@ -124,7 +126,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
       open={open}
       setOpen={setOpen}
       title={CENTRAL_NAME}
-      chat={id ? { details: managerHash(id), onNext } : undefined}
+      chat={id ? { details: managerHash(id), onDetails: live && (() => setDetailsOf(id)), onNext } : undefined}
       newChatHref={workspaceHref(root?.id)}
       railAs={{ label: SAY().overview, key: OVERVIEW_KEY, count: waiting }}
       rail={(close) => <Overview readOnly={readOnly} onNavigate={close} />}
@@ -143,6 +145,8 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
           )
           : <CentralWaiting rows={rows} failure={failure} readOnly={readOnly} onRetry={retry} />}
       </div>
+      {/* A Central taken off the list has no chat to stand here: the Workspace does, and coming back starts a new one. */}
+      {id && detailsOf === id && <LazyChatDetails id={id} onClose={() => setDetailsOf(null)} onForgot={() => { location.hash = workspaceHref(root?.id); }} />}
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
     </WorkspaceFrame>
   );

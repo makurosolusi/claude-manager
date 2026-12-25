@@ -37,7 +37,7 @@ const Lines = ({ title, strong, unread, pinned, children }: { title: string; str
 /** What the list does with a chat; an action it cannot do (a read-only dashboard) is absent. */
 interface RowActions { onRename?: (name: string) => void; onArchive?: () => void; onDelete?: () => void; select: Select }
 /** What only an open chat's menu has besides the actions every chat has. */
-type OpenActions = Pick<ChatActions, "onBoard" | "details" | "pinned" | "onPin" | "unread" | "onMark" | "onMove">;
+type OpenActions = Pick<ChatActions, "onBoard" | "details" | "onDetails" | "pinned" | "onPin" | "unread" | "onMark" | "onMove">;
 interface LiveProps extends RowActions {
   c: ChatLine; /** What hovering tells: who runs it, the model, what it is on. */ hint: string; href: string; current: boolean; onNavigate: () => void; open?: OpenActions;
   /** Drag and drop of the row, and its drop line. */ drag?: HTMLAttributes<HTMLLIElement>; edge?: ReactNode;

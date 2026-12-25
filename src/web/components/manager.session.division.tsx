@@ -42,13 +42,15 @@ interface Props {
   teams: readonly DivisionView[];
   /** Read-only dashboards see the chip, not the menu. */
   readOnly: boolean;
+  /** The host answered a switch: the caller may read the manager again. */
+  onDone?: () => void;
 }
 
 /**
  * The manager's division as a chip in its colour; writable dashboards get a menu of every division (with colour, icon and who leads it).
  * Picking one asks the host to switch this manager to that division's manager after its current turn; the result is a toast.
  */
-export function DivisionSwitch({ manager: m, teams, readOnly }: Props) {
+export function DivisionSwitch({ manager: m, teams, readOnly, onDone }: Props) {
   const [note, setNote] = useState<{ text: string; error: boolean } | null>(null);
   const [busy, setBusy] = useState(false);
   const close = useCallback(() => setNote(null), []);
@@ -60,7 +62,7 @@ export function DivisionSwitch({ manager: m, teams, readOnly }: Props) {
     if (division === value) return;
     setBusy(true);
     call<{ outcome: string; label: string; note: string }>("POST", `/api/managers/${encodeURIComponent(m.id)}/division`, { division })
-      .then((r) => setNote({ text: r.outcome === "scheduled" ? SAY().switching(r.label) : r.note, error: false }))
+      .then((r) => { setNote({ text: r.outcome === "scheduled" ? SAY().switching(r.label) : r.note, error: false }); onDone?.(); })
       .catch((e: unknown) => setNote({ text: SAY().failed(whyOf(e)), error: true }))
       .finally(() => setBusy(false));
   };
