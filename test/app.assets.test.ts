@@ -87,10 +87,16 @@ test("the real bundle has hashed files, absolute URLs, one stylesheet and the pa
     process.chdir(before);
   }
   const assets = [...files.keys()].filter((n) => n !== APP_PAGE);
-  const css = assets.filter((n) => n.endsWith(".css"));
-  expect(css).toHaveLength(1);
-  expect(await files.get(css[0]!)!.text()).toContain(".min-h-screen"); // used by src/web/app.tsx
   const html = await files.get(APP_PAGE)!.text();
+  const css = assets.filter((n) => n.endsWith(".css") && html.includes(APP_PREFIX + n));
+  expect(css).toHaveLength(1);
+  const sheet = await files.get(css[0]!)!.text();
+  expect(sheet).toContain(".min-h-screen"); // used by src/web/app.tsx
+  // Nothing loads a lazy page's stylesheet, so the linked one must already have every class it styles.
+  const classes = async (name: string) => (await files.get(name)!.text()).match(/\.[a-zA-Z][\w-]*(?=[^{}]*\{)/g) ?? [];
+  for (const other of assets.filter((n) => n.endsWith(".css") && n !== css[0])) {
+    expect({ other, missing: (await classes(other)).filter((c) => !sheet.includes(c)) }).toEqual({ other, missing: [] });
+  }
   const linked = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map((m) => m[1]!);
   expect(linked.filter((u) => !u.startsWith(APP_PREFIX) || !assets.includes(u.slice(APP_PREFIX.length)))).toEqual([]);
   expect(linked.some((u) => u.endsWith(".js"))).toBe(true);

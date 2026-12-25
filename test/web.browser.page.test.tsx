@@ -181,11 +181,13 @@ describe("page banner", () => {
 });
 
 describe("route", () => {
-  test("#/browser is a nav item in the Work group and renders the page", () => {
+  test("#/browser is a nav item in the Work group and renders the page", async () => {
     expect(NAV_GROUPS.find((g) => g.id === "work")!.items.map((i) => i.label)).toContain("Browser");
     expect(activeNav("/browser")).toBe("/browser");
     expect(crumbs("/browser")).toEqual([{ label: "Browser" }]);
-    const html = renderToStaticMarkup(renderPage({ path: "/browser", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 }) as never);
+    const page = () => renderPage({ path: "/browser", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 });
+    await (page() as unknown as { type: { preload(): Promise<void> } }).type.preload();
+    const html = renderToStaticMarkup(page() as never);
     expect(html).toContain("Browser");
     expect(html).not.toContain("Page not found");
     // Before the first answer both lists are grey placeholders, not bare text or a false "No profiles yet".
