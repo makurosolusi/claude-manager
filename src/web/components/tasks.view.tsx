@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, List } from "lucide-react";
 import { CreateTask, type ManagerChoice } from "@/components/tasks.create.tsx";
+import { HostDownNotice } from "@/components/host.down.notice.tsx";
+import { isHostDownText } from "@/lib/host.down.ts";
 import { AnalyticsStrip } from "@/components/tasks.analytics.tsx";
 import { LastActivity } from "@/components/tasks.activity.tsx";
 import { NeedsSection, useProjectNeeds } from "@/components/needs.list.tsx";
@@ -172,7 +174,8 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
             links={{ list: hrefOf(paramsOf({ ...f, tab: "all", mode: "list", statuses: [] })), task: taskHref }} />
         </PanelSection>
       )}
-      {!timeline && t.error && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(t.error)} <button type="button" onClick={t.reload} className="underline">{say.retry}</button></p>}
+      {!timeline && isHostDownText(t.error) && <HostDownNotice canStart={!readOnly} onStarted={reload} />}
+      {!timeline && t.error && !isHostDownText(t.error) && <p role="alert" className="text-sm text-tone-danger-fg">{say.failed(t.error)} <button type="button" onClick={t.reload} className="underline">{say.retry}</button></p>}
       {!timeline && t.loading && t.items.length === 0 && <div role="status" aria-label={say.loading}className="h-32 animate-pulse rounded-lg bg-muted motion-reduce:animate-none" />}
       {!timeline && empty && (f.tab === "docs"
         ? <EmptyState size="compact" icon={FileText} title={say.noDocs} line={say.docsLine} />

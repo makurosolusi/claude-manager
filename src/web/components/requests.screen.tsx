@@ -1,3 +1,5 @@
+import { HostDownNotice } from "@/components/host.down.notice.tsx";
+import { isHostDownText } from "@/lib/host.down.ts";
 import { JourneyProjects } from "@/components/journey.timeline.projects.tsx";
 import { JourneyTimeline } from "@/components/journey.timeline.view.tsx";
 import { RequestDetails } from "@/components/requests.details.tsx";
@@ -85,7 +87,10 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
             : <JourneyTimeline {...shared} project={project} renderDetails={(row) => details(row, project)} onAskFor={(row) => askOn(row)} />}
         </div>
       )}
-      {!timeline && s.failed && (
+      {!timeline && s.failed && isHostDownText(read.fail?.message) && (
+        <div className="mx-auto w-full max-w-5xl"><HostDownNotice canStart={!readOnly} onStarted={() => void read.reload()} /></div>
+      )}
+      {!timeline && s.failed && !isHostDownText(read.fail?.message) && (
         <div role="alert" className="mx-auto flex w-full max-w-5xl min-w-0 flex-wrap items-center gap-2 text-xs text-tone-danger-fg">
           <span className="min-w-0 break-words">{t.failed} {read.fail?.message}</span>
           <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>

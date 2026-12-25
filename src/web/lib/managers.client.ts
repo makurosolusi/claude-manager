@@ -12,6 +12,7 @@ import type { DivisionChoices, ManagerDetail, ManagersList } from "../../server/
 import { withQuery } from "./api.client.ts";
 import { whenFresh } from "./api.store.ts";
 import { ApiWriteError, getSession, loadSession, WRITE_WAIT_MS, writeRequest } from "./api.write.ts";
+import { hostDownLoad, isHostDownText } from "./host.down.ts";
 
 const BASE = "/api/managers";
 
@@ -19,7 +20,7 @@ const BASE = "/api/managers";
 export class ManagersApiError extends Error {
   /** `existing`: on a start refused with code manager-exists, the live manager to open instead. */
   constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false, readonly stoppedByOwner = false, readonly code?: string, readonly existing?: ExistingManager) {
-    super(`${method} ${path} failed (${status}): ${serverMessage}`);
+    super(isHostDownText(serverMessage) ? serverMessage : `${method} ${path} failed (${status}): ${serverMessage}`);
     this.name = "ManagersApiError";
   }
 }
@@ -70,10 +71,14 @@ export async function call<T>(method: Method, path: string, body?: unknown, sign
     res = await once(method, path, body, signal);
     err = res.ok ? null : ((await res.json().catch(() => null)) as ErrBody | null);
   }
-  if (!res.ok) throw new ManagersApiError(method, path, res.status, err?.error ?? res.statusText, res.status === 503 && err?.action === "start-host", err?.hostStoppedByOwner === true, err?.code, err?.existing);
+  if (!res.ok) {
+    const down = res.status === 503 && err?.action === "start-host";
+    const why = err?.error ?? res.statusText;
+    throw new ManagersApiError(method, path, res.status, down && method === "GET" ? hostDownLoad(path, why) : why, down, err?.hostStoppedByOwner === true, err?.code, err?.existing);
+  }
   const data = (await res.json()) as T;
   // A GET answers 200 `{ hostDown: true, ... }` while the host is down; surface it as the same startHost error the 503 gave.
-  if (isHostDownBody(data)) throw new ManagersApiError(method, path, 503, data.error ?? "host is down", true, data.hostStoppedByOwner === true);
+  if (isHostDownBody(data)) throw new ManagersApiError(method, path, 503, hostDownLoad(path, data.error ?? "host is down"), true, data.hostStoppedByOwner === true);
   return data;
 }
 
