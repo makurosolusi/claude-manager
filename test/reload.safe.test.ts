@@ -14,7 +14,7 @@ import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { clearView, DB_NAME, keepView, restoreView, SAVE_DELAY_MS, type ViewStorage } from "../src/web/lib/view.store.ts";
 import { seedSidebar } from "../src/web/lib/workspace.sidebar.use.ts";
 import { WorkspacePage } from "../src/web/pages/workspace.page.tsx";
-import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // test-only values
 const boot: ViewBoot = { v: "1.0.0", schema: 1, viewer: "viewer-a", paired: false, privacy: false };
@@ -137,14 +137,14 @@ test("a clear reaches the other tabs, and a save one had under way does not surv
 });
 
 /** The page at `hash` after a reload that kept `kept`, as main.tsx draws it; returns how to close it. */
-async function page(hash: string, kept: Record<string, unknown>) {
+async function page(hash: string, kept: Record<string, unknown>, box = tinyBox()) {
   const store = memory();
   await restoreView(boot, 100, store);
   for (const [path, data] of Object.entries(kept)) keepView({ url: path, path, data, okAt: Date.now() });
   await saved();
   seed(seedManagers(seedSidebar(await restoreView(boot, 100, store))));
   sent.length = 0;
-  const at = createRoot(tinyBox());
+  const at = createRoot(box);
   flushSync(() => at.render(createElement(WorkspacePage, { params: new URLSearchParams(hash) })));
   await Bun.sleep(80);
   return () => flushSync(() => at.unmount());
@@ -193,6 +193,69 @@ test("a failed read of the chat list is shown, is not fresh and is not waited fo
   flushSync(() => at.unmount());
   warn.mockRestore();
 });
+
+test("one failed read of a chat list already held shows no strip, two in a row do", () => inPage(async () => {
+  const strip = "Could not refresh the chat list";
+  const kept = { "/api/workspace/roots": { roots: [root("/p")] }, "/api/managers": chatList("m1") };
+  failing.add("/api/managers");
+  const box = tinyBox();
+  let close = await page("root=/p", kept, box);
+  expect(box.textContent).not.toContain(strip);
+  close();
+  resetStore();
+  // With no list at all, the first failure is shown.
+  forgetManagers();
+  seed(seedManagers([]));
+  close = await page("root=/p", { "/api/workspace/roots": kept["/api/workspace/roots"] }, box);
+  expect(box.textContent).toContain(strip);
+  close();
+  resetStore();
+
+  seed(seedManagers([{ url: "/api/managers", path: "/api/managers", data: chatList("m1") }]));
+  answers["/api/workspace/history"] = HISTORY;
+  let now!: ReturnType<typeof useRecents>;
+  const Probe = () => { now = useRecents("/p"); return null; };
+  const at = createRoot(tinyBox());
+  const next = async () => { now.reload(); await Bun.sleep(50); };
+  flushSync(() => at.render(createElement(Probe)));
+  await Bun.sleep(50);
+  expect(now.outage).toBeUndefined();
+  await next();
+  expect(now.outage?.message).toContain("test-only failure");
+  failing.clear();
+  answers["/api/managers"] = chatList("m1");
+  await next();
+  failing.add("/api/managers");
+  await next();
+  expect([now.outage, !!now.failure]).toEqual([undefined, true]);
+  flushSync(() => at.unmount());
+}));
+
+test("a link to a project that is not there says so instead of another project's new chat", () => inPage(async (stored) => {
+  stored.set("cm-workspace-last-chat:/p", "m1");
+  const kept = { "/api/workspace/roots": { roots: [root("/p")] } };
+  answers["/api/workspace/roots"] = kept["/api/workspace/roots"];
+  const box = tinyBox();
+  const close = await page("root=/gone", kept, box);
+  expect(composing()).toBe(false);
+  expect(box.textContent).toContain("This project is not available");
+  expect(box.textContent).toContain("Open p");
+  expect(stored.get("cm-workspace-last-chat:/p")).toBe("m1");
+  close();
+}));
+
+test("Retry after a failed read keeps the linked chat on screen", () => inPage(async () => {
+  failing.add("/api/workspace/roots");
+  failing.add("/api/managers/m1");
+  const box = tinyBox();
+  const close = await page("root=/new&chat=m1", { "/api/workspace/roots": { roots: [root("/p")] } }, box);
+  expect(box.textContent).toContain("Something went wrong");
+  failing.delete("/api/workspace/roots"); // the retried read hangs
+  press(box, "Retry");
+  await Bun.sleep(50);
+  expect(box.textContent).toContain("Something went wrong");
+  close();
+}));
 
 test("a bare Workspace shows no box to type in until it is settled where he lands", () => inPage(async (stored, went) => {
   stored.set("cm-workspace-last-root", "/p");
