@@ -1,0 +1,98 @@
+import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import type { ManagerRecord } from "../../host/host.types.ts";
+import type { Approval } from "../../host/approvals.ts";
+import { useSessionActions } from "@/components/manager.session.actions.tsx";
+import { emptyView, mergeSnapshot, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
+import { SwitchAnyway } from "@/components/manager.session.switch.tsx";
+import { SidePanel } from "@/components/side.panel.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { ChatDetailsSections } from "@/components/workspace.chat.details.sections.tsx";
+import { SAY } from "@/components/workspace.chat.details.words.ts";
+import { useWriteMode } from "@/lib/agent.write.ts";
+import { managerHash } from "@/lib/continue.session.ts";
+import { parseHash, withParams } from "@/lib/hash.route.ts";
+import { getManager, whyOf } from "@/lib/managers.client.ts";
+import { useManagersSocket } from "@/lib/use.managers.ts";
+import { readLastChat, readLastRoot, rememberChat } from "@/lib/workspace.restore.ts";
+
+interface Detail { manager: ManagerRecord; view: ChatView; approvals: Approval[] }
+
+/**
+ * One read of the chat's record, again after each change made here. Not `useManagerSession`: that unsubscribes the chat's live
+ * feed when it unmounts, which the chat on screen still needs.
+ */
+function useDetail(id: string) {
+  const socket = useManagersSocket();
+  const [detail, setDetail] = useState<Detail>();
+  const [failure, setFailure] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    getManager(id).then(
+      (d) => {
+        if (!alive) return;
+        setFailure(null);
+        setDetail({ manager: d.manager, approvals: d.approvals as Approval[], view: withWorkerViews(mergeSnapshot(emptyView(), d.events), d) });
+      },
+      (e: unknown) => {
+        console.warn(`chat details ${id}: reading the chat failed: ${(e as Error).message}`);
+        if (alive) setFailure(whyOf(e));
+      },
+    );
+    return () => { alive = false; };
+  }, [id, tick]);
+  useEffect(() => socket.on("status", (f: { managerId?: string; manager: ManagerRecord }) => {
+    if (f.managerId === id) setDetail((d) => d && { ...d, manager: f.manager });
+  }), [socket, id]);
+  return { detail, failure, tick, reload: () => setTick((n) => n + 1) };
+}
+
+/** A chat taken off the list: stay on this page (a new chat of the same project) when it was the one on screen. */
+export function leaveForgottenChat(id: string): void {
+  const route = parseHash(location.hash);
+  const root = route.params.get("root") ?? readLastRoot();
+  if (root && readLastChat(root) === id) rememberChat(root, null);
+  if (route.params.get("chat") === id) location.hash = withParams(route, { chat: undefined, board: undefined, locate: undefined });
+}
+
+// A nested dialog's Escape, and the keys typed here, must not reach the list or drawer this was opened from.
+const stop = (e: SyntheticEvent) => e.stopPropagation();
+
+export interface ChatDetailsProps {
+  id: string;
+  onClose: () => void;
+  /** The chat was taken off the list: lists read again. */
+  onForgot?: () => void;
+}
+
+/** "Chat details": everything about one chat that the old manager page has. Drawn only while open, so nothing is read before. */
+export function ChatDetails({ id, onClose, onForgot }: ChatDetailsProps) {
+  const t = SAY();
+  const { detail, failure, tick, reload } = useDetail(id);
+  const act = useSessionActions(id, () => { leaveForgottenChat(id); onForgot?.(); onClose(); });
+  const readOnly = useWriteMode() === false;
+  const was = useRef(act.busy);
+  useEffect(() => {
+    if (was.current && !act.busy) reload();
+    was.current = act.busy;
+  }, [act.busy]);
+  return (
+    <div className="contents" {...{ onCancel: stop }} onKeyDown={stop}>
+      <SidePanel open title={t.title} description={detail?.manager.name} onClose={onClose}>
+        {act.error && <p role="alert" className="border-b px-4 py-2 text-xs break-words text-tone-danger-fg">{act.error}</p>}
+        {act.note && <p role="status" className="border-b px-4 py-2 text-xs break-words text-muted-foreground">{act.note}</p>}
+        {act.switchBlock && !readOnly && <SwitchAnyway block={act.switchBlock} busy={act.busy === "mode"} onForce={(mode) => act.actions.mode(mode, true)} />}
+        <div className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto">
+          {failure && (
+            <div role="alert" className="flex flex-wrap items-center gap-2 px-4 py-3 text-sm text-tone-danger-fg">
+              <span className="min-w-0 flex-1 break-words">{t.failed(failure)}</span>
+              <Button size="sm" variant="outline" onClick={reload} className="max-sm:min-h-11">{t.retry}</Button>
+            </div>
+          )}
+          {detail ? <ChatDetailsSections {...detail} readOnly={readOnly} tick={tick} onChanged={reload} act={act} /> : !failure && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{t.loading}</p>}
+          <a href={managerHash(id)} className="flex min-h-11 items-center px-4 text-xs text-muted-foreground underline underline-offset-4 outline-hidden focus-ring-inset">{t.old}</a>
+        </div>
+      </SidePanel>
+    </div>
+  );
+}

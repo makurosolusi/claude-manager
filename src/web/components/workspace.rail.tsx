@@ -203,7 +203,7 @@ function ChatsNav({ root, chatId, recents, onNavigate, onChanged, auth, onSignIn
         {!archived && (
           <ChatsList view={view} open={open} past={groups} hrefOf={(id) => workspaceHref(root?.id, id)} chatId={chatId} onNavigate={opened} busyId={busyId} byOf={(o) => managerMarkOf(o.agent, teams)?.label}
             selectOf={(k) => ({ mode: picked.size > 0, on: picked.has(k), pick: (range) => pick(k, range) })} onOpenPast={(o) => void resume(o)}
-            onRename={(i, name) => (i.kind === "live" ? act(t.rename,() => rename(i.c.id, name)) : setName(i.o.sessionId, name))} onArchive={(i) => archive([i])} onDelete={(i) => clean.del([pickOf(i)])} onArchiveAll={archive} />
+            onRename={(i, name) => (i.kind === "live" ? act(t.rename,() => rename(i.c.id, name)) : setName(i.o.sessionId, name))} onArchive={(i) => archive([i])} onDelete={(i) => clean.del([pickOf(i)])} onArchiveAll={archive} onForgot={onChanged} />
         )}
         {!archived && needle && <ChatsFound query={q.trim()} found={said} titles={open.length + groups.length > 0} names={names} onOpen={opened} />}
         {!archived && recents.more && !needle && <button type="button" onClick={recents.loadMore} className={cn(ROW, "mt-1 text-muted-foreground")}>{t.more}</button>}
