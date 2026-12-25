@@ -1,6 +1,7 @@
 import { rmSync } from "node:fs";
 import { claudeArgv, withClaudeDir } from "../claude/claude.bin.ts";
 import { CliError } from "../cli.error.ts";
+import { dropNoOrder } from "../policy/message.lock.ts";
 import { termSettings } from "../install/term.hooks.ts";
 import { sleepSpawnSettings, withSleepSettings } from "./host.sleep.ts";
 import { BY_TERMINAL } from "./approvals.ts";
@@ -75,6 +76,7 @@ export abstract class TerminalChildren extends RegistryConnection {
   /** Call under the writer lock with a cap slot and the resolved `mod` (`modFor`). 409 once the host is shutting down. */
   protected spawnTerminal(rec: ManagerRecord, mode: "new" | "resume", mod: ModLaunch | null): TermLive {
     if (this.closing) throw new CliError(SHUTTING_DOWN_MESSAGE, 1, "conflict");
+    dropNoOrder(rec.id); // the owner types into a terminal himself, where the host can't see his words
     const mcpConfig = writeMcpConfig(rec.id, this.d.mcpServer);
     const sleep = sleepSpawnSettings(this.d.loadSnapshot(), rec.cwd, this.now(), this.log);
     const settings = withSleepSettings(termSettings(process.execPath, rec.agent, { permissionRelay: true, approvalTimeoutMin: this.d.settings.approvalTimeoutMin }), sleep);

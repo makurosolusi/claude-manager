@@ -2,7 +2,7 @@
 // its tools are shut. The host alone writes and removes it. Two layers read or carry the same rule and neither needs the other: the
 // PreToolUse hook (hook.message.ts) reads this file, and Claude Code itself gets MESSAGE_DENY as deny rules (manager.message.ts). The
 // MCP server reads the file too, so peer_send stays in the one thread, and is off for Central. Kept light: every tool call's hook imports it.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 
@@ -50,6 +50,35 @@ export function writeMessageLock(id: string, lock: MessageLock): void {
 export function dropMessageLock(id: string): void {
   const path = pathOf(id);
   if (path) rmSync(path, { force: true });
+}
+
+// The sign that outside text is in the conversation and the owner has not spoken since: `<id>.after`, beside the lock. The host writes
+// it before a message's text is sent and removes it with the owner's next words; prompt-context reads it (T-1406).
+const signOf = (id: string): string | null => (ID_RE.test(id) ? join(dir(), `${id}.after`) : null);
+
+export function markNoOrder(id: string): void {
+  const path = signOf(id);
+  if (!path) throw new Error("mark message no order: bad manager id");
+  assertTestWriteSafe(path);
+  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  writeFileSync(path, "", { mode: 0o600 });
+}
+
+export function dropNoOrder(id: string): void {
+  const path = signOf(id);
+  if (path) rmSync(path, { force: true });
+}
+
+/** One stat. A sign that can't be looked at counts as standing. */
+export function noOrderStands(id: string): boolean {
+  const path = signOf(id);
+  if (!path) return false;
+  try {
+    statSync(path);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 /** Every character a tool name may hold (built-in names and MCP names, which Claude Code reduces to these). */

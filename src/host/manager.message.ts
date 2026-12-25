@@ -1,4 +1,4 @@
-import { denyAllBut, dropMessageLock, MESSAGE_DENY, messageTools, READ_ONLY_NOTE, READ_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
+import { denyAllBut, dropMessageLock, markNoOrder, MESSAGE_DENY, messageTools, READ_ONLY_NOTE, READ_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { within } from "./chat.lines.ts";
 import type { ChatProcess } from "./chat.process.ts";
@@ -113,6 +113,7 @@ export abstract class RegistryMessage extends RegistrySwitch {
         this.recordApp(rec, m.text);
         o.sent = true;
         rec.afterMessage = true; // nothing to continue after it: Drive leaves the manager alone until its next real turn
+        markNoOrder(id); // for the turns after this one that the owner does not write
         live.child.send(m.text, turn); // not `sendLive`: the project brain and the outage note belong to the next real turn
         Object.assign(live, { turnOpen: true, activeAt: this.now().getTime() });
         this.refreshStatus(rec, live);

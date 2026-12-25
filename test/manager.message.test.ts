@@ -10,7 +10,8 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
-import { MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { markNoOrder, MESSAGE_DENY, noOrderStands,readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { one, projectIn, regs, setup } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -216,6 +217,7 @@ test("Drive goes on after a message turn with the same open tasks, and its text 
   await s.message("hello");
   const m = one(s.reg, s.id);
   expect(m.afterMessage).toBe(true);
+  expect(noOrderStands(s.id)).toBe(true);
   const rested = { ...m, status: "waiting" as const, lastEventAt: "2020-01-01T00:00:00Z" };
   const drive = (rec: typeof m) => new DriveWake({
     registry: { list: () => [rec], waitingOn: () => null, status: () => ({ events: [] }), send: async (_: string, t: string) => void sent.push(t) } as never, resumer: { wake: async () => true }, log: () => undefined,
@@ -225,6 +227,33 @@ test("Drive goes on after a message turn with the same open tasks, and its text 
   expect(sent).toHaveLength(1);
   expect(sent[0]).toContain("a message from another device arrived");
   expect(sent[0]).toContain("open task");
+}, 15_000);
+
+test("the no-order sign stands after a message through app turns and a stop, and goes with the owner's words", async () => {
+  const s = await manager();
+  expect(noOrderStands(s.id)).toBe(false);
+  await s.message("hello");
+  await s.reg.send(s.id, "app note", "u-1");
+  await s.turnEnd("u-1");
+  await s.reg.stop(s.id);
+  expect(noOrderStands(s.id)).toBe(true);
+  await s.reg.send(s.id, "work", "u-2", "owner");
+  expect(noOrderStands(s.id)).toBe(false);
+  await s.turnEnd("u-2");
+  await s.message("again");
+  expect(noOrderStands(s.id)).toBe(true);
+  await s.reg.send(s.id, `${TELEGRAM_LABEL}\ngo`, "u-3", "app", [], "owner", { ownerTry: true });
+  expect(noOrderStands(s.id)).toBe(false);
+}, 15_000);
+
+test("opening the chat in a terminal and forgetting the manager both remove its no-order sign", async () => {
+  const s = await manager();
+  await s.message("hello");
+  await s.reg.setMode(s.id, "terminal", "owner");
+  expect(noOrderStands(s.id)).toBe(false);
+  markNoOrder(s.id);
+  await s.reg.forget(s.id);
+  expect(noOrderStands(s.id)).toBe(false);
 }, 15_000);
 
 describe("a chat a host shutdown put to sleep", () => {

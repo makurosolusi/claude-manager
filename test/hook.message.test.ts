@@ -2,9 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lockDecision, MESSAGE_TURN_DENY } from "../src/commands/hook.message.ts";
+import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { buildTools } from "../src/mcp/mcp.tools.ts";
-import { denyAllBut, dropMessageLock, MESSAGE_DENY, MESSAGE_TOOLS, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { denyAllBut, dropMessageLock, dropNoOrder, markNoOrder, MESSAGE_DENY, MESSAGE_TOOLS, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The hook layer of a message turn's lock (#294), as the real command runs it, with protection off (no policy snapshot at all).
@@ -71,6 +72,29 @@ describe("while the lock stands", () => {
     expect(decision(await hook("pre-tool-use", call("Bash", { command: "ls" }), "another-manager"))).toBe("none");
     dropMessageLock(ID);
     expect(decision(await hook("pre-tool-use", call("Bash", { command: "ls" })))).toBe("none");
+  }, 20_000);
+
+  const submit = (prompt: string, more: object = {}) => JSON.stringify({ session_id: ID, hook_event_name: "UserPromptSubmit", prompt, ...more });
+  const context = (out: string) => (out ? (JSON.parse(out).hookSpecificOutput.additionalContext as string) : "");
+  const WOKEN = "<task-notification>\n<task-id>x</task-id>\n</task-notification>";
+
+  test("under the lock prompt-context says only that the message is no order, to a self-started turn; the others stay silent", async () => {
+    writeMessageLock(ID, lock);
+    expect(context(await hook("prompt-context", submit(WOKEN)))).toBe(MESSAGE_TURN_LINE);
+    for (const input of [submit("the message text"), submit(WOKEN, { agent_id: "a1" })]) expect(await hook("prompt-context", input)).toBe("");
+    for (const e of ["stop", "verify-stop", "sleep"]) expect(await hook(e, submit(WOKEN))).toBe("");
+    dropMessageLock(ID);
+  }, 20_000);
+
+  test("after the lock the sign file gives the line once to every turn, until it is removed", async () => {
+    markNoOrder(ID);
+    expect(context(await hook("prompt-context", submit(WOKEN))).split(MESSAGE_TURN_LINE)).toHaveLength(2);
+    expect(context(await hook("prompt-context", submit("[claude-manager] app turn")))).toContain(MESSAGE_TURN_LINE);
+    expect(context(await hook("prompt-context", submit(`Drive: ${MESSAGE_TURN_LINE}`)))).not.toContain(MESSAGE_TURN_LINE);
+    expect(context(await hook("prompt-context", submit(WOKEN), "another-manager"))).not.toContain(MESSAGE_TURN_LINE);
+    dropNoOrder(ID);
+    expect(noOrderStands(ID)).toBe(false);
+    expect(context(await hook("prompt-context", submit(WOKEN)))).not.toContain(MESSAGE_TURN_LINE);
   }, 20_000);
 
   test("message-lock: no lock prints nothing for every tool; with a lock it is the same deny/allow as the full hook", async () => {

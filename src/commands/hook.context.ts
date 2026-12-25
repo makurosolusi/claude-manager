@@ -1,6 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { drainAlerts } from "../alerts/alerts.queue.ts";
+import { MESSAGE_TURN_LINE } from "../host/drive.rules.ts";
+import { noOrderStands } from "../policy/message.lock.ts";
 import { appDir } from "../app.paths.ts";
 import { promptWords } from "../attachments/picture.marks.ts";
 import { beatKey } from "../policy/heartbeat.ts";
@@ -87,6 +89,32 @@ export function closedWindowLine(input: Input, env: Env, now = Date.now()): stri
   return windowsLine(input.session_id, { now });
 }
 
+/**
+ * MESSAGE_TURN_LINE for a turn the owner did not write after a message from another device (T-1406); "" otherwise, and when
+ * the prompt already carries it (Drive's). While the lock stands (`locked`) only a turn Claude Code started itself gets it.
+ */
+export function noOrderLine(input: Input, env: Env, locked = false): string {
+  const id = env[HOST_SESSION_ENV];
+  const prompt = typeof input.prompt === "string" ? input.prompt : "";
+  if (!id || prompt.includes(MESSAGE_TURN_LINE)) return "";
+  return (locked ? prompt.startsWith("<task-notification>") : noOrderStands(id)) ? MESSAGE_TURN_LINE : "";
+}
+
+const contextOutput = (text: string) => (text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } }) : "");
+// Name only: error messages can quote the input.
+const failed = (err: unknown) => void process.stderr.write(`claude-manager hook prompt-context: failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); prompt continues\n`);
+
+/** `hook prompt-context` while a message lock stands (hook.command.ts): the no-order line or nothing. Always 0. */
+export async function runLockedPromptHook(): Promise<number> {
+  try {
+    const input = JSON.parse(await readStdin()) as Input;
+    if (input.agent_id === undefined || input.agent_id === null) process.stdout.write(contextOutput(noOrderLine(input, process.env, true)));
+  } catch (err) {
+    failed(err);
+  }
+  return 0;
+}
+
 /** For PreToolUse: `pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */
 export function preToolContext(input: Input, env: Env): string {
   try {
@@ -109,12 +137,10 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
     const owned = ownedOrEmpty();
     if (typeof input.session_id === "string" && (input.agent_id === undefined || input.agent_id === null) && isManagerSession(input, process.env, owned, main)) {
       if (anyDue()) await sweepDue();
-      const text = [voiceFirstLine(input, process.env), spokenLine(input, process.env), closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n");
-      if (text) out = JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
+      out = contextOutput([noOrderLine(input, process.env), voiceFirstLine(input, process.env), spokenLine(input, process.env), closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
     }
   } catch (err) {
-    // Name only: error messages can quote the input.
-    process.stderr.write(`claude-manager hook prompt-context: failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}); prompt continues\n`);
+    failed(err);
   }
   process.stdout.write(out);
   return 0;

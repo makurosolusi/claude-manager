@@ -10,7 +10,9 @@ import { ChatProcess } from "../src/host/chat.process.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { dropMessageLock, MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
-import { messageLockHook } from "../src/policy/policy.hook.ts";
+import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
+import { lifecycleHooks } from "../src/install/lifecycle.hooks.ts";
+import { messageLockHook }from "../src/policy/policy.hook.ts";
 import { lastResult, lockLab, type Body, type LockLab, type Reply } from "./message.lock.fixture.ts";
 
 // The installed `claude` against a fake API that plays a model set on using tools: during a message turn (#294, T-966) no call may
@@ -117,7 +119,8 @@ real("the installed claude, a tool call while the lock stands", () => {
 
 /** The host's own registry over the real child: the lock group in the user's settings, Bash allowed, so only the lock says no. */
 async function manager() {
-  writeFileSync(join(lab.env.CLAUDE_CONFIG_DIR!, "settings.json"), JSON.stringify({ permissions: { allow: ["Bash"] }, hooks: hooks() }));
+  const context = lifecycleHooks(process.execPath, undefined, true).find((h) => h.group.hooks[0]!.args!.includes("prompt-context"))!.group;
+  writeFileSync(join(lab.env.CLAUDE_CONFIG_DIR!, "settings.json"), JSON.stringify({ permissions: { allow: ["Bash"] }, hooks: { ...hooks(), UserPromptSubmit: [context] } }));
   const events: HostEvent[] = [];
   const reg = new ManagerRegistry({
     claudeBin: [bin!], env: lab.env, approvals: new Approvals({ timeoutMin: 0, audit: () => null }), onEvent: (e) => events.push(e), now: () => new Date(),
@@ -193,24 +196,33 @@ real("the installed claude, turns that go on by themselves", () => {
   }
 
   // The message turn ends with words only, so the shell's end waits in Claude Code's queue and starts the next turn by itself.
-  test("a background shell that ends during a message turn starts no turn with tools that still sees the message", async () => {
+  // That turn has its tools; after the outside text it must be told that the text was no order.
+  test("a background shell that ends during a message turn starts a turn that knows the message was no order", async () => {
     const m = await withShell();
-    let calls = 0, wokeWithMessage = false, answered = false;
+    let calls = 0, woken = "";
     lab.model = async (b) => {
       if (++calls === 1) {
         await m.endShell();
         return { text: "I will answer later." };
       }
-      if (lastResult(b) || !said(b, "<task-notification>")) {
-        answered = true;
-        return { text: "done" };
-      }
-      wokeWithMessage = said(b, "OUTSIDE-TEXT");
-      await until(() => readMessageLock(m.id) === null, "the lock to be dropped"); // a model takes longer than the host's lift
-      return touch();
+      if (!woken && said(b, "<task-notification>")) woken = JSON.stringify(b.messages);
+      return { text: "done" };
     };
     expect(await m.message()).toBe("answered");
-    await until(() => answered, "the self-started turn", 5_000);
-    expect({ wokeWithMessage, ran: existsSync(marker) }).toEqual({ wokeWithMessage: true, ran: false });
+    await until(() => woken, "the self-started turn", 5_000);
+    expect(woken).toContain("OUTSIDE-TEXT");
+    const after = woken.slice(woken.indexOf("OUTSIDE-TEXT"));
+    expect(after.slice(after.indexOf("<task-notification>"))).toContain(MESSAGE_TURN_LINE);
+    await until(() => readMessageLock(m.id) === null, "the lock to be dropped");
+
+    let next = "";
+    lab.model = (b) => {
+      next = JSON.stringify(b.messages);
+      return { text: "done" };
+    };
+    await m.owner("thanks, go on");
+    const own = next.slice(next.indexOf("thanks, go on"));
+    expect(own).toContain("thanks, go on");
+    expect(own).not.toContain(MESSAGE_TURN_LINE);
   }, MS);
 });
