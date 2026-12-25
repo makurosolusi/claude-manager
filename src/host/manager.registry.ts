@@ -1,4 +1,5 @@
 import type { PermissionMode } from "../policy/policy.types.ts";
+import { markNoOrder, noOrderStands } from "../policy/message.lock.ts";
 import { CliError } from "../cli.error.ts";
 import { dropRows } from "../attachments/attachments.store.ts";
 import { storeSent } from "./chat.images.ts";
@@ -59,7 +60,13 @@ export class ManagerRegistry extends RegistryLend {
    * when the resume is refused because the session runs in the background (spike F13).
    */
   async adopt(o: { sessionId: string; cwd: string; mode: "resume" | "fork"; agent?: string; workspace?: boolean }): Promise<ManagerRecord> {
-    if (o.mode === "fork") return { ...(await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId, ...forkTitle(this.state.managers, o.sessionId), ...(o.workspace ? { workspace: true } : {}) }, { fork: o.sessionId })) };
+    if (o.mode === "fork") {
+      const fork = await this.launch({ id: crypto.randomUUID(), cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, forkedFrom: o.sessionId, ...forkTitle(this.state.managers, o.sessionId), ...(o.workspace ? { workspace: true } : {}) }, { fork: o.sessionId });
+      // The copied conversation holds the message too, so the copy keeps the source's no-order sign.
+      const source = this.state.managers.find((m) => m !== fork && (m.sessionId ?? m.id) === o.sessionId);
+      if (source) this.guard(fork.id, "copying the message sign", () => { if (noOrderStands(source.id)) markNoOrder(fork.id); });
+      return { ...fork };
+    }
     if (this.state.managers.some((m) => m.id === o.sessionId)) throw new CliError(`session ${o.sessionId} is already a host manager`, 1, "conflict");
     const rec = await this.launch({ id: o.sessionId, cwd: o.cwd, agent: o.agent ?? DEFAULT_AGENT, ...(o.workspace ? { workspace: true } : {}) }, "resume");
     const child = this.live.get(rec.id)?.child;
@@ -151,11 +158,15 @@ export class ManagerRegistry extends RegistryLend {
       const late = () => {
         this.log(`manager ${id}: Claude Code dropped message ${uuid} after the wait; sending it again`);
         const again = crypto.randomUUID();
+        this.signEnded.get(id)?.delete(uuid); // dropped unread: the copy sent now stands for it
         this.deliver(id, again, text, "owner", this.resent(rec, [uuid], again, { earlier: 0 }), true)
           .catch((err: unknown) => this.log(`manager ${id}: sending message ${uuid} again failed: ${msg(err)}`));
       };
       if (!(await live.child.cancelMessage(uuid, late))) return false;
       live.waits?.delete(uuid);
+      const ended = this.signEnded.get(id);
+      // Every message that ended the no-order sign was taken back unread: it stands again.
+      if (ended?.delete(uuid) && !ended.size) this.guard(id, "restoring the message sign", () => markNoOrder(id));
       this.takenBack.add(key);
       if (this.takenBack.size > SEND_LEDGER_MAX) this.takenBack.delete(this.takenBack.values().next().value!);
       this.guard(id, "dropping the pictures of a message taken back", () => dropRows(uuid));

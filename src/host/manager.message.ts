@@ -226,6 +226,7 @@ export abstract class RegistryMessage extends RegistrySwitch {
   protected override adoptMessage(rec: ManagerRecord, live: Live): void {
     const lock = readMessageLock(rec.id);
     if (!lock) return;
+    this.guard(rec.id, "writing the message sign", () => markNoOrder(rec.id)); // the older host may have written none
     this.openMessage(rec, live, lock === "broken" ? "" : lock.turn, true);
     if (!live.turnOpen) queueMicrotask(() => void this.liftMessage(rec, live, "failed"));
   }

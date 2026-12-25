@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { drainAlerts } from "../alerts/alerts.queue.ts";
 import { MESSAGE_TURN_LINE } from "../host/drive.rules.ts";
 import { noOrderStands } from "../policy/message.lock.ts";
+import { MACHINE } from "../policy/own.words.ts";
 import { appDir } from "../app.paths.ts";
 import { promptWords } from "../attachments/picture.marks.ts";
 import { beatKey } from "../policy/heartbeat.ts";
@@ -90,14 +91,13 @@ export function closedWindowLine(input: Input, env: Env, now = Date.now()): stri
 }
 
 /**
- * MESSAGE_TURN_LINE for a turn the owner did not write after a message from another device (T-1406); "" otherwise, and when
- * the prompt already carries it (Drive's). While the lock stands (`locked`) only a turn Claude Code started itself gets it.
+ * MESSAGE_TURN_LINE for a turn the owner did not write after a message from another device (T-1406); "" otherwise. A prompt
+ * that already quotes the line gets it too: no text may silence it. While the lock stands (`locked`) only a machine prompt does.
  */
 export function noOrderLine(input: Input, env: Env, locked = false): string {
   const id = env[HOST_SESSION_ENV];
-  const prompt = typeof input.prompt === "string" ? input.prompt : "";
-  if (!id || prompt.includes(MESSAGE_TURN_LINE)) return "";
-  return (locked ? prompt.startsWith("<task-notification>") : noOrderStands(id)) ? MESSAGE_TURN_LINE : "";
+  if (!id) return "";
+  return (locked ? typeof input.prompt === "string" && MACHINE.test(input.prompt) : noOrderStands(id)) ? MESSAGE_TURN_LINE : "";
 }
 
 const contextOutput = (text: string) => (text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } }) : "");
@@ -136,8 +136,10 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
     // Cheap: `anyDue` is one file read, no lock. Only managers sweep, so workers pay nothing.
     const owned = ownedOrEmpty();
     if (typeof input.session_id === "string" && (input.agent_id === undefined || input.agent_id === null) && isManagerSession(input, process.env, owned, main)) {
+      const noOrder = noOrderLine(input, process.env);
+      out = contextOutput(noOrder); // kept when anything below throws
       if (anyDue()) await sweepDue();
-      out = contextOutput([noOrderLine(input, process.env), voiceFirstLine(input, process.env), spokenLine(input, process.env), closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
+      out = contextOutput([noOrder, voiceFirstLine(input, process.env), spokenLine(input, process.env), closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
     }
   } catch (err) {
     failed(err);

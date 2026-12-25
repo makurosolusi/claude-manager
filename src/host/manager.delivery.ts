@@ -131,24 +131,24 @@ export abstract class RegistryDelivery extends TerminalChildren {
   protected async deliverLocked(id: string, uuid: string, text: string | null, from: TurnFrom, images: ImageBlock[] | undefined, ownerTry: boolean, same: boolean, take?: () => boolean): Promise<void> {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
     if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
-    const his = !!text && (from === "owner" || ownerWordsOf(text, from, ownerTry) !== null);
-    if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry, take);
+    const his = !!text && ownerWordsOf(text, from, ownerTry) !== null; // never by `from` alone: an agent's send is "owner" too
+    if (rec.mode === "terminal") return this.deliverTerminal(rec, uuid, text, from, ownerTry, take);
     this.noteCut(rec);
     const withNote = !!rec.note && rec.note !== text;
     const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
     if (!turn) return;
     // Without a note of the app the whole turn is the message, also when it carries earlier words of his.
     const tail = tailOf(turn.app ? text : text && turn.body, from, ownerTry);
-    await this.beforeWork(rec, same || !text || ownerWordsOf(text, from, ownerTry) !== null);
+    await this.beforeWork(rec, same || !text || his);
     if (images?.length) this.needsVision.add(rec.id); // before the spawn, so its pick can avoid no-vision entries
     let live = await this.asOwner(ownerTry, rec.id, () => this.ensureLive(rec));
     // The child was already running on a connection that can't read images while another can: restart on that one.
     if (images?.length && this.connStale(rec)) live = (await this.restartVision(rec)) ?? live;
     await this.d.beforeTurn?.(rec, uuid);
     if (take && !take()) return; // no await from here to the write
+    if (his) this.endNoOrder(rec.id, uuid); // before the write: the prompt hook reads the sign
     // The note's unread turns had images: they go first, as they came before this turn.
     const carried = this.takeNote(rec, uuid);
-    if (his) dropNoOrder(rec.id);
     this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); // persists through the status change
     if (tail?.his) {
       listWaiting(rec, uuid, turn.body.slice(-tail.chars), images?.length ?? 0); // his words and pictures, without the note ahead
@@ -175,9 +175,10 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * input or the dialog, so it is kept in `rec.note` (like a note) and sent on release or the next ledger `stop`. The
    * note is cleared only once its paste reached the PTY (`noteFlushed`); a note already in the hold queue isn't repeated.
    */
-  private async deliverTerminal(rec: ManagerRecord, text: string | null, from: TurnFrom, ownerTry: boolean, take?: () => boolean): Promise<void> {
+  private async deliverTerminal(rec: ManagerRecord, uuid: string, text: string | null, from: TurnFrom, ownerTry: boolean, take?: () => boolean): Promise<void> {
     if (!rec.note && !text) return;
     const t = await this.asOwner(ownerTry, rec.id, () => this.ensureTerminal(rec));
+    if (text && ownerWordsOf(text, from, ownerTry) !== null) this.endNoOrder(rec.id, uuid); // held or pasted, his words are accepted
     if (this.typingBlocked(rec.id, t)) {
       if (text && text !== rec.note) {
         const owner = from === "owner" && (!rec.note || rec.note === rec.ownerNote);
@@ -408,6 +409,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.guard(id, "removing the delivered-turn record", () => forgetDelivered(id));
       this.guard(id, "removing the owner's words", () => forgetOwnerWords(id));
       this.guard(id, "removing the message sign", () => dropNoOrder(id));
+      this.signEnded.delete(id);
       this.persist();
     });
   }

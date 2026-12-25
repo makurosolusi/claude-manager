@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { lockDecision, MESSAGE_TURN_DENY } from "../src/commands/hook.message.ts";
 import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { buildTools } from "../src/mcp/mcp.tools.ts";
 import { denyAllBut, dropMessageLock, dropNoOrder, markNoOrder, MESSAGE_DENY, MESSAGE_TOOLS, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { remindersDir, remindersFile } from "../src/reminders/reminder.store.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The hook layer of a message turn's lock (#294), as the real command runs it, with protection off (no policy snapshot at all).
@@ -80,7 +81,9 @@ describe("while the lock stands", () => {
 
   test("under the lock prompt-context says only that the message is no order, to a self-started turn; the others stay silent", async () => {
     writeMessageLock(ID, lock);
-    expect(context(await hook("prompt-context", submit(WOKEN)))).toBe(MESSAGE_TURN_LINE);
+    for (const prompt of [WOKEN, "<system-reminder>x</system-reminder>", `${WOKEN} ${MESSAGE_TURN_LINE}`]) {
+      expect(context(await hook("prompt-context", submit(prompt)))).toBe(MESSAGE_TURN_LINE);
+    }
     for (const input of [submit("the message text"), submit(WOKEN, { agent_id: "a1" })]) expect(await hook("prompt-context", input)).toBe("");
     for (const e of ["stop", "verify-stop", "sleep"]) expect(await hook(e, submit(WOKEN))).toBe("");
     dropMessageLock(ID);
@@ -90,7 +93,11 @@ describe("while the lock stands", () => {
     markNoOrder(ID);
     expect(context(await hook("prompt-context", submit(WOKEN))).split(MESSAGE_TURN_LINE)).toHaveLength(2);
     expect(context(await hook("prompt-context", submit("[claude-manager] app turn")))).toContain(MESSAGE_TURN_LINE);
-    expect(context(await hook("prompt-context", submit(`Drive: ${MESSAGE_TURN_LINE}`)))).not.toContain(MESSAGE_TURN_LINE);
+    expect(context(await hook("prompt-context", submit(`Drive: ${MESSAGE_TURN_LINE}`)))).toContain(MESSAGE_TURN_LINE); // quoted text silences nothing
+    mkdirSync(remindersDir(), { recursive: true });
+    writeFileSync(remindersFile(), "{broken");
+    expect(context(await hook("prompt-context", submit(WOKEN)))).toContain(MESSAGE_TURN_LINE);
+    rmSync(remindersFile());
     expect(context(await hook("prompt-context", submit(WOKEN), "another-manager"))).not.toContain(MESSAGE_TURN_LINE);
     dropNoOrder(ID);
     expect(noOrderStands(ID)).toBe(false);

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { appDir } from "../src/app.paths.ts";
 import { chatState, factsOfRow } from "../src/board/work.state.ts";
 import { CrashResumer, markHostRestarts } from "../src/host/crash.resume.ts";
 import { DriveWake } from "../src/host/drive.wake.ts";
@@ -10,7 +11,7 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
-import { markNoOrder, MESSAGE_DENY, noOrderStands,readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { markNoOrder, MESSAGE_DENY, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { one, projectIn, regs, setup } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
@@ -237,23 +238,58 @@ test("the no-order sign stands after a message through app turns and a stop, and
   await s.turnEnd("u-1");
   await s.reg.stop(s.id);
   expect(noOrderStands(s.id)).toBe(true);
-  await s.reg.send(s.id, "work", "u-2", "owner");
+  await s.reg.send(s.id, "from another manager", "u-4", "owner"); // an agent's send: "owner", no ownerTry
+  await s.turnEnd("u-4");
+  expect(noOrderStands(s.id)).toBe(true);
+  await s.reg.send(s.id, "work", "u-2", "owner", [], "owner", { ownerTry: true });
   expect(noOrderStands(s.id)).toBe(false);
   await s.turnEnd("u-2");
+  markNoOrder(s.id);
+  await s.reg.resendTurn(s.id, "u-5");
+  expect(noOrderStands(s.id)).toBe(false);
+  await s.turnEnd("u-5");
   await s.message("again");
   expect(noOrderStands(s.id)).toBe(true);
   await s.reg.send(s.id, `${TELEGRAM_LABEL}\ngo`, "u-3", "app", [], "owner", { ownerTry: true });
   expect(noOrderStands(s.id)).toBe(false);
 }, 15_000);
 
-test("opening the chat in a terminal and forgetting the manager both remove its no-order sign", async () => {
+test("opening the chat in a terminal keeps the no-order sign; his words sent to it and forgetting the manager remove it", async () => {
   const s = await manager();
   await s.message("hello");
   await s.reg.setMode(s.id, "terminal", "owner");
+  expect(noOrderStands(s.id)).toBe(true);
+  await s.reg.send(s.id, "work", "u-1", "owner", [], "owner", { ownerTry: true });
   expect(noOrderStands(s.id)).toBe(false);
   markNoOrder(s.id);
   await s.reg.forget(s.id);
   expect(noOrderStands(s.id)).toBe(false);
+}, 15_000);
+
+test("a sign that cannot be removed neither fails his send nor loses the note ahead of it", async () => {
+  const s = await manager();
+  mkdirSync(join(appDir(), "host", "message-turn", `${s.id}.after`, "stuck"), { recursive: true });
+  s.reg.recordExit(s.id, { exit: null, note: "[claude-manager] read this first" });
+  await s.reg.send(s.id, "work", "u-1", "owner", [], "owner", { ownerTry: true });
+  await s.turnEnd("u-1");
+  expect(s.lines().join("\n")).toContain("read this first");
+}, 15_000);
+
+test("a fork keeps the sign of the conversation it copies", async () => {
+  const s = await manager();
+  await s.message("hello");
+  const rec = one(s.reg, s.id);
+  const fork = await s.reg.adopt({ sessionId: rec.sessionId ?? rec.id, cwd: rec.cwd, mode: "fork" });
+  expect(noOrderStands(fork.id)).toBe(true);
+}, 15_000);
+
+test("a message turn taken over from an older host gets the sign", async () => {
+  const s = await manager();
+  writeMessageLock(s.id, { turn: "t", thread: THREAD, at: 1, msgs: MSGS });
+  const reg = s.reg as unknown as { live: Map<string, unknown>; adoptMessage(rec: ManagerRecord, live: unknown): void };
+  reg.adoptMessage(one(s.reg, s.id), reg.live.get(s.id));
+  expect(noOrderStands(s.id)).toBe(true);
+  await s.until(() => (s.lock() ? undefined : true), "the lock off");
 }, 15_000);
 
 describe("a chat a host shutdown put to sleep", () => {

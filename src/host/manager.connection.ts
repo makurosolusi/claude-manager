@@ -4,6 +4,7 @@ import { withChatWindow } from "../gateway/gateway.env.ts";
 import { routed } from "../gateway/gateway.server.ts";
 import { tierOf } from "../gateway/gateway.models.ts";
 import type { TurnTail } from "../managers/turn.parts.ts";
+import { dropNoOrder, noOrderStands } from "../policy/message.lock.ts";
 import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { avoidWithoutVision, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
@@ -201,6 +202,21 @@ export abstract class RegistryConnection extends RegistryCondense {
     this.lastTurns.set(rec.id, { uuid, text, app, ...(images ? { images } : {}), ...(tail ? { tail } : {}) });
   }
 
+  /** The owner's own messages that ended a manager's no-order sign, by manager: taking all of them back returns it. */
+  protected readonly signEnded = new Map<string, Set<string>>();
+  /** The uuid of the last turn with the owner's own words, by manager: a resend of it ends the sign again. */
+  private readonly hisLast = new Map<string, string>();
+
+  /** `uuid` carries the owner's own words: the no-order sign (message.lock.ts) goes. Never fails the send. */
+  protected endNoOrder(id: string, uuid: string): void {
+    this.hisLast.set(id, uuid);
+    this.guard(id, "removing the message sign", () => {
+      if (!noOrderStands(id)) return void this.signEnded.get(id)?.add(uuid);
+      dropNoOrder(id);
+      this.signEnded.set(id, new Set([uuid]));
+    });
+  }
+
   /**
    * True when the next spawn would use another connection than the one `rec`'s child runs on (an owner pick, a replaced
    * token, a removed entry, or an env token while a list exists). A settings override never counts: a restart can't fix it.
@@ -257,6 +273,7 @@ export abstract class RegistryConnection extends RegistryCondense {
       const t = this.lastTurns.get(id);
       if (!t || rec.mode === "terminal") return false;
       const live = await this.ensureLive(rec);
+      if (this.hisLast.get(id) === t.uuid) this.endNoOrder(id, uuid);
       this.sendLive(rec, live, t.text, uuid, t.app, t.images, t.tail);
       return true;
     });

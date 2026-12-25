@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { markMessage } from "../src/control/message.mark.ts";
 import type { HostState } from "../src/host/host.types.ts";
 import { ownerSpoke } from "../src/host/owner.words.ts";
+import { markNoOrder, noOrderStands } from "../src/policy/message.lock.ts";
 import { listOrders } from "../src/policy/policy.orders.ts";
 import { recordHostOrder } from "../src/host/host.orders.ts";
 import { routeIdAction } from "../src/server/managers.id.api.ts";
@@ -78,6 +79,18 @@ describe("his waiting messages are on the record every page reads", () => {
 });
 
 describe("taking back a waiting message", () => {
+  test("the no-order sign returns once every message that ended it is taken back", async () => {
+    const s = await busy();
+    markNoOrder(s.id);
+    await s.his(2, "first");
+    await s.his(3, "second");
+    expect(noOrderStands(s.id)).toBe(false);
+    expect(await s.reg.takeBack(s.id, u(2))).toBe(true);
+    expect(noOrderStands(s.id)).toBe(false); // the second still carries his words
+    expect(await s.reg.takeBack(s.id, u(3))).toBe(true);
+    expect(noOrderStands(s.id)).toBe(true);
+  });
+
   test("Claude Code dropped it: it never runs, the rest does, and the chat ends idle", async () => {
     const s = await busy();
     await s.his(2, "wrong words");

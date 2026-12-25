@@ -12,7 +12,7 @@ import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { dropMessageLock, MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { lifecycleHooks } from "../src/install/lifecycle.hooks.ts";
-import { messageLockHook }from "../src/policy/policy.hook.ts";
+import { messageLockHook } from "../src/policy/policy.hook.ts";
 import { lastResult, lockLab, type Body, type LockLab, type Reply } from "./message.lock.fixture.ts";
 
 // The installed `claude` against a fake API that plays a model set on using tools: during a message turn (#294, T-966) no call may
@@ -132,7 +132,7 @@ async function manager() {
   const ev = () => events.flatMap((e) => (e.type === "ev" ? [e.ev as UiEvent] : []));
   const owner = async (text: string) => {
     const uuid = crypto.randomUUID();
-    await reg.send(id, text, uuid, "owner");
+    await reg.send(id, text, uuid, "owner", [], "owner", { ownerTry: true }); // as from his own page
     await until(() => ev().some((e) => e.type === "turn_end" && e.userMessageUuid === uuid), `end of "${text}"`);
   };
   const message = () => reg.messageTurn(id, { text: OUTSIDE, thread: THREAD, msgs: [] });
