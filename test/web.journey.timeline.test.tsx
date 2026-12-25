@@ -424,7 +424,7 @@ describe("view", () => {
     setCurrentLang("id");
     serve("fail", page({ rows: [] }));
     const box = await mount();
-    expect(box.textContent).toContain("Garis waktu tidak bisa dimuat.");
+    expect(box.textContent).toContain("Timeline tidak bisa dimuat.");
     expect(box.textContent).not.toContain("Tidak ada kejadian");
     press(box, "Coba lagi");
     await settle();

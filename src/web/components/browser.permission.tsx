@@ -28,8 +28,8 @@ const SAY = words(
     sites: "Site permissions", button: "What sites may use: camera, microphone, location",
   },
   {
-    use: { camera: "memakai kamera", microphone: "memakai mikrofon", geolocation: "mengetahui lokasi", notifications: "mengirim notifikasi", "clipboard-read": "membaca papan klip" },
-    noun: { camera: "kamera", microphone: "mikrofon", geolocation: "lokasi", notifications: "notifikasi", "clipboard-read": "papan klip" },
+    use: { camera: "memakai kamera", microphone: "memakai mikrofon", geolocation: "mengetahui lokasi", notifications: "mengirim notifikasi", "clipboard-read": "membaca clipboard" },
+    noun: { camera: "kamera", microphone: "mikrofon", geolocation: "lokasi", notifications: "notifikasi", "clipboard-read": "clipboard" },
     and: " dan ", andUse: " dan memakai ",
     wants: (site, uses) => `${site} ingin ${uses}`,
     silent: (computer) => `Browser ini berjalan di ${computer}, bukan di perangkat yang Anda pakai untuk melihat. Browser ini tanpa jendela, jadi notifikasinya tidak muncul di layar.`,

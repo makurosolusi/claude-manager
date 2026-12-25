@@ -96,8 +96,22 @@ The same view. From 40rem the row is one line: name and sentence · progress · 
 - Time left comes from the board's journeys (`eta`), matched by request number; nothing without measured times.
 - No model tokens for any of this.
 
+## Buttons in every dock card (T-1517)
+
+The owner's words: "di widget card aku melihat beberapa menggunakan tombol atau button yang besar, menurutku itu kurang sesuai di ruang sempit". One rule for all cards of the dock, not only these two:
+
+1. **One height**: text buttons in a card are `xs` (24 px), icon buttons `icon-xs`. No `sm`, `default` or `lg`, no fixed `h-7`/`h-8`/`h-9`.
+2. **One line of actions per item**: at most one main action with a border or fill (a question's own answers are the exception: they are the content). Ask is an icon with a name; Open is the item's title as a link; the rest sits in "⋯". Nothing wraps to a second line at 255 px.
+3. **"See all" is a text link**, not a full-width bordered button. A bulk action (move all, send all) is a small text button in the card's foot.
+4. **An empty card** has a sentence and at most one `xs` button; examples are small chips.
+5. **On a phone** the button still looks small; the finger gets 44 px through an invisible area around it (one shared class, e.g. `tap-area`), and neighbours keep enough distance that areas do not overlap. No `max-sm:h-11` that makes the button itself tall.
+6. The expanded card and full pages may use the normal sizes.
+
+Built once: a shared `CardActions` (main, ask, more) that every card uses. A test reads the card files and fails on a size outside the rule, so a big button cannot come back.
+
 ## Parts
 
+- **D. Buttons of all other cards**: the shared `CardActions`, the needs-you card, since you left, notes, browser, people, coming up, reminder line, empty cards, the test. Starts when T-1506 is merged, before B, which uses `CardActions`.
 - **A. Host**: `movedAt`, step times, `accept`. `src/board/*`, `src/tasks/*`, `src/server/tasks.api.write.ts`.
 - **B. My requests**: rules in `src/web/lib/requests.smart.ts` (section, order, tone, main action; pure), shared row pieces in `src/web/components/smart.row.tsx`, the row, head, sections, switch.
 - **C. Tasks card**: on the pieces of B.

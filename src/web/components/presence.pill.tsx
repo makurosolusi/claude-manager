@@ -25,7 +25,7 @@ const SAY = words(
     show: "Show companion", managers: (text: string) => `Managers: ${text}`, now: "Working now", minimized: " · companion minimized", onNow: "Managers on now", minimizedRead: ", companion minimized",
   },
   {
-    working: (n) => `${fmtInt(n)} bekerja`, needs: "Menunggu Anda", idle: (n) => `${fmtInt(n)} manager menganggur`, helpers: (head, n) => `${head} · ${fmtInt(n)} pembantu`,
+    working: (n) => `${fmtInt(n)} bekerja`, needs: "Menunggu Anda", idle: (n) => `${fmtInt(n)} manager menganggur`, helpers: (head, n) => `${head} · ${fmtInt(n)} helper`,
     show: "Tampilkan pendamping", managers: (text) => `Manager: ${text}`, now: "Sedang berjalan", minimized: " · pendamping diperkecil", onNow: "Manager yang aktif", minimizedRead: ", pendamping diperkecil",
   },
 );

@@ -23,7 +23,7 @@ const SAY = words(
   },
   {
     restore: "Pulihkan", restoreOne: (title) => `Pulihkan ${title}`, restoreFailed: (why) => `Chat tidak bisa dipulihkan: ${why}`, countFailed: (why) => `Chat di arsip tidak bisa dihitung: ${why}`,
-    region: "Chat yang diarsipkan", heading: "Arsip", about: "Tidak ada di daftar chat, tersimpan di komputer ini. Pulihkan untuk mengembalikannya.", loading: "Memuat arsip", empty: "Belum ada arsip di proyek ini.",
+    region: "Chat yang diarsipkan", heading: "Arsip", about: "Tidak ada di list chat, tersimpan di komputer ini. Pulihkan untuk mengembalikannya.", loading: "Memuat arsip", empty: "Belum ada arsip di proyek ini.",
     noMatch: (q) => `Tidak ada arsip yang cocok dengan “${q}”.`, more: "Tampilkan lagi", deleteAll: "Hapus semua arsip selamanya…", loadFailed: (error) => `Arsip tidak bisa dimuat: ${error}`,
     askTitle: (n) => `Hapus ${fmtInt(n)} chat di arsip selamanya?`, del: "Hapus selamanya", cancel: "Tidak jadi", every: (project) => `Semua chat di arsip proyek ${project}. `,
   },

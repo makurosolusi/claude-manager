@@ -23,7 +23,20 @@ describe("one word for one thing", () => {
   test("no word is both the name of a thing and a twin of another, in either language", () => {
     expect(WORDS.filter((w) => twinsIn(w.say).length || twinsIn(w.id.say, "id").length)).toEqual([]);
     for (const say of [WORDS.map((w) => w.say), WORDS.map((w) => w.id.say)]) expect(new Set(say).size).toBe(WORDS.length);
-    expect(twinsIn("3 pekerja, 1 task baru", "id").map((t) => t.say)).toEqual(["pembantu", "tugas"]);
+    expect(twinsIn("3 pekerja, 1 task baru", "id").map((t) => t.say)).toEqual(["helper", "tugas"]);
+  });
+  test("the Indonesian side says the English term, with any prefix or ending", () => {
+    const found = (text: string) => twinsIn(text, "id").map((t) => `${t.found} -> ${t.say}`);
+    expect(found("Galat: berkasnya gagal diunduh, lalu mengunggah unduhan lewat tautannya")).toEqual(
+      ["Galat -> error", "berkasnya -> file", "diunduh -> download", "unduhan -> download", "mengunggah -> upload", "tautannya -> link"]);
+    expect(found("Daftar di papan klip, mencadangkan di-unggah, pembantunya, ruang kerja dan kata sandi").sort()).toEqual(
+      ["Daftar -> list", "mencadangkan -> backup", "di-unggah -> upload", "papan klip -> clipboard", "papan -> board", "pembantunya -> helper", "ruang kerja -> Workspace", "kata sandi -> password", "sandi -> password"].sort());
+    // Ordinary words built on the same root stay.
+    expect(found("Mendaftar dulu; sudah terdaftar, pendaftaran dan peralatan, sandiwara, pintas, mengisi, memasarkan")).toEqual([]);
+  });
+  test("a menu or tab name passes as written; the same word in a sentence does not", () => {
+    expect(twinsIn("Buka Settings, lihat di Tasks, Overview, Schedule, Reminders, Notes, Memory, Projects atau My requests", "id")).toEqual([]);
+    expect(twinsIn("1 task, 2 reminder, 3 project, note ini, request baru", "id").map((t) => t.found)).toEqual(["task", "project", "request", "reminder", "note"]);
   });
   test("no workspace component shows a banned twin", async () => {
     const files = readdirSync(COMPONENTS).filter((f) => /^workspace\..*\.tsx?$/.test(f)).sort();

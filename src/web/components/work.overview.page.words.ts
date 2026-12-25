@@ -9,8 +9,8 @@ export const WORK_SAY = words(
     debtHelp: "Work left open: reports nobody checked, work not pushed or released, skipped checks, TODOs left and questions waiting on you.",
   },
   {
-    title: "Ringkasan kerja", description: "Yang sedang dikerjakan tiap manager, di mesin ini dan di mesin lain Anda.",
-    loadFailed: (why) => `Daftar manager belum bisa dibaca: ${why}`, loading: "Memuat…", none: "Tidak ada manager yang berjalan.",
+    title: "Work overview", description: "Yang sedang dikerjakan tiap manager, di mesin ini dan di mesin lain Anda.",
+    loadFailed: (why) => `List manager belum bisa dibaca: ${why}`, loading: "Memuat…", none: "Tidak ada manager yang berjalan.",
     thisMachine: "Mesin ini", machine: "Mesin", manager: "Manager", step: "Langkah", done: "Selesai", stalled: "Macet", stalledBadge: "macet", debt: "Sisa kerja", card: "Kartu",
     debtHelp: "Pekerjaan yang belum tuntas: laporan yang belum diperiksa, pekerjaan yang belum dikirim atau dirilis, pemeriksaan yang dilewati, TODO yang tersisa, dan pertanyaan yang menunggu Anda.",
   },

@@ -26,7 +26,7 @@ const SAY = words(
   {
     tests: "tes lulus", typecheck: "pemeriksaan tipe lulus", build: "build berhasil", lint: "pemeriksaan gaya lulus", testsPassed: (n) => `${fmtInt(n)} tes lulus`,
     pictures: (n) => `${fmtInt(n)} gambar`, pull: (n) => `PR ${n}`,
-    reports: (checked, all, tests) => `${checked < all ? `${checked} dari ` : ""}${fmtInt(all)} laporan pembantu diperiksa${tests ? ` (${fmtInt(tests)} tes lulus)` : ""}`,
+    reports: (checked, all, tests) => `${checked < all ? `${checked} dari ` : ""}${fmtInt(all)} laporan helper diperiksa${tests ? ` (${fmtInt(tests)} tes lulus)` : ""}`,
   },
 );
 const CLASSES: CheckClass[] = ["tests", "typecheck", "build", "lint"];

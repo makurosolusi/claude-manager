@@ -43,7 +43,7 @@ const SAY = words(
     gone: (at: string | null) => `claude-manager does not answer. ${at ? `This is as of ${at}.` : "Nothing could be read yet."} Trying again…`,
   },
   {
-    quiet: "Semua tenang.", overview: "Ringkasan", loading: "Memuat…", nothing: "Belum ada", unknown: "Belum diketahui", allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
+    quiet: "Semua tenang.", overview: "Overview", loading: "Memuat…", nothing: "Belum ada", unknown: "Belum diketahui", allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
     gone: (at) => `claude-manager tidak merespons. ${at ? `Ini data per ${at}.` : "Belum ada data yang bisa dibaca."} Mencoba lagi…`,
   },
 );

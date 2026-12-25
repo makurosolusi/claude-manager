@@ -34,7 +34,7 @@ const COPIED_MS = 1500;
 
 const SAY = words(
   { copied: "Copied", copy: "Copy", copyWhat: (lang: string) => `Copy ${lang || "code"}`, done: "Done", notDone: "Not done", preview: "Preview" },
-  { copied: "Tersalin", copy: "Salin", copyWhat: (lang) => `Salin ${lang || "kode"}`, done: "Selesai", notDone: "Belum selesai", preview: "Pratinjau" },
+  { copied: "Tersalin", copy: "Salin", copyWhat: (lang) => `Salin ${lang || "kode"}`, done: "Selesai", notDone: "Belum selesai", preview: "Preview" },
 );
 
 /** A fenced code block with its language, Wrap lines when a line is cut, and a Copy button. */

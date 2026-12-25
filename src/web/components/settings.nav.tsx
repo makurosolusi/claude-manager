@@ -19,7 +19,7 @@ const SAY = words(
     none: (q: string) => `No setting matches “${q}”.`,
   },
   {
-    search: "Cari pengaturan", clear: "Hapus pencarian", sections: "Bagian pengaturan", matching: "Pengaturan yang cocok",
+    search: "Cari pengaturan", clear: "Hapus pencarian", sections: "Bagian Settings", matching: "Pengaturan yang cocok",
     none: (q) => `Tidak ada pengaturan yang cocok dengan “${q}”.`,
   },
 );

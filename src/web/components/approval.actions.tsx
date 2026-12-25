@@ -15,7 +15,7 @@ const SAY = words(
   },
   {
     details: "Rincian", again: "Tekan lagi", againFor: (label) => `Tekan lagi: ${label}`, ends: "Berakhir bersama chat ini.",
-    takeBack: (pick) => `Cabut di Pengaturan${pick ? " (pilih proyek ini di sana)" : ""}`,
+    takeBack: (pick) => `Cabut di Settings${pick ? " (pilih proyek ini di sana)" : ""}`,
   },
 );
 

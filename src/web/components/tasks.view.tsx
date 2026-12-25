@@ -47,7 +47,7 @@ const SAY = words(
     noTasks: "No tasks here", filtered: "No task matches these filters.", tasksLine: "The manager's tasks and the ones you create show up here.",
   },
   {
-    newTask: "Tugas baru", clear: "Kosongkan filter", manager: (id) => `Manager ${id} (sudah dihapus)`, thisProject: "Proyek ini", status: "Status", insights: "Wawasan",
+    newTask: "Tugas baru", clear: "Kosongkan filter", manager: (id) => `Manager ${id} (sudah dihapus)`, thisProject: "Proyek ini", status: "Status", insights: "Insights",
     failed: (why) => `Tugas tidak bisa dibaca: ${why}`, retry: "Coba lagi", loading: "Memuat tugas", noDocs: "Tidak ada dokumen di sini", docsLine: "Dokumen riset dan rencana proyek tampil di sini.",
     noTasks: "Tidak ada tugas di sini", filtered: "Tidak ada tugas yang cocok dengan filter ini.", tasksLine: "Tugas dari manager dan yang Anda buat tampil di sini.",
   },

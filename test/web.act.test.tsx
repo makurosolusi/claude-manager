@@ -33,7 +33,7 @@ describe("which act", () => {
   test("in both languages", () => {
     expect([actWords("think"), actWords("helpers", 1), actWords("helpers", 2), actWords("you")]).toEqual(["Thinking", "Waiting for 1 helper", "Waiting for 2 helpers", "Waiting for you"]);
     setCurrentLang("id");
-    expect([actWords("think"), actWords("helpers", 2), actWords("you")]).toEqual(["Berpikir", "Menunggu 2 pembantu", "Menunggu Anda"]);
+    expect([actWords("think"), actWords("helpers", 2), actWords("you")]).toEqual(["Berpikir", "Menunggu 2 helper", "Menunggu Anda"]);
   });
 });
 

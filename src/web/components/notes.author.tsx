@@ -41,7 +41,7 @@ const SAY = words(
   },
   {
     you: "Anda", youOn: (device) => `Anda di ${device}`, chip: "Anda", writtenBy: (who) => `Ditulis oleh ${who}`, author: "Penulis",
-    editedBy: (who, when) => `disunting oleh ${who}, ${when}`, me: "Saya", managers: "Manager", helpers: "Pembantu",
+    editedBy: (who, when) => `disunting oleh ${who}, ${when}`, me: "Saya", managers: "Manager", helpers: "Helper",
     group: "Ditulis oleh", anyone: "Siapa saja", one: "Satu penulis", any: "Penulis mana pun",
   },
 );

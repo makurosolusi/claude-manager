@@ -8,7 +8,7 @@ import { fetchServed, type FileInfo } from "@/lib/chat.paths.lookup.ts";
 
 const SAY = words(
   { tooLarge: (size: string) => `Too large to preview (${size}). Open it from its path.`, loading: "Loading preview…", failed: (why: string) => `No preview: ${why}`, of: (file: string) => `Preview of ${file}` },
-  { tooLarge: (size) => `Terlalu besar untuk pratinjau (${size}). Buka dari path-nya.`, loading: "Memuat pratinjau…", failed: (why) => `Tidak ada pratinjau: ${why}`, of: (file) => `Pratinjau ${file}` },
+  { tooLarge: (size) => `Terlalu besar untuk preview (${size}). Buka dari path-nya.`, loading: "Memuat preview…", failed: (why) => `Tidak ada preview: ${why}`, of: (file) => `Preview ${file}` },
 );
 
 const MB = 1024 * 1024;

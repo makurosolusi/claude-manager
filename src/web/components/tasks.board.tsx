@@ -22,8 +22,8 @@ const SAY = words(
   },
   {
     unverified: "belum diperiksa", merge: "merge belum terlihat", to: (status) => `ke ${status}`, toPriority: (p) => `ke prioritas ${p}`,
-    moved: (ref, what) => `${ref} dipindahkan ${what}.`, changed: (ref) => `${ref} sudah berubah sementara itu, jadi tidak dipindahkan. Papan kini menunjukkan posisinya.`,
-    failed: (ref, what, why) => `${ref} tidak bisa dipindahkan ${what}: ${why}`, board: "Papan tugas", tasks: (n) => `${fmtInt(n)} tugas`,
+    moved: (ref, what) => `${ref} dipindahkan ${what}.`, changed: (ref) => `${ref} sudah berubah sementara itu, jadi tidak dipindahkan. Board kini menunjukkan posisinya.`,
+    failed: (ref, what, why) => `${ref} tidak bisa dipindahkan ${what}: ${why}`, board: "Board tugas", tasks: (n) => `${fmtInt(n)} tugas`,
     nothing: "Tidak ada apa-apa di sini.", done: { Today: "Hari ini", "This week": "Minggu ini", Older: "Lebih lama" }, more: (n) => `Tampilkan lagi (tersisa ${fmtInt(n)})`,
     keys: "Tombol panah berpindah antarkartu. Alt+Kiri atau Kanan memindahkan kartu ke status berikutnya, Alt+Atas atau Bawah mengubah prioritasnya. Pada kartu yang perlu dicek, A menerimanya dan B mengirimnya balik. Seret kartu untuk memindahkannya.",
     cancelled: (n) => `Dibatalkan (${fmtInt(n)})`, drop: "taruh kartu di sini untuk membatalkannya",

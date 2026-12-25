@@ -24,7 +24,7 @@ test("a helper's row in both languages, with no cost when none is known and no i
   expect(html({ ...row, costUsd: 1.5 })).toContain("$1.50");
   setLang("id");
   const id = html({ ...row, failed: 1 });
-  for (const t of ["Pembantu", "12 perintah, 5 aksi file, 2 web", "Terakhir aktif", "1 gagal"]) expect(id).toContain(t);
+  for (const t of ["Helper","12 perintah, 5 aksi file, 2 web", "Terakhir aktif", "1 gagal"]) expect(id).toContain(t);
 });
 
 test("a manager's row shows its call name, else the role's name", () => {

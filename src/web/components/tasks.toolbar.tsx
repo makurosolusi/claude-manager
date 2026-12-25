@@ -43,7 +43,7 @@ const SAY = words(
   },
   {
     views: "Tampilan", search: "Cari tugas", filters: "Filter", project: "Proyek", allProjects: "Semua proyek", manager: "Manager", allManagers: "Semua manager", agent: "Agent", allAgents: "Semua agent",
-    machines: "Mesin", thisMachine: "Mesin ini", allMachines: "Semua mesin", layout: "Tata letak", board: "Papan", list: "Daftar", timeline: "Garis waktu", create: "Tugas baru",
+    machines: "Mesin", thisMachine: "Mesin ini", allMachines: "Semua mesin", layout: "Tata letak", board: "Board", list: "List", timeline: "Timeline", create: "Tugas baru",
   },
 );
 

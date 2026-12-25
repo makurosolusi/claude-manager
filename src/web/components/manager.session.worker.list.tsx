@@ -22,8 +22,8 @@ const SAY = words(
   },
   {
     skipped: "Sedang dalam operasi git, dilewati kecuali dipaksa:", force: "Paksa", done: "Selesai",
-    title: "Hentikan semua pembantu?", all: "Hentikan semua pembantu", stopping: (n) => `${fmtInt(n)} pembantu yang berjalan akan dihentikan.`, running: (n) => `${fmtInt(n)} pembantu berjalan`,
-    none: "Belum ada pembantu", line: "Pembantu muncul di sini, langsung, saat manager membagikan pekerjaan.", helpers: "Pembantu",
+    title: "Hentikan semua helper?", all: "Hentikan semua helper", stopping: (n) => `${fmtInt(n)} helper yang berjalan akan dihentikan.`, running: (n) => `${fmtInt(n)} helper berjalan`,
+    none: "Belum ada helper", line: "Helper muncul di sini, langsung, saat manager membagikan pekerjaan.", helpers: "Helper",
   },
 );
 

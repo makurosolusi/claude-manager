@@ -17,8 +17,8 @@ const COUNTS = words(
     none: "No tools used",
   },
   {
-    commands: (n) => `${n} perintah`, files: (n) => `${n} aksi file`, web: (n) => `${n} web`, helpers: (n) => `${n} pembantu dijalankan`, other: (n) => `${n} lainnya`,
-    none: "Tidak memakai alat",
+    commands: (n) => `${n} perintah`, files: (n) => `${n} aksi file`, web: (n) => `${n} web`, helpers: (n) => `${n} helper dijalankan`, other: (n) => `${n} lainnya`,
+    none: "Tidak memakai tool",
   },
 );
 
@@ -36,7 +36,7 @@ const TOOLS = words(
   },
   {
     command: "Menjalankan perintah", read: "Membaca file", write: "Menulis file", edit: "Mengubah file", search: "Mencari di file", page: "Membuka halaman web",
-    webSearch: "Mencari di web", helper: "Menjalankan pembantu", used: (name) => `Memakai ${name}`,
+    webSearch: "Mencari di web", helper: "Menjalankan helper", used: (name) => `Memakai ${name}`,
   },
 );
 

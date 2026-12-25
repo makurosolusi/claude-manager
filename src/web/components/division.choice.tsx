@@ -8,8 +8,8 @@ const SAY = words(
     add: "Add to team", optional: "(optional)", none: "No teams yet; it is installed and listed under Available.",
   },
   {
-    install: "Pasang", installAndAdd: "Pasang dan tambahkan ke tim", loading: "Memuat…", failed: (why) => `Daftar tim tidak bisa dibaca (${why}); tambahkan ke tim nanti.`,
-    add: "Tambahkan ke tim", optional: "(boleh dilewati)", none: "Belum ada tim; agent ini tetap dipasang dan masuk daftar Tersedia.",
+    install: "Pasang", installAndAdd: "Pasang dan tambahkan ke tim", loading: "Memuat…", failed: (why) => `List tim tidak bisa dibaca (${why}); tambahkan ke tim nanti.`,
+    add: "Tambahkan ke tim", optional: "(boleh dilewati)", none: "Belum ada tim; agent ini tetap dipasang dan masuk list Tersedia.",
   },
 );
 

@@ -25,8 +25,8 @@ const SAY = words(
     ask: (n: number) => `Make ${n} tasks`, body: "Each of these lines becomes a task on the board:", done: "Done", open: "Open", openTask: "Open this task on the board", hint: "Turn this line into a task on the board", make: "Make task",
   },
   {
-    title: "Tindak lanjut", allHint: "Jadikan setiap baris terbuka tugas di papan", blocked: "Selesaikan dulu konflik penyimpanan", making: "Membuat…", makeAll: (n) => `Buat semua ${fmtInt(n)} tugas`,
-    ask: (n) => `Buat ${fmtInt(n)} tugas`, body: "Setiap baris ini menjadi tugas di papan:", done: "Selesai", open: "Belum selesai", openTask: "Buka tugas ini di papan", hint: "Jadikan baris ini tugas di papan", make: "Buat tugas",
+    title: "Tindak lanjut", allHint: "Jadikan setiap baris terbuka tugas di board", blocked: "Selesaikan dulu konflik penyimpanan", making: "Membuat…", makeAll: (n) => `Buat semua ${fmtInt(n)} tugas`,
+    ask: (n) => `Buat ${fmtInt(n)} tugas`, body: "Setiap baris ini menjadi tugas di board:", done: "Selesai", open: "Belum selesai", openTask: "Buka tugas ini di board", hint: "Jadikan baris ini tugas di board", make: "Buat tugas",
   },
 );
 

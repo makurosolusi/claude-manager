@@ -25,11 +25,11 @@ const SAY = words(
     actions: "System actions",
   },
   {
-    start: "Jalankan layanan latar belakang", restart: "Mulai ulang layanan latar belakang…", retry: "Coba sinkron lagi", check: "Periksa sinkron sekarang", logs: "Buka log", machine: "Buka Mesin",
+    start: "Jalankan layanan latar belakang", restart: "Mulai ulang layanan latar belakang…", retry: "Coba sinkron lagi", check: "Periksa sinkron sekarang", logs: "Buka log", machine: "Buka Machine",
     host: { checking: "Memeriksa…", up: "Berjalan", down: "Tidak berjalan", stopped: "Anda hentikan", error: "Tidak menjawab" },
     system: "Sistem", engine: "Layanan latar belakang", state: "Keadaan", uptime: "Aktif selama", managers: "Manager", sync: "Sinkron", lastSync: "Sinkron terakhir", loading: "Memuat…",
     count: (managers, running) => `${fmtInt(managers)} manager · ${fmtInt(running)} berjalan`,
-    every: (span) => `Tiap ${span} dasbor mengimpor transkrip Claude Code baru, lalu memeriksa layanan latar belakang.`,
+    every: (span) => `Tiap ${span} dashboard mengimpor transkrip Claude Code baru, lalu memeriksa layanan latar belakang.`,
     actions: "Tindakan sistem",
   },
 );

@@ -26,7 +26,7 @@ const SAY = words(
   {
     where: (names, left) => (left > 0 ? `${names.join(", ")} dan ${fmtInt(left)} lainnya` : names.join(" dan ")),
     line: (n, where) => `${fmtInt(n)} lagi di ${where}`, doing: "sedang bekerja", waits: "menunggu Anda", waiting: () => "menunggu Anda",
-    list: "Bekerja di proyek lain", helpers: (n) => `${fmtInt(n)} pembantu`,
+    list: "Bekerja di proyek lain", helpers: (n) => `${fmtInt(n)} helper`,
   },
 );
 

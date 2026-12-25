@@ -15,7 +15,7 @@ const SAY = words(
     reload: "Reload", terminal: "Start it from the terminal:", failed: (why: string) => `Couldn't load this manager. ${why}`, retry: "Try again", reconnecting: "Reconnecting…",
   },
   {
-    loading: "Memuat manager", missing: "Manager tidak ditemukan", maybe: "Mungkin sudah dihapus dari daftar, atau tautannya salah.", back: "Kembali ke daftar manager", list: "‹ Manager",
+    loading: "Memuat manager", missing: "Manager tidak ditemukan", maybe: "Mungkin sudah dihapus dari list, atau link-nya salah.", back: "Kembali ke list manager", list: "‹ Managers",
     stopped: "Anda menghentikan layanan latar aplikasi, jadi tetap berhenti sampai Anda menjalankannya.", down: (cause) => `Layanan latar aplikasi tidak berjalan: ${cause}`, starting: "Menjalankan…", start: "Jalankan",
     reload: "Muat ulang", terminal: "Jalankan dari terminal:", failed: (why) => `Tidak bisa memuat manager ini. ${why}`, retry: "Coba lagi", reconnecting: "Menyambung lagi…",
   },

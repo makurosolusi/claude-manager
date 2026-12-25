@@ -22,7 +22,7 @@ const SAY = words(
   },
   {
     yourTeam: "Tim Anda", managerLine: "Manager Anda · memimpin semua tim", notInstalled: "Belum terpasang", teams: "Tim", team: (name) => `Tim ${name}`,
-    workers: (n) => `${n} pembantu`, active: (n) => `${n} aktif`, working: (n) => `${n} sedang bekerja`, est: "perkiraan", inDays: "dalam 30 hari",
+    workers: (n) => `${n} helper`, active: (n) => `${n} aktif`, working: (n) => `${n} sedang bekerja`, est: "perkiraan", inDays: "dalam 30 hari",
     emptyTitle: "Belum ada agent", emptyLine: "Pasang tim, lalu Max punya coder, reviewer, dan tester untuk diberi tugas.", copy: "Salin perintah pasang",
   },
 );

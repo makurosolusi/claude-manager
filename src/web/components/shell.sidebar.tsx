@@ -24,7 +24,7 @@ const FOCUS = "focus-ring-inset";
 
 const SAY = words(
   { main: "Main", search: "Search", menu: "Menu", expand: "Expand sidebar", collapse: "Collapse sidebar", home: "claude-manager, Workspace" },
-  { main: "Utama", search: "Cari", menu: "Menu", expand: "Lebarkan bilah samping", collapse: "Ciutkan bilah samping", home: "claude-manager, Ruang kerja" },
+  { main: "Utama", search: "Cari", menu: "Menu", expand: "Lebarkan sidebar", collapse: "Ciutkan sidebar", home: "claude-manager, Workspace" },
 );
 
 function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live, to }: { item: NavItem; active: boolean; range: Range; rail?: boolean; tall?: boolean; dense?: boolean; hint?: string; tick?: number; live?: NavLive; to?: string }) {

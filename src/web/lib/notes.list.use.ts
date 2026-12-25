@@ -25,7 +25,7 @@ export function listError(e: unknown, hasList: boolean): string {
 }
 const SAY = words(
   { stale: "Can't reach the host. Showing the last list.", retrying: "Can't reach the host. Trying again…" },
-  { stale: "Host tidak bisa dihubungi. Menampilkan daftar terakhir.", retrying: "Host tidak bisa dihubungi. Mencoba lagi…" },
+  { stale: "Host tidak bisa dihubungi. Menampilkan list terakhir.", retrying: "Host tidak bisa dihubungi. Mencoba lagi…" },
 );
 
 /** Notes (or the trash, with `trashed`) that pass `filter`; `version` changes whenever the page changed something the list shows. */

@@ -12,7 +12,7 @@ const SAY = words(
   },
   {
     main: "Agent utama", pinned: "Dikunci", unmanaged: "Tidak dikelola",
-    readOnly: "Hanya baca", all: "Semua alat", allExcept: (list) => `Semua kecuali ${list}`, none: "Tidak ada", readOnlyCount: (n) => `Hanya baca · ${n}`,
+    readOnly: "Hanya baca", all: "Semua tool", allExcept: (list) => `Semua kecuali ${list}`, none: "Tidak ada", readOnlyCount: (n) => `Hanya baca · ${n}`,
   },
 );
 

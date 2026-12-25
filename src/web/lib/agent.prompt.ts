@@ -48,7 +48,7 @@ const SAY = words(
   {
     groups: { Read: "Baca", Edit: "Ubah", Run: "Jalankan", Web: "Web", Agents: "Agent", Other: "Lainnya" },
     can: { Read: "membaca file", Edit: "mengubah file", Run: "menjalankan perintah", Web: "memakai web", Agents: "menyerahkan tugas ke agent lain" },
-    noTools: "Tidak punya alat bawaan.", and: (rest, last) => `${rest} dan ${last}`,
+    noTools: "Tidak punya tool bawaan.", and: (rest, last) => `${rest} dan ${last}`,
     sentence: (list, edits) => `Bisa ${list}${edits ? "" : ", tidak bisa mengubah file"}.`,
   },
 );

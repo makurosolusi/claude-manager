@@ -16,16 +16,16 @@ const SAY = words(
   },
   {
     h1: item("Judul 1", "Judul bagian besar", "title heading h1 #"), h2: item("Judul 2", "Judul bagian", "heading h2 ##"), h3: item("Judul 3", "Judul bagian kecil", "heading h3 ###"),
-    bullet: item("Daftar berpoin", "Daftar biasa", "ul list unordered bulleted"), numbered: item("Daftar bernomor", "Daftar berurutan", "ol list ordered numbered"),
-    todo: item("Daftar periksa", "Tindak lanjut yang bisa dicentang; satu bisa dijadikan tugas", "todo check action checklist tugas"), quote: item("Kutipan", "Pisahkan satu bagian", "blockquote quote"),
+    bullet: item("List berpoin", "List biasa", "ul list unordered bulleted"), numbered: item("List bernomor", "List berurutan", "ol list ordered numbered"),
+    todo: item("Checklist", "Tindak lanjut yang bisa dicentang; satu bisa dijadikan tugas", "todo check action checklist tugas"), quote: item("Kutipan", "Pisahkan satu bagian", "blockquote quote"),
     code: item("Blok kode", "Teks berhuruf sama lebar", "pre snippet code"), table: item("Tabel", "3 kali 3 dengan baris judul", "grid rows columns table"),
-    divider: item("Pemisah", "Garis antarbagian", "hr rule line divider garis"), image: item("Gambar", "Unggah gambar dari komputer Anda", "picture photo upload image foto"),
+    divider: item("Pemisah", "Garis antarbagian", "hr rule line divider garis"), image: item("Gambar", "Upload gambar dari komputer Anda", "picture photo upload image foto"),
   },
 );
 const IDS: readonly SlashId[] = ["h1", "h2", "h3", "bullet", "numbered", "todo", "quote", "code", "table", "divider", "image"];
 
 // A search word kept out of the tables: the wording guard reads it there as untranslated text.
-const ALSO: Partial<Record<SlashId, string>> = { todo: "task" };
+const ALSO: Partial<Record<SlashId, string>> = { bullet: "daftar", numbered: "daftar", todo: "task daftar periksa" };
 
 /** The whole menu, in the page's language. */
 export const slashItems = (): readonly SlashItem[] => IDS.map((id) => {

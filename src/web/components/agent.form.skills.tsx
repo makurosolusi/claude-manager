@@ -11,7 +11,7 @@ const SAY = words(
   },
   {
     legend: "Skill", hint: "Skill yang dimuat ke konteks agent saat ia mulai. Pilih dari skill yang terpasang di komputer ini.", loading: "Memuat skill…",
-    failed: (why) => `Daftar skill di komputer ini tidak bisa dibaca (${why}).`, none: "Belum ada skill terpasang di ~/.claude/skills.", missing: "belum terpasang",
+    failed: (why) => `List skill di komputer ini tidak bisa dibaca (${why}).`, none: "Belum ada skill terpasang di ~/.claude/skills.", missing: "belum terpasang",
   },
 );
 

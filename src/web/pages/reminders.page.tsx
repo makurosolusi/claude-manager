@@ -35,12 +35,12 @@ const SAY = words(
     delOne: (text: string) => `"${text}" leaves the list. Its history stays.`, delMany: "They leave the list. Their history stays.",
   },
   {
-    title: "Pengingat", what: "Hal yang perlu ditindaklanjuti, untuk Anda dan manager Anda. Yang sudah jatuh tempo tampil di sini dan di sesi Anda berikutnya.", add: "Tambah pengingat", retry: "Coba lagi", loading: "Memuat pengingat…",
-    couldntLoad: (why) => COULDNT("id")("memuat pengingat", why), copy: (id) => `menyalin pengingat ${id}`, noClipboard: "browser ini memblokir papan klip di sini", copied: "Disalin ke papan klip",
+    title: "Reminders", what: "Hal yang perlu ditindaklanjuti, untuk Anda dan manager Anda. Yang sudah jatuh tempo tampil di sini dan di sesi Anda berikutnya.", add: "Tambah pengingat", retry: "Coba lagi", loading: "Memuat pengingat…",
+    couldntLoad: (why) => COULDNT("id")("memuat pengingat", why), copy: (id) => `menyalin pengingat ${id}`, noClipboard: "browser ini memblokir clipboard di sini", copied: "Disalin ke clipboard",
     loadMoreWhat: "memuat pengingat lainnya", showing: (n, of) => `Menampilkan ${fmtInt(n)} dari ${fmtInt(of)} pengingat`, showMore: "Tampilkan lagi", loadMore: "Muat lagi",
     move: "pindah", select: "pilih", range: "Shift-klik untuk rentang", edit: "ubah", complete: "selesaikan", fresh: "pengingat baru",
     del: "Hapus", delTitle: (n) => (n === 1 ? "Hapus pengingat ini?" : `Hapus ${fmtInt(n)} pengingat?`),
-    delOne: (text) => `"${text}" dihapus dari daftar. Riwayatnya tetap ada.`, delMany: "Semuanya dihapus dari daftar. Riwayatnya tetap ada.",
+    delOne: (text) => `"${text}" dihapus dari list. Riwayatnya tetap ada.`, delMany: "Semuanya dihapus dari list. Riwayatnya tetap ada.",
   },
 );
 

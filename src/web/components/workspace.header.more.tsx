@@ -42,11 +42,11 @@ const SAY = words(
     panel: "open", shown: "shown", hidden: "hidden", on: "on", off: "off", notesWord: "@4xl:[&_button]:after:content-['Notes']", remindersWord: "@4xl:[&_button]:after:content-['Reminders']",
   },
   {
-    files: "File dan alat", more: "Lainnya", moreOf: (what) => `Lainnya: ${what}`, open: "Buka", page: "Halaman",
+    files: "File dan tool", more: "Lainnya", moreOf: (what) => `Lainnya: ${what}`, open: "Buka", page: "Halaman",
     note: (n) => `${fmtInt(n)} catatan berubah`, due: (n) => `${fmtInt(n)} pengingat jatuh tempo`, reminder: (n) => `${fmtInt(n)} pengingat terbuka`,
     chatWorks: "chat ini sedang bekerja", unread: (n) => `${fmtInt(n)} pesan belum dibaca`, jobs: (n) => `${fmtInt(n)} jadwal berjalan`, jobFailed: "ada jadwal yang gagal", asleep: "mode tidur aktif",
-    notes: "Catatan", reminders: "Pengingat", overview: "Ringkasan", working: "Sedang berjalan", sleep: "Mode tidur", companion: "Tampilkan pendamping",
-    panel: "terbuka", shown: "tampil", hidden: "tersembunyi", on: "aktif", off: "mati", notesWord: "@4xl:[&_button]:after:content-['Catatan']", remindersWord: "@4xl:[&_button]:after:content-['Pengingat']",
+    notes: "Notes", reminders: "Reminders", overview: "Overview", working: "Sedang berjalan", sleep: "Mode tidur", companion: "Tampilkan pendamping",
+    panel: "terbuka", shown: "tampil", hidden: "tersembunyi", on: "aktif", off: "mati", notesWord: "@4xl:[&_button]:after:content-['Notes']", remindersWord: "@4xl:[&_button]:after:content-['Reminders']",
   },
 );
 

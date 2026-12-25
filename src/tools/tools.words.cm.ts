@@ -6,12 +6,12 @@ const t = entryOf("cm", "mcp__cm__");
 export const CM_WORDS = [
   t("approve", "protection", ["changes", "sends"], "Puts a permission question before you, also on Telegram if set up, and passes your answer back.", "Menampilkan pertanyaan izin kepada Anda, juga di Telegram bila dipasang, lalu meneruskan jawaban Anda."),
   t("request_policy_change", "protection", ["changes", "sends"], "Asks you to change a protection rule. Nothing changes until you decide.", "Meminta Anda mengubah aturan perlindungan. Tidak ada yang berubah sebelum Anda memutuskan."),
-  t("list_workers", "team", ["reads"], "Shows helpers running now or lately ended, and any you stopped or paused.", "Menampilkan pembantu yang sedang bekerja atau baru selesai, serta yang Anda hentikan atau jeda."),
-  t("grant_worker", "protection", ["changes"], "Gives a kind of helper an extra permission for a while, within limits you allow the manager.", "Memberi suatu jenis pembantu izin tambahan untuk sementara, dalam batas yang Anda berikan ke manager."),
-  t("record_decision", "protection", ["changes"], "Records how the manager answered a helper's need for permission: refused, did it itself, or asked you.", "Mencatat sikap manager atas permintaan izin pembantu: ditolak, dikerjakan sendiri, atau ditanyakan ke Anda."),
-  t("revoke_grant", "protection", ["changes"], "Takes back an extra permission the manager gave to a kind of helper.", "Mencabut izin tambahan yang diberikan manager kepada suatu jenis pembantu."),
+  t("list_workers", "team", ["reads"], "Shows helpers running now or lately ended, and any you stopped or paused.", "Menampilkan helper yang sedang bekerja atau baru selesai, serta yang Anda hentikan atau jeda."),
+  t("grant_worker", "protection", ["changes"], "Gives a kind of helper an extra permission for a while, within limits you allow the manager.", "Memberi suatu jenis helper izin tambahan untuk sementara, dalam batas yang Anda berikan ke manager."),
+  t("record_decision", "protection", ["changes"], "Records how the manager answered a helper's need for permission: refused, did it itself, or asked you.", "Mencatat sikap manager atas permintaan izin helper: ditolak, dikerjakan sendiri, atau ditanyakan ke Anda."),
+  t("revoke_grant", "protection", ["changes"], "Takes back an extra permission the manager gave to a kind of helper.", "Mencabut izin tambahan yang diberikan manager kepada suatu jenis helper."),
   t("list_grants", "protection", ["reads"], "Shows the extra permissions the manager gave that are still active.", "Menampilkan izin tambahan dari manager yang masih berlaku."),
-  t("status", "team", ["reads"], "Shows whether helpers are still working or idle, and how full this chat's memory is.", "Menampilkan apakah pembantu masih bekerja atau diam, dan seberapa penuh ingatan chat ini."),
+  t("status", "team", ["reads"], "Shows whether helpers are still working or idle, and how full this chat's memory is.", "Menampilkan apakah helper masih bekerja atau diam, dan seberapa penuh ingatan chat ini."),
   t("chat_recall", "chat", ["reads"], "Searches what you and the manager said earlier in this chat.", "Mencari ucapan Anda dan manager sebelumnya dalam chat ini."),
 
   t("brain_list", "memory", ["reads"], "Shows the notes saved for this project and the rules for all projects.", "Menampilkan catatan untuk proyek ini dan aturan untuk semua proyek."),

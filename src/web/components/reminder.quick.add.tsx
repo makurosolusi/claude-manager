@@ -19,7 +19,7 @@ const SAY = words(
   },
   {
     placeholder: "Ingatkan saya untuk…", long: (max, now) => `Maksimal ${fmtInt(max)} karakter (sekarang ${fmtInt(now)}).`, addIt: "menambah pengingat", label: "Pengingat baru, bisa dengan waktu, misalnya besok jam 9", options: "Opsi lain",
-    will: "Akan mengingatkan", repeat: "Di sini mengingatkan sekali. Untuk mengulang, pakai Ingatkan saya di Ringkasan sebuah chat.", next: "Waktu tidak ditemukan: diingatkan di sesi Anda berikutnya.", read: (phrase) => `“${phrase}” dibaca sebagai waktu.`,
+    will: "Akan mengingatkan", repeat: "Di sini mengingatkan sekali. Untuk mengulang, pakai Ingatkan saya di Overview sebuah chat.", next: "Waktu tidak ditemukan: diingatkan di sesi Anda berikutnya.", read: (phrase) => `“${phrase}” dibaca sebagai waktu.`,
     adding: "Menambahkan…", add: "Tambah", couldnt: (what, why) => COULDNT("id")(what, why),
   },
 );

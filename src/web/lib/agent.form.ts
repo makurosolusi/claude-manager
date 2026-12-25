@@ -117,8 +117,8 @@ const SAY = words(
   {
     model: (v) => `ID model "${v}" tidak sah: isi alias atau ID model yang benar`, tier: (v) => `Tier "${v}" tidak sah: pilih think, work, atau basic`, presetOnly: "Model bawaan hanya untuk agent preset: pilih tier atau kunci satu model",
     name: (v) => `Nama "${v}" tidak sah: pakai huruf kecil, angka, dan tanda hubung`, noDescription: "Isi deskripsinya (Claude memakainya untuk memilih agent)",
-    longDescription: (max) => `Deskripsi terlalu panjang: pendekkan sampai ${max} karakter`, mcp: (v) => `Alat MCP "${v}" tidak sah: tulis mcp__server atau mcp__server__tool`,
-    noTools: "Pilih minimal satu alat, atau pilih semua alat", manyTools: (max) => `Alat terlalu banyak: pilih paling banyak ${max}`, longPrompt: (max) => `Prompt terlalu panjang: pendekkan sampai ${max} karakter`,
+    longDescription: (max) => `Deskripsi terlalu panjang: pendekkan sampai ${max} karakter`, mcp: (v) => `Tool MCP "${v}" tidak sah: tulis mcp__server atau mcp__server__tool`,
+    noTools: "Pilih minimal satu tool, atau pilih semua tool", manyTools: (max) => `Tool terlalu banyak: pilih paling banyak ${max}`, longPrompt: (max) => `Prompt terlalu panjang: pendekkan sampai ${max} karakter`,
   },
 );
 

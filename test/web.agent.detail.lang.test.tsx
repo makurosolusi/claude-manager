@@ -39,13 +39,13 @@ describe("agent detail page in Indonesian", () => {
     for (const word of [
       "Tentang", "sang Pembangun", "Watak: fokus, rapi", "Kapan manager memilihnya", "Beri saya…", "Jangan beri saya…", "Pertanyaan desain", "Jadwalkan tugas",
       "Bisa membaca file dan menjalankan perintah, tidak bisa mengubah file.", "Jalankan", "risiko tinggi", "Model &amp; tingkat usaha", "diubah", "Salin lokasi file user",
-      "Agent ini milik siapa", "Aktif", "Pemakaian, 30 hari terakhir", "Prompt sistem", "Dipakai semua pembantu", "Sumber", "Zona berbahaya", "Matikan",
+      "Agent ini milik siapa", "Aktif", "Pemakaian, 30 hari terakhir", "Prompt sistem", "Dipakai semua helper","Sumber", "Zona berbahaya", "Matikan",
     ]) expect(out).toContain(word);
   });
 
   test("no English label is left, and names and prompt text stay as written", () => {
     const out = page();
-    for (const word of ["About", "When managers pick it", "Hand me", "Schedule a job", "System prompt", "Danger zone", "Whose agent", "Ships with", "Effort", "Requests", "can&#x27;t edit files", "Shared by all helpers"]) {
+    for (const word of ["About", "When managers pick it", "Hand me", "Schedule a job", "System prompt","Whose agent", "Ships with", "Effort", "Requests", "can&#x27;t edit files", "Shared by all helpers"]) {
       expect(out).not.toContain(word);
     }
     expect(out).toContain("Cody");

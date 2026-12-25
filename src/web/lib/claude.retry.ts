@@ -12,7 +12,7 @@ export interface RetryInfo {
 const has = (r: RetryInfo, status: number[], word: RegExp) => (r.status !== null && status.includes(r.status)) || word.test(r.error);
 
 /** Where the owner fixes a connection. */
-const WHERE = words({ connections: "Settings › Claude › Connections" }, { connections: "Pengaturan › Claude › Connections" });
+const WHERE = words({ connections: "Settings › Claude › Connections" }, { connections: "Settings › Claude › Connections" });
 const SAY = words(
   {
     still: (c: string, where: string) => `Connection ${c} is still rate limited. claude-manager switches to the next healthy connection when it can; add one or check the list in ${where}.`,
@@ -27,13 +27,13 @@ const SAY = words(
     sent: (name: string) => `Sent — ${name} will see it at its next step`, sending: "Sending…",
   },
   {
-    still: (c, where) => `Koneksi ${c} masih kena batas pemakaian. claude-manager pindah ke koneksi sehat berikutnya kalau bisa; tambahkan satu atau periksa daftarnya di ${where}.`,
+    still: (c, where) => `Koneksi ${c} masih kena batas pemakaian. claude-manager pindah ke koneksi sehat berikutnya kalau bisa; tambahkan satu atau periksa list-nya di ${where}.`,
     hit: (c, count) => `Koneksi ${c} kena batas pemakaian. Mencoba lagi${count}…`,
     rejected: (c, where) => `Koneksi ${c} ditolak. Ganti tokennya di ${where}.`,
     lasting: "Batas pemakaian Claude masih berlaku. Coba lagi beberapa menit lagi, atau ganti ke model yang lebih ringan.",
     limit: (count) => `Akun Claude Anda kena batas pemakaian. Mencoba lagi${count}…`,
     overloaded: (count) => `Claude sedang kewalahan. Mencoba lagi${count}…`,
-    signIn: "Claude menolak login. Masuk lagi dari Pengaturan.",
+    signIn: "Claude menolak login. Masuk lagi dari Settings.",
     other: (count) => `Ada yang salah di sisi Claude. Mencoba lagi${count}.`,
     count: (attempt, max) => ` (${attempt} dari ${max})`,
     sent: (name) => `Terkirim — ${name} akan melihatnya di langkah berikutnya`, sending: "Mengirim…",

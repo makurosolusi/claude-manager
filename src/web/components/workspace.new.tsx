@@ -42,7 +42,7 @@ function PlainInstead({ name, onPick }: { name: string; onPick: () => void }) {
 
 const SAY = words(
   { failed: (name: string) => `${name} could not start, so nothing was sent. Retry above, or`, plain: "send this message to plain Claude instead", stays: "(your team stays the default here).", readOnly: "This dashboard is read-only, so chats cannot be started here." },
-  { failed: (name) => `${name} tidak bisa dimulai, jadi tidak ada yang terkirim. Coba lagi di atas, atau`, plain: "kirim pesan ini ke Claude biasa", stays: "(tim Anda tetap jadi pilihan utama di sini).", readOnly: "Dasbor ini hanya bisa dibaca, jadi chat tidak bisa dimulai di sini." },
+  { failed: (name) => `${name} tidak bisa dimulai, jadi tidak ada yang terkirim. Coba lagi di atas, atau`, plain: "kirim pesan ini ke Claude biasa", stays: "(tim Anda tetap jadi pilihan utama di sini).", readOnly: "Dashboard ini hanya bisa dibaca, jadi chat tidak bisa dimulai di sini." },
 );
 
 const HANDOVER_MS = 3000;

@@ -33,7 +33,7 @@ const SAY = words(
     couldntLoad: (why: string) => couldnt("load manager decisions", why),
   },
   {
-    title: "Keputusan manager", none: "Belum ada keputusan manager.", note: "Setiap kali pembantu butuh izin: apa yang diputuskan managernya, dan alasannya.",
+    title: "Keputusan manager", none: "Belum ada keputusan manager.", note: "Setiap kali helper butuh izin: apa yang diputuskan managernya, dan alasannya.",
     what: "Apa", when: "Kapan", who: "Siapa", project: "Proyek", outcome: "Hasil",
     risk: { low: "Risiko rendah", medium: "Risiko sedang", high: "Risiko tinggi" },
     placeholder: "Cari di keputusan yang termuat…", search: "Cari keputusan",

@@ -12,8 +12,8 @@ const SAY = words(
     chats: "Open the project's chats", machine: "Open the Machine page", failed: (why: string) => `Could not reopen that chat: ${why}`,
   },
   {
-    still: "Chat lain di proyek ini masih ada di sidebar, dan semua gambar tersimpan ada di halaman Mesin.",
-    chats: "Buka chat proyek ini", machine: "Buka halaman Mesin", failed: (why) => `Tidak bisa membuka lagi chat itu: ${why}`,
+    still: "Chat lain di proyek ini masih ada di sidebar, dan semua gambar tersimpan ada di halaman Machine.",
+    chats: "Buka chat proyek ini", machine: "Buka halaman Machine", failed: (why) => `Tidak bisa membuka lagi chat itu: ${why}`,
   },
 );
 

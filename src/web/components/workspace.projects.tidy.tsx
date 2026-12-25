@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { region: "Leftover projects", offer: (n: number) => `${plural(n, "temporary or removed project")} left over. Take them off the list? Their folders stay as they are.`, take: "Take off the list", later: "Not now" },
-  { region: "Proyek sisa", offer: (n) => `${fmtInt(n)} proyek sementara atau dikeluarkan masih tersisa. Keluarkan dari daftar? Foldernya tidak diubah.`, take: "Keluarkan", later: "Nanti" },
+  { region: "Proyek sisa", offer: (n) => `${fmtInt(n)} proyek sementara atau dikeluarkan masih tersisa. Keluarkan dari list? Foldernya tidak diubah.`, take: "Keluarkan", later: "Nanti" },
 );
 
 const BTN = `inline-flex h-7 items-center rounded px-2 text-xs font-medium hover:bg-accent max-sm:h-11 ${FOCUS}`;

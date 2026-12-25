@@ -39,7 +39,7 @@ const SAY = words(
   {
     ask: "Bicara: browser akan meminta izin memakai mikrofon", stopWrite: "Hentikan dan tuliskan", writing: "Menuliskan…", talk: "Bicara",
     stopTip: "Hentikan dan tuliskan (Esc membuang)", noting: "Catatan sedang direkam. Jeda rekaman itu untuk bicara di sini.",
-    openVoice: "Buka Pengaturan › Suara", dismiss: "Tutup",
+    openVoice: "Buka Settings › Voice", dismiss: "Tutup",
   },
 );
 

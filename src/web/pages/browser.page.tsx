@@ -74,7 +74,7 @@ const SAY = words(
     endSession: "End session", askDelete: (name: string) => `Delete profile ${name}?`, deleteBody: "Its saved logins are removed. Agents can no longer use it.", delete: "Delete",
   },
   {
-    live: "Langsung", history: "Riwayat", loadFailed: (what, why) => `Tidak bisa memuat ${what}. ${why}`, retry: "Coba lagi",
+    live: "Live", history: "History", loadFailed: (what, why) => `Tidak bisa memuat ${what}. ${why}`, retry: "Coba lagi",
     sessions: "sesi browser", profiles: "profil", loadingProfiles: "Memuat profil",
     savedLogin: (profile) => `Login profil ${profile} sudah disimpan.`, closed: "Browser sudah ditutup.", deleted: (name) => `Profil ${name} sudah dihapus.`,
     title: "Browser", newBrowser: "Browser baru", views: "Tampilan browser",

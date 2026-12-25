@@ -8,7 +8,7 @@ import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 
 const SAY = words(
   { projects: "Could not refresh the project list. What you see may be out of date.", chats: "Could not refresh the chat list. What you see may be out of date.", retry: "Retry" },
-  { projects: "Daftar proyek tidak bisa disegarkan. Yang terlihat mungkin sudah usang.", chats: "Daftar chat tidak bisa disegarkan. Yang terlihat mungkin sudah usang.", retry: "Coba lagi" },
+  { projects: "List proyek tidak bisa disegarkan. Yang terlihat mungkin sudah usang.", chats: "List chat tidak bisa disegarkan. Yang terlihat mungkin sudah usang.", retry: "Coba lagi" },
 );
 
 /** A list kept from before that could not be read again. Silent while the host is stopped or down: the Start banner says so and offers the way out. */

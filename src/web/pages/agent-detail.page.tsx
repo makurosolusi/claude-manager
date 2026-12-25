@@ -38,7 +38,7 @@ const SAY = words(
     region: (tab: DetailTab, name: string) => `${tab} of ${name}`,
   },
   {
-    agents: "Agent", loading: "Memuat agent", notFound: (name) => `Agent "${name}" tidak ditemukan.`, back: "Kembali ke daftar agent",
+    agents: "Agents", loading: "Memuat agent", notFound: (name) => `Agent "${name}" tidak ditemukan.`, back: "Kembali ke Agents",
     failed: (why) => `Agent ini tidak bisa dimuat. ${why}`, retry: "Coba lagi", edit: "Ubah", editTitle: (name) => `Ubah ${name}`,
     region: (tab, name) => `${DETAIL_TABS.find((t) => t.id === tab)?.label ?? tab} ${name}`,
   },

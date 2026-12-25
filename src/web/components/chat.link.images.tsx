@@ -8,7 +8,7 @@ const nameOf = (url: string): string => decodeURIComponent(new URL(url).pathname
 
 const SAY = words(
   { list: (n: number) => (n === 1 ? "1 linked image" : `${n} linked images`), open: (name: string) => `Open ${name}` },
-  { list: (n) => `${fmtInt(n)} gambar dari tautan`, open: (name) => `Buka ${name}` },
+  { list: (n) => `${fmtInt(n)} gambar dari link`, open: (name) => `Buka ${name}` },
 );
 
 /** Inline previews of the image links in a message; click opens the lightbox. One that fails to load is shown as its plain link instead. */

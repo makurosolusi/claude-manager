@@ -290,7 +290,7 @@ describe("Chat details", () => {
     setCurrentLang("id");
     try {
       await draw(dialog());
-      for (const s of ["Rincian chat", "Tim dan bawaan", "Dibuka pertama untuk proyek ini", "Ingatan proyek", "Keluarkan dari daftar, simpan percakapan", "Buka tampilan teknis"]) expect(text()).toContain(s);
+      for (const s of ["Rincian chat", "Tim dan bawaan", "Dibuka pertama untuk proyek ini", "Ingatan proyek", "Keluarkan dari list, simpan percakapan", "Buka tampilan teknis"]) expect(text()).toContain(s);
     } finally { setCurrentLang("en"); }
   });
 

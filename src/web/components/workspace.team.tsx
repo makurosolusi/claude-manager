@@ -35,7 +35,7 @@ const SAY = words(
     liveLabel: (who) => `${who}, sedang bekerja. Buka tampilan langsungnya`, actions: (who, state) => `${who}, ${state}. Tindakan`,
     last: (task) => `Terakhir: ${task}`, noSpend: "belum ada biaya", page: "Buka halaman bot", recent: "Pekerjaan terakhir di chat ini", lastRun: "Buka hasil terakhirnya",
     team: (name) => `Tim ${name}`, bots: (n) => `${fmtInt(n)} bot`, busy: (n) => (n ? `${fmtInt(n)} sedang bekerja` : "semua tenang"),
-    noBots: "Tim ini belum punya bot. Tambahkan di halaman Divisions.", list: "Daftar bot", helpers: (n) => `Pembantu di chat ini (${fmtInt(n)})`,
+    noBots: "Tim ini belum punya bot. Tambahkan di halaman Divisions.", list: "List bot", helpers: (n) => `Helper di chat ini (${fmtInt(n)})`,
   },
 );
 /** Tone and plain word of each bot state; colour is never the only cue. The word is in the language of the page when it is read. */

@@ -9,7 +9,7 @@ const EN: Texts = Object.fromEntries(Object.entries(PERSONAS).map(([role, { titl
 
 const SAY = words<Texts>(EN, {
   manager: {
-    title: "sang Dirigen", tagline: "Melihat seluruh papan dan memberi tiap bot satu tugas yang jelas.",
+    title: "sang Dirigen", tagline: "Melihat seluruh board dan memberi tiap bot satu tugas yang jelas.",
     goodFor: ["Membagi tugas besar ke beberapa bot", "Memeriksa hasil sebelum Anda mendengarnya", "Menjaga rencana tetap di jalur"],
   },
   architect: {
@@ -33,12 +33,12 @@ const SAY = words<Texts>(EN, {
     goodFor: ["README, changelog, dan catatan rilis", "Dokumentasi yang cocok dengan kerja kodenya", "Menulis ulang teks agar mudah diikuti"],
   },
   steward: {
-    title: "sang Penjaga", tagline: "Mengubah konfigurasi persis seperti permintaan Anda, dengan cadangan.",
-    goodFor: ["Mengubah CLAUDE.md dan file ingatan", "Perubahan pengaturan yang perlu cadangan", "Menjaga aturan pemilik tetap selaras"],
+    title: "sang Penjaga", tagline: "Mengubah konfigurasi persis seperti permintaan Anda, dengan backup.",
+    goodFor: ["Mengubah CLAUDE.md dan file ingatan", "Perubahan pengaturan yang perlu backup", "Menjaga aturan pemilik tetap selaras"],
   },
   releaser: {
     title: "sang Peluncur", tagline: "Baru meluncur kalau semua pintu sudah hijau.",
-    goodFor: ["Memberi tag dan menerbitkan rilis", "Menjalankan daftar periksa prarilis", "Menulis rencana pembatalan rilis"],
+    goodFor: ["Memberi tag dan menerbitkan rilis", "Menjalankan checklist prarilis", "Menulis rencana pembatalan rilis"],
   },
   tester: {
     title: "sang Penguji", tagline: "Mencobanya seperti pengguna dan mengunci tiap bug jadi tes.",
@@ -50,11 +50,11 @@ const SAY = words<Texts>(EN, {
   },
   seo: {
     title: "sang Pengoptimal", tagline: "Memperbaiki yang dilihat mesin pencari dan menunjukkan cek yang membuktikannya.",
-    goodFor: ["Mengaudit metadata, sitemap, dan data terstruktur", "Masalah Core Web Vitals dan rendering", "Pratinjau media sosial dan halaman internasional"],
+    goodFor: ["Mengaudit metadata, sitemap, dan data terstruktur", "Masalah Core Web Vitals dan rendering", "Preview media sosial dan halaman internasional"],
   },
   toolsmith: {
-    title: "sang Pembuat Alat", tagline: "Mengubah kerjaan yang diulang menjadi alat yang bisa dijalankan setiap agen.",
-    goodFor: ["Membuat alat bersama untuk kerjaan berulang", "Memperbaiki alat yang hampir pas", "Menulis kasus uji sebuah alat"],
+    title: "sang Pembuat Tool", tagline: "Mengubah kerjaan yang diulang menjadi tool yang bisa dijalankan setiap agen.",
+    goodFor: ["Membuat tool bersama untuk kerjaan berulang", "Memperbaiki tool yang hampir pas", "Menulis kasus uji sebuah tool"],
   },
 });
 

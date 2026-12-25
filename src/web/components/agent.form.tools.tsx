@@ -14,8 +14,8 @@ const SAY = words(
     remove: (name: string) => `Remove ${name}`,
   },
   {
-    legend: "Alat", mode: "Mode alat", allBlocked: "Semua alat kecuali yang diblokir", allButAgent: "Semua alat kecuali Agent", only: "Hanya yang ini",
-    blocked: "Alat yang diblokir", mcp: "Alat MCP", mcpHint: "Pisahkan dengan koma atau baris baru: mcp__server atau mcp__server__tool. Tekan Enter untuk menambahkan.",
+    legend: "Tools", mode: "Mode tool", allBlocked: "Semua tool kecuali yang diblokir", allButAgent: "Semua tool kecuali Agent", only: "Hanya yang ini",
+    blocked: "Tool yang diblokir", mcp: "Tool MCP", mcpHint: "Pisahkan dengan koma atau baris baru: mcp__server atau mcp__server__tool. Tekan Enter untuk menambahkan.",
     remove: (name) => `Hapus ${name}`,
   },
 );

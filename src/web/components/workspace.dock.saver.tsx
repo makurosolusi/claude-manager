@@ -27,9 +27,9 @@ const SAY = words(
   },
   {
     used: (times) => (times ? `Pemakaian token ${times}x dari biasanya.` : "Pemakaian token jauh di atas biasanya."),
-    saving: "Pembantu memakai model lebih hemat sampai tengah malam.",
+    saving: "Helper memakai model lebih hemat sampai tengah malam.",
     why: (cause) => `Penyebab: ${cause}.`,
-    causes: { context: "obrolan yang panjang", rewritten: "seluruh obrolan dibaca ulang setelah jeda", expensive: "model yang mahal", helpers: "banyak pembantu" },
+    causes: { context: "obrolan yang panjang", rewritten: "seluruh obrolan dibaca ulang setelah jeda", expensive: "model yang mahal", helpers: "banyak helper" },
     undo: "Batalkan", hide: "Sembunyikan baris ini", region: "Penghematan token", end: "membatalkan penghematan",
   },
 );

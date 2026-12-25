@@ -38,7 +38,7 @@ const SAY = words(
   },
   {
     thisComputer: "Komputer ini", notAnswered: "belum menjawab", mine: "Perangkat Anda", friend: "Teman",
-    noManagers: "Daftar manager tidak terbaca.", noFiles: "Tidak bisa mencari file proyek.", searching: "Mencari…",
+    noManagers: "List manager tidak terbaca.", noFiles: "Tidak bisa mencari file proyek.", searching: "Mencari…",
     typeName: "Ketik sebagian nama untuk mencari file juga", nothing: "Tidak ada dengan nama itu", noneYet: "Belum ada manager untuk disebut",
   },
 );

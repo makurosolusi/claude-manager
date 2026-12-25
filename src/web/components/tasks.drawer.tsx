@@ -31,7 +31,7 @@ const SAY = words(
   },
   {
     ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, value: (s) => (STATUS_LABEL("id") as Record<string, string>)[s] ?? s, field: "Isian", bounced: " (dikirim balik)",
-    task: "Tugas", loading: "Memuat…", links: "Jenis dan tautan", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Dikirim balik", work: "Pekerjaan", branch: "Branch",
+    task: "Tugas", loading: "Memuat…", links: "Jenis dan link", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Dikirim balik", work: "Pekerjaan", branch: "Branch",
     chat: "Buka chat manager", removed: "Managernya sudah dihapus.", noChat: "Belum ada chat tertaut.", evidence: "Bukti", resolved: (how) => `diselesaikan: ${how}`,
     commits: (list) => `Commit: ${list}`, files: (n, list) => `${fmtInt(n)} file: ${list}`, subtasks: "Subtugas", owner: "Tindakan pemilik", priority: "Prioritas",
     commentLabel: "Komentar", placeholder: "Komentar untuk manager", note: "Perubahan prioritas dan komentar sampai ke manager sebagai catatan. Itu bukan perintah untuk push atau deploy.",

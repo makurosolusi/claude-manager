@@ -37,10 +37,10 @@ const SAY = words(
   {
     warnings: "Peringatan", pinned: (pin) => `Dikunci ke ${pin}`, tierRouted: "Mengikuti tier: berubah saat Anda menjalankan ", tierCommand: (tier) => `claude-manager tier set ${tier} <model-id>`,
     modelTitle: "Model & tingkat usaha", effort: "Tingkat usaha: ", effortByFile: "diatur oleh filenya, kalau ada", effortSame: "sama dengan sesi yang menjalankannya",
-    unknownTools: "Tidak diketahui, filenya tidak ditemukan.", noToolList: "Claude Code tidak menerbitkan daftar alatnya.",
+    unknownTools: "Tidak diketahui, filenya tidak ditemukan.", noToolList: "Claude Code tidak menerbitkan list tool-nya.",
     builtinNothing: "Ini bagian dari Claude Code, jadi tidak ada yang bisa ditampilkan di sini.", noFile: "Filenya tidak ditemukan.",
-    allTools: "Semua alat kecuali Agent", allExcept: (names) => `Semua alat kecuali ${names}`,
-    tools: "Alat", highRisk: " (risiko tinggi)", redTools: "Alat berwarna merah bisa menjalankan perintah, mengubah file, atau mengakses jaringan.",
+    allTools: "Semua tool kecuali Agent", allExcept: (names) => `Semua tool kecuali ${names}`,
+    tools: "Tools", highRisk: " (risiko tinggi)", redTools: "Tool berwarna merah bisa menjalankan perintah, mengubah file, atau mengakses jaringan.",
     files: "File", notWritten: "Belum ditulis ke file mana pun.", copyPath: (key) => `Salin lokasi file ${key}`,
     owner: "Pemilik", status: "Status", edit: "Ubah", delete: "Hapus", whose: "Agent ini milik siapa",
     requests: "Permintaan", cost: "Biaya (perkiraan)", lastUsed: "Terakhir dipakai", rerouted: "Dialihkan",

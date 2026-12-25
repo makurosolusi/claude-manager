@@ -24,7 +24,7 @@ test("in English the page's waiting line is the host's, word for word", () => {
 test("in Indonesian the waiting line of a chat row is drawn from the same fields, and the host's text stays English", () => {
   setCurrentLang("id");
   const row = managerStatus({ status: "waiting", exit: null,lastEventAt: ago(1), createdAt: ago(9), waitingOn: helpers(5) }, NOW);
-  expect(row.reason).toStartWith("Menunggu 5 pembantu: coder0 (");
+  expect(row.reason).toStartWith("Menunggu 5 helper: coder0 (");
   expect(row.reason).toEndWith(" +2");
   expect(waitingWords(WAITS[2], NOW)).toStartWith("Menunggu jawaban Anda (AskUserQuestion, ");
   expect(waitingText(helpers(1), NOW)).toStartWith("Waiting on 1 helper: ");

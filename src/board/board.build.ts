@@ -28,7 +28,9 @@ function stepsOf(i: BoardInput): Step[] {
       const owner = t.assigneeName ?? t.assigneeRole;
       const parked = stepState({ status: t.status, parked: isParked(t) }, live.has(t.id)) === "waiting";
       const state = stepState({ status: t.status, parked: false }, live.has(t.id)) as StepState; // never null (cancelled is filtered) nor "waiting"
-      return { id: `T-${t.id}`, text: t.title, state, ...(owner ? { owner } : {}), ...(t.why ? { why: t.why } : {}), ...(parked ? { parked } : {}) };
+      // Not updatedAt: a rename or the host's own upkeep moves it too.
+      const times = t.createdAt === undefined ? {} : { createdAt: t.createdAt, movedAt: Math.max(t.createdAt, t.movedAt ?? 0) };
+      return { id: `T-${t.id}`, text: t.title, state, ...(owner ? { owner } : {}), ...(t.why ? { why: t.why } : {}), ...(parked ? { parked } : {}), ...times };
     });
 }
 

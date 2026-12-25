@@ -45,8 +45,8 @@ const SAY = words(
     name: "Nama", recent: "Terakhir dipakai", mostRequests: "Permintaan terbanyak", highestCost: "Biaya tertinggi",
     loading: "Memuat agent", select: "Pilih", actions: "Aksi", noTier: "Tanpa tier", tier: "Tier", owner: "Pemilik", scope: "Cakupan", noGrouping: "Tanpa kelompok",
     source: "Sumber", division: "Divisi", status: "Status", update: "Pembaruan", hasUpdate: "Ada pembaruan", upToDate: "Sudah terbaru",
-    failed: (why) => `Agent gagal dimuat. ${why}`, search: "Cari nama, deskripsi, atau alat…", searchLabel: "Cari agent",
-    sort: "Urutkan", layout: "Tampilan", grid: "Kotak", list: "Daftar", agents: "Agent", noun: "agent", retry: "Coba lagi",
+    failed: (why) => `Agent gagal dimuat. ${why}`, search: "Cari nama, deskripsi, atau tool…", searchLabel: "Cari agent",
+    sort: "Urutkan", layout: "Tampilan", grid: "Grid", list: "List", agents: "Agent", noun: "agent", retry: "Coba lagi",
   },
 );
 const KINDS = ["preset", "custom", "external"], TIERS = ["think", "work", "basic", TIER_PINNED, TIER_NONE];

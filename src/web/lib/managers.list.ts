@@ -63,7 +63,7 @@ const SAY = words(
     inTerminal: (id: string | null) => `In terminal${id ? ` (${id})` : ""}`, background: "Background",
   },
   {
-    resume: "Lanjutkan di dasbor", resumeHelp: "Memindahkan sesi ini ke host sehingga Anda bisa chat dari perangkat mana pun. Tutup dulu di terminal.",
+    resume: "Lanjutkan di dashboard", resumeHelp: "Memindahkan sesi ini ke host sehingga Anda bisa chat dari perangkat mana pun. Tutup dulu di terminal.",
     fork: "Salin ke manager baru", forkHelp: "Sesi ini masih terbuka di terminal, jadi manager baru dimulai dengan salinan percakapannya. Yang di terminal tetap berjalan.",
     inTerminal: (id) => `Di terminal${id ? ` (${id})` : ""}`, background: "Latar belakang",
   },

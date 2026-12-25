@@ -21,7 +21,7 @@ export const OUTSIDE_POLL_MS = 3000;
 
 const SAY = words(
   { back: "Back to managers", note: "Read-only · running outside the host", list: "Conversation", earlier: "Load earlier", readOnly: "Read-only dashboard. Continue from the terminal:", working: "Working…" },
-  { back: "Kembali ke daftar manager", note: "Hanya-baca · berjalan di luar host", list: "Percakapan", earlier: "Muat yang lebih lama", readOnly: "Dasbor hanya-baca. Lanjutkan dari terminal:", working: "Sedang diproses…" },
+  { back: "Kembali ke list manager", note: "Hanya-baca · berjalan di luar host", list: "Percakapan", earlier: "Muat yang lebih lama", readOnly: "Dashboard hanya-baca. Lanjutkan dari terminal:", working: "Sedang diproses…" },
 );
 
 /** Appends the items not seen yet (by id), keeping order. */

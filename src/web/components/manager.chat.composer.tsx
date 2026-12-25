@@ -17,7 +17,7 @@ export const TEMPLATES = words(
     wrapUp: { label: "Wrap up and report", tip: "Inserts a request to finish the current step, summarize what changed and list what is left for you.", text: "Wrap up: finish the current step, summarize what changed, and list anything left for me." },
   },
   {
-    delegate: { label: "Delegasikan tugas", tip: "Menyisipkan \"Delegasikan ini ke pembantu:\" agar Anda bisa melanjutkan kalimatnya.", text: "Delegasikan ini ke pembantu: " },
+    delegate: { label: "Delegasikan tugas", tip: "Menyisipkan \"Delegasikan ini ke helper:\" agar Anda bisa melanjutkan kalimatnya.", text: "Delegasikan ini ke helper: " },
     status: { label: "Minta kabar status", tip: "Menyisipkan pertanyaan: apa yang selesai, sedang dikerjakan, dan terblokir.", text: "Status? Apa yang sudah selesai, apa yang sedang dikerjakan, dan apa yang terblokir?" },
     wrapUp: { label: "Rampungkan dan laporkan", tip: "Menyisipkan permintaan untuk menyelesaikan langkah saat ini, merangkum yang berubah, dan menyebut sisa untuk Anda.", text: "Rampungkan: selesaikan langkah saat ini, rangkum apa yang berubah, dan sebutkan sisa yang perlu saya kerjakan." },
   },

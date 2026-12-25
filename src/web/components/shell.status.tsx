@@ -16,7 +16,7 @@ const SAY = words(
   },
   {
     host: { checking: "Layanan latar diperiksa", up: "Layanan latar berjalan", down: "Layanan latar mati", stopped: "Layanan latar berhenti", error: "Layanan latar bermasalah" },
-    short: { checking: "Memeriksa", up: "Berjalan", down: "Mati", stopped: "Berhenti", error: "Galat" },
+    short: { checking: "Memeriksa", up: "Berjalan", down: "Mati", stopped: "Berhenti", error: "Error" },
     sync: { failed: "Sinkronisasi gagal", stalled: "Sinkronisasi macet" }, syncShort: { failed: "Gagal", stalled: "Macet" }, open: "Buka manager",
   },
 );

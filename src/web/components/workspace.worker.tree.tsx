@@ -23,7 +23,7 @@ export interface TreeContext {
 
 const SAY = words(
   { live: (who: string) => `${who}. Open its live view`, tokens: (n: string) => `${n} tokens`, helpers: "Helpers it started" },
-  { live: (who) => `${who}. Buka tampilan langsungnya`, tokens: (n) => `${n} token`, helpers: "Pembantu yang dijalankannya" },
+  { live: (who) => `${who}. Buka tampilan langsungnya`, tokens: (n) => `${n} token`, helpers: "Helper yang dijalankannya" },
 );
 
 /** Most tree levels drawn; deeper workers are still in the panel of their parent's row. */

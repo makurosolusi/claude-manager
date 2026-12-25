@@ -16,7 +16,7 @@ const SAY = words(
   {
     done: (at) => `selesai ${new Date(at).toLocaleDateString("id-ID", DAY_MONTH)}`, after: (span) => `, ${span} setelah dimulai`,
     sentBack: (n) => `dikembalikan ${fmtInt(n)} kali`, stuck: (why) => `sempat macet: ${why}`,
-    failed: (n) => `${fmtInt(n)} pembantu gagal`, unchecked: "ditutup tanpa diperiksa",
+    failed: (n) => `${fmtInt(n)} helper gagal`, unchecked: "ditutup tanpa diperiksa",
   },
 );
 

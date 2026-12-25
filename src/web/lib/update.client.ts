@@ -41,20 +41,20 @@ const SAY = words(
   },
   {
     newVersion: "versi baru", checking: "Memeriksa versi baru…",
-    downloadingOf: (done, total) => `Mengunduh ${done} dari ${total} MB`, downloading: (done) => `Mengunduh ${done} MB`,
+    downloadingOf: (done, total) => `Men-download ${done} dari ${total} MB`, downloading: (done) => `Men-download ${done} MB`,
     installing: "Memasang…",
-    restartingDashboard: "Memulai ulang dasbor; halaman ini dimuat ulang saat sudah kembali…", updated: (to) => `Diperbarui ke ${to}`,
+    restartingDashboard: "Memulai ulang dashboard; halaman ini dimuat ulang saat sudah kembali…", updated: (to) => `Diperbarui ke ${to}`,
     rollingBack: "Versi baru tidak mau berjalan; kembali ke versi lama…",
     rolledBack: (to, from) => `Pembaruan ke ${to} tidak berhasil, jadi ${from} dipakai lagi.`, reason: (why) => `Alasan: ${why}`,
     failed: "Pembaruan gagal.",
-    byHand: (to) => `Diperbarui ke ${to}. Dasbor ini dijalankan sendiri: mulai ulang dari terminalnya untuk memakai versi baru.`,
-    notBack: (seconds, why) => `Dasbor tidak kembali dalam ${seconds} detik: ${why}. Muat ulang halaman ini.`,
+    byHand: (to) => `Diperbarui ke ${to}. Dashboard ini dijalankan sendiri: mulai ulang dari terminalnya untuk memakai versi baru.`,
+    notBack: (seconds, why) => `Dashboard tidak kembali dalam ${seconds} detik: ${why}. Muat ulang halaman ini.`,
     notStarted: (why) => `Pembaruan tidak bisa dimulai: ${why}`,
   },
 );
 
 /** Outside the table: the English says "workers", which a word table may not (workspace.words.ts), and it stays as it was. */
-const restartingEngine = (): string => (currentLang() === "id" ? "Memulai ulang mesin; chat dan pembantu tetap berjalan…" : "Restarting the engine; chats and workers keep running…");
+const restartingEngine = (): string => (currentLang() === "id" ? "Memulai ulang mesin; chat dan helper tetap berjalan…" : "Restarting the engine; chats and workers keep running…");
 
 /** The step line under the bar, in the owner's words. */
 export function phaseText(run: UpdateRunState): string {

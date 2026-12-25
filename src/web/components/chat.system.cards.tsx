@@ -29,7 +29,7 @@ const SAY = words(
   },
   {
     auto: (deadline) => `Ditolak otomatis jika tidak ada yang menjawab ${deadline}`, ownerFirst: "Pemilik bisa menjawab lebih dulu",
-    region: (helper) => `Permintaan persetujuan untuk ${helper}`, approval: "Permintaan persetujuan", helper: "Pembantu", wants:"ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
+    region: (helper) => `Permintaan persetujuan untuk ${helper}`, approval: "Permintaan persetujuan", helper: "Helper", wants:"ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
     compacted: "Ingatan dirapikan", tidying: "Merapikan ingatan…", carried: (n) => `${fmtInt(n)} hal terbuka ikut terbawa`,
   },
 );

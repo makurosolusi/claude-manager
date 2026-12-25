@@ -25,7 +25,7 @@ const SAY = words(
     couldnt: (what: string, why: string) => couldnt(what, why),
   },
   {
-    addIt: "menambah pengingat", setUp: "membuat pengingat berulang", title: "Pengingat", load: "memuat pengingat", loading: "Memuat pengingat…", all: "Lihat semua pengingat", undo: "Batalkan",
+    addIt: "menambah pengingat", setUp: "membuat pengingat berulang", title: "Reminders", load: "memuat pengingat", loading: "Memuat pengingat…", all: "Lihat semua pengingat", undo: "Batalkan",
     couldnt: (what, why) => COULDNT("id")(what, why),
   },
 );

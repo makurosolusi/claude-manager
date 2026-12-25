@@ -32,18 +32,18 @@ const SAY = words(
     exposeTitle: "Make the dashboard reachable from other devices?", allow: "Allow",
   },
   {
-    readOnly: "Dasbor ini dijalankan hanya-baca.",
+    readOnly: "Dashboard ini dijalankan hanya-baca.",
     lock: {
       path: "Berisi path atau program di komputer yang menjalankan claude-manager; ubah di sana.",
       privacy: "Disembunyikan selama mode privasi menyala.",
-      "this-computer": "Ubah ini di komputer yang menjalankan claude-manager (ini memilih program atau membuka dasbor ke jaringan).",
+      "this-computer": "Ubah ini di komputer yang menjalankan claude-manager (ini memilih program atau membuka dashboard ke jaringan).",
     },
     advanced: "Lanjutan",
     onComputer: (labels) => `${labels ?? "Pengaturan ini"} diubah di komputer yang menjalankan claude-manager, bukan dari perangkat ini.`,
     follow: "Ikuti bahasa pesan saya", on: "Nyala", off: "Mati", hidden: "Disembunyikan", none: "Tidak ada", save: "Simpan",
     resetTo: (value) => `Setel ulang ke ${value || "tidak ada"}`, reset: "Setel ulang", showing: " Menampilkan nilai saat ini.",
     stale: "Pengaturan sudah berubah sejak halaman ini dimuat.",
-    exposeTitle: "Buat dasbor bisa dijangkau dari perangkat lain?", allow: "Izinkan",
+    exposeTitle: "Buat dashboard bisa dijangkau dari perangkat lain?", allow: "Izinkan",
   },
 );
 

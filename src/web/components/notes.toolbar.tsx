@@ -15,9 +15,9 @@ const SAY = words(
     address: "Link address", setLink: "Set link", remove: "Remove", cancel: "Cancel", toolbar: "Formatting",
   },
   {
-    undo: "Batalkan", redo: "Ulangi", h1: "Judul 1", h2: "Judul 2", bold: "Tebal", italic: "Miring", strike: "Coret", inlineCode: "Kode sebaris", link: "Tautan",
-    bullet: "Daftar berpoin", numbered: "Daftar bernomor", todo: "Daftar periksa", quote: "Kutipan", code: "Blok kode", table: "Tabel", image: "Gambar",
-    address: "Alamat tautan", setLink: "Pasang tautan", remove: "Buang", cancel: "Tidak jadi", toolbar: "Format",
+    undo: "Batalkan", redo: "Ulangi", h1: "Judul 1", h2: "Judul 2", bold: "Tebal", italic: "Miring", strike: "Coret", inlineCode: "Kode sebaris", link: "Link",
+    bullet: "List berpoin", numbered: "List bernomor", todo: "Checklist", quote: "Kutipan", code: "Blok kode", table: "Tabel", image: "Gambar",
+    address: "Alamat link", setLink: "Pasang link", remove: "Buang", cancel: "Tidak jadi", toolbar: "Format",
   },
 );
 

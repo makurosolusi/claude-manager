@@ -29,7 +29,7 @@ const SAY = words(
     tools: {
       read: (n) => `${fmtInt(n)} file dibaca`, edit: (n) => `${fmtInt(n)} suntingan`, written: (n) => `${fmtInt(n)} file ditulis`,
       command: (n) => `${fmtInt(n)} perintah`, search: (n) => `${fmtInt(n)} pencarian`, webSearch: (n) => `${fmtInt(n)} pencarian web`,
-      webPage: (n) => `${fmtInt(n)} halaman web`, helper: (n) => `${fmtInt(n)} pembantu`, planUpdate: (n) => `${fmtInt(n)} pembaruan rencana`, question: (n) => `${fmtInt(n)} pertanyaan`,
+      webPage: (n) => `${fmtInt(n)} halaman web`, helper: (n) => `${fmtInt(n)} helper`, planUpdate: (n) => `${fmtInt(n)} pembaruan rencana`, question: (n) => `${fmtInt(n)} pertanyaan`,
       other: (n, tool) => `${fmtInt(n)} panggilan ${tool}`,
     },
   },

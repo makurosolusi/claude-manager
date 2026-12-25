@@ -55,7 +55,7 @@ const SAY = words(
   },
   {
     empty: (name) => `${name} kosong.`, tooMany: (n) => `Paling banyak ${n} gambar dalam satu pesan.`, over: (name, mb) => `${name} lebih dari ${mb} MB.`,
-    notReached: "Unggahan tidak sampai ke dashboard.", failed: (status) => `Gagal mengunggah (${status}).`, pasted: "gambar tempelan",
+    notReached: "Upload tidak sampai ke dashboard.", failed: (status) => `Gagal meng-upload (${status}).`, pasted: "gambar tempelan",
     expired: "Gambar sudah kedaluwarsa, tempel lagi", drawing: (why) => `Coretan tidak tersimpan, jadi gambarnya tetap seperti semula. ${why}`,
   },
 );

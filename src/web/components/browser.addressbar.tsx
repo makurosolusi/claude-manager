@@ -14,7 +14,7 @@ const SAY = words(
     noNav: "The page did not navigate.", offline: "Not connected. Try again in a moment.",
   },
   {
-    takeOverFirst: "Ambil alih dulu", bar: "Bilah alamat", back: "Kembali", forward: "Maju", reload: "Muat ulang", address: "Alamat", loading: "Memuat",
+    takeOverFirst: "Ambil alih dulu", bar: "Address bar", back: "Kembali", forward: "Maju", reload: "Muat ulang", address: "Alamat", loading: "Memuat",
     noNav: "Halaman tidak berpindah.", offline: "Belum tersambung. Coba lagi sebentar lagi.",
   },
 );

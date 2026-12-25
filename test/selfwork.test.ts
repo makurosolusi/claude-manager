@@ -95,7 +95,7 @@ describe("SelfWorkMeter", () => {
   });
   test("in Indonesian the line, badge and tooltip are Indonesian and zeros are left out", () => {
     setCurrentLang("id");
-    expect(selfWorkText(W({ edit: 12, shell: 8, read: 30, dispatch: 4 }))).toBe("Dikerjakan sendiri: 12 suntingan · 8 perintah · 30 bacaan · 4 tugas ke pembantu");
+    expect(selfWorkText(W({ edit: 12, shell: 8, read: 30, dispatch: 4 }))).toBe("Dikerjakan sendiri: 12 suntingan · 8 perintah · 30 bacaan · 4 tugas ke helper");
     expect(selfWorkText(W({ shell: 3 }))).toBe("Dikerjakan sendiri: 3 perintah");
     const h = html(W({ edit: 20, shell: 5, dispatch: 1 }));
     expect(h).toContain("Mengerjakannya sendiri");

@@ -17,7 +17,7 @@ const SAY = words(
     open: "Buka", collapse: "Ciutkan", expand: "Bentangkan", browser: "Buka di browser", newFile: "File baru", newFolder: "Folder baru",
     copy: "Salin", paste: "Tempel", copyFirst: "Salin sesuatu dulu.", duplicate: "Duplikat", copyPath: "Salin path", copiedPath: "Path disalin",
     copyRelative: "Salin path relatif", copiedRelative: "Path relatif disalin", finder: "Tampilkan di Finder", fileManager: "Tampilkan di pengelola file",
-    defaultApp: "Buka di aplikasi bawaan", mention: "Sebut di chat", zip: "Unduh sebagai zip", download: "Unduh", info: "Info", rename: "Ganti nama", remove: "Hapus",
+    defaultApp: "Buka di aplikasi bawaan", mention: "Sebut di chat", zip: "Download sebagai zip", download: "Download", info: "Info", rename: "Ganti nama", remove: "Hapus",
   },
 );
 

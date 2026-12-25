@@ -22,8 +22,8 @@ const job = jobWakeText({ id: "j1", type: "loop", agent: "coder", brief: "tidy",
 
 /** [sample, English title, Indonesian title] */
 const CASES: readonly [string, string, string][] = [
-  [clash, "Two helpers are changing the same file", "Dua pembantu mengubah berkas yang sama"],
-  [clashNote({ file: FILE, taskIds: [] }, [...names, "helper x (c1)"]), "Several helpers are changing the same file", "Beberapa pembantu mengubah berkas yang sama"],
+  [clash, "Two helpers are changing the same file", "Dua helper mengubah file yang sama"],
+  [clashNote({ file: FILE, taskIds: [] }, [...names, "helper x (c1)"]), "Several helpers are changing the same file", "Beberapa helper mengubah file yang sama"],
   [watch('long-cmd "bun test" 6m'), "tester has worked 10 of 40 minutes", "tester sudah bekerja 10 dari 40 menit"],
   [watch("hang: no output 9m"), "tester has shown nothing for 9 minutes", "tester tidak menghasilkan apa pun selama 9 menit"],
   [watch('polling "gh run view" ×6/10m'), "tester keeps checking the same thing over and over", "tester terus memeriksa hal yang sama berulang-ulang"],

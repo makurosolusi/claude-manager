@@ -248,7 +248,7 @@ const SAY = words(
     seconds: (n: number) => `${n} s`, minutes: (n: number) => `${n} min`, hours: (h: number, min: number) => [`${h} h`, min ? `${min} min` : ""].filter(Boolean).join(" "),
   },
   {
-    hidden: "Rekaman disembunyikan dalam mode privasi.", noWords: "Tidak ada kata yang terdengar di rekaman ini.", voiceLink: "Pengaturan › Suara",
+    hidden: "Rekaman disembunyikan dalam mode privasi.", noWords: "Tidak ada kata yang terdengar di rekaman ini.", voiceLink: "Settings › Voice",
     notPlayed: (why) => `Bagian ini tidak bisa diputar: ${why}`, notReloaded: (why) => `Ringkasan sudah ditulis, tetapi catatan tidak bisa dibaca lagi: ${why}`,
     time: (pos, total) => `${pos} dari ${total}`, player: "Pemutar", pause: "Jeda", play: "Putar", position: "Posisi", speed: "Kecepatan",
     running: "Rekaman ini masih berjalan. Teks dan ringkasan muncul setelah dihentikan.",

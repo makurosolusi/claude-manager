@@ -48,14 +48,14 @@ const SAY = words(
     newFile: "File baru", newFolder: "Folder baru", folderName: "Nama folder", fileName: "Nama file", rename: "Ganti nama", create: "Buat",
     deleteTitle: (name, n) => (name !== null ? `Hapus "${name}"?` : n ? `Hapus ${fmtInt(n)} item?` : "Hapus"),
     deleteBody: (what) =>
-      `${what === "dir" ? "Folder ini beserta seluruh isinya akan dihapus." : what === "file" ? "File ini akan dihapus." : "File yang dipilih dan seluruh isi folder yang dipilih akan dihapus."} Sebagian mungkin tidak bisa dikembalikan. Yang bisa ada di tab Perubahan.`,
+      `${what === "dir" ? "Folder ini beserta seluruh isinya akan dihapus." : what === "file" ? "File ini akan dihapus." : "File yang dipilih dan seluruh isi folder yang dipilih akan dihapus."} Sebagian mungkin tidak bisa dikembalikan. Yang bisa ada di tab Changes.`,
     del: "Hapus",
     undo: "Batalkan",
     tooBig: (name, mb) => `${name} lebih dari ${fmtInt(mb)} MB.`,
-    unconfirmed: (name) => `Dasbor tidak mengonfirmasi di mana ${name} disimpan.`,
-    uploads: "Unggahan",
+    unconfirmed: (name) => `Dashboard tidak mengonfirmasi di mana ${name} disimpan.`,
+    uploads: "Upload",
     dismiss: "Tutup",
-    uploading: (name) => `Mengunggah ${name}`,
+    uploading: (name) => `Meng-upload ${name}`,
   },
 );
 

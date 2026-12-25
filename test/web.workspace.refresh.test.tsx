@@ -21,6 +21,6 @@ describe("a list that could not be refreshed", () => {
     expect(banner(error)).toContain("Retry");
     expect(banner(error)).not.toContain("ENOENT");
     setCurrentLang("id");
-    expect(banner(error)).toContain("Daftar chat tidak bisa disegarkan.");
+    expect(banner(error)).toContain("List chat tidak bisa disegarkan.");
   });
 });

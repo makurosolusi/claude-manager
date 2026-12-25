@@ -17,12 +17,13 @@ import { HostDownPanel, ListSkeleton, ReconnectBanner } from "../src/web/compone
 import { ManagersView, type ManagersViewState } from "../src/web/components/managers.view.tsx";
 import { HOST_DOWN_SAY } from "../src/web/lib/host.down.ts";
 
-const ENGLISH = /\b(the|and|of|to|is|are|not|you|your|no|new|start|open|from|with|this|it|cost|today|now|working|managers|helpers?|project|source|search|cancel|close|running|saved|older|copy|continue|loading|rename|name|message|activity|actions|live|settings|peek|here)\b/i;
+const ENGLISH = /\b(the|and|of|to|is|are|not|you|your|no|new|start|open|from|with|this|it|cost|today|now|working|managers|helpers|project|source|search|cancel|close|running|saved|older|copy|continue|loading|rename|name|message|activity|actions|live|settings|peek|here)\b/i;
 
 /** What a person reads or hears: the text and the labelling attributes, without code samples. */
 const spoken = (html: string): string => {
   const attrs = [...html.matchAll(/(?:aria-label|title|placeholder)="([^"]*)"/g)].map((m) => m[1]);
-  return [html.replace(/<code[^>]*>.*?<\/code>/g, " ").replace(/`[^`]*`/g, " ").replace(/<[^>]*>/g, " "), ...attrs].join(" ");
+  // "Managers", "Live sessions" and "Settings", written like that, are menu, page and section names: English in both languages.
+  return [html.replace(/<code[^>]*>.*?<\/code>/g, " ").replace(/`[^`]*`/g, " ").replace(/<[^>]*>/g, " "), ...attrs].join(" ").replace(/\b(?:Managers|Live sessions|Settings)\b/g, " ");
 };
 const render = <P extends object>(c: FunctionComponent<P>, props: P): string => renderToStaticMarkup(createElement(c, props));
 
