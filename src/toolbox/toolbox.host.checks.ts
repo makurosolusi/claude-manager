@@ -10,7 +10,7 @@ import { accessOf, auditSnapshot } from "../tools/tools.access.ts";
 import { declaredReach, isArchived, mayRun } from "./rules.state.ts";
 import { readHistory } from "./store.history.ts";
 import { loadVersion } from "./store.read.ts";
-import type { Actor, LoadedVersion, ToolboxReach } from "./store.types.ts";
+import type { Actor, HistoryEvent, LoadedVersion, ToolboxReach } from "./store.types.ts";
 import { historyProblem, settleHistory } from "./toolbox.history.state.ts";
 import { claimPermit, argvHash, type Permit, type PermitVerb } from "./toolbox.permit.ts";
 
@@ -20,7 +20,8 @@ export class Refused extends Error {
   override name = "Refused";
 }
 
-export const OWNER_VERBS = ["approve", "share", "archive", "restore", "review"];
+/** Never taken from a command. */
+export const OWNER_VERBS = ["approve", "share", "archive", "restore"];
 
 const NO_PERMIT = "no permit for this command: run it as one plain command of its own; if it was, start a new session.";
 
@@ -43,7 +44,7 @@ export function claim(verb: PermitVerb, argv: unknown, cwd: unknown): { permit: 
   if (!Array.isArray(argv) || !argv.every((w): w is string => typeof w === "string") || typeof cwd !== "string" || !cwd) {
     throw new Refused("the command could not be read.");
   }
-  if (OWNER_VERBS.includes(argv[0]!)) throw new Refused(`\`tools ${argv[0]}\` is not available to anybody yet.`);
+  if (OWNER_VERBS.includes(argv[0]!)) throw new Refused(`\`tools ${argv[0]}\` is not a command: only the owner decides that.`);
   if (argv[0] !== verb) throw new Refused("the command does not match what was asked.");
   const permit = claimPermit(argvHash(argv), cwd);
   if (!permit || permit.verb !== verb) throw new Refused(NO_PERMIT);
@@ -65,7 +66,13 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 const sameReach = (a: ToolboxReach, b: ToolboxReach) =>
   a.project === b.project && a.network === b.network && sameList(a.hosts ?? [], b.hosts) && sameList(a.secrets ?? [], b.secrets);
 
-/** The history must be the host's own and whole. */
+/** Whether the stored version is what the hook judged: hash and reach of the permit, the files and the history agree. */
+export function isStored(permit: Permit, loaded: LoadedVersion, events: HistoryEvent[]): boolean {
+  const reach = declaredReach(events, loaded.manifest.version);
+  return loaded.sha256 === permit.sha256 && sameReach(permit.reach!, reach) && sameReach(loaded.manifest.reach, reach);
+}
+
+/** The history must be the host's own and whole, and the tool in use. */
 export function checkHistory(id: string) {
   settleHistory(id);
   const problem = historyProblem(id);
@@ -114,7 +121,7 @@ export async function checkStart(permit: Permit, words: string[]): Promise<Start
     throw new Refused(`${(err as Error).message}.`);
   }
   const reach = declaredReach(events, version);
-  if (loaded.sha256 !== permit.sha256 || !sameReach(permit.reach!, reach) || !sameReach(loaded.manifest.reach, reach)) {
+  if (!isStored(permit, loaded, events)) {
     throw new Refused(`tool ${id} v${version} is not what was checked when the command was allowed.`);
   }
   if (reach.secrets.length) throw new Refused(`tool ${id} needs a secret, which tools cannot be given yet.`);
@@ -122,16 +129,17 @@ export async function checkStart(permit: Permit, words: string[]): Promise<Start
   // The runner itself refuses a computer that cannot confine.
   if (!mayRun(events, version, project, true)) throw new Refused(`tool ${id} v${version} is a draft of another project, or the owner said no to it.`);
   const projectRoot = projectRootOf(realPath(permit.cwd));
-  if (reach.project !== "none" && inAppDir(projectRoot)) {
-    throw new Refused(`tool ${id} works on the project, so it cannot start inside claude-manager's own data folder.`);
+  if (reach.project !== "none" && touchesAppDir(projectRoot)) {
+    throw new Refused(`tool ${id} works on the project, so it cannot start inside claude-manager's own data folder, nor in a folder that holds it.`);
   }
   await checkRole(permit, reach);
   return { id, version, args, loaded, reach, project, projectRoot };
 }
 
-/** Whether a resolved folder is the app's data folder or lies inside it. Case is ignored: macOS file systems do. */
-function inAppDir(folder: string): boolean {
-  const app = realPath(appDir()).toLowerCase();
-  const path = folder.toLowerCase();
-  return path === app || path.startsWith(app + sep);
+/** Whether a resolved folder is, holds or lies inside the app's data folder. Case is ignored: macOS file systems do. */
+function touchesAppDir(folder: string): boolean {
+  const slashed = (path: string) => (path.endsWith(sep) ? path : path + sep).toLowerCase();
+  const app = slashed(realPath(appDir()));
+  const path = slashed(folder);
+  return path.startsWith(app) || app.startsWith(path);
 }

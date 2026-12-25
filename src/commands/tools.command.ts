@@ -20,6 +20,8 @@ const USAGE = `Usage:
   claude-manager tools run <id> [--version <n>] -- [args...]  run a tool, confined (its own arguments after --)
   claude-manager tools test <id> [--version <n>]             run its test cases on an empty scratch project
   claude-manager tools propose <dir> --why "<text>"          store a new version from an absolute folder (toolsmith only)
+  claude-manager tools review <id> --version <n> --sha <sha256> --ok|--back --why "<text>"
+                                                             judge a stored version (reviewer only; sha256 from \`tools show\`)
 
 Run one as a plain command of its own. A tool may run for 10 minutes: raise the shell's timeout for long ones.
 
@@ -105,7 +107,12 @@ async function dispatch(argv: string[]): Promise<number> {
   if (sub === "run") return printRun(await send<ToolRunReply>({ verb: "tools.run", args: { argv, cwd } }));
   if (sub === "test") return printTest(await send<ToolTestReply>({ verb: "tools.test", args: { argv, cwd } }));
   if (sub === "propose") return propose(argv, cwd);
-  if (sub && ["approve", "share", "archive", "restore", "review"].includes(sub)) throw refusal(`\`tools ${sub}\` is not available to anybody yet.`);
+  if (sub === "review") {
+    const done = await send<{ id: string; version: number; ok: boolean }>({ verb: "tools.review", args: { argv, cwd } });
+    console.log(`Saved: ${done.id} v${done.version} ${done.ok ? "passed the review" : "was sent back; it needs changed content in a new version"}.`);
+    return 0;
+  }
+  if (sub && ["approve", "share", "archive", "restore"].includes(sub)) throw refusal(`\`tools ${sub}\` is not available to anybody yet.`);
   if (sub === "list" && rest.every((a) => a === "--json")) console.log(listText(rest.length > 0));
   else if (sub === "runs" && rest.length <= 1) console.log(runsText(rest[0]));
   else if (sub === "show" && rest[0]) {

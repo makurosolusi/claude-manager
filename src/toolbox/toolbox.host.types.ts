@@ -52,4 +52,5 @@ export interface ToolsVerbs {
   "tools.run": { args: { argv: string[]; cwd: string }; result: ToolRefusal | ToolRunReply };
   "tools.test": { args: { argv: string[]; cwd: string }; result: ToolRefusal | ToolTestReply };
   "tools.propose": { args: ToolProposeArgs; result: ToolRefusal | { id: string; version: number; sha256: string } };
+  "tools.review": { args: { argv: string[]; cwd: string }; result: ToolRefusal | { id: string; version: number; ok: boolean } };
 }

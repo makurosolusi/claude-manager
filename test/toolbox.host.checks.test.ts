@@ -36,6 +36,10 @@ describe("a tool that works on the project and the app's data folder", () => {
     await expect(start(link, "change")).rejects.toThrow(REFUSED);
   });
 
+  test("refused in a project that holds the folder", async () => {
+    await expect(start(projectDir(ctx.home, "."), "read")).rejects.toThrow("nor in a folder that holds it");
+  });
+
   test("a neighbour whose name only starts the same is an ordinary project", async () => {
     const cwd = projectDir(ctx.home, ".claude-manager-notes");
     mkdirSync(ctx.app, { recursive: true });

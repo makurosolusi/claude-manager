@@ -136,7 +136,7 @@ function runNames(): string[] {
   }
 }
 
-/** The marks still saved, by run; empty text for one that cannot be read. */
+/** The marks still saved, by run; empty text for one that is damaged. One that cannot be read now waits for the next host. */
 export function savedMarks(log: (line: string) => void): Map<string, string> {
   const marks = new Map<string, string>();
   for (const name of runNames()) {
@@ -145,9 +145,10 @@ export function savedMarks(log: (line: string) => void): Map<string, string> {
       if (!lstatSync(dir).isDirectory()) continue;
       marks.set(name, readFileSync(markFile(dir), "utf8"));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === "ENOENT") continue;
       log(`toolbox: could not read the mark in ${dir}: ${(err as Error).message}`);
-      marks.set(name, "");
+      if (code === "EISDIR") marks.set(name, "");
     }
   }
   return marks;
