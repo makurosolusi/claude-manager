@@ -137,6 +137,8 @@ The first runner let a tool read typing in other terminals, reach servers on thi
   - The host keeps the hash of each tool's history in a state file of its own, outside `toolbox/`, and refuses a tool whose history or files changed without it.
 - **No independent live attack on the runner yet.** The second reviewer read the code only: its model declined to write attack probes, and we did not talk it round. Its reading narrowed what a tool may read (`/usr/local`, `/etc/ssl`, more secret names). The coder's own tests cover each finding of round one.
 - **What that allows:** an agent that may use the shell can already run a script without any confinement, so a draft in the project where it was born adds no reach. Drafts may run once this part is merged. **Sharing between projects (phase 3) waits for an independent live test**, because there a tool made in one project runs in another.
+- **The main agent skips the role check on purpose:** it is the owner's deputy.
+- **A tool that reads or changes the project does not start inside claude-manager's data folder** (links resolved), so it cannot write the toolbox store. A tool with project "none" may, because Central works there.
 
 A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
 ```ts
