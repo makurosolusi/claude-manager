@@ -4,6 +4,7 @@ import type { ManagersList } from "../../server/managers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
+import { PROFILE_SAY } from "@/components/managers.more.words.ts";
 import { managerFace, projectOf } from "@/components/managers.persona.ts";
 import { TeamChip } from "@/components/managers.unified.cells.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -13,6 +14,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { botName, personaFor, presenceOf } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
+import { personaText } from "@/lib/persona.text.ts";
 import { PRIVACY_HIDDEN } from "@/lib/privacy.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
@@ -36,28 +38,30 @@ export function ManagerProfile({ team, teams, tick }: Props) {
   const running = useApi<ManagersList>("/api/managers", {}, tick).data?.managers.filter((m) => m.agent === team.agent) ?? [];
   const now = useNow();
   const division = hashHref(`/divisions/${encodeURIComponent(team.id)}`);
+  const t = PROFILE_SAY();
+  const text = personaText(f.role, persona);
   return (
     <div className="flex flex-col gap-4">
-      <a href={hashHref("/agents")} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11"><ChevronLeft aria-hidden className="size-4" />Agents</a>
+      <a href={hashHref("/agents")} className="inline-flex w-fit items-center gap-1 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11"><ChevronLeft aria-hidden className="size-4" />{t.back}</a>
       <section aria-labelledby="mp-name" className="flex flex-wrap items-center gap-4 rounded-xl border bg-card p-4 sm:p-6">
         <AgentAvatar role={f.role} icon={f.icon} manager size={96} decorative className="max-sm:size-16" />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 id="mp-name" className="text-2xl font-semibold tracking-[-0.01em]">{f.nickname}</h1>
-          <p className="text-sm text-muted-foreground">{f.line}{persona.title !== "Custom agent" ? ` · ${persona.title}` : ""}</p>
+          <p className="text-sm text-muted-foreground">{f.line}{persona.title !== "Custom agent" ? ` · ${text.title}` : ""}</p>
           {team.purpose && <p className="max-w-prose text-sm">{team.purpose}</p>}
-          <span className="flex flex-wrap items-center gap-2"><TeamChip name={team.name} team={team} /><span className="text-xs text-muted-foreground">Read-only: its rules and team live on the division page.</span></span>
+          <span className="flex flex-wrap items-center gap-2"><TeamChip name={team.name} team={team} /><span className="text-xs text-muted-foreground">{t.readOnly}</span></span>
         </div>
-        <a href={division} className={cn(buttonVariants(), "max-sm:w-full max-sm:min-h-11")}>Open {team.name}</a>
+        <a href={division} className={cn(buttonVariants(), "max-sm:w-full max-sm:min-h-11")}>{t.open(team.name)}</a>
       </section>
       <div className="grid items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0">
-        <Panel title={`Who ${f.nickname} can hand work to`} count={team.roster.length}>
+        <Panel title={t.handOff(f.nickname)} count={team.roster.length}>
           {team.roster.length === 0
-            ? <EmptyState icon={Users} title="No one on the team yet" line="Add agents on the division page." size="compact" action={{ label: `Open ${team.name}`, href: division }} />
+            ? <EmptyState icon={Users} title={t.noTeam} line={t.addAgents} size="compact" action={{ label: t.open(team.name), href: division }} />
             : <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3">{team.roster.map((r) => <li key={r}><BotIdentity name={r} line={botName(r) === r ? undefined : r} href={hashHref(`/agents/${encodeURIComponent(r)}`)} /></li>)}</ul>}
         </Panel>
-        <Panel title="Running now" count={running.length}>
+        <Panel title={t.running} count={running.length}>
           {running.length === 0
-            ? <EmptyState bot={f.role} title={`${f.nickname} is not running`} line={`Start a manager in ${team.name} to give it work.`} size="compact" />
+            ? <EmptyState bot={f.role} title={t.notRunning(f.nickname)} line={t.startOne(team.name)} size="compact" />
             : <ul className="flex flex-col divide-y">
                 {running.map((m) => {
                   const s = managerStatus(m, now, m.workers ?? 0);
@@ -70,12 +74,12 @@ export function ManagerProfile({ team, teams, tick }: Props) {
                 })}
               </ul>}
         </Panel>
-        {persona.goodFor[0] && (
-          <Panel title="Good for">
-            <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">{persona.goodFor.map((g) => <li key={g}>{g}</li>)}</ul>
+        {text.goodFor[0] && (
+          <Panel title={t.goodFor}>
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">{text.goodFor.map((g) => <li key={g}>{g}</li>)}</ul>
           </Panel>
         )}
-        {team.rules && <Panel title="Division rules"><p className="text-sm whitespace-pre-wrap">{team.rules}</p></Panel>}
+        {team.rules && <Panel title={t.rules}><p className="text-sm whitespace-pre-wrap">{team.rules}</p></Panel>}
       </div>
     </div>
   );

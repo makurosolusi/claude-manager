@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { sayWarning } from "@/lib/host.say.ts";
 import { words } from "../../lang/lang.ts";
 
-const SAY = words({ warnings: "Host warnings", dismiss: "Dismiss" }, { warnings: "Peringatan host", dismiss: "Tutup" });
+const SAY = words({ warnings: "Host warnings", dismiss: "Dismiss" }, { warnings: "Peringatan layanan latar aplikasi", dismiss: "Tutup" });
 
 interface Props {
   warnings: readonly Warning[];

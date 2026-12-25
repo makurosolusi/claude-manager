@@ -55,7 +55,7 @@ import { Z } from "@/lib/layers.ts";
 /** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
 /** Pages with the shell around them that speak Indonesian; the others are still English there. */
-const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests"]);
+const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests", "/managers"]);
 
 /**
  * What a timeline page adds to the shell: it keeps the header and footer but, from `sm` up, is as high as the window, so the

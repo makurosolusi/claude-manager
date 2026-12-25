@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { DIALOG_SAY } from "@/components/managers.row.words.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 
@@ -28,7 +29,7 @@ export function Modal({ open, title, onClose, children, wide }: { open: boolean;
         <>
           <div className="flex items-start justify-between gap-3">
             <h2 id={id} className="text-base font-semibold">{title}</h2>
-            <Button type="button" variant="ghost" size="icon-sm" aria-label="Close" onClick={onClose} className={`${FOCUS} max-sm:size-11`}><X aria-hidden /></Button>
+            <Button type="button" variant="ghost" size="icon-sm" aria-label={DIALOG_SAY().close} onClick={onClose} className={`${FOCUS} max-sm:size-11`}><X aria-hidden /></Button>
           </div>
           <div className="mt-3 flex flex-col gap-4">{children}</div>
         </>

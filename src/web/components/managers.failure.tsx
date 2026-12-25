@@ -1,3 +1,4 @@
+import { FAILURE_SAY } from "@/components/managers.more.words.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { ManagersApiError, whyOf } from "@/lib/managers.client.ts";
 import { parseCap } from "@/lib/managers.list.ts";
@@ -20,12 +21,12 @@ export function FailurePanel({ fail, busy, onSuspend, onFork }: { fail: Failure;
       <p>{fail.text}</p>
       {fail.cap && fail.idleId && (
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onSuspend(fail.idleId!)} className="min-h-11 sm:min-h-0">
-          Suspend the oldest idle one and continue
+          {FAILURE_SAY().suspend}
         </Button>
       )}
       {fail.fork && onFork && (
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onFork} className="min-h-11 sm:min-h-0">
-          Copy to a new manager
+          {FAILURE_SAY().copy}
         </Button>
       )}
     </div>
