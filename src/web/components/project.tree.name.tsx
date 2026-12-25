@@ -4,6 +4,7 @@ import { KindBadge } from "@/components/project.cells.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import type { FlatRow } from "@/lib/projects.tree.ts";
 
 /** Indent step per level, in px; phones cap the indent at MOBILE_MAX_LEVEL and show an ellipsis instead. */
@@ -20,6 +21,10 @@ export function Highlight({ text, q }: { text: string; q: string }) {
   return <>{text.slice(0, i)}<mark className="rounded-xs bg-tone-warning-bg text-tone-warning-fg">{text.slice(i, i + q.length)}</mark>{text.slice(i + q.length)}</>;
 }
 
+const SAY = words(
+  { collapse: "Collapse", expand: "Expand", count: (n: string) => `${n} projects` },
+  { collapse: "Tutup", expand: "Buka", count: (n) => `${n} proyek` },
+);
 interface Props { r: FlatRow; q: string; href?: string; via?: string | null; onToggle: () => void }
 
 /** Name cell of a tree row: indent, chevron, icon, the (compacted) name, a project count for folders and the kind badge for projects. */
@@ -38,7 +43,7 @@ export function TreeName({ r, q, href, via, onToggle }: Props) {
           <button
             type="button"
             tabIndex={-1}
-            aria-label={`${open ? "Collapse" : "Expand"} ${node.display}`}
+            aria-label={`${open ? SAY().collapse : SAY().expand} ${node.display}`}
             onClick={(e) => { e.stopPropagation(); onToggle(); }}
             className="-m-1 shrink-0 rounded-sm p-1 text-muted-foreground hover:text-foreground max-sm:-mx-2 max-sm:-my-3 max-sm:px-[15px] max-sm:py-[15px]"
           >
@@ -51,7 +56,7 @@ export function TreeName({ r, q, href, via, onToggle }: Props) {
         ) : (
           <span title={node.display} className={cn("min-w-0 truncate", !node.row && (node.bucket ? "font-medium" : "font-mono text-xs text-muted-foreground"))}>{name}</span>
         )}
-        {kids && <span className="shrink-0 text-xs text-muted-foreground tabular-nums" title={`${fmtInt(node.agg.count)} projects`}>{fmtInt(node.agg.count)}</span>}
+        {kids && <span className="shrink-0 text-xs text-muted-foreground tabular-nums" title={SAY().count(fmtInt(node.agg.count))}>{fmtInt(node.agg.count)}</span>}
         {node.row && node.row.kind !== "project" && <span className="shrink-0 max-sm:hidden"><KindBadge kind={node.row.kind} repo={node.row.repo} /></span>}
       </span>
       {via && <span className="truncate text-[11px] text-muted-foreground">{via}</span>}

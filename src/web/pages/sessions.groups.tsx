@@ -22,7 +22,7 @@ const SAY = words(
     showing: (shown: string, all: string) => `Showing ${shown} of ${all} ·`, showAll: "Show all →",
   },
   {
-    noProject: "Tanpa proyek", roleShare: "bagian peran ini", roleHint: "Total hanya menghitung permintaan peran ini. Tiap baris menampilkan session utuh, jadi satu session bisa muncul di beberapa peran.",
+    noProject: "Tanpa proyek", roleShare: "bagian peran ini", roleHint: "Total hanya menghitung panggilan AI peran ini. Tiap baris menampilkan session utuh, jadi satu session bisa muncul di beberapa peran.",
     count: (n) => `${fmtInt(n)} session`, onPage: (shown, all) => `Menampilkan ${shown} dari ${all} di halaman ini. Sisanya ada di halaman berikutnya.`,
     showing: (shown, all) => `Menampilkan ${shown} dari ${all} ·`, showAll: "Lihat semua →",
   },
@@ -44,7 +44,7 @@ export function daySpecs(days: DayGroup<SessionListRow>[], c: { collapsed: reado
       label: (
         <span className="inline-flex min-w-0 items-baseline gap-1.5">
           <span className="max-sm:hidden">{d.label}</span><span className="sm:hidden">{d.short}</span>
-          <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">· {SAY().count(count)} ·<CostCell usd={t?.cost_usd ?? d.cost} unpriced={t?.unpriced ?? d.unpriced} /></span>
+          <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">· {SAY().count(count)} · <CostCell usd={t?.cost_usd ?? d.cost} unpriced={t?.unpriced ?? d.unpriced} /></span>
         </span>
       ),
       count,

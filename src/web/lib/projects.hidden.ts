@@ -1,6 +1,7 @@
 import type { HiddenListResponse } from "../../projects/projects.hidden.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { displayOf } from "./projects.tree.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Body of GET and PUT /api/projects/hidden. */
 export type HiddenList = HiddenListResponse;
@@ -30,8 +31,24 @@ export function hiddenVia(path: string, entries: readonly string[]): string | nu
   return up.length ? up.reduce((a, b) => (b.length > a.length ? b : a)) : null;
 }
 
+const SAY = words(
+  {
+    via: (at: string) => `Hidden via ${at}`,
+    andMore: (list: string, n: number) => `${list} and ${n} more`,
+    hid: (n: number) => `Hid ${n} project${n === 1 ? "" : "s"}.`,
+    unhid: (n: number) => `Unhid ${n} project${n === 1 ? "" : "s"}.`,
+    changed: "The hidden list changed since this page loaded. Reload to see the current list, then try again.",
+  },
+  {
+    via: (at) => `Tersembunyi lewat ${at}`,
+    andMore: (list, n) => `${list} dan ${n} lainnya`,
+    hid: (n) => `${n} proyek disembunyikan.`,
+    unhid: (n) => `${n} proyek ditampilkan lagi.`,
+    changed: "List tersembunyi berubah sejak halaman ini dimuat. Muat ulang untuk melihat list terbaru, lalu coba lagi.",
+  },
+);
 /** "Hidden via ~/Documents/old" label of an ancestor entry. */
-export const viaLabel = (entry: string, home: string | null): string => `Hidden via ${displayOf(entry, home)}`;
+export const viaLabel = (entry: string, home: string | null): string => SAY().via(displayOf(entry, home));
 
 /** Entries to remove so every one of `paths` shows again. */
 export const unhideEntries = (paths: readonly string[], entries: readonly string[]): string[] =>
@@ -47,14 +64,14 @@ export function hideImpact(projects: readonly string[], entries: readonly string
 }
 
 /** "a, b and 3 more": the first `max` items, then the rest as a count. */
-export const firstOf = (xs: readonly string[], max: number): string => (xs.length > max ? `${xs.slice(0, max).join(", ")} and ${xs.length - max} more` : xs.join(", "));
+export const firstOf = (xs: readonly string[], max: number): string => (xs.length > max ? SAY().andMore(xs.slice(0, max).join(", "), xs.length - max) : xs.join(", "));
 
 /** "Hid 3 projects."/ "Unhid 1 project." */
-export const hiddenDoneText = (op: "add" | "remove", n: number): string => `${op === "add" ? "Hid" : "Unhid"} ${n} project${n === 1 ? "" : "s"}.`;
+export const hiddenDoneText = (op: "add" | "remove", n: number): string => (op === "add" ? SAY().hid(n) : SAY().unhid(n));
 
 /** User-facing text of a failed write; `reload` = the list changed elsewhere (412), so offer Reload. */
 export function hiddenFailure(err: unknown): { text: string; reload: boolean } {
   if (!(err instanceof ApiWriteError)) return { text: err instanceof Error ? err.message : String(err), reload: false };
-  if (err.status === 412) return { text: "The hidden list changed since this page loaded. Reload to see the current list, then try again.", reload: true };
+  if (err.status === 412) return { text: SAY().changed, reload: true };
   return { text: err.serverMessage, reload: false };
 }

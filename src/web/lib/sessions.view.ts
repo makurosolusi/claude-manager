@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { routed: (n: number, all: number) => `${n} of ${all} requests were routed to another model than asked.`, mix: (parts: string) => `Model mix: ${parts}.` },
-  { routed: (n, all) => `${n} dari ${all} permintaan dialihkan ke model lain dari yang diminta.`, mix: (parts) => `Campuran model: ${parts}.` },
+  { routed: (n, all) => `${n} dari ${all} panggilan AI dialihkan ke model lain dari yang diminta.`, mix: (parts) => `Campuran model: ${parts}.` },
 );
 
 /** Share of the period's spend above which one session is flagged "unusually large". */

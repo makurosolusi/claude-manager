@@ -43,7 +43,7 @@ const SAY = words(
   {
     period: { "24h": "24 jam terakhir", "7d": "7 hari terakhir", "30d": "30 hari terakhir", "90d": "90 hari terakhir", all: "Sepanjang waktu" },
     allProjects: (period) => `${period} · semua proyek`, title: "Usage", viewAll: "Lihat semua →", project: "Proyek", cost: "Biaya (perkiraan)", share: "Porsi", session: "Session",
-    last: "Terakhir aktif", unpriced: (n) => `${fmtInt(n)} permintaan belum ada harganya`, requests: "Permintaan", sessions: "Session", cacheRate: "Tingkat cache hit",
+    last: "Terakhir aktif", unpriced: (n) => `${fmtInt(n)} panggilan AI belum ada harganya`, requests: "Panggilan AI", sessions: "Session", cacheRate: "Tingkat cache hit",
     perDay: "Biaya per hari (perkiraan)", topProjects: "Proyek teratas", topSessions: "Session teratas", byTier: "Biaya per tingkat",
   },
 );

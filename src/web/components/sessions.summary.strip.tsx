@@ -18,7 +18,7 @@ const SAY = words(
     biggest: "Biggest session", large: "Unusually large · ", ofSpend: (pct: string) => `${pct} of spend`, none: "No spend in this period yet.",
   },
   {
-    loading: "Memuat ringkasan", sessions: "Session", spend: "Biaya (perkiraan)", requests: "Permintaan", live: "Aktif sekarang", recent: "Aktif dalam 5 menit terakhir", idle: "Tidak ada yang sedang berjalan",
+    loading: "Memuat ringkasan", sessions: "Session", spend: "Biaya (perkiraan)", requests: "Panggilan AI", live: "Aktif sekarang", recent: "Aktif dalam 5 menit terakhir", idle: "Tidak ada yang sedang berjalan",
     biggest: "Session terbesar", large: "Luar biasa besar · ", ofSpend: (pct) => `${pct} dari biaya`, none: "Belum ada biaya di periode ini.",
   },
 );

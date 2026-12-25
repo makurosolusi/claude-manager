@@ -8,8 +8,21 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { jobSubject, statusOf, type JobView } from "@/lib/jobs.client.ts";
+import { words } from "../../lang/lang.ts";
 
-const ROW = "flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-10";
+const SAY = words(
+  {
+    noRequests: "No requests in this period.", noSessions: "No sessions in this period.", noPeople: "No named agents worked here in this period.", noJobs: "No jobs run here.",
+    noNotes: "No notes for this project yet", notes: (n: number) => plural(n, "note"), openMemory: "Open Memory",
+    working: "working", needs_you: "needs you", done: "done", stuck: "stuck", exited: "exited", starting: "starting", waiting: "waiting", suspended: "suspended",
+  },
+  {
+    noRequests: "Belum ada panggilan AI di periode ini.", noSessions: "Belum ada session di periode ini.", noPeople: "Belum ada agent bernama yang bekerja di sini pada periode ini.", noJobs: "Belum ada job yang berjalan di sini.",
+    noNotes: "Belum ada catatan untuk proyek ini", notes: (n) => `${n} catatan`, openMemory: "Buka Memory",
+    working: "bekerja", needs_you: "menunggu Anda", done: "selesai", stuck: "macet", exited: "berhenti", starting: "memulai", waiting: "menunggu", suspended: "dijeda",
+  },
+);
+const ROW ="flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-10";
 const LIST = "flex flex-col divide-y overflow-hidden rounded-md border";
 
 /** Titled block of the panel; `action` sits on the right of the title. */
@@ -35,7 +48,7 @@ export const Lines = ({ n = 3 }: { n?: number }) => (
 /** Models by cost with each one's share of the project's spend. */
 export function ModelList({ models }: { models: UsageRow[] }) {
   const total = models.reduce((a, m) => a + m.cost_usd, 0);
-  if (!models.length) return <Note>No requests in this period.</Note>;
+  if (!models.length) return <Note>{SAY().noRequests}</Note>;
   return (
     <ul className={LIST}>
       {models.map((m) => (
@@ -51,7 +64,7 @@ export function ModelList({ models }: { models: UsageRow[] }) {
 
 /** Most expensive sessions, each linking to its page. */
 export function SessionList({ sessions }: { sessions: SessionRow[] }) {
-  if (!sessions.length) return <Note>No sessions in this period.</Note>;
+  if (!sessions.length) return <Note>{SAY().noSessions}</Note>;
   return (
     <ul className={LIST}>
       {sessions.map((s) => (
@@ -70,7 +83,7 @@ export function SessionList({ sessions }: { sessions: SessionRow[] }) {
 /** Running managers (each opens its chat) and the other agents that worked here. */
 export function PeopleList({ managers, agents, root }: { managers: ManagerRow[]; agents: string[]; root: string }) {
   const others = agents.filter((a) => !managers.some((m) => m.agent === a));
-  if (!managers.length && !others.length) return <Note>No named agents worked here in this period.</Note>;
+  if (!managers.length && !others.length) return <Note>{SAY().noPeople}</Note>;
   return (
     <ul className={LIST}>
       {managers.map((m) => (
@@ -78,7 +91,7 @@ export function PeopleList({ managers, agents, root }: { managers: ManagerRow[];
           <a href={hashHref("/workspace", { root, chat: m.id })} className={ROW}>
             <AgentAvatar role={m.agent} manager size={24} decorative />
             <span className="min-w-0 flex-1 truncate">{m.name ?? m.agent}</span>
-            <ToneBadge tone={m.status === "needs_you" ? "warning" : m.status === "stuck" ? "danger" : "success"}>{m.status.replace("_", " ")}</ToneBadge>
+            <ToneBadge tone={m.status === "needs_you" ? "warning" : m.status === "stuck" ? "danger" : "success"}>{SAY()[m.status]}</ToneBadge>
           </a>
         </li>
       ))}
@@ -97,7 +110,7 @@ export function PeopleList({ managers, agents, root }: { managers: ManagerRow[];
 
 /** Jobs that run in this project. */
 export function JobList({ jobs }: { jobs: JobView[] }) {
-  if (!jobs.length) return <Note>No jobs run here.</Note>;
+  if (!jobs.length) return <Note>{SAY().noJobs}</Note>;
   return (
     <ul className={LIST}>
       {jobs.map((j) => {
@@ -119,8 +132,8 @@ export function JobList({ jobs }: { jobs: JobView[] }) {
 export function MemoryLine({ notes, href }: { notes: number | null; href: string }) {
   return (
     <a href={href} className={`${ROW} rounded-md border`}>
-      <span className="min-w-0 flex-1">{notes === null ? "No notes for this project yet" : plural(notes, "note")}</span>
-      <span className="text-xs text-muted-foreground">Open Memory</span>
+      <span className="min-w-0 flex-1">{notes === null ? SAY().noNotes : SAY().notes(notes)}</span>
+      <span className="text-xs text-muted-foreground">{SAY().openMemory}</span>
     </a>
   );
 }

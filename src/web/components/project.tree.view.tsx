@@ -8,8 +8,10 @@ import { ProjectTree } from "@/components/project.tree.tsx";
 import type { TreeRowCtx } from "@/components/project.tree.row.tsx";
 import { buildTree, checkState, flattenTree, type Expansion, type FlatRow, type TreeNode } from "@/lib/projects.tree.ts";
 import type { Density } from "@/lib/table.prefs.ts";
+import { words } from "../../lang/lang.ts";
 
 const ROW_H = { compact: "h-9", comfortable: "h-11" } as const;
+const SAY = words({ selectAll: "Select all shown projects" }, { selectAll: "Pilih semua proyek yang tampil" });
 
 interface Props {
   /** Projects after search, facets and the temp toggle. */
@@ -51,7 +53,7 @@ export function ProjectTreeView(p: Props) {
   }), [columns, p.q, p.density, p.selectable, p.hiddenMode, selection.selected, flat, p.onToggle, p.onAction, p.viaOf]);
   const all = useMemo(() => tree?.flatMap((n) => n.paths) ?? [], [tree]);
   const selectAll = (
-    <SelectBox state={checkState({ paths: all }, selection.selected)} label="Select all shown projects" onPick={() => selection.toggleAll(all)} />
+    <SelectBox state={checkState({ paths: all }, selection.selected)} label={SAY().selectAll} onPick={() => selection.toggleAll(all)} />
   );
   return <ProjectTree rows={flat} ctx={ctx} selectAll={selectAll} sort={p.sort} onSort={p.onSort} stale={p.stale} error={p.error} onRetry={p.onRetry} empty={p.empty} />;
 }

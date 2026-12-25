@@ -5,9 +5,14 @@ import { colClass } from "@/components/data.table.body.tsx";
 import { RowHideAction, SelectBox } from "@/components/project.select.tsx";
 import { TreeName } from "@/components/project.tree.name.tsx";
 import { cn } from "@/lib/cn.ts";
+import { words } from "../../lang/lang.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { checkState, type FlatRow, type TreeNode } from "@/lib/projects.tree.ts";
 
+const SAY = words(
+  { select: (name: string) => `Select ${name}`, copyPath: (name: string) => `Copy path of ${name}` },
+  { select: (name) => `Pilih ${name}`, copyPath: (name) => `Salin path ${name}` },
+);
 /** What every tree row shares; built once per render of the tree. */
 export interface TreeRowCtx {
   columns: Column<FlatRow>[];
@@ -59,7 +64,7 @@ export const TreeRow = memo(function TreeRow({ r, i, focused, ctx, onFocusRow }:
     >
       {ctx.selectable && (
         <td role="gridcell" className="w-10 px-3 max-sm:w-8 max-sm:px-1.5">
-          <SelectBox roving state={state} label={`Select ${node.display}`} onPick={(shift) => ctx.onPick(i, shift)} />
+          <SelectBox roving state={state} label={SAY().select(node.display)} onPick={(shift) => ctx.onPick(i, shift)} />
         </td>
       )}
       <td role="gridcell" className="w-full max-w-0 px-3 text-[13px] max-sm:px-1.5">
@@ -71,7 +76,7 @@ export const TreeRow = memo(function TreeRow({ r, i, focused, ctx, onFocusRow }:
       ))}
       <td role="gridcell" className="w-20 px-2 max-sm:w-9 max-sm:px-0">
         <span className="flex items-center justify-end gap-0.5">
-          {node.path && <span className="max-sm:hidden"><CopyButton text={node.path} label={`Copy path of ${node.display}`} /></span>}
+          {node.path && <span className="max-sm:hidden"><CopyButton text={node.path} label={SAY().copyPath(node.display)} /></span>}
           {ctx.selectable && <RowHideAction roving unhide={ctx.hiddenMode} name={node.display} onClick={() => ctx.onAction(node)} />}
         </span>
       </td>

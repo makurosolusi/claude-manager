@@ -19,7 +19,7 @@ const SAY = words(
   },
   {
     select: (name) => `Pilih ${name}`, session: (id) => `session ${id}`, last: "Terakhir aktif", team: "Tim", actions: "Aksi",
-    status: "Status", title: "Session", reason: "Alasan", model: "Model", requests: "Permintaan", tokens: "Token", cost: "Biaya (perkiraan)", costShort: "Biaya", duration: "Durasi",
+    status: "Status", title: "Session", reason: "Alasan", model: "Model", requests: "Panggilan AI", tokens: "Token", cost: "Biaya (perkiraan)", costShort: "Biaya", duration: "Durasi",
   },
 );
 

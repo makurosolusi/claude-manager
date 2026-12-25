@@ -13,7 +13,7 @@ const SAY = words(
   {
     day: "Hari", project: "Proyek", role: "Peran", family: "Keluarga model", status: "Status", none: "Tanpa kelompok", model: "Model",
     projects: "proyek", roles: "peran", families: "keluarga model", statuses: "status",
-    last: "Terakhir aktif", cost: "Paling mahal", requests: "Permintaan terbanyak", tokens: "Token terbanyak", agents: "Agent terbanyak", oldest: "Kegiatan terlama",
+    last: "Terakhir aktif", cost: "Paling mahal", requests: "Panggilan AI terbanyak", tokens: "Token terbanyak", agents: "Agent terbanyak", oldest: "Kegiatan terlama",
   },
 );
 type Key = keyof ReturnType<typeof SAY>;

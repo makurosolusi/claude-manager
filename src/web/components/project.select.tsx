@@ -3,7 +3,12 @@ import { Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 
+const SAY = words(
+  { hide: "Hide", unhide: "Unhide", selection: "Selection", selected: (n: string) => `${n} selected`, clear: "Clear" },
+  { hide: "Sembunyikan", unhide: "Tampilkan lagi", selection: "Pilihan", selected: (n) => `${n} dipilih`, clear: "Kosongkan" },
+);
 const FOCUS = "focus-ring";
 
 /** Row checkbox with an indeterminate state; `onPick(shift)` reports whether Shift was held (range select). `roving` = inside the treegrid, where the row holds focus and Space selects. */
@@ -32,7 +37,7 @@ export function SelectBox({ state, label, onPick, roving }: { state: "all" | "so
 /** Per-row quick Hide / Unhide: shown on row hover or focus, always on touch screens. */
 export function RowHideAction({ unhide, name, onClick, roving }: { unhide: boolean; name: string; onClick: () => void; roving?: boolean }) {
   const Icon = unhide ? Eye : EyeOff;
-  const label = `${unhide ? "Unhide" : "Hide"} ${name}`;
+  const label = `${unhide ? SAY().unhide : SAY().hide} ${name}`;
   return (
     <Button
       type="button"
@@ -45,7 +50,7 @@ export function RowHideAction({ unhide, name, onClick, roving }: { unhide: boole
       className={cn("shrink-0 max-sm:min-h-11 max-sm:min-w-11", !unhide && "opacity-0 focus-visible:opacity-100 pointer-coarse:opacity-100 [tr:focus-within_&]:opacity-100 [tr:hover_&]:opacity-100")}
     >
       <Icon aria-hidden />
-      {unhide && "Unhide"}
+      {unhide && SAY().unhide}
     </Button>
   );
 }
@@ -55,14 +60,14 @@ export function BulkBar({ count, unhide, onApply, onClear }: { count: number; un
   if (count === 0) return null;
   const Icon = unhide ? Eye : EyeOff;
   return (
-    <div role="region" aria-label="Selection" className="sticky top-12 z-20 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm shadow-sm">
-      <span className="font-medium tabular-nums">{fmtInt(count)} selected</span>
+    <div role="region" aria-label={SAY().selection}className="sticky top-12 z-20 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm shadow-sm">
+      <span className="font-medium tabular-nums">{SAY().selected(fmtInt(count))}</span>
       <span aria-hidden className="text-muted-foreground">·</span>
       <Button type="button" size="sm" variant="outline" onClick={onApply} className={cn("max-sm:h-11", FOCUS)}>
         <Icon aria-hidden />
-        {unhide ? "Unhide" : "Hide"}
+        {unhide ? SAY().unhide : SAY().hide}
       </Button>
-      <Button type="button" size="sm" variant="ghost" onClick={onClear} className={cn("max-sm:h-11", FOCUS)}>Clear</Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onClear} className={cn("max-sm:h-11", FOCUS)}>{SAY().clear}</Button>
     </div>
   );
 }
