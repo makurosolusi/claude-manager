@@ -41,8 +41,8 @@ export function liveColumns(now: number, hidden: readonly string[] = []): Column
   const session = (s: LiveSession) => (
     <>
       <SessionCell id={s.id} title={s.title} projectCwd={s.project_cwd} lastTs={s.last_ts} now={now} />
-      {/* From sm to xl there is no room for these two columns: they sit under the title. */}
-      <span className="flex items-center gap-2 text-xs text-fg-subtle max-sm:hidden xl:hidden">
+      {/* From sm to 2xl these two columns would squeeze the title: they sit under it. */}
+      <span className="flex items-center gap-2 text-xs text-fg-subtle max-sm:hidden 2xl:hidden">
         {!hidden.includes("model") && <ModelBadge model={s.model} />}
         {!hidden.includes("last") && <RelativeTime iso={s.last_ts} />}
       </span>
@@ -51,9 +51,9 @@ export function liveColumns(now: number, hidden: readonly string[] = []): Column
   return [
     { id: "session", header: t.session, primary: true, cell: session },
     { id: "status", header: t.statusLabel, cell: (s) => <SessionStatusBadge lastTs={s.last_ts} now={now} />, width: "w-24", hideBelow: "sm" },
-    { id: "model", header: t.model, cell: (s) => <ModelBadge model={s.model} />, width: "w-40", hideBelow: "xl" },
+    { id: "model", header: t.model, cell: (s) => <ModelBadge model={s.model} />, width: "w-40", hideBelow: "2xl" },
     { id: "context", header: <><span className="max-sm:hidden">{t.contextUsed}</span><span className="sm:hidden">{t.used}</span></>, cell: (s) => <ContextCell s={s} />, align: "right", sortKey: "context", width: "sm:w-44" },
     { id: "cost", header: <><span className="max-sm:hidden">{t.costEst}</span><span className="sm:hidden">{t.cost}</span></>, cell: (s) => <CostCell usd={s.cost_usd} />, align: "right", sortKey: "cost", width: "w-20 sm:w-24" },
-    { id: "last", header: t.lastActive, cell: (s) => <RelativeTime iso={s.last_ts} />, align: "right", sortKey: "last", width: "w-24", hideBelow: "xl" },
+    { id: "last", header: t.lastActive, cell: (s) => <RelativeTime iso={s.last_ts} />, align: "right", sortKey: "last", width: "w-24", hideBelow: "2xl" },
   ];
 }

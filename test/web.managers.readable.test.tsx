@@ -98,10 +98,10 @@ describe("live sessions table leaves room for the session title", () => {
   const s = { id: "abc", title: "Fix checkout", project_cwd: "/Users/dev/code/shop", model: "claude-opus-4-5", context_used: 10, context_window: 100, cost_usd: 1, last_ts: "2026-11-28T10:05:00.000Z" } as never;
   const cell = (id: string, hidden?: string[]) => renderToStaticMarkup(<>{liveColumns(Date.parse("2026-11-28T10:06:00Z"), hidden).find((c) => c.id === id)!.cell(s)}</>);
 
-  test("below xl model and last active move under the title", () => {
+  test("below 2xl model and last active move under the title, so at 1280 the title keeps its room", () => {
     const cols = liveColumns(0);
-    expect(cols.filter((c) => c.id === "model" || c.id === "last").map((c) => c.hideBelow)).toEqual(["xl", "xl"]);
-    expect(cell("session")).toContain("xl:hidden");
+    expect(cols.filter((c) => c.id === "model" || c.id === "last").map((c) => c.hideBelow)).toEqual(["2xl", "2xl"]);
+    expect(cell("session")).toContain("2xl:hidden");
     expect(cell("session")).toContain('title="claude-opus-4-5"');
   });
 
