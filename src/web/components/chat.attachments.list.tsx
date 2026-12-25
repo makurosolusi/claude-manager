@@ -22,38 +22,65 @@ import { call, whyOf } from "@/lib/managers.client.ts";
 
 export { senderOf } from "@/components/files.cells.tsx";
 
+interface Page { items: AttachmentItem[]; next: string | null }
+/** One chat's reads, run one after another so a refresh and "older" never cross. */
+interface Chat extends Page { id: string; queue: Promise<unknown>; turn: number; older: boolean }
+interface Listed extends Page { of: Chat; error: string | null; loading: boolean; busy?: boolean; moreError?: string | null }
+
+const readPage = (managerId: string, before: string | null) =>
+  call<Page>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}${before === null ? "" : `&before=${encodeURIComponent(before)}`}`);
+const newChat = (id: string): Chat => ({ id, items: [], next: null, queue: Promise.resolve(), turn: 0, older: false });
+const unread = (of: Chat): Listed => ({ of, items: [], next: null, error: null, loading: true });
+
 /** The chat's stored images, newest first; read again whenever `refresh` changes (a new message or tool result, a delete). */
 export function useChatAttachments(managerId: string, refresh: unknown) {
-  const [state, setState] = useState<{ items: AttachmentItem[]; next: string | null; error: string | null; loading: boolean; busy?: boolean; moreError?: string | null }>({ items: [], next: null, error: null, loading: true });
-  const reading = useRef(false); // older ones are on their way: a second ask adds nothing
+  const current = useRef<Chat | null>(null);
+  if (current.current?.id !== managerId) current.current = newChat(managerId);
+  const chat = current.current;
+  const [state, setState] = useState<Listed>(() => unread(chat));
+  const view = state.of === chat ? state : unread(chat);
+  const patch = (p: Partial<Listed>) => { if (current.current === chat) setState((s) => ({ ...(s.of === chat ? s : unread(chat)), ...p })); };
   useEffect(() => {
-    let live = true;
-    call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}`).then(
-      (r) => live && setState({ ...r, error: null, loading: false }),
-      (e: unknown) => live && setState((s) => ({ ...s, error: whyOf(e), loading: false })),
-    );
-    return () => { live = false; };
-  }, [managerId, refresh]);
+    const turn = ++chat.turn;
+    const live = () => current.current === chat && chat.turn === turn;
+    // As many as were loaded, then swapped in at once: he keeps his page, and deleted ones are gone.
+    chat.queue = chat.queue.then(async () => {
+      const items: AttachmentItem[] = [];
+      let next: string | null = null;
+      do {
+        if (!live()) return;
+        const r: Page = await readPage(chat.id, next);
+        items.push(...r.items);
+        next = r.next;
+      } while (next !== null && items.length < chat.items.length);
+      if (!live()) return;
+      Object.assign(chat, { items, next });
+      patch({ items, next, error: null, moreError: null, loading: false });
+    }).catch((e: unknown) => { if (live()) patch({ error: whyOf(e), loading: false }); });
+    return () => { chat.turn++; };
+  }, [chat, refresh]);
   /** Reads older pages until `want` are loaded (else one page); answers with how many are, also after a failure. */
-  const more = (want = state.items.length + 1): Promise<number> | undefined => {
-    if (state.next === null || reading.current) return;
-    reading.current = true;
-    setState((s) => ({ ...s, busy: true, moreError: null }));
-    let count = state.items.length;
-    const read = async (before: string | null) => {
-      while (before !== null && count < want) {
-        const r = await call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${encodeURIComponent(before)}`);
-        before = r.next;
-        count += r.items.length;
-        setState((s) => ({ ...s, items: [...s.items, ...r.items], next: r.next }));
+  const more = (want?: number): Promise<number> | undefined => {
+    if (view.next === null || chat.older) return; // older ones are on their way: a second ask adds nothing
+    chat.older = true;
+    patch({ busy: true, moreError: null });
+    const run = chat.queue.then(async () => {
+      const goal = want ?? chat.items.length + 1;
+      while (current.current === chat && chat.next !== null && chat.items.length < goal) {
+        const r = await readPage(chat.id, chat.next);
+        chat.items = [...chat.items, ...r.items];
+        chat.next = r.next;
+        patch({ items: chat.items, next: chat.next });
       }
-    };
-    return read(state.next).then(
-      () => setState((s) => ({ ...s, busy: false })),
-      (e: unknown) => setState((s) => ({ ...s, moreError: whyOf(e), busy: false })),
-    ).then(() => count).finally(() => { reading.current = false; });
+    }).catch((e: unknown) => patch({ moreError: whyOf(e) })).then(() => {
+      chat.older = false;
+      patch({ busy: false });
+      return chat.items.length;
+    });
+    chat.queue = run;
+    return run;
   };
-  return { ...state, more };
+  return { ...view, more };
 }
 
 /** The Files card's refresh key: the chat's own signal plus the tab's images version. */
