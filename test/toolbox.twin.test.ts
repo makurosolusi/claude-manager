@@ -101,6 +101,17 @@ test("an older version sent back counts, and so does one of an archived tool, wh
   }
 });
 
+test("code sent back is refused as a later version of another tool too; an ordinary version is not", async () => {
+  sendBack();
+  expect(await propose("picture", a, OTHER, "2;\n")).toMatchObject({ version: 1 });
+  expect(await propose("picture", a, OTHER)).toEqual({ refused: expect.stringContaining("sent back as lines v1") });
+  expect(await propose("picture", a, OTHER, "3;\n")).toMatchObject({ version: 2 });
+  // Made and sent back in `a`, so it is nothing to `b`.
+  expect(await propose("sketch", b, OTHER, "2;\n")).toMatchObject({ version: 1 });
+  expect(await propose("sketch", b, OTHER)).toEqual({ id: "sketch", version: 2, sha256: expect.any(String) });
+  expect(logged).toEqual([]);
+});
+
 test("code sent back in another project neither blocks nor shows", async () => {
   sendBack();
   expect(await propose("picture", b, OTHER)).toEqual({ id: "picture", version: 1, sha256: expect.any(String) });

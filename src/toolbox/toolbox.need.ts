@@ -19,6 +19,8 @@ import { maskArgs } from "./toolbox.runs.ts";
 
 // Which tools agents miss, in their own words. Words of one project never reach another: a manager hears only what its
 // own project asked for, and at most that "another project" asked too.
+// Limit: a project is known by its folder. When a private one was renamed and a new folder takes its old path, what it
+// asked before it became private counts again.
 
 const WORDS_MAX = 200;
 /** Needs kept; past this the oldest go. */

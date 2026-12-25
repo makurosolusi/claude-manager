@@ -9,6 +9,7 @@ import { checkHistory, Refused } from "./toolbox.host.checks.ts";
 
 // Two tools of one project for the same thing, or with code sent back under another name. Tools of other projects are skipped without a word: nobody may learn
 // here that they exist.
+// Limit: code counts as the same only byte for byte; any changed byte or file name makes it new code for a reviewer.
 
 /** What the newest version of a tool made in `project` is for, and what to do instead; null when it stands in nobody's way. */
 function ownTool(id: string, project: string): { purpose: string; instead: string } | null {
@@ -51,12 +52,12 @@ function checkNoCopy(id: string, code: string, project: string, log: (line: stri
   }
 }
 
-/** Refuses a tool new to this project whose code was sent back here, or whose purpose nearly equals that of another one. */
+/** Refuses code sent back here as another tool, and a tool new to this project whose purpose nearly equals another one's. */
 export function checkNoTwin(id: string, purpose: string, files: Record<string, string>, project: string, log: (line: string) => void): void {
-  if (readHistory(id).events.some((e) => e.event === "created" && e.project === project)) return;
   const others = listTools().filter((t) => t !== id);
   const code = codeHash(files);
   for (const other of others) checkNoCopy(other, code, project, log);
+  if (readHistory(id).events.some((e) => e.event === "created" && e.project === project)) return;
   for (const other of others) {
     let twin: ReturnType<typeof ownTool> = null;
     try {
