@@ -14,12 +14,12 @@ export const VIEW_SAY = words(
 
 export const STATES_SAY = words(
   {
-    loading: "Loading managers…", stoppedByYou: "Host stopped by you", notRunning: "The manager host is not running", stayDown: "You stopped the host, so it stays down until you start it.",
+    loading: "Loading managers…", stoppedByYou: "Host stopped by you", notRunning: "The manager host is not running", stayDown: "No manager works or answers until you start it.",
     starting: "Starting…", startHost: "Start host", reload: "Reload", startFrom: "Start it from a terminal with", reconnecting: "Live updates paused. Reconnecting…",
     noneTitle: "No managers yet", noneLine: "Start one to plan work and hand it to helpers.", newManager: "New manager", readOnly: "Read-only here. Start managers from a terminal with",
   },
   {
-    loading: "Memuat manager…", stoppedByYou: "Anda menghentikan layanan latar aplikasi", notRunning: "Layanan latar aplikasi tidak berjalan", stayDown: "Anda menghentikannya, jadi tetap berhenti sampai Anda menjalankannya.",
+    loading: "Memuat manager…", stoppedByYou: "Anda menghentikan layanan latar aplikasi", notRunning: "Layanan latar aplikasi tidak berjalan", stayDown: "Tidak ada manager yang bekerja atau menjawab sampai Anda menjalankannya.",
     starting: "Menjalankan…", startHost: "Jalankan", reload: "Muat ulang", startFrom: "Jalankan dari terminal dengan", reconnecting: "Pembaruan langsung terhenti. Menyambung lagi…",
     noneTitle: "Belum ada manager", noneLine: "Mulai satu untuk merencanakan pekerjaan dan membaginya ke pembantu.", newManager: "Manager baru", readOnly: "Di sini hanya bisa melihat. Mulai manager dari terminal dengan",
   },
