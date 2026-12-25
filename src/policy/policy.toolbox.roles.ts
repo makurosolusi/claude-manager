@@ -10,7 +10,7 @@ import type { PolicyEnv, PolicyFs } from "./policy.types.ts";
 // Not seen: a file changed back or removed after the session loaded it, an agent given with `--agents`, managed settings.
 // Limits: this proves who judges, not what it was told. A brief or a lesson can still steer a reviewer; a refused permit
 // may be used by another agent with exactly the same words and folder within its short life; a script file that goes
-// online is not seen (policy.toolbox.verbs.ts).
+// online is not seen (policy.toolbox.online.ts).
 // Hook fast path: light imports only, the manifest as plain JSON.
 
 /** More folder entries than this under the agents folders and the role counts as shadowed. */

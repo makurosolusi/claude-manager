@@ -19,7 +19,7 @@ import { isVaultPath, readsVaultAfterCd } from "./policy.vault.ts";
 import { forgesOwnerRule, ownerRuleDeny } from "./policy.brain.ts";
 import { judgeToolbox } from "./policy.toolbox.ts";
 import { isAppConfig, isToolStore, shellWritesStore, storeDeny } from "./policy.toolbox.store.ts";
-import { fetchesWeb } from "./policy.toolbox.verbs.ts";
+import { fetchesWeb } from "./policy.toolbox.online.ts";
 import { answersApproval, changesProtection, deletesFolder, isBrainStore, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };

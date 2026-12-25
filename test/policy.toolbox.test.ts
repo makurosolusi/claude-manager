@@ -8,6 +8,7 @@ import { sha256 } from "../src/storage/json.file.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { judgedPermit, plainWords } from "../src/policy/policy.toolbox.ts";
 import { shellWritesStore } from "../src/policy/policy.toolbox.store.ts";
+import { fetchesWeb } from "../src/policy/policy.toolbox.online.ts";
 import type { HookInput, PolicySnapshot, Protect } from "../src/policy/policy.types.ts";
 import type { ToolboxReach } from "../src/toolbox/store.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -378,6 +379,10 @@ describe("the toolsmith and the reviewer", () => {
     `node -e 'require("http").get(u)'`, `python3 -c 'import http.client'`, `ruby -e 'Net::HTTP.get(u)'`, `ruby -ropen-uri -e 'puts URI.open(u).read'`, "perl -MLWP::Simple -e 'getprint(u)'", "perl -MNet::FTP -e 1",
     `php -r 'echo file_get_contents("http://a.example");'`, `php -r 'fsockopen("a", 80);'`, `python3 -c 'import os; os.system("curl a.example")'`, `python3 -c 'pd.read_csv("https://a.example/x.csv")'`,
     `perl -pe 's/x/get("http:")/e' f`, `perl -pe 's/a/b/; LWP::Simple::get("http://a")' f`, `node -e 's/1/get("http://a/")/1'`, `node -e 'fetch(u.replace("http:", "https:"))'`, `ruby -e 'gsub("a", "#{open("http://a")}")'`,
+    `node -e 'import("https://a.example/x.js")'`, "node --input-type=module -e 'await fetch(u)'", `bun -e 'import { get } from "node:https"; get(u)'`, `node -e 'net.connect(1)'`, `bun -e 'Bun.connect({})'`,
+    `node -e 'new WebSocket(u)'`, `bun -e 'globalThis["fetch"](u)'`, `node -e 'require("child_process").execSync("curl u")'`, `bun -e 'Bun.spawn(["sh", "-c", "wget u"])'`, `ruby -e 'puts \`curl u\`'`,
+    "python3 -c 'import aiohttp'", "python3 -c 'import os, json, requests as r'", "python3 -c 'from urllib.request import urlopen'", `python3 -c '__import__("socket")'`, "perl -MIO::Socket::INET -e 1", "ruby -rsocket -e 1",
+    `ruby -e 'require "net/http"'`, `php -r 'copy("https://a.example", "x");'`, `php -r 'curl_init($u);'`, "python3 - <<EOF\nimport requests\nEOF", "node <<'E'\nfetch(u)\nE", "bash <<E\ncurl u\nE", "python3 <<< 'import socket'", "trap 'curl u' EXIT",
   ])("online for the toolsmith: %s", (command) => {
     const got = run("toolsmith", command, open());
     expect([got.decision, got.rule]).toEqual(["deny", "role:toolsmith.web"]);
@@ -390,8 +395,23 @@ describe("the toolsmith and the reviewer", () => {
     "python3 -m unittest", "gem list", "apt list", "git remote", "git remote -v", "git submodule status", "git submodule", "git archive HEAD -o x.tar", "openssl dgst -sha256 a",
     "perl -pe 's/http:/https:/' f", "git constructor", "perl -pe 's#http://a#https://b#g; s{http:}{https:}' f", `node -e 'w(r("f").replace(/^http:/g, "https:"))'`, `python3 -c "import re; print(re.sub(r'http:', 'https:', open('f').read()))"`,
     `ruby -pe 'gsub(/http:/, "https:")' f`, `php -r 'echo str_replace("http:", "https:", $s);'`,
+    `node -e 'console.log("http://a".length)'`, "bun -e 'const net = 1 + 2; console.log(net)'", `python3 -c 'import json; print(json.dumps({"net": 1}))'`, `node -p 'require("./package.json").requests'`, `bun -e 'console.log("socket")'`,
+    `node -e 'console.log("http://a.example")'`, `bun -e 'new URL("https://a.example/x").host'`, `python3 -c 'from urllib.parse import quote; print(quote("http://a"))'`, `ruby -e 'puts ENV.fetch("HOME")'`, `node -e 'let requests = []; requests.push(1)'`,
+    `bun -e 'const fetch_count = 1; x.startsWith("https://")'`, `node -e 'import http from "./http"'`, `python3 - <<E\nprint("curl")\nE`, "cat <<E\nfetch(u)\nE", `bun -e 'console.log("curl is missing")'`, "git commit -m 'fix: import requests, fetch(u)'",
   ])("not online: %s", (command) => {
     expect(run("toolsmith", command, open()).decision).not.toBe("deny");
+  });
+
+  test("long code and nested commands are read quickly", () => {
+    const parts = ["find . -exec ", "import ", "import a, ", "execexec", "http://a ", "require(", "fetch", "a.b ", "run(\"", "   ", ";curl"];
+    for (const head of ["", "node -e '", "python3 <<E\n"]) {
+      for (const part of parts) {
+        const command = head + part.repeat((part.startsWith("find") ? 400 : 20_000) / part.length);
+        const start = performance.now();
+        fetchesWeb(input("toolsmith", "Bash", { command }));
+        expect([head, part, performance.now() - start < 500]).toEqual([head, part, true]);
+      }
+    }
   });
 
   test("they test a network tool without the web cap; running it, and others testing it, still need it", () => {
