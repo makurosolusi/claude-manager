@@ -2,17 +2,15 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { NeedsView, OwnerQuestion } from "../../needs/needs.types.ts";
 import { getJson } from "./api.client.ts";
 import { getSession } from "./api.write.ts";
-import { call } from "./managers.client.ts";
+import { hostDownLoad } from "./host.down.ts";
+import { call, ManagersApiError } from "./managers.client.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
-import { words } from "../../lang/lang.ts";
 
 // The page's one copy of the "Needs you" list: every badge, title and count reads it, so they show the same number. It is read again on a
 // `work` or browser event, on reconnect and when the tab becomes visible. It polls only while no event can arrive: the socket is down,
 // the last read failed, or the dashboard is read-only.
-
-const SAY = words({ down: "The host is not running" }, { down: "Host tidak berjalan" });
 
 export const NEEDS_PATH = "/api/needs";
 export const NEEDS_POLL_MS = 5000;
@@ -31,7 +29,8 @@ export interface NeedsState {
 }
 
 /** Injection points for tests; the app uses the defaults. */
-export interface NeedsStoreDeps { fetch?: () => Promise<NeedsView | { hostDown: true; error?: string }>; doc?: PollDoc; timers?: PollTimers; readOnly?: () => boolean }
+interface NeedsHostDown { hostDown: true; error?: string; hostStoppedByOwner?: boolean }
+export interface NeedsStoreDeps { fetch?: () => Promise<NeedsView | NeedsHostDown>; doc?: PollDoc; timers?: PollTimers; readOnly?: () => boolean }
 
 const EMPTY: NeedsState = { view: null, count: 0, error: null, fresh: false, allClear: false };
 let state = EMPTY;
@@ -64,7 +63,7 @@ export function subscribeNeeds(socket: ManagersSocket, listener: () => void, dep
 function start(socket: ManagersSocket, deps: NeedsStoreDeps): NonNullable<typeof running> {
   const doc = deps.doc ?? document;
   const readOnly = deps.readOnly ?? (() => getSession()?.token === null);
-  const fetchView = deps.fetch ?? (() => getJson<NeedsView | { hostDown: true; error?: string }>(NEEDS_PATH));
+  const fetchView = deps.fetch ?? (() => getJson<NeedsView | NeedsHostDown>(NEEDS_PATH));
   let live = true;
   let reading: Promise<void> | null = null;
   let again = false;
@@ -74,7 +73,7 @@ function start(socket: ManagersSocket, deps: NeedsStoreDeps): NonNullable<typeof
     try {
       const r = await fetchView();
       if (!live) return;
-      if ("hostDown" in r) publish(state.view, new Error(r.error ?? SAY().down));
+      if ("hostDown" in r) publish(state.view, new ManagersApiError("GET", NEEDS_PATH, 503, hostDownLoad(NEEDS_PATH, r.error ?? ""), true, r.hostStoppedByOwner === true));
       else publish(r, null);
     } catch (err) {
       if (live) publish(state.view, err instanceof Error ? err : new Error(String(err)));

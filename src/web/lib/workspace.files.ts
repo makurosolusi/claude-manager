@@ -2,6 +2,7 @@ import { words } from "../../lang/lang.ts";
 import { withQuery, type Query } from "./api.client.ts";
 import { whenFresh } from "./api.store.ts";
 import { getSession, loadSession, WRITE_WAIT_MS } from "./api.write.ts";
+import { hostDownLoad, isHostDownText } from "./host.down.ts";
 
 const BASE = "/api/workspace";
 
@@ -35,7 +36,7 @@ const SAY = words(
 /** A failed workspace files/changes call: HTTP status, the server's `code`, and the whole JSON body (`etag`, `count`, `conflicts`). */
 export class FilesError extends Error {
   constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly code?: string, readonly body: Record<string, unknown> = {}) {
-    super(SAY().request(method, path, status, serverMessage));
+    super(isHostDownText(serverMessage) ? serverMessage : SAY().request(method, path, status, serverMessage));
     this.name = "FilesError";
   }
 }
@@ -73,13 +74,17 @@ async function send(method: string, url: string, init: { json?: unknown; headers
   if (res.ok) return res;
   const err = (await res.json().catch(() => ({}))) as Record<string, unknown>;
   const hostDown = res.status === 503 || err.hostDown === true;
-  throw new FilesError(method, url, res.status, typeof err.error === "string" ? err.error : res.statusText, hostDown ? "host-down" : typeof err.code === "string" ? err.code : undefined, err);
+  const why = typeof err.error === "string" ? err.error : res.statusText;
+  throw new FilesError(method, url, res.status, method === "GET" && err.action === "start-host" ? hostDownLoad(url, why) : why, hostDown ? "host-down" : typeof err.code === "string" ? err.code : undefined, err);
 }
 
 export async function apiJson<T>(method: string, url: string, init?: Parameters<typeof send>[2]): Promise<T> {
-  const data = (await (await send(method, url, init)).json()) as T & { hostDown?: boolean; error?: string };
+  const data = (await (await send(method, url, init)).json()) as T & { hostDown?: boolean; error?: string; action?: string };
   // While the host is down the server answers 200 `{ hostDown: true }` to a GET.
-  if (data && typeof data === "object" && data.hostDown === true) throw new FilesError(method, url, 503, data.error ?? SAY().hostOff, "host-down", data);
+  if (data && typeof data === "object" && data.hostDown === true) {
+    const why = data.error ?? SAY().hostOff;
+    throw new FilesError(method, url, 503, data.action === "start-host" ? hostDownLoad(url, why) : why, "host-down", data);
+  }
   return data;
 }
 
