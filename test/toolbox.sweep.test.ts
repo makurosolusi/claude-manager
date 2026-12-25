@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { appendFileSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeDashboardKey } from "../src/telegram/telegram.dashkey.ts";
 import { archivedByHost, isArchived } from "../src/toolbox/rules.state.ts";
 import { appendEvent, readHistory } from "../src/toolbox/store.history.ts";
 import { historyStatePath, recordHistory } from "../src/toolbox/toolbox.history.state.ts";
@@ -157,8 +156,8 @@ const hostWith = (over: Partial<ToolboxHostDeps> = {}) => toolboxHost({ log, swe
 const tick = () => Bun.sleep(40);
 
 test("the host sweeps soon after its start and again later, and what it put away can be restored", async () => {
-  const key = writeDashboardKey();
-  const host = hostWith();
+  const key = "key-for-tests"; // test-only
+  const host = hostWith({ dashboardKey: key });
   try {
     ran("other", day(0));
     await tick();

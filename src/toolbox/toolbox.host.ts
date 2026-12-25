@@ -31,6 +31,8 @@ export const TOOLBOX_STOP_TIMEOUT_MS = 3_000;
 
 export interface ToolboxHostDeps {
   log: (line: string) => void;
+  /** This boot's; without it `tools.owner` refuses everybody. */
+  dashboardKey?: string;
   run?: typeof runTool;
   testMs?: number;
   sweepMs?: { first: number; every: number };
@@ -52,7 +54,7 @@ async function orRefused<T>(fn: () => Promise<T> | T): Promise<T | ToolRefusal> 
   }
 }
 
-export function toolboxHost({ log, run = runTool, testMs = TEST_MS, sweepMs }: ToolboxHostDeps) {
+export function toolboxHost({ log, dashboardKey, run = runTool, testMs = TEST_MS, sweepMs }: ToolboxHostDeps) {
   const active = new Map<string, { id: string; session: string; abort: AbortController; done: PromiseWithResolvers<void> }>();
   let stopping = false;
 
@@ -223,8 +225,8 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS, sweepMs }: T
     return need(args.argv, args.cwd, log);
   });
 
-  const ownerVerb: Handler<"tools.owner"> = (args) => orRefused(async () => {
-    await requireOwner(args);
+  const ownerVerb: Handler<"tools.owner"> = (args) => orRefused(() => {
+    requireOwner(dashboardKey, args);
     if (stopping) throw new Refused("the claude-manager host is stopping.");
     return archiveOrRestore(args);
   });

@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { writeDashboardKey } from "../src/telegram/telegram.dashkey.ts";
 import { offersFile, toolOffer } from "../src/toolbox/offer.ts";
 import { appendEvent, readHistory } from "../src/toolbox/store.history.ts";
 import { loadVersion } from "../src/toolbox/store.read.ts";
@@ -21,8 +20,9 @@ let b = "";
 let logged: string[] = [];
 let host: ReturnType<typeof newHost> | undefined;
 const log = (line: string) => void logged.push(line);
+const key = "key-for-tests"; // test-only
 const newHost = (sweepMs?: { first: number; every: number }) => toolboxHost({
-  log, sweepMs, run: async () => ({ kind: "ran", exitCode: 0, stdout: "hi", stderr: "", truncated: false, timedOut: false, ms: 1, survivors: [] }),
+  log, sweepMs, dashboardKey: key, run: async () => ({ kind: "ran", exitCode: 0, stdout: "hi", stderr: "", truncated: false, timedOut: false, ms: 1, survivors: [] }),
 });
 
 beforeEach(() => {
@@ -166,7 +166,6 @@ test("when it cannot be known what is trusted, the old offers go", () => {
 });
 
 test("the host keeps the offers true: at its start and after every verb that changes a history", async () => {
-  const key = writeDashboardKey();
   reviewed("good", { cwd: a });
   host = newHost();
   expect(list()).toHaveLength(1);

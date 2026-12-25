@@ -16,17 +16,16 @@ import { makeTool, manifestOf, permit, projectDir, recordEvent } from "./toolbox
 const ctx = useTempHome();
 const open = { onClose: () => {} };
 let cwd = "";
-let key = "";
+const key = "key-for-tests"; // test-only
 let hold: Promise<void> | undefined;
 let started = 0;
 let host: ReturnType<typeof toolboxHost>;
 
 beforeEach(() => {
   cwd = projectDir(ctx.home);
-  key = writeDashboardKey();
   hold = undefined;
   started = 0;
-  host = toolboxHost({ log: () => {}, run: async (): Promise<ToolRunResult> => {
+  host = toolboxHost({ log: () => {}, dashboardKey: key, run: async (): Promise<ToolRunResult> => {
     started++;
     await hold;
     return { kind: "ran", exitCode: 0, stdout: "hi", stderr: "", truncated: false, timedOut: false, ms: 1, survivors: [] };
@@ -44,9 +43,8 @@ const run = () => {
 
 test("without this boot's dashboard key nothing happens, also over the socket", async () => {
   expect(HOST_VERBS).toContain("tools.owner");
-  const old = key;
-  key = writeDashboardKey();
-  for (const bad of [undefined, "", "wrong", old, 7 as never]) {
+  const inFile = writeDashboardKey(); // not the one this host holds
+  for (const bad of [undefined, "", "wrong", inFile, 7 as never]) {
     for (const action of ["archive", "restore"] as const) {
       await expect(owner(action, { key: bad })).rejects.toMatchObject({ exitCode: 403, code: "dashboard-only", message: "only the owner decides that, on the Tools page" });
     }
@@ -63,11 +61,9 @@ test("without this boot's dashboard key nothing happens, also over the socket", 
   expect(events()).toEqual(["created", "archived"]);
 });
 
-test("no key file: nobody passes", async () => {
-  const other = join(ctx.app, "telegram", "dashboard.key");
-  await Bun.file(other).delete();
-  await expect(owner("archive")).rejects.toThrow("only the owner");
-  await expect(owner("archive", { key: undefined })).rejects.toThrow("only the owner");
+test("a host without a key lets nobody pass, whatever the file says", async () => {
+  host = toolboxHost({ log: () => {} });
+  for (const bad of [undefined, "", key, writeDashboardKey()]) await expect(owner("archive", { key: bad })).rejects.toThrow("only the owner");
 });
 
 test("archive and restore, each once however often it is asked, by the owner", async () => {

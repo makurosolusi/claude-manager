@@ -1,7 +1,7 @@
 import { maskText } from "../claude/secret.mask.ts";
 import { CliError } from "../cli.error.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
-import { keyMatches, readDashboardKey } from "../telegram/telegram.dashkey.ts";
+import { keyMatches } from "../telegram/telegram.dashkey.ts";
 import { isArchived } from "./rules.state.ts";
 import { appendEvent } from "./store.history.ts";
 import { ID_RE } from "./store.paths.ts";
@@ -12,16 +12,16 @@ import type { ToolsVerbs } from "./toolbox.host.types.ts";
 import { maskArgs } from "./toolbox.runs.ts";
 
 // What only the owner decides about a tool. The proof is this boot's dashboard key, as for the owner's Telegram verbs:
-// the dashboard server reads it from the file the host wrote, and the guard keeps agents away from that file.
+// the dashboard server reads it from the file the host wrote, and the guard keeps agents away from that file. The host
+// compares with the key it holds itself, as the file may still have the last boot's.
 
 type OwnerArgs = ToolsVerbs["tools.owner"]["args"];
 
 const DASHBOARD_ONLY_STATUS = 403;
 const NAME_MAX = 40;
 
-/** Throws 403 unless the call carries the dashboard key; without a key file nobody passes. */
-export async function requireOwner(args: Partial<OwnerArgs> | undefined): Promise<void> {
-  const key = await readDashboardKey();
+/** Throws 403 unless the call carries `key`, the one this host made at its start; without one nobody passes. */
+export function requireOwner(key: string | undefined, args: Partial<OwnerArgs> | undefined): void {
   if (!key || !keyMatches(key, args?.key)) {
     throw new CliError("only the owner decides that, on the Tools page", DASHBOARD_ONLY_STATUS, "invalid", "dashboard-only");
   }
