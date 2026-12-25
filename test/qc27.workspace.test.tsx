@@ -53,11 +53,14 @@ describe("a chat that takes over", () => {
     expect(full).not.toContain("unavailable");
     expect(takeoverTurn(old, "lost").text).toStartWith("[claude-manager] You are taking over as manager of shop; the previous session e670070f is unavailable.");
   });
-  test("he reads one plain line; the long text waits behind Show more", () => {
-    expect(card(takeoverTurn(old, "full").text)).toEndWith("This chat took over from the last one. Show more");
-    const lost = card(takeoverTurn(old, "lost").text);
-    expect(lost).toEndWith("This chat took over from the last one. Show more");
-    expect(lost).not.toContain("unavailable");
+  test("he reads one plain line; the long text waits behind Details", () => {
+    for (const why of ["full", "lost"] as const) {
+      const shown = card(takeoverTurn(old, why).text);
+      const before = shown.slice(0, shown.indexOf(" Details "));
+      expect(before).toStartWith("This chat took over from the last one.");
+      expect(before).not.toContain("unavailable");
+      expect(before).not.toContain("Take over from");
+    }
   });
 });
 

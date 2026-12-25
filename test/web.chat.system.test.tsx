@@ -6,6 +6,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { failoverNote } from "../src/host/connection.failover.ts";
 import { approvalNoticeText } from "../src/host/manager.permission.ts";
 import { markMessage } from "../src/control/message.mark.ts";
+import { watchText } from "../src/host/workers.text.ts";
+import { clashNote } from "../src/since/since.host.ts";
 import { SystemMessage } from "../src/web/components/chat.system.tsx";
 import { CompactedDivider } from "../src/web/components/chat.system.cards.tsx";
 import { approvalIdsInChat, classifySystemMessage, isForManager } from "../src/web/lib/chat.system.ts";
@@ -216,6 +218,28 @@ describe("SystemMessage", () => {
     } finally {
       setCurrentLang("en");
     }
+  });
+  test("a notice says what happened in plain words, one row each, with the original under Details", () => {
+    const FILE = "/Users/x/Projects/shop/test/web.ideas.read.test.ts";
+    const clash = clashNote({ file: FILE, taskIds: [] }, ["helper coder (a1b2c3d4e5f60718)", "helper tester (b7c8d9e0f1a2b3c4)"]);
+    const line = watchText({ rid: "r-a1b2c3d4", type: "tester", elapsedMin: 10, expectedMin: 40, detail: 'long-cmd "bun test" 6m', suggest: "check the link" });
+    const out = html(`${clash}\n\n${line}`);
+    expect(out).toContain('aria-label="Notice from claude-manager"');
+    expect(out.match(/data-kind=/g)).toHaveLength(2);
+    expect(out).toContain(">Two helpers are changing the same file</p>");
+    expect(out).toContain(">tester has worked 10 of 40 minutes</p>");
+    expect(out).toContain(">web.ideas.read.test.ts</span>");
+    expect(out).toContain("Handled by the manager");
+    expect(out.match(/<details(?![^>]* open="")/g)).toHaveLength(2);
+    expect(out.replaceAll("&quot;", '"')).toContain(line);
+    expect(out).not.toContain(">Notice<");
+  });
+  test("a known helper opens its panel; hostile text stays text", () => {
+    const line = watchText({ rid: "r-a1b2c3d4", type: "tester", elapsedMin: 1, expectedMin: 2, detail: "hang: no output 9m", suggest: "x" });
+    const workers = [{ taskId: "t1", agentId: "a1b2c3d4e5", type: "tester" }] as never;
+    expect(html(line, { role: "notice", ctx: { workers, onOpenWorker: () => {} } })).toMatch(/<button[^>]*aria-label="Open tester"/);
+    expect(html(line, { role: "notice" })).not.toContain("Open tester");
+    expect(html("[claude-manager] <img src=x onerror=alert(1)>")).not.toContain("<img");
   });
   test("plain text keeps the old centred line", () => {
     expect(html("just text")).toContain("just text");
