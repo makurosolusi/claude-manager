@@ -1,0 +1,119 @@
+# Tools: an audit page and a shared toolbox (T-1434)
+
+Designed by the architect, decided by the manager on 2026-12-25. Nothing here was run yet.
+
+## What the owner asked
+He cannot see or audit the tools his agents have. He wants a page that groups them by function and shows new ones, and tools that agents can make, update and retire for every project without waiting for a release, looked after by a built-in agent. Nothing hidden: what a tool does, who normally uses it, its whole history. A tool becomes a product default only after a deep review by this project's manager.
+
+## Decisions
+- **Page:** Team › Tools. Not a new sidebar item, not Settings › Claude Code (that is for editing config).
+- **One registry in code.** Every tool has a group, plain words in English and Indonesian, and its reach. A test fails when a tool lacks them or an entry is stale, so the page cannot fall behind.
+- **Agents reach the toolbox through the CLI** (`claude-manager tools ...`). Workers have no `mcp__cm`; the CLI costs no standing context and the hook already judges each call. Rejected: one MCP tool per toolbox tool (each description is an injection surface and context cost), Claude Skill folders (a description in every session, and `allowed-tools` grants instead of limits). Export as a Skill can come later.
+- **New role `toolsmith`**, without web access, so an injected page never reaches the author of a tool.
+- **A tool only for a need seen twice** or in two projects. Workers record a need in words, never code.
+- **Approval (owner, 2026-12-25):** a tool that can delete, send out or use a secret is shared with all projects only after his one yes. Safe tools are shared after tests and an independent review.
+  - Network access counts as "send out". Changing project files counts as "delete", because the system cannot tell them apart.
+  - A new version asks again only when it reaches further than what he approved; until then the approved version stays live.
+  - Where a computer cannot confine a script (Windows, Linux without `bwrap`), every tool counts as risky and needs his yes. This follows from his rule; he is not asked again.
+- **Reach is never the author's word alone:** the union of the declaration, a scan of the code and the reviewer's own list, and the runner grants only that set.
+- **Delete is an archive** that can be undone. Every change is a new version; going back is one click.
+
+## Phase 1: the audit page
+Useful alone, no migration.
+
+### Shared types
+`src/tools/tools.types.ts`, byte for byte (two branches add the same file):
+
+```ts
+/** What a tool can do at most: look, change things here, send something out, or do what cannot be undone. */
+export type Reach = "reads" | "changes" | "sends" | "permanent";
+
+export const TOOL_GROUPS = ["chat", "tasks", "memory", "files", "commands", "web", "communication", "team", "schedule", "protection", "devices", "voice", "skills", "other"] as const;
+export type ToolGroup = (typeof TOOL_GROUPS)[number];
+
+export type ToolOrigin = "claude-code" | "cm" | "mcp" | "skill";
+export interface ToolWords { en: string; id: string }
+
+/** One tool as the registry describes it; `name` is what the agent calls. */
+export interface ToolEntry { name: string; origin: "claude-code" | "cm"; group: ToolGroup; does: ToolWords; reach: Reach[] }
+
+/** One row of `GET /api/tools`. `does` and `reach` are null for a tool nobody described yet. */
+export interface ToolRow {
+  name: string;
+  origin: ToolOrigin;
+  /** The MCP server it comes from, for origin "mcp". */
+  server?: string;
+  group: ToolGroup;
+  does: ToolWords | null;
+  reach: Reach[] | null;
+  roles: { name: string; access: "yes" | "ask" | "no" }[];
+  /** The very text the agent is given about the tool, and the names of its inputs, when we know them. */
+  told?: string;
+  inputs?: string[];
+  isNew: boolean;
+}
+
+/** One row of `GET /api/tools/use`: real use, from the recorded calls. */
+export interface ToolUse {
+  name: string;
+  total: number;
+  last30: number;
+  lastAt: string;
+  byAgent: { name: string; n: number }[];
+  byProject: { name: string; n: number }[];
+}
+export interface ToolUseReply { since: string | null; tools: ToolUse[] }
+
+/** `GET /api/tools/recent?name=`: the last calls of one tool, newest first (20 at most). */
+export interface ToolCall { at: string; agent: string; project: string; session: string }
+```
+
+`GET /api/tools` answers `ToolRow[]`. `PUT /api/tools/seen` (owner only) saves the current names in `tools-seen.json` `{ v: 1, names, at }`.
+
+### Rules
+- Usage: `tool_calls` by name, session and agent, joined to `agents.agent_type`, `sessions.main_agent` and the project. Start date from `MIN(ts)`. Measured on the real 121k rows: grouping takes under 0.4 s; it has its own route so the list never waits for it.
+- Roles: `tools`/`disallowedTools` (`mcp__cm` covers the whole server), then the policy cells, then the fixed worker denies (`policy.eval.ts:154-166`).
+- New: a missing seen file means nothing is new. Opening the page saves the names; the marks stay for that visit.
+- A tool without a description (another MCP server, a new Claude Code tool) shows under "Not described yet", never hidden. Other MCP servers show only names seen in use: we never start a server to ask it.
+- Private projects and privacy mode hide names as on the other pages.
+
+### Page
+- Desktop: a summary line ("70 tools, 2 new, 12 unused; recorded since 14 Oct"), search, filters (origin, reach, role, new, unused). Sections by function; a row shows name in plain words, purpose, reach, who may use it, use. A side panel shows the text the agent is given, inputs, who used it and the last 20 uses with a link to the chat.
+- Phone: search, one row of filter chips, folding groups, two-line cards, full-screen detail. No table.
+- Nothing asks the owner to do anything. A quiet "2 new" beside the tab.
+
+### Tasks
+| Part | Files |
+|---|---|
+| Server | `src/tools/**`, `src/db/tools.repository.ts`, `src/server/tools.api.ts`, `src/server/api.routes.ts`, `src/control/ops.catalog.ts` (`tools.list`), tests `tools.registry`, `tools.repository`, `tools.access`, `tools.api` |
+| Page | `src/web/pages/tools.page.tsx`, `src/web/components/tools.*.tsx`, `src/web/lib/tools.*.ts`, `src/web/lib/shell.routes.ts`, `src/web/app.routes.tsx`, `src/web/components/shell.section.tabs.tsx`, `src/web/lib/palette.words.ts`, `src/control/open.links.ts`, `src/features/features.registry.ts`, `docs/dashboard.md`, `changes/tools-page.new.md`, test `web.tools` and the navigation tests |
+
+## Phase 2: store and runner
+Trial of confinement first (`sandbox-exec` on macOS, also inside an already confined process; `bwrap` on Linux); stop and rethink if it fails. Then `src/toolbox/` (store, runner, confinement, scan), `src/commands/tools.command.ts`, reach in the policy hook, the store path among the protected files. Drafts only, used in the project where they were born.
+
+A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
+```ts
+// tool.json
+{ v: 1, id, version, purpose: { en, id }, group, usedBy: string[], args, timeoutS,
+  reach: { project: "none" | "read" | "change", network: boolean, hosts: string[], secrets: string[] } }
+// history.jsonl, append-only: created tested reviewed approved shared rolled-back archived restored candidate
+{ at, id, version, event, by: { agentType, managerId, device }, project, why, sha256, reach, ok? }
+```
+
+## Phase 3: sharing
+`toolsmith`, propose and review gate, the approval card, needs, up to three fitting tools offered to a worker at its start, unused tools archived, near-duplicates flagged.
+
+## Phase 4: product defaults and linked devices
+Do not block it now: unique ids, content hashes, no absolute paths, a device id in the history. A received tool passes the gate again.
+
+## Threats
+| Threat | Answer |
+|---|---|
+| A web page talks a worker into planting a tool | Needs are words only; only `toolsmith` may propose and only `reviewer` may judge, by `agent_type` in the hook |
+| The author plays down the reach | The runner blocks it; scan and reviewer only widen |
+| A tool does more than its agent may | Its reach is added to the caller's capabilities; the strictest cell wins |
+| Code changed after the review | Verdict and approval are tied to the SHA-256; `run` refuses a mismatch |
+| A secret or client data inside | The market scrub refuses secrets, home paths and emails; the reviewer checks for client names |
+| A tool's output carries orders | Capped and labelled as data; reduced, not removed |
+
+Not enforceable, said on the page: another script of the same user account could forge a record; only network on or off is enforced, not single hosts, so the approval says "can send anything it can read".
