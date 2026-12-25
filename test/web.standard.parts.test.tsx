@@ -100,6 +100,22 @@ describe("popover keys", () => {
     enterPanel(empty.el, null);
     expect(empty.focused).toEqual(["panel"]);
   });
+  test("on a touch screen a text field is not focused, so no keyboard comes up", () => {
+    const focused: string[] = [];
+    const first = { matches: (s: string) => s.startsWith("textarea"), focus: () => focused.push("field") };
+    const el = { querySelector: (s: string) => (s.startsWith("[role=menu]") ? null : first), contains: () => false, focus: () => focused.push("panel") } as unknown as HTMLElement;
+    enterPanel(el, null, true);
+    enterPanel(el, null, false);
+    expect(focused).toEqual(["panel", "field"]);
+  });
+  test("a radio button keeps its arrow keys, so they choose as usual", () => {
+    const p = panel(2);
+    const radio = { matches: (s: string) => s === "input[type=radio]" } as unknown as Element;
+    const a = key("ArrowDown");
+    panelKey(a.e, p.el, radio);
+    expect(a.seen.prevented).toBe(false);
+    expect(p.focused).toEqual([]);
+  });
   test("arrows, Home and End move between entries and stop the page from scrolling", () => {
     const p = panel(3);
     for (const [k, at] of [["ArrowDown", 0], ["ArrowUp", 0], ["Home", 2], ["End", 0]] as const) {
