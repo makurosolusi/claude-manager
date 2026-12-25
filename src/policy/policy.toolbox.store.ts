@@ -9,7 +9,7 @@ import type { HookInput, PolicyResult } from "./policy.types.ts";
 
 // No agent writes the tool store or the app's config.json: which paths those are, and which shell calls could write there.
 // One rule for every program: a call that names them in its own words, code or stdin is refused unless it is a known
-// reader in a reading form. Limits: a path put together at run time, a script file, and a link that existed before are not seen.
+// reader in a reading form. Limits: a path put together at run time, a script file, and a link (`ln -s ~ /tmp/x`) are not seen.
 // Hook fast path: light imports only.
 
 export const SHELLS = ["Bash", "Monitor", "PowerShell"];
