@@ -1,13 +1,14 @@
 import { AlertTriangle } from "lucide-react";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { FailurePanel, type Failure } from "@/components/managers.failure.tsx";
+import { OTHERS_SAY } from "@/components/managers.more.words.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { SelfWorkMeter } from "@/components/selfwork.meter.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
-import { fmtProject, plural } from "@/lib/format.ts";
+import { fmtInt, fmtProject } from "@/lib/format.ts";
 import { sessionTitle } from "@/lib/session.title.ts";
 import { continueOf, outsideWhere } from "@/lib/managers.list.ts";
 import type { SelfWork } from "@/lib/selfwork.ts";
@@ -31,9 +32,10 @@ interface Props {
 export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue }: Props) {
   if (others.length === 0) return null;
   const failed = fail ? others.find((o) => o.sessionId === fail.sessionId) : undefined;
+  const t = OTHERS_SAY();
   return (
     <section aria-labelledby="others-h" className="flex flex-col gap-2">
-      <h2 id="others-h" className="text-sm font-semibold">Sessions outside the dashboard</h2>
+      <h2 id="others-h" className="text-sm font-semibold">{t.title}</h2>
       {fail && <FailurePanel fail={fail} busy={busyId !== null} onSuspend={(id) => failed && onContinue(failed, { suspend: id })} onFork={failed && (() => onContinue(failed, { forceFork: true }))} />}
       <ul className="divide-y rounded-lg border">
         {others.map((o) => {
@@ -45,12 +47,12 @@ export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue
                 <span className="truncate font-mono text-xs text-muted-foreground">{fmtProject(o.cwd)}</span>
                 <span className="text-xs text-muted-foreground">{outsideWhere(o)} · <RelativeTime iso={o.lastTs} /></span>
                 {work?.[o.sessionId] && <SelfWorkMeter work={work[o.sessionId]} />}
-                {!!o.stalledWorkers && <span><ToneBadge tone="warning" icon={AlertTriangle}>{plural(o.stalledWorkers, "helper")} stalled</ToneBadge></span>}
+                {!!o.stalledWorkers && <span><ToneBadge tone="warning" icon={AlertTriangle}>{t.stalled(fmtInt(o.stalledWorkers), o.stalledWorkers === 1)}</ToneBadge></span>}
                 {canWrite && <span className="mt-1 max-w-prose text-xs text-muted-foreground">{act.help}</span>}
               </span>
               {canWrite && (
                 <Button size="sm" variant="outline" disabled={busyId === o.sessionId} onClick={() => onContinue(o)} className="min-h-11 w-full sm:min-h-0 sm:w-auto">
-                  {busyId === o.sessionId ? "Working…" : act.label}
+                  {busyId === o.sessionId ? t.working : act.label}
                 </Button>
               )}
             </li>
