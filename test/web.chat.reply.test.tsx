@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { ActiveBody } from "../src/web/components/workspace.active.body.tsx";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { SentText } from "../src/web/components/pointing.chip.tsx";
 import { replyToPart } from "../src/web/components/selection.toolbar.tsx";
@@ -139,6 +143,32 @@ describe("the pending reply", () => {
       setReply("c1", null);
       expect(takeReply("c1", `${block}ship it`, "")).toBe("ship it");
       expect(replyBlock(getReply("c1")!)).toBe(block);
+    }
+  });
+});
+
+describe("retrying a failed message in the chat", () => {
+  test("drops the pending copy of its reply before it goes out again", async () => {
+    const restoreDom = installTinyDom();
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      setReply("c1", ref);
+      const retried: (ReplyRef | null)[] = [];
+      const failed = { key: "p1", text: `${replyBlock(ref)}ship it`, error: "offline" };
+      const data = {
+        s: { view: view() }, act: { earlier, actions: {} }, scroll: { ref: { current: null }, atBottom: true, jump: noop, follow: noop },
+        out: { pending: [failed], retry: () => retried.push(getReply("c1")), dismiss: noop }, locator: { clearNote: noop }, board: {},
+        paths: {}, standing: false,readOnly: false, deviceNames: {}, hidePaths: false, setFill: noop, setStopped: noop,
+      };
+      const facts = { startup: null, empty: false, central: false, turnRuns: false, cards: { approvals: [], requests: [] }, canSend: true };
+      flushSync(() => root.render(<ActiveBody manager={{ id: "c1", transcriptPath: null, restarts: [] } as never} data={data as never} facts={facts as never} over={null} />));
+      press(box, "Try again");
+      expect(retried).toEqual([null]);
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20); // React's scheduler looks at `window` once after the last unmount
+      restoreDom();
     }
   });
 });
