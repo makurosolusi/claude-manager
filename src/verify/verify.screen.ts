@@ -6,12 +6,14 @@ import type { Clearing, ReportRecord, ReportStatus } from "./verify.types.ts";
 // picture of it. It is a need of its own, next to the other reasons to verify; a record is resolved when both are cleared.
 
 const UI_FILE = /\.(?:tsx|jsx|vue|svelte|css|scss|less|html)$/i;
-/** Tests, stories and docs draw no screen of the product. */
-const NO_SCREEN = /(?:^|\/)(?:tests?|__tests__|__mocks__|fixtures|stories|docs?)\/|\.(?:test|spec|stories)\.[^/]+$/i;
+/** Tests, stories and docs draw no screen of the product. `docs`, `stories` and `fixtures` only at the top: deeper they name product pages. */
+const NO_SCREEN = /(?:^|\/)(?:tests?|__tests__|__mocks__)\/|^(?:docs?|stories|fixtures)\/|\.(?:test|spec|stories)\.[^/]+$/i;
 const SCRATCH = /^(?:\/private)?(?:\/tmp|\/var\/folders)\//;
 const PICTURE = /\.(?:png|jpe?g|webp)$/i;
-/** A review that sends the work back; "no FAIL", "0 FAIL" and the "PASS/FAIL/NOT RUN" legend do not. */
-const SENT_BACK = /\bCHANGES REQUIRED\b|(?<!\b(?:no|No|0|zero) )(?<!PASS\/)\bFAIL\b/;
+/** A count of none ("no FAIL", "FAIL: 0") and the "PASS/FAIL/NOT RUN" legend say nothing went wrong. */
+const NOTHING_WRONG = /PASS\s*\/\s*FAIL(?:\s*\/\s*NOT RUN)?|\b(?:no|No|0|zero) (?:FAIL(?:ED)?|NOT RUN)\b|\b(?:FAIL(?:ED)?|NOT RUN)\s*[:=]?\s*0(?=\s*(?:[,.;|)\]]|$))/gm;
+/** A review that sends the work back or did not look at everything. */
+const SENT_BACK = /\bCHANGES REQUIRED\b|\bFAIL(?:ED)?\b|\bNOT RUN\b/;
 
 /** True when some edited file draws the screen. Paths inside `cwd` are judged relative to it. */
 export function changesScreen(files: string[], cwd: string, status: ReportStatus | null): boolean {
@@ -31,7 +33,10 @@ export function lookOf(events: TraceEvent[]): string | null {
 }
 
 /** A reviewer's or tester's report that does not send the work back. */
-export const approves = (status: ReportStatus | null, report: string): boolean => status !== "FAILED" && status !== "BLOCKED" && !SENT_BACK.test(report);
+export const approves = (status: ReportStatus | null, report: string): boolean => status !== "FAILED" && status !== "BLOCKED" && !SENT_BACK.test(report.replace(NOTHING_WRONG, ""));
+
+/** A later check or look may still clear it: open, or given up on by the gate (`owner-notified`), which is no clearing. */
+export const pending = (r: ReportRecord): boolean => r.need === "verify" && (!r.resolved || r.resolved.how === "owner-notified");
 
 /** The screen still has to be looked at. */
 export const screenOpen = (r: ReportRecord): boolean => !!r.screen && !r.cleared?.screen;

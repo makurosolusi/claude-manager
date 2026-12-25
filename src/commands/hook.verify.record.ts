@@ -6,7 +6,7 @@ import { extractClaims, parseStatus } from "../verify/verify.claims.ts";
 import { labelOf, masked, maskChecks } from "../verify/verify.label.ts";
 import { checkClaims, filesOf } from "../verify/verify.match.ts";
 import { classifyRisk, modelFamily, needsVerify, spotCheck } from "../verify/verify.risk.ts";
-import { approves, changesScreen, clearNeed, lookOf, otherOpen, screenOpen } from "../verify/verify.screen.ts";
+import { approves, changesScreen, clearNeed, lookOf, otherOpen, pending, screenOpen } from "../verify/verify.screen.ts";
 import { listRecords, readRecord, writeRecord } from "../verify/verify.store.ts";
 import { noteReport, noteReverts, spotRate, trackLevel, TRACK_BRIEF_CHARS } from "../verify/verify.track.ts";
 import { type ReportRecord, RID_RE, ridOf } from "../verify/verify.types.ts";
@@ -44,7 +44,7 @@ export function resolveReviews(r: ReportRecord, brief: string): void {
   if (!REVIEW_ROLES.includes(r.role) || !r.model || r.status !== "DONE" || r.checks.some((c) => c.verdict === "contradicted")) return;
   for (const rid of new Set(brief.toLowerCase().match(RID_RE) ?? [])) {
     const cited = rid === r.rid ? null : readRecord(r.key, rid);
-    if (!cited || cited.resolved || cited.need !== "verify" || !otherOpen(cited) || !cited.model || modelFamily(cited.model) === modelFamily(r.model)) continue;
+    if (!cited || !pending(cited) || !otherOpen(cited) || !cited.model || modelFamily(cited.model) === modelFamily(r.model)) continue;
     writeRecord(clearNeed(cited, "other", { how: "review", at: r.at, ref: r.rid }));
   }
 }
@@ -52,13 +52,15 @@ export function resolveReviews(r: ReportRecord, brief: string): void {
 /** Roles whose own look at a picture counts for the reports their brief cites. */
 const LOOK_ROLES: readonly string[] = ["reviewer", "tester"];
 
-/** A reviewer or tester that opened a picture and did not send the work back meets the screen need of the cited reports. */
+/** A reviewer or tester that opened a picture and did not send the work back meets the screen need of the cited reports and of every earlier one. */
 export function resolveLooks(r: ReportRecord, brief: string, report: string, events: TraceEvent[]): void {
   if (!LOOK_ROLES.includes(r.role) || !approves(r.status, report) || r.checks.some((c) => c.verdict === "contradicted") || !lookOf(events)) return;
-  for (const rid of new Set(brief.toLowerCase().match(RID_RE) ?? [])) {
-    const cited = rid === r.rid ? null : readRecord(r.key, rid);
-    if (!cited || cited.resolved || !screenOpen(cited)) continue;
-    writeRecord(clearNeed(cited, "screen", { how: "review", at: r.at, ref: r.rid }));
+  const rids = new Set(brief.toLowerCase().match(RID_RE) ?? []);
+  const others = listRecords(r.key).filter((x) => x.rid !== r.rid); // oldest first
+  const newest = others.filter((x) => rids.has(x.rid)).at(-1);
+  if (!newest) return;
+  for (const x of others) {
+    if (x.at <= newest.at && pending(x) && screenOpen(x)) writeRecord(clearNeed(x, "screen", { how: "review", at: r.at, ref: r.rid }));
   }
 }
 

@@ -5,7 +5,7 @@ import { readTrace, type TraceEvent } from "../supervise/worker.trace.ts";
 import { uncheckedLabel } from "./verify.label.ts";
 import { type CheckClass, evidenceOf, failed, inClass, passed } from "./verify.match.ts";
 import { releaseClears } from "./verify.release.ts";
-import { clearNeed, lookOf, otherOpen, screenOpen } from "./verify.screen.ts";
+import { clearNeed, lookOf, otherOpen, pending, screenOpen } from "./verify.screen.ts";
 import { noteOutcome } from "./verify.track.ts";
 import { listRecords, readManagerTranscript, verifyDir, writeRecord } from "./verify.store.ts";
 import { GATE_FEEDBACK_PREFIX, ridOf, type ReportRecord, type ResolveHow, UNVERIFIED_RE } from "./verify.types.ts";
@@ -138,46 +138,47 @@ function addUnchecked(key: string, records: ReportRecord[], transcript: string |
 export function openRecords(key: string, o: { transcript: string | null; reply: string; now?: number; budget?: number }): ReportRecord[] {
   const now = o.now ?? Date.now();
   const all = listRecords(key);
-  const open = [...all, ...addUnchecked(key, all, o.transcript, now)].filter((r) => r.need === "verify" && !r.resolved);
-  if (!open.length) return [];
+  const waiting = [...all, ...addUnchecked(key, all, o.transcript, now)].filter(pending);
+  if (!waiting.length) return [];
   const size = fileSize(o.transcript);
   const byOffset = new Map<number, TraceEvent[]>();
   let budget = o.budget ?? GATE_READ_BUDGET_BYTES;
   let skipped = 0;
-  const eventsFrom = (offset: number): TraceEvent[] => {
+  /** Null when the read budget does not reach that far back. */
+  const eventsFrom = (offset: number): TraceEvent[] | null => {
     if (!o.transcript || size <= offset) return [];
     if (!byOffset.has(offset)) {
-      if (size - offset > budget) {
-        skipped++;
-        return [];
-      }
+      if (size - offset > budget) return null;
       budget -= size - offset;
       byOffset.set(offset, traceEvents(o.transcript, offset));
     }
     return byOffset.get(offset)!;
   };
-  // Newest first (largest offset = shortest read), so the read budget covers as many records as it can. A picture
-  // opened after a newer report was also opened after every older one, so it is carried down the list.
+  // Open ones before given-up ones, each newest first (largest offset = shortest read), so the read budget covers as
+  // many open records as it can. A picture opened after a report was also opened after every older one.
   const updated = new Map<string, ReportRecord>();
   const at = new Date(now).toISOString();
-  let look: string | null = null;
-  for (const r of [...open].sort((a, b) => b.mgrOffset - a.mgrOffset)) {
-    const events = eventsFrom(r.mgrOffset);
-    look ??= lookOf(events);
+  let look: { ref: string; offset: number } | null = null;
+  for (const r of [...waiting].sort((a, b) => Number(!!a.resolved) - Number(!!b.resolved) || b.mgrOffset - a.mgrOffset)) {
+    const read = eventsFrom(r.mgrOffset);
+    if (!read && !r.resolved) skipped++;
+    const events = read ?? [];
+    const ref = lookOf(events);
+    if (ref && (!look || r.mgrOffset > look.offset)) look = { ref, offset: r.mgrOffset };
     const res = resolutionOf(r, events, o.reply);
-    if (!res && failedCheckOf(r, events)) noteOutcome(r, "wrong", "check", at);
+    if (!res && !r.resolved && failedCheckOf(r, events)) noteOutcome(r, "wrong", "check", at);
     let next = r;
-    if (res?.how === "labelled-unverified") next = { ...r, resolved: { ...res, at } };
+    if (res?.how === "labelled-unverified") next = r.resolved ? r : { ...r, resolved: { ...res, at } };
     else {
       if (res && otherOpen(r)) next = clearNeed(next, "other", { ...res, at });
-      if (look && screenOpen(next)) next = clearNeed(next, "screen", { how: "check", ref: look, at });
+      if (look && r.mgrOffset <= look.offset && screenOpen(next)) next = clearNeed(next, "screen", { how: "check", ref: look.ref, at });
     }
     if (next === r) continue;
     writeRecord(next);
     updated.set(r.rid, next);
   }
   if (skipped) process.stderr.write(`claude-manager verify: gate for ${key} read its ${GATE_READ_BUDGET_BYTES} byte budget; ${skipped} older report(s) not checked against the transcript stay open\n`);
-  return open.map((r) => updated.get(r.rid) ?? r).filter((r) => !r.resolved);
+  return waiting.map((r) => updated.get(r.rid) ?? r).filter((r) => !r.resolved);
 }
 
 /** Briefs of this manager's running workers (first bytes of each transcript), to see which rid a review in flight cites. */

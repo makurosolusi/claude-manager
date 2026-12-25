@@ -38,6 +38,8 @@ describe("which work has a screen", () => {
     ["/w/src/a.tsx", true], ["/w/app/page.vue", true], ["/w/styles/a.scss", true], ["src/index.html", true],
     ["/w/test/a.tsx", false], ["/w/src/a.test.tsx", false], ["/w/src/a.stories.tsx", false], ["/w/docs/mock.html", false],
     ["/w/src/a.ts", false], ["/w/README.md", false], ["/tmp/scratch/a.html", false],
+    ["/w/src/app/docs/page.tsx", true], ["/w/src/app/stories/page.tsx", true], ["/w/src/fixtures/list.tsx", true],
+    ["/w/doc/a.html", false], ["/w/stories/a.tsx", false], ["/w/fixtures/a.html", false], ["/w/src/__tests__/a.tsx", false],
   ])("%s -> %p", (file, screen) => expect(changesScreen([file], "/w", "DONE")).toBe(screen));
 
   test("a FAILED or BLOCKED report has no screen need", () => {
@@ -101,6 +103,35 @@ describe("what clears the screen need", () => {
   });
 });
 
+describe("after the gate gave up (owner-notified)", () => {
+  const notified = (o: Partial<ReportRecord> = {}) => rec({ blocks: 2, resolved: { how: "owner-notified", at: new Date(T0).toISOString(), ref: "stop-gate" }, ...o });
+
+  test("a later look or check turns it into a real clearing; without one it stays as it was and never blocks", () => {
+    notified();
+    notified({ rid: "r-bbbb2222", agentId: "bbbb2222cc", screen: undefined, risk: { level: "high", reasons: ["data"] } });
+    expect(open(mgr([{ text: "Done." }]))).toEqual([]);
+    expect(stored().resolved?.how).toBe("owner-notified");
+    expect(open(mgr([shot, diff], true))).toEqual([]);
+    expect(stored().resolved?.how).toBe("check");
+    expect(stored("r-bbbb2222").resolved?.how).toBe("diff");
+  });
+
+  test("one need met is noted and it stays owner-notified; verify ok is taken too", () => {
+    notified({ checks: CONTRADICTED });
+    expect(open(mgr([shot]))).toEqual([]);
+    expect(stored()).toMatchObject({ resolved: { how: "owner-notified" }, cleared: { screen: { how: "check" } } });
+    expect(markVerified(RID, "bun test: 3 pass", KEY).resolved?.how).toBe("manager-ok");
+  });
+
+  test("a tester's look upgrades it", () => {
+    notified();
+    const path = writeTranscript(join(ctx.app, "t.jsonl"), [shot]);
+    const r = rec({ rid: "r-cccc3333", agentId: "cccc3333dd", role: "tester", screen: undefined, need: "none" });
+    resolveLooks(r, `Test ${RID}`, "STATUS: DONE\nPASS", traceEvents(path, 0));
+    expect(stored().resolved?.how).toBe("review");
+  });
+});
+
 describe("two needs", () => {
   test("a picture alone does not clear a contradicted claim; the picture stays noted until a check passes", () => {
     rec({ checks: CONTRADICTED });
@@ -152,11 +183,32 @@ describe("a reviewer's or tester's own look", () => {
     ["another role", { role: "debugger" }],
     ["changes required", { report: "STATUS: DONE\nCHANGES REQUIRED" }],
     ["a failed item", { report: "STATUS: DONE\nFAIL: the pager overflows" }],
+    ["FAILED item", { report: "STATUS: DONE\n280 px: FAILED" }],
+    ["screen not run", { report: "STATUS: DONE\nUI: NOT RUN" }],
+    ["a failure count", { report: "STATUS: DONE\nPASS 3, FAIL 2" }],
   ])("does not count: %s", (_name, o) => {
     rec();
     const r = review(o);
     expect(r.resolved).toBeUndefined();
     expect(r.cleared?.screen).toBeUndefined();
+  });
+
+  test.each(["PASS 5, FAIL 0", "no FAIL", "0 FAIL, 0 NOT RUN", "FAILED: 0", "PASS/FAIL/NOT RUN: every item passes"])("counts: %s", (line) => {
+    rec();
+    expect(review({ report: `STATUS: DONE\n${line}` }).resolved?.how).toBe("review");
+  });
+
+  test("covers older screen reports too, only their screen need; a newer one stays", () => {
+    const at = (min: number) => new Date(T0 + min * 60_000).toISOString();
+    rec({ rid: "r-old00000", agentId: "old00000x", at: at(-10) });
+    rec({ rid: "r-old11111", agentId: "old11111x", at: at(-5), checks: CONTRADICTED });
+    rec({ rid: "r-new00000", agentId: "new00000x", at: at(5) });
+    rec();
+    review({});
+    expect(stored("r-old00000").resolved?.how).toBe("review");
+    expect(stored("r-old11111").cleared).toEqual({ screen: expect.objectContaining({ ref: "r-bbbb2222" }) });
+    expect(stored("r-old11111").resolved).toBeUndefined();
+    expect(stored("r-new00000").resolved).toBeUndefined();
   });
 
   test("does not clear a contradicted claim on its own", () => {
