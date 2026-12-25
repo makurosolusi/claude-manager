@@ -14,7 +14,8 @@ export type ParseUsage = (body: unknown, now: number) => ConnUsage | null;
 
 /**
  * The only place that knows the proxy's field names. They are not known yet (docs/plans/quota-warning.md), so every
- * answer reads as unknown: nothing is shown or warned.
+ * answer reads as unknown: nothing is shown or warned. So changes/ does not announce the warning yet; whoever writes the
+ * parser adds its `.new.md` fragment (quota line in Connections, told at 80% and 95%).
  */
 export const parseUsage: ParseUsage = () => null;
 
