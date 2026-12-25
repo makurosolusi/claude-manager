@@ -72,20 +72,6 @@ export function mergeFeed(s: Partial<Record<FeedSource, SourceState>>, shown: re
   return { items, more };
 }
 
-/** `?show=notices,answers`; missing, invalid or empty means all five. */
-export function shownSources(p: URLSearchParams): FeedSource[] {
-  const want = (p.get("show") ?? "").split(",");
-  const picked = FEED_SOURCES.filter((id) => want.includes(id));
-  return picked.length ? picked : [...FEED_SOURCES];
-}
-
-/** The `?show=` value after a chip click: from all shown a click narrows to that source; later clicks add or drop it; none left (or all) = no filter (undefined). */
-export function toggleShown(shown: readonly FeedSource[], id: FeedSource): string | undefined {
-  const next = shown.length === FEED_SOURCES.length ? [id] : shown.includes(id) ? shown.filter((s) => s !== id) : [...shown, id];
-  const picked = FEED_SOURCES.filter((s) => next.includes(s));
-  return picked.length === 0 || picked.length === FEED_SOURCES.length ? undefined : picked.join(",");
-}
-
 /** The feed cut into local days with "Today" / "Yesterday" / date labels. */
 export function daySections(items: readonly FeedItem[], now: number): { key: string; label: string; items: FeedItem[] }[] {
   const days: { key: string; label: string; items: FeedItem[] }[] = [];

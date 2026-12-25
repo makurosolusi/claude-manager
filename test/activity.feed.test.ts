@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { daySections, FEED_SOURCES, type FeedItem, fromAnswers, fromReminders, fromWork, mergeFeed, mergeFirstPage, shownSources, type SourceState, toggleShown } from "../src/web/lib/activity.feed.ts";
+import { daySections, type FeedItem, fromAnswers, fromReminders, fromWork, mergeFeed, mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
 import type { HistoryLine } from "../src/web/lib/reminders.client.ts";
 
 const line = (at: string, id = "r1"): HistoryLine => ({ at, by: "owner", op: "add", id });
@@ -53,26 +53,10 @@ test("answers without a time are left out", () => {
   expect(fromAnswers([row, { id: "b", kind: "approval", at: T(9) } as never]).map((i) => i.key)).toEqual(["a:approval:b"]);
 });
 
-test("?show= picks sources in a fixed order; missing, invalid or empty means all", () => {
-  const all = [...FEED_SOURCES];
-  expect(shownSources(new URLSearchParams("show=reminders,notices"))).toEqual(["notices", "reminders"]);
-  expect(shownSources(new URLSearchParams(""))).toEqual(all);
-  expect(shownSources(new URLSearchParams("show="))).toEqual(all);
-  expect(shownSources(new URLSearchParams("show=nope"))).toEqual(all);
-});
-
 test("daySections cuts by local day with Today and Yesterday labels", () => {
   const now = new Date(2026, 11, 20, 15).getTime();
   const at = (d: number, h: number) => new Date(2026, 11, d, h).toISOString();
   const s = daySections(decisions(at(20, 14), at(20, 9), at(19, 20), at(10, 8)), now);
   expect(s.map((d) => [d.label, d.items.length])).toEqual([["Today", 2], ["Yesterday", 1], [s[2]!.label, 1]]);
   expect(s[2]!.label).not.toBe("Today");
-});
-
-test("a chip click from all narrows to that source, then toggles sources in and out, and none left returns to all", () => {
-  expect(toggleShown([...FEED_SOURCES], "decisions")).toBe("decisions");
-  expect(toggleShown(["decisions"], "answers")).toBe("decisions,answers");
-  expect(toggleShown(["decisions", "answers"], "decisions")).toBe("answers");
-  expect(toggleShown(["decisions"], "decisions")).toBeUndefined();
-  expect(toggleShown(["work", "notices", "decisions", "answers"], "reminders")).toBeUndefined();
 });
