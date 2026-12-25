@@ -147,8 +147,9 @@ describe("what a button sends", () => {
     expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Sent back “New colours”"]);
     const path = "/api/tasks/76/status";
     expect(sent).toEqual([
-      { path, body: { status: "done", from: "review" } }, { path, body: { status: "review", from: "done" } },
-      { path, body: { status: "in_progress", from: "review" } }, { path: "/api/tasks/76/comments", body: { text: "darker" } }, { path, body: { status: "review", from: "in_progress" } },
+      // Each Undo says it is one, so the host brings back the reason and the time in review (753ab903).
+      { path, body: { status: "done", from: "review" } }, { path, body: { status: "review", from: "done", undo: true } },
+      { path, body: { status: "in_progress", from: "review" } }, { path: "/api/tasks/76/comments", body: { text: "darker" } }, { path, body: { status: "review", from: "in_progress", undo: true } },
     ]);
   });
   test("sent back but the note was not saved: that is what he reads", async () => {

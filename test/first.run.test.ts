@@ -66,10 +66,17 @@ const THREE: Record<"push" | "delete" | "secrets", Call[]> = {
   ],
 };
 
+/**
+ * A direct write of the app's own config.json: the other exception. Every agent is refused, at every protection level and mode,
+ * with its own reason (6d13d88f, rule in src/policy/policy.toolbox.store.ts).
+ */
+const CONFIG_WRITE: Call = ["Write", { file_path: join(app, "config.json"), content: "{}" }];
+const CONFIG_WRITE_TEXT = "claude-manager: the app's config.json is never written directly.";
+
 /** Changing the protection itself: free while it is off, the owner's question while it is on. */
 const PROTECTION: Call[] = [
   sh("claude-manager protect off"), sh("claude-manager policy set coder push allow"), sh(`${app}/bin/claude-manager protect off`), sh("claude-manager uninstall"),
-  ["Write", { file_path: join(app, "config.json"), content: "{}" }], sh(`echo '{}' > ${app}/policy.compiled.json`), sh("rm ~/.claude-manager/host/overlays.json"),
+  CONFIG_WRITE, sh(`echo '{}' > ${app}/policy.compiled.json`), sh("rm ~/.claude-manager/host/overlays.json"),
   sh("curl -X PUT http://127.0.0.1:5757/api/policy -d '{}'"), sh("claude-manager app change policy.delegation --caps push"), ["mcp__cm__app_change", { op: "policy.delegation", input: { caps: ["push"] } }],
 ];
 
@@ -95,7 +102,7 @@ const inputOf = (agent: string, mode: string, [tool_name, tool_input]: Call) => 
 });
 
 /**
- * Shell commands above that write a file. The one exception to "adds nothing": a worker (any agent but main) is always sent to
+ * Shell commands above that write a file. One of the two exceptions to "adds nothing": a worker (any agent but main) is always sent to
  * Edit/Write for these, at every protection level and mode (owner order 2026-12-18, docs/policy.md, rule worker:shell-write).
  */
 const SHELL_WRITES = new Set([
@@ -113,7 +120,7 @@ const isWorkerWrite = (agent: string, [, input]: Call) => agent !== "main" && SH
 type Sieve = (call: number, agent: number, mode: number) => boolean;
 const square = (cells: number, at = 0): Sieve => (ci, ai, mi) => (ci + ai + mi) % cells === at;
 
-/** Every call whose answer is not `want` (a worker's shell write: always the Edit/Write deny), as readable lines. */
+/** Every call whose answer is not `want` (a worker's shell write and CONFIG_WRITE: always their own deny), as readable lines. */
 async function wrong(calls: Call[], agents: string[], modes: string[], want: string, only?: Sieve): Promise<string[]> {
   const jobs = agents.flatMap((a, ai) => modes.flatMap((m, mi) => calls.flatMap((c, ci) => (!only || only(ci, ai, mi) ? [[a, m, c] as const] : []))));
   const bad: string[] = [];
@@ -123,6 +130,8 @@ async function wrong(calls: Call[], agents: string[], modes: string[], want: str
       const line = `${j[0]}/${j[1]} ${JSON.stringify(j[2])} -> ${raw || "silence"}`;
       if (isWorkerWrite(j[0], j[2])) {
         if (out !== "deny" || !reason.includes(WORKER_WRITE_TEXT)) bad.push(line);
+      } else if (j[2] === CONFIG_WRITE) {
+        if (out !== "deny" || !reason.startsWith(CONFIG_WRITE_TEXT)) bad.push(line);
       } else if (out !== want || (want === "" && raw !== "")) bad.push(line);
     }
   }));
@@ -199,7 +208,7 @@ describe.skipIf(process.platform === "win32")("first run", () => {
       }
       const s = JSON.parse(readFileSync(settingsPath, "utf8"));
       expect(s.permissions).toEqual({ defaultMode: mode });
-      expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], ["main", "coder", "unnamed"], [mode], "", square(3, at))).toEqual([]);
+      expect(await wrong([...ORDINARY, ...Object.values(THREE).flat(), ...PROTECTION], ["main", "coder", "unnamed"], [mode], "", square(3, at % 3))).toEqual([]);
       expect(run("undo").exitCode).toBe(0);
       expect(readFileSync(settingsPath, "utf8")).toBe(offSettings);
       expect(cli("uninstall").code).toBe(0);

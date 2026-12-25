@@ -197,7 +197,7 @@ describe("telegram", () => {
   test("one urgent question-kind message pointing to the Browser page, even in quiet hours", () => {
     const { n, sent } = notifier();
     n.onBrowserNeedsYou(note);
-    expect(sent).toEqual([{ kind: "questions", text: "coder's browser needs you: a CAPTCHA\nOpen the Browser page in the dashboard to take over.", urgent: true, dedupe: `browser:${ID}:1000` }]);
+    expect(sent).toEqual([{ kind: "questions", managerId: "m1", text: "coder's browser needs you: a CAPTCHA\nOpen the Browser page in the dashboard to take over.", urgent: true, why: "ask", dedupe: `browser:${ID}:1000` }]);
   });
 
   test("like a permission question: quiet while the owner watches that manager, sent when AFK", () => {

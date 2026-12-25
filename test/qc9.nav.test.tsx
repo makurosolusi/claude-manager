@@ -17,7 +17,8 @@ test("the old name 'nodes' finds Remotes under Devices", () => {
 // strip in the new navigation scrolls inside its own box.
 test("the Market sections nav scrolls inside its box on a narrow screen", async () => {
   const src = await Bun.file(new URL("../src/web/pages/market.page.tsx", import.meta.url)).text();
-  const nav = src.match(/<nav aria-label="Market sections" className="([^"]*)"/);
+  // The label comes from market.words.ts since 705affe2 (English "Market sections").
+  const nav = src.match(/<nav aria-label=\{SAY\(\)\.sections\}\s*className="([^"]*)"/);
   expect(nav?.[1]).toMatch(/overflow-x-auto/);
 });
 

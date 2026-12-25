@@ -17,7 +17,7 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "817ee882548a71c54685fd638aa7d4073870abb320faf9e89d5d81ec98f5925f"; // re-pinned: the toolsmith (T-1434)
+const MANAGER_MD_SHA = "69d2acccb60d4aaa41f9db8e2c09e7ad9d5e32d836d931c19faccdfd34e50a5a"; // re-pinned: a look at a picture before screen work is done (T-1522)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {

@@ -73,7 +73,7 @@ describe("suspended with open tasks", () => {
       push: (i) => (tg.push(i), true), issue: () => "n1",
     });
     n.onEvent({ type: "status", managerId: "m1", status: "suspended", manager: { ...m, exit: patched[0]! } });
-    expect(tg).toEqual([{ kind: "failed", text: "Still suspended: noc has 3 open task(s) (cut).", urgent: false, dedupe: `still:m1:${m.exit!.at}` }]);
+    expect(tg).toEqual([{ kind: "failed", managerId: "m1", text: "Still suspended: noc has 3 open task(s) (cut).", urgent: false, dedupe: `still:m1:${m.exit!.at}` }]);
   });
 
   test("an episode marked alerted on the record (exit.stillOpen) is not alerted again after a host restart", () => {
