@@ -107,7 +107,7 @@ export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonl
       return { text: SAY().accepted(sayOf(item).title), undo: () => setStatus(act.task, "review", "done", true) };
     case "back":
       await sendBack(act.task, act.note);
-      return { text: SAY().sentBack(sayOf(item).title), undo: () => setStatus(act.task, "review", "in_progress") };
+      return { text: SAY().sentBack(sayOf(item).title), undo: () => setStatus(act.task, "review", "in_progress", true) };
   }
 }
 
