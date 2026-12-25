@@ -269,6 +269,7 @@ const DONE: readonly string[] = [
   "components/requests.table.tsx",
   "components/reroute.badge.tsx",
   "components/screenshot.button.tsx",
+  "components/secret.store.note.tsx",
   "components/settings.generic.tsx",
   "components/settings.nav.tsx",
   "components/shell.sidebar.tsx",
