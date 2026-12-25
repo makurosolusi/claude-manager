@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { lockDecision, MESSAGE_TURN_DENY } from "../src/commands/hook.message.ts";
+import { appDir } from "../src/app.paths.ts";
+import { lockDecision,MESSAGE_TURN_DENY } from "../src/commands/hook.message.ts";
 import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { READ_DENY } from "../src/host/manager.message.ts";
 import { buildTools } from "../src/mcp/mcp.tools.ts";
-import { denyAllBut, dropMessageLock, dropNoOrder, markNoOrder, MESSAGE_DENY, MESSAGE_TOOLS, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { denyAllBut, dropMessageLock, expectOwnerWords, markNoOrder, MESSAGE_DENY, MESSAGE_TOOLS, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { remindersDir, remindersFile } from "../src/reminders/reminder.store.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -97,9 +98,24 @@ describe("while the lock stands", () => {
     mkdirSync(remindersDir(), { recursive: true });
     writeFileSync(remindersFile(), "{broken");
     expect(context(await hook("prompt-context", submit(WOKEN)))).toContain(MESSAGE_TURN_LINE);
+    // A due reminder is not swept while the line is due: the sweep may outlast the hook.
+    const due = JSON.stringify({ items: [{ id: "r1", text: "x", scope: "global", status: "open", due: "2020-01-01T00:00:00.000Z" }] });
+    writeFileSync(remindersFile(), due);
+    expect(context(await hook("prompt-context", submit(WOKEN)))).toContain(MESSAGE_TURN_LINE);
+    expect(readFileSync(remindersFile(), "utf8")).toBe(due);
     rmSync(remindersFile());
+    // Only a turn that is his words ends the sign; a machine prompt never does, nor does a broken sign file.
+    expectOwnerWords(ID, "do it");
+    expectOwnerWords(ID, WOKEN);
+    for (const prompt of [WOKEN, "do something else"]) expect(context(await hook("prompt-context", submit(prompt)))).toContain(MESSAGE_TURN_LINE);
+    writeFileSync(join(appDir(), "host", "message-turn", `${ID}.after`), "{broken");
+    expect(context(await hook("prompt-context", submit("do it")))).toContain(MESSAGE_TURN_LINE);
+    expectOwnerWords(ID, "do it");
+    expect(context(await hook("prompt-context", submit("Image 1:\n do it\n")))).not.toContain(MESSAGE_TURN_LINE);
+    expect(noOrderStands(ID)).toBe(false);
+    markNoOrder(ID);
     expect(context(await hook("prompt-context", submit(WOKEN), "another-manager"))).not.toContain(MESSAGE_TURN_LINE);
-    dropNoOrder(ID);
+    rmSync(join(appDir(), "host", "message-turn", `${ID}.after`));
     expect(noOrderStands(ID)).toBe(false);
     expect(context(await hook("prompt-context", submit(WOKEN)))).not.toContain(MESSAGE_TURN_LINE);
   }, 20_000);

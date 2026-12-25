@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { drainAlerts } from "../alerts/alerts.queue.ts";
 import { MESSAGE_TURN_LINE } from "../host/drive.rules.ts";
-import { noOrderStands } from "../policy/message.lock.ts";
+import { noOrderStands, ownerWordsRead } from "../policy/message.lock.ts";
 import { MACHINE } from "../policy/own.words.ts";
 import { appDir } from "../app.paths.ts";
 import { promptWords } from "../attachments/picture.marks.ts";
@@ -92,12 +92,16 @@ export function closedWindowLine(input: Input, env: Env, now = Date.now()): stri
 
 /**
  * MESSAGE_TURN_LINE for a turn the owner did not write after a message from another device (T-1406); "" otherwise. A prompt
- * that already quotes the line gets it too: no text may silence it. While the lock stands (`locked`) only a machine prompt does.
+ * that already quotes the line gets it too: no text may silence it. While the lock stands (`locked`) only a machine prompt does. A turn with his own words gets none and ends the sign.
  */
 export function noOrderLine(input: Input, env: Env, locked = false): string {
   const id = env[HOST_SESSION_ENV];
   if (!id) return "";
-  return (locked ? typeof input.prompt === "string" && MACHINE.test(input.prompt) : noOrderStands(id)) ? MESSAGE_TURN_LINE : "";
+  const prompt = typeof input.prompt === "string" ? input.prompt : "";
+  const machine = MACHINE.test(prompt);
+  if (locked) return machine ? MESSAGE_TURN_LINE : "";
+  if (!noOrderStands(id)) return "";
+  return !machine && ownerWordsRead(id, promptWords(prompt, id)) ? "" : MESSAGE_TURN_LINE;
 }
 
 const contextOutput = (text: string) => (text ? JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } }) : "");
@@ -138,7 +142,7 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
     if (typeof input.session_id === "string" && (input.agent_id === undefined || input.agent_id === null) && isManagerSession(input, process.env, owned, main)) {
       const noOrder = noOrderLine(input, process.env);
       out = contextOutput(noOrder); // kept when anything below throws
-      if (anyDue()) await sweepDue();
+      if (!noOrder && anyDue()) await sweepDue(); // the sweep can wait longer than this hook may run
       out = contextOutput([noOrder, voiceFirstLine(input, process.env), spokenLine(input, process.env), closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n"));
     }
   } catch (err) {

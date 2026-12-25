@@ -79,15 +79,11 @@ describe("his waiting messages are on the record every page reads", () => {
 });
 
 describe("taking back a waiting message", () => {
-  test("the no-order sign returns once every message that ended it is taken back", async () => {
+  test("a message taken back was not read, so the no-order sign stands", async () => {
     const s = await busy();
     markNoOrder(s.id);
     await s.his(2, "first");
-    await s.his(3, "second");
-    expect(noOrderStands(s.id)).toBe(false);
     expect(await s.reg.takeBack(s.id, u(2))).toBe(true);
-    expect(noOrderStands(s.id)).toBe(false); // the second still carries his words
-    expect(await s.reg.takeBack(s.id, u(3))).toBe(true);
     expect(noOrderStands(s.id)).toBe(true);
   });
 

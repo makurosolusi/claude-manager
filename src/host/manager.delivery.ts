@@ -12,7 +12,7 @@ import { MARK_RE } from "../control/message.mark.ts";
 import { findTranscript } from "../managers/transcript.read.ts";
 import type { TurnTail } from "../managers/turn.parts.ts";
 import { dropOrder } from "../policy/policy.orders.ts";
-import { dropNoOrder } from "../policy/message.lock.ts";
+import { moveNoOrder } from "../policy/message.lock.ts";
 import { APP_MARK, forgetDelivered, markApp } from "../policy/policy.orders.delivered.ts";
 import { bracketedPaste, sanitizePaste, TerminalChildren } from "./manager.terminal.ts";
 import type { LiveChild as Live, TermLive, UnansweredTurn } from "./manager.types.ts";
@@ -132,7 +132,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     const rec = this.get(id); // forgotten while this send waited for the lock: 404, nothing spawned
     if (text) this.keepOwnerWords(rec.id, text, from, ownerTry);
     const his = !!text && ownerWordsOf(text, from, ownerTry) !== null; // never by `from` alone: an agent's send is "owner" too
-    if (rec.mode === "terminal") return this.deliverTerminal(rec, uuid, text, from, ownerTry, take);
+    if (rec.mode === "terminal") return this.deliverTerminal(rec, text, from, ownerTry, take);
     this.noteCut(rec);
     const withNote = !!rec.note && rec.note !== text;
     const turn = turnOf(rec, withNote ? rec.note! : null, text, from);
@@ -146,10 +146,11 @@ export abstract class RegistryDelivery extends TerminalChildren {
     if (images?.length && this.connStale(rec)) live = (await this.restartVision(rec)) ?? live;
     await this.d.beforeTurn?.(rec, uuid);
     if (take && !take()) return; // no await from here to the write
-    if (his) this.endNoOrder(rec.id, uuid); // before the write: the prompt hook reads the sign
     // The note's unread turns had images: they go first, as they came before this turn.
     const carried = this.takeNote(rec, uuid);
-    this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); // persists through the status change
+    this.writingHis = his;
+    try { this.sendLive(rec, live, turn.body, uuid, turn.app, carried || images ? [...(carried ?? []), ...(images ?? [])] : undefined, tail); } // persists through the status change
+    finally { this.writingHis = false; }
     if (tail?.his) {
       listWaiting(rec, uuid, turn.body.slice(-tail.chars), images?.length ?? 0); // his words and pictures, without the note ahead
       this.setStatus(rec, rec.status, true);
@@ -175,10 +176,9 @@ export abstract class RegistryDelivery extends TerminalChildren {
    * input or the dialog, so it is kept in `rec.note` (like a note) and sent on release or the next ledger `stop`. The
    * note is cleared only once its paste reached the PTY (`noteFlushed`); a note already in the hold queue isn't repeated.
    */
-  private async deliverTerminal(rec: ManagerRecord, uuid: string, text: string | null, from: TurnFrom, ownerTry: boolean, take?: () => boolean): Promise<void> {
+  private async deliverTerminal(rec: ManagerRecord, text: string | null, from: TurnFrom, ownerTry: boolean, take?: () => boolean): Promise<void> {
     if (!rec.note && !text) return;
     const t = await this.asOwner(ownerTry, rec.id, () => this.ensureTerminal(rec));
-    if (text && ownerWordsOf(text, from, ownerTry) !== null) this.endNoOrder(rec.id, uuid); // held or pasted, his words are accepted
     if (this.typingBlocked(rec.id, t)) {
       if (text && text !== rec.note) {
         const owner = from === "owner" && (!rec.note || rec.note === rec.ownerNote);
@@ -194,6 +194,7 @@ export abstract class RegistryDelivery extends TerminalChildren {
     t.held = false;
     if (!turn || (take && !take())) return;
     if (turn.app) this.recordApp(rec, sanitizePaste(turn.body));
+    if (text && ownerWordsOf(text, from, ownerTry) !== null) this.expectWords(rec.id, sanitizePaste(turn.body));
     this.paste(rec, t, turn.body);
     if (!note) return;
     t.queuedNote = note;
@@ -408,8 +409,8 @@ export abstract class RegistryDelivery extends TerminalChildren {
       this.guard(id, "removing the owner order", () => dropOrder(id)); // a host order has no expiry; it ends with its manager
       this.guard(id, "removing the delivered-turn record", () => forgetDelivered(id));
       this.guard(id, "removing the owner's words", () => forgetOwnerWords(id));
-      this.guard(id, "removing the message sign", () => dropNoOrder(id));
-      this.signEnded.delete(id);
+      // Continue brings the same conversation back under its session id: the sign stays with that.
+      if (gone?.sessionId && gone.sessionId !== id) this.guard(id, "keeping the message sign", () => moveNoOrder(id, gone.sessionId!));
       this.persist();
     });
   }

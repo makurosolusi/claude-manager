@@ -1,4 +1,5 @@
-import { denyAllBut, dropMessageLock, markNoOrder, MESSAGE_DENY, messageTools, READ_ONLY_NOTE, READ_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
+import { promptWords } from "../attachments/picture.marks.ts";
+import { denyAllBut, dropMessageLock, markNoOrder, MESSAGE_DENY, messageTools, ownerWordsRead, READ_ONLY_NOTE, READ_TOOLS, readMessageLock, writeMessageLock, type MessageLock } from "../policy/message.lock.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { within } from "./chat.lines.ts";
 import type { ChatProcess } from "./chat.process.ts";
@@ -176,6 +177,9 @@ export abstract class RegistryMessage extends RegistrySwitch {
   }
 
   protected override onMessageEvent(rec: ManagerRecord, live: Live, e: UiEvent): void {
+    // Claude Code joins queued messages into one prompt, which the hook cannot match: his words also count once they are read.
+    const read = e.type === "lifecycle" && e.state === "started" ? live.waits?.get(e.commandUuid) : undefined;
+    if (read !== undefined) this.guard(rec.id, "ending the message sign", () => ownerWordsRead(rec.id, promptWords(read, rec.id)));
     const m = live.message;
     if (!m) return;
     if ((e.type === "user" && e.uuid === m.turn) || (e.type === "lifecycle" && e.commandUuid === m.turn && e.state === "started")) m.seen = true;

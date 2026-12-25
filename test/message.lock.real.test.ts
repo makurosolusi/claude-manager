@@ -1,15 +1,16 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
-import { existsSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { Approvals } from "../src/host/approvals.ts";
+import { uploadsDir } from "../src/host/chat.attachments.ts";
 import { CHAT_BASE_ARGV } from "../src/host/chat.argv.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { PERMISSION_ARGV } from "../src/host/chat.permission.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
-import { dropMessageLock, MESSAGE_DENY, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { dropMessageLock, MESSAGE_DENY, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { lifecycleHooks } from "../src/install/lifecycle.hooks.ts";
 import { messageLockHook } from "../src/policy/policy.hook.ts";
@@ -130,9 +131,9 @@ async function manager() {
   registries.push(reg);
   const { id } = await reg.start({ cwd: lab.root });
   const ev = () => events.flatMap((e) => (e.type === "ev" ? [e.ev as UiEvent] : []));
-  const owner = async (text: string) => {
+  const owner = async (text: string, images: string[] = []) => {
     const uuid = crypto.randomUUID();
-    await reg.send(id, text, uuid, "owner", [], "owner", { ownerTry: true }); // as from his own page
+    await reg.send(id, text, uuid, "owner", images, "owner", { ownerTry: true }); // as from his own page
     await until(() => ev().some((e) => e.type === "turn_end" && e.userMessageUuid === uuid), `end of "${text}"`);
   };
   const message = () => reg.messageTurn(id, { text: OUTSIDE, thread: THREAD, msgs: [] });
@@ -197,6 +198,77 @@ real("the installed claude, turns that go on by themselves", () => {
 
   // The message turn ends with words only, so the shell's end waits in Claude Code's queue and starts the next turn by itself.
   // That turn has its tools; after the outside text it must be told that the text was no order.
+  /** Keeps what the model was sent last; `told` counts how often the no-order line is in it. */
+  function record() {
+    let last = "";
+    lab.model = (b) => {
+      last = JSON.stringify(b.messages);
+      return { text: "done" };
+    };
+    return { last: () => last, told: () => last.split(MESSAGE_TURN_LINE).length - 1 };
+  }
+
+  test("his words after a message are read as his: no line then or in a turn that starts by itself later", async () => {
+    const m = await withShell();
+    const seen = record();
+    expect(await m.message()).toBe("answered");
+    await m.owner("thanks, go on");
+    expect(noOrderStands(m.id)).toBe(false);
+    await m.endShell();
+    await until(() => seen.last().includes("<task-notification>"), "the self-started turn", 5_000);
+    expect(seen.told()).toBe(0);
+  }, MS);
+
+  test("the same with a note of the app ahead, with a picture and with several lines and an @", async () => {
+    const m = await manager();
+    const seen = record();
+    const picture = crypto.randomUUID();
+    mkdirSync(uploadsDir(), { recursive: true });
+    writeFileSync(join(uploadsDir(), picture), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhWpu1gAAAABJRU5ErkJggg==", "base64"));
+    const cases: [string, string[], string?][] = [["with a note", [], "[claude-manager] read this first"], ["with a picture", [picture]], ["first line\n\nsecond line, ping @nobody\n", []]];
+    for (const [text, images, note] of cases) {
+      expect(await m.message()).toBe("answered");
+      expect(noOrderStands(m.id)).toBe(true);
+      if (note) m.reg.recordExit(m.id, { exit: null, note });
+      await m.owner(text, images);
+      expect({ text, stands: noOrderStands(m.id), told: seen.told() }).toEqual({ text, stands: false, told: 0 });
+    }
+  }, MS);
+
+  test("two messages of his queued behind an app turn end the sign once they are read", async () => {
+    const m = await manager();
+    expect(await m.message()).toBe("answered");
+    let release = () => {}, last = "", calls = 0;
+    const held = new Promise<void>((r) => { release = r; });
+    lab.model = async (b) => {
+      last = JSON.stringify(b.messages);
+      if (++calls === 1) await held;
+      return { text: "done" };
+    };
+    await m.reg.send(m.id, "[claude-manager] app work", crypto.randomUUID(), "app");
+    await until(() => calls === 1, "the app turn");
+    for (const text of ["queued one", "queued two"]) await m.reg.send(m.id, text, crypto.randomUUID(), "owner", [], "owner", { ownerTry: true });
+    expect(noOrderStands(m.id)).toBe(true);
+    release();
+    await until(() => last.includes("queued two") && m.reg.list()[0]!.status === "waiting", "both read");
+    // Claude Code joins them into one prompt, so the hook knows neither: the host ends the sign when it sees them read.
+    expect({ stands: noOrderStands(m.id), calls }).toEqual({ stands: false, calls: 2 });
+    expect(last).toContain("queued one\\nqueued two");
+    // The app turn's line, and one more in their turn when the hook ran before the host saw the read.
+    expect(last.split(MESSAGE_TURN_LINE).length - 1).toBeLessThanOrEqual(2);
+  }, MS);
+
+  test("an agent's send by the same path does not end the sign", async () => {
+    const m = await manager();
+    const seen = record();
+    expect(await m.message()).toBe("answered");
+    const uuid = crypto.randomUUID();
+    await m.reg.send(m.id, "thanks, go on", uuid, "owner");
+    await until(() => m.ev().some((e) => e.type === "turn_end" && e.userMessageUuid === uuid), "its end");
+    expect(seen.told()).toBe(1);
+    expect(noOrderStands(m.id)).toBe(true);
+  }, MS);
+
   test("a background shell that ends during a message turn starts a turn that knows the message was no order", async () => {
     const m = await withShell();
     let calls = 0, woken = "";
