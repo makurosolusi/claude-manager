@@ -57,6 +57,8 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const shown = useRef(true);
   useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
   const typed = () => (shown.current ? composerText() : null);
+  // Sent while the manager works, a message is named by a ref line, so its answer can say which one it is for. A command goes as it is.
+  const named = (text: string) => f.working && !text.trimStart().startsWith("/");
   return (
     <div className="pb-[env(safe-area-inset-bottom)]">
       <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6 max-sm:pb-2`}>
@@ -82,9 +84,9 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           managerId={id}
           draftKey={chatDraftKey(id)}
           allowQuestion
-          onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t)), typed); }}
+          onSend={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t), named(t)), typed); }}
           onAside={readOnly || side.running ? undefined : side.ask}
-          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed), typed); }}
+          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); scroll.follow(); return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed, undefined, named(t)), typed); }}
           working={f.working}
           waiting={waiting > 0}
           onStop={() => { setStopped(true); act.actions.interrupt(); }}

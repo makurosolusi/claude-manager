@@ -1,18 +1,25 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { DashboardMeta, SyncMeta } from "../../server/dashboard.types.ts";
-import { getJson } from "@/lib/api.client.ts";
+import type { Versions } from "../../server/topics.ts";
+import { DATA_STEP, forgetReads, getJson, knownTopics, noteTopics, topicsDiffer } from "@/lib/api.client.ts";
 import { serverLang } from "@/lib/lang.use.ts";
-import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import type { ManagersSocket } from "@/lib/managers.socket.ts";
+import { startVisiblePoll, type PollDoc, type PollTimers } from "@/lib/poll.visible.ts";
+import { useManagersSocket } from "@/lib/use.managers.ts";
 
 /** Endpoint polled for sync status and tier config. */
 export const META_PATH = "/api/meta";
 /** Poll period until the first `/api/meta` response tells us the server's `interval_ms`. */
 export const META_POLL_FALLBACK_MS = 5_000;
+/** Poll period while the socket is up and the server sends topics: a change arrives as a `changed` frame. */
+export const META_LIVE_POLL_MS = 30_000;
+/** Everything is read again this often, in case a change had no topic. */
+export const SAFETY_REFRESH_MS = 5 * 60_000;
 
 export interface SyncMetaState {
   meta: DashboardMeta | undefined;
   error: Error | undefined;
-  /** Starts at 0; +1 each time the server's `changed_at` moves after the first response. */
+  /** Starts at 0; up by `DATA_STEP` each time the server's data may have changed since the first response. */
   dataVersion: number;
 }
 
@@ -45,34 +52,99 @@ let pollNow: (() => void) | null = null;
 /** Re-polls `/api/meta` now (the footer's "Check again"); a no-op while no `useSyncMeta` is mounted. */
 export const refreshMeta = (): void => pollNow?.();
 
-/** Polls `/api/meta` every `interval_ms`; exposes the latest meta, the last poll error, and `dataVersion` for `useApi` ticks. */
-export function useSyncMeta(): SyncMetaState {
-  const [state, setState] = useState<SyncMetaState>({ meta: undefined, error: undefined, dataVersion: 0 });
-  const tracker = useRef<VersionTracker>({ seen: false, changedAt: null, version: 0 });
-  useEffect(() => {
-    const ctrl = new AbortController();
-    let delay = META_POLL_FALLBACK_MS;
-    const poll = async () => {
-      try {
-        const meta = await getJson<DashboardMeta>(META_PATH, {}, ctrl.signal);
-        tracker.current = trackVersion(tracker.current, meta.changed_at);
-        delay = meta.interval_ms > 0 ? meta.interval_ms : META_POLL_FALLBACK_MS;
-        serverLang(meta.lang);
-        setState({ meta: { ...meta, received_at: Date.now() }, error: undefined, dataVersion: tracker.current.version });
-      } catch (err) {
-        if (ctrl.signal.aborted) return; // unmounted; nothing to report
-        // Keep the last good meta so the header still shows when we last synced.
-        setState((s) => ({ ...s, error: pollError(err) }));
+/**
+ * Polls `/api/meta` and moves `dataVersion` when data may have changed. A server with topics also tells the socket, and
+ * the poll slows down while that is up; an older server is polled every `interval_ms` as before.
+ */
+export function startSync(
+  socket: Pick<ManagersSocket, "on" | "up">,
+  publish: (update: (s: SyncMetaState) => SyncMetaState) => void,
+  env: { doc?: PollDoc; timers?: PollTimers; now?: () => number } = {},
+): { pollNow(): void; stop(): void } {
+  const doc = env.doc ?? document;
+  const now = env.now ?? Date.now;
+  const ctrl = new AbortController();
+  let tracker: VersionTracker = { seen: false, changedAt: null, version: 0 };
+  let interval = META_POLL_FALLBACK_MS;
+  let ticks = 0;
+  let asked = 0;
+  let applied = 0;
+  let dropped = false;
+  let reconnected = false;
+  let fullAt = now();
+
+  const poll = async () => {
+    const mine = ++asked;
+    try {
+      const meta = await getJson<DashboardMeta>(META_PATH, {}, ctrl.signal);
+      if (mine < applied) return; // a later request already answered
+      applied = mine;
+      const before = tracker.version;
+      tracker = trackVersion(tracker, meta.changed_at);
+      const published = tracker.version !== before;
+      const moved = noteTopics(meta.topics);
+      const all = reconnected || (!!meta.topics && now() - fullAt >= SAFETY_REFRESH_MS);
+      // `changed_at` moving with no counter means something changed that has no topic.
+      if (all || (published && !moved)) forgetReads();
+      if (all) {
+        reconnected = false;
+        fullAt = now();
       }
-    };
-    void poll();
-    pollNow = () => void poll();
-    const stop = startVisiblePoll(poll, () => delay); // no polling in a hidden tab; one refresh on return
-    return () => {
+      if (published || moved || all) ticks++;
+      interval = meta.interval_ms > 0 ? meta.interval_ms : META_POLL_FALLBACK_MS;
+      serverLang(meta.lang);
+      const dataVersion = ticks * DATA_STEP;
+      publish(() => ({ meta: { ...meta, received_at: now() }, error: undefined, dataVersion }));
+    } catch (err) {
+      if (ctrl.signal.aborted) return; // unmounted; nothing to report
+      // Keep the last good meta so the header still shows when we last synced.
+      publish((s) => ({ ...s, error: pollError(err) }));
+    }
+  };
+
+  const period = () => (socket.up && knownTopics() ? META_LIVE_POLL_MS : interval);
+  // No polling in a hidden tab; one refresh on return.
+  const schedule = () => startVisiblePoll(poll, period, doc, env.timers);
+  const pollIfVisible = () => {
+    if (doc.visibilityState === "visible") void poll();
+  };
+  void poll();
+  let stopPoll = schedule();
+  const offs = [
+    socket.on("changed", (frame: Versions) => {
+      if (topicsDiffer(knownTopics(), frame)) pollIfVisible();
+    }),
+    socket.on("connection", ({ up }: { up: boolean }) => {
+      if (!up) dropped = true;
+      else if (dropped) reconnected = true;
+      // The wait already under way was chosen for the other state.
+      stopPoll();
+      stopPoll = schedule();
+      if (reconnected) pollIfVisible();
+    }),
+  ];
+
+  return {
+    pollNow: () => void poll(),
+    stop() {
       ctrl.abort();
-      stop();
+      stopPoll();
+      for (const off of offs) off();
+    },
+  };
+}
+
+/** The latest meta, the last poll error, and `dataVersion` for `useApi` ticks. */
+export function useSyncMeta(): SyncMetaState {
+  const socket = useManagersSocket();
+  const [state, setState] = useState<SyncMetaState>({ meta: undefined, error: undefined, dataVersion: 0 });
+  useEffect(() => {
+    const sync = startSync(socket, setState);
+    pollNow = sync.pollNow;
+    return () => {
+      sync.stop();
       pollNow = null;
     };
-  }, []);
+  }, [socket]);
   return state;
 }

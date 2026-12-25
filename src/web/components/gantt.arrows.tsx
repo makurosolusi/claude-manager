@@ -1,5 +1,5 @@
 // The "waits for" lines of one group of Gantt lines: an elbow from the end of the awaited bar to the start of the waiting one.
-// The svg is the first child beside the rows it joins, so every row (bar and sticky table) paints over it.
+// The svg and its mask come first, beside the rows they join, so every row (bar and sticky table) paints over them.
 import { useLayoutEffect, useRef, useState } from "react";
 import type { TimelineBar } from "../../tasks/timeline.types.ts";
 import { cn } from "@/lib/cn.ts";
@@ -8,8 +8,8 @@ import { xOf, type GanttUnit } from "@/lib/gantt.scale.ts";
 
 /** How far a line runs out of a bar, and into one, before it turns. */
 const STUB_PX = 6;
-/** From a row's middle to its edge: where a line that has to run back does so. */
-const HALF_ROW_PX = 18;
+/** From a row's middle to where a line that has to run back does so: just inside its edge, off the 1 px line between rows. */
+const BACK_PX = 16;
 
 interface ArrowsProps {
   /** Every line that may be drawn; one without a row on the chart gets nothing. */
@@ -37,7 +37,7 @@ export function arrowsOf({ bars, now, from, unit }: ArrowsProps, middles: Readon
     const out = x1 + STUB_PX;
     const turn = x2 - x1 >= 2 * STUB_PX
       ? `H ${out} V ${y2}`
-      : `H ${out} V ${y2 > y1 ? y2 - HALF_ROW_PX : y2 + HALF_ROW_PX} H ${x2 - STUB_PX} V ${y2}`;
+      : `H ${out} V ${y2 > y1 ? y2 - BACK_PX : y2 + BACK_PX} H ${x2 - STUB_PX} V ${y2}`;
     return [{ key: `${id}-${bar.id}`, line: `M ${x1} ${y1} ${turn} H ${x2}`, head: `M ${x2} ${y2} l -5 -3 v 6 z`, quiet: before.status === "done" || bar.closedAt !== null }];
   }));
 }
@@ -53,13 +53,19 @@ export function GanttArrows(props: ArrowsProps) {
   });
   if (!linked) return null;
   return (
-    <svg ref={svg} data-gantt-arrows aria-hidden className="pointer-events-none absolute top-0 left-(--gantt-w) h-full w-(--gantt-cal)">
-      {arrowsOf(props, new Map(JSON.parse(measured) as [number, number][])).map((a) => (
-        <g key={a.key} data-arrow={a.key} data-quiet={a.quiet || undefined} className={cn(a.quiet ? "text-muted-foreground/45" : "text-foreground/75")}>
-          <path d={a.line} fill="none" stroke="currentColor" strokeWidth={a.quiet ? 1 : 1.5} />
-          <path d={a.head} fill="currentColor" />
-        </g>
-      ))}
-    </svg>
+    <>
+      <svg ref={svg} data-gantt-arrows aria-hidden className="pointer-events-none absolute top-0 left-(--gantt-w) h-full w-(--gantt-cal)">
+        {arrowsOf(props, new Map(JSON.parse(measured) as [number, number][])).map((a) => (
+          <g key={a.key} data-arrow={a.key} data-quiet={a.quiet || undefined} className={cn(a.quiet ? "text-muted-foreground/45" : "text-foreground/75")}>
+            <path d={a.line} fill="none" stroke="currentColor" strokeWidth={a.quiet ? 1 : 1.5} />
+            <path d={a.head} fill="currentColor" />
+          </g>
+        ))}
+      </svg>
+      {/* Lines scrolled under the table would show through the 1 px gaps between its cells: this covers them there. */}
+      <div data-gantt-arrows-mask aria-hidden className="pointer-events-none absolute inset-0">
+        <div className="sticky left-0 h-full w-(--gantt-w) bg-background" />
+      </div>
+    </>
   );
 }

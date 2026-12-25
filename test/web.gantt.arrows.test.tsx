@@ -33,9 +33,9 @@ describe("arrowsOf", () => {
     expect(a).toMatchObject({ key: "1-2", quiet: true, line: `M ${x(5)} 18 H ${x(5) + 6} V 54 H ${x(8)}` });
   });
 
-  test("still waiting is not quiet, and a line that has to run back does so between the rows", () => {
+  test("still waiting is not quiet, and a line that has to run back does so just inside the waiting row", () => {
     const [a] = arrows([row(1), row(2, { waitsFor: [1], pieces: [] })]);
-    expect(a).toMatchObject({ quiet: false, line: `M ${x(10)} 18 H ${x(10) + 6} V 36 H ${x(7) - 6} V 54 H ${x(7)}` });
+    expect(a).toMatchObject({ quiet: false, line: `M ${x(10)} 18 H ${x(10) + 6} V 38 H ${x(7) - 6} V 54 H ${x(7)}` });
   });
 
   test("nothing is drawn when either row is not on the chart", () => {

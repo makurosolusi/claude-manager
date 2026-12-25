@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import type { KeyboardEvent, ReactNode } from "react";
 import { Reply, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
@@ -34,23 +34,29 @@ const IN_GAP = "[@media(hover:hover)]:-mt-2 [@media(hover:hover)]:-mb-6";
 /** When a message was sent (ISO), or null. */
 export const sentAt = (m: Source): string | null => m.ts ?? (m.at ? new Date(m.at).toISOString() : null);
 
-/** `mine`: the message is the owner's own. Nothing for a message whose id cannot be referred to. */
-export function ReplyButton({ chat, message: m, mine }: { chat: string; message: Source; mine: boolean }) {
+/**
+ * `mine`: the message is the owner's own. Nothing for a message whose id cannot be referred to. `line` stands beside the button, in
+ * its row, so one that arrives later moves nothing.
+ */
+export function ReplyButton({ chat, message: m, mine, line }: { chat: string; message: Source; mine: boolean; line?: ReactNode }) {
   const id = m.mid ?? m.id;
-  if (!canReplyTo(id)) return null;
+  const side = mine ? "self-end" : "self-start";
+  if (!canReplyTo(id)) return line ? <div className={`flex min-w-0 max-w-full ${side}`}>{line}</div> : null;
   const t = SAY();
   const start = gist(m.text);
   const pick = () => {
     setReply(chat, { id, mine, at: sentAt(m), text: m.text });
     focusComposer();
   };
-  return (
-    <Tooltip side="bottom" content={t.reply} className={`${IN_GAP} ${mine ? "self-end" : "self-start"}`}>
+  const button = (
+    <Tooltip side="bottom" content={t.reply} className={line ? "flex-none" : `${IN_GAP} ${side}`}>
       <button type="button" data-reply-button onClick={pick} aria-label={start ? t.replyTo(start.slice(0, NAMED_CHARS)) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`}>
         <Reply aria-hidden className="size-4" />
       </button>
     </Tooltip>
   );
+  if (!line) return button;
+  return <div className={`${IN_GAP} ${side} flex max-w-full min-w-0 items-center gap-1 ${mine ? "" : "flex-row-reverse"}`}>{line}{button}</div>;
 }
 
 export function ReplyStrip({ chat, name }: { chat: string; name: string }) {

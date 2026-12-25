@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
+import { statSync } from "node:fs";
 import { managerSessions } from "../budget/budget.sessions.ts";
-import { loadConfig, type Config } from "../config/config.store.ts";
+import { configPath, loadConfig, type Config } from "../config/config.store.ts";
+import { hostStatePath } from "../host/host.paths.ts";
 import { loadState } from "../host/host.state.ts";
 import { sync, type SyncResult } from "../ingest/ingest.service.ts";
 import { applyPolicy } from "../policy/policy.apply.ts";
@@ -10,6 +12,7 @@ import { clockOf } from "../policy/policy.sleep.ts";
 import { announceSleepEnded } from "../policy/sleep.control.ts";
 import { SYNC_INTERVAL_MS } from "../server/dashboard.api.ts";
 import type { SyncMeta, SyncStep } from "../server/dashboard.types.ts";
+import { bump, TOPICS, type Topic } from "../server/topics.ts";
 import { closeArchivedTick } from "../server/workspace.chats.closing.ts";
 import { budgetTick } from "./dashboard.budget.tick.ts";
 import { managersTick } from "./dashboard.managers.tick.ts";
@@ -31,9 +34,32 @@ export function recordSync(state: SyncMeta, r: SyncResult, now = Date.now()) {
   if (pendingChange.has(state) && (!state.changed_at || now - Date.parse(state.changed_at) >= CHANGE_DEBOUNCE_MS)) {
     state.changed_at = state.synced_at;
     pendingChange.delete(state);
+    bumpAll(ACTIVITY_TOPICS);
   }
   state.error = null;
   state.warnings = r.warnings;
+}
+
+/** What working Claude sessions can change: everything but config.json's own page. */
+const ACTIVITY_TOPICS = TOPICS.filter((t) => t !== "config");
+const bumpAll = (topics: readonly Topic[]) => topics.forEach(bump);
+
+/** Files other processes write (CLI, host, another dashboard), and what a change of each may affect. */
+const OUTSIDE_FILES: readonly { path: () => string; topics: readonly Topic[] }[] = [
+  { path: configPath, topics: TOPICS },
+  { path: hostStatePath, topics: ACTIVITY_TOPICS },
+];
+const fileStamps = new WeakMap<SyncMeta, string[]>();
+
+/** Bumps the topics of an outside file that changed since the last call; the first call only takes note. */
+function noteOutsideChanges(state: SyncMeta): void {
+  const now = OUTSIDE_FILES.map(({ path }) => {
+    const s = statSync(path(), { throwIfNoEntry: false });
+    return s ? `${s.mtimeMs}:${s.size}` : "";
+  });
+  const before = fileStamps.get(state);
+  fileStamps.set(state, now);
+  if (before) OUTSIDE_FILES.forEach((f, i) => now[i] !== before[i] && bumpAll(f.topics));
 }
 
 /** What `finalizeSleepTick` does once a sleep has ended; both are injectable for tests. */
@@ -91,6 +117,13 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
   const step = (s: SyncStep) => { state.busy = { step: s, since: new Date().toISOString() }; };
   step("ingest");
   try {
+    noteOutsideChanges(state);
+  } catch (err) {
+    // A file that can't be checked may have changed.
+    console.warn(`dashboard: check for outside changes failed: ${(err as Error).message}`);
+    bumpAll(TOPICS);
+  }
+  try {
     recordSync(state, await syncFn(db, { config: await config() }), now.getTime());
   } catch (err) {
     // Keep serving the last good data; the next tick retries.
@@ -99,7 +132,7 @@ export async function syncTick(db: Database, state: SyncMeta, readOnly: boolean,
   }
   try {
     step("sleep");
-    const sleep = await finalizeSleepTick(readOnly, now, config, { ended: () => { state.changed_at = new Date().toISOString(); } });
+    const sleep = await finalizeSleepTick(readOnly, now, config, { ended: () => { state.changed_at = new Date().toISOString(); bumpAll(TOPICS); } });
     step("engine");
     const engine = await managersTick(db, readOnly, now, { managerCount: () => managers().length, watcher: (d, at) => watcherTick(d, at) });
     step("budget");

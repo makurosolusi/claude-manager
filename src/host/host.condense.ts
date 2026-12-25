@@ -10,6 +10,7 @@ import type { LastTurn } from "./manager.connection.ts";
 import { hostTurns, ownWords, unreadOf } from "./manager.reattach.ts";
 import { TerminalLedger } from "./manager.terminal.ledger.ts";
 import type { LiveChild, RegistryDeps } from "./manager.types.ts";
+import { TurnLinkTracker } from "./turn.links.ts";
 import { partsOf } from "./turn.parts.store.ts";
 
 export { GO_ON, withoutKeptMark };
@@ -59,6 +60,7 @@ export abstract class RegistryCondense extends TerminalLedger {
   private readonly unused = new Set<string>();
   /** The queue is being written: a turn of it does not set it off again. */
   private flushing = false;
+  private readonly links = new TurnLinkTracker();
 
   constructor(d: RegistryDeps) {
     super({ ...d, onEvent: (e) => this.hear(e, d.onEvent) });
@@ -72,6 +74,7 @@ export abstract class RegistryCondense extends TerminalLedger {
   /** At start: what the last host left in the middle. A turn a taken-over child has not read, or still has in flight, stays; any other that was read is a turn like any other. */
   private adoptKept(): void {
     for (const [, f] of this.bootHandoffs) if (f.mapState?.quiet) hostTurns.add(f.mapState.quiet.uuid);
+    for (const [id, f] of this.bootHandoffs) if (f.mapState?.flight?.run) this.links.skip(id);
     this.forgetGone();
     for (const id of this.store.ids()) {
       if (!this.store.get(id)!.turns.some((t) => t.sent)) continue;
@@ -271,6 +274,8 @@ export abstract class RegistryCondense extends TerminalLedger {
       return;
     }
     if (ev.type === "system" && ev.kind === "compact") this.store.edit(id, (k) => void (k.compactAt = Date.now()));
+    const child = this.live.get(id)?.child;
+    this.guard(id, "following what its answers are for", () => this.links.see(id, ev, rec?.sessionId ?? id, child?.mapState.flight?.sent, this.log, child?.ring));
     this.follow(id, ev);
     if (ev.type === "turn_end") this.keepTokens(id); // before the refusal is looked at
     out(e);
@@ -393,6 +398,7 @@ export abstract class RegistryCondense extends TerminalLedger {
   /** The child ended: what it had not read waits in the queue again. Unless the chat comes back by itself, the page says it was not sent. */
   private childGone(rec: ManagerRecord): void {
     this.ended.delete(rec.id);
+    this.links.drop(rec.id);
     const k = this.store.get(rec.id);
     if (!k?.turns.length || this.closing) return; // a host that stops leaves the queue to the next one
     for (const t of k.turns) if (t.sent) hostTurns.delete(t.sent);

@@ -18,14 +18,14 @@ export function buildFates(db: Database, managerId: string, chat: JourneyChat, n
     if (state === "open") { out.push({ uuid, at, state: "unfiled" }); continue; }
     if (taskId === null) continue;
     const before = known.get(taskId);
-    if (before) { out.push({ uuid, at, state: before }); continue; }
+    if (before) { out.push({ uuid, at, state: before, task: taskId }); continue; }
     const request = getTask(db, taskId);
     if (!request) continue;
     const fate = fateOf(request, viewOf(read(request)));
     known.set(taskId, fate);
     // The cost is said once, under his newest message on it, when the work is over: the card says it while it runs.
     const costRefs = fate === "done" || fate === "checking" ? costRefsOf(db, managerId, chat.sessions ?? [managerId], request) : undefined;
-    out.push({ uuid, at, state: fate, ...(costRefs ? { costRefs } : {}) });
+    out.push({ uuid, at, state: fate, task: taskId, ...(costRefs ? { costRefs } : {}) });
   }
   return out.reverse();
 }

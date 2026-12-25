@@ -13,6 +13,7 @@ import { TeamRecap } from "../src/web/components/team.recap.tsx";
 import { ReplyFooter } from "../src/web/components/workspace.reply.tsx";
 import { SessionBody } from "../src/web/components/workspace.dock.session.tsx";
 import { applyEvent, emptyChat, type ToolCall } from "../src/web/lib/managers.model.ts";
+import { sendWorkspaceMessage } from "../src/web/lib/workspace.client.ts";
 import { heroOf } from "../src/web/lib/workspace.hero.ts";
 import { mentionSegments } from "../src/web/lib/workspace.mention.ts";
 import { botLabel, CLAUDE_SPEAKER, speakerOf } from "../src/web/lib/workspace.persona.ts";
@@ -94,6 +95,78 @@ describe("attribution of turns", () => {
     const html = renderToStaticMarkup(<ChatThread view={teamTurn()} earlier={earlier} onLoadEarlier={noop} hasTranscript={false} pending={[]} onDismissPending={noop} running={false} crew={{ speaker: max, onOpenFile: noop }} />);
     expect(html).toContain('title="Open src/form.tsx"');
     expect(html).not.toContain("@src/form.tsx");
+  });
+});
+
+describe("which answer is for which message (chat-reply.md, stage 2)", () => {
+  const ASK = "cccccc33-0000-4000-8000-000000000001";
+  const ANSWER = "msg_answer";
+  const fates = [{ uuid: ASK, at: 1, state: "done" as const, task: 7 }];
+  const show = (view: ReturnType<typeof emptyView>, from: unknown = earlier, filed: typeof fates = []) =>
+    renderToStaticMarkup(<ChatThread view={view} earlier={from as never} onLoadEarlier={noop} hasTranscript={false} pending={[]} onDismissPending={noop} running={false} crew={{ speaker: max }} fates={filed} />);
+  const after = (answer: string, links: unknown) => [
+    { type: "user", uuid: ASK, text: `fix the form\n\n[msg ${ASK.slice(0, 6)}]` },
+    { type: "message", msgId: ANSWER, text: answer, toolUses: [] },
+    { type: "turn_end", userMessageUuid: ASK, ok: true, links },
+  ].reduce((x, ev) => reduceView(x, ev as never), emptyView());
+  const rows = (user: object, answer: object) => ({ items: [
+    { id: ASK, role: "user", ts: null, text: "fix the form", tools: [], ...user },
+    { id: "row-1", mid: ANSWER, role: "assistant", ts: null, text: "Done.", tools: [], ...answer },
+  ], before: null, loading: false, error: null });
+  const replied = { answers: [[ANSWER, ASK]], users: { [ASK]: { state: "replied", reply: ANSWER } } };
+  const alone = (state: string) => ({ answers: [], users: { [ASK]: { state } } });
+  const app = { answers: [], users: {}, app: [ANSWER] };
+  const WORDS = ["Replied", "Read while it was working", "No reply yet", "Answering", "About your request"];
+  const none = (html: string, but: string[] = []) => { for (const w of WORDS.filter((x) => !but.includes(x))) expect(html).not.toContain(w); };
+
+  test("an answered message says Replied and its answer says what it answers, each a button to the other", () => {
+    for (const html of [
+      show(after("Done.", replied)),
+      show(emptyView(), rows({ link: { state: "replied", reply: ANSWER } }, { answers: [ASK] })),
+    ]) {
+      expect(html).toContain(`data-jump="${ANSWER}"`);
+      expect(html).toContain(`data-jump="${ASK}"`);
+      expect(html).toContain("Answering: fix the form");
+      expect(html).not.toContain("[msg ");
+      none(html, ["Replied", "Answering"]);
+    }
+  });
+
+  test("read in mid-turn without a mark, or a failed turn: the message says so and the answer says nothing", () => {
+    for (const [state, say] of [["read", "Read while it was working"], ["unanswered", "No reply yet"]] as const) {
+      for (const html of [show(after("Done.", alone(state))), show(emptyView(), rows({ link: { state } }, {}))]) {
+        expect(html).toContain(say);
+        expect(html).not.toContain("data-jump");
+        none(html, [say]);
+      }
+    }
+  });
+
+  test("an app-started turn names the request its task note points at; unfiled or unmarked it says nothing", () => {
+    const loaded = rows({}, { link: { state: "app" }, marks: [{ at: 0, id: 7 }] });
+    for (const html of [show(after("[T-7] Done.", app), earlier, fates), show(emptyView(), loaded, fates)]) {
+      expect(html).toContain("About your request: fix the form");
+      expect(html).toContain(`data-jump="${ASK}"`);
+    }
+    none(show(after("[T-7] Done.", app)));
+    none(show(after("Done.", app), earlier, fates));
+    none(show(emptyView(), rows({}, { link: { state: "app" } }), fates));
+  });
+
+  test("without link data nothing is said, live or after reload", () => {
+    none(show(after("[T-7] Done.", undefined), earlier, fates));
+    none(show(emptyView(), rows({}, { marks: [{ at: 0, id: 7 }] }), fates));
+  });
+
+  test("a message sent while the manager works ends with its ref line, after what he points at", async () => {
+    const real = globalThis.fetch;
+    const bodies: string[] = [];
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => { if (init?.method === "POST") bodies.push(JSON.parse(String(init.body)).text); return Response.json({}); }) as unknown as typeof fetch;
+    try {
+      await sendWorkspaceMessage("m1", "and the footer", undefined, false, false, ASK, false, "Pointing at: x", true);
+      await sendWorkspaceMessage("m1", "and the footer", undefined, false, false, ASK);
+    } finally { globalThis.fetch = real; }
+    expect(bodies).toEqual([`and the footer\n\n[Pointing at: x]\n\n[msg ${ASK.slice(0, 6)}]`, "and the footer"]);
   });
 });
 

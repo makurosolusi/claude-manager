@@ -13,6 +13,7 @@ import type { CutBy, ManagerRecord } from "./manager.record.ts";
 import type { ChangeEntry } from "./shadow.types.ts";
 import type { EventImage } from "../attachments/attachments.blocks.ts";
 import type { KeptTurn } from "./host.condense.store.ts";
+import type { TurnLinks } from "./turn.links.ts";
 
 export type { RateLimitEvent, TurnModel };
 export { contextPctOf, TOOL_RESULT_PREVIEW_MAX } from "./chat.events.map.ts";
@@ -51,7 +52,8 @@ export type UiEvent =
   | { type: "delta"; msgId: string; kind: "text" | "thinking"; text: string }
   /** `status`: the HTTP status of the API failure an `error` message reports (`apiStatusOf`). */
   /** `marks`: where each task's part of `text` begins (topic.mark.ts); absent when none. */
-  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; status?: number; model?: string; marks?: TopicMark[] }
+  /** `refs`: what its `[re:…]` marks name (turn.links.ts). */
+  | { type: "message"; msgId: string; text: string; toolUses: ToolUse[]; error?: string; status?: number; model?: string; marks?: TopicMark[]; refs?: string[] }
   /** `images`: a tool's screenshots and other images; their base64 `data` is host-only (see `publicEvent`). */
   | { type: "tool_result"; toolUseId: string; isError: boolean; preview: string; images?: EventImage[] }
   /** `images`: what the owner attached, keyed by sha256; their base64 `data` is host-only (see `publicEvent`). `parts`: who wrote which part of `text`, for drawing it only. */
@@ -105,6 +107,8 @@ export type UiEvent =
       cut?: CutBy;
       /** The host's own turn (`MapState.quiet`) ended: nobody is told. */
       quiet?: true;
+      /** Which of the owner's messages this turn's answers are for (turn.links.ts); absent when there is nothing to show. */
+      links?: TurnLinks;
     }
   /** Account rate-limit reading (`rate_limit_event`), host-side and UI-only: never persisted with account info. */
   | RateLimitEvent;
@@ -117,6 +121,9 @@ export interface MapState {
   msgId: string;
   /** The start of the streamed line, held while it may still be a task marker; null past it; unset at a line's start. */
   held?: string | null;
+  /** The streamed line so far, and the code fence open before it. */
+  line?: string;
+  fence?: string;
   unknown: number;
   model?: string;
   compact?: { postTokens?: number; tidy?: string };
@@ -302,8 +309,8 @@ function mapAny(m: unknown, st: MapState): UiEvent | null {
       return mapStream(j, st);
     case "assistant": {
       const content: Json[] = Array.isArray(j.message?.content) ? j.message.content : [];
-      const { text, marks } = takeBlockMarks(content.map((b) => textOf([b])), "");
-      const e: UiEvent = { type: "message", msgId: str(j.message?.id), text, toolUses: toolUsesOf(content), ...(marks.length ? { marks } : {}) };
+      const { text, marks, refs } = takeBlockMarks(content.map((b) => textOf([b])), "");
+      const e: UiEvent = { type: "message", msgId: str(j.message?.id), text, toolUses: toolUsesOf(content), ...(marks.length ? { marks } : {}), ...(refs ? { refs } : {}) };
       // The message holds the whole block: what is still held must not be streamed after it.
       if (content.some((b) => b?.type === "text")) st.held = undefined;
       if (typeof j.error === "string") e.error = j.error;

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import type { ManagerRecord } from "../../host/host.types.ts";
+import { stripRef } from "../../tasks/reply.line.ts";
 import { ManagersApiError, NotConfirmedError, sendUntilLanded, takeBack, whyOf } from "./managers.client.ts";
 import type { DraftImage } from "./chat.draft.ts";
 import { splitPointing, takeFocusLine } from "./companion.focus.ts";
@@ -40,17 +41,20 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
    * Resolves true once the host accepted the message (or its outcome stayed unknown: it may have arrived), false when the send
    * failed. `landed` runs when a later `retry` gets it through (the composer's saved draft goes then). `uuid`: the id it was tried under before.
    */
-  const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, uuid: string = crypto.randomUUID()): Promise<boolean> => {
+  const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, uuid: string = crypto.randomUUID(), named = false): Promise<boolean> => {
     const key = crypto.randomUUID();
     setPending((l) => [...l, { key, text, ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
-    return entryFor(key, uuid, text, attachments, now, question, dictated, landed).go();
+    return entryFor(key, uuid, text, attachments, now, question, dictated, landed, named).go();
   };
-  /** How `key` is sent; `uuid` is kept across asks and retries: the host files one message per uuid, so it is never sent twice. */
-  const entryFor = (key: string, uuid: string, text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void) => {
+  /**
+   * How `key` is sent; `uuid` is kept across asks and retries: the host files one message per uuid, so it is never sent twice.
+   * `named`: it ends with the ref line of the uuid it goes under (reply.line.ts).
+   */
+  const entryFor = (key: string, uuid: string, text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, named = false) => {
     // What the owner points at, taken once for every retry. A row made from the record has it in its words: what he points at now stays his.
     const context = built.current.has(key) ? undefined : takeFocusLine(text, dictated);
     let retried = false;
-    const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context)).then((r) => {
+    const go = () => sendUntilLanded(() => sendWorkspaceMessage(id, text, attachments, now, question, entry.uuid, dictated, context, named)).then((r) => {
       patch(key, { uuid: r.uuid, ...(r.images ? { images: r.images } : {}) });
       if (retried) landed?.();
       return true;
@@ -77,8 +81,9 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
     const known = new Set([...sends.current.values()].map((s) => s.uuid));
     const fresh = [...waiting, ...line].filter((t) => !known.has(t.uuid)).map((t): PendingSend => {
       built.current.add(t.uuid);
-      Object.assign(entryFor(t.uuid, t.uuid, t.text), { busy: false });
-      return { key: t.uuid, uuid: t.uuid, text: t.text, ...(t.images ? { bare: true } : {}), ...(typeof t.images === "number" ? { imageCount: t.images } : {}) };
+      const text = stripRef(t.text); // he never sees it; a send from here adds it again under the uuid it goes with
+      Object.assign(entryFor(t.uuid, t.uuid, text, undefined, false, false, false, undefined, text !== t.text), { busy: false });
+      return { key: t.uuid, uuid: t.uuid, text,...(t.images ? { bare: true } : {}), ...(typeof t.images === "number" ? { imageCount: t.images } : {}) };
     });
     const places = new Map(line.map((t, i) => [t.uuid, (rec?.waitsBefore ?? 0) + i]));
     const unread = new Set(waiting.map((t) => t.uuid));

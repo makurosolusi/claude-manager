@@ -1,6 +1,7 @@
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { PermissionMode } from "../../policy/policy.types.ts";
+import { refLine } from "../../tasks/reply.line.ts";
 import { call } from "./managers.client.ts";
 import { startFields, type AgentKey } from "./workspace.model.ts";
 
@@ -29,12 +30,13 @@ export async function listHistory(root: string, before?: string): Promise<{ item
 }
 
 /** Sends a chat message with optional image attachments (their staged ids from the upload route; the messages route takes bare id strings) under a fresh uuid; resolves with the uuid and the stored images' refs. `now`: the host interrupts the running turn first. */
-export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false, question = false, uuid: string = crypto.randomUUID(), dictated = false, context?: string): Promise<{ uuid: string; images?: AttachmentRef[] }> {
+export async function sendWorkspaceMessage(id: string, text: string, attachments?: { id: string }[], now = false, question = false, uuid: string = crypto.randomUUID(), dictated = false, context?: string, named = false): Promise<{ uuid: string; images?: AttachmentRef[] }> {
   // `uuid`: a caller that may have to ask again keeps it, so the host answers the second ask from the first send.
   // `question`: the owner is only asking, so the host does not put the message in the task inbox.
   // `dictated`: the text came from the chat mic, which does not change spoken replies.
   // `context` (T-857): what the owner points at (companion.focus.ts focusLine), sent as a trailing bracketed line of the message.
-  const body = context ? `${text}\n\n[${context}]` : text;
+  // `named`: the ref line, last of all, under the uuid it is sent with.
+  const body = (context ? `${text}\n\n[${context}]` : text) + (named ? refLine(uuid) : "");
   const r = await call<{ images?: AttachmentRef[] }>("POST", `/api/managers/${enc(id)}/messages`, { text: body, uuid, ...(attachments?.length ? { attachments: attachments.map((a) => a.id) } : {}), ...(now ? { now } : {}), ...(question ? { question } : {}), ...(dictated ? { dictated } : {}) });
   return { uuid, ...(r?.images?.length ? { images: r.images } : {}) };
 }

@@ -56,6 +56,8 @@ The page has four tabs: Team, Timeline, Memory and Abilities. From 1024 px wide,
 
 **Reply.** Press Reply on your message or the manager's, or select words inside one message and press Quote: what you answer stands over the message box, goes with your next message and is quoted on it. Press the quote to go to the exact message it answers; **Back to where you were** returns you to the place you left. A message from before the chat was cleared is not in its history, and the chat says so.
 
+**Answering and Replied.** The chat shows which answer is for which message. Under an answer, **Answering:** and the start of your message; under your message, **Replied**. Press either to jump to the other; **Back to where you were** returns you. A message the manager took in while working and did not answer says **Read while it was working**, one whose turn failed or was stopped says **No reply yet**, and an answer to work the manager started itself may say **About your request:**. Where nothing was recorded, older chats included, nothing is shown.
+
 `claude-manager open manager <id> --tab abilities` opens a tab. The pre-3.0 names (`workers`, `rules`, `decisions`, `brain`) still work and map to Team, Abilities, Timeline and Memory.
 
 ## Driving a manager from a script or over SSH

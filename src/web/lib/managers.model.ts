@@ -1,5 +1,7 @@
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { RateLimitEvent, ToolUse, TurnModel, UiEvent } from "../../host/chat.events.ts";
+import type { RowLink, TurnLinks } from "../../host/turn.links.ts";
+import { stripRef } from "../../tasks/reply.line.ts";
 import { takeMarks, type TopicMark } from "../../managers/topic.mark.ts";
 import { turnMessages } from "../../managers/turn.parts.ts";
 import { denialKind } from "../../policy/policy.denial.ts";
@@ -36,6 +38,10 @@ export interface ChatMessage {
   own?: true;
   /** Where each task's part of `text` begins (topic.mark.ts); unset when none. */
   marks?: TopicMark[];
+  /** His row: what became of it. An answer: `app` when the app began its turn and it names a task. Unset when not known (turn.links.ts). */
+  link?: RowLink;
+  /** An answer: uuids of his messages it is for. */
+  answers?: string[];
 }
 export interface ToolCall {
   id: string;
@@ -249,6 +255,20 @@ export function blockedReason(chat: Pick<ChatState, "messages" | "tools">, at: n
   return null;
 }
 
+/** Writes what a turn's end says about its messages onto their rows; the rest stay the same objects. */
+function applyLinks(s: ChatState, links: TurnLinks | undefined): ChatState {
+  if (!links) return s;
+  const answers = new Map<string, string[]>();
+  for (const [mid, uuid] of links.answers) answers.set(mid, [...(answers.get(mid) ?? []), uuid]);
+  const app = new Set(links.app);
+  return { ...s, messages: s.messages.map((m) => {
+    if (m.role === "user") return links.users[m.id] ? { ...m, link: links.users[m.id] } : m;
+    const to = answers.get(m.id);
+    if (!to && !app.has(m.id)) return m;
+    return { ...m, ...(to ? { answers: to } : {}), ...(app.has(m.id) ? { link: { state: "app" as const } } : {}) };
+  }) };
+}
+
 /** Applies one event to the chat view; returns the same object for a duplicate or an event the view ignores. */
 export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
   if (isDuplicate(state, ev)) return state;
@@ -259,12 +279,12 @@ export function applyEvent(state: ChatState, ev: WireEvent): ChatState {
     case "message": return cap(applyMessage(s, ev));
     case "tool_result": return applyResult(s, ev);
     // Sent again by the host (host.condense.ts): the message stands where he wrote it, once.
-    case "user": return ev.again && s.messages.some((m) => ev.again!.includes(m.id)) ? { ...s, turn: "running" } : cap({ ...s, turn: "running", messages: [...s.messages, ...turnMessages<ChatMessage>({ id: ev.uuid, role: "user", text: ev.text, toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }, ev.parts)] });
+    case "user": return ev.again && s.messages.some((m) => ev.again!.includes(m.id)) ? { ...s, turn: "running" } : cap({ ...s, turn: "running", messages: [...s.messages, ...turnMessages<ChatMessage>({ id: ev.uuid, role: "user", text: stripRef(ev.text), toolIds: [], ...atOf(ev.at), ...(ev.images?.length ? { images: ev.images } : {}) }, ev.parts)] });
     case "notice": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: ev.text, toolIds: [], ...atOf(ev.at) }] });
     case "denied": return cap({ ...s, messages: [...s.messages, { id: `notice:${s.messages.length}`, role: "notice", text: `${BLOCKED_PREFIX}${ev.tool}`, toolIds: [], ...atOf(ev.at) }] });
     case "retry": return { ...s, retry: { attempt: ev.attempt, max: ev.max, status: ev.status ?? null, error: ev.error } };
     case "lifecycle": return applyLifecycle(s, ev);
-    case "turn_end": return cap(mark({ ...applyTurnEnd(withoutCompacting(s), ev), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
+    case "turn_end": return cap(mark({ ...applyLinks(applyTurnEnd(withoutCompacting(s), ev), ev.links), lastModels: ev.models ?? null }, ev.userMessageUuid === null ? null : `turn:${ev.userMessageUuid}`));
     case "rate_limit": return { ...s, rateLimit: ev };
     default: return applySystem(s, ev); // system rows; meta, worker are ignored
   }

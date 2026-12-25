@@ -3,6 +3,7 @@ import { loadConfigSync } from "../config/config.store.ts";
 import { peerRow } from "../managers/peer.message.ts";
 import { isSaid, toMessage } from "../managers/transcript.read.ts";
 import { outsideMessageTurns } from "../peers/peers.turn.text.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 
 /** Default raw window per call (spec §7.4 step 1). */
 export const DELTA_MAX_BYTES = 24 * 1024;
@@ -91,7 +92,7 @@ export function readDelta(path: string, offset: number, opts: DeltaOptions = {})
       if (msg.role === "user") {
         if (!showUserText) continue;
         const peer = peerRow(msg.text);
-        if (msg.text) rows.push(clip(peer ?? `user: ${msg.text}`));
+        if (msg.text) rows.push(clip(peer ?? `user: ${stripRef(msg.text)}`));
         continue;
       }
       if (msg.text) {

@@ -12,6 +12,8 @@ import type { Card } from "../../board/board.types.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
 import { NewLine } from "@/components/workspace.answer.scroll.tsx";
 import { FateLine } from "@/components/workspace.fate.tsx";
+import { answerLine, answersTo, sentLine } from "@/components/workspace.answers.line.tsx";
+import type { RowLink } from "../../host/turn.links.ts";
 import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
@@ -241,7 +243,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf];
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
-  const replyTo = (m: Source, mine: boolean) => chatId && <ReplyButton chat={chatId} message={m} mine={mine} />;
+  const replyTo = (m: Source, mine: boolean, line?: ReactNode) => (chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} /> : line);
+  /** His message's words, live or loaded from before. */
+  const hisText = (uuid: string) => byId.get(uuid)?.text ?? older.find((m) => m.id === uuid)?.text;
+  const linesTo = (to: ReturnType<typeof answersTo>) => answerLine(to, hisText);
   /** What a row says of its message, for a jump to it and for replying to a selection in it. */
   const marks = (m: Source, mine: boolean) => {
     const ref = m.mid ?? m.id;
@@ -258,7 +263,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
     </Fragment>
   );
   /** What he wrote, and what became of it. */
-  const his = (m: Source & { images?: readonly AttachmentRef[] }, text: string) => <><div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text}>{words}</SentText></UserBubble>{fate(m.id)}</div>{replyTo(m, true)}</>;
+  const his = (m: Source & { images?: readonly AttachmentRef[]; link?: RowLink }, text: string) => <><div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text}>{words}</SentText></UserBubble>{fate(m.id)}</div>{replyTo(m, true, sentLine(m.link))}</>;
   return (
     <ol className="flex flex-col gap-6" aria-label={t.conversation} data-select-source="chat">
       {hasTranscript && earlier.before !== null && (
@@ -283,8 +288,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const extra = olderRuns.extra.get(m.id);
         const starts = olderStarts.has(m.id);
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
-        const from = [m, voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false)}</>, false, marks(m, false)));
+        const to = answersTo(m, fates);
+        const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts,extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
@@ -312,8 +318,9 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const cutBy = m.role === "notice" ? footerAt.get(m.id)?.[0]?.cutBy : undefined;
         const blocked = m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length)) : null;
         // Everything the row below reads that can change; each line of it only for the rows it can change.
+        const to = m.role === "assistant" ? answersTo(m, fates) : [];
         const from = [
-          m, voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
+          m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
           calls, tools, liveRuns.extra.get(m.id), failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
@@ -345,7 +352,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                   foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
                 },
               }} />
-              {m.text && replyTo(m, false)}
+              {m.text && replyTo(m, false, linesTo(to))}
             </>)
           ), end !== undefined && end === lastReply, own || m.role === "assistant" ? marks(m, own) : undefined);
         });

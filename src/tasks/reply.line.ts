@@ -31,18 +31,32 @@ const HEADER_LIKE = /^[\s>]*\[Replying to (?:part of )?(?:your|my) message\b/i;
 /** What would make a message with this quote in it read as pasted to its end, or as written by the app or a machine. */
 const UNSAFE = /`{3,}|\[claude-manager\]|# project brain \(claude-manager\)|<(?=\/?(?:pasted_content|task-notification|agent-message|cross-session|teammate-message|system-reminder|command-name))/gi;
 
-/** Stored text with every reply block and its quote gone, wherever it stands; his own `> ` lines stay. */
-export function stripReply(text: string): string {
-  const out = text.replace(ANYWHERE, "");
-  return out === text ? text : out.replace(/\n{3,}/g, "\n\n").trim();
+/** The line that ends a message sent while the manager was working: its `[re:…]` mark names the message by this. One elsewhere is his own text. */
+const REF_LINE = /(?:\n+|^)\[msg [0-9a-f]{6}\]\s*$/;
+
+/** What goes directly after his words in a message sent mid-turn: the first 6 characters of its uuid. */
+export function refLine(uuid: string): string {
+  const ref = uuid.slice(0, 6).toLowerCase();
+  if (!/^[0-9a-f]{6}$/.test(ref)) throw new Error(`refLine: ${JSON.stringify(uuid.slice(0, 40))} is not a message uuid`);
+  return `\n\n[msg ${ref}]`;
 }
 
-/** A sent message as the reply it opens with (null when it has none) and, apart, the rest of it. */
+export const stripRef = (text: string): string => text.replace(REF_LINE, "");
+
+/** Stored text with every reply block and its quote gone, wherever it stands, and the ref line that ends it; his own `> ` lines stay. */
+export function stripReply(text: string): string {
+  const bare = stripRef(text);
+  const out = bare.replace(ANYWHERE, "");
+  return out === bare ? bare : out.replace(/\n{3,}/g, "\n\n").trim();
+}
+
+/** A sent message as the reply it opens with (null when it has none) and, apart, the rest of it, without its ref line. */
 export function splitReply(text: string): { reply: Reply | null; text: string } {
-  const m = LEADING.exec(text);
-  if (!m) return { reply: null, text };
+  const bare = stripRef(text);
+  const m = LEADING.exec(bare);
+  if (!m) return { reply: null, text: bare };
   const reply = { id: m[4]!, mine: m[2] === "my", part: !!m[1], at: m[3] ?? null, quote: m[5]!.slice(1).replace(/^> /gm, "") };
-  return { reply, text: text.slice(m[0].length) };
+  return { reply, text: bare.slice(m[0].length) };
 }
 
 function quoted(source: string, max: number): string[] {
