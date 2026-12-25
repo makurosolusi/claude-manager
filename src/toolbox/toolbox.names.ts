@@ -1,9 +1,14 @@
 /** Names both confinements and the store judge the same way. */
 
-/** Never readable or writable. `*` is any run of characters. */
+/**
+ * Never readable or writable; a folder hides everything under it. `*` is any run of characters, and `a/b` is `b` directly
+ * inside `a`. Databases (`*.sqlite`) stay readable: a tool never reads more than its caller may, and its card says
+ * "reads the project".
+ */
 export const SECRET_NAMES = [
   ".env*", "*.pem", "*.key", "*.p12", "*.p8", "*.pfx", "*.ppk", "*.jks", "*.keystore",
   "credentials.json", "service-account*.json", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "id_xmss*", ".npmrc", ".netrc",
+  ".ssh", ".aws", ".gnupg", ".git-credentials", ".pypirc", ".docker/config.json", ".claude/settings.local.json",
 ];
 
 /** Never writable: other programs later run or obey what is in them. */

@@ -1,5 +1,5 @@
 import { dirname, sep } from "node:path";
-import { findHidden, type HiddenEntries } from "./confine.hidden";
+import { findHidden, hiddenByFolder, type HiddenEntries } from "./confine.hidden";
 import { linuxArgv } from "./confine.linux";
 import { macosConfinement } from "./confine.macos";
 import { endSurvivors } from "./confine.survivors";
@@ -51,7 +51,8 @@ export async function confinedArgv(deps: ToolboxDeps, spec: ConfineSpec, command
     hidden.secrets.push(...found.secrets);
     hidden.locked.push(...found.locked);
     hidden.targets.push(...found.targets);
-    for (const path of [...found.locked, ...found.targets]) for (const parent of between(root, path)) keep.add(parent);
+    const fixed = [...found.locked, ...found.targets, ...found.secrets.map((s) => s.path).filter(hiddenByFolder)];
+    for (const path of fixed) for (const parent of between(root, path)) keep.add(parent);
   }
   if (bwrap) return linuxArgv(bwrap, spec, toolEnv(spec.workDir), hidden, command);
   return macosConfinement({ ...spec, lock: hidden.targets, keep: [...keep] }, command).argv;

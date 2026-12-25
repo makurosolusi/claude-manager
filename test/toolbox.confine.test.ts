@@ -121,11 +121,10 @@ test("both platforms judge the same names the same way", async () => {
     const linux = { secret: found.secrets.map((s) => basename(s.path)).sort(), locked: found.locked.map((p) => basename(p)).sort() };
 
     const lines = macosConfinement(spec("change"), []).profile.split("\n");
-    const rule = (verbs: string) => {
-      const line = lines.find((l) => l.startsWith(`(deny ${verbs} (require-all (subpath (param "PROJECT"))`))!;
-      return new RegExp(line.match(/#"(.*)"/)![1]!);
-    };
-    const mac = (verbs: string) => all.filter((name) => rule(verbs).test(`/p/proj/sub/${name}`)).sort();
+    const rules = (verbs: string) =>
+      lines.filter((l) => l.startsWith(`(deny ${verbs} (require-all (subpath (param "PROJECT"))`)).map((l) => new RegExp(l.match(/#"(.*)"/)![1]!));
+    const mac = (verbs: string) => all.filter((name) => rules(verbs).some((rule) => rule.test(`/p/proj/sub/${name}`))).sort();
+    for (const line of lines) expect(Buffer.byteLength(line.match(/#"(.*)"/)?.[1] ?? "")).toBeLessThanOrEqual(1000);
 
     expect(linux).toEqual({ secret: [...secret].sort(), locked: [...locked].sort() });
     expect(mac("file-read* file-write*")).toEqual(linux.secret);

@@ -26,6 +26,14 @@ describe("toolbox scan", () => {
     expect(sh("curl -s https://api.example.com/x").hosts).toEqual(["api.example.com"]);
   });
 
+  test("keeps a URL's port, as the manifest and the proxy write it", () => {
+    const code = ["https://a.example.com:8443/x", "https://b.example.com:443/", "http://c.example.com/", "wss://d.example.com", "http://e.example.com:8080"];
+    expect(js(code.map((u) => `await fetch("${u}");`).join("\n")).hosts.sort()).toEqual(
+      ["a.example.com:8443", "b.example.com", "c.example.com:80", "d.example.com", "e.example.com:8080"],
+    );
+    expect(js('await fetch(`https://a.example.com:${port}/`);').hosts).toEqual([]);
+  });
+
   test("finds writes that leave the work folder", () => {
     for (const code of [`writeFileSync(path, "x")`, `await Bun.write("../x", "")`, `rmSync("/tmp/a")`, `unlink(\`\${d}/a\`)`]) expect(js(code).project).toBe("change");
     for (const code of ["rm -rf $1", "echo x > ../a", "cp a /tmp/b", "sed -i s/a/b/ ~/x"]) expect(sh(code).project).toBe("change");

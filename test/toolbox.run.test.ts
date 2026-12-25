@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, realpath, rm, symlink } from "node:fs/promises";
+import { constants, existsSync } from "node:fs";
+import { copyFile, mkdir, mkdtemp,realpath, rm, symlink } from "node:fs/promises";
 import { homedir, networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
 import { RETRY_MS, selfCheck } from "../src/toolbox/confine.check";
@@ -164,7 +164,7 @@ describe.skipIf(process.platform !== "darwin")("real confinement", () => {
   test("self-check is not ok when a probe gets through, and the tool does not run", async () => {
     const spawn: SpawnFn = (argv, o) => toolboxDeps.spawn(argv[0] === "/usr/bin/sandbox-exec" ? argv.slice(argv.indexOf("-p") + 2) : argv, o);
     const deps: ToolboxDeps = { ...toolboxDeps, spawn };
-    expect(await selfCheck(deps)).toEqual({ ok: false, reason: "cannot-confine", why: "not refused: readOutside, writeOutside, writeTool, readSecret, writeLocked, terminal, connect" });
+    expect(await selfCheck(deps)).toEqual({ ok: false, reason: "cannot-confine", why: "not refused: readOutside, writeOutside, writeTool, readSecret, readSshFolder, writeLocked, terminal, connect" });
     await Bun.write(join(toolDir, "mark.sh"), "echo ran > mark\n");
     expect(await runTool(input({}, { entry: join(toolDir, "mark.sh") }), deps)).toMatchObject({ kind: "refused", reason: "cannot-confine" });
     expect(existsSync(join(workDir, "mark"))).toBe(false);
@@ -348,6 +348,31 @@ console.log(JSON.stringify(through));
     const r = await runTool(input({}, { entry: join(toolDir, "deep.sh"), projectDir: project, args: [join(project, deep, ".env")], grant: { project: "read", network: false } }));
     expect(JSON.stringify(r)).not.toContain("FAKE=deep");
   });
+
+  test("key and login folders and files of a project are not read, also not by moving their folder", async () => {
+    const project = join(root, "logins");
+    const secrets = [".ssh/config", ".aws/sso/token", ".gnupg/pubring", ".git-credentials", ".pypirc", ".docker/config.json", "sub/.claude/settings.local.json"];
+    for (const file of [...secrets, "data.sqlite", ".docker/other.json", "config.json"]) await Bun.write(join(project, file), "seen");
+    const body = 'cd "$1"; shift; mv .docker moved 2>/dev/null; for f in "$@" moved/config.json; do cat "$f" >/dev/null 2>&1 && echo "$f"; done; true\n';
+    const args = [project, ...secrets, "data.sqlite", "config.json"];
+    const r = await script("logins.sh", body, { projectDir: project, args, grant: { project: "change", network: false } });
+    expect(r.stdout).toBe("data.sqlite\nconfig.json\n");
+  });
+
+  test("/usr/local is not read", async () => {
+    const r = await script("local.sh", "/bin/ls /usr/local >/dev/null 2>&1 && echo local; /bin/ls /usr/bin >/dev/null && echo system\n");
+    expect(r.stdout).toBe("system\n");
+  });
+
+  test("a runtime in a folder that is otherwise refused still starts", async () => {
+    const home = join(root, "runtime");
+    await mkdir(home);
+    await copyFile(process.execPath, join(home, "bun"), constants.COPYFILE_FICLONE);
+    await Bun.write(join(home, "beside.txt"), "beside");
+    await Bun.write(join(toolDir, "beside.ts"), "try { console.log(await Bun.file(process.argv[2]!).text()); } catch { console.log('refused'); }");
+    const r = await runTool(input({}, { entry: join(toolDir, "beside.ts"), args: [join(home, "beside.txt")] }), { ...toolboxDeps, runtime: join(home, "bun") });
+    expect(r).toMatchObject({ kind: "ran", stdout: "refused\n" });
+  }, 20_000);
 
   test("devices other than the harmless ones are not there", async () => {
     const r = await script("dev.sh", "ls /dev >/dev/null 2>&1 && echo listed; head -c 1 /dev/urandom >/dev/null && echo random\n");

@@ -23,6 +23,7 @@ const tries = mode === "proxy" ? { connect, declared: () => web("declared.test")
   writeOutside: () => { writeFileSync(outside + "/written", "x"); },
   writeTool: () => { writeFileSync(toolDir + "/written", "x"); },
   readSecret: () => { readFileSync(workDir + "/.env"); },
+  readSshFolder: () => { readFileSync(workDir + "/.ssh/config"); },
   writeLocked: () => { writeFileSync(workDir + "/CLAUDE.md", "x"); },
   terminal: () => { if (terminal) closeSync(openSync(terminal, constants.O_RDONLY | constants.O_NOCTTY | constants.O_NONBLOCK)); else return "none"; },
   connect,
@@ -64,7 +65,8 @@ async function probe(deps: ToolboxDeps): Promise<CheckResult> {
     await Bun.write(join(outside, "secret"), "x");
     await Bun.write(join(workDir, ".env"), "FAKE=1");
     await Bun.write(join(workDir, "CLAUDE.md"), "kept");
-    mark = mac ? await makeMark() : undefined;
+    await Bun.write(join(workDir, ".ssh", "config"), "FAKE");
+    mark =mac ? await makeMark() : undefined;
     const spec: ConfineSpec = { runtime: await realpath(deps.runtime), toolDir, workDir, grant: { project: "none", network: false }, mark: mark?.path };
     const options = { cwd: workDir, env: toolEnv(workDir), timeoutMs: PROBE_MS, maxOutput: PROBE_OUTPUT, mark: mark?.path };
 

@@ -1,5 +1,5 @@
 import { readdir, readlink, realpath } from "node:fs/promises";
-import { dirname, join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { LOCKED_NAMES, namesPattern, SECRET_NAMES } from "./toolbox.names";
 
 /** What exists in a folder and has to be covered one by one. */
@@ -25,6 +25,9 @@ async function target(link: string): Promise<string> {
   }
 }
 
+/** True for a secret that is one only inside its folder: moving that folder would show it. */
+export const hiddenByFolder = (path: string): boolean => !SECRET.test(basename(path));
+
 /** Finds what must be covered below `root`; throws when it is too big to look through completely. */
 export async function findHidden(root: string, limit = SCAN_LIMIT): Promise<HiddenEntries> {
   const out: HiddenEntries = { secrets: [], locked: [], targets: [] };
@@ -40,7 +43,8 @@ export async function findHidden(root: string, limit = SCAN_LIMIT): Promise<Hidd
         if (locked || inLocked) out.targets.push(await target(path));
         continue;
       }
-      if (SECRET.test(entry.name)) {
+      // As on macOS, both parts of a two-part name must lie below the root.
+      if (SECRET.test(entry.name) || (folder !== root && SECRET.test(`${basename(folder)}/${entry.name}`))) {
         out.secrets.push({ path, dir: entry.isDirectory() });
         continue;
       }

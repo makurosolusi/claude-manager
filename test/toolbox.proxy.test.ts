@@ -90,6 +90,7 @@ describe.skipIf(process.platform !== "darwin")("a confined tool with network", (
         `ask declared http://declared.test:${port}/`,
         `ask tunnel -p http://declared.test:${port}/`,
         `ask undeclared http://other.test:${port}/`,
+        ...["cert.pem", "openssl.cnf", "x509v3.cnf"].map((f) => `/bin/cat /private/etc/ssl/${f} >/dev/null 2>&1 && echo "${f} read" || echo "${f} refused"`),
         ...Object.entries(targets).flatMap(([name, host]) => [
           `ask ${name} --noproxy '' 'http://${host}:${port}/'`,
           `ask direct-${name} --noproxy '*' 'http://${host}:${port}/'`,
@@ -105,7 +106,7 @@ describe.skipIf(process.platform !== "darwin")("a confined tool with network", (
       );
       if (r.kind !== "ran") throw new Error(JSON.stringify(r));      const got = Object.fromEntries(r.stdout.trim().split("\n").map((l) => l.split(" ")));
       const refused = Object.keys(targets).flatMap((name) => [[name, "403"], [`direct-${name}`, "000"]]);
-      expect(got).toEqual({ declared: "200", tunnel: "200", undeclared: "403", ...Object.fromEntries(refused) });
+      expect(got).toEqual({ declared: "200", tunnel: "200", undeclared: "403", "cert.pem": "read", "openssl.cnf": "read", "x509v3.cnf": "refused", ...Object.fromEntries(refused) });
     } finally {
       await rm(root, { recursive: true, force: true });
     }

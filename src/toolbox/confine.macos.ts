@@ -19,6 +19,20 @@ const SEEN = ["/etc", "/tmp", "/var", "/dev"];
 const below = (folder: string, names: string[]) =>
   `^${"/[^/]+".repeat(folder.split("/").filter(Boolean).length)}(/[^/]+)*/${namesPattern(names)}(/|$)`;
 
+/** `sandbox-exec` cannot read a longer string (it failed somewhere above 1020 bytes). */
+const MAX_PATTERN = 1000;
+
+/** `names` as one pattern each time, in as many as it takes to keep every one readable. */
+function patterns(folder: string, names: string[]): string[] {
+  const groups: string[][] = [];
+  for (const name of names) {
+    const last = groups.at(-1);
+    if (last && Buffer.byteLength(below(folder, [...last, name])) <= MAX_PATTERN) last.push(name);
+    else groups.push([name]);
+  }
+  return groups.map((group) => below(folder, group));
+}
+
 /** Every folder above `path`, "/" included. */
 function ancestors(path: string): string[] {
   const out: string[] = [];
@@ -41,10 +55,12 @@ export function macosConfinement(spec: ConfineSpec, command: string[]): { profil
       return `(param "${prefix}${i}")`;
     });
 
-  const system = SYSTEM_READ.map((p) => `(subpath "${p}")`).join(" ");
+  // /usr/local is third-party software and its settings; the runtime itself stays readable through its own literal.
+  const system = SYSTEM_READ.map((p) => (p === "/usr" ? '(require-all (subpath "/usr") (require-not (subpath "/usr/local")))' : `(subpath "${p}")`)).join(" ");
   const folders = `(literal (param "RUNTIME")) (subpath (param "TOOL")) (subpath (param "WORK"))${project ? ' (subpath (param "PROJECT"))' : ""}`;
   const guarded: [string, string][] = [["WORK", spec.workDir], ...(project ? [["PROJECT", project] as [string, string]] : [])];
-  const within = (name: string, folder: string, names: string[]) => `(require-all (subpath (param "${name}")) (regex #"${below(folder, names)}"))`;
+  const deny = (verbs: string, name: string, folder: string, names: string[]) =>
+    patterns(folder, names).map((pattern) => `(deny ${verbs} (require-all (subpath (param "${name}")) (regex #"${pattern}")))`);
 
   const lines = [
     "(version 1)",
@@ -63,8 +79,8 @@ export function macosConfinement(spec: ConfineSpec, command: string[]): { profil
   for (const [name, folder] of guarded) {
     lines.push(
       `(deny file-write* (literal (param "${name}")))`,
-      `(deny file-write* ${within(name, folder, LOCKED_NAMES)})`,
-      `(deny file-read* file-write* ${within(name, folder, SECRET_NAMES)})`,
+      ...deny("file-write*", name, folder, LOCKED_NAMES),
+      ...deny("file-read* file-write*", name, folder, SECRET_NAMES),
     );
   }
   for (const path of named("LOCK", spec.lock ?? [])) lines.push(`(deny file-write* (subpath ${path}))`);
@@ -74,8 +90,8 @@ export function macosConfinement(spec: ConfineSpec, command: string[]): { profil
     lines.push(
       `(allow network-outbound (remote ip4 "localhost:${Number(spec.proxyPort)}"))`,
       // The system's curl and openssl do not start without their settings and the public certificates.
-      '(allow file-read-metadata (literal "/private") (literal "/private/etc"))',
-      '(allow file-read* (subpath "/private/etc/ssl"))',
+      '(allow file-read-metadata (literal "/private") (literal "/private/etc") (literal "/private/etc/ssl"))',
+      '(allow file-read* (literal "/private/etc/ssl/cert.pem") (literal "/private/etc/ssl/openssl.cnf") (subpath "/private/etc/ssl/certs"))',
     );
   }
   const profile = lines.join("\n");

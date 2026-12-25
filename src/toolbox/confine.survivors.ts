@@ -61,7 +61,7 @@ export async function endSurvivors(mark: string): Promise<number[]> {
   let left = marked(mark);
   for (let round = 0; left.length && round < ROUNDS; round++) {
     for (const pid of left) {
-      // Asked again right before: the pid may have ended and been given to another program.
+      // Asked again right before, as the pid may belong to another program by now; the tiny gap left is accepted.
       if (!isMarked(pid, mark)) continue;
       try {
         process.kill(pid, "SIGKILL");

@@ -111,6 +111,7 @@ export async function startProxy(hosts: string[], net: ProxyNet = systemNet) {
       const host = request.port === 80 ? request.host : `${request.host}:${request.port}`;
       upstream.write([`${request.method} ${request.path} HTTP/1.1`, `Host: ${host}`, ...kept, "Connection: close", "", ""].join("\r\n"), "latin1");
     }
+    // Accepted: a second request on a kept plain-HTTP connection is not parsed again; it reaches only this same address.
     if (rest.length) upstream.write(rest);
     client.pipe(upstream);
     upstream.pipe(client);
