@@ -14,6 +14,7 @@ import { CENTRAL_NAME, centralOf, ensureCentral } from "@/lib/central.ts";
 import { useQuoteInsert, useSignIn } from "@/lib/chat.page.use.ts";
 import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref, parseHash, withParams } from "@/lib/hash.route.ts";
+import { IdeasRoot } from "@/lib/ideas.use.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { useManagerRows, type StoreRows } from "@/lib/managers.list.store.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
@@ -135,7 +136,11 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
       )}
       <div className="flex min-h-0 flex-1 flex-col">
         {id
-          ? <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} />
+          ? (
+            <IdeasRoot.Provider value="">
+              <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} />
+            </IdeasRoot.Provider>
+          )
           : <CentralWaiting rows={rows} failure={failure} readOnly={readOnly} onRetry={retry} />}
       </div>
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
