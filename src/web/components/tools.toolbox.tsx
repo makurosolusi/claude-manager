@@ -156,7 +156,7 @@ function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hidePro
         <li key={n} className="flex flex-col gap-0.5 px-3 py-2 text-sm break-words">
           <span className="font-medium">{(e.ok === false && say.notPassed[e.event]) || say.events[e.event]} · {say.version(e.version)}</span>
           <span className="text-xs text-muted-foreground">
-            {[fmtTime(e.at, now), doer(e.who),hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
+            {[fmtTime(e.at, now), doer(e.who), hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
           </span>
           {e.why && <span>{reason(e)}</span>}
         </li>
