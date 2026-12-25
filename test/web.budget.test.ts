@@ -1,0 +1,41 @@
+// The speed limit of the first open (docs/plans/fast-dashboard.md F12): what a browser must download before the landing page works.
+import { beforeAll, describe, expect, test } from "bun:test";
+import { APP_PAGE, APP_PREFIX, buildApp, compress } from "../src/server/app.assets.ts";
+
+/** F8 measured 1,017 KB; about 10 % on top, so the first load can't quietly grow back. */
+const MAX_FIRST_LOAD_GZIP_BYTES = 1_120_000;
+/** Text only these libraries' code carries: recharts' class names and Monaco's global. */
+const HEAVY = { recharts: "recharts-cartesian-axis", monaco: "MonacoEnvironment" };
+
+let first: Map<string, Uint8Array<ArrayBuffer>>;
+
+beforeAll(async () => {
+  const files = await buildApp();
+  const html = await files.get(APP_PAGE)!.text();
+  const queue = [...html.matchAll(/<(?:script|link)\b[^>]*?(?:src|href)="([^"]+)"/g)].map((m) => m[1]!.slice(APP_PREFIX.length));
+  first = new Map();
+  for (const name of queue) {
+    if (first.has(name)) continue;
+    const bytes = new Uint8Array(await files.get(name)!.arrayBuffer());
+    first.set(name, bytes);
+    if (!name.endsWith(".js")) continue;
+    // Static imports only: an `import()` is downloaded when its page or feature is used.
+    const imports = new Bun.Transpiler({ loader: "js" }).scanImports(new TextDecoder().decode(bytes));
+    for (const i of imports) if (i.kind === "import-statement") queue.push(i.path.slice(APP_PREFIX.length));
+  }
+}, 60_000);
+
+describe("the first load", () => {
+  const scripts = () => [...first].filter(([name]) => name.endsWith(".js")).map(([, bytes]) => new TextDecoder().decode(bytes)).join("\n");
+
+  test("script, static imports and style stay under the limit", () => {
+    const sizes = [...first].map(([name, bytes]) => ({ name, gzip: compress(bytes, "gzip").byteLength, br: compress(bytes, "br").byteLength }));
+    const total = (key: "gzip" | "br") => sizes.reduce((sum, s) => sum + s[key], 0);
+    console.log(`first load: gzip ${total("gzip")}, br ${total("br")}`, sizes);
+    expect(total("gzip")).toBeLessThanOrEqual(MAX_FIRST_LOAD_GZIP_BYTES);
+  }, 60_000);
+
+  test("charts and the code editor are not part of it", () => {
+    for (const [library, mark] of Object.entries(HEAVY)) expect({ library, loaded: scripts().includes(mark) }).toEqual({ library, loaded: false });
+  });
+});
