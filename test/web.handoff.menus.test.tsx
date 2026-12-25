@@ -8,6 +8,7 @@ import { SessionMenu } from "../src/web/components/manager.session.menu.tsx";
 import { RowMenu } from "../src/web/components/managers.row.menu.tsx";
 import { cancelSwitch, useHeldSwitch } from "../src/web/lib/handoff.use.ts";
 import { handoffWords } from "../src/web/lib/handoff.ts";
+import { managerStatus } from "../src/web/lib/managers.status.ts";
 
 const realFetch = globalThis.fetch;
 let restore = () => {};
@@ -55,8 +56,9 @@ describe("Wait, then continue outlives the menu", () => {
     expect(afterClosing(m.id, createElement(SessionMenu, { manager: m as never, busy: null, onRename: noop, onDefault: noop, onForget: noop, onMode: noop }))).toBe("<p>waiting</p>");
   });
   test("a row of the managers list", () => {
-    const m = manager("row-menu");
+    // A row offers the switch while its manager is idle; running helpers are what it then waits for.
+    const m = { ...manager("row-menu"), status: "waiting", waitingOn: { kind: "workers", workers: ["helper"] } };
     const ctl = { busyId: null, mode: noop } as never;
-    expect(afterClosing(m.id, createElement(RowMenu, { m: m as never, status: "working", workers: 0, ctl, ask: noop }))).toBe("<p>waiting</p>");
+    expect(afterClosing(m.id, createElement(RowMenu, { m: m as never, status: managerStatus(m as never, 0, 1), workers: 1, ctl, ask: noop }))).toBe("<p>waiting</p>");
   });
 });
