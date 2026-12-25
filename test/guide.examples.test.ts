@@ -9,7 +9,7 @@ import { renderSkill } from "../src/guide/guide.skill.ts";
 import { TOPICS } from "../src/guide/guide.topics.ts";
 import { expand, expandUsage, synopses } from "../src/guide/guide.usage.ts";
 import { STATE } from "./guide.fixture.ts";
-import { docsLines, type Found, markdownLines, srcLines } from "./guide.lines.ts";
+import { docsLines, type Found, markdownLines, sourceLines, srcLines } from "./guide.lines.ts";
 
 // Every claude-manager command anyone is shown runs through the real parser (guide.harness.ts), so a wrong one can't ship.
 
@@ -55,6 +55,12 @@ test("the scan sees the usage, guide, skill, docs, messages and hints", () => {
 test("every example anywhere is a command the real parser takes", () => {
   expect(found.filter((f) => bad.has(f.text)).map((f) => `${f.where}: ${f.text} -> ${bad.get(f.text)}`)).toEqual([]);
 });
+
+test("Indonesian prose is no example, a wrong command in backticks inside it still is one", () => {
+  const source = '`claude-manager milik ${name} belum bisa menerima file.`, "claude-manager ditemukan", "Jalankan \\`claude-manager salah\\` di komputer Anda."';
+  expect(sourceLines(source)).toEqual(["salah"]);
+  expect(refused(["salah"])).toHaveLength(1);
+}, 30_000);
 
 test("the command from the incident is refused, and its hint is taken", () => {
   const hint = expand("grant unknown git")[0]!;
