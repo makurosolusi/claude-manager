@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { words } from "../../lang/lang.ts";
 import { Pagination } from "@/components/pagination.tsx";
 import { fmtInt } from "@/lib/format.ts";
+import { usePhone } from "@/lib/phone.use.ts";
 import { PAGE_SIZES } from "@/lib/table.query.ts";
 
 const SAY = words(
@@ -21,6 +22,7 @@ const SAY = words(
 export function TablePagination(p: { page: number; pageSize: number; total: number; onPage(n: number): void; onPageSize(n: number): void; sizes?: readonly number[]; label: string; noun?: string }) {
   const last = Math.max(1, Math.ceil(p.total / p.pageSize));
   const page = Math.min(p.page, last);
+  const phone = usePhone();
   useEffect(() => {
     if (p.total > 0 && p.page > last) p.onPage(last); // data shrank under the current page
   }, [p.total, p.page, last]);
@@ -33,7 +35,7 @@ export function TablePagination(p: { page: number; pageSize: number; total: numb
   return (
     <nav aria-label={t.nav(p.label)} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-3 text-sm text-muted-foreground">
       <span className="tabular-nums">{t.showing(from, to, p.total)}</span>
-      <Pagination table page={page} last={last} onPage={p.onPage} />
+      <Pagination table places={phone ? 5 : 7} page={page} last={last} onPage={p.onPage} />
       {sizes.length > 1 && p.total > Math.min(...sizes) ? (
       <label className="flex items-center gap-2">
         {t.perPage}

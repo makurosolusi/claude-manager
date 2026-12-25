@@ -9,10 +9,11 @@ import { useNeedsCard } from "../src/web/components/needs.list.tsx";
 import { NeedsPeek } from "../src/web/components/needs.peek.tsx";
 import { NeedRowView } from "../src/web/components/needs.row.tsx";
 import { Pager, usePager, useReadingPager } from "../src/web/components/pager.tsx";
+import { TablePagination } from "../src/web/components/table.pagination.tsx";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1146: "Needs you" turns pages instead of growing down the column.
 
@@ -77,6 +78,20 @@ describe("a list in pages", () => {
     expect(seen()).toBe("r9 r10 r11 r129–12 of 120");
     flushSync(() => press(box, "Jump to page 8"));
     expect(seen()).toBe("r29 r30 r31 r3229–32 of 120");
+  });
+  test("a table shows 7 places from 640 px and 5 below it, with one current page", () => {
+    const wide = globalThis.matchMedia;
+    const numbers = (phone: boolean) => {
+      globalThis.matchMedia = (() => ({ matches: phone, addEventListener() {}, removeEventListener() {} })) as unknown as typeof matchMedia;
+      flushSync(() => root.render(<TablePagination key={String(phone)} label="T" sizes={[25]} page={5} pageSize={25} total={350} onPage={() => {}} onPageSize={() => {}} />)); // one size: the tiny DOM draws no <select>
+      const html = markupOf(box);
+      expect(html.match(/aria-current="page"/g)).toHaveLength(1);
+      return [...html.matchAll(/aria-label="(?:Page|Jump to page) \d+"[^>]*>([^<]*)</g)].map((m) => m[1]).join(" ");
+    };
+    try {
+      expect(numbers(false)).toBe("1 … 4 5 6 … 14");
+      expect(numbers(true)).toBe("1 … 5 … 14");
+    } finally { globalThis.matchMedia = wide; }
   });
   test("one page needs no pager", () => {
     draw(names(4));

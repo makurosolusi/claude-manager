@@ -47,11 +47,13 @@ export interface PaginationProps {
   /** From 1. */ page: number; last: number; onPage: (page: number) => void;
   /** Cards are small and quiet; tables are larger and have first and last buttons where there is room. */
   table?: boolean;
+  /** How many places stand between previous and next: 5, or 7 where there is room. */
+  places?: 5 | 7;
   /** Inside a menu: the buttons are entries its arrow keys reach. */ menu?: boolean;
   /** The list goes on beyond `last`: Next there asks for one page past it. */ more?: boolean;
 }
 
-export function Pagination({ page, last, onPage, table, menu, more }: PaginationProps) {
+export function Pagination({ page, last, onPage, table, places = 5, menu, more }: PaginationProps) {
   const t = SAY();
   const role = menu ? "menuitem" : undefined;
   const arrow = (to: number, off: boolean, name: string, Icon: typeof ChevronLeft, extra?: string) => (
@@ -68,7 +70,7 @@ export function Pagination({ page, last, onPage, table, menu, more }: Pagination
     <div className={table ? "flex items-center gap-1 max-sm:w-full max-sm:justify-center" : cn("ml-auto flex items-center gap-0.5 max-sm:max-w-80 max-sm:grow max-sm:justify-between max-sm:gap-2 pointer-coarse:max-w-80 pointer-coarse:grow pointer-coarse:justify-between pointer-coarse:gap-2", TAP_SPACE)}>
       {table && arrow(1, page <= 1, t.first, ChevronsLeft, "max-sm:hidden")}
       {arrow(page - 1, page <= 1, t.previous, ChevronLeft)}
-      {pageWindow(page, last, 5, more).map((place) => {
+      {pageWindow(page, last, places, more).map((place) => {
         if (place === "more") return <span key="more" aria-hidden className="px-1">…</span>;
         if (typeof place === "number") return button(place, t.page(place), place, place === page);
         return button(place.jump, t.jump(place.jump), "…");
