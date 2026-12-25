@@ -15,7 +15,8 @@ He cannot see or audit the tools his agents have. He wants a page that groups th
   - Network access counts as "send out". Changing project files counts as "delete", because the system cannot tell them apart.
   - A new version asks again only when it reaches further than what he approved; until then the approved version stays live.
   - Where a computer cannot confine a script (Windows, Linux without `bwrap`), every tool counts as risky and needs his yes. This follows from his rule; he is not asked again.
-- **Reach is never the author's word alone:** the union of the declaration, a scan of the code and the reviewer's own list, and the runner grants only that set.
+- **Reach is what the operating system enforces.** The runner grants exactly what the version declares, and the owner is asked by that. The scan and the reviewer look for more than is declared; then the tool goes back to its author, not to the owner. (Changed 2026-12-25: asking by the scan's guess would trouble him over harmless tools that merely start another program.)
+- **A yes covers what he was shown.** Running without confinement needs a yes that said so, for that exact content, drafts included.
 - **Delete is an archive** that can be undone. Every change is a new version; going back is one click.
 
 ## Phase 1: the audit page
@@ -130,7 +131,7 @@ Do not block it now: unique ids, content hashes, no absolute paths, a device id 
 | Threat | Answer |
 |---|---|
 | A web page talks a worker into planting a tool | Needs are words only; only `toolsmith` may propose and only `reviewer` may judge, by `agent_type` in the hook |
-| The author plays down the reach | The runner blocks it; scan and reviewer only widen |
+| The author plays down the reach | The runner blocks everything not declared; scan and reviewer send it back |
 | A tool does more than its agent may | Its reach is added to the caller's capabilities; the strictest cell wins |
 | Code changed after the review | Verdict and approval are tied to the SHA-256; `run` refuses a mismatch |
 | A secret or client data inside | The market scrub refuses secrets, home paths and emails; the reviewer checks for client names |
