@@ -52,7 +52,7 @@ test("no permit for a deny, a free verb, another command or a broken input", asy
 
 test("a check that crashes writes none", async () => {
   setup("ask");
-  // An overlay file that is a folder is survived; a history that is a folder is refused, never permitted.
+  // A history that cannot be read is refused, never permitted.
   mkdirSync(join(env.app, "toolbox", "t2", "history.jsonl"), { recursive: true });
   await hook("claude-manager tools run t2 --");
   expect(permits()).toEqual([]);
