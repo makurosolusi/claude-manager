@@ -1,4 +1,4 @@
-import { appendFileSync, chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import { appendFileSync, chmodSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import { maskText } from "../claude/secret.mask.ts";
@@ -33,6 +33,12 @@ export interface RunLine {
   ms?: number;
   timedOut?: boolean;
   refused?: string;
+  /** With `refused`: the tool had already started. */
+  ran?: true;
+  /** The host went away before the run ended; the next one wrote this line. */
+  interrupted?: true;
+  /** How many of its processes could not be ended. */
+  survivors?: number;
 }
 
 /** The tool's arguments as one masked, short text. */
@@ -79,9 +85,19 @@ export function readRuns(id?: string): RunLine[] {
       if (err instanceof SyntaxError) continue; // a line cut off by a crash
       throw err;
     }
-    if (!id || line.id === id) out.push(line);
+    if (line && (!id || line.id === id)) out.push(line);
   }
   return out;
+}
+
+/** The start lines that have no end line, by run. */
+export function openRuns(): Map<string, RunLine> {
+  const open = new Map<string, RunLine>();
+  for (const line of readRuns()) {
+    if (line.phase === "start") open.set(line.runId, line);
+    else open.delete(line.runId);
+  }
+  return open;
 }
 
 /** The private folder of one run. */
@@ -102,28 +118,54 @@ export function removeRunCode(dir: string): void {
   for (const name of ["tool", "project"]) rmSync(join(dir, name), { recursive: true, force: true });
 }
 
-/**
- * Removes run folders older than a day, and code a crash left behind. Only plain folders directly in `.runs` are
- * entered and `rm` never follows a link. A folder that cannot be removed is reported and left.
- */
-export function sweepRuns(active: ReadonlySet<string> = new Set(), log: (line: string) => void = console.error, now = Date.now()): void {
+// While a run's processes may live, its folder holds the path of their mark (see confine.survivors.ts).
+const markFile = (dir: string) => join(dir, "mark");
+
+export const saveMark = (dir: string, mark: string): void => writeFileSync(markFile(dir), mark, { mode: 0o600 });
+export const dropMark = (dir: string): void => rmSync(markFile(dir), { recursive: true, force: true });
+
+function runNames(): string[] {
   const root = runsDir();
   refuseLink(toolboxDir());
   refuseLink(root);
-  let names: string[];
   try {
-    names = readdirSync(root);
+    return readdirSync(root);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === "ENOENT") return;
+    if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw new Error(`cannot list ${root}`, { cause: err });
   }
-  for (const name of names) {
+}
+
+/** The marks still saved, by run; empty text for one that cannot be read. */
+export function savedMarks(log: (line: string) => void): Map<string, string> {
+  const marks = new Map<string, string>();
+  for (const name of runNames()) {
+    const dir = join(runsDir(), name);
+    try {
+      if (!lstatSync(dir).isDirectory()) continue;
+      marks.set(name, readFileSync(markFile(dir), "utf8"));
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+      log(`toolbox: could not read the mark in ${dir}: ${(err as Error).message}`);
+      marks.set(name, "");
+    }
+  }
+  return marks;
+}
+
+/**
+ * Removes run folders older than a day, and code a crash left behind; a folder with a mark waits until its processes
+ * were looked for. Only plain folders directly in `.runs` are entered and `rm` never follows a link. A folder that
+ * cannot be removed is reported and left.
+ */
+export function sweepRuns(active: ReadonlySet<string> = new Set(), log: (line: string) => void = console.error, now = Date.now()): void {
+  for (const name of runNames()) {
     if (active.has(name)) continue;
-    const dir = join(root, name);
+    const dir = join(runsDir(), name);
     assertTestWriteSafe(dir);
     try {
       const info = lstatSync(dir);
-      if (!info.isDirectory()) continue;
+      if (!info.isDirectory() || existsSync(markFile(dir))) continue;
       if (now - info.mtimeMs > WORK_TTL_MS) rmSync(dir, { recursive: true, force: true });
       else removeRunCode(dir);
     } catch (err) {

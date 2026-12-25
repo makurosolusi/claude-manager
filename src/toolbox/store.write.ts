@@ -1,11 +1,11 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
-import { assertEventClean, readHistory, writeEvent } from "./store.history.ts";
+import { assertEventClean, historyWith, readHistory, writeEvent, type Announce } from "./store.history.ts";
 import { listVersions, versionDir, versionsDir } from "./store.paths.ts";
 import { hashFiles } from "./store.read.ts";
 import { assertClean, checkCases, checkFiles, checkManifest } from "./store.schema.ts";
-import type { Actor, ManifestInput, ToolCase, ToolManifest } from "./store.types.ts";
+import type { Actor, HistoryEvent, ManifestInput, ToolCase, ToolManifest } from "./store.types.ts";
 
 export interface NewVersion {
   manifest: ManifestInput;
@@ -55,7 +55,7 @@ function place(target: string, files: Record<string, string>): boolean {
 }
 
 /** Validates, scrubs and stores the next version of a tool, then records "created". Nothing is overwritten. */
-export function writeVersion(input: NewVersion): { version: number; sha256: string; uid: string } {
+export function writeVersion(input: NewVersion, announce?: Announce): { version: number; sha256: string; uid: string } {
   const { manifest, files, cases, by, project, why } = input;
   checkManifest(manifest);
   checkCases(cases);
@@ -76,9 +76,11 @@ export function writeVersion(input: NewVersion): { version: number; sha256: stri
     const uid = previousUid(id) ?? crypto.randomUUID();
     const tool: ToolManifest = { v: 1, id, uid, version, purpose, group, usedBy, args, timeoutS, reach };
     const all = { ...files, "tool.json": json(tool), "cases.json": casesText };
-    if (!place(versionDir(id, version), all)) continue;
     const sha256 = hashFiles(all);
-    writeEvent({ at: new Date().toISOString(), id, version, event: "created", by, project, why, sha256, reach });
+    const created: HistoryEvent = { at: new Date().toISOString(), id, version, event: "created", by, project, why, sha256, reach };
+    announce?.(historyWith(created));
+    if (!place(versionDir(id, version), all)) continue;
+    writeEvent(created);
     return { version, sha256, uid };
   }
   throw new Error(`${id}: no free version number after ${MAX_TRIES} tries`);

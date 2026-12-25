@@ -1,6 +1,7 @@
-import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
+import { realPath } from "../storage/path.real.ts";
 import { refuseLink, toolboxDir } from "./store.paths.ts";
 import type { ToolboxReach } from "./store.types.ts";
 
@@ -71,7 +72,7 @@ function readPermit(file: string): Permit | null {
 /** The folder as the file system names it: a CLI's `process.cwd()` has its links resolved. */
 function folder(path: string): string {
   try {
-    return realpathSync(path);
+    return realPath(path);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return path;
     throw new Error(`resolve permit folder ${path}: ${(err as Error).message}`, { cause: err });

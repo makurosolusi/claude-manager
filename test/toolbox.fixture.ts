@@ -27,15 +27,15 @@ export function projectDir(home: string, name = "project"): string {
 export interface ToolSpec { cwd: string; reach?: ToolboxReach; code?: string; cases?: ToolCase[] }
 
 export function makeTool(id: string, { cwd, reach, code, cases }: ToolSpec) {
-  return recordHistory(id, () => writeVersion({
+  return recordHistory(id, (announce) => writeVersion({
     manifest: manifestOf(id, reach), files: { "main.ts": code ?? 'console.log(process.argv.slice(2).join(" "));\n' },
     cases: cases ?? [{ args: ["hi"], exit: 0, stdout: ["hi"] }], by: AUTHOR, project: toolProject(cwd), why: "seen twice",
-  }));
+  }, announce));
 }
 
 export function recordEvent(id: string, event: EventName, cwd: string): void {
   const { sha256, manifest } = loadVersion(id, 1);
-  recordHistory(id, () => appendEvent({ id, version: 1, event, by: AUTHOR, project: toolProject(cwd), why: "a test", sha256, reach: manifest.reach }));
+  recordHistory(id, (announce) => appendEvent({ id, version: 1, event, by: AUTHOR, project: toolProject(cwd), why: "a test", sha256, reach: manifest.reach }, announce));
 }
 
 /** Leaves a permit for `words` as the hook would for the newest facts of the tool; `over` bends one of them. */

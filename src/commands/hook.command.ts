@@ -143,7 +143,7 @@ export async function runPreToolUse(): Promise<number> {
 const LIFECYCLE_EVENTS = ["session-start", "subagent-start", "pre-compact", "stop", "session-end"] as const;
 /** Hooks 2.x installed; a session started before an update still runs them, so they answer nothing instead of failing. */
 const RETIRED = ["handback"];
-/** Hooks that answer nothing in a message turn (hook.message.ts): the stop gates, sleep mode's continuation and the prompt's context. */
+/** Hooks that answer nothing in a message turn (hook.message.ts): the stop gates, sleep mode's continuation and the prompt's context, which only says that a message is no order. */
 const MESSAGE_QUIET: ReadonlySet<string> = new Set(["stop", "verify-stop", "sleep", "prompt-context"]);
 
 /**
@@ -154,7 +154,7 @@ export async function runHook(args: string[]): Promise<number> {
   if (args[0] === "pre-tool-use") return runPreToolUse();
   if (args[0] === "message-lock") return runMessageLock();
   // A message turn is nothing to continue, judge or learn from: these hooks could keep it going or hand it queued work.
-  if (MESSAGE_QUIET.has(args[0] ?? "") && messageLock(process.env)) return 0;
+  if (MESSAGE_QUIET.has(args[0] ?? "") && messageLock(process.env)) return args[0] === "prompt-context" ? (await import("./hook.context.ts")).runLockedPromptHook() : 0;
   if (args[0] === "sleep") return (await import("./hook.sleep.ts")).runSleepHook();
   if (args[0] === "prompt-context") return (await import("./hook.context.ts")).runPromptContextHook(args.slice(1));
   if (args[0] === "user-prompt-submit") return (await import("./hook.prompt.ts")).runPromptHook();

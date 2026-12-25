@@ -6,7 +6,7 @@ import type { HostCall } from "../host/host.types.ts";
 import { readToolFolder } from "../toolbox/toolbox.folder.ts";
 import type { ToolRefusal, ToolRunReply, ToolTestReply } from "../toolbox/toolbox.host.types.ts";
 import type { Command } from "./command.types.ts";
-import { asData, listText, runsText, showText } from "./tools.view.ts";
+import { asData, listText, runsText, showText, survivorsText } from "./tools.view.ts";
 
 /** The exit code of every refusal; a tool that ran gives its own. */
 export const REFUSED_EXIT = 125;
@@ -30,7 +30,12 @@ Examples:
 
 class Refusal extends Error {}
 
-const refusal = (why: string) => new Refusal(why);
+const refusal = (why: string) => new Refusal(`${why} Nothing ran.`);
+
+function hostRefusal(r: ToolRefusal): Refusal {
+  if (!r.ran) return refusal(r.refused);
+  return new Refusal(`${r.refused} It had already started${r.mayChange ? ", so it may have changed files" : ""}.${r.survivors ? ` ${survivorsText(r.survivors)}` : ""}`);
+}
 
 /** Sends one tool verb; every way it can fail becomes a plain sentence. */
 async function send<T>(req: HostCall): Promise<T> {
@@ -47,7 +52,7 @@ async function send<T>(req: HostCall): Promise<T> {
     }
     throw err;
   }
-  if (result && typeof result === "object" && "refused" in result) throw refusal(result.refused);
+  if (result && typeof result === "object" && "refused" in result) throw hostRefusal(result);
   return result as T;
 }
 
@@ -56,6 +61,7 @@ function printRun(r: ToolRunReply): number {
   console.log(asData(`output of tool ${r.id} v${r.version}`, output));
   const notes = [`exit ${r.exitCode}`, `${r.ms} ms`, ...(r.truncated ? ["output cut at 24 KB per stream"] : []), ...(r.timedOut ? ["stopped at its time limit"] : [])];
   console.log(`${notes.join(", ")}; files it wrote stay for a day in ${r.workDir}`);
+  if (r.survivors) console.log(survivorsText(r.survivors));
   return r.exitCode;
 }
 
@@ -67,6 +73,7 @@ function printTest(r: ToolTestReply): number {
   ]);
   console.log(asData(`test of tool ${r.id} v${r.version}`, lines.join("\n")));
   console.log(r.ok ? "All cases passed." : "Some cases failed.");
+  if (r.survivors) console.log(survivorsText(r.survivors));
   return r.ok ? 0 : 1;
 }
 
@@ -117,7 +124,7 @@ export const toolsCommand: Command = {
       return await dispatch(argv);
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
-      console.error(`claude-manager tools: ${err.message} Nothing ran.`);
+      console.error(`claude-manager tools: ${err.message}`);
       return REFUSED_EXIT;
     }
   },

@@ -59,7 +59,7 @@ export abstract class RegistryCondense extends TerminalLedger {
   /** New chats whose first turn has not ended: they hold nothing, also when that turn reports no count. */
   private readonly unused = new Set<string>();
   /** The queue is being written: a turn of it does not set it off again. */
-  private flushing = false;
+  protected flushing = false;
   private readonly links = new TurnLinkTracker();
 
   constructor(d: RegistryDeps) {

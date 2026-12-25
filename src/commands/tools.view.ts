@@ -69,6 +69,8 @@ export function showText(id: string, wanted: number | undefined, code: boolean):
   return asData(`tool ${id} v${version}`, lines.join("\n"));
 }
 
+export const survivorsText = (n: number): string => `${n} of its processes could not be ended and may still be running.`;
+
 const RUNS_SHOWN = 30;
 
 export function runsText(id?: string): string {
@@ -77,8 +79,8 @@ export function runsText(id?: string): string {
   const ended = new Map(lines.filter((l) => l.phase === "end").map((l) => [l.runId, l]));
   const out = lines.filter((l) => l.phase === "start").slice(-RUNS_SHOWN).map((l) => {
     const end = ended.get(l.runId);
-    const how = !end ? "no end recorded" : end.refused ? `refused: ${end.refused}` : `${end.ok ? "ok" : "failed"}${end.exitCode === undefined ? "" : ` (exit ${end.exitCode})`}`;
-    return `${l.at} ${l.verb} ${l.id} v${l.version} by ${l.agentType ?? "manager"}: ${how}${l.args ? ` args: ${l.args}` : ""}`;
+    const how = !end ? "no end recorded" : end.interrupted ? "interrupted: the host stopped before it ended" : end.refused ? `${end.ran ? "started, then stopped" : "refused"}: ${end.refused}` : `${end.ok ? "ok" : "failed"}${end.exitCode === undefined ? "" : ` (exit ${end.exitCode})`}`;
+    return `${l.at} ${l.verb} ${l.id} v${l.version} by ${l.agentType ?? "manager"}: ${how}${end?.survivors ? `; ${survivorsText(end.survivors)}` : ""}${l.args ? ` args: ${l.args}` : ""}`;
   });
   return asData("tool runs", out.join("\n"));
 }

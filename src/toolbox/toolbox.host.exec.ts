@@ -20,6 +20,17 @@ export interface Exec {
   signal: AbortSignal;
   /** The whole time a test may take. */
   testMs: number;
+  /** Keeps the run's mark on disk, for the next host should this one crash. */
+  onMark: (path: string) => void;
+  /** What happened so far, also when the run ends in a refusal. */
+  seen: { ran: boolean; survivors: number[] };
+}
+
+/** A refusal after the tool had started. */
+export class Stopped extends Refused {
+  constructor(message: string, readonly mayChange: boolean, readonly survivors: number[]) {
+    super(message);
+  }
 }
 
 /** Writes the loaded files to `runDir/tool` and proves the copy has the checked hash; returns the folder. */
@@ -64,8 +75,11 @@ async function once(exec: Exec, toolDir: string, start: Start, o: Pick<ToolRunIn
     grant: { project, network, hosts },
     maxOutput: MAX_OUTPUT + MASK_MARGIN,
     signal: exec.signal,
+    onMark: exec.onMark,
   });
-  if (result.kind === "refused") throw new Refused(`this computer could not run it confined: ${masked(result.detail).text}`);
+  if (result.kind === "ran" || result.ran) exec.seen.ran = true;
+  if (result.kind === "refused") throw new Refused(`${result.ran ? "the run did not end cleanly" : "this computer could not run it confined"}: ${masked(result.detail).text}`);
+  exec.seen.survivors.push(...result.survivors);
   return result;
 }
 

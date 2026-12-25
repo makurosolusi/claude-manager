@@ -63,31 +63,47 @@ export function assertEventClean(e: Pick<HistoryEvent, "why" | "project">): void
   assertClean({}, { why: e.why, project: e.project });
 }
 
-/** Writes one line. Only the store calls this for "created"; everything else goes through `appendEvent`. */
-export function writeEvent(event: HistoryEvent): void {
+/** Told the whole history as it will be, before anything of the tool is written. */
+export type Announce = (next: string) => void;
+
+/** The checked event as it goes into the file, and the text already there. */
+function lineOf(event: HistoryEvent): { file: string; before: string; line: string } {
   const why = problem(event, event.id);
   if (why) throw new Error(`${event.id} v${event.version}: cannot record "${event.event}": ${why}`);
   assertEventClean(event);
   const file = historyFile(event.id);
-  assertTestWriteSafe(file);
-  mkdirSync(toolDir(event.id), { recursive: true, mode: 0o700 });
   const before = readText(file);
   // A line cut off by a crash must not swallow this one.
   const lead = before && !before.endsWith("\n") ? "\n" : "";
+  return { file, before, line: `${lead}${JSON.stringify(event)}\n` };
+}
+
+/** The whole history file once `event` is written. */
+export function historyWith(event: HistoryEvent): string {
+  const { before, line } = lineOf(event);
+  return before + line;
+}
+
+/** Writes one line. Only the store calls this for "created"; everything else goes through `appendEvent`. */
+export function writeEvent(event: HistoryEvent): void {
+  const { file, line } = lineOf(event);
+  assertTestWriteSafe(file);
+  mkdirSync(toolDir(event.id), { recursive: true, mode: 0o700 });
   try {
-    appendFileSync(file, `${lead}${JSON.stringify(event)}\n`, { mode: 0o600 });
+    appendFileSync(file, line, { mode: 0o600 });
   } catch (err) {
     throw new Error(`${event.id} v${event.version}: could not record "${event.event}" in ${file}`, { cause: err });
   }
 }
 
 /** Records what happened to a written version (tested, reviewed, approved, archived, restored…). */
-export function appendEvent(event: Omit<HistoryEvent, "at"> & { at?: string }): HistoryEvent {
+export function appendEvent(event: Omit<HistoryEvent, "at"> & { at?: string }, announce?: Announce): HistoryEvent {
   const full: HistoryEvent = { ...event, at: event.at ?? new Date().toISOString() };
   if (full.event === "created") throw new Error(`${full.id}: "created" is recorded by writing a version`);
   const sha = recordedSha(readHistory(full.id).events, full.version);
   if (!sha) throw new Error(`${full.id} v${full.version}: no such recorded version`);
   if (sha !== full.sha256) throw new Error(`${full.id} v${full.version}: sha256 differs from the recorded one`);
+  announce?.(historyWith(full));
   writeEvent(full);
   return full;
 }
