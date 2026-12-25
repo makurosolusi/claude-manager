@@ -1,12 +1,13 @@
 import { useState } from "react";
 import { Video } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { fetchServed } from "@/lib/chat.paths.lookup.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { length: "Recording length", secs: (n: number) => `${n} s`, busy: (n: number) => `Recording ${n} s…`, record: "Record", saved: (summary: string) => `Saved: ${summary}` },
-  { length: "Lama rekaman", secs: (n) => `${n} dtk`, busy: (n) => `Merekam ${n} dtk…`, record: "Rekam", saved: (summary) => `Tersimpan: ${summary}` },
+  { length: "Recording length", secs: (n: number) => `${n} s`, busy: (n: number) => `Recording ${n} s…`, record: "Record", saved: (summary: string) => `Saved: ${summary}`, opening: "Opening the recording…", blocked: "The browser blocked the new tab. Allow pop-ups for this page and try again.", notOpened: (why: string) => `Could not open the recording: ${why}` },
+  { length: "Lama rekaman", secs: (n) => `${n} dtk`, busy: (n) => `Merekam ${n} dtk…`, record: "Rekam", saved: (summary) => `Tersimpan: ${summary}`, opening: "Membuka rekaman…", blocked: "Browser memblokir tab baru. Izinkan pop-up untuk halaman ini, lalu coba lagi.", notOpened: (why) => `Gagal membuka rekaman: ${why}` },
 );
 
 /** The lengths the picker offers, in seconds; the owner's click is the order, so 60 needs no more (the CLI allows 120). */
@@ -19,15 +20,39 @@ export interface RecordedClip { path: string; summary: string }
 /** The route of one session's recording. */
 export const recordPath = (id: string): string => `/api/browser/sessions/${encodeURIComponent(id)}/record`;
 
-/** Where the dashboard serves a saved clip from (the browser shots folder is one of its file roots). */
-export const clipHref = (path: string): string => `/api/files/serve?${new URLSearchParams({ path })}`;
+/** How long a clip's blob address is kept for its tab; a load event set here would be lost when the tab leaves its blank page. */
+const CLIP_URL_MS = 60_000;
 
-/** Record button with a length picker; says where the clip was saved and links to it. */
+/** Plays a saved clip in a new tab; resolves to a reason when it could not. The file route needs the page token, so a plain link cannot.
+ *  The tab is opened first, inside the click, so the popup blocker lets it through. */
+export async function openClip(path: string): Promise<string | null> {
+  const tab = window.open("", "_blank");
+  if (!tab) return SAY().blocked;
+  tab.opener = null;
+  try {
+    const url = URL.createObjectURL(await fetchServed(path));
+    tab.location.href = url;
+    setTimeout(() => URL.revokeObjectURL(url), CLIP_URL_MS);
+    return null;
+  } catch (e) {
+    tab.close();
+    return SAY().notOpened(whyOf(e));
+  }
+}
+
+/** Record button with a length picker; says where the clip was saved and opens it. */
 export function RecordButton({ id, disabled }: { id: string; disabled?: boolean }) {
   const [seconds, setSeconds] = useState(RECORD_DEFAULT);
   const [busy, setBusy] = useState(false);
   const [clip, setClip] = useState<RecordedClip | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [opening, setOpening] = useState(false);
+  const open = async (path: string) => {
+    setOpening(true);
+    setError(null);
+    setError(await openClip(path));
+    setOpening(false);
+  };
   const record = async () => {
     setBusy(true);
     setError(null);
@@ -47,7 +72,7 @@ export function RecordButton({ id, disabled }: { id: string; disabled?: boolean 
         {RECORD_CHOICES.map((n) => <option key={n} value={n}>{t.secs(n)}</option>)}
       </select>
       <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden />{busy ? t.busy(seconds) : t.record}</Button>
-      {clip && <a href={clipHref(clip.path)} target="_blank" rel="noreferrer" className="text-xs underline">{t.saved(clip.summary)}</a>}
+      {clip && <button type="button" disabled={opening} onClick={() => void open(clip.path)} className="cursor-pointer text-left text-xs underline disabled:cursor-progress max-sm:min-h-11">{opening ? t.opening : t.saved(clip.summary)}</button>}
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
     </span>
   );
