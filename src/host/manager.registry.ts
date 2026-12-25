@@ -117,7 +117,7 @@ export class ManagerRegistry extends RegistryLend {
       }
       await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true, o.same === true);
     } catch (err) {
-      if (his && isBusy(err)) return join();
+      if (his && (isBusy(err) || this.heldByPause(id))) return join();
       if (sent) dropRows(uuid);
       throw err;
     }

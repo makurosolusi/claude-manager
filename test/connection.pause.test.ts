@@ -5,7 +5,11 @@ import { join } from "node:path";
 import { renderConnections } from "../src/commands/connections.command.ts";
 import { loadList, parseListText, writeList } from "../src/claude/connection.store.ts";
 import { listFromInput } from "../src/claude/connections.input.ts";
-import { pickConnection, tryOrder } from "../src/claude/connections.pick.ts";
+import { expiryWarnings, pickConnection, tryOrder } from "../src/claude/connections.pick.ts";
+import { refreshCaps } from "../src/host/connection.caps.probe.ts";
+import { modelsTick } from "../src/host/connection.models.watch.ts";
+import { expiryTick } from "../src/host/connection.wiring.ts";
+import { refreshCatalog } from "../src/models/models.refresh.ts";
 import { viewOfLoaded } from "../src/claude/connections.view.ts";
 import { ownerPick } from "../src/claude/connections.use.ts";
 import type { ConnList, ConnStateFile } from "../src/claude/connections.types.ts";
@@ -84,23 +88,17 @@ test("the automatic recheck spends no call on a paused entry", async () => {
   recheck.dispose();
 });
 
-test("pausing the connection in use with no other usable one: chats stop, wait and resume by themselves", async () => {
-  const port = memPort([tokenEntry("a", "token-value-aa"), tokenEntry("b", "token-value-bb")]);
-  port.mark(port.entries[1]!, { kind: "rate_limit", resetsAt: new Date(T0 + 3_600_000).toISOString() }, new Date(T0));
-  const s = scene(port, 1);
-  port.entries = [{ ...port.entries[0]!, paused: true }, port.entries[1]!];
-  s.f.paused();
-  await s.flush();
-  expect(s.calls).toEqual(["stop-quiet m0 connection"]);
-  expect(s.f.waiting).toBe(1);
-
-  port.entries = [tokenEntry("a", "token-value-aa"), port.entries[1]!];
-  s.f.release(true);
-  await s.advance(10_000);
-  await s.finishAll();
-  expect(s.calls).toContain("resend m0"); // its last turn never reached Claude Code
-  expect(s.f.waiting).toBe(0);
-  s.f.dispose();
+test("a paused entry gets no vision check, no model watch, no catalog fetch and no expiry reminder", async () => {
+  const soon = new Date(NOW.getTime() + 86_400_000).toISOString().slice(0, 10);
+  const extra = { paused: true as const,baseUrl: "https://paused.invalid", models: { opus: "vendor/model" }, expiresOn: soon };
+  const port = memPort([tokenEntry("a", "token-value-aa", extra)]);
+  const called: string[] = [];
+  const f = (async (url: string) => (called.push(String(url)), Response.json({}))) as unknown as typeof fetch;
+  await refreshCaps(port, { load: () => ({ version: 1, caps: {} }), save: () => {} }, { fetch: f });
+  await modelsTick(port, { read: () => ({}), write: () => {} }, (line) => called.push(line), NOW.getTime(), { refresh: async () => ({ added: [], latestChanged: [], ran: false }) });
+  await refreshCatalog(port, NOW.getTime(), { force: true, deps: { fetch: f, claudeCodeCosts: () => null } });
+  expiryTick({ ...port, expiry: (now) => expiryWarnings({ ...list(), entries: port.entries }, now) }, { read: () => ({}), write: () => {} }, (title) => called.push(title), NOW);
+  expect(called.filter((c) => c.includes("paused.invalid") || c.includes("token") || c.includes("expire"))).toEqual([]);
 });
 
 test("with another usable connection the pause leaves the move to the hot swap", async () => {

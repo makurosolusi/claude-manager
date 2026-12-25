@@ -36,7 +36,8 @@ const apiOf = (e: ConnEntry): ConnApi => e.api ?? "anthropic";
 const stampRouted = (c: ConnStamp): boolean => c.routed ?? c.api === "openai";
 
 /** The 409 a spawn gets when no listed connection is usable now. */
-export function noConnectionMessage(waitUntil: string | null): string {
+export function noConnectionMessage(waitUntil: string | null, paused = false): string {
+  if (paused && !waitUntil) return "no Claude connection is usable (paused or rejected); resume one in Settings › Claude › Connections";
   return waitUntil
     ? `every Claude connection is exhausted until ${waitUntil}; the chat resumes then, or replace a token in Settings › Claude › Connections`
     : "no Claude connection is usable (all rejected); replace a token in Settings › Claude › Connections";
@@ -81,6 +82,15 @@ export abstract class RegistryConnection extends RegistryCondense {
     }
   }
 
+  /** A chat with no child that a pause leaves without any connection: his messages wait in line until one is usable. */
+  protected override heldByPause(id: string): boolean {
+    const port = this.connections;
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!port || !rec || this.childRunning(id) || !port.list().entries.some((e) => e.paused)) return false;
+    const avoid = this.visionAvoidRec(rec);
+    return !port.pick(this.now(), { tryExhausted: true, ...(avoid ? { avoid } : {}) }).entry;
+  }
+
   /** Entry ids a chat must not switch to now (its vision avoid); the failover merges this with its model blocks. */
   visionAvoid(id: string): string[] {
     const rec = this.state.managers.find((m) => m.id === id);
@@ -116,7 +126,7 @@ export abstract class RegistryConnection extends RegistryCondense {
     const owner = this.ownerTries.has(rec.id);
     const avoid = this.visionAvoidRec(rec);
     const pick = port.pick(this.now(), { ...(owner ? { tryExhausted: true } : {}), ...(avoid ? { avoid } : {}) });
-    if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil), 1, "conflict");
+    if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil, port.list().entries.some((x) => x.paused)), 1, "conflict");
     const e = pick.entry;
     if (owner && port.health(e, this.now()).status === "exhausted") this.log(`manager ${rec.id}: every connection is marked exhausted; trying ${e.name} for the owner's message`);
     stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list"), ...(apiOf(e) === "openai" ? { api: "openai" as const } : {}), ...(routed(e) ? { routed: true } : {}) });
@@ -234,6 +244,7 @@ export abstract class RegistryConnection extends RegistryCondense {
       this.log(`manager ${id}: moving to the current Claude connection failed: ${msg(err)}`);
       return "none" as const;
     })));
+    this.line.pump(); // messages held by a pause go out once a connection is usable again
     return { restarted: done.filter((d) => d === "restarted").length, pending: done.filter((d) => d === "pending").length };
   }
 

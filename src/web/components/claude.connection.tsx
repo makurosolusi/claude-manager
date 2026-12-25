@@ -15,7 +15,7 @@ import type { ApiState } from "@/lib/api.client.ts";
 import { claudeError } from "@/lib/claude.api.ts";
 import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import {
-  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, onlyActive, reorder,restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
+  APPLIES_NEW, bodyOf, CONN_NOTE, dedupeInputs, HELP, hostEnvDetail, hostEnvText, importEnv, importHostEnv, inputsOf, loadConnections, loadHostEnv, type HostEnvFinding, nudge, onlyActive, reorder, restoreBackup, sameAccountNote, saveConnections, switchNow, TERMS_NOTE, testConnection, testText,
 } from "@/lib/claude.connection.ts";
 
 /** What the card says when the list can't be read; never the raw status, path or error. */

@@ -56,8 +56,9 @@ export function fileReminded(path = remindedPath()): RemindedStore {
 export function expiryTick(port: ConnectionsPort, store: RemindedStore, notify: (title: string) => void, now = new Date()): void {
   const day = now.toISOString().slice(0, 10);
   const days = store.read();
+  const paused = new Set(port.list().entries.filter((e) => e.paused).map((e) => e.id));
   for (const w of port.expiry(now)) {
-    if (days[w.id] === day) continue;
+    if (paused.has(w.id) || days[w.id] === day) continue;
     days[w.id] = day;
     store.write(days); // before the notification: a failing write must not turn into a notification every minute
     const when = w.daysLeft < 0 ? `expired on ${w.expiresOn}` : w.daysLeft === 0 ? "expires today" : `expires in ${w.daysLeft} day${w.daysLeft === 1 ? "" : "s"} (${w.expiresOn})`;
@@ -186,6 +187,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
     expiryTick: () => {
       guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
       later("the exhausted recheck", recheck.tick());
+      guarded("leaving paused connections", undefined, () => failover.paused()); // a chat whose shells ended without a turn
       const modelsSend = (line: string, code: string) => {
         o.notice?.(code, line, { label: "Open Models", verb: MODELS_PAGE_VERB, args: {} });
         o.notify(line);

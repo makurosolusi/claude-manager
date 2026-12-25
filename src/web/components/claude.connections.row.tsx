@@ -98,15 +98,15 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       {testNote && <p role={testNote.ok ? "status" : "alert"} className={cn("text-xs", testNote.ok ? "text-tone-success-fg" : "text-tone-danger-fg")}>{testNote.text}</p>}
       {canWrite && (
         <div className="flex flex-wrap gap-1.5">
-          {manual && !preferred && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>Prefer</Button>}
+          {manual && !preferred && !e.paused && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>Prefer</Button>}
           {!active && e.health.status !== "dead" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onSwitch}>Switch now</Button>}
           {e.kind === "token" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onTest}>{e.health.status === "exhausted" ? "Recheck" : "Test"}</Button>}
-          <Button size="xs" variant="outline" disabled={off || lastActive} aria-label={`${e.paused ? "Resume" : "Pause"} ${e.name}`} className={TAP} onClick={onPause}>{e.paused ? "Resume" : "Pause"}</Button>
+          {(count > 1 || e.paused) && <Button size="xs" variant="outline" disabled={off || lastActive} aria-label={`${e.paused ? "Resume" : "Pause"} ${e.name}`} className={TAP} onClick={onPause}>{e.paused ? "Resume" : "Pause"}</Button>}
           <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onEdit}>{e.kind === "token" ? "Replace token" : "Edit"}</Button>
           <Button size="xs" variant="outline" disabled={off || (lastActive && count > 1)} className={TAP} onClick={onRemove}>Remove</Button>
         </div>
       )}
-      {canWrite && lastActive &&<p className="text-xs text-muted-foreground">{LAST_ACTIVE_NOTE}</p>}
+      {canWrite && lastActive && count > 1 && <p className="text-xs text-muted-foreground">{LAST_ACTIVE_NOTE}</p>}
     </li>
   );
 }

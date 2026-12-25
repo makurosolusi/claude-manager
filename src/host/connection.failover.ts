@@ -144,8 +144,9 @@ export class ConnectionFailover {
   }
 
   /**
-   * The owner paused the connection chats run on and no other is usable: each stops once quiet (now, or at its turn's
-   * end) and waits like any parked chat. With another usable one, the registry's hot swap moves them instead.
+   * The owner paused the connection chats run on and no other is usable: each stops once quiet (now, at its turn's end,
+   * or when its helpers and shells are done) and sleeps like a reaped chat: nothing is unfinished, so no turn follows.
+   * With another usable one, the registry's hot swap moves them instead.
    */
   paused(ids: readonly string[] = this.d.registry.list().map((m) => m.id)): void {
     for (const id of ids) this.guard(id, "leaving a paused connection", () => this.leavePaused(id));
@@ -158,8 +159,7 @@ export class ConnectionFailover {
     if (!rec || rec.mode === "terminal" || !entry?.paused) return;
     const pick = this.d.port.pick(new Date(this.now()), { avoid: this.avoid(id, rec.model) });
     if (pick.entry) return;
-    void this.d.registry.stopWhenQuiet(id, "connection")
-      .then((stopped) => void (stopped && this.parking.park({ id, from: entry.name, why: "paused" }, pick.waitUntil)))
+    void this.d.registry.stopWhenQuiet(id, "reaped")
       .catch((err: unknown) => this.d.log(`manager ${id}: stopping on a paused connection failed: ${msg(err)}`));
   }
 
@@ -252,7 +252,7 @@ export class ConnectionFailover {
     }
     const entry = conn.id ? port.list().entries.find((e) => e.id === conn.id) : undefined;
     if (!entry) return;
-    if (seen.failure.kind === "rejected" && this.probes.enabled && verdict === undefined) return this.confirm(id, entry, seen);
+    if (seen.failure.kind === "rejected" && this.probes.enabled && !entry.paused && verdict === undefined) return this.confirm(id, entry, seen);
     if (verdict === "ok") { // the entry works (its check pings the default model): this chat, on its model, may not
       if (!this.blocks.refused(id, entry, rec.model)) return this.move(id, rec, { ...f, to: entry, waitUntil: null, working: true });
       f.detail = "again, although a check went through: likely no access to this chat's model";

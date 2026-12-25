@@ -7,7 +7,7 @@ import type { ResumeTimers } from "./crash.resume.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { recentFailure } from "../gateway/gateway.failures.ts";
 import { routed } from "../gateway/gateway.server.ts";
-import { GOES_ON, NO_UUID_REASON,RETRY_PENDING_REASON, sideEffectTools, TRANSIENT, turnErrorOf, type TurnFailureInput } from "./turn.error.classify.ts";
+import { GOES_ON, NO_UUID_REASON, RETRY_PENDING_REASON, sideEffectTools, TRANSIENT, turnErrorOf, type TurnFailureInput } from "./turn.error.classify.ts";
 
 // How each chat turn ended, for the honest status: `lastTurnOk` / `lastError` on the manager record, and the latest real
 // call result of the connection it ran on (the Connections card's "connected"). Used by connection.failover.ts.

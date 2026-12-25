@@ -40,6 +40,11 @@ describe("connection row", () => {
     expect(paused).toContain(">Resume</button>");
     expect(paused).toContain(">Switch now</button>");
     expect(row(entry())).toContain(">Pause</button>");
+    const single = row(entry(), { lastActive: true, count: 1 });
+    expect(single).not.toContain(">Pause</button>");
+    expect(single).not.toContain("The only active connection can");
+    expect(row(entry({ paused: true }), { manual: true })).not.toContain(">Prefer</button>");
+    expect(row(entry(), { manual: true })).toContain(">Prefer</button>");
     expect(row(entry(), { lastActive: true })).toContain("The only active connection can");
   });
 

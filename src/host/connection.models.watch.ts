@@ -124,7 +124,7 @@ export async function modelsTick(port: ConnectionsPort, store: WatchStore, send:
     dirty = true;
   }
   for (const e of port.list().entries) {
-    if (e.kind !== "token" || !e.models || !e.baseUrl || !e.token) continue;
+    if (e.paused || e.kind !== "token" || !e.models || !e.baseUrl || !e.token) continue;
     const prev = state[e.id];
     if (prev && now - prev.checkedAt < MODELS_WATCH_INTERVAL_MS) continue;
     const ids = await list(e);
