@@ -3,6 +3,7 @@ import type { ForwardView, SshTestResult, TunnelView } from "../../nodes/nodes.v
 import { getSession, loadSession, sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import type { RemoteEditPatch } from "./remotes.edit.ts";
+import { REMOTES_SAY } from "./remotes.words.ts";
 
 export type { ForwardView, SshTestResult, TunnelView };
 export const REMOTES_PATH = "/api/remotes";
@@ -26,18 +27,19 @@ export const setTunnel = (name: string, on: boolean) => write<{ name: string; tu
 export function retryAtText(at: number): string {
   const d = new Date(at);
   const p = (n: number) => String(n).padStart(2, "0");
-  return `retry at ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+  return REMOTES_SAY().retryAt(`${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`);
 }
 
 /** The badge word and tone for a tunnel state; with the host stopped no tunnel runs, whatever the last state was. */
 export function tunnelBadge(t: Pick<TunnelView, "state">, hostRunning = true): { text: string; tone: ToneKey } {
-  if (!hostRunning) return { text: "Host stopped", tone: "neutral" };
+  const say = REMOTES_SAY();
+  if (!hostRunning) return { text: say.hostStopped, tone: "neutral" };
   switch (t.state) {
-    case "connected": return { text: "Connected", tone: "success" };
-    case "connecting": return { text: "Connecting", tone: "neutral" };
-    case "reconnecting": return { text: "Reconnecting", tone: "warning" };
-    case "down": return { text: "Down", tone: "danger" };
-    default: return { text: "Stopped", tone: "neutral" };
+    case "connected": return { text: say.stateConnected, tone: "success" };
+    case "connecting": return { text: say.stateConnecting, tone: "neutral" };
+    case "reconnecting": return { text: say.stateReconnecting, tone: "warning" };
+    case "down": return { text: say.stateDown, tone: "danger" };
+    default: return { text: say.stateStopped, tone: "neutral" };
   }
 }
 

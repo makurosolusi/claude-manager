@@ -1,4 +1,6 @@
 import type { ReportView } from "./nodes.client.ts";
+import { currentLang } from "../../lang/lang.ts";
+import { REMOTES_SAY } from "./remotes.words.ts";
 
 /** Consecutive identical reports as one row: `head` is the newest, `ids` all of them, `day` set on the first handled group of a day. */
 export interface ReportGroup { head: ReportView; ids: string[]; count: number; day?: string }
@@ -9,10 +11,10 @@ const startOfDay = (t: number): number => new Date(t).setHours(0, 0, 0, 0);
 /** "Today", "Yesterday", else the date (with the year when it is not this year's). */
 export function dayLabel(at: number, now: number): string {
   const diff = Math.round((startOfDay(now) - startOfDay(at)) / DAY_MS);
-  if (diff <= 0) return "Today";
-  if (diff === 1) return "Yesterday";
+  if (diff <= 0) return REMOTES_SAY().today;
+  if (diff === 1) return REMOTES_SAY().yesterday;
   const sameYear = new Date(at).getFullYear() === new Date(now).getFullYear();
-  return new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
+  return new Date(at).toLocaleDateString(currentLang() === "id" ? "id-ID" : "en-GB",{ day: "numeric", month: "short", ...(sameYear ? {} : { year: "numeric" }) });
 }
 
 const sameRun = (a: ReportView, b: ReportView): boolean =>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { REMOTES_SAY } from "./remotes.words.ts";
 import { dnsLabel, ipUrl, nameUrl } from "../../nodes/remotes.label.ts";
 
 // Which address the page shows and links for a tunnel. The name (http://<label>.localhost:<port>/) is the default: Chrome and
@@ -21,8 +22,8 @@ export type NameProbe = "pending" | "ok" | "failed";
  */
 export function tunnelAddress(name: string, label: string | null, port: number, connected: boolean, probe: NameProbe): { url: string; host: string; note: string | null } {
   const ip = (note: string) => ({ url: ipUrl(port), host: `127.0.0.1:${port}`, note });
-  if (label === null) return ip(`Update claude-manager on ${name} to use ${dnsLabel(name)}.localhost. Using 127.0.0.1.`);
-  if (connected && probe === "failed") return ip(`Couldn't open ${label}.localhost from this browser; using 127.0.0.1.`);
+  if (label === null) return ip(REMOTES_SAY().needUpdate(name, dnsLabel(name)));
+  if (connected && probe === "failed") return ip(REMOTES_SAY().nameFailed(label));
   return { url: nameUrl(label, port), host: `${label}.localhost:${port}`, note: null };
 }
 

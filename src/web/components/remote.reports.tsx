@@ -2,22 +2,25 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { ClampedText } from "@/components/clamped.text.tsx";
 import { FieldHint } from "@/components/field.hint.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { fmtRelative } from "@/lib/format.ts";
 import { ackReports, fetchNodeReports, type NodeReports, type ReportView } from "@/lib/nodes.client.ts";
 import { groupReports, type ReportGroup } from "@/lib/nodes.reports.group.ts";
-import { REMOTE_HELP } from "@/lib/remotes.help.ts";
+import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
 /** Reports shown at first and added per Show more. */
 export const REPORTS_PAGE = 20;
 /** The most ids one ack call takes (as the server allows). */
 export const MAX_ACK_IDS = 500;
+/** The kind chip that shows every kind. */
+const ALL_KINDS = "all";
 const KIND_TONE: Record<string, ToneKey> = { blocker: "danger", ask: "warning", approval: "warning", alert: "warning", done: "success" };
 /** The tone of a report kind's badge; unknown kinds are neutral. */
 export const kindTone = (kind: string): ToneKey => KIND_TONE[kind] ?? "neutral";
@@ -25,6 +28,7 @@ export const kindTone = (kind: string): ToneKey => KIND_TONE[kind] ?? "neutral";
 /** One line of a report group: the kind badge, title, "×N" for repeats and time open the newest body; Mark done sits beside the button, never inside it, and marks every repeat. A day header comes first when the group starts a day. */
 export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number; busy: boolean; onAck: (ids: string[]) => void }) {
   const [open, setOpen] = useState(false);
+  const t = REMOTES_SAY();
   const r = g.head;
   const unread = !r.ackedAt;
   return (
@@ -41,14 +45,14 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
         </button>
         {/* Meta sits beside the button, not in it: under the title on a phone, after it from sm up; it truncates, the action never shrinks. */}
         <span className="flex min-w-0 flex-1 items-center gap-2 truncate pl-8 text-xs text-muted-foreground sm:order-none sm:flex-none sm:pl-0">
-          {r.from && <span className="min-w-0 truncate sm:max-w-40">from {r.from}</span>}
+          {r.from && <span className="min-w-0 truncate sm:max-w-40">{t.from(r.from)}</span>}
           <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
         </span>
-        {unread ? <Button size="sm" variant="outline" disabled={busy} className="flex-none" aria-label={`Mark done: ${r.title}`} onClick={() => onAck(g.ids)}>Done</Button> : <span className="flex-none px-2 text-xs text-muted-foreground">Handled</span>}
+        {unread ? <Button size="sm" variant="outline" disabled={busy} className="flex-none" aria-label={t.markDoneAria(r.title)} onClick={() => onAck(g.ids)}>{t.done}</Button> : <span className="flex-none px-2 text-xs text-muted-foreground">{t.handled}</span>}
       </div>
       {open && (
         <div className="flex flex-col gap-1 border-t px-3 py-2">
-          {r.body ? <ClampedText text={r.body} lines={3} markdown links={false} /> : <p className="text-sm text-muted-foreground">No text.</p>}
+          {r.body ? <ClampedText text={r.body} lines={3} markdown links={false} /> : <p className="text-sm text-muted-foreground">{t.noText}</p>}
           {r.refs.length > 0 && <p className="break-all font-mono text-xs text-muted-foreground">{r.refs.join(", ")}</p>}
         </div>
       )}
@@ -67,6 +71,7 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
   const status = unreadOnly ? "unread" : "all";
+  const t = REMOTES_SAY();
 
   const load = useCallback(async (offset: number) => {
     // Only the newest request may write: a slower answer for an older filter is dropped.
@@ -78,53 +83,51 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
       setRows((old) => (offset === 0 ? page.reports : [...old, ...page.reports]));
       setProblem(null);
     } catch (e) {
-      if (id === latest.current) setProblem(couldnt("load reports", e instanceof Error ? e.message : String(e)));
+      if (id === latest.current) setProblem(COULDNT()(REMOTES_SAY().loadReportsWhat, e instanceof Error ? e.message : String(e)));
     }
   }, [name, kind, status]);
   // A new filter, or a changed unread count (a push, or an ack), starts again from the newest page.
   useEffect(() => { void load(0); }, [load, unread]);
 
   const groups = useMemo(() => groupReports(rows, now), [rows, now]);
-  const shownUnread =rows.filter((r) => !r.ackedAt).map((r) => r.id);
+  const shownUnread = rows.filter((r) => !r.ackedAt).map((r) => r.id);
   const filtered = kind !== undefined || unreadOnly;
   // Filtered: only the unread rows loaded under the filter (at most MAX_ACK_IDS); unfiltered: everything.
   const markIds = shownUnread.slice(0, MAX_ACK_IDS);
-  const markLabel = filtered ? `Mark ${markIds.length} shown as read` : "Mark all read";
+  const markLabel = filtered ? t.markShown(markIds.length) : t.markAll;
   const ack = async (target: { ids: string[] } | { all: true }) => {
     setBusy(true);
     try {
       const r = await ackReports(name, target);
-      notify("success", r.acked === 1 ? "Marked 1 report done" : `Marked ${r.acked} reports done`);
+      notify("success", t.marked(r.acked));
       onChanged();
       await load(0);
     } catch (e) {
-      notify("danger", couldnt("mark as done", e instanceof Error ? e.message : String(e)));
+      notify("danger", COULDNT()(t.markWhat, e instanceof Error ? e.message : String(e)));
     } finally {
       setBusy(false);
     }
   };
 
   const kinds = Object.entries(data?.byKind ?? {});
-  const chip = (id: string | undefined, label: string) => (
-    <Button key={label} type="button" size="xs" variant={kind === id ? "secondary" : "ghost"} aria-pressed={kind === id} onClick={() => setKind(id)}>{label}</Button>
-  );
   return (
-    <section aria-label={`Reports of ${name}`} className="flex flex-col gap-2">
+    <section aria-label={t.reportsOf(name)} className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-1">
-        <h4 className="mr-1 text-[13px] font-medium text-muted-foreground">Reports{data ? ` (${data.unread} unread)` : ""}</h4>
-        {kinds.length > 1 && <>{chip(undefined, "All")}{kinds.map(([k, n]) => chip(k, `${k} ${n}`))}</>}
-        <label className="ml-1 flex min-h-6 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />Unread only</label>
+        <h4 className="mr-1 text-[13px] font-medium text-muted-foreground">{data ? t.reportsUnread(data.unread) : t.reports}</h4>
+        {kinds.length > 1 && <FilterChips label={t.kindFilter} value={kind ?? ALL_KINDS} allValue={ALL_KINDS} onChange={(v) => setKind(v === ALL_KINDS ? undefined : v)}
+          options={[{ value: ALL_KINDS, label: t.all }, ...kinds.map(([k, n]) => ({ value: k, label: k, count: n }))]} />}
+        <label className="ml-1 flex min-h-6 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />{t.unreadOnly}</label>
         <span className="ml-auto flex items-center gap-1">
           <Button size="xs" variant="outline" disabled={busy || (filtered ? markIds.length === 0 : !data?.unread)} onClick={() => void ack(filtered ? { ids: markIds } : { all: true })}>{markLabel}</Button>
-          <FieldHint text={REMOTE_HELP.markDone} label={markLabel} />
+          <FieldHint text={t.help.markDone} label={markLabel} />
         </span>
       </div>
       {data && <p className="text-xs text-muted-foreground">{data.notice}</p>}
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-      {data && rows.length === 0 && !problem && <p className="text-sm text-muted-foreground">{unreadOnly ? "No unread reports." : "No reports yet."}</p>}
-      {!data && !problem && <p role="status" className="text-sm text-muted-foreground">Loading reports…</p>}
+      {data && rows.length === 0 && !problem && <p className="text-sm text-muted-foreground">{unreadOnly ? t.noUnread : t.noReports}</p>}
+      {!data && !problem && <p role="status" className="text-sm text-muted-foreground">{t.loadingReports}</p>}
       <ul className="flex flex-col gap-1">
-        <PaginatedList items={groups} pageSize={REPORTS_PAGE} noun="reports" inList hasMore={data?.next != null} more={() => data?.next != null && void load(data.next)}
+        <PaginatedList items={groups} pageSize={REPORTS_PAGE} noun={t.reportsNoun} inList hasMore={data?.next != null} more={() => data?.next != null && void load(data.next)}
           render={(g) => <ReportRow key={g.head.id} g={g} now={now} busy={busy} onAck={(ids) => void ack({ ids })} />} />
       </ul>
     </section>

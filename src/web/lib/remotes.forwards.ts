@@ -4,6 +4,7 @@ import { sendJson } from "./api.write.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtRelative } from "./format.ts";
 import { PORT_MAX, PORT_MIN } from "./remotes.edit.ts";
+import { REMOTES_SAY } from "./remotes.words.ts";
 import { apiJson } from "./workspace.files.ts";
 
 export type { ForwardInput, PortCheck };
@@ -25,26 +26,24 @@ export const checkPort = (port: number) => apiJson<PortCheck>("GET", `/api/remot
 export const patchForward = (node: string, localPort: number, patch: ForwardPatch) => sendJson<{ forward: ForwardView }>("PATCH", `${base(node)}/${localPort}`, patch, ETAG);
 
 /** Time since `at` (ms epoch) as "just now" / "5m ago", "never" when null. */
-export const fmtAgo = (at: number | null, now: number): string => (at === null ? "never" : fmtRelative(new Date(at).toISOString(), now));
+export const fmtAgo = (at: number | null, now: number): string => (at === null ? REMOTES_SAY().never : fmtRelative(new Date(at).toISOString(), now));
 
 /** The link of a forward on this laptop; `localhost` as written, so it works for web apps and shows what the owner typed. */
 export const forwardUrl = (localPort: number): string => `http://localhost:${localPort}`;
 
 /** The state chip of a forward: ssh state, or a warning when ssh is up but nothing answers on the remote port. */
 export function forwardState(f: Pick<ForwardView, "state" | "listening" | "blocked" | "paused">): { text: string; tone: ToneKey } {
-  if (f.paused) return { text: "Paused", tone: "neutral" };
-  if (f.blocked === "port-in-use") return { text: "Port in use", tone: "danger" };
+  const say = REMOTES_SAY();
+  if (f.paused) return { text: say.paused, tone: "neutral" };
+  if (f.blocked === "port-in-use") return { text: say.portInUse, tone: "danger" };
   switch (f.state) {
-    case "connected": return f.listening === false ? { text: "Not listening", tone: "warning" } : { text: "Forwarding", tone: "success" };
-    case "connecting": return { text: "Connecting", tone: "neutral" };
-    case "reconnecting": return { text: "Reconnecting", tone: "warning" };
-    case "down": return { text: "Down", tone: "danger" };
-    default: return { text: "Stopped", tone: "neutral" };
+    case "connected": return f.listening === false ? { text: say.notListening, tone: "warning" } : { text: say.forwarding, tone: "success" };
+    case "connecting": return { text: say.stateConnecting, tone: "neutral" };
+    case "reconnecting": return { text: say.stateReconnecting, tone: "warning" };
+    case "down": return { text: say.stateDown, tone: "danger" };
+    default: return { text: say.stateStopped, tone: "neutral" };
   }
 }
-
-/** The plain-words hint under a forward that is up but not answering. */
-export const NOT_LISTENING_HINT = "Nothing answers on that port of the remote. Start the app there, or check the port (an app bound to ::1 only needs host localhost).";
 
 /** A whole port in the allowed range, or null. */
 export function parsePortText(text: string): number | null {

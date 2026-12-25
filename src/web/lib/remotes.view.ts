@@ -1,9 +1,9 @@
 import type { ToneKey } from "./color.tokens.ts";
+import { REMOTES_SAY } from "./remotes.words.ts";
 import type { NodeSummary, TunnelView } from "../../nodes/nodes.view.types.ts";
 
 /** The filter chips of the Remotes page. */
 export type RemoteFilter = "all" | "online" | "attention";
-export const REMOTE_FILTERS: readonly { id: RemoteFilter; label: string }[] = [{ id: "all", label: "All" }, { id: "online", label: "Online" }, { id: "attention", label: "Needs attention" }];
 
 /** The four numbers of the summary strip. */
 export interface RemotesSummary { remotes: number; online: number; unread: number; blockers: number }
@@ -15,11 +15,7 @@ export function summarize(nodes: readonly NodeSummary[]): RemotesSummary {
 
 /** The page's summary line: "2 remotes · 1 online · 1 blocker" (blockers only when there are any). */
 export function remotesLine(s: RemotesSummary): string {
-  return [
-    `${s.remotes} ${s.remotes === 1 ? "remote" : "remotes"}`,
-    `${s.online} online`,
-    s.blockers > 0 && `${s.blockers} ${s.blockers === 1 ? "blocker" : "blockers"}`,
-  ].filter(Boolean).join(" · ");
+  return REMOTES_SAY().line(s.remotes, s.online, s.blockers);
 }
 
 const tunnelBroken = (t?: Pick<TunnelView, "state">) => t?.state === "down" || t?.state === "reconnecting";
@@ -31,11 +27,12 @@ export function needsAttention(n: NodeSummary, t?: Pick<TunnelView, "state">): b
 
 /** The health dot: one tone and a word (also its accessible name). */
 export function healthOf(n: NodeSummary, t?: Pick<TunnelView, "state">): { tone: ToneKey; label: string } {
-  if (n.mismatch) return { tone: "danger", label: "Protocol mismatch" };
-  if (!n.online) return { tone: "danger", label: "Offline" };
-  if (n.blockers > 0) return { tone: "danger", label: "Blocked" };
-  if (n.asks > 0 || tunnelBroken(t) || n.drift === "behind") return { tone: "warning", label: "Needs attention" };
-  return { tone: "success", label: "Healthy" };
+  const say = REMOTES_SAY();
+  if (n.mismatch) return { tone: "danger", label: say.mismatch };
+  if (!n.online) return { tone: "danger", label: say.offline };
+  if (n.blockers > 0) return { tone: "danger", label: say.blocked };
+  if (n.asks > 0 || tunnelBroken(t) || n.drift === "behind") return { tone: "warning", label: say.attention };
+  return { tone: "success", label: say.healthy };
 }
 
 const rank = (n: NodeSummary, t?: Pick<TunnelView, "state">): number => (n.blockers > 0 || n.mismatch ? 0 : needsAttention(n, t) ? 1 : 2);
@@ -50,7 +47,7 @@ export function visibleRemotes(nodes: readonly NodeSummary[], tunnels: ReadonlyM
 
 /** The warning next to a version that differs from this laptop's; null when same or unknown. */
 export function driftText(drift: NodeSummary["drift"]): string | null {
-  return drift === "behind" ? "Older than this laptop: update claude-manager there" : drift === "ahead" ? "Newer than this laptop" : null;
+  return drift === "behind" ? REMOTES_SAY().older : drift === "ahead" ? REMOTES_SAY().newer : null;
 }
 
 /** Latency history as the sparkline needs it: the median of the answered probes and how many were missed. */
@@ -62,8 +59,8 @@ export function latencySummary(history: readonly (number | null)[] | undefined):
 
 /** One line for a tunnel: what it is doing and why not, in plain words. */
 export function tunnelLine(t: TunnelView | undefined, hostRunning: boolean): string | null {
-  if (!hostRunning) return "The background service is off, so no tunnel runs.";
-  return t && (t.state === "reconnecting" || t.state === "down") ? (t.reason ?? "The tunnel is not up.") : null;
+  if (!hostRunning) return REMOTES_SAY().noHost;
+  return t && (t.state === "reconnecting" || t.state === "down") ? (t.reason ?? REMOTES_SAY().notUp) : null;
 }
 
 /** The suggested name for a new remote: the ssh alias made into letters, digits and . _ - (the server's own name rule). */
