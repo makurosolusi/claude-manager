@@ -9,6 +9,6 @@ const html = (onAsk?: () => void) => renderToStaticMarkup(<BoardBody board={boar
 
 test("the enlarged board asks about any task, beside its link, only when a message can be sent", () => {
   const out = html(() => {});
-  for (const title of ["Add login", "Write docs"]) expect(out).toMatch(new RegExp(`</a><button [^>]*aria-label="Ask about: ${title}"`));
-  expect(html()).not.toContain(">Ask</button>");
+  for (const title of ["Add login", "Write docs"]) expect(out).toMatch(new RegExp(`</a><div [^>]*>.*?aria-label="Ask about ${title}"`));
+  expect(html()).not.toContain('aria-label="Ask about');
 });

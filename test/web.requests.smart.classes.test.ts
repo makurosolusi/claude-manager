@@ -10,6 +10,6 @@ test("the check sees a span beside a start on the same axis, also across variant
   expect(clashes('"col-start-2 row-span-2"')).toHaveLength(0);
 });
 
-test.each(["smart.row.tsx", "smart.sections.tsx"])("%s places grid items with starts and ends only", async (file) => {
+test.each(["smart.row.tsx", "smart.sections.tsx", "workspace.dock.work.row.tsx"])("%s places grid items with starts and ends only", async (file) => {
   expect(clashes(await Bun.file(new URL(`../src/web/components/${file}`, import.meta.url)).text())).toEqual([]);
 });

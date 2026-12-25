@@ -197,9 +197,9 @@ export function spanText(ms: number): string {
 
 export const fullDate = (ms: number): string => new Date(ms).toLocaleString(REQUEST_WORDS().locale, { dateStyle: "full", timeStyle: "short" });
 
-/** "Asked 3 h ago", "Asked yesterday 14:03", else the date and how many days ago. */
-export function askedText(at: number, now: number): string {
-  const t = REQUEST_WORDS();
+/** "Asked 3 h ago", "Asked yesterday 14:03", else the date and how many days ago. `say` words it for another list ("Made …"). */
+export function askedText(at: number, now: number, say?: Pick<ReturnType<typeof REQUEST_WORDS>, "askedAgo" | "askedYesterday" | "askedOn">): string {
+  const t = { ...REQUEST_WORDS(), ...say };
   if (now - at < DAY_MS) return t.askedAgo(spanText(now - at));
   // Calendar days in his time zone: noon to noon is not thrown off by the hour.
   const noon = (ms: number) => Date.parse(`${dayOf(ms)}T12:00:00Z`);

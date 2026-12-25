@@ -1,42 +1,18 @@
-// The Work widget's parts (next, to check, stuck, now, done): the remembered open one and the read-only list of finished tasks.
+// The Tasks card's finished tasks: the read-only list of the last ones done or cancelled.
 import { useEffect, useState } from "react";
 import type { Task } from "../../tasks/tasks.types.ts";
 import { fetchTasks, whyFailed } from "@/lib/tasks.client.ts";
 
-export type WorkPart = "next" | "check" | "stuck" | "doing" | "done";
-/** In the order their buttons stand; the names are in workspace.dock.work.tsx. */
-export const WORK_PARTS: readonly WorkPart[] = ["next", "check", "stuck", "doing", "done"];
-/** localStorage key of the part last opened in this browser. */
-export const WORK_TAB_KEY = "cm-dock-work-tab";
-/** How many finished tasks the Done part reads. */
+/** How many finished tasks are read. */
 export const DONE_LIMIT = 20;
 
-/** The remembered part, null when he closed them all; undefined when there is no choice (unset, junk, storage blocked). */
-export function loadWorkPart(): WorkPart | null | undefined {
-  try {
-    const v = localStorage.getItem(WORK_TAB_KEY);
-    return v === "" ? null : WORK_PARTS.find((id) => id === v);
-  } catch {
-    return undefined; // no storage (server render, blocked): no choice to honour
-  }
-}
-
-/** Remembers the open part ("" = none); a blocked storage only costs the preference, so it is reported and otherwise ignored. */
-export function saveWorkPart(part: WorkPart | null): void {
-  try {
-    localStorage.setItem(WORK_TAB_KEY, part ?? "");
-  } catch (e) {
-    console.warn(`pref: could not save ${WORK_TAB_KEY}`, e);
-  }
-}
-
 /** One finished or cancelled task; `at` is when it ended (null when unknown). */
-export interface DoneRow { id: string; title: string; cancelled: boolean; at: number | null }
+export interface DoneRow { id: string; title: string; cancelled: boolean; at: number | null; createdAt?: number }
 
 /** Finished and cancelled tasks, newest first. */
-export function doneRows(items: readonly Pick<Task, "id" | "title" | "status" | "doneAt" | "updatedAt">[]): DoneRow[] {
+export function doneRows(items: readonly (Pick<Task, "id" | "title" | "status" | "doneAt" | "updatedAt"> & Partial<Pick<Task, "createdAt">>)[]): DoneRow[] {
   return items
-    .map((t) => ({ id: `T-${t.id}`, title: t.title, cancelled: t.status === "cancelled", at: t.doneAt ?? t.updatedAt }))
+    .map((t) => ({ id: `T-${t.id}`, title: t.title, cancelled: t.status === "cancelled", at: t.doneAt ?? t.updatedAt, ...(t.createdAt === undefined ? {} : { createdAt: t.createdAt }) }))
     .sort((a, b) => (b.at ?? 0) - (a.at ?? 0));
 }
 

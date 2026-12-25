@@ -12,15 +12,17 @@ export interface SmartTime { at: number; text: string; full: string }
 interface SmartRowProps {
   name: string;
   /** Under the name: where it belongs. */
-  sub?: string;
+  sub?: ReactNode;
   /** The fixed slot; `label` says it in words. */
   still?: SmartTime & { label: string; tone: ToneKey };
   sentence: { text: string; tone: ToneKey; Icon: LucideIcon };
   /** Only for more than one step. */
   progress?: { done: number; total: number; text: string };
   asked?: SmartTime;
-  /** Absent: the row does not open. */
+  /** Opens under the row. With neither this nor `href`, the row does not open. */
   toggle?: { expanded: boolean; controls: string; onClick: () => void };
+  /** The row is a link to its own page. */
+  href?: string;
   actions?: ReactNode;
 }
 
@@ -29,13 +31,13 @@ const Stamp = ({ at, full, children }: { at: number; full: string; children: Rea
 );
 
 /** One line from 40rem, in fixed columns so the ages line up; stacked below that. */
-export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, actions }: SmartRowProps) {
+export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, href, actions }: SmartRowProps) {
   const { Icon } = sentence;
   const body = (
     <>
       <span aria-hidden className={cn("col-start-1 col-end-2 row-start-1 row-end-5 w-0.5 self-stretch rounded-full @[40rem]:row-end-3", TONE_CLASSES[sentence.tone].dot)} />
       <span className="col-start-2 row-start-1 flex min-w-0 flex-col">
-        <span className="line-clamp-2 text-sm font-medium break-words">{name}</span>
+        <span title={name} className="line-clamp-2 text-sm font-medium break-words">{name}</span>
         {sub && <span className="truncate text-xs text-muted-foreground">{sub}</span>}
       </span>
       <span className="col-start-3 row-start-1 min-w-0 justify-self-end text-xs whitespace-nowrap tabular-nums @[40rem]:col-start-5">
@@ -71,6 +73,8 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, 
     <div className="flex min-w-0 flex-col @[40rem]:flex-row @[40rem]:items-center @[40rem]:gap-x-2">
       {toggle
         ? <button type="button" aria-expanded={toggle.expanded} aria-controls={toggle.controls} onClick={toggle.onClick} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
+        : href
+        ? <a href={href} className={cn(box, "hover:bg-surface-hover", FOCUS)}>{body}</a>
         : <div className={box}>{body}</div>}
       {actions && <div className="flex min-w-0 px-2 pb-1 @[40rem]:w-44 @[40rem]:shrink-0 @[40rem]:justify-end @[40rem]:pb-0 @[56rem]:w-60">{actions}</div>}
     </div>

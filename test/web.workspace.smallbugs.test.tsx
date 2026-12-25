@@ -135,7 +135,7 @@ describe("X28: the Work card's parts", () => {
   test("wrap to a next line, so none is cut", () => {
     const steps = (["next", "review", "blocked", "doing", "done"] as const).map((state, i) => ({ id: `T-${i}`, text: "x", state }));
     const out = renderToStaticMarkup(createElement(WorkBody, { board: { managerId: "m1", at: "", now: [], debt: [], card: null, steps } }));
-    expect(out).toMatch(/role="group" aria-label="Work" class="flex flex-wrap/);
-    for (const label of ["1 next", "1 to check", "1 stuck", "1 now", "Done"]) expect(out).toContain(`>${label}</button>`);
+    expect(out).toMatch(/role="group" aria-label="[^"]*" class="flex min-w-0 flex-wrap/);
+    for (const label of ["Up next", "To check", "Stuck", "Running", "Done"]) expect(out).toContain(`>${label} <span class="tabular-nums">1</span></button>`);
   });
 });
