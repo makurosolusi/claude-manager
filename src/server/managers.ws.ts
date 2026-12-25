@@ -6,6 +6,7 @@ import { deviceOf, listDevices, onRevoke } from "./devices.store.ts";
 import { hostSubscribe } from "../host/host.client.ts";
 import { createBroker, type BrokerOptions } from "./browser.broker.ts";
 import { createFeeds, type FeedOptions } from "./managers.hub.ts";
+import { ownComputer } from "./own.computer.ts";
 import { createTerms, keyboardIdOf, type TermOptions, type TermWs as Ws, type WsData } from "./managers.term.ts";
 import { onBump, versions } from "./topics.ts";
 import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type BrowserFrame, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
@@ -113,11 +114,11 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     const origin = req.headers.get("origin");
     if (!origin || !(originAllowed(origin) || isTunnelOrigin(req, origin))) return fail(HTTP.forbidden, "forbidden origin");
     const device = deviceOf(req);
-    const { loopback } = requestInfo(req);
+    const { loopback, ip } = requestInfo(req);
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
     const window = windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
-    const data: WsData = { window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const data: WsData = { own: ownComputer(req, ip), window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 
@@ -134,7 +135,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         clearTimeout(ws.data.helloTimer!);
         windows.heard(ws.data.window, true);
         if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws);
-        send(ws, { type: "ready", you: ws.data.keyboard });
+        send(ws, { type: "ready", you: ws.data.keyboard, own: ws.data.own });
         return send(ws, { type: "changed", ...versions() });
       }
       windows.heard(ws.data.window);

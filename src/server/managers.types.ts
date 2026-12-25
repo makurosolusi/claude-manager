@@ -161,7 +161,8 @@ export type ServerFrame =
   | HostEvent
   | { type: "health"; managerId: string; health: HealthItem[] }
   /** `you`: the server-derived keyboard identity of this connection, `loopback#<tag>` (one per socket) or the device id. */
-  | { type: "ready"; you: string }
+  /** `own`: the page is on this computer, for sounds only, never access or trust; absent = the connection does not say (or an older server). */
+  | { type: "ready"; you: string; own?: boolean }
   | { type: "pong" }
   /** Sent after `ready` and after data changes: counters only (topics.ts), never content. */
   | ({ type: "changed" } & Versions)

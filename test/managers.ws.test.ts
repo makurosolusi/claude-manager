@@ -108,7 +108,7 @@ describe("managers WebSocket", () => {
     const { port } = start();
     const a = connect(port);
     await hello(a);
-    expect(await a.next("ready")).toEqual({ type: "ready", you: expect.stringMatching(/^loopback#[0-9a-f]{8}$/) });
+    expect(await a.next("ready")).toEqual({ type: "ready", you: expect.stringMatching(/^loopback#[0-9a-f]{8}$/) }); // plain loopback: no `own`
     a.ws.send(JSON.stringify({ type: "subscribe", id: ID }));
     expect(await a.next("snapshot")).toEqual({ type: "snapshot", managerId: ID, events: [{ n: 0 }] });
     expect(await a.next("ev")).toEqual({ type: "ev", managerId: ID, ev: { n: 1 } });
@@ -197,6 +197,15 @@ describe("managers WebSocket", () => {
     const closedB = await b.closed;
     expect(closedB.code).toBe(4403);
     expect(closedB.at - t1).toBeLessThan(1500);
+  });
+
+  test("ready tells a paired device on another computer that the page is not on this one", async () => {
+    const { port } = start({ lan: true });
+    const r = await pair((await pairCode()).code, "phone", PHONE_IP);
+    if (!r.ok) throw new Error(r.error);
+    const a = connect(port, { cookie: `cm_device=${r.token}` });
+    await hello(a);
+    expect((await a.next("ready")).own).toBe(false);
   });
 
   test("upgrade refusals: bad Origin or Host → 403, phone without a cookie → 401; no CORS headers", async () => {
