@@ -537,6 +537,14 @@ describe("questions found in a reply", () => {
     expect(h.fileProse(MID, [{ text: "Boleh saya hapus?" }])).toHaveLength(1);
   });
 
+  test("a question filed over 30 minutes ago hides nothing", () => {
+    h.ask("Boleh saya hapus 148 salinan uji lama?");
+    clock += 30 * 60_000;
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus?" }])).toEqual([]);
+    clock += 1;
+    expect(h.fileProse(MID, [{ text: "Boleh saya hapus?" }])).toHaveLength(1);
+  });
+
   test("a longer one than the filed, or a short one of a reply, hides nothing", () => {
     h.ask("Boleh saya hapus?");
     expect(h.fileProse(MID, [{ text: "Boleh saya hapus 148 salinan uji lama?" }])).toHaveLength(1);

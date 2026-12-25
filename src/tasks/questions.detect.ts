@@ -170,13 +170,16 @@ export function sameQuestion(a: string, b: string): boolean {
   return exactQuestion(a, b) || (own !== "" && own === contentOf(b.replace(SIZE, " ")));
 }
 
-/** Whether `short` only repeats part of `filed`: all its words beside the polite ones are there, whole and in the same order. */
+/** Words that turn a question around or widen it: a short form without one of them asks something else. */
+const TURNS = new Set("tidak jangan tanpa belum bukan kecuali dan juga serta termasuk sekaligus atau not without no except and also including or".split(" "));
+
+/** Whether `short` is `filed` cut off early: its words beside the polite ones begin those of `filed`, and no turning word is lost. */
 export function pointsBackTo(short: string, filed: string): boolean {
   const words = (t: string) => contentOf(t.replace(SIZE, " ")).split(" ").filter(Boolean);
   const own = words(short);
-  let found = 0;
-  for (const w of words(filed)) if (w === own[found]) found++;
-  return own.length > 0 && found === own.length;
+  const all = words(filed);
+  const said = new Set(normalizeText(short).split(" "));
+  return own.length > 0 && own.every((w, i) => w === all[i]) && !normalizeText(filed).split(" ").some((w) => TURNS.has(w) && !said.has(w));
 }
 
 const YES = new Set(["ya", "iya", "yes", "yep", "yup", "boleh", "setuju", "silakan", "silahkan"]);

@@ -31,6 +31,8 @@ const ANSWER_MAX = 1000;
 const WHY_MAX = 200;
 /** A question found in a reply is not shown again this long after the same one was settled. */
 const SETTLED_MS = 24 * 3_600_000;
+/** How long a filed question may be what a reply repeats: one of an earlier turn says nothing about this reply. */
+const JUST_FILED_MS = 30 * 60_000;
 /** An answer that could not be sent for this long starts no turn any more: it waits as a note. */
 const TURN_MAX_AGE_MS = 24 * 3_600_000;
 /** Longest question text the turn to the manager quotes. */
@@ -283,7 +285,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     const open = openQuestions(db, m.id);
     const known = open.map((q) => q.text);
     // A reply often closes by repeating, in short, what the manager just filed; after he wrote, such words may mean something new.
-    const justFiled = open.filter((q) => q.source === "tool" && q.passed === 0);
+    const justFiled = open.filter((q) => q.source === "tool" && q.passed === 0 && now() - q.askedAt <= JUST_FILED_MS);
     const over = closedSince(db, m.id, now() - SETTLED_MS);
     let room = OPEN_MAX - known.length;
     const added: OwnerQuestion[] = [];

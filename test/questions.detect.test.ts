@@ -137,12 +137,21 @@ describe("sameQuestion", () => {
   });
 });
 
-test("pointsBackTo: only whole words of the filed question, in its order", () => {
+test("pointsBackTo: only the first whole words of the filed question", () => {
   const filed = "Boleh saya hapus 148 salinan uji lama?";
-  for (const short of ["Boleh saya hapus?", "Hapus salinan lama?", "Boleh saya hapus 148 salinan (3 GB)?"]) expect([short, pointsBackTo(short, filed)]).toEqual([short, true]);
-  for (const other of ["Boleh saya hapus semua?", "Hapus di server?", "Boleh saya tidak hapus?", "Hapus lama salinan?", "Boleh saya hap?", "Boleh saya?", filed.replace("lama", "lama dan database")]) {
+  for (const short of ["Boleh saya hapus?", "Boleh saya hapus 148 salinan (3 GB)?"]) expect([short, pointsBackTo(short, filed)]).toEqual([short, true]);
+  for (const other of ["Hapus salinan lama?", "Boleh saya hapus semua?", "Hapus di server?", "Boleh saya tidak hapus?", "Boleh saya hap?", "Boleh saya?", filed.replace("lama", "lama dan database")]) {
     expect([other, pointsBackTo(other, filed)]).toEqual([other, false]);
   }
+});
+
+test("pointsBackTo: not a later part, and not when the filed one is turned around or widened", () => {
+  for (const [short, filed] of [
+    ["Boleh saya rilis?", "Boleh saya hapus branch lama setelah rilis?"],
+    ["Should I merge?", "Should I delete the old branch after the merge?"],
+    ["Boleh saya rilis?", "Boleh saya rilis tanpa test penuh?"],
+    ["Boleh saya hapus salinan lama?", "Boleh saya hapus salinan lama dan juga database produksi?"],
+  ] as const) expect([short, pointsBackTo(short, filed)]).toEqual([short, false]);
 });
 
 describe("typedAnswer", () => {
