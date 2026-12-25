@@ -12,6 +12,7 @@ import { modelWords } from "@/lib/plain.words.ts";
 import { cn } from "@/lib/cn.ts";
 import { agentHref, modelChip, type Member } from "@/lib/divisions.team.ts";
 import { teamChip } from "@/lib/divisions.view.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 
 const FOCUS = "focus-ring";
 /** Label around a select checkbox: a 44 px tap target on phones, the bare box on desktop. */
@@ -19,7 +20,7 @@ const TapBox = ({ className, children }: { className?: string; children: ReactNo
 const CHECK = "size-4 shrink-0 cursor-pointer accent-foreground max-sm:size-5";
 
 /** On/Off badge in words and an icon (colour is never the only cue). */
-export const MemberState = ({ on }: { on: boolean }) => (on ? <ToneBadge tone="success" icon={CircleCheck}>On</ToneBadge> : <ToneBadge icon={Ban}>Off</ToneBadge>);
+export const MemberState = ({ on }: { on: boolean }) => (on ? <ToneBadge tone="success" icon={CircleCheck}>{DIV_SAY().stateOn}</ToneBadge> : <ToneBadge icon={Ban}>{DIV_SAY().stateOff}</ToneBadge>);
 
 /** Model in plain words ("Everyday model", "Always opus"); a built-in says so. */
 export const ModelChip = ({ m }: { m: Member }) => <span className="text-xs whitespace-nowrap text-muted-foreground">{m.builtin && !m.model && !m.tier ? modelChip(m) : modelWords(m)}</span>;
@@ -30,12 +31,12 @@ export function MemberNow({ m, live }: { m: Member; live?: LiveBot }) {
   return m.on ? null : <MemberState on={false} />;
 }
 
-const TeamLabel = ({ label }: { label: string | null }) => (label ? <span className={cn("rounded-sm border px-1 text-xs", teamChip(label))}>{label} team</span> : null);
+const TeamLabel = ({ label }: { label: string | null }) => (label ? <span className={cn("rounded-sm border px-1 text-xs", teamChip(label))}>{DIV_SAY().teamTag(label)}</span> : null);
 
 /** Per-member actions: open the agent and, when editable, remove it (asks first). */
 export const memberMenu = (m: Member, onRemove?: () => void): MenuItem[] => [
-  { id: "open", label: "Open agent", href: agentHref(m.name) },
-  ...(onRemove ? [{ id: "remove", label: "Remove from division", onSelect: onRemove, destructive: true }] : []),
+  { id: "open", label: DIV_SAY().openAgent, href: agentHref(m.name) },
+  ...(onRemove ? [{ id: "remove", label: DIV_SAY().removeFromDivision,onSelect: onRemove, destructive: true }] : []),
 ];
 
 interface CardProps {
@@ -53,7 +54,7 @@ export function MemberCard({ m, live, selected, onSelect, onRemove }: CardProps)
   return (
     <article aria-label={m.name} data-off={m.on ? undefined : ""} className={cn("relative flex min-w-0 flex-col items-center gap-2 rounded-lg border bg-card p-4 pt-5 text-center hover:bg-surface-hover has-[:checked]:border-foreground", !m.on && "opacity-80")}>
       {onSelect && (
-        <TapBox className="absolute top-3 left-3 z-10 max-sm:top-1 max-sm:left-1"><input type="checkbox" aria-label={`Select ${m.name}`} checked={!!selected} onChange={onSelect} className={CHECK} /></TapBox>
+        <TapBox className="absolute top-3 left-3 z-10 max-sm:top-1 max-sm:left-1"><input type="checkbox" aria-label={DIV_SAY().select(m.name)} checked={!!selected}onChange={onSelect} className={CHECK} /></TapBox>
       )}
       <div className="absolute top-2 right-2 z-10"><DivisionMenu name={m.name} items={memberMenu(m, onRemove)} /></div>
       <span className={cn("relative rounded-full bg-muted p-2", !m.on && "grayscale")}>
@@ -74,10 +75,11 @@ export function MemberCard({ m, live, selected, onSelect, onRemove }: CardProps)
 
 /** Columns of the list view: select (when editable), agent, job, model, state and the row menu. */
 export function memberColumns(o: { selected?: ReadonlySet<string>; onSelect?: (name: string) => void; allSelected?: boolean; onSelectAll?: () => void; onRemove?: (name: string) => void }): Column<Member>[] {
+  const t = DIV_SAY();
   const select: Column<Member>[] = o.onSelect ? [{
     id: "select", width: "w-10", hideable: false,
-    header: <TapBox><input type="checkbox" aria-label="Select all" checked={!!o.allSelected} onChange={o.onSelectAll} className={CHECK} /></TapBox>,
-    cell: (m) => <TapBox><input type="checkbox" aria-label={`Select ${m.name}`} checked={!!o.selected?.has(m.name)} onChange={() => o.onSelect!(m.name)} className={CHECK} /></TapBox>,
+    header: <TapBox><input type="checkbox" aria-label={t.selectAll} checked={!!o.allSelected} onChange={o.onSelectAll} className={CHECK} /></TapBox>,
+    cell: (m) => <TapBox><input type="checkbox" aria-label={t.select(m.name)}checked={!!o.selected?.has(m.name)} onChange={() => o.onSelect!(m.name)} className={CHECK} /></TapBox>,
   }] : [];
   return [
     ...select,
@@ -90,9 +92,9 @@ export function memberColumns(o: { selected?: ReadonlySet<string>; onSelect?: (n
         </span>
       ),
     },
-    { id: "job", header: "Job", fill: true, hideBelow: "md", cell: (m) => <span title={m.job} className="block truncate text-muted-foreground">{m.job || "—"}</span> },
+    { id: "job", header: t.job,fill: true, hideBelow: "md", cell: (m) => <span title={m.job} className="block truncate text-muted-foreground">{m.job || "—"}</span> },
     { id: "model", header: "Model", sortKey: "model", width: "w-32", cell: (m) => <ModelChip m={m} /> },
-    { id: "state", header: "State", sortKey: "state", width: "w-24", cell: (m) => <span className="flex flex-wrap gap-1"><MemberState on={m.on} /><TeamLabel label={m.label} /></span> },
-    { id: "menu", header: <span className="sr-only">Actions</span>, width: "w-12", align: "right", hideable: false, cell: (m) => <DivisionMenu name={m.name} items={memberMenu(m, o.onRemove && (() => o.onRemove!(m.name)))} /> },
+    { id: "state", header: t.state, sortKey: "state", width: "w-24", cell: (m) => <span className="flex flex-wrap gap-1"><MemberState on={m.on} /><TeamLabel label={m.label} /></span> },
+    { id: "menu", header: <span className="sr-only">{t.actions}</span>, width: "w-12", align: "right", hideable: false, cell: (m) => <DivisionMenu name={m.name} items={memberMenu(m, o.onRemove && (() => o.onRemove!(m.name)))} /> },
   ];
 }

@@ -8,7 +8,8 @@ import type { LiveBot } from "@/lib/agents.live.ts";
 import { botName } from "@/lib/bot.persona.ts";
 import { agentHref } from "@/lib/divisions.team.ts";
 import { agentsText } from "@/lib/divisions.view.ts";
-import { fmtProject, plural } from "@/lib/format.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
+import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
 /** Props of a division's peek panel. */
@@ -24,8 +25,9 @@ export interface DivisionPeekProps {
 
 /** Quick look at a division from the list: its manager (live), every member with what they are doing, and its projects. */
 export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPeekProps) {
+  const say = DIV_SAY();
   return (
-    <SidePanel open={!!d} title={d?.name ?? "Division"} description={d ? d.purpose || agentsText(d.roster.length) : undefined} onClose={onClose}>
+    <SidePanel open={!!d} title={d?.name ?? say.division} description={d ? d.purpose || agentsText(d.roster.length) : undefined} onClose={onClose}>
       {d && (
         <>
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-6">
@@ -33,8 +35,8 @@ export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPe
               <BotIdentity name="manager" manager size="lg" presence={live?.get(d.agent)?.presence ?? "offline"} line={leadLine(d, live)} href={leadHref(d)} />
             </section>
             <section aria-labelledby="peek-team" className="flex flex-col gap-2">
-              <h3 id="peek-team" className="text-xs font-medium text-muted-foreground">Team · {agentsText(d.roster.length)}</h3>
-              {d.roster.length === 0 ? <p className="text-sm text-muted-foreground">Nobody on this team yet.</p> : (
+              <h3 id="peek-team" className="text-xs font-medium text-muted-foreground">{say.team} · {agentsText(d.roster.length)}</h3>
+              {d.roster.length === 0 ? <p className="text-sm text-muted-foreground">{say.nobody}</p> : (
                 <ul className="flex flex-col divide-y">
                   {d.roster.map((name) => {
                     const p = live?.get(name)?.presence;
@@ -49,15 +51,15 @@ export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPe
               )}
             </section>
             {d.projects.length > 0 && (
-              <section aria-label="Projects" className="flex flex-col gap-1.5 text-sm">
-                <h3 className="text-xs font-medium text-muted-foreground">Default for {plural(d.projects.length, "project")}</h3>
+              <section aria-label={say.projects} className="flex flex-col gap-1.5 text-sm">
+                <h3 className="text-xs font-medium text-muted-foreground">{say.defaultFor(d.projects.length)}</h3>
                 <ul className="flex flex-col gap-1">{d.projects.map((p) => <li key={p} title={p} className="truncate">{fmtProject(p)}</li>)}</ul>
               </section>
             )}
           </div>
           <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6">
-            {onStart && <Button variant="outline" onClick={() => onStart(d)}>Start manager</Button>}
-            <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={buttonVariants()}>Open division</a>
+            {onStart && <Button variant="outline" onClick={() => onStart(d)}>{say.startManager}</Button>}
+            <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={buttonVariants()}>{say.openDivision}</a>
           </footer>
         </>
       )}

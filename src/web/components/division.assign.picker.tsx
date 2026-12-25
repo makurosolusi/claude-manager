@@ -2,9 +2,10 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { Input } from "@/components/ui/input.tsx";
+import { SearchField } from "@/components/search.field.tsx";
 import { cn } from "@/lib/cn.ts";
 import { jobOf, rosterHint, teamChip } from "@/lib/divisions.view.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 
 interface Props {
   pool: readonly PoolAgent[];
@@ -26,14 +27,15 @@ export function DivisionAssignPicker({ pool, selected, hidden, count, limits, la
   const shown = offered.filter((p) => !needle || `${p.name} ${p.description}`.toLowerCase().includes(needle));
   const full = count >= limits.max;
   const hint = rosterHint(count, limits);
+  const say = DIV_SAY();
   return (
     <fieldset className="flex min-w-0 flex-col gap-2">
       <legend className="sr-only">Agents</legend>
       {selected.size > 0 && (
-        <ul aria-label="Selected agents" className="flex flex-wrap gap-1.5">
+        <ul aria-label={say.selectedAgents} className="flex flex-wrap gap-1.5">
           {[...selected].map((n) => (
             <li key={n}>
-              <button type="button" aria-label={`Unselect ${n}`} onClick={() => onToggle(n)}
+              <button type="button" aria-label={say.unselect(n)}onClick={() => onToggle(n)}
                 className="inline-flex min-h-8 items-center gap-1 rounded-full border bg-muted py-0.5 pr-2 pl-0.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:ring-[3px] focus-visible:ring-ring/50 max-sm:min-h-11">
                 <AgentAvatar role={n} size={22} decorative />{n}<X aria-hidden className="size-3" />
               </button>
@@ -41,7 +43,7 @@ export function DivisionAssignPicker({ pool, selected, hidden, count, limits, la
           ))}
         </ul>
       )}
-      <Input type="search" aria-label="Search agents" placeholder="Search agents" value={q} onChange={(e) => setQ(e.target.value)} />
+      <SearchField value={q} onChange={setQ} label={say.searchAgents} placeholder={say.searchAgents} />
       <ul className="flex max-h-80 flex-col overflow-y-auto rounded-md border">
         {shown.map((p) => {
           const on = selected.has(p.name);
@@ -55,8 +57,8 @@ export function DivisionAssignPicker({ pool, selected, hidden, count, limits, la
                   <span className="flex flex-wrap items-center gap-1.5 text-sm">
                     {p.name}
                     {p.kind === "builtin" && <span className="text-xs text-muted-foreground">Claude Code</span>}
-                    {p.disabled && <span className="text-xs text-muted-foreground">Turned off</span>}
-                    {labels[p.name] && <span className={cn("rounded-sm border px-1 text-xs", teamChip(labels[p.name]!))}>{labels[p.name]} team</span>}
+                    {p.disabled && <span className="text-xs text-muted-foreground">{say.turnedOff}</span>}
+                    {labels[p.name] && <span className={cn("rounded-sm border px-1 text-xs", teamChip(labels[p.name]!))}>{say.teamTag(labels[p.name]!)}</span>}
                   </span>
                   {job && <span title={job} className="truncate text-xs text-muted-foreground">{job}</span>}
                 </span>
@@ -64,7 +66,7 @@ export function DivisionAssignPicker({ pool, selected, hidden, count, limits, la
             </li>
           );
         })}
-        {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">{offered.length ? `No agent matches "${q}".` : "Every agent in your team is already here."}</li>}
+        {shown.length === 0 && <li className="px-3 py-3 text-sm text-muted-foreground">{offered.length ? say.noAgentMatches(q) : say.allHere}</li>}
       </ul>
       {hint && <p role="status" className="text-xs text-tone-warning-fg">{hint}</p>}
     </fieldset>

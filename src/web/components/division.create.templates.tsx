@@ -3,6 +3,7 @@ import type { TemplateView } from "../../server/divisions.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
 import { agentsText, colorOf, iconOf } from "@/lib/divisions.view.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 
 const FACES = 6;
 /** Value of the "Blank" choice (templates have non-empty ids). */
@@ -13,9 +14,10 @@ const CARD = "flex min-h-11 cursor-pointer gap-3 rounded-lg border p-3 has-[:che
 /** Step 1 of New division: one radio card per template plus Blank (native radios, so arrow keys move between them). */
 export function TemplateChoice({ templates, value, onChange }: { templates: readonly TemplateView[]; value: string; onChange: (id: string) => void }) {
   const name = useId();
-  const options = [...templates.map((t) => ({ ...t, blank: false })), { id: BLANK, name: "Blank", purpose: "Pick agents yourself.", roster: [] as string[], blank: true }];
+  const say = DIV_SAY();
+  const options = [...templates.map((t) => ({ ...t, blank: false })), { id: BLANK, name: "", purpose: "", roster: [] as string[], blank: true }];
   return (
-    <div role="radiogroup" aria-label="Start from" className="grid gap-2 sm:grid-cols-2">
+    <div role="radiogroup" aria-label={say.startFrom}className="grid gap-2 sm:grid-cols-2">
       {options.map((t) => {
         const Icon = iconOf({ template: t.id });
         return (
@@ -23,7 +25,7 @@ export function TemplateChoice({ templates, value, onChange }: { templates: read
             <input type="radio" name={name} className="sr-only" checked={value === t.id} onChange={() => onChange(t.id)} />
             <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", colorOf({}))}><Icon className="size-4" /></span>
             <span className="flex min-w-0 flex-1 flex-col gap-1">
-              <span className="text-sm font-semibold">{t.blank ? "Blank: pick agents yourself" : t.name}</span>
+              <span className="text-sm font-semibold">{t.blank ? say.blank : t.name}</span>
               {!t.blank && <span className="text-xs text-muted-foreground">{t.purpose}</span>}
               {t.roster.length > 0 && (
                 <span className="flex flex-wrap items-center gap-1" aria-hidden>

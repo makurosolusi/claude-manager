@@ -8,7 +8,8 @@ import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { editDivision, type DivisionWrite } from "@/lib/divisions.client.ts";
-import { draftDirty, draftOf, isSecurity, nameError, SCOPE_WARNING, type DivisionDraft } from "@/lib/divisions.view.ts";
+import { draftDirty, draftOf, isSecurity, nameError, type DivisionDraft } from "@/lib/divisions.view.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { useDirtyGuard } from "@/lib/use.dirty.guard.ts";
 
 const NAME_MAX = 60;
@@ -40,49 +41,50 @@ export function DivisionSettings({ division: d, otherNames, busy, onWrite, onDel
     if (error) return;
     void onWrite(
       (etag) => editDivision(d.id, { name: v.name.trim(), purpose: v.purpose.trim(), icon: v.icon, color: v.color, ...(security ? { scope: v.scope.trim() } : {}) }, etag),
-      () => ({ tone: "success", text: `Saved ${v.name.trim()}.` }),
+      () => ({ tone: "success", text: DIV_SAY().saved(v.name.trim()) }),
     );
   };
   const discard = () => { setV(draftOf(d)); setTouched(false); };
+  const say = DIV_SAY();
   return (
     <form className="flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      <Panel title="General">
-        <Field id="ds-name" label="Name" hint="Shown here and when you start a manager." error={touched || v.name !== d.name ? error ?? undefined : undefined}>
+      <Panel title={say.general}>
+        <Field id="ds-name" label={say.name} hint={say.nameHint}error={touched || v.name !== d.name ? error ?? undefined : undefined}>
           <Input id="ds-name" required maxLength={NAME_MAX} aria-invalid={!!error} aria-describedby={describe("ds-name")} value={v.name} onChange={(e) => set({ name: e.target.value })} onBlur={() => setTouched(true)} />
         </Field>
-        <Field id="ds-purpose" label="Purpose" hint="One line on what this team is for. The manager reads it." counter={v.purpose.length > PURPOSE_COUNT_FROM ? <Counter n={v.purpose.length} max={PURPOSE_MAX} /> : undefined}>
+        <Field id="ds-purpose" label={say.purpose} hint={say.purposeHint}counter={v.purpose.length > PURPOSE_COUNT_FROM ? <Counter n={v.purpose.length} max={PURPOSE_MAX} /> : undefined}>
           <textarea id="ds-purpose" rows={2} maxLength={PURPOSE_MAX} className={CONTROL} aria-describedby={describe("ds-purpose")} value={v.purpose} onChange={(e) => set({ purpose: e.target.value })} />
         </Field>
       </Panel>
-      <Panel title="Look">
+      <Panel title={say.look}>
         <DivisionLook name={v.name} icon={v.icon} color={v.color} template={d.template} onChange={set} />
       </Panel>
       {security && (
-        <Panel title="Approved scope">
-          <p role="note" className="flex items-start gap-1.5 rounded-md border border-tone-warning-border bg-tone-warning-bg p-2 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{SCOPE_WARNING}</p>
-          <Field id="ds-scope" label="Approved scope" counter={<Counter n={v.scope.length} max={SCOPE_MAX} />}>
-            <textarea id="ds-scope" rows={4} maxLength={SCOPE_MAX} className={CONTROL} placeholder="Targets, time window, allowed techniques" value={v.scope} onChange={(e) => set({ scope: e.target.value })} />
+        <Panel title={say.scope}>
+          <p role="note" className="flex items-start gap-1.5 rounded-md border border-tone-warning-border bg-tone-warning-bg p-2 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{say.scopeWarning}</p>
+          <Field id="ds-scope" label={say.scope}counter={<Counter n={v.scope.length} max={SCOPE_MAX} />}>
+            <textarea id="ds-scope" rows={4} maxLength={SCOPE_MAX} className={CONTROL} placeholder={say.scopePlaceholder}value={v.scope} onChange={(e) => set({ scope: e.target.value })} />
           </Field>
         </Panel>
       )}
-      <Panel title="Danger zone" className="border-tone-danger-border">
+      <Panel title={say.danger} className="border-tone-danger-border">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <p className="text-sm text-muted-foreground">Delete this division and its manager. Your agents stay in your pool.</p>
-          <Button type="button" variant="outline" className="text-tone-danger-fg max-sm:min-h-11" disabled={busy} onClick={onDelete}><Trash2 aria-hidden />Delete division</Button>
+          <p className="text-sm text-muted-foreground">{say.dangerLine}</p>
+          <Button type="button" variant="outline" className="text-tone-danger-fg max-sm:min-h-11" disabled={busy} onClick={onDelete}><Trash2 aria-hidden />{say.deleteDivision}</Button>
         </div>
       </Panel>
       {dirty && (
-        <div role="region" aria-label="Unsaved changes" className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2.5 shadow-md">
-          <span className="text-sm font-medium">You have unsaved changes</span>
+        <div role="region" aria-label={say.unsaved} className="sticky bottom-3 z-20 flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-popover px-4 py-2.5 shadow-md">
+          <span className="text-sm font-medium">{say.unsavedLine}</span>
           <div className="flex gap-2">
-            <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={discard}>Discard</Button>
-            <Button type="submit" className="max-sm:min-h-11" disabled={busy || !!error}>{busy ? "Saving…" : "Save changes"}</Button>
+            <Button type="button" variant="ghost" className="max-sm:min-h-11" disabled={busy} onClick={discard}>{say.discard}</Button>
+            <Button type="submit" className="max-sm:min-h-11" disabled={busy || !!error}>{busy ? say.saving : say.save}</Button>
           </div>
         </div>
       )}
       <ConfirmDialog
-        open={guard.pending !== null} destructive title="Discard unsaved changes?" confirmLabel="Discard" cancelLabel="Keep editing"
-        body={`Your edits to ${d.name} are not saved.`} onCancel={guard.keepEditing} onConfirm={guard.confirmDiscard}
+        open={guard.pending !== null} destructive title={say.discardTitle} confirmLabel={say.discard} cancelLabel={say.keepEditing}
+        body={say.notSaved(d.name)} onCancel={guard.keepEditing} onConfirm={guard.confirmDiscard}
       />
     </form>
   );

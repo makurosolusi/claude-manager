@@ -5,6 +5,7 @@ import { Field, Modal } from "@/components/managers.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { managerHref, ManagerExistsInline } from "@/components/manager.exists.dialog.tsx";
 import { ManagersApiError, startManager, whyOf } from "@/lib/managers.client.ts";
 import { MANAGER_EXISTS, type ExistingManager } from "../../managers/manager.live.ts";
@@ -24,7 +25,7 @@ export function DivisionStart(p: Props) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button onClick={() => setOpen(true)}><Play aria-hidden />Start manager</Button>
+      <Button onClick={() => setOpen(true)}><Play aria-hidden />{DIV_SAY().startManager}</Button>
       <StartManagerDialog {...p} open={open} onClose={() => setOpen(false)} />
     </>
   );
@@ -33,7 +34,7 @@ export function DivisionStart(p: Props) {
 /** The Start manager dialog on its own, for callers that open it from a menu. */
 export function StartManagerDialog({ agent, divisionName, projects, open, onClose }: Props & { open: boolean; onClose: () => void }) {
   return (
-    <Modal open={open} title={`Start a ${divisionName} manager`} onClose={onClose}>
+    <Modal open={open} title={DIV_SAY().startTitle(divisionName)} onClose={onClose}>
       <StartForm agent={agent} projects={projects} onClose={onClose} />
     </Modal>
   );
@@ -63,17 +64,18 @@ function StartForm({ agent, projects, onClose }: { agent: string; projects: read
     }
   }
 
+  const say = DIV_SAY();
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void start(); }}>
-      <Field label="Project folder" hint="The manager works in this folder.">
-        <Input value={cwd} list={list} required autoFocus spellCheck={false} placeholder="/path/to/project" onChange={(e) => setCwd(e.target.value)} />
+      <Field label={say.projectFolder} hint={say.worksHere}>
+        <Input value={cwd} list={list} required autoFocus spellCheck={false} placeholder={say.projectPlaceholder}onChange={(e) => setCwd(e.target.value)} />
       </Field>
       <datalist id={list}>{[...projects, ...others].map((p) => <option key={p} value={p} />)}</datalist>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       {existing && <ManagerExistsInline existing={existing} busy={busy} onOpen={() => { onClose(); location.hash = managerHref(existing.id); }} onAnother={() => void start(true)} />}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <Button type="submit" disabled={busy || !cwd.trim()}>{busy ? "Starting…" : "Start"}</Button>
+        <Button type="button" variant="outline" onClick={onClose}>{say.cancel}</Button>
+        <Button type="submit" disabled={busy || !cwd.trim()}>{busy ? say.starting : say.start}</Button>
       </div>
     </form>
   );

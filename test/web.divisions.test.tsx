@@ -142,7 +142,7 @@ describe("list page", () => {
   });
   test("list view: a row per division linking to its page, with counts and the ⋯ menu", () => {
     const rows: DivisionRow[] = items.map((d) => ({ d, running: 0, active: null, menu: [{ id: "open", label: "Open", href: "#" }] }));
-    const html = renderToStaticMarkup(<DataTable label="Divisions" columns={divisionColumns} rows={rows} rowKey={(r) => r.d.id} rowHref={(r) => `#/divisions/${r.d.id}`} />);
+    const html = renderToStaticMarkup(<DataTable label="Divisions" columns={divisionColumns()}rows={rows} rowKey={(r) => r.d.id} rowHref={(r) => `#/divisions/${r.d.id}`} />);
     expect(html).toContain('href="#/divisions/docs"');
     expect(html).toContain("Guides and READMEs");
     expect(html.match(/More actions for/g)).toHaveLength(3);
