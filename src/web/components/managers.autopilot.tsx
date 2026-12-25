@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Settings2 } from "lucide-react";
+import { AUTOPILOT_SAY } from "@/components/managers.more.words.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -7,7 +8,8 @@ import { ApiWriteError, sendJson } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
 
 export const AUTOPILOT_PATH = "/api/autopilot";
-export const AUTOPILOT_HELP = "Brings managers back and cleans up after agents.";
+/** The English help line. */
+export const AUTOPILOT_HELP = AUTOPILOT_SAY("en").help;
 interface AutopilotState { autopilot: boolean; etag: string }
 
 interface SwitchProps { on: boolean; busy: boolean; readOnly: boolean; error?: string | null; onChange: (on: boolean) => void }
@@ -21,7 +23,7 @@ export function AutopilotSwitch({ on, busy, readOnly, error, onChange }: SwitchP
           className={cn("size-4 accent-primary outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")} />
         Autopilot
       </label>
-      <span className="text-xs text-muted-foreground">{AUTOPILOT_HELP}</span>
+      <span className="text-xs text-muted-foreground">{AUTOPILOT_SAY().help}</span>
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
     </div>
   );
@@ -42,7 +44,7 @@ export function AutopilotSetting({ readOnly, onChange }: { readOnly: boolean; /*
     try {
       await sendJson("PATCH", AUTOPILOT_PATH, { autopilot: value }, data.etag);
     } catch (err) {
-      setError(err instanceof ApiWriteError ? (err.status === 412 ? "Settings changed since this page loaded." : err.serverMessage) : (err as Error).message);
+      setError(err instanceof ApiWriteError ? (err.status === 412 ? AUTOPILOT_SAY().stale : err.serverMessage) : (err as Error).message);
     } finally {
       setTick((t) => t + 1);
       setBusy(false);
@@ -51,19 +53,17 @@ export function AutopilotSetting({ readOnly, onChange }: { readOnly: boolean; /*
   return <AutopilotSwitch on={data.autopilot} busy={busy} readOnly={readOnly} error={error} onChange={(v) => void change(v)} />;
 }
 
-export const AUTOPILOT_DETAIL = "When on, managers a host restart interrupted resume on their own, one stuck in a crash loop is retried after a cool-down, and a due project reminder wakes its manager. A manager the budget paused stays paused.";
-
 /** Header settings button: the Autopilot switch and what it does, in a popover. */
 export function AutopilotPopover({ readOnly }: { readOnly: boolean }) {
   return (
     <Popover
-      label="Manager settings"
+      label={AUTOPILOT_SAY().settings}
       align="end"
       trigger={(t) => <Button variant="outline" {...t} className="max-sm:min-h-11"><Settings2 aria-hidden />Autopilot</Button>}
     >
       <div className="flex w-80 max-w-full flex-col gap-2 p-3">
         <AutopilotSetting readOnly={readOnly} />
-        <p className="text-xs text-muted-foreground">{AUTOPILOT_DETAIL}</p>
+        <p className="text-xs text-muted-foreground">{AUTOPILOT_SAY().detail}</p>
       </div>
     </Popover>
   );
