@@ -32,8 +32,8 @@ export const SUMMARY_SAY = words(
     working: "Working now", noBots: "No bots working", attention: "Needs attention", nothing: "Nothing needs you",
   },
   {
-    summary: "Ringkasan", budget: "Anggaran", today: (spent) => `Hari ini sekitar ${spent}`, budgetUsed: "Anggaran terpakai hari ini", budgetSettings: "Pengaturan anggaran",
-    live: (seconds) => `Langsung · tiap ${seconds} dtk`, paused: "Pembaruan langsung terhenti", running: "Berjalan sekarang", costToday: "Biaya hari ini", est: (usd) => `sekitar ${usd}`,
+    summary: "Ringkasan", budget: "Anggaran", today: (spent) => `Perkiraan hari ini ${spent}`, budgetUsed: "Anggaran terpakai hari ini", budgetSettings: "Pengaturan anggaran",
+    live: (seconds) => `Langsung · tiap ${seconds} dtk`, paused: "Pembaruan langsung terhenti", running: "Berjalan sekarang", costToday: "Biaya hari ini", est: (usd) => `perkiraan ${usd}`,
     working: "Sedang bekerja", noBots: "Tidak ada bot yang bekerja", attention: "Perlu perhatian", nothing: "Tidak ada yang menunggu Anda",
   },
 );
