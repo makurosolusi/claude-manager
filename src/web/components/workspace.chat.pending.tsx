@@ -1,3 +1,5 @@
+import type { Topic } from "../../board/board.types.ts";
+import { repliedTopic } from "@/lib/answer.topic.ts";
 import type { PendingSend } from "@/components/manager.session.actions.tsx";
 import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
@@ -30,17 +32,19 @@ interface Props {
   /** Who reads them. */
   name: string;
   known?: (path: string) => boolean;
+  /** The requests the page knows, to name the one a reply is about. */
+  topics?: readonly Topic[];
   onDismissPending: (key: string) => void;
   onRetryPending?: (key: string) => void;
   onEditPending?: (key: string) => void;
   onTakeBack?: (key: string, change: boolean) => void;
 }
 
-export function PendingBubbles({ pending, running, name, known, onDismissPending, onRetryPending, onEditPending, onTakeBack }: Props) {
+export function PendingBubbles({ pending, running, name, known, topics, onDismissPending, onRetryPending, onEditPending, onTakeBack }: Props) {
   const t = SAY();
   return pending.map((p) => (
     <li key={p.key}>
-      <UserBubble images={p.images}><SentText text={p.text} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
+      <UserBubble images={p.images}><SentText text={p.text} topic={repliedTopic(topics, p.text)} unlinked>{(said) => <PictureText text={said}>{(x) => <MentionText text={x} known={known} />}</PictureText>}</SentText></UserBubble>
       {!!p.imageCount && !p.images && !p.error && <p className="mt-1 text-right text-xs text-muted-foreground">{t.withImages(p.imageCount)}</p>}
       <p className="mt-1 text-right text-xs text-muted-foreground" role="status">
         {p.error ? (

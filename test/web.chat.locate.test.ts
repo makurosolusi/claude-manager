@@ -56,12 +56,13 @@ describe("why a jump ended", () => {
 });
 
 // A stand-in for the chat page: rows 100 px high in a scroll box whose top is at 50.
-interface FakeRow { id: string; mid?: string; text: string; marked: string[]; focused: boolean; scrolled: number }
+interface FakeRow { id: string; mid?: string; text: string; marked: string[]; focused: boolean; scrolled: number; parts?: Record<number, FakeRow> }
 let rows: FakeRow[] = [];
 const box = { scrollTop: 0, getBoundingClientRect: () => ({ top: 50 }) };
-const elOf = (r: FakeRow) => {
+const elOf = (r: FakeRow): Record<string, unknown> & { id: string } => {
   const top = () => 50 + rows.indexOf(r) * 100 - box.scrollTop;
   return {
+    querySelectorAll: (sel: string) => Object.entries(r.parts ?? {}).filter(([task]) => sel.includes(`[data-topic="${task}"]`)).map(([, p]) => elOf(p)),
     id: `msg-${r.id}`, row: r, tabIndex: 0,
     getAttribute: (n: string) => (n === "data-mid" ? r.mid ?? null : null),
     getBoundingClientRect: () => ({ top: top(), bottom: top() + 100 }),
@@ -132,6 +133,22 @@ describe("jump to the message replied to", () => {
     expect(landed()).toEqual(["a2"]);
     page(["a1", "I will look.", "msg_1"], ["a2", "The build is green.", "msg_1"]);
     await jumpTo(to("msg_1", "not on the page"), "c", none, deps);
+    expect(landed()).toEqual(["a1"]);
+  });
+
+  test("a reply to one task's part lands on that part, though another part says the same words", async () => {
+    const target: LocateTarget = { kind: "msg", id: "a1", words: "All tests pass.", task: 2 };
+    expect(parseLocate(locateParam(target))).toEqual(target);
+    const report = () => { page(["a1", "All tests pass. All tests pass."]); return (rows[0]!.parts = { 1: row("p1", "All tests pass."), 2: row("p2", "All tests pass.") }); };
+    let parts = report();
+    expect(await jumpTo(target, "c", none, deps)).toBe(true);
+    expect([parts[1]!.focused, parts[2]!.focused, landed()]).toEqual([false, true, []]);
+    parts = report();
+    await jumpTo({ ...target, words: "since changed" }, "c", none, deps);
+    expect([parts[1]!.focused, parts[2]!.focused]).toEqual([false, true]);
+    // The page no longer draws a part for that task: the message itself.
+    report();
+    await jumpTo({ ...target, task: 9 }, "c", none, deps);
     expect(landed()).toEqual(["a1"]);
   });
 

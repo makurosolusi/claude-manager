@@ -77,7 +77,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
         <NextStepLine chat={id} draft={draft} board={d.board.board} live={live} overview={d.overviewShown} quiet={!f.canSend || f.empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { f.ask(text); focusComposer(); }} />
         <PastWork draft={draft} project={root?.id} />
         {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
-        <ReplyStrip chat={id} name={speakerName(f.speaker)} />
+        <ReplyStrip chat={id} name={speakerName(f.speaker)} topics={d.board.board?.topics} />
         <ComposerFold fold={d.fold}><WorkspaceComposer
           onDraft={draft.type}
           outside={box}

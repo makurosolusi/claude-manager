@@ -31,28 +31,35 @@ const TopicDivider = ({ topic, hidePaths }: { topic: Topic; hidePaths: boolean |
   </div>
 );
 
+/** The Reply button of one part, given its task and its text. */
+export type ReplyPart = (topic: Topic, text: string) => ReactNode;
+
+/** Room under a part for its Reply button, always there: with a mouse the button shows up in it and moves nothing. */
+const REPLY_ROOM = "[@media(hover:hover)]:pb-6";
+
 /** A note or plain text cut by task: a divider with the name where it changes, then only the bar in the task's colour. */
-function TopicNotes({ voice, parts, hidePaths }: { voice: Voice; parts: readonly TopicPart[]; hidePaths: boolean | undefined }) {
+function TopicNotes({ voice, parts, hidePaths, reply }: { voice: Voice; parts: readonly TopicPart[]; hidePaths: boolean | undefined; reply: ReplyPart | undefined }) {
   const note = voice !== "plain";
   return parts.map(({ topic, text, named }, i) => (
     <Fragment key={i}>
       {topic && named && <TopicDivider topic={topic} hidePaths={hidePaths} />}
-      <div {...(note && { "data-voice": "note" })} className="flex min-w-0 gap-2.5">
+      <div {...(note && { "data-voice": "note" })} data-note-topic={topic?.id} className={cn("flex min-w-0 gap-2.5", topic && reply && REPLY_ROOM)}>
         {(topic || note) && <span aria-hidden className={cn("w-0.5 shrink-0 self-stretch rounded-full", topic ? TOPIC_COLOR[topic.hue] : "bg-border")} />}
         <div className="flex min-w-0 flex-1 flex-col gap-1">
           {topic && !named && <span className="sr-only select-none">{topicAbout(topic, hidePaths)}</span>}
           {note && (voice === "lead" && i === 0 ? <p className={VOICE_LABEL}><NotebookPen aria-hidden className="size-3.5 shrink-0" />{SAY().note}</p> : <span className="sr-only select-none">{SAY().note}</span>)}
           <Prose text={text} quiet={note} />
+          {topic && reply?.(topic, text)}
         </div>
       </div>
     </Fragment>
   ));
 }
 
-/** One text of an answer: a quiet note between work steps, the report that closes the work, or plain prose. `parts`: the same text cut by task. */
-export function VoicedText({ voice = "plain", text, parts, hidePaths }: { voice?: Voice; text: string; parts?: readonly TopicPart[]; hidePaths?: boolean }) {
+/** One text of an answer: a quiet note between work steps, the report that closes the work, or plain prose. `parts`: the same text cut by task; `reply` ends each of a task's. */
+export function VoicedText({ voice = "plain", text, parts, hidePaths, reply }: { voice?: Voice; text: string; parts?: readonly TopicPart[]; hidePaths?: boolean; reply?: ReplyPart }) {
   const tasks = parts?.some((p) => p.topic) ? parts : undefined;
-  if (tasks && voice !== "report") return <TopicNotes voice={voice} parts={tasks} hidePaths={hidePaths} />;
+  if (tasks && voice !== "report") return <TopicNotes voice={voice} parts={tasks} hidePaths={hidePaths} reply={reply} />;
   if (voice === "plain") return <Prose text={text} />;
   if (voice === "report") {
     return (
@@ -60,9 +67,10 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths }: { voice?
       <div data-voice="report" className="my-2 min-w-0 rounded-xl border border-input bg-muted/60">
         <p className="flex items-center gap-2 border-b px-4 py-2 text-sm font-medium text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}</p>
         {tasks ? tasks.map(({ topic, text: part }, i) => (
-          <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 border-t px-4 py-3 first-of-type:border-t-0">
+          <section key={i} data-topic={topic?.id} className={cn("flex min-w-0 flex-col gap-2 border-t px-4 py-3 first-of-type:border-t-0", topic && part && reply && REPLY_ROOM)}>
             {topic && <TopicTag topic={topic} hidePaths={hidePaths} className="text-sm font-medium" />}
             {part && <Prose text={part} />}
+            {topic && part && reply?.(topic, part)}
           </section>
         )) : <div className="px-4 py-3"><Prose text={text} /></div>}
       </div>

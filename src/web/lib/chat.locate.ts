@@ -24,14 +24,14 @@ const SAID_RE = /^said:([\w:-]{1,80})\/([\w:-]{0,80})\/(.{1,200})$/;
 
 const QUOTE_RE = /^quote:([\w:-]{1,80})\/([\s\S]{1,400})$/;
 
-const MSG_RE = /^msg:([A-Za-z0-9_-]{1,80})(?:\/([\s\S]{0,400}))?$/;
+const MSG_RE = /^msg:([A-Za-z0-9_-]{1,80})(?:~([1-9]\d{0,8}))?(?:\/([\s\S]{0,400}))?$/;
 
 /** `?locate=` value of a link that opens a chat at an image, a found message, what a question quoted or a message replied to. */
-export const locateParam = (t: LocateTarget): string => (t.kind === "msg" ? `msg:${t.id}/${t.words.slice(0, 400)}` : t.kind === "quote" ? `quote:${t.asked}/${t.words}` : t.kind === "said" ? `said:${t.message}/${t.near ?? ""}/${t.words}` : `${t.kind}:${t.uuid}`);
+export const locateParam = (t: LocateTarget): string => (t.kind === "msg" ? `msg:${t.id}${t.task ? `~${t.task}` : ""}/${t.words.slice(0, 400)}` : t.kind === "quote" ? `quote:${t.asked}/${t.words}` : t.kind === "said" ? `said:${t.message}/${t.near ?? ""}/${t.words}` : `${t.kind}:${t.uuid}`);
 /** The target in a `?locate=` value, or null when it is not one. */
 export function parseLocate(text: string | null | undefined): LocateTarget | null {
   const r = text ? MSG_RE.exec(text) : null;
-  if (r) return { kind: "msg", id: r[1]!, words: r[2] ?? "" };
+  if (r) return { kind: "msg", id: r[1]!, words: r[3] ?? "", ...(r[2] && { task: Number(r[2]) }) };
   const s = text ? SAID_RE.exec(text) : null;
   if (s) return { kind: "said", message: s[1]!, near: s[2] || null, words: s[3]! };
   const q = text ? QUOTE_RE.exec(text) : null;
