@@ -119,9 +119,17 @@ const DONE: readonly string[] = [
   "components/claude.connections.form.tsx",
   "components/claude.connections.history.tsx",
   "components/claude.connections.row.tsx",
+  "components/claude.env.tsx",
+  "components/claude.hooks.group.tsx",
+  "components/claude.hooks.tsx",
   "components/claude.list.toolbar.tsx",
   "components/claude.list.tsx",
+  "components/claude.location.tsx",
+  "components/claude.marketplaces.tsx",
+  "components/claude.mcp.tsx",
   "components/claude.md.preview.tsx",
+  "components/claude.plugins.row.tsx",
+  "components/claude.plugins.tsx",
   "components/claude.setting.chips.tsx",
   "components/claude.setting.input.tsx",
   "components/claude.settings.control.tsx",
@@ -695,6 +703,11 @@ const ALLOWED: Record<string, readonly string[]> = {
   // Names of an API, a company and a field: the same in both languages.
   "components/claude.connections.form.tsx": ["Anthropic", "Base URL", "Token"],
   "components/claude.connections.row.tsx": ["OpenAI"],
+  // Env names, field names, a protocol name and a terminal command: the same in both languages.
+  "components/claude.env.tsx": ["ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"],
+  "components/claude.hooks.group.tsx": ["MCP"],
+  "components/claude.location.tsx": ["PATH", "command -v claude"],
+  "components/claude.mcp.tsx": ["Env", "Headers"],
   // Env names that are compared, and a menu path (menu names stay English).
   "components/claude.version.card.tsx": ["DISABLE_UPDATES", "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE", "Settings › System"],
   // Prefixes of Claude Code's setting keys: matched against keys, never shown.

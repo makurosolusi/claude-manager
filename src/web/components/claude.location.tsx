@@ -11,12 +11,11 @@ import { words } from "../../lang/lang.ts";
 // The full card sits on the Claude page; the compact form sits inside the "not installed" and "not running" cards.
 
 const PATH = "/api/claude/binary";
-export const NOT_FOUND_TEXT = "Claude Code not found. Install it, or set its location.";
 
 type Source = NonNullable<ClaudeBinView["source"]>;
 const SAY = words(
   {
-    notFound: NOT_FOUND_TEXT, badCustom: (path: string) => `The custom path ${path} has no program. Fix it, or reset to find Claude Code automatically.`,
+    notFound: "Claude Code not found. Install it, or set its location.", badCustom: (path: string) => `The custom path ${path} has no program. Fix it, or reset to find Claude Code automatically.`,
     detected: "Detected", detectedAt: (path: string) => `Detected at ${path}`, version: "version", from: "from",
     source: { config: "your custom path", env: "CLAUDE_MANAGER_CLAUDE_BIN", newest: "the newest version here", path: "PATH", known: "its install folder" } as Record<Source, string>,
     label: "Claude Code location", checking: "Checking…", use: "Use this path", printsBefore: "In Terminal,", printsAfter: "prints it.",
@@ -32,6 +31,7 @@ const SAY = words(
     readOnly: "Dashboard ini hanya-baca. Atur dengan: claude-manager config set claudePath <path>", elsewhere: "Atur di komputer yang menjalankan claude-manager.",
   },
 );
+export const NOT_FOUND_TEXT = SAY("en").notFound;
 
 /** One line about where Claude Code is, for the card and the tests. */
 export function locationText(v: ClaudeBinView): string {
