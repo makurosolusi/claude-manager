@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { ownerAddressLine, ownerLanguageLine } from "../src/brain/brain.inject.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import type { Approval } from "../src/host/approvals.ts";
 import { uploadsDir } from "../src/host/chat.attachments.ts";
@@ -83,7 +84,8 @@ describe("workspace verbs through the host socket", () => {
     expect(JSON.parse(await reply(0))).toEqual([
       { type: "text", text: "Image 1:" }, // each picture is named before it (T-1038, picture.marks.ts)
       { type: "image", source: { type: "base64", media_type: "image/png", data: PNG.toString("base64") } },
-      { type: "text", text: `${identityLine(m)}\n\n${featureMapBlock()}\n\nwhat is this?` }, // the first turn starts with the manager's identity line and the feature map
+      // the first turn starts with the manager's identity line, the feature map and how to speak to the owner
+      { type: "text", text: [identityLine(m), featureMapBlock(), ownerLanguageLine(), ownerAddressLine(), "what is this?"].filter(Boolean).join("\n\n") },
     ]);
   }, 20_000);
 
