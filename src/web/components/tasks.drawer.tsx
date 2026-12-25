@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
@@ -76,10 +76,12 @@ interface Props {
   /** A write went through: the board reads again. */
   onChanged: () => void;
   now: number;
+  /** The task's life over time, when it was opened from a bar of the timeline. */
+  life?: ReactNode;
 }
 
 /** The task drawer: what it is, who works on it and what it cost, the evidence, and its history; the owner can change priority and comment. */
-export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onChanged, now }: Props) {
+export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onChanged, now, life }: Props) {
   const [d, setD] = useState<TaskDetail | null>(null);
   const [history, setHistory] = useState<TaskHistory[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -112,6 +114,7 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
           <>
             {/* The host's own text stays in the history below. */}
             {t.why && <p className="text-tone-danger-fg">{taskWhy(t.why)}</p>}
+            {life}
             {(t.kind || t.parentId != null) && (
               <section aria-label={say.links}className="flex flex-col gap-2">
                 <span className="flex flex-wrap items-center gap-2"><KindChip t={t} /><ParentChip t={t} href={taskHref} /></span>

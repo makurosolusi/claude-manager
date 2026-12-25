@@ -46,7 +46,7 @@ The browser tab shows agent activity: while agents work, the favicon animates (a
 
 ## My requests
 
-**My requests** in the main menu (`#/requests`) lists what you asked for in every project, grouped by day, each row naming its project; **Ask** opens that request's chat, or its project, with the request pointed at. Inside a project the **My requests** button beside **Tasks** shows the same list for that project on a full page (`view=requests`), and **Back to chat** returns to the chat you came from. A list that could not be read says why and offers **Try again**. The **List** / **Timeline** switch beside the heading shows the same requests as bars over time, coloured by state, with a day, week or month scale and arrows to step back and forward; a row opens its details. In the main menu's page the timeline has one line per project, which opens to that project's requests.
+**My requests** in the main menu (`#/requests`) lists what you asked for in every project, grouped by day, each row naming its project; **Ask** opens that request's chat, or its project, with the request pointed at. Inside a project the **My requests** button beside **Tasks** shows the same list for that project on a full page (`view=requests`), and **Back to chat** returns to the chat you came from. A list that could not be read says why and offers **Try again**. The **List** / **Timeline** switch beside the heading shows the same requests as a Gantt chart: a table on the left and a calendar that scrolls sideways, with a line for today and bars coloured by state. The calendar counts in hours, days, weeks or months; arrows move it and **Today** brings it back. A request's steps open under it (**Open all** and **Close all** do every one), and pressing a request or a step shows how its state changed over time. In the main menu's page the chart groups the requests by project, and each project opens and closes. A narrow screen shows a list day by day instead.
 
 ## The Work board
 
@@ -56,7 +56,7 @@ Research and plans are files in the project (`docs/research/` and `docs/plans/`)
 
 **Tasks** in the main menu (`#/tasks`) is the same board and list for all projects at once, hidden projects left out; every row and card names its project. It has no project switch and no **New task** button: a new task belongs to one project, so create it in that project's **Tasks** tab.
 
-Beside **Board** and **List**, **Timeline** shows every top-level task as a bar over time, coloured by state, with a day, week or month scale and arrows to step back and forward; a row opens the task. It belongs to the tab **All**, and in all projects it has one line per project, which opens to that project's tasks. The address keeps the view, so a link shows the same stretch.
+Beside **Board** and **List**, **Timeline** shows every top-level task in the same Gantt chart as **My requests** (table, sideways calendar in hours, days, weeks or months, steps under their task, today line; a list day by day on a narrow screen); pressing a task or a step opens it with its history. It belongs to the tab **All**, and in all projects it groups the tasks by project. The address keeps the view, so a link shows the same stretch.
 
 ## Colours
 
@@ -97,6 +97,10 @@ API: `GET /api/reminders?status=open|done|all&limit=&before=` (returns `items`, 
 ## Replying in a chat
 
 Every message in a chat, yours and the manager's, has a **Reply** button (always shown on touch, on hover or keyboard focus otherwise). What you reply to stands over the message box until you send; **Never mind** (or Escape while the strip has focus) drops it. The sent message carries a short quote of the original, which the manager reads with your words. A command starting with `/` goes without it and the reply stays pending. Editing a message that did not arrive, or is still waiting, keeps its reply.
+
+## Ideas in the message box
+
+**Save for later** (or Ctrl/Cmd+S) keeps what is in the box, text and pictures, as an idea without sending it. The box is emptied only after it is stored. The strip **Ideas · n** over the box lists this project's ideas: **Discuss now** puts one into the box (it never sends; what was there is saved first), and you can edit, reorder, search, move to another project or delete with Undo. An idea counts as discussed once its message is accepted; deleted ones can be restored for 30 days.
 
 ## Workspace panel
 

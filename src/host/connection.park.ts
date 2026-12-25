@@ -16,7 +16,7 @@ export const FAILOVER_JITTER_MS = 3_000;
 export const FAILOVER_PROBE_GAP_MS = 60_000;
 
 /** One chat stopped for a connection: who it was on and why that one failed (the resume note names them). */
-export interface ParkJob { id: string; from: string; why: "rate-limited" | "rejected" | "out of balance" | "failing"; refused?: true }
+export interface ParkJob { id: string; from: string; why: "rate-limited" | "rejected" | "out of balance" | "failing" | "paused"; refused?: true }
 
 /** What parking needs from the failover: the registry, the list, its clock and timers, and the resume of released chats. */
 export interface ParkingDeps {
@@ -141,7 +141,7 @@ export class ChatParking {
 
   /** The earliest time an exhausted entry frees up, or null when none has one (rejected entries wait for a recheck). */
   earliestReset(at: Date): string | null {
-    return this.d.port.list().entries.map((e) => this.d.port.health(e, at)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort()[0] ?? null;
+    return this.d.port.list().entries.filter((e) => !e.paused).map((e) => this.d.port.health(e, at)).filter((h) => h.status === "exhausted" && h.until).map((h) => h.until!).sort()[0] ?? null;
   }
 
   /** Clears the timer; later releases do nothing (host shutdown). */

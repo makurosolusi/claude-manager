@@ -8,10 +8,11 @@ import { healthNow } from "./connections.state.ts";
 export const EXPIRY_WARN_DAYS = 3;
 const DAY_MS = 86_400_000;
 
-/** The entries in the order they are tried: manual puts `preferred` first, then the rest in list order. */
+/** The entries in the order they are tried: manual puts `preferred` first, then the rest in list order; paused ones never. */
 export function tryOrder(list: ConnList): ConnEntry[] {
-  const pref = list.mode === "manual" ? list.entries.find((e) => e.id === list.preferred) : undefined;
-  return pref ? [pref, ...list.entries.filter((e) => e !== pref)] : list.entries;
+  const live = list.entries.filter((e) => !e.paused);
+  const pref = list.mode === "manual" ? live.find((e) => e.id === list.preferred) : undefined;
+  return pref ? [pref, ...live.filter((e) => e !== pref)] : live;
 }
 
 /**

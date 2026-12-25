@@ -59,6 +59,15 @@ export const importEnv = (scope: "user" | "project" | "local", cwd: string | und
 export const inputsOf = (v: ConnectionsView): ConnEntryInput[] =>
   v.entries.map((e) => ({ id: e.id, name: e.name, kind: e.kind, ...(e.baseUrl ? { baseUrl: e.baseUrl } : {}), ...(e.expiresOn ? { expiresOn: e.expiresOn } : {}) }));
 
+/** Why the one connection still active offers no Pause (or Remove while paused ones remain). */
+export const LAST_ACTIVE_NOTE = "The only active connection can't be paused, or removed while others are paused.";
+
+/** True when `id` is the only entry not paused: the server refuses to pause it. */
+export const onlyActive = (entries: readonly ConnEntryView[], id: string): boolean => {
+  const live = entries.filter((e) => !e.paused);
+  return live.length === 1 && live[0]!.id === id;
+};
+
 /** A PUT body from the current view with `entries` (default: unchanged) and optional mode/preferred changes. */
 export function bodyOf(v: ConnectionsView, change: { entries?: ConnEntryInput[]; mode?: ConnMode; preferred?: string | null } = {}): ConnectionsInput {
   const mode = change.mode ?? v.mode;
@@ -123,6 +132,7 @@ export const deadHelp = (e: ConnEntryView): string =>
 /** The one state chip of an entry: No balance left or Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
 export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
   const h = e.health;
+  if (e.paused) return { tone: "neutral", text: "Paused" };
     if (h.status === "dead" && e.expiredAt) return { tone: "danger", text: `Expired at ${clock(e.expiredAt)}` };
   if (h.status === "dead") return { tone: "danger", text: h.reason === "billing" ? "No balance left" : "Expired or rejected" };
   if (h.status === "exhausted" && h.reason === "server") return { tone: "warning", text: "Claude servers failing; retrying by itself" };
@@ -155,7 +165,7 @@ export function dedupeInputs(v: ConnectionsView, dupId: string, how: "merge" | "
   const orig = cur.find((e) => e.id === origView?.id);
   if (!dupView || !origView || !dup || !orig) return { entries: cur, kept: dupId, gone: dupId };
   const keepDup = how === "replace" || lastCallAt(dupView) > lastCallAt(origView);
-  const stay = keepDup ? (how === "merge" ? { ...dup, name: orig.name } : dup) : orig;
+  const stay = keepDup ? (how === "merge" ? { ...dup, name: orig.name, paused: origView.paused === true } : dup) : orig;
   const entries = cur.filter((e) => e.id !== dupId).map((e) => (e.id === orig.id ? stay : e));
   return { entries, kept: stay.id as string, gone: keepDup ? orig.id as string : dupId };
 }

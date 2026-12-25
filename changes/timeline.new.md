@@ -1,1 +1,1 @@
-Tasks and My requests have a Timeline view: follow each item over time by day, week or month, in one project or all of them. [Open My requests](#/requests?mode=timeline)
+Tasks and My requests have a Timeline view: a Gantt chart with a table on the left, a sideways calendar in hours, days, weeks or months, steps under their request and a line for today (a day-by-day list on narrow screens). [Open My requests](#/requests?mode=timeline)

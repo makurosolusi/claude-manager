@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
+import { RATE_RESEND_WAITS_MS } from "../src/host/connection.failure.ts";
 import { ANSWER_ABOVE } from "../src/host/host.condense.turns.ts";
 import { tokenEntry } from "./connection.port.fixture.ts";
 import { chat as chatIn, dbs, restart as restartIn, type Chat, type Opts } from "./host.condense.fixture.ts";
@@ -193,9 +194,10 @@ describe("a refusal that cannot be about size", () => {
     const token = s.rec().conn!.id === "a" ? "tok-aa" : "tok-bb";
     writeFileSync(`${s.file}.limit-${token}`, "");
     await s.reg.send(s.id, "LIMIT report", crypto.randomUUID(), "app");
-    await s.until(() => (s.fire(), count(s, "LIMIT report") === 2 && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the report on the next connection");
-    // The kept one goes ahead of the report both times it is sent, as with any next turn; it never takes the report's place.
-    expect([count(s, "LIMIT report"), count(s, MSG), s.reg.keepsRefused(s.id)]).toEqual([2, before + 2, true]);
+    const sends = RATE_RESEND_WAITS_MS.length + 2; // the first, the resends where it is, then one on the next connection
+    await s.until(() => (s.fire(), count(s, "LIMIT report") === sends && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the report on the next connection");
+    // The kept one goes ahead of the report each time it is sent, as with any next turn; it never takes the report's place.
+    expect([count(s, "LIMIT report"), count(s, MSG), s.reg.keepsRefused(s.id)]).toEqual([sends, before + sends, true]);
     expect(s.log.some((l) => l.includes("resent its last turn on the next connection"))).toBe(true);
   }, 20_000);
 

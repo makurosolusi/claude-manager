@@ -39,7 +39,7 @@ async function run(port: Pick<ConnectionsPort, "list">, now: number, o: { force?
   if (since < (o.force ? FORCE_MIN_GAP_MS : REFRESH_INTERVAL_MS)) return { added: [], latestChanged: [], ran: false };
   const ccIds = () => Object.keys((o.deps?.claudeCodeCosts ?? readClaudeCodeCosts)() ?? {});
   const before = resolveLatest(prev, ccIds(), now);
-  const results = await collectSources(port.list().entries, o.deps);
+  const results = await collectSources(port.list().entries.filter((e) => !e.paused), o.deps); // a paused entry is never called
   const nowIso = new Date(now).toISOString();
   const anyOk = results.some((r) => r.models !== null && !r.absent);
   // A source's first answer seeds silently. A file from before `seeded` existed seeds every source once.

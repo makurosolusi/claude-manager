@@ -1,5 +1,5 @@
 // The Gantt's frame: toolbar, one scroll box (sticky headings and table), the divider of the table and the docked pane.
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import type { TimelineBar } from "../../tasks/timeline.types.ts";
 import { GanttBackdrop, GanttHeader } from "@/components/gantt.header.tsx";
@@ -9,6 +9,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { PX_PER_DAY, xOf, type GanttUnit } from "@/lib/gantt.scale.ts";
 import { clampTableWidth, readTableWidth, saveTableWidth, TABLE_DEFAULT_PX, TABLE_MIN_PX, tableKeyWidth } from "@/lib/gantt.table.width.ts";
+import { useStable } from "@/lib/journey.timeline.client.ts";
 import type { Span } from "@/lib/journey.timeline.scale.ts";
 import { TIMELINE_WORDS } from "@/lib/journey.timeline.words.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -65,10 +66,12 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
   const leftOf = (moment: number | null) => xOf(moment ?? now, view.from, unit) - screen * (moment === null ? NOW_AT : 0.5);
   // Which screenful is seen: headings and grid draw that one and one each side, and nothing redraws until it changes.
   const [page, setPage] = useState(() => Math.floor(Math.max(0, leftOf(at)) / screen));
-  const drawn = {
+  // The same objects between draws, so the memoised headings and grid are left alone.
+  const span = useMemo(() => view, [view.from, view.to]);
+  const drawn = useMemo(() => ({
     from: Math.max(view.from, view.from + (page - 1) * screen * msPerPx),
     to: Math.min(view.to, view.from + (page + 3) * screen * msPerPx),
-  };
+  }), [view.from, view.to, page, screen, msPerPx]);
 
   useEffect(() => {
     const el = scroller.current;
@@ -104,18 +107,22 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
 
   const settle = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(settle.current), []);
+  // Runs as of the draw that is current when it fires: since the scroll a task may have opened or the calendar grown.
+  const tell = useStable(() => {
+    const el = scroller.current;
+    if (!el || !onAt) return;
+    const first = view.from + el.scrollLeft * msPerPx;
+    const next = now >= first && now <= first + screen * msPerPx ? null : Math.round(first + (screen / 2) * msPerPx);
+    told.current = next;
+    if (next !== at) onAt(next);
+  });
   const onScroll = () => {
     const el = scroller.current!;
     setPage(Math.floor(el.scrollLeft / screen));
     if (el.scrollLeft < screen) onNearStart?.();
     if (!onAt) return;
     clearTimeout(settle.current);
-    settle.current = setTimeout(() => {
-      const first = last.current.from + el.scrollLeft * msPerPx; // the calendar may have grown since the scroll
-      const next = now >= first && now <= first + screen * msPerPx ? null : Math.round(first + (screen / 2) * msPerPx);
-      told.current = next;
-      if (next !== at) onAt(next);
-    }, SETTLE_MS);
+    settle.current = setTimeout(tell, SETTLE_MS);
   };
   const by = (direction: -1 | 1) => scroller.current?.scrollTo({ left: scroller.current.scrollLeft + direction * PAGE * screen, behavior: "smooth" });
   const today = () => {
@@ -154,7 +161,8 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
 
   const tool = "max-sm:min-h-11 max-sm:min-w-11";
   return (
-    <section aria-label={label} className={cn("flex min-h-0 min-w-0 flex-col rounded-md border bg-background", className)}>
+    // Bounded by the window too: on pages that scroll as a whole nothing above bounds the chart.
+    <section aria-label={label} className={cn("flex max-h-[calc(100dvh-6rem)] min-h-0 min-w-0 flex-col rounded-md border bg-background", className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-1 border-b p-1">
         <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
           {UNITS.map((u) => (
@@ -171,9 +179,9 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="min-h-0 min-w-0 flex-1 overflow-auto">
           <div style={{ "--gantt-w": `${width}px`, "--gantt-cal": `${calendar}px` } as CSSProperties} className="flex min-h-full w-max flex-col">
-            <GanttHeader view={view} drawn={drawn} unit={unit} />
+            <GanttHeader view={span} drawn={drawn} unit={unit} />
             <div data-gantt-rows className="relative flex-1">
-              <GanttBackdrop view={view} drawn={drawn} unit={unit} now={now} />
+              <GanttBackdrop view={span} drawn={drawn} unit={unit} now={now} />
               {children}
             </div>
             {footer && <div className="sticky left-0 w-(--gantt-w) p-1">{footer}</div>}
@@ -184,7 +192,8 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
           className="absolute inset-y-0 z-30 w-2 cursor-col-resize touch-none outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none" />
       </div>
       {pane && (
-        <div data-gantt-pane className="max-h-[45%] min-h-0 shrink-0 overflow-auto border-t">
+        // A share of the window: a percentage of the frame means nothing where only a maximum bounds the frame.
+        <div data-gantt-pane className="max-h-[30dvh] min-h-0 shrink-0 overflow-auto border-t">
           <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background px-2 py-1">
             <h3 className="min-w-0 flex-1 truncate text-sm font-semibold">T-{pane.bar.id} {taskText(pane.bar.title, hidePaths)}</h3>
             <Button type="button" size="icon-xs" variant="ghost" className={tool} aria-label={t.closePane} title={t.closePane} onClick={pane.onClose}><X aria-hidden /></Button>

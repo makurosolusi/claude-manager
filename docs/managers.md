@@ -240,6 +240,10 @@ Managers and the owner keep reminders with `claude-manager remind` (host manager
 - Reminders the owner wrote can only be changed by the owner; a manager changes only its own. Secret-looking text is masked and text is limited to 300 characters.
 - The manager preset tells managers about this; see `claude-manager guide remind`.
 
+## Ideas
+
+The message box keeps ideas you have not sent (see [dashboard.md](dashboard.md#ideas-in-the-message-box)). A manager gets none of them: an unsent idea is never a message, a task or an order.
+
 ## Automatic resume
 
 After a mid-turn crash, a pinned manager resumes on its own after 10 s, then 60 s, then 5 min. The 4th crash in the window is a crash loop and stops it. It never resumes during an unsafe git or owner-only step. A step that certainly only reads (`git status`, `git log`, `git diff` and the like, without redirects or settings) is not unsafe. The health strip shows a countdown and **Resume now**.

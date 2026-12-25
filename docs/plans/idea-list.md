@@ -34,7 +34,7 @@ Build a small store of its own, with the whole UI inside the message box: no new
   - Row: Discuss now / Bahas sekarang, Edit / Ubah, Up / Naik, Down / Turun, Move to project / Pindah ke proyek, Delete / Hapus (`UndoToast`, 10 s). Buttons, not dragging, so keyboard and phone work.
   - Search / Cari on top. Folds below: Discussed / Sudah dibahas and Deleted / Terhapus, with Restore / Kembalikan.
 - **Discuss now** loads the idea and never sends.
-  - If the box holds something, that is saved first as its own idea, or back into the idea it came from. Line: "Your text was saved to Ideas · Undo" / "Teks tadi disimpan ke Ide · Urungkan". If that save fails, nothing changes.
+  - If the box holds something, that is saved first as its own idea, or back into the idea it came from. Line: "Your text was saved to Ideas · Undo" / "Teks tadi disimpan ke Ide · Batalkan". If that save fails, nothing changes.
 - **Loaded idea:** line "From your ideas · Put back" / "Dari Ide · Kembalikan". The link is kept in `localStorage` as `cm.idea.<draftKey>` and dropped when the box is emptied. Saving updates that idea.
 - **Discussed** is set only when `onSend` does not return false. "Back to the list" / "Kembali ke daftar" reverses it.
 - **Two devices:** refetch on focus, on open and after each write. On a 409 his version becomes a second idea right below: "Both versions kept" / "Kedua versi disimpan".

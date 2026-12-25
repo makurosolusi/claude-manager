@@ -17,7 +17,7 @@ const rowHtml = () => {
   } as unknown as Parameters<typeof ConnectionRow>[0]["e"];
   return renderToStaticMarkup(createElement(ConnectionRow, {
     e, usedByKnown: true, index: 0, count: 1, active: false, manual: false, preferred: false, canWrite: true, busy: false,
-    drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop,
+    drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop, onPause: noop, lastActive: false,
   }));
 };
 

@@ -21,8 +21,9 @@ Settings › Claude › Connections.
   test   owner only: one real request through <name>: fingerprint, latency, error class (spends a few tokens)
   use    owner only: make <name> the current connection; new chats use it at once, running ones at their next turn`;
 
-/** "active", "ok", "exhausted until <time>", "rejected", "billing". */
+/** "paused", "active", "ok", "exhausted until <time>", "rejected", "billing". */
 function stateOf(e: ConnEntryView, active: string | null): string {
+  if (e.paused) return "paused";
   if (e.health.status === "dead") return e.health.reason === "billing" ? "billing" : "rejected";
   if (e.health.status === "exhausted") return "exhausted";
   return e.id === active ? "active" : "ok";

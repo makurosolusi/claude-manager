@@ -16,6 +16,8 @@ export interface ResumeDeps extends Pick<FailoverDeps, "registry" | "port" | "lo
   disposed: () => boolean;
   accepted: ReadonlyMap<string, string>;
   resent: Map<string, string>;
+  /** Back to waiting until `until` (null: the next recheck). */
+  park: (job: ParkJob, until: string | null) => void;
 }
 
 /** Resumes `job`'s chat unless someone else resumed or stopped it meanwhile; a failure is logged, never thrown. */
@@ -25,6 +27,8 @@ export async function resumeJob(d: ResumeDeps, job: ParkJob): Promise<void> {
     const reg = d.registry;
     const rec = reg.list().find((m) => m.id === id);
     if (d.disposed() || !rec || rec.pid !== null || rec.exit?.reason !== "connection") return;
+    const pick = d.port.pick(new Date(d.now()));
+    if (!pick.entry) return d.park(job, pick.waitUntil); // the target was paused or marked while this waited its turn
     const turn = reg.lastTurnUuid(id);
     if (turn && d.accepted.get(id) !== turn && d.resent.get(id) !== turn) {
       if (await reg.resendTurn(id)) {

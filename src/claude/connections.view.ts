@@ -56,6 +56,7 @@ export function entryView(e: ConnEntry, health: ConnEntryView["health"], result:
     expiresOn: e.expiresOn ?? null, api: e.api ?? "anthropic", models: e.models ?? null, expiresInDays: e.expiresOn ? daysUntil(e.expiresOn, now) : null, health,
     connected: connectedOf(result), lastOk: result?.lastOk ?? null, lastError: result?.lastError ?? null, expiredAt: result?.first401At ?? null, usedBy, quota: "unknown", duplicateOf,
     vision: entryVision(e, deps.caps ?? EMPTY_CAPS), price: entryPrice(e, deps.estimate),
+    ...(e.paused ? { paused: true as const } : {}),
   };
 }
 

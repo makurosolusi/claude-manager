@@ -6,7 +6,7 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { deadHelp, expiryText, hostOf, HELP, lastCallText, stateChip, usedByText } from "@/lib/claude.connection.ts";
+import { deadHelp, expiryText, hostOf, HELP, lastCallText, LAST_ACTIVE_NOTE, stateChip, usedByText } from "@/lib/claude.connection.ts";
 
 /** Drag state the card owns: which row is dragged and which edge of which row it is over. */
 export interface RowDrag {
@@ -32,6 +32,9 @@ interface Props {
   e: ConnEntryView & ConnRowFacts; usedByKnown: boolean; index: number; count: number; active: boolean; manual: boolean; preferred: boolean; canWrite: boolean; busy: boolean;
   drag: RowDrag; testNote: { ok: boolean; text: string } | null;
   onMove: (by: -1 | 1) => void; onPrefer: () => void; onEdit: () => void; onRemove: () => void; onTest: () => void; onSwitch: () => void;
+  onPause: () => void;
+  /** The only entry not paused: it can't be paused, nor removed while paused ones remain. */
+  lastActive: boolean;
   /** Merge (keep the original) or Replace (keep this row) for a duplicate; unset = not offered. */
   onDedupe?: (how: "merge" | "replace") => void;
   /** "Same account as ...: not a backup." on the first entry of a group sharing a fingerprint. */
@@ -39,7 +42,7 @@ interface Props {
 }
 
 /** One connection of the list: name, host, state chip, expiry, who uses it, and its actions (no token fingerprint, no unknown quota). */
-export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch, onDedupe, sameNote }: Props) {
+export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch, onPause, lastActive, onDedupe, sameNote }: Props) {
   const chip = stateChip(e, active);
   const expiry = expiryText(e);
   const edge = drag.over?.id === e.id && drag.dragging !== e.id ? drag.over.edge : null;
@@ -95,13 +98,15 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       {testNote && <p role={testNote.ok ? "status" : "alert"} className={cn("text-xs", testNote.ok ? "text-tone-success-fg" : "text-tone-danger-fg")}>{testNote.text}</p>}
       {canWrite && (
         <div className="flex flex-wrap gap-1.5">
-          {manual && !preferred && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>Prefer</Button>}
+          {manual && !preferred && !e.paused && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onPrefer}>Prefer</Button>}
           {!active && e.health.status !== "dead" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onSwitch}>Switch now</Button>}
           {e.kind === "token" && <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onTest}>{e.health.status === "exhausted" ? "Recheck" : "Test"}</Button>}
+          {(count > 1 || e.paused) && <Button size="xs" variant="outline" disabled={off || lastActive} aria-label={`${e.paused ? "Resume" : "Pause"} ${e.name}`} className={TAP} onClick={onPause}>{e.paused ? "Resume" : "Pause"}</Button>}
           <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onEdit}>{e.kind === "token" ? "Replace token" : "Edit"}</Button>
-          <Button size="xs" variant="outline" disabled={off} className={TAP} onClick={onRemove}>Remove</Button>
+          <Button size="xs" variant="outline" disabled={off || (lastActive && count > 1)} className={TAP} onClick={onRemove}>Remove</Button>
         </div>
       )}
+      {canWrite && lastActive && count > 1 && <p className="text-xs text-muted-foreground">{LAST_ACTIVE_NOTE}</p>}
     </li>
   );
 }
