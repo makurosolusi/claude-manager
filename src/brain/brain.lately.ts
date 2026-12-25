@@ -1,6 +1,6 @@
 // What the owner did lately, in a few lines for a manager's start. Read from tasks.db at each start and never stored.
 // Only the caller's own project shows text; other projects give a name and a count; hidden and private ones are left out.
-import { Database } from "bun:sqlite";
+import type { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { appDir } from "../app.paths.ts";
@@ -112,7 +112,9 @@ export function latelyEntries({ cwd, now, hidden, skip = [] }: LatelyArgs): { ki
     const path = join(appDir(), "tasks", "tasks.db");
     if (!cwd || !existsSync(path) || isHidden(cwd, hidden)) return [];
     const off = new Set<LatelyKind>([...managersSettings(loadConfigSync()).settings.memoryLatelyHidden, ...skip]);
-    db = new Database(path, { readonly: true });
+    // Opened this way so that the hook's bundle keeps free of bun:sqlite (it runs on every tool call).
+    const { Database: Db } = process.getBuiltinModule(["bun", "sqlite"].join(":")) as typeof import("bun:sqlite");
+    db = new Db(path, { readonly: true });
     db.run(`PRAGMA busy_timeout = ${BUSY_MS}`);
     const c: Ctx = { db, own: projectKeyOf(cwd).toLowerCase(), now, places: placesOf(db, hidden) };
     const found = (Object.keys(READERS) as LatelyKind[]).filter((kind) => !off.has(kind)).flatMap((kind) => {
