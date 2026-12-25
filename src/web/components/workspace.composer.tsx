@@ -259,10 +259,13 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     );
   };
   const t = SAY();
-  const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
-    : attach.notice || mentions.notice || againError || blockedReason || (attach.failed ? t.failedUpload : null);
   /** What in the box itself keeps it from going. */
   const why = tooLong ? t.tooLong(excess) : attach.failed ? t.failedUpload : attach.uploading ? t.uploading : null;
+  /** He pressed Ctrl/Cmd+S while the box could not be saved: the reason shows for as long as it lasts. */
+  const [askedSave, setAskedSave] = useState(false);
+  useEffect(() => { if (why === null) setAskedSave(false); }, [why]);
+  const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
+    : attach.notice || mentions.notice || againError || (askedSave ? why : null) || blockedReason || (attach.failed ? t.failedUpload : null);
   const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
@@ -291,7 +294,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     setQuestion(false);
     draft.hold();
     // The saved draft goes only once the send was accepted; a failed (or rejected) send keeps it for the next visit.
-    void Promise.resolve(result).then((ok) => { if (ok !== false) draft.sent(); discussed(ok); }, () => undefined);
+    void Promise.resolve(result).then((ok) => { if (ok !== false) draft.sent(); discussed(ok); }, () => discussed(false));
     setText("");
     attach.clear();
     mentions.clear();
@@ -311,7 +314,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   };
   const onKey = (e: KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.nativeEvent.isComposing) return;
-    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); if (!readOnly) ideas.save(); return; }
+    if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === "s") { e.preventDefault(); if (!readOnly) { setAskedSave(why !== null); ideas.save(); } return; }
     if (lists.onKey(e)) return;
     if (e.key !== "Enter" || e.shiftKey || isTouch()) return;
     e.preventDefault();

@@ -121,7 +121,7 @@ describe("Discuss now", () => {
     expect(done.previous).toBe(String(calls[0]!.body.id));
     expect(box.text).toBe("the old idea");
     expect(box.images).toEqual([{ id: "staged-1", name: "a.png" }] as never);
-    expect(box.link).toEqual({ id: "idea-old1", rev: 3, shas: { "staged-1": "abc" } });
+    expect(box.link).toEqual({ id: "idea-old1", rev: 3, shas: { "staged-1": "abc" }, text: "the old idea" });
     expect(calls.some((c) => c.path.includes("/messages"))).toBe(false);
   });
 
@@ -147,6 +147,39 @@ describe("Discuss now", () => {
     box.why = "A file is still uploading.";
     await expect(discuss(port, "idea-old1")).rejects.toThrow("uploading");
     expect(calls).toEqual([]);
+  });
+});
+
+describe("Discuss now, one idea after another", () => {
+  const reopened = () => calls.filter((c) => c.body.discussed === false);
+  const discussed = () => {
+    const answer = reply;
+    reply = (c) => (c.method === "PATCH" ? { idea: idea("idea-old1", { discussedAt: c.body.discussed === false ? null : 5 }) } : answer(c));
+  };
+
+  test("an unchanged discussed idea keeps its state", async () => {
+    discussed();
+    const { port } = fakeBox();
+    await discuss(port, "idea-old1");
+    await discuss(port, "idea-old2");
+    expect(reopened()).toEqual([]);
+  });
+
+  test("one whose text changed is open again", async () => {
+    discussed();
+    const { box, port } = fakeBox();
+    await discuss(port, "idea-old1");
+    box.text = "the old idea, reworked";
+    await discuss(port, "idea-old2");
+    expect(reopened()).toHaveLength(1);
+  });
+
+  test("the reason it gave up is in his language", async () => {
+    setLang("id");
+    const { box, port } = fakeBox();
+    const answer = reply;
+    reply = (c) => { if (c.path.endsWith("/take")) box.text += "x"; return answer(c); };
+    await expect(discuss(port, "idea-old1")).rejects.toThrow("Teks di kotak terus berubah");
   });
 });
 

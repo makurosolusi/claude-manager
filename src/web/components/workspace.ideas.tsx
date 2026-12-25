@@ -1,7 +1,8 @@
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState, type KeyboardEvent } from "react";
 import { ChevronDown, ChevronRight, Lightbulb } from "lucide-react";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
+import { takeEscape } from "@/lib/escape.ts";
 import { deleteIdea, patchIdea, refreshIdeas, useIdeaList } from "@/lib/ideas.client.ts";
 import { keepOver, type IdeaBox } from "@/lib/ideas.use.ts";
 import { useRoots } from "@/lib/workspace.use.ts";
@@ -48,6 +49,9 @@ const writeEdit = (id: string, e: Editing | null) => {
   } catch { /* storage unavailable: the edit lives only while the row is on screen */ }
 };
 
+/** Ideas whose edit is being saved: a second Save would meet its own first one as a conflict and keep both. */
+const saving = new Set<string>();
+
 type Act = (work: () => Promise<unknown>) => void;
 interface RowProps { idea: Idea; box: IdeaBox; act: Act; readOnly: boolean; onDeleted: (id: string) => void; onBoth: () => void; up?: () => void; down?: () => void }
 
@@ -69,11 +73,19 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
   const [edit, setEdit] = useState(() => readEdit(idea.id));
   const change = (e: Editing | null) => { setEdit(e); writeEdit(idea.id, e); };
   const open = !idea.discussedAt && !idea.deletedAt;
-  const saveEdit = (e: Editing) => act(async () => {
-    const kept = await keepOver(`edit:${idea.id}`, idea.project, idea.id, e.rev, e.text, idea.pictures.map(({ sha, name, thumb }) => ({ sha, name, thumb })));
-    change(null);
-    if (kept.both) onBoth();
-  });
+  const saveEdit = (e: Editing) => {
+    if (saving.has(idea.id)) return;
+    saving.add(idea.id);
+    act(async () => {
+      try {
+        const kept = await keepOver(`edit:${idea.id}`, idea.project, idea.id, e.rev, e.text, idea.pictures.map(({ sha, name, thumb }) => ({ sha, name, thumb })));
+        change(null);
+        if (kept.both) onBoth();
+      } finally {
+        saving.delete(idea.id);
+      }
+    });
+  };
   if (edit && open) {
     return (
       <li className="flex flex-col gap-1 border-t py-2">
@@ -161,6 +173,7 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   const [deleted, setDeleted] = useState<{ id: string; text: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [both, setBoth] = useState(false);
+  const toggle = useRef<HTMLButtonElement>(null);
   const closeToast = useCallback(() => setDeleted(null), []);
   const act: Act = (work) => { setError(null); setBoth(false); box.dismiss(); work().catch((e: unknown) => setError((e as Error).message)); };
   const count = list ? list.open.length + list.discussed.length + list.deleted.length : 0;
@@ -169,11 +182,18 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   const swapped = box.note?.kind === "swapped" ? box.note.previous : null;
   if (!count && !box.fromIdea && !box.note && !failed && !deleted) return null;
   const line = "flex flex-wrap items-center gap-x-1 px-2 text-xs text-muted-foreground";
+  /** Esc with the list open closes it and goes no further: it must not reach the chat, where it stops the running turn. */
+  const onEsc = (e: KeyboardEvent) => {
+    if (!open || !takeEscape(e.nativeEvent)) return;
+    e.stopPropagation();
+    setOpen(false);
+    toggle.current?.focus();
+  };
   return (
     <div className="mb-1.5 flex flex-col gap-1">
       {count > 0 && list && (
-        <div className="rounded-xl border bg-card">
-          <button type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full justify-start gap-2`}>
+        <div className="rounded-xl border bg-card" onKeyDown={onEsc}>
+          <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full justify-start gap-2`}>
             <Lightbulb aria-hidden className="size-3.5" />{t.strip} · {list.open.length}
           </button>
           {open && <IdeasPanel list={list} box={box} act={act} readOnly={readOnly} onDeleted={(id) => setDeleted({ id, text: t.gone })} onBoth={() => setBoth(true)} />}
