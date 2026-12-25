@@ -9,17 +9,15 @@ const two = (n: number) => String(n).padStart(2, "0");
 const SAY = words(
   {
     locale: "en-GB", colon: ":", dash: "-", took: (min: number) => span(min, "h", "min"),
-    all: (when: string, took: string) => `No dashboard window was connected, ${when} (${took}). Work on this computer went on; voice, video and recording in your browser stopped.`,
-    one: (kind: string, when: string, took: string) => `No window of ${kind} was connected, ${when} (${took}).`,
+    none: (when: string, took: string) => `No dashboard window was connected, ${when} (${took}).`,
+    running: "The app on this computer kept running; voice, video and recording in a browser cannot run meanwhile.",
     unknown: (took: string) => `The app itself was not running for ${took} of that, so that part is unknown.`,
-    kind: (kind: string) => kind,
   },
   {
     locale: "id-ID", colon: ".", dash: "–", took: (min) => span(min, "jam", "menit"),
-    all: (when, took) => `Tidak ada jendela dashboard yang terhubung, ${when} (${took}). Pekerjaan di komputer ini tetap jalan; suara, video, dan rekaman di browser Anda berhenti.`,
-    one: (kind, when, took) => `Tidak ada jendela ${kind} yang terhubung, ${when} (${took}).`,
+    none: (when, took) => `Tidak ada jendela dasbor yang terhubung, ${when} (${took}).`,
+    running: "Aplikasi di komputer ini tetap berjalan; suara, video, dan rekaman di browser tidak bisa jalan selama itu.",
     unknown: (took) => `Aplikasinya sendiri tidak berjalan selama ${took} dari waktu itu, jadi bagian itu tidak diketahui.`,
-    kind: (kind) => kind.replace(/^(Edge|Opera|Firefox|Chrome|Safari|Browser) on /, "$1 di ").replace("another system", "sistem lain").replace(" via ", " lewat "),
   },
 );
 
@@ -31,10 +29,12 @@ export function gapSentence(g: WindowGap): string {
   // The row sits under the day it ended; a start on another day carries its date.
   const day = from.toDateString() === to.toDateString() ? "" : `${from.toLocaleDateString(t.locale, { day: "numeric", month: "short" })} `;
   const when = `${day}${clock(from)}${t.dash}${clock(to)}`;
-  const main = g.kind ? t.one(t.kind(g.kind), when, t.took(g.minutes)) : t.all(when, t.took(g.minutes));
-  return g.unknownMinutes ? `${main} ${t.unknown(t.took(g.unknownMinutes))}` : main;
+  return `${t.none(when, t.took(g.minutes))} ${g.unknownMinutes ? t.unknown(t.took(g.unknownMinutes)) : t.running}`;
 }
 
-/** The gaps that ended inside [lower, upper): the stretch one page of another list covers. */
+/** The history lists only times with no window at all; one window kind's silence would add a row at every glance away. */
+export const noWindowGaps = (gaps: readonly WindowGap[]): WindowGap[] => gaps.filter((g) => !g.kind);
+
+/** The listed gaps that ended inside [lower, upper): the stretch one page of another list covers. */
 export const gapsBetween = (gaps: readonly WindowGap[], lower: number, upper: number): WindowGap[] =>
-  gaps.filter((g) => Date.parse(g.to) >= lower && Date.parse(g.to) < upper);
+  noWindowGaps(gaps).filter((g) => Date.parse(g.to) >= lower && Date.parse(g.to) < upper);

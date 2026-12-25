@@ -72,7 +72,7 @@ export function WhatHappened({ since, range, dataVersion, params, path, extra, s
   const lower = data && state.page * state.size < data.total ? Date.parse(data.items.at(-1)?.ts ?? "") : -Infinity;
   const rows = data && groups && [
     ...groups.map((g) => ({ at: Date.parse(g.row.ts), node: <NoticeRow key={g.row.id} group={g} /> })),
-    ...gapsBetween(windows?.gaps ?? [], lower, upper).map((g) => ({ at: Date.parse(g.to), node: <WindowRow key={`${g.kind ?? ""}:${g.from}`} gap={g} /> })),
+    ...gapsBetween(windows?.gaps ?? [], lower, upper).map((g) => ({ at: Date.parse(g.to), node: <WindowRow key={g.from} gap={g} /> })),
   ].sort((a, b) => b.at - a.at);
   const t = SAY();
   return (

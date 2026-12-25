@@ -6,6 +6,7 @@ import type { DecisionRecord } from "./decisions.client.ts";
 import { groupNotices, type NoticeGroup } from "./notice.detail.ts";
 import type { HistoryLine } from "./reminders.client.ts";
 import { dayKey, dayLabel } from "./telegram.history.client.ts";
+import { noWindowGaps } from "./windows.rows.ts";
 
 // Activity "All": the five newest-first sources merged in the browser. A source pages on its own, so an item is
 // only shown when nothing older from a source that still has more could land above it (the "safe floor").
@@ -13,7 +14,7 @@ import { dayKey, dayLabel } from "./telegram.history.client.ts";
 export const FEED_SOURCES = ["work", "notices", "decisions", "answers", "reminders"] as const;
 export type FeedSource = (typeof FEED_SOURCES)[number];
 export type FeedItem = { key: string; at: string } & (
-  | { source: "work"; item: WorkItem } | { source: "notices"; group: NoticeGroup } | { source: "notices"; gap: WindowGap } |{ source: "decisions"; record: DecisionRecord }
+  | { source: "work"; item: WorkItem } | { source: "notices"; group: NoticeGroup } | { source: "notices"; gap: WindowGap } | { source: "decisions"; record: DecisionRecord }
   | { source: "answers"; answer: AnswerRow } | { source: "reminders"; line: HistoryLine });
 /** What a source has loaded so far; `done` = nothing older is left; `error` = it failed (counts as done, its items are left out). */
 export interface SourceState { items: FeedItem[]; done: boolean; error?: string }
@@ -30,9 +31,9 @@ export function fromAudit(rows: readonly AuditRow[]): FeedItem[] {
  */
 export function withGaps(notices: FeedItem[], gaps: readonly WindowGap[], done: boolean): FeedItem[] {
   const oldest = done ? -Infinity : Math.min(...notices.map((i) => time(i.at)));
-  return [...notices, ...gaps.filter((g) => time(g.to) >= oldest).map((gap) => ({ key: `g:${gap.kind ?? ""}:${gap.from}`, at: gap.to, source: "notices" as const, gap }))];
+  return [...notices, ...noWindowGaps(gaps).filter((g) => time(g.to) >= oldest).map((gap) => ({ key: `g:${gap.from}`, at: gap.to, source: "notices" as const, gap }))];
 }
-export const fromWork =(items: readonly WorkItem[]): FeedItem[] => items.map((item) => ({ key: `w:${item.id}`, at: item.at, source: "work", item }));
+export const fromWork = (items: readonly WorkItem[]): FeedItem[] => items.map((item) => ({ key: `w:${item.id}`, at: item.at, source: "work", item }));
 /** A refreshed first page on top of what is loaded: the fresh copy of an item wins, older pages stay. */
 export function mergeFirstPage<T>(old: readonly T[], fresh: readonly T[], id: (item: T) => string): T[] {
   const ids = new Set(fresh.map(id));

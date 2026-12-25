@@ -76,15 +76,15 @@ const SYSTEMS: readonly [RegExp, string][] = [[/iPhone/, "iPhone"], [/iPad/, "iP
 const LOCAL_NAMES: readonly string[] = ["localhost", "127.0.0.1", "::1"];
 
 /**
- * Who a window is, in plain words: the paired device's name, else browser and system, plus the host name it came
- * through. Never an IP address. null = not the owner's window: a headless or scripted browser. A visible browser the app
- * drives sends an ordinary User-Agent and cannot be told apart.
+ * Who a window is, in plain words: the paired device's name, else browser and system, plus "over the network" when it
+ * did not come through this computer's own address. Never a host name or IP address: they are not to be stored.
+ * null = not the owner's window: a headless or scripted browser. A visible browser the app drives sends an ordinary
+ * User-Agent and cannot be told apart.
  */
 export function windowKind(ua: string | null, host: string | null, device?: string): string | null {
   if (!ua?.startsWith("Mozilla/") || /Headless|Playwright|Puppeteer/i.test(ua)) return null;
   const pick = (table: readonly [RegExp, string][], fallback: string) => table.find(([re]) => re.test(ua))?.[1] ?? fallback;
   const who = device || `${pick(BROWSERS, "Browser")} on ${pick(SYSTEMS, "another system")}`;
   const name = (host ?? "").replace(/:\d+$/, "").replace(/^\[(.*)\]$/, "$1").toLowerCase();
-  const address = name.includes(":") || /^[\d.]+$/.test(name);
-  return name && !address && !LOCAL_NAMES.includes(name) ? `${who} via ${name}` : who;
+  return name && !LOCAL_NAMES.includes(name) ? `${who}, over the network` : who;
 }

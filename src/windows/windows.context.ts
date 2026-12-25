@@ -7,6 +7,9 @@ import { readWindows, writeJson } from "./windows.store.ts";
 // The one line a manager gets so it does not take the owner's closed window for an app fault. Once per gap per session.
 
 export const RECENT_MS = 12 * 3_600_000;
+/** One window kind's silence is worth a word only if long, yet not so long that the window is simply out of use. */
+export const KIND_MIN_MS = 30 * 60_000;
+export const KIND_MAX_MS = 12 * 3_600_000;
 const MAX_PARTS = 3;
 const TOLD_KEEP_MS = 30 * 24 * 3_600_000;
 
@@ -34,11 +37,10 @@ export function windowsLine(session: string, { open = false, now = Date.now() } 
     const state = readWindows();
     if (!state) return "";
     const recent = now - RECENT_MS;
-    const found: { from: number; to?: number; kind?: string }[] = [
-      // A gap of all windows counts however long it has been going; one kind's only while it is news.
-      ...(open ? openGaps(state).filter((g) => !g.kind || g.from >= recent) : []),
-      ...closedGaps(state, recent),
-    ];
+    const all: { from: number; to?: number; kind?: string }[] = [...(open ? openGaps(state) : []), ...closedGaps(state, recent)];
+    const lasted = (g: { from: number; to?: number }) => (g.to ?? now) - g.from;
+    // Gaps of all windows go first: MAX_PARTS must not cut them for one kind's.
+    const found = all.filter((g) => !g.kind || (lasted(g) >= KIND_MIN_MS && lasted(g) <= KIND_MAX_MS)).sort((a, b) => Number(!!a.kind) - Number(!!b.kind));
     const told = readTold();
     const keys = told[session]?.keys ?? [];
     const fresh = found.map((g) => ({ ...g, key: `${g.kind ?? ""}|${g.from}` })).filter((g) => !keys.includes(g.key));

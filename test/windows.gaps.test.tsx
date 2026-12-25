@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { rmSync } from "node:fs";
+import { readFileSync, rmSync } from "node:fs";
 import { dirname } from "node:path";
 import { renderToStaticMarkup } from "react-dom/server";
 import { closedWindowLine } from "../src/commands/hook.context.ts";
@@ -24,7 +24,7 @@ afterEach(() => rmSync(dirname(windowsPath()), { recursive: true, force: true })
 const MIN = 60_000;
 const T0 = new Date(2026, 11, 24, 2, 0).getTime();
 const at = (min: number) => T0 + min * MIN;
-const LAPTOP = "Chrome on macOS via office.localhost";
+const LAPTOP = "Chrome on macOS, over the network";
 const SERVER = "Chrome on macOS";
 const UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0 Safari/537.36";
 
@@ -68,6 +68,7 @@ describe("the record", () => {
     d.run(0, 10, LAPTOP, SERVER);
     d.run(10.5, 270, SERVER);
     expect(openGaps(readWindows()!)).toEqual([{ from: at(10), kind: LAPTOP }]);
+    d.run(270.5, 279.5); // the dashboard runs on with no window
     d.run(280, 281, LAPTOP, SERVER);
     expect(gaps().filter((g) => !g.kind)).toEqual([span(270, 280)]);
     expect(gaps().filter((g) => g.kind === LAPTOP)).toEqual([{ ...span(10, 280), kind: LAPTOP }]);
@@ -91,14 +92,24 @@ describe("the record", () => {
     expect(gaps()).toEqual([]);
   });
 
-  test("headless and scripted browsers are not the owner's window; no address is kept", () => {
+  test("headless and scripted browsers are not the owner's window", () => {
     expect(windowKind(UA.replace("Chrome/", "HeadlessChrome/"), "localhost:4317")).toBeNull();
     expect(windowKind("Bun/1.4.5", "localhost:4317")).toBeNull();
     expect(windowKind(null, "localhost:4317")).toBeNull();
-    expect(windowKind(UA, "192.168.1.5:4317")).toBe(SERVER);
-    expect(windowKind(UA, "[fd00::1]:4317")).toBe(SERVER);
-    expect(windowKind(UA, "office.localhost:4317")).toBe(LAPTOP);
+  });
+
+  test("a window from elsewhere is over the network; no host name or IP is stored", () => {
+    for (const host of ["localhost:4317", "127.0.0.1:4317", "[::1]:4317", null]) expect(windowKind(UA, host)).toBe(SERVER);
     expect(windowKind(UA, "localhost:4317", "Ana's phone")).toBe("Ana's phone");
+    expect(windowKind(UA, "box.example.test", "Ana's phone")).toBe("Ana's phone, over the network");
+    const hosts = ["office.localhost:4317", "box.example.test", "192.168.1.5:4317", "[fd00::1]:4317"];
+    const rec = createWindowRecorder({ now: () => T0 });
+    for (const host of hosts) {
+      expect(windowKind(UA, host)).toBe(LAPTOP);
+      rec.heard(windowKind(UA, host), true);
+    }
+    const stored = readFileSync(windowsPath(), "utf8");
+    for (const part of ["office", "box.example", "192.168", "fd00"]) expect(stored).not.toContain(part);
   });
 });
 
@@ -148,11 +159,19 @@ describe("the row", () => {
   afterEach(() => setCurrentLang("en"));
 
   test("in English and Indonesian", () => {
-    expect(html(gap)).toContain("No dashboard window was connected, 02:10-06:40 (4 h 30 min). Work on this computer went on; voice, video and recording in your browser stopped.");
+    expect(html(gap)).toContain("No dashboard window was connected, 02:10-06:40 (4 h 30 min). The app on this computer kept running; voice, video and recording in a browser cannot run meanwhile.");
+    expect(html({ ...gap, unknownMinutes: 10 })).toContain("(4 h 30 min). The app itself was not running for 10 min of that");
+    expect(html({ ...gap, unknownMinutes: 10 })).not.toContain("kept running");
     setCurrentLang("id");
-    expect(html(gap)).toContain("Tidak ada jendela dashboard yang terhubung, 02.10–06.40 (4 jam 30 menit). Pekerjaan di komputer ini tetap jalan; suara, video, dan rekaman di browser Anda berhenti.");
-    expect(html({ ...gap, kind: LAPTOP, unknownMinutes: 10 })).toContain("Tidak ada jendela Chrome di macOS lewat office.localhost yang terhubung");
+    expect(html(gap)).toContain("Tidak ada jendela dasbor yang terhubung, 02.10–06.40 (4 jam 30 menit). Aplikasi di komputer ini tetap berjalan; suara, video, dan rekaman di browser tidak bisa jalan selama itu.");
     expect(html({ ...gap, unknownMinutes: 10 })).toContain("tidak berjalan selama 10 menit");
+    expect(html({ ...gap, unknownMinutes: 10 })).not.toContain("tetap berjalan");
+  });
+
+  test("neither list shows one window kind's silence", () => {
+    const kind = { ...gap, kind: LAPTOP };
+    expect(withGaps([], [kind, gap], true).map((i) => i.key)).toEqual([`g:${gap.from}`]);
+    expect(gapsBetween([kind, gap], -Infinity, Infinity)).toEqual([gap]);
   });
 
   test("sits among the notices without pulling in older pages", () => {
@@ -187,5 +206,13 @@ describe("the manager's line", () => {
     writeJson(windowsPath(), { ...emptyState(), alive: NOW, heard: NOW, kinds: { [LAPTOP]: at(10), [SERVER]: NOW } });
     expect(windowsLine("s1", { now: NOW })).toBe("");
     expect(windowsLine("s1", { open: true, now: NOW })).toStartWith(`No window of ${LAPTOP} was connected since 02:10`);
+  });
+
+  test("one kind's gap counts from 30 min to 12 h, after the gaps of all windows", () => {
+    const kind = (from: number, to: number) => ({ ...span(from, to), kind: LAPTOP });
+    writeJson(windowsPath(), { ...emptyState(), alive: at(900), heard: at(900), gaps: [kind(400, 429), kind(100, 821), kind(200, 230), span(190, 200)] });
+    const line = windowsLine("s1", { now: at(900) });
+    expect(line).toStartWith(`No dashboard window was connected 05:10-05:20; no window of ${LAPTOP} was connected 05:20-05:50 (`);
+    expect(line.match(/connected/g)).toHaveLength(2);
   });
 });

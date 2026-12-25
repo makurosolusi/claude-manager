@@ -87,7 +87,7 @@ export function closedWindowLine(input: Input, env: Env, now = Date.now()): stri
   return windowsLine(input.session_id, { now });
 }
 
-/** For PreToolUse:`pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */
+/** For PreToolUse: `pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */
 export function preToolContext(input: Input, env: Env): string {
   try {
     return pendingContext(input, env, ownedOrEmpty());

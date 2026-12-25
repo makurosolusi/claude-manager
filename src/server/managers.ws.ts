@@ -117,7 +117,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
     const window = windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
-    const data: WsData = { window, deviceId: device?.id ?? null, by,keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const data: WsData = { window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 
@@ -133,7 +133,7 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         ws.data.hello = true;
         clearTimeout(ws.data.helloTimer!);
         windows.heard(ws.data.window, true);
-        if(!(session.readOnly || session.token === null)) feeds.watchVoice(ws);
+        if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws);
         send(ws, { type: "ready", you: ws.data.keyboard });
         return send(ws, { type: "changed", ...versions() });
       }
