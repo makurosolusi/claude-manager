@@ -19,6 +19,7 @@ afterAll(async () => {
   await Bun.sleep(20); // React's scheduler still reads `window` after the last unmount
   if (realStore) Object.defineProperty(globalThis, "localStorage", realStore); else delete (globalThis as { localStorage?: unknown }).localStorage;
   delete (Object.getPrototypeOf(tinyBox()) as { focus?: () => void }).focus;
+  delete (window as { innerHeight?: number }).innerHeight; // the tiny window is shared by every file
   restore();
 });
 

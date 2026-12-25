@@ -48,7 +48,7 @@ interface Props {
 /** "More actions": Rename, Make default, Model, Switch mode, and Forget apart in a destructive section; mode switch and Forget confirm first. */
 export function SessionMenu({ manager: m, busy, onRename, onDefault, onForget, onMode, onModel, modelBusy = false }: Props) {
   const [confirm, setConfirm] = useState<"forget" | null>(null);
-  const handoff = useHandoffMenu(m, busy === "mode", onMode);
+  const handoff = useHandoffMenu(m, busy === "mode", onMode, m.id);
   const say = SAY();
   return (
     <>

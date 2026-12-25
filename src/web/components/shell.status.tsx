@@ -34,7 +34,7 @@ export function StatusChips({ meta }: { meta: SyncMeta | undefined }) {
   return (
     <>
       {(host === "down" || host === "stopped") && (
-        <a href="#/managers" className={cn(CHIP, "max-sm:h-11 shrink-0 relativemax-sm:after:absolute max-sm:after:-inset-y-3 max-sm:after:inset-x-0 max-sm:after:content-[''] border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
+        <a href="#/managers" className={cn(CHIP, "max-sm:h-11 shrink-0 relative max-sm:after:absolute max-sm:after:-inset-y-3 max-sm:after:inset-x-0 max-sm:after:content-[''] border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
           {/* At 320 px the word alone has to fit between the other buttons. */}
           <SHELL_ICON.hostDown aria-hidden className="size-3.5 shrink-0 max-[22.5rem]:hidden" />
           <span className="sm:hidden">{hostLabel(host, true)}</span>
