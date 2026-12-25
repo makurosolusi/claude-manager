@@ -1,0 +1,1 @@
+**The page you are on loads first.** The dashboard asks for what is on your screen before background news, and saving never waits behind loading, which you notice most over a slow connection. [Open Workspace](#/workspace)
