@@ -44,7 +44,7 @@ export interface SessionActions {
   pin: (on: boolean) => void;
   /** Sets (null clears) the display name. */
   rename: (name: string | null) => void;
-  /** Removes the manager from the list, then goes back to the Managers page. */
+  /** Removes the manager from the list, then goes back to the Managers page (or does what the caller passed as `onForgot`). */
   forget: () => void;
   recover: (how: RecoverHow, note?: boolean) => void;
   continueFrom: (sessionId: string, mode: ContinueMode) => void;
@@ -87,7 +87,7 @@ export async function runStep<T>(call: () => Promise<T>, after?: (r: T) => void)
 }
 
 /** Owner actions on one manager plus the transcript pager; failures land in `error` with the server's text. */
-export function useSessionActions(id: string) {
+export function useSessionActions(id: string, onForgot: () => void = () => { location.hash = "#/managers"; }, onSwitched?: () => Promise<unknown>) {
   const [pending, setPending] = useState<PendingSend[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -149,7 +149,7 @@ export function useSessionActions(id: string) {
     stop: () => void run("stop", () => stop(id)),
     pin: (on) => void run("pin", () => pin(id, on)),
     rename: (name) => void run("rename", () => rename(id, name)),
-    forget: () => void run("forget", () => forget(id), () => { location.hash = "#/managers"; }),
+    forget: () => void run("forget", () => forget(id), onForgot),
     recover: (how, note) =>
       void run("recover", () => recover(id, how, note), (r) => {
         // `new` starts a different session: follow it.
@@ -173,7 +173,8 @@ export function useSessionActions(id: string) {
       void run("mode", async () => {
         setSwitchBlock(null);
         try {
-          return await setMode(id, mode, force);
+          await setMode(id, mode, force);
+          await onSwitched?.(); // still busy until the caller has the new record, where no status frame brings it
         } catch (e) {
           // 409 = switching would stop live work: show the host's message with Switch anyway instead of a plain error.
           if (!force && e instanceof ManagersApiError && e.status === CONFLICT) setSwitchBlock({ mode, text: e.serverMessage });

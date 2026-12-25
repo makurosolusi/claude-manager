@@ -33,7 +33,8 @@ export function SidePanel({ open, title, description, onClose, children }: SideP
   }, [open]);
   return (
     <dialog ref={ref} aria-labelledby={`${id}-t`} aria-describedby={description ? `${id}-d` : undefined}
-      onCancel={(e) => { e.preventDefault(); onClose(); }}
+      // React bubbles `cancel`: a dialog inside the panel answers its own Escape.
+      onCancel={(e) => { if (e.target !== e.currentTarget) return; e.preventDefault(); onClose(); }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
       className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-none overflow-clip border-l bg-background p-0 text-foreground backdrop:bg-black/40 sm:w-[36rem] motion-safe:transition-transform motion-safe:duration-200 motion-safe:starting:open:translate-x-full">
       {open && (

@@ -24,13 +24,14 @@ export function ResumeCommandDialog({ sessionId, open, onClose }: { sessionId: s
       setCopied("failed");
     }
   };
+  const t = handoffWords();
   return (
     <ConfirmDialog
       open={open}
-      title="Now in your terminal"
-      body={<><p>Run this in the project folder to carry on there:</p><pre className="mt-2 overflow-x-auto rounded-md border bg-muted px-3 py-2 font-mono text-xs text-foreground select-all">{command}</pre>{copied === "failed" && <p role="alert" className="mt-2 text-tone-danger-fg">Could not copy; select the command and copy it.</p>}</>}
-      confirmLabel={copied === "yes" ? "Copied" : "Copy command"}
-      cancelLabel="Close"
+      title={t.resumeTitle}
+      body={<><p>{t.resumeBody}</p><pre className="mt-2 overflow-x-auto rounded-md border bg-muted px-3 py-2 font-mono text-xs text-foreground select-all">{command}</pre>{copied === "failed" && <p role="alert" className="mt-2 text-tone-danger-fg">{t.copyFailed}</p>}</>}
+      confirmLabel={copied === "yes" ? t.copied : t.copy}
+      cancelLabel={t.close}
       onConfirm={() => void copy()}
       onCancel={onClose}
     />
@@ -40,11 +41,12 @@ export function ResumeCommandDialog({ sessionId, open, onClose }: { sessionId: s
 /**
  * The hand-off entry for a manager's ⋯ menu: Continue in web (terminal mode) or Return to terminal (chat mode). `entry` is the
  * menu item, disabled with the reason when the host cannot switch safely; `dialogs` go outside the popover (a modal inside a
- * hidden popover never shows). `onSwitch` is the host's mode switch; `busy` is true while it runs.
+ * hidden popover never shows). `onSwitch` is the host's mode switch; `busy` is true while it runs. `keep` (the chat's id) lets a
+ * switch that waits for the turn to end go on after this view is closed.
  */
-export function useHandoffMenu(m: Subject, busy: boolean, onSwitch: (mode: ManagerRecord["mode"]) => void) {
+export function useHandoffMenu(m: Subject, busy: boolean, onSwitch: (mode: ManagerRecord["mode"]) => void, keep?: string) {
   const to = otherMode(m.mode);
-  const { phase, gate, request, cancel } = useHandoff(to, stateOf(m), () => onSwitch(to));
+  const { phase, gate, request, cancel } = useHandoff(to, stateOf(m), () => onSwitch(to), keep);
   const [asking, setAsking] = useState(false);
   const [after, setAfter] = useState<"idle" | "await" | "show">("idle");
   const sawBusy = useRef(false);
@@ -69,9 +71,10 @@ export function useHandoffMenu(m: Subject, busy: boolean, onSwitch: (mode: Manag
   };
   const entry = (itemClass: string, close: (e: { currentTarget: Element }, action: () => void) => void): ReactNode => (
     <span className="flex flex-col" title={blocked ?? undefined}>
-      <button type="button" role="menuitem" className={cn(itemClass, "flex-col items-start gap-0.5 border-t")} disabled={switching || blocked !== null} aria-describedby={blocked ? `handoff-${m.id}` : undefined} onClick={(e) => close(e, click)}>
+      <button type="button" role="menuitem" className={cn(itemClass, "flex-col items-start gap-0.5 border-t")} disabled={switching || (!waiting && blocked !== null)} aria-describedby={blocked ? `handoff-${m.id}` : undefined} onClick={(e) => close(e, click)}>
         {label}
-        {waiting && <span className="text-xs text-muted-foreground">Click to cancel.</span>}
+        {waiting && <span className="text-xs text-muted-foreground">{t.clickToCancel}</span>}
+        {phase.name === "error" && <span role="alert" className="text-xs break-words text-tone-danger-fg">{phase.message}</span>}
         {blocked && <span id={`handoff-${m.id}`} className="text-xs text-muted-foreground">{blocked}</span>}
       </button>
     </span>
