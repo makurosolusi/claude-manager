@@ -2,7 +2,6 @@ import { useState, type ReactNode } from "react";
 import { ChevronRight, Copy } from "lucide-react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
-import { useHandoffMenu } from "@/components/handoff.menu.tsx";
 import { AbilitiesPanel } from "@/components/manager.abilities.tsx";
 import type { useSessionActions } from "@/components/manager.session.actions.tsx";
 import { BrainPanel } from "@/components/manager.session.brain.tsx";
@@ -40,7 +39,7 @@ export interface SectionsProps {
   act: ReturnType<typeof useSessionActions>;
 }
 
-const Section = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Section = ({ title, children }: { title: string; children: ReactNode }) => (
   <section aria-label={title} data-section={title} className="flex flex-col gap-2 border-b px-4 py-3">
     <h3 className="text-sm font-semibold">{title}</h3>
     {children}
@@ -106,20 +105,6 @@ function Team({ manager: m, readOnly, act, onChanged }: Pick<SectionsProps, "man
   );
 }
 
-/** The old page's Continue in web / Return to terminal, with its questions. */
-function Where({ manager: m, act }: Pick<SectionsProps, "manager" | "act">) {
-  const t = SAY();
-  const handoff = useHandoffMenu(m, act.busy === "mode", act.actions.mode);
-  return (
-    <Section title={t.where}>
-      <div role="menu" aria-label={t.where} className="flex flex-col">
-        {handoff.entry("flex min-h-11 w-full rounded-md border px-3 py-2 text-left text-sm outline-hidden focus-ring hover:bg-surface-hover disabled:opacity-60", (_, run) => run())}
-      </div>
-      {handoff.dialogs}
-    </Section>
-  );
-}
-
 function TakeOff({ act }: Pick<SectionsProps, "act">) {
   const t = SAY();
   const [asking, setAsking] = useState(false);
@@ -137,8 +122,8 @@ function Timeline({ manager: m, view, approvals, tick }: Pick<SectionsProps, "ma
   return <TimelinePanel managerId={m.id} brainKey={brainKeyOf(m)} approvals={approvals} deviceNames={deviceNames} tick={tick + view.footers.length} />;
 }
 
-/** The sections of the dialog, in order. */
-export function ChatDetailsSections(p: SectionsProps) {
+/** The sections of the dialog, in order. `where` is drawn by the dialog: its menu belongs in the file that opens it. */
+export function ChatDetailsSections(p: SectionsProps & { where: ReactNode }) {
   const { manager: m, view, readOnly, act, tick } = p;
   const t = SAY();
   return (
@@ -151,7 +136,7 @@ export function ChatDetailsSections(p: SectionsProps) {
         <BrainPanel brainKey={brainKeyOf(m)} managerId={m.id} readOnly={readOnly} refresh={tick + view.chat.messages.filter((x) => x.system === "brain").length}
           checkpointBusy={act.busy === "checkpoint"} onCheckpoint={act.actions.checkpoint} />
       )}</LazySection>
-      {!readOnly && <><Where manager={m} act={act} /><TakeOff act={act} /></>}
+      {!readOnly && <>{p.where}<TakeOff act={act} /></>}
     </>
   );
 }

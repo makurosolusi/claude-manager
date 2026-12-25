@@ -255,10 +255,10 @@ describe("Chat details", () => {
   test("opens from the Workspace page's chat menu; taking it off stays in the Workspace", async () => {
     server.chat = record("c7");
     const base = globalThis.fetch;
-    const listed: string[] = [];
+    let listed = 0;
     globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
       const path = String(input).split("?")[0]!;
-      if (path === "/api/managers") { listed.push(server.asked.at(-1) ?? "");return Promise.resolve(json({ managers: [server.chat] })); }
+      if (path === "/api/managers") { listed++; returnPromise.resolve(json({ managers: [server.chat] })); }
       if (path === "/api/workspace/roots") return Promise.resolve(json({ roots: [{ id: "/work/shop", name: "shop" }] }));
       return base(input, init);
     }) as typeof fetch;

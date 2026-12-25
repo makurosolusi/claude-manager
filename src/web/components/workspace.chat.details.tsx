@@ -6,7 +6,8 @@ import { emptyView, mergeSnapshot, withWorkerViews, type ChatView } from "@/comp
 import { SwitchAnyway } from "@/components/manager.session.switch.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { ChatDetailsSections } from "@/components/workspace.chat.details.sections.tsx";
+import { useHandoffMenu } from "@/components/handoff.menu.tsx";
+import { ChatDetailsSections, Section } from "@/components/workspace.chat.details.sections.tsx";
 import { SAY } from "@/components/workspace.chat.details.words.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { managerHash } from "@/lib/continue.session.ts";
@@ -55,6 +56,20 @@ export function leaveForgottenChat(id: string): void {
   if (route.params.get("chat") === id) location.hash = withParams(route, { chat: undefined, board: undefined, locate: undefined });
 }
 
+/** The old page's Continue in web / Return to terminal, with its questions. */
+function Where({ manager: m, act }: { manager: ManagerRecord; act: ReturnType<typeof useSessionActions> }) {
+  const t = SAY();
+  const handoff = useHandoffMenu(m, act.busy === "mode", act.actions.mode);
+  return (
+    <Section title={t.where}>
+      <div role="menu" aria-label={t.where} className="flex flex-col">
+        {handoff.entry("flex min-h-11 w-full rounded-md border px-3 py-2 text-left text-sm outline-hidden focus-ring hover:bg-surface-hover disabled:opacity-60", (_, run) => run())}
+      </div>
+      {handoff.dialogs}
+    </Section>
+  );
+}
+
 // A nested dialog's Escape, and the keys typed here, must not reach the list or drawer this was opened from.
 const stop = (e: SyntheticEvent) => e.stopPropagation();
 
@@ -89,7 +104,7 @@ export function ChatDetails({ id, onClose, onForgot }: ChatDetailsProps) {
               <Button size="sm" variant="outline" onClick={reload} className="max-sm:min-h-11">{t.retry}</Button>
             </div>
           )}
-          {detail ? <ChatDetailsSections {...detail} readOnly={readOnly} tick={tick} onChanged={reload} act={act} /> : !failure && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{t.loading}</p>}
+          {detail ? <ChatDetailsSections {...detail} readOnly={readOnly} tick={tick} onChanged={reload} act={act} where={<Where manager={detail.manager} act={act} />} /> : !failure && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{t.loading}</p>}
           <a href={managerHash(id)} className="flex min-h-11 items-center px-4 text-xs text-muted-foreground underline underline-offset-4 outline-hidden focus-ring-inset">{t.old}</a>
         </div>
       </SidePanel>
