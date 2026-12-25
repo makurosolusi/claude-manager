@@ -12,6 +12,7 @@ const TOOL_OPS: readonly Op[] = [
   { id: "tools.list", method: "GET", path: "/api/tools", summary: "Every tool the agents have, what it does and which roles may use it" },
   { id: "tools.use", method: "GET", path: "/api/tools/use", summary: "Recorded use of each tool, by agent and project" },
   { id: "tools.recent", method: "GET", path: "/api/tools/recent", summary: "The last 20 uses of one tool", fields: [{ name: "name", type: "text", required: true }] },
+  { id: "tools.show", method: "GET", path: "/api/tools/toolbox", summary: "One tool the agents made: its versions, code, history and runs", fields: [{ name: "id", type: "text", required: true }] },
 ];
 
 export const OPS: readonly Op[] = [...CORE_OPS, ...MANAGER_OPS, ...SYSTEM_OPS, ...PRESET_OPS, ...TASK_OPS, ...NOTE_OPS, ...TOOL_OPS];
@@ -191,6 +192,7 @@ export const EXEMPT: readonly Exempt[] = [
   { method: "POST", path: "/api/workspace/create", reason: "dashboard only: New project creates a folder the owner named and picked on this computer; an agent creates folders with its own tools" },
   { method: "PUT", path: "/api/whatsnew/seen", reason: "dashboard only: the owner's Mark all as seen and the update toast on the What's new page; the route refuses agent callers, and `claude-manager whatsnew` only reads" },
   { method: "PUT", path: "/api/tools/seen", reason: "dashboard only: the owner opening Team › Tools clears its \"new\" marks; the route refuses agent callers" },
+  { method: "POST", path: "/api/tools/toolbox/act", reason: "dashboard only: the owner archives or restores a tool the agents made; the route refuses agent callers" },
   { method: "PUT", path: "/api/workspace/sidebar", reason: "dashboard only: the owner arranges the Workspace projects sidebar (groups, order, pins, unread); the route refuses agent callers" },
   { method: "POST", path: "/api/workspace/chats/trash", reason: "dashboard only: the owner deletes Workspace chats to the trash; the route refuses agent callers and running chats" },
   { method: "POST", path: "/api/workspace/shells", reason: "dashboard only: interactive terminal, the owner types into it on this computer; an agent runs commands with its own tools" },

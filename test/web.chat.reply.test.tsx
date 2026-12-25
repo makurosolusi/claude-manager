@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -16,11 +16,19 @@ import { chatDraftKey, saveDraft } from "../src/web/lib/chat.draft.ts";
 import { replyBlock, splitReply, type ReplyRef } from "../src/tasks/reply.line.ts";
 
 const stored = new Map<string, string>();
-globalThis.localStorage = {
-  getItem: (k: string) => stored.get(k) ?? null,
-  setItem: (k: string, v: string) => void stored.set(k, v),
-  removeItem: (k: string) => void stored.delete(k),
-} as Storage;
+const realStorage = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+beforeAll(() => {
+  globalThis.localStorage = {
+    getItem: (k: string) => stored.get(k) ?? null,
+    setItem: (k: string, v: string) => void stored.set(k, v),
+    removeItem: (k: string) => void stored.delete(k),
+  } as Storage;
+});
+// Left in place it reaches the next file, where an empty store reads as a companion put away.
+afterAll(() => {
+  if (realStorage) Object.defineProperty(globalThis, "localStorage", realStorage);
+  else delete (globalThis as { localStorage?: unknown }).localStorage;
+});
 
 const ref: ReplyRef = { id: "msg_01Ab", mine: false, at: "2026-12-25T14:03:00", text: "The build is green." };
 const mdRef: ReplyRef = { ...ref, text: "## Yang berubah\n- **Klik nama perangkat** `utama`\n| Ukuran | Lama |\n| --- | --- |\n| 10 | 2m |\n```ts\n```" };

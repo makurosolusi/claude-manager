@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import { TAP } from "../src/web/components/card.actions.tsx";
 import { HISTORY_SHOWN, HistoryRow, ShowMore } from "../src/web/components/job.history.tsx";
 import { countdown, JobsFloatList, JobsLoadError, JobsLoading, spanText } from "../src/web/components/jobs.float.list.tsx";
 import { SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
@@ -90,7 +91,8 @@ describe("jobs panel rows", () => {
     const write = renderToStaticMarkup(<JobsFloatList jobs={[]} lastRun={() => undefined} now={NOW} busy={null} onAct={() => {}} onStart={() => {}} />);
     for (const x of exampleJobs())expect(write).toContain(`>${x.title}</button>`);
     expect(write).toContain(">New job</button>");
-    expect(write).toContain("max-sm:min-h-touch");
+    const chip = write.split(`>${exampleJobs()[0]!.title}</button>`)[0]!.split("<button").at(-1)!;
+    expect(chip).toContain(TAP); // 44px to a finger on phones, without growing the chip
   });
   test("a running job: the working picture and how long it has run; the next run counts down", () => {
     const a = job("j2", "active", "2026-12-19T11:20:00Z");
