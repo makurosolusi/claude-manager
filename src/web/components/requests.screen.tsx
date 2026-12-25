@@ -43,10 +43,13 @@ interface Props {
   projectHref?: (place: ProjectPlace, range: JourneyRange) => string | undefined;
 }
 
+/** Whether the page's params ask for "My requests" as a timeline; the shell lays the window out by the same rule. */
+export const isRequestsTimeline = (params: URLSearchParams): boolean => params.get("mode") === "timeline";
+
 /** "My requests" on a full page: the heading with List or Timeline, a failed read with Retry, and the list or the timeline. */
 export function RequestsScreen({ project, readOnly, askHref, backHref, params, viewHref, projectHref }: Props) {
   const key = project ?? "";
-  const timeline = params.get("mode") === "timeline";
+  const timeline = isRequestsTimeline(params);
   const range = rangeOf(params);
   const s = useRequestsState(key);
   const read = useDockRead(() => readPageOne(key), { on: !!project && !timeline, ms: REQUESTS_POLL_MS, key });
