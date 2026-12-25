@@ -8,7 +8,7 @@ import { useAnswerScroll } from "@/components/workspace.answer.scroll.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { isEmptyChat, type Crew } from "@/components/workspace.chat.tsx";
 import { useComposerFold } from "@/components/workspace.composer.fold.tsx";
-import { focusComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { composerText, focusComposer, type ComposerFill,type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { useHostState } from "@/components/workspace.host.bar.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useCheckedReports } from "@/lib/answer.evidence.ts";
@@ -100,7 +100,7 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
     const back = out.take(key);
     if (!back) return null;
     const before = attach.restore(back.images);
-    const text = shiftMarks(takeReply(id, back.text), back.images.length, before);
+    const text = shiftMarks(takeReply(id, back.text, composerText()), back.images.length, before);
     setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" }));
     return { uuid: back.uuid, text };
   }

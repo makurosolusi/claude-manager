@@ -25,6 +25,9 @@ const SAY = words(
 
 export interface Source { id: string; mid?: string; text: string; ts?: string | null; at?: number }
 
+/** A screen touched with a finger gets a 44 px target, however wide it is. */
+const TOUCH = "[@media(hover:none)]:size-11";
+
 /** With a mouse the hidden button adds no height: it hangs in the gap below its row (see `ROW` of the chat). */
 const IN_GAP = "[@media(hover:hover)]:-mt-2 [@media(hover:hover)]:-mb-6";
 
@@ -43,7 +46,7 @@ export function ReplyButton({ chat, message: m, mine }: { chat: string; message:
   };
   return (
     <Tooltip side="bottom" content={t.reply} className={`${IN_GAP} ${mine ? "self-end" : "self-start"}`}>
-      <button type="button" data-reply-button onClick={pick} aria-label={start ? t.replyTo(start.slice(0, NAMED_CHARS)) : t.reply} className={`${ACTION} [@media(hover:hover)]:h-6!`}>
+      <button type="button" data-reply-button onClick={pick} aria-label={start ? t.replyTo(start.slice(0, NAMED_CHARS)) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`}>
         <Reply aria-hidden className="size-4" />
       </button>
     </Tooltip>
@@ -69,7 +72,7 @@ export function ReplyStrip({ chat, name }: { chat: string; name: string }) {
         <span className="font-medium text-foreground">{t.strip} {to}:</span> {previewWords(ref.part ?? ref.text)}
       </p>
       <Tooltip side="top" content={t.never}>
-        <button type="button" onClick={drop} aria-label={t.never} className="inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+        <button type="button" onClick={drop} aria-label={t.never} className={`inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 ${TOUCH}`}>
           <X aria-hidden className="size-4" />
         </button>
       </Tooltip>

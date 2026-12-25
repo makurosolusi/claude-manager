@@ -85,11 +85,24 @@ describe("the pending reply", () => {
     expect(getReply("c1")).toEqual(other);
   });
 
-  test("a message taken back does not replace a reply picked meanwhile", () => {
+  test("a message taken back into an empty box brings its own reply, over one picked since", () => {
+    setReply("c1", { ...ref, id: "u1", mine: true });
+    expect(takeReply("c1", `${replyBlock(ref)}ship it`, "")).toBe("ship it");
+    expect(replyBlock(getReply("c1")!)).toBe(replyBlock(ref));
+    expect(takeReply("c1", "plain words", " ")).toBe("plain words");
+    expect(getReply("c1")).toBeNull();
+  });
+
+  test("mixed with words of his own, nothing goes as a reply unless both answer the same message", () => {
     const other = { ...ref, id: "u1", mine: true };
-    setReply("c1", other);
-    expect(takeReply("c1", `${replyBlock(ref)}ship it`)).toBe("ship it");
-    expect(getReply("c1")).toEqual(other);
+    for (const [pending, sent] of [[other, `${replyBlock(ref)}ship it`], [null, `${replyBlock(ref)}ship it`], [other, "ship it"]] as const) {
+      setReply("c1", pending);
+      expect(takeReply("c1", sent, "typed since")).toBe("ship it");
+      expect(getReply("c1")).toBeNull();
+    }
+    setReply("c1", ref);
+    takeReply("c1", `${replyBlock(ref)}ship it`, "typed since");
+    expect(getReply("c1")).toEqual(ref);
   });
 
   test("a command goes as it is and the reply stays", async () => {
@@ -104,16 +117,42 @@ describe("the pending reply", () => {
     for (const r of [ref, { ...ref, text: "word ".repeat(100) }, { ...ref, part: "green" }]) {
       const block = replyBlock(r);
       setReply("c1", null);
-      expect(takeReply("c1", `${block}ship it`)).toBe("ship it");
+      expect(takeReply("c1", `${block}ship it`, "")).toBe("ship it");
       expect(replyBlock(getReply("c1")!)).toBe(block);
     }
-    setReply("c1", ref);
-    expect(takeReply("c1", "plain words")).toBe("plain words");
-    expect(getReply("c1")).toEqual(ref);
+  });
+});
+
+describe("preview words", () => {
+  test("stay fast on a message of blank lines", () => {
+    const at = performance.now();
+    previewWords(`${"\n".repeat(2000)}words`);
+    previewWords(`${" \n".repeat(2000)}|`);
+    previewWords(" ".repeat(4000));
+    expect(performance.now() - at).toBeLessThan(20);
+    expect(previewWords(`${"\n".repeat(5000)}words`)).toBe("words");
+  });
+
+  test("a message of code only shows its first code line", () => {
+    expect(previewWords("```ts\n\nconst a = 1;\nconst b = 2;\n```")).toBe("const a = 1;");
+    expect(previewWords("Run:\n```\nbun test\n```")).toBe("Run:");
+  });
+
+  test("only a table loses its bars", () => {
+    expect(previewWords("cat x | wc -l")).toBe("cat x | wc -l");
+    expect(previewWords("a | b")).toBe("a | b");
+    expect(previewWords("Name | Size\n--- | ---\nlog | 2m\n\nthen a | b")).toBe("Name Size log 2m then a | b");
+    expect(previewWords("| one | two |")).toBe("one two");
   });
 });
 
 describe("on the page", () => {
+  test("the Reply and Never mind buttons are 44 px on any touch screen, whatever its width", () => {
+    expect(thread("c1")).toContain("[@media(hover:none)]:size-11");
+    setReply("c1", ref);
+    expect(renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" />)).toContain("[@media(hover:none)]:size-11");
+  });
+
   test("his messages and the manager's each get a Reply button, only where he can reply", () => {
     const html = thread("c1");
     expect(html).toContain('aria-label="Reply to: run the build"');

@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PendingBubbles } from "@/components/workspace.chat.pending.tsx";
+import { composerText } from "@/components/workspace.composer.tsx";
 import { ReplyButton, sentAt, type Source } from "@/components/workspace.reply.to.tsx";
 import { canReplyTo, gist, takeReply } from "@/lib/chat.reply.ts";
 import { useKeptRows } from "@/lib/draw.kept.ts";
@@ -341,7 +342,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
-                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again) : again) : onRetry!(again)) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
+                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
                 },
               }} />
               {m.text && replyTo(m, false)}

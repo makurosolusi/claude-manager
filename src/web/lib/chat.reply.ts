@@ -50,10 +50,17 @@ const refOf = (r: Reply): ReplyRef => ({ id: r.id, mine: r.mine, at: r.at && r.a
 /** Makes a reply pending again, never over one he picked meanwhile. */
 const restore = (chat: string, ref: ReplyRef): void => { if (!getReply(chat)) setReply(chat, ref); };
 
-/** A sent message going back into the box: its reply is pending again, and his words are returned. */
-export function takeReply(chat: string, sent: string): string {
+/**
+ * A sent message going back into the box, where `typed` stands now; returns its words. Into an empty box its own reply (or none)
+ * comes with it. Mixed with other words, a reply stays only when both answer that same message, so no words answer a message
+ * they were not written for.
+ */
+export function takeReply(chat: string, sent: string, typed: string): string {
   const { reply, text } = splitReply(sent);
-  if (reply) restore(chat, refOf(reply));
+  const own = reply && refOf(reply);
+  const pending = getReply(chat);
+  if (!typed.trim()) setReply(chat, own);
+  else if (pending && !(own && replyBlock(pending) === replyBlock(own))) setReply(chat, null);
   return text;
 }
 
@@ -81,15 +88,42 @@ export function dropCarried(chat: string, sent: string | undefined): void {
   if (ref && sent?.startsWith(replyBlock(ref))) setReply(chat, null);
 }
 
-const FENCE = /^[ \t]*(```|~~~)[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))|$)/gm;
-const FENCE_LINE = /^[ \t]*(?:```|~~~).*$/gm;
-const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/gm;
-const TABLE_ROW = /^\s*\|(.+)\|\s*$/gm;
-const LIST_MARK = /^[ \t]*(?:[-*+•]|\d+[.)])[ \t]+/gm;
+// Matched against one trimmed line at a time: patterns that run across lines get super-linear on blank ones.
+const FENCE_MARK = /^(?:```|~~~)/;
+const TABLE_RULE = /^(?:\|[ \t]*)?:?-{3,}:?(?:[ \t]*\|[ \t]*:?-{3,}:?)+(?:[ \t]*\|)?$/;
+const LIST_MARK = /^(?:[-*+•]|\d+[.)])[ \t]+/gm;
+const unbar = (line: string): string => line.replace(/\|/g, " ");
+
+/** The first KEPT_CHARS or so of a text's prose lines, without fences or table drawing; apart, its first line of code. */
+function proseOf(text: string): { said: string; code: string } {
+  const said: string[] = [];
+  let size = 0, fence = "", code = "", table = false;
+  for (const line of text.split("\n")) {
+    if (size >= KEPT_CHARS) break;
+    const t = line.trim().slice(0, KEPT_CHARS);
+    const mark = FENCE_MARK.exec(t)?.[0];
+    if (fence) {
+      if (t === fence) fence = "";
+      else code ||= t;
+    } else if (mark) fence = mark;
+    else if (TABLE_RULE.test(t)) {
+      table = true;
+      if (said.length) said[said.length - 1] = unbar(said[said.length - 1]!); // the header row stands above the rule
+    } else if (t) {
+      table &&= t.includes("|");
+      said.push(table || t.startsWith("|") ? unbar(t) : t);
+      size += t.length;
+    } else table = false;
+  }
+  return { said: said.join("\n"), code };
+}
 
 /** Plain words for what is drawn around a reply; the markdown kept in the sent message is left alone. */
-export const previewWords = (text: string): string => plainText(text.replace(FENCE, " ").replace(FENCE_LINE, " ").replace(TABLE_RULE, " ").replace(TABLE_ROW, "$1").replace(/\|/g, " ").replace(LIST_MARK, ""))
-  .replace(/(^|\s)@(?=\S)/g, "$1").replace(/\s+/g, " ").trim();
+export function previewWords(text: string): string {
+  const { said, code } = proseOf(text);
+  const words = plainText(said.replace(LIST_MARK, "")).replace(/(^|\s)@(?=\S)/g, "$1");
+  return (words.trim() ? words : code).replace(/\s+/g, " ").trim();
+}
 
 /** A message's own words on one line: no reply quote, pointing line, task marks or `@` of a mention. */
 export const gist = (text: string): string => previewWords(titleText(splitPointing(splitReply(text).text).text));
