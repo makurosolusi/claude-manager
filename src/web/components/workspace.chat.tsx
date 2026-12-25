@@ -251,7 +251,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** What a hand-off card is drawn from, besides its call. */
   const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, ctx.onOpenWorker];
   /** What his own message is drawn from, besides itself. */
-  const hisOf = (id: string) => [sentImages.get(id), sentKeys.get(id),fateAt.get(id), id === answering, repliedAbout.get(id)?.name, repliedAbout.get(id)?.hue, crew.onOpenFile, crew.known];
+  const hisOf = (id: string) => [sentImages.get(id), sentKeys.get(id), fateAt.get(id), id === answering, repliedAbout.get(id)?.name, repliedAbout.get(id)?.hue, crew.onOpenFile, crew.known];
   const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf, view.workerViews, topics, crew.hidePaths, ctx.onOpenWorker];
   const sysCtx: SysCtx = { ...sys, workers: view.workerViews, topics, hidePaths: crew.hidePaths, onOpenWorker: ctx.onOpenWorker };
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up. In a new chat it
@@ -344,7 +344,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const to = m.role === "assistant" ? answersTo(m, fates) : [];
         const from = [
           m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
-          calls, tools, liveRuns.extra.get(m.id), live, failedId,card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
+          calls, tools, liveRuns.extra.get(m.id), live, failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
         ];

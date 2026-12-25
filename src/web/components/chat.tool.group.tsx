@@ -38,9 +38,9 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
   const shown = open ? tools : tools.filter((t) => t.status === "running" || (live && t === tools.at(-1)) || (broke && t.id === failedId));
   // A running call stands right under this line with its own spinner and time: one sign, not two.
   const Status = s.running > 0 ? null
-    : broke ? <CircleAlert aria-label={SAY().failed}className="size-3.5 shrink-0 text-tone-danger-fg" />
+    : broke ? <CircleAlert aria-label={SAY().failed} className="size-3.5 shrink-0 text-tone-danger-fg" />
     : notes > 0 ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
-    : <Check aria-label={SAY().done}className="size-3.5 shrink-0 text-tone-success-fg" />;
+    : <Check aria-label={SAY().done} className="size-3.5 shrink-0 text-tone-success-fg" />;
   return (
     <div className="min-w-0 overflow-hidden rounded-xl border border-border/60">
       <button type="button" aria-expanded={open} title={s.text} onClick={() => setOpen((o) => !o)} className="flex min-h-8 w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
