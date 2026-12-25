@@ -1,6 +1,6 @@
 import { baseName, type Call, CODE_FLAG, INTERPRETERS, runsStdin, shellCalls, withScripts } from "./policy.shell.ts";
-import { gitSub } from "./policy.three.ts";
-import { SHELLS } from "./policy.toolbox.store.ts";
+import { cliWords, gitSub } from "./policy.three.ts";
+import { ownWords, reads, SHELLS } from "./policy.toolbox.store.ts";
 import { record } from "./policy.toolbox.verbs.ts";
 import type { HookInput } from "./policy.types.ts";
 
@@ -14,15 +14,16 @@ const sub = (words: string) => new RegExp(String.raw`^(?:-\S+(?: [^-\s]\S*)? )*(
 /** Programs that go online with these arguments only (the words joined by a space). */
 const ONLINE_ARGS: [RegExp, RegExp][] = [
   [/^(?:scp|rsync)$/, /(?:^| )[^-/ ][^/ ]*:/],
-  [/^(?:npm|bun|pnpm|yarn)$/, sub("install|i|ci|add|update|upgrade|publish|dlx|create")],
+  [/^(?:npm|bun|pnpm|yarn)$/, sub("install|i|ci|add|update|upgrade|publish|dlx|create|view|info|show|search|outdated|audit|ping|login|logout|adduser|whoami|fetch")],
   [/^yarn$/, /^$/],
   [/^pip[\d.]*$/, sub("install|download|wheel|index|search")],
   [/^pipx$/, sub("install|install-all|inject|upgrade|upgrade-all|reinstall|reinstall-all")],
   [/^uv$/, sub(String.raw`(?:(?:pip|tool|python)(?: -\S+(?: [^-\s]\S*)?)* )?(?:install|download|upgrade|sync|compile)|add|lock|publish`)],
-  [/^brew$/, sub("install|reinstall|upgrade|update|tap|fetch")],
+  [/^brew$/, sub("install|reinstall|upgrade|update|tap|fetch|search")],
+  [/^(?:composer|bundle)$/, sub("install|update")],
   [/^go$/, sub("get|install|mod (?:download|tidy)")],
-  [/^cargo$/, /^(?:\+\S+ )?(?:-\S+(?: [^-\s]\S*)? )*(?:install|add|update|fetch|search|publish)(?: |$)/],
-  [/^gem$/, sub("install|update|push|fetch")],
+  [/^cargo$/, /^(?:\+\S+ )?(?:-\S+(?: [^-\s]\S*)? )*(?:install|add|update|fetch|search|publish|login|info)(?: |$)/],
+  [/^gem$/, sub("install|update|push|fetch|search|outdated")],
   [/^apt(?:-get)?$/, sub("install|update|(?:dist-|full-)?upgrade|download|source")],
   [/^openssl$/, sub("s_client|s_time")],
 ];
@@ -32,7 +33,11 @@ const GIT_ONLINE_ARGS = new Map([
   ["remote", / (?:update|prune|show \S+)(?: |$)/], ["submodule", / (?:update|add)(?: |$)/], ["archive", / --r[a-z]*(?:[= ]|$)/],
 ]);
 
-const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|py|rb|pl|php)$/;
+/** An address as a word of its own, for a program that is no reader: a URL or a git remote. */
+const URL_WORD = /^(?:(?:https?|ftp|wss?|git|ssh):\/\/|git@[\w.-]{1,253}:)/i;
+/** The shell opens these connections itself, for any program. */
+const SHELL_NET = /\/dev\/(?:tcp|udp)\//;
+const SCRIPT_FILE =/\.(?:[cm]?[jt]sx?|py|rb|pl|php)$/;
 /** `-m`, also after other letters (`-Im`) or with the module attached (`-mpip`). */
 const PY_MODULE = /^-[bBdEiIOPqsSuv]*m(.*)$/;
 const PY_NET = String.raw`(?:\w*http\w*|urllib(?!\.parse)\d?|requests|ftplib|smtplib|imaplib|poplib|telnetlib|xmlrpc|websockets?|paramiko|webbrowser)`;
@@ -69,6 +74,7 @@ function goesOnline(call: Call): boolean {
   const name = baseName(head);
   const line = args.join(" ");
   if (CLIENTS.test(name) || ONLINE_ARGS.some(([program, words]) => program.test(name) && words.test(line))) return true;
+  if (!reads(argv) && cliWords(argv)?.[0] !== "tools" && ownWords({ ...call, docs: [] }).some((w) => URL_WORD.test(w))) return true;
   if (name === "git") return GIT_ONLINE.test(gitSub(args)) || !!GIT_ONLINE_ARGS.get(gitSub(args))?.test(line);
   if (!INTERPRETERS.test(name)) return false;
   if (runsStdin(call) === "code" && docs.some((d) => onlineCode(d.text))) return true;
@@ -86,5 +92,6 @@ export function fetchesWeb(input: HookInput): boolean {
   const { command } = record(input.tool_input);
   const tool = String(input.tool_name);
   if (!SHELLS.includes(tool) || typeof command !== "string") return false;
-  return withScripts(shellCalls(command, tool === "PowerShell" ? "ps" : "sh")).some(goesOnline);
+  return withScripts(shellCalls(command, tool === "PowerShell" ? "ps" : "sh"))
+    .some((call) => [...ownWords(call), ...call.ins, ...call.outs].some((w) => SHELL_NET.test(w)) || goesOnline(call));
 }

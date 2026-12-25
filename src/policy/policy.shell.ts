@@ -22,11 +22,22 @@ const MAX_DEPTH = 20;
 const SCRIPT_DEPTH = 6;
 const OPERATORS = " \t\n;&|()<>";
 const ASSIGN_RE = /^[A-Za-z_]\w*\+?=/;
-const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{", "time"]);
+const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{"]);
+const TIMEOUT_VALUES = ["-s", "-k", "--signal", "--kill-after"];
 /** Programs that run the rest of their words, with the options that take a separate value. */
 const LAUNCHERS: Record<string, string[]> = {
-  sudo: ["-u", "-g"], env: ["-u", "-C"], nohup: [], timeout: ["-s", "-k"], nice: ["-n"], xargs: ["-I", "-n", "-P", "-L", "-d"],
-  command: [], exec: ["-a"], npx: ["-p"], bunx: [], pnpx: [], caffeinate: [], call: [], wsl: ["-d", "--distribution", "-u", "--user", "--cd"],
+  sudo: ["-u", "-g", "--user", "--group"], doas: ["-u", "-C"], env: ["-u", "-C", "--unset", "--chdir"], nohup: [], timeout: TIMEOUT_VALUES, gtimeout: TIMEOUT_VALUES,
+  nice: ["-n", "--adjustment"], xargs: ["-I", "-n", "-P", "-L", "-d"], command: [], builtin: [], exec: ["-a"], npx: ["-p"], bunx: [], pnpx: [], caffeinate: [], call: [],
+  wsl: ["-d", "--distribution", "-u", "--user", "--cd"], stdbuf: ["-i", "-o", "-e"], setsid: [], ionice: ["-c", "-n", "-p"], time: ["-f", "-o"], arch: ["-arch"],
+  busybox: [], chronic: [], unbuffer: [], noglob: [], nocorrect: [],
+};
+/** Launchers that hand their words to a shell, joined, as `eval` does. */
+const JOINERS: Record<string, string[]> = { watch: ["-n", "--interval"], parallel: ["-j", "--jobs"] };
+/** The index of the first word after the options. */
+const operand = (a: string[], values: string[]) => {
+  let n = 1;
+  while (a[n]?.startsWith("-")) n += values.includes(a[n]!) ? 2 : 1;
+  return n;
 };
 const SHELL_RE = /^(?:sh|bash|zsh|dash|ksh)$/;
 /** PowerShell parameters (any unambiguous prefix, `-` or `/`) that take a value, and their aliases. */
@@ -313,11 +324,22 @@ function unwrap(call: Call, depth: number, dialect: Dialect): Call[] {
       const first = noSwitches(a.slice(1));
       return [...unwrap({ ...call, raw: first }, depth + 1, dialect), ...unwrap({ ...call, raw: noSwitches(first.slice(1)) }, depth + 1, dialect)];
     }
+    // The outer call stays, for its redirects.
+    if (Object.hasOwn(JOINERS, name)) return [...shellCalls(a.slice(operand(a, JOINERS[name]!)).join(" "), "sh", depth + 1), { ...call, argv: [name] }];
+    if (name === "script") {
+      const c = a.findIndex((w, n) => n > 0 && /^(?:-[a-zA-Z]*c|--command)$/.test(w));
+      if (c > 0) return [...shellCalls(a[c + 1] ?? "", "sh", depth + 1), { ...call, argv: [name] }];
+      const file = operand(a, []);
+      if (a[file + 1] === undefined) break;
+      call = { ...call, outs: [...call.outs, a[file]!] }; // the typescript it writes
+      a = a.slice(file + 1);
+      continue;
+    }
     const values = Object.hasOwn(LAUNCHERS, name) ? LAUNCHERS[name]! : null;
     if (!values) break;
-    let n = 1;
-    while (a[n]?.startsWith("-")) n += values.includes(a[n]!) ? 2 : 1;
-    if (name === "timeout") n++;
+    const n = operand(a, values) + (values === TIMEOUT_VALUES ? 1 : 0); // the duration
+    const report = name === "time" ? a.slice(0, n).indexOf("-o") : -1;
+    if (report > 0) call = { ...call, outs: [...call.outs, a[report + 1]!] };
     a = a.slice(n);
   }
   return [{ ...call, argv: a }];

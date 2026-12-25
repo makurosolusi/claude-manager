@@ -154,6 +154,23 @@ describe("shellCalls", () => {
     expect(shellCalls("printf x 1<> a; exec 3<>b; c <>d")).toMatchObject([{ argv: ["printf", "x"], ins: [], outs: ["a"] }, { ins: [], outs: ["b"] }, { ins: [], outs: ["d"] }]);
   });
 
+  test.each([
+    "stdbuf -o0 rm a", "stdbuf -i 0 -o L rm a", "setsid rm a", "ionice -c 3 -n 7 rm a", "time rm a", "time -f %e -o t rm a", "gtimeout -k 5 300 rm a",
+    "timeout --signal KILL --kill-after 5 9 rm a", "nice --adjustment 5 rm a", "env --unset X --chdir /w rm a", "sudo --user u --group g rm a", "doas -u u rm a",
+    "arch -arm64 rm a", "arch -arch arm64 rm a", "busybox rm a", "chronic rm a", "unbuffer rm a", "builtin rm a", "noglob rm a", "nocorrect rm a",
+    "script -q /dev/null rm a", "script -c 'rm a' /dev/null", "watch -n 1 rm a", "watch 'rm a'", "parallel -j 2 rm ::: a",
+  ])("a launcher is unwrapped: %s", (command) => {
+    expect(argvs(command).some((c) => c === "rm a" || c === "rm ::: a")).toBe(true);
+  });
+
+  test("a launcher that joins its words or takes a script keeps the redirects", () => {
+    for (const command of ["watch cat a > b", "parallel cat ::: a > b", "script -c 'cat a' > b"]) expect(shellCalls(command).flatMap((c) => c.outs)).toEqual(["b"]);
+  });
+
+  test("the file a launcher writes itself counts as written", () => {
+    for (const command of ["time -o b cat a", "script -q b cat a"]) expect(shellCalls(command)).toMatchObject([{ argv: ["cat", "a"], outs: ["b"] }]);
+  });
+
   test("what a call is given on stdin is kept as text; withScripts reads it when a shell runs it", () => {
     const calls = shellCalls("cat <<'A' > x\nrm 1\nA\nbash <<B\nrm 2\nB\nsh <<< 'rm 3'\npython3 - <<C\n$(rm 4)\nC\nfind . -exec rm 5 {} ';' -exec sh -c 'rm 6' +\ntrap 'rm 7' EXIT");
     expect(calls.map((c) => c.docs?.map((d) => [d.text, d.live]))).toEqual([[["rm 1\n", false]], [["rm 2\n", true]], [["rm 3", false]], [["$(rm 4)\n", true]], undefined, undefined]);

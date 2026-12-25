@@ -125,7 +125,7 @@ const PATTERNS = /^(?:[ef]?grep|rg|git|sls|select-string)$/;
 const value = (w: string) => w.replace(/^(?:of=|--?[\w-]+=|-[a-zA-Z]+(?=[~/$]))/, "");
 
 /** The call is a known reader, used in a reading form. */
-function reads([head = "", ...args]: string[]): boolean {
+export function reads([head = "", ...args]: string[]): boolean {
   const name = baseName(head);
   if (name === "sed") return sedReads(args);
   if (name === "git") return GIT_READS.has(gitSub(args)) && !args.some((w) => /^--ou(?:t(?:p(?:ut?)?)?)?(?:=|$)/.test(w) || (gitSub(args) === "grep" && /^(?:-[a-zA-Z]*O|--op)/.test(w)));
@@ -143,7 +143,7 @@ const GIT_MESSAGE = /^(?:commit|tag|merge|notes|stash)$/;
  * The words that can be a path or code, and what the call gets on stdin. Left out as text: a commit message, a test name,
  * what `gh` and our own CLI are told in sentences, and a script a shell was given, whose calls are judged themselves.
  */
-function ownWords(call: Call): string[] {
+export function ownWords(call: Call): string[] {
   const { argv, raw, docs = [] } = call;
   const name = baseName(argv[0] ?? "");
   const cli = cliWords(argv) !== null;
