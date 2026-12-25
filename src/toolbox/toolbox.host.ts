@@ -202,8 +202,8 @@ export function toolboxHost({ log, dashboardKey, run = runTool, testMs = TEST_MS
       if (!files || typeof files !== "object" || !Object.values(files).every((v) => typeof v === "string")) throw new Error("the files could not be read");
       checkFiles(files);
       const id = manifest.id;
-      if (listVersions(id).length) checkNotSentBack(checkHistory(id), manifest as never, files, cases);
       const project = toolProject(permit.cwd);
+      if (listVersions(id).length) checkNotSentBack(checkHistory(id), project, manifest as never, files, cases);
       checkNoTwin(id, (manifest.purpose as ToolWords).en, project, log);
       const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project, why }, announce));
       return { id, version: made.version, sha256: made.sha256 };

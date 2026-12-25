@@ -8,8 +8,8 @@ import { listTools, refuseLink, toolboxDir } from "./store.paths.ts";
 import { loadVersion } from "./store.read.ts";
 import { historyProblem } from "./toolbox.history.state.ts";
 
-// Writes what `toolOffer` reads at a worker's start. A version is offered only in the project it was made in, whoever
-// tested, reviewed or archived it from elsewhere: that is where `mayRun` lets it run.
+// Writes what `toolOffer` reads at a worker's start. A version is offered only in the project it was made in:
+// only there is it tested and reviewed, and only there does `mayRun` let it run.
 
 interface Offer { id: string; version: number; purpose: string; usedBy: string[]; project: string }
 

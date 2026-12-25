@@ -1,5 +1,5 @@
 import { isSentBack, sameActor, testPassed } from "./rules.state.ts";
-import { appendEvent } from "./store.history.ts";
+import { appendEvent, readHistory } from "./store.history.ts";
 import { listVersions } from "./store.paths.ts";
 import { hashFiles, loadVersion } from "./store.read.ts";
 import type { HistoryEvent, LoadedVersion, ManifestInput, ToolCase, ToolManifest } from "./store.types.ts";
@@ -21,9 +21,9 @@ function versionsLike(events: HistoryEvent[], files: Record<string, string>, man
     .map((e) => e.version);
 }
 
-/** Refuses content that a reviewer sent back before, proposed again under a new number. */
-export function checkNotSentBack(events: HistoryEvent[], { id, purpose, group, usedBy, args, timeoutS, reach }: ManifestInput, files: Record<string, string>, cases: ToolCase[]): void {
-  const back = events.filter((e) => e.event === "created" && isSentBack(events, e.version));
+/** Refuses content that a reviewer of this project sent back before, proposed again under a new number. */
+export function checkNotSentBack(events: HistoryEvent[], project: string, { id, purpose, group, usedBy, args, timeoutS, reach }: ManifestInput, files: Record<string, string>, cases: ToolCase[]): void {
+  const back = events.filter((e) => e.event === "created" && e.project === project && isSentBack(events, e.version));
   if (!back.length) return;
   const last = listVersions(id).at(-1);
   if (!last) throw new Refused(`the stored versions of tool ${id} are gone, so it cannot be told whether this content was sent back before.`);
@@ -49,6 +49,10 @@ export function review(argv: unknown, cwd: unknown): { id: string; version: numb
   if (!permit.agentId || permit.agentType !== "reviewer") throw new Refused("only a reviewer worker may judge a tool.");
   const { id, version, sha, ok, why } = parseReview(words);
   if (permit.id !== id || permit.version !== version) throw new Refused("the permit was given for another tool or version.");
+  const project = toolProject(permit.cwd);
+  const madeHere = (v: number, all: HistoryEvent[]) => all.some((e) => e.event === "created" && e.version === v && e.project === project);
+  // Before anything else is looked at: the answer is the same for a tool of another project and for none.
+  if (!madeHere(version, readHistory(id).events)) throw new Refused(`no tool ${id} version ${version}; see \`claude-manager tools list\`.`);
   const events = checkHistory(id);
   let loaded: LoadedVersion;
   try {
@@ -64,15 +68,16 @@ export function review(argv: unknown, cwd: unknown): { id: string; version: numb
   if (events.some((e) => e.event === "created" && same.includes(e.version) && sameActor(e.by, by))) {
     throw new Refused("you wrote this content, so another reviewer has to judge it.");
   }
+  const here = same.filter((v) => madeHere(v, events));
   if (!testPassed(events, version)) throw new Refused(`the last test of tool ${id} v${version} did not pass or there is none; run \`claude-manager tools test ${id} --version ${version}\` first.`);
-  if (ok && same.some((v) => isSentBack(events, v))) throw new Refused(`this exact content was already sent back; ${NEW_CONTENT}.`);
+  if (ok && here.some((v) => isSentBack(events, v))) throw new Refused(`this exact content was already sent back; ${NEW_CONTENT}.`);
 
-  // A "back" goes on every version with this content, the named one last: cut short, it can only block too much.
-  const marked = ok ? [version] : [...same.filter((v) => v !== version), version];
+  // A "back" goes on every version made here with this content, the named one last: cut short, it can only block too much.
+  const marked = ok ? [version] : [...here.filter((v) => v !== version), version];
   for (const v of marked) {
     const { sha256, reach } = events.find((e) => e.event === "created" && e.version === v)!;
     try {
-      recordHistory(id, (announce) => appendEvent({ id, version: v, event: "reviewed", by, project: toolProject(permit.cwd), why, sha256, reach, ok }, announce));
+      recordHistory(id, (announce) => appendEvent({ id, version: v, event: "reviewed", by, project, why, sha256, reach, ok }, announce));
     } catch (err) {
       throw new Refused(`the review was not saved: ${maskArgs([(err as Error).message])}.`);
     }

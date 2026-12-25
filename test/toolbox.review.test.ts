@@ -1,13 +1,13 @@
 import { beforeEach, expect, test } from "bun:test";
 import { appendFileSync, chmodSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, join } from "node:path";
 import { isReviewed } from "../src/toolbox/rules.state.ts";
 import { SHARING_OPEN } from "../src/toolbox/sharing.gate.ts";
 import { appendEvent, readHistory } from "../src/toolbox/store.history.ts";
 import { loadVersion } from "../src/toolbox/store.read.ts";
 import { recordHistory } from "../src/toolbox/toolbox.history.state.ts";
 import { toolboxHost } from "../src/toolbox/toolbox.host.ts";
-import type { Permit } from "../src/toolbox/toolbox.permit.ts";
+import { argvHash, writePermit, type Permit } from "../src/toolbox/toolbox.permit.ts";
 import { readRuns, RUNS_MAX_BYTES, runsLog } from "../src/toolbox/toolbox.runs.ts";
 import { useTempHome } from "./test.home.ts";
 import { makeTool, manifestOf, permit, projectDir, recordEvent, reachOf } from "./toolbox.fixture.ts";
@@ -95,6 +95,39 @@ test("the author of the same content under another number may not judge it", asy
   tested();
   again();
   expect(await review("--ok", { agentId: "smith", agentType: "reviewer" }, 2)).toEqual({ refused: expect.stringContaining("you wrote this content") });
+});
+
+test("a tool of another project is not judged, and the answer is the one for a tool that does not exist", async () => {
+  tested();
+  const elsewhere = projectDir(ctx.home, "other");
+  const ask = (id: string, version: number) => {
+    const argv = ["review", id, "--version", String(version), "--sha", loadVersion("t1", 1).sha256, "--back", "--why", "read it all"];
+    writePermit({ v: 1, session: "s1", managerId: "m1", cwd: elsewhere, verb: "review", argvHash: argvHash(argv), at: new Date().toISOString(), id, version, sha256: loadVersion("t1", 1).sha256, reach: reachOf(), ...reviewer });
+    return host.handlers["tools.review"]({ argv, cwd: elsewhere }, open);
+  };
+  const none = (id: string, version: number) => ({ refused: `no tool ${id} version ${version}; see \`claude-manager tools list\`.` });
+  expect(await ask("t1", 1)).toEqual(none("t1", 1));
+  expect(await ask("t1", 7)).toEqual(none("t1", 7));
+  expect(await ask("nowhere", 1)).toEqual(none("nowhere", 1));
+  // Archived or changed from outside: nothing about it is told either.
+  recordEvent("t1", "archived", cwd);
+  expect(await ask("t1", 1)).toEqual(none("t1", 1));
+  appendFileSync(join(ctx.app, "toolbox", "t1", "history.jsonl"), "\n");
+  expect(await ask("t1", 1)).toEqual(none("t1", 1));
+  expect(reviews()).toEqual([]);
+});
+
+test("a verdict stays in its project: the same content made elsewhere is neither marked nor mentioned", async () => {
+  tested();
+  const home = cwd;
+  cwd = projectDir(ctx.home, "other");
+  again();
+  expect(await review("--back", reviewer, 2)).toMatchObject({ ok: false });
+  expect(reviews()).toEqual([[2, false]]);
+  cwd = home;
+  const { files } = loadVersion("t1", 1);
+  expect(await propose(files["main.ts"]!)).toMatchObject({ version: 3 });
+  expect(await review("--ok")).toMatchObject({ ok: true });
 });
 
 test("content sent back is refused when proposed again; changed content is stored", async () => {
