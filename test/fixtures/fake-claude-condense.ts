@@ -4,6 +4,7 @@
 //   BIG       the conversation now holds 300,000 tokens
 //   HELPER    leaves a background Agent running        SHELL  leaves a background shell running
 //   LONG      refused as "prompt is too long" until a /compact went through       ENDLESS  always refused so
+//   HIDDEN    as LONG, though the tokens it reports stay small
 //   WORKED    changes a file first, then as LONG       HOLD   goes on until FAKE_GATE exists
 //   MOVED     refused in a chat that took over from no other              SLOW   its turn begins only after a pause
 //   FLAKY     the API is overloaded the first time it is not refused
@@ -79,7 +80,7 @@ async function turn(uuid: string, text: string, content: unknown): Promise<void>
       out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_2", content: "Command running in background with ID: b1" }] } });
       out({ type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "toolu_2", task_type: "local_bash", description: "sleep 9" });
     }
-    const refused = (text.includes("QUOTA") && existsSync(`${process.env.FAKE_LOG!}.quota-${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`)) || text.includes("ENDLESS") ||(text.includes("MOVED") && !tookOver) || ((text.includes("LONG") || text.includes("WORKED")) && !condensed);
+    const refused = (text.includes("QUOTA") && existsSync(`${process.env.FAKE_LOG!}.quota-${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`)) || text.includes("ENDLESS") ||(text.includes("MOVED") && !tookOver) || ((text.includes("LONG") || text.includes("WORKED") || text.includes("HIDDEN")) && !condensed);
     if (refused && text.includes("WORKED")) {
       say([{ type: "tool_use", id: "toolu_3", name: "Edit", input: { file_path: "/x" } }]);
       out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_3", content: "ok" }] } });

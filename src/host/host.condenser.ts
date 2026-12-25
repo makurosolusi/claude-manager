@@ -139,7 +139,13 @@ export class Condenser implements CondenseHooks {
     if (rec?.resumeAt) return "busy"; // the crash resume brings it back
     if (this.stopped(id)) return "stopped";
     if (paused(id)) return "busy";
-    if (this.notAboutSize(id)) return this.elsewhere(id);
+    if (this.notAboutSize(id)) {
+      const k = reg.repairOf(id)!;
+      if (k.lastTry) return "stopped";
+      // The known size is the last answer's: tool results read since may have filled the chat, so look once before giving up.
+      const last = k.failed === REPAIRS_MAX - 1 && k.away !== "wait" && !k.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX;
+      return last ? this.condenseLast(id) : this.elsewhere(id);
+    }
     if (rec!.pid === null) await reg.resume(id); // put to sleep meanwhile
     if (!reg.repairOf(id)?.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX) {
       const run = await reg.condense(id, () => !paused(id), true);
@@ -163,6 +169,20 @@ export class Condenser implements CondenseHooks {
     return "done";
   }
 
+  /** One condensing, then the message once more; never a new chat from here. */
+  private async condenseLast(id: string): Promise<"done" | "busy" | "stopped"> {
+    const { reg, log, paused } = this.d;
+    await Promise.resolve(); // the refused turn is still being recorded
+    if (reg.list().find((m) => m.id === id)?.pid === null) await reg.resume(id);
+    const run = await reg.condense(id, () => !paused(id), true);
+    if (!run) return "busy";
+    reg.noteRepair(id, { lastTry: true });
+    log(`manager ${id}: still refused as too long; condensing its memory once before giving up (known tokens ${reg.condenseTokens(id) ?? "unknown"}, small under ${this.smallUnder(id)})`);
+    if (!(await run.ended)) return "stopped";
+    log(`manager ${id}: memory condensed; ${await reg.resendRefused(id)} refused message(s) sent again`);
+    return "done";
+  }
+
   /** Under this many tokens "too long" is wrong: a share of the chat's known window, else of the default one. */
   private smallUnder(id: string): number {
     return (this.d.reg.refusalRoute()?.window?.(id) ?? DEFAULT_CONTEXT_WINDOW) * SMALL_SHARE;
@@ -175,8 +195,8 @@ export class Condenser implements CondenseHooks {
   private notAboutSize(id: string): boolean {
     const { reg } = this.d;
     const k = reg.repairOf(id)!;
-    if (k.away) return true;
     if (k.condensed === "fresh") return false; // no refusal since the condensing: they only wait to go
+    if (k.away) return true;
     const fresh = k.moved || !!reg.list().find((m) => m.id === id)?.takesOver;
     const tokens = fresh ? 0 : reg.condenseTokens(id);
     const waiting = k.turns.reduce((n, t) => n + (t.sent ? 0 : t.text.length), 0) / CHARS_PER_TOKEN;

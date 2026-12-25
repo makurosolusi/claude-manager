@@ -63,8 +63,18 @@ describe("a refusal that cannot be about size", () => {
     await send(s, MSG);
     await s.until(() => (s.fire(), s.log.some((l) => l.includes("is kept and goes with the next one")) ? true : undefined), "the end");
     expect(count(s, MSG)).toBeLessThanOrEqual(4);
-    expect(s.compacts()).toBe(0);
+    expect(s.compacts()).toBe(1); // the last try before giving up
+    expect([s.rec().continuedIn, s.reg.list().length]).toEqual([undefined, 1]);
     expect(s.reg.keepsRefused(s.id)).toBe(true);
+  }, 15_000);
+
+  test("a chat that looks small but fits only after /compact is condensed before giving up, and gets its message once", async () => {
+    const s = await chat({ conns: one() });
+    await s.say("hi");
+    await send(s, "HIDDEN please");
+    await delivered(s);
+    expect(s.lines()).toEqual(["hi", "HIDDEN please", "HIDDEN please", "HIDDEN please", "/compact", "HIDDEN please"]);
+    expect([s.rec().continuedIn, s.reg.list().length, s.reg.keepsRefused(s.id)]).toEqual([undefined, 1, false]);
   }, 15_000);
 
   test("right after a successful condensing it does not condense again", async () => {

@@ -15,6 +15,9 @@ import { MIN, projectIn, setup } from "./manager.registry.fixture.ts";
 // test-only: a host whose chats keep their memory in shape (host.condense.ts), over a stand-in claude that does what each message says.
 
 const BIN = join(import.meta.dir, "fixtures", "fake-claude-condense.ts");
+/** With this window the message below is too big to be taken for a false refusal (32,100 characters, about 8,000 tokens). */
+export const ENDLESS_WINDOW = 16_000;
+export const ENDLESS_BIG = `ENDLESS ${"word ".repeat(6_420)}`.trim();
 /** Databases to close; each test file drains this from its own `afterEach`. */
 export const dbs: Database[] = [];
 
@@ -51,7 +54,7 @@ function host(o: Opts) {
     s.reg.useConnections(port);
     turns.useKept({ keeps: (id) => s.reg.keepsRefused(id), send: async (id) => (await s.reg.resume(id), s.reg.resendRefused(id)) });
     s.reg.useRefusalRoute({ refused: (id) => turns.refusedTooLong(id), holds: (id) => turns.holds(id), window: () => o.window ?? null });
-  }
+  } else if (o.window) s.reg.useRefusalRoute({ refused: () => false, holds: () => false, window: () => o.window! });
   /** Every pending timer of the failover comes due. */
   const fire = () => timers.splice(0).forEach((fn) => fn());
   /** The connection with `token` refuses a QUOTA message from now on, or takes it again. */

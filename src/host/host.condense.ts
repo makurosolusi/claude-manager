@@ -333,7 +333,7 @@ export abstract class RegistryCondense extends TerminalLedger {
       x.turns = x.turns.filter((t) => !mine.includes(t));
       if (!anew) return;
       Object.assign(x, { failed: 0, at: 0 });
-      for (const f of ["condensed", "moved", "away", "gaveUp"] as const) delete x[f];
+      for (const f of ["condensed", "moved", "away", "lastTry", "gaveUp"] as const) delete x[f];
     });
   }
 
@@ -478,7 +478,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     if (!this.flushing && this.keepsRefused(rec.id)) {
       const bare = withoutKeptMark(text);
       const asked = bare !== text || !app || !!tail?.his;
-      if (asked) this.store.edit(rec.id, (k) => (Object.assign(k, { failed: 0, at: 0 }), delete k.away, void delete k.gaveUp));
+      if (asked) this.store.edit(rec.id, (k) => (Object.assign(k, { failed: 0, at: 0 }), delete k.away, delete k.lastTry, void delete k.gaveUp));
       if (asked || quiet) this.flush(rec, live, bare ? undefined : uuid);
       if (!bare) return;
       text = bare;

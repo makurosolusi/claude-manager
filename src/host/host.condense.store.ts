@@ -36,6 +36,8 @@ export interface KeptChat {
   moved?: true;
   /** The refusal was not about size. "wait": they go again as they are at `at`; "gone": a connection switch or a resend has them. */
   away?: "wait" | "gone";
+  /** A chat that looked small was condensed as its last try: refused once more, or not condensed, the host gives up. */
+  lastTry?: true;
   /** The host gave up; the messages go with the next turn. */
   gaveUp?: true;
   /** When it was last condensed, by whomever, until its carry-over was checked. */
