@@ -9,12 +9,15 @@ import { listVersions } from "./store.paths.ts";
 import { recordHistory } from "./toolbox.history.state.ts";
 import { actorOf, checkHistory, checkStart, claim, Refused, toolProject, type Start } from "./toolbox.host.checks.ts";
 import { execRun, execTest, Stopped, type Exec } from "./toolbox.host.exec.ts";
+import { archiveOrRestore, requireOwner } from "./toolbox.host.owner.ts";
+import { checkNotSentBack, review } from "./toolbox.host.review.ts";
 import type { ToolProposeArgs, ToolRefusal, ToolsVerbs } from "./toolbox.host.types.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
-import { appendRun, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
+import { appendRun, codeOf, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
 
-// The host's side of `claude-manager tools run|test|propose`: it starts a tool for nobody without a permit.
+// The host's side of `claude-manager tools run|test|propose|review`: it starts a tool for nobody without a permit.
+// `tools.owner` is not a command; it needs the dashboard key.
 
 const MAX_RUNS = 4;
 const MAX_RUNS_PER_SESSION = 2;
@@ -29,14 +32,15 @@ export interface ToolboxHostDeps {
 
 type Handler<V extends keyof ToolsVerbs> = (args: ToolsVerbs[V]["args"], ctx: Pick<HandlerContext, "onClose">) => Promise<ToolsVerbs[V]["result"]>;
 
-const countOf = (pids: number[]): { survivors?: number } => (pids.length ? { survivors: pids.length } : {});
+/** `hidden`: only that there are some, as a tool may choose how many it leaves. */
+const countOf = (pids: number[], hidden = false): Pick<ToolRefusal, "survivors"> => (pids.length ? { survivors: hidden || pids.length } : {});
 const notEnded = (runId: string, pids: number[]) => `toolbox: run ${runId}: processes that could not be ended: ${pids.join(", ")}`;
 
 async function orRefused<T>(fn: () => Promise<T> | T): Promise<T | ToolRefusal> {
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof Stopped) return { refused: err.message, ran: true, ...(err.mayChange ? { mayChange: true } : {}), ...countOf(err.survivors) };
+    if (err instanceof Stopped) return { refused: err.message, ran: true, ...(err.mayChange ? { mayChange: true } : {}), ...err.left };
     if (err instanceof Refused) return { refused: err.message };
     throw err;
   }
@@ -120,20 +124,22 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
         managerId: permit.managerId, agentType: permit.agentType, agentId: permit.agentId, project: start.project, args: maskArgs(start.args),
       });
       const seen: Exec["seen"] = { ran: false, survivors: [] };
+      const left = () => countOf(seen.survivors, start.hidden);
       const end = (more: Partial<RunLine>) => {
         if (seen.survivors.length) log(notEnded(runId, seen.survivors));
-        appendRun({ ...line, ...more, ...countOf(seen.survivors), at: new Date().toISOString(), phase: "end" });
+        appendRun({ ...line, ...more, ...left(), at: new Date().toISOString(), phase: "end" });
       };
+      let out: Awaited<ReturnType<typeof body>>;
       try {
-        const out = await body({ run, signal: abort.signal, testMs, seen, onMark: (mark) => saveMark(dir, mark) }, runId, dir);
-        end(out.end);
-        return { ...out.reply, ...countOf(seen.survivors) };
+        out = await body({ run, signal: abort.signal, testMs, seen, onMark: (mark) => saveMark(dir, mark) }, runId, dir);
       } catch (err) {
         end({ ok: false, refused: maskArgs([(err as Error).message]), ...(seen.ran ? { ran: true } : {}) });
         // A test only ever gets a scratch project.
-        if (err instanceof Refused && seen.ran) throw new Stopped(err.message, permit.verb === "run" && start.reach.project === "change", seen.survivors);
+        if (err instanceof Refused && seen.ran) throw new Stopped(err.message, permit.verb === "run" && start.reach.project === "change", left());
         throw err;
       }
+      end(out.end); // outside the try: when this fails, no second end is written
+      return { ...out.reply, ...left() };
     } finally {
       try {
         if (runDir) {
@@ -141,7 +147,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
           removeRunCode(runDir);
         }
       } catch (err) {
-        log(`toolbox: run ${runId}: could not clean its folder: ${(err as Error).message}`);
+        log(`toolbox: run ${runId}: could not clean its folder: ${codeOf(err)}`);
       }
       active.delete(runId);
       done.resolve();
@@ -166,7 +172,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
       const ok = cases.every((c) => c.ok);
       const { id, version, reach, project, loaded } = start;
       recordHistory(id, (announce) => appendEvent({ id, version, event: "tested", by: actorOf(permit), project, why: "ran its test cases", sha256: loaded.sha256, reach, ok }, announce));
-      return { reply: { runId, id, version, ok, cases }, end: { ok } };
+      return { reply: { runId, id, version, ok, cases, ...(start.hidden ? { hidden: true as const } : {}) }, end: { ok } };
     });
   });
 
@@ -183,7 +189,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
       if (!files || typeof files !== "object" || !Object.values(files).every((v) => typeof v === "string")) throw new Error("the files could not be read");
       checkFiles(files);
       const id = manifest.id;
-      if (listVersions(id).length) checkHistory(id);
+      if (listVersions(id).length) checkNotSentBack(checkHistory(id), manifest as never, files, cases);
       const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project: toolProject(permit.cwd), why }, announce));
       return { id, version: made.version, sha256: made.sha256 };
     } catch (err) {
@@ -194,8 +200,19 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
 
   const proposeVerb: Handler<"tools.propose"> = (args) => orRefused(() => propose(args));
 
+  const reviewVerb: Handler<"tools.review"> = (args) => orRefused(() => {
+    if (stopping) throw new Refused("the claude-manager host is stopping.");
+    return review(args.argv, args.cwd);
+  });
+
+  const ownerVerb: Handler<"tools.owner"> = (args) => orRefused(async () => {
+    await requireOwner(args);
+    if (stopping) throw new Refused("the claude-manager host is stopping.");
+    return archiveOrRestore(args);
+  });
+
   return {
-    handlers: { "tools.run": runVerb, "tools.test": testVerb, "tools.propose": proposeVerb },
+    handlers: { "tools.run": runVerb, "tools.test": testVerb, "tools.propose": proposeVerb, "tools.review": reviewVerb, "tools.owner": ownerVerb },
     /** Ends every run (their processes are killed) and refuses new ones. */
     dispose(): void {
       stopping = true;

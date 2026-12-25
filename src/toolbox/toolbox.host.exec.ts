@@ -3,8 +3,9 @@ import { dirname, join } from "node:path";
 import { maskText } from "../claude/secret.mask.ts";
 import { hashFiles } from "./store.read.ts";
 import { Refused, type Start } from "./toolbox.host.checks.ts";
-import type { ToolCaseReply, ToolRunReply } from "./toolbox.host.types.ts";
+import { OUTPUT_HIDDEN, type ToolCaseReply, type ToolRefusal, type ToolRunReply } from "./toolbox.host.types.ts";
 import type { runTool } from "./toolbox.run.ts";
+import { HIDDEN_WORK } from "./toolbox.runs.ts";
 import type { ToolRunInput, ToolRunResult } from "./toolbox.types.ts";
 
 // Runs a checked tool from a private copy. All output is masked here, before it leaves the host or is written anywhere.
@@ -28,7 +29,7 @@ export interface Exec {
 
 /** A refusal after the tool had started. */
 export class Stopped extends Refused {
-  constructor(message: string, readonly mayChange: boolean, readonly survivors: number[]) {
+  constructor(message: string, readonly mayChange: boolean, readonly left: Pick<ToolRefusal, "survivors">) {
     super(message);
   }
 }
@@ -100,7 +101,10 @@ export async function execRun(exec: Exec, runId: string, runDir: string, start: 
   };
 }
 
-/** Every case in its own empty work folder and empty scratch project, never the real one. */
+/**
+ * Every case in its own empty work folder and empty scratch project, never the real one. A hidden test gives nothing the
+ * tool can put words in: no output, no exit code, no reason of a refusal, and its work folders do not stay.
+ */
 export async function execTest(exec: Exec, runDir: string, start: Start): Promise<ToolCaseReply[]> {
   const toolDir = copyTool(runDir, start);
   const deadline = Date.now() + exec.testMs;
@@ -109,15 +113,24 @@ export async function execTest(exec: Exec, runDir: string, start: Start): Promis
   for (const [i, c] of start.loaded.cases.entries()) {
     const left = deadline - Date.now();
     if (left <= 0 || exec.signal.aborted) throw new Refused(exec.signal.aborted ? "the test was cancelled." : "the test took too long, so it has no result.");
-    const ran = await once(exec, toolDir, start, {
+    const going = once(exec, toolDir, start, {
       args: c.args,
       stdin: c.stdin,
-      workDir: folder(join(runDir, "work", String(i + 1))),
+      workDir: folder(join(runDir, start.hidden ? HIDDEN_WORK : "work", String(i + 1))),
       projectDir: start.reach.project === "none" ? undefined : folder(join(runDir, "project", String(i + 1))),
       timeoutMs: Math.min(left, start.loaded.manifest.timeoutS * 1000),
     });
+    const ran = await (!start.hidden ? going : going.catch(() => {
+      // The reason is dropped on purpose, also as a cause: it can quote the tool.
+      throw new Refused(exec.signal.aborted ? "the test was cancelled." : `case ${i + 1} was refused by the limits. ${OUTPUT_HIDDEN}`);
+    }));
     // Judged on the raw text, which never leaves this function unmasked.
-    const ok = !ran.timedOut && ran.exitCode === c.exit && c.stdout.every((s) => ran.stdout.includes(s));
+    const exitExpected = ran.exitCode === c.exit;
+    const ok = !ran.timedOut && exitExpected && c.stdout.every((s) => ran.stdout.includes(s));
+    if (start.hidden) {
+      out.push({ n: i + 1, ok, timedOut: ran.timedOut, exitExpected });
+      continue;
+    }
     const show = !ok && shown++ < SHOWN_FAILURES;
     out.push({ n: i + 1, ok, exitCode: ran.exitCode, timedOut: ran.timedOut, ...(show ? { stdout: masked(ran.stdout).text, stderr: masked(ran.stderr).text } : {}) });
   }

@@ -37,8 +37,8 @@ export interface RunLine {
   ran?: true;
   /** The host went away before the run ended; the next one wrote this line. */
   interrupted?: true;
-  /** How many of its processes could not be ended. */
-  survivors?: number;
+  /** How many of its processes could not be ended; `true` for some, in a test whose output is hidden. */
+  survivors?: number | true;
 }
 
 /** The tool's arguments as one masked, short text. */
@@ -113,10 +113,31 @@ export function makeRunDir(runId: string): string {
   return dir;
 }
 
-/** Removes a run's code and scratch project; its work folder stays. */
-export function removeRunCode(dir: string): void {
-  for (const name of ["tool", "project"]) rmSync(join(dir, name), { recursive: true, force: true });
+/** In a run's folder: the work folders of a test whose output is hidden. They go with the code, also after a crash. */
+export const HIDDEN_WORK = "hidden";
+
+/** A tool can leave folders nobody may write in; what is in them could not be removed. */
+function unlock(dir: string): void {
+  chmodSync(dir, 0o700);
+  for (const entry of readdirSync(dir, { withFileTypes: true })) if (entry.isDirectory()) unlock(join(dir, entry.name));
 }
+
+function remove(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true });
+  } catch {
+    unlock(dir);
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/** Removes a run's code, scratch project and hidden work; an open work folder stays. */
+export function removeRunCode(dir: string): void {
+  for (const name of [HIDDEN_WORK, "project", "tool"]) remove(join(dir, name));
+}
+
+/** Why a clean-up failed, without the message: that can hold a file name the tool made up from what it read. */
+export const codeOf = (err: unknown): string => (err as NodeJS.ErrnoException).code ?? "unknown error";
 
 // While a run's processes may live, its folder holds the path of their mark (see confine.survivors.ts).
 const markFile = (dir: string) => join(dir, "mark");
@@ -136,7 +157,7 @@ function runNames(): string[] {
   }
 }
 
-/** The marks still saved, by run; empty text for one that cannot be read. */
+/** The marks still saved, by run; empty text for one that is damaged. One that cannot be read now waits for the next host. */
 export function savedMarks(log: (line: string) => void): Map<string, string> {
   const marks = new Map<string, string>();
   for (const name of runNames()) {
@@ -145,9 +166,10 @@ export function savedMarks(log: (line: string) => void): Map<string, string> {
       if (!lstatSync(dir).isDirectory()) continue;
       marks.set(name, readFileSync(markFile(dir), "utf8"));
     } catch (err) {
-      if ((err as NodeJS.ErrnoException).code === "ENOENT") continue;
+      const { code } = err as NodeJS.ErrnoException;
+      if (code === "ENOENT") continue;
       log(`toolbox: could not read the mark in ${dir}: ${(err as Error).message}`);
-      marks.set(name, "");
+      if (code === "EISDIR") marks.set(name, "");
     }
   }
   return marks;
@@ -169,7 +191,7 @@ export function sweepRuns(active: ReadonlySet<string> = new Set(), log: (line: s
       if (now - info.mtimeMs > WORK_TTL_MS) rmSync(dir, { recursive: true, force: true });
       else removeRunCode(dir);
     } catch (err) {
-      log(`toolbox: could not clean the run folder ${dir}: ${(err as Error).message}`);
+      log(`toolbox: could not clean the run folder ${dir}: ${codeOf(err)}`);
     }
   }
 }

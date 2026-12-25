@@ -105,7 +105,7 @@ describe("toolbox rules", () => {
       expect([awaitsOwnerYes(events, 2, true), versionState(events, 2, true)]).toEqual([true, "reviewed"]);
       expect([mayRun(events, 2, "born", true), mayRun(events, 2, "other", true)]).toEqual([false, false]);
       // v1 stays live and runnable.
-      expect([awaitsOwnerYes(events, 1, true), liveVersion(events, true), mayRun(events, 1, "other", true)]).toEqual([false, 1, true]);
+      expect([awaitsOwnerYes(events, 1, true), liveVersion(events, true), mayRun(events, 1, "other", true, true)]).toEqual([false, 1, true]);
       const lifted = [...events, ev("approved", 2, { reach })];
       expect([awaitsOwnerYes(lifted, 2, true), liveVersion(lifted, true), mayRun(lifted, 2, "born", true)]).toEqual([false, 2, true]);
     }
@@ -134,7 +134,8 @@ describe("toolbox rules", () => {
     const draft = [ev("created", 1)];
     expect([mayRun(draft, 1, "born", true), mayRun(draft, 1, "other", true)]).toEqual([true, false]);
     const live = shipped(1);
-    expect(mayRun(live, 1, "other", true)).toBe(true);
+    // While sharing is closed, as it is, a live version stays in its project too.
+    expect([mayRun(live, 1, "other", true, true), mayRun(live, 1, "other", true), mayRun(live, 1, "born", true)]).toEqual([true, false, true]);
     const gone = [...live, ev("archived", 1)];
     expect([versionState(gone, 1, true), liveVersion(gone, true), mayRun(gone, 1, "born", true)]).toEqual(["archived", null, false]);
     const back = [...gone, ev("restored", 1)];

@@ -25,8 +25,11 @@ export interface ToolCase { args: string[]; stdin?: string; exit: number; stdout
 export const EVENT_NAMES = ["created", "tested", "reviewed", "approved", "shared", "rolled-back", "archived", "restored", "candidate"] as const;
 export type EventName = (typeof EVENT_NAMES)[number];
 
-/** Who did it. `agentId` (a worker) or `session` (a main thread) is what proves a reviewer is not the author. */
-export interface Actor { agentType: string; managerId: string; device: string; agentId?: string; session?: string }
+/**
+ * Who did it. `agentId` (a worker) or `session` (a main thread) is what proves a reviewer is not the author. The owner
+ * has neither, only a display `name`.
+ */
+export interface Actor { agentType: string; managerId: string; device: string; agentId?: string; session?: string; name?: string }
 
 export interface HistoryEvent {
   at: string;

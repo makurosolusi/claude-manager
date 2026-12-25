@@ -1,24 +1,25 @@
 import { homedir } from "node:os";
 import nodePath, { join } from "node:path";
 import { appDir } from "../app.paths.ts";
-import { ID_RE, toolDir } from "../toolbox/store.paths.ts";
+import { ID_RE } from "../toolbox/store.paths.ts";
 import type { ToolboxReach } from "../toolbox/store.types.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 import { callsAt } from "./policy.telegram.ts";
 import { cliTails, gitSub, RUNNERS, sedReads, underState } from "./policy.three.ts";
+import { judgeNeed, judgeReview, lookup, record, refuse, type ToolPermitFacts, type ToolVerdict } from "./policy.toolbox.verbs.ts";
 import type { Capability, HookInput, PolicyFs, PolicyResult } from "./policy.types.ts";
+
+export type { ToolPermitFacts, ToolVerdict };
 
 // The shared toolbox: who may start which tool, and nobody writes its store. Judged on every protection level.
 // Limits: a path or verb built at run time or held in a variable, a script file and a link that existed before are not
 // seen; a CLI call the hook cannot read gets no permit, so the host runs nothing for it. Hook fast path: light imports only.
 
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
-const GATED = ["run", "test", "propose", "review", "approve", "share", "archive", "restore"];
+const GATED = ["run", "test", "propose", "review", "need", "approve", "share", "archive", "restore"];
 const OWNER_ONLY = ["approve", "share", "archive", "restore"];
 const ONLY_ROLE: Record<string, string> = { propose: "toolsmith", review: "reviewer" };
 const HELP = ["--help", "-h"];
-
-const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
 
 // ---- the store ----
 
@@ -242,66 +243,30 @@ function findGated(calls: Call[], inHidden = false): Gated | null {
   return null;
 }
 
-export interface ToolPermitFacts { verb: "run" | "test" | "propose"; words: string[]; id?: string; version?: number; sha256?: string; reach?: ToolboxReach }
-export type ToolVerdict = { deny: string; rule: string } | { caps: Capability[]; permit?: ToolPermitFacts };
+const PLAIN = "run it as a command of its own: `claude-manager tools run|test|propose|review|need` with plain words or simple quotes, no pipe, `&&`, redirect, variable or prefix, in the Bash tool.";
 
-const refuse = (rule: string, why: string): ToolVerdict => ({ deny: `claude-manager: ${why}`, rule: `agent:tool-${rule}` });
-const PLAIN = "run it as a command of its own: `claude-manager tools run|test|propose` with plain words or simple quotes, no pipe, `&&`, redirect, variable or prefix, in the Bash tool.";
-
-const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
-
-/** As strict as the store's `isReach` (store.schema.ts), which the hook does not import: it pulls in the scrubbers. */
-const isReach = (r: unknown): r is ToolboxReach => {
-  const { project, network, hosts, secrets } = record(r);
-  return ["none", "read", "change"].includes(project as string) && typeof network === "boolean"
-    && isTexts(hosts) && isTexts(secrets) && secrets.every((s) => /^[A-Za-z0-9_*-]{1,80}$/.test(s));
-};
-
-interface Version { version: number; sha256: string; reach: ToolboxReach }
-
-/** The version as its "created" line recorded it (newest without `wanted`); null when there is no readable record. */
-function recorded(id: string, wanted: number | undefined, fs: PolicyFs): Version | null {
-  let found: Version | null = null;
-  const text = fs.readText(join(toolDir(id), "history.jsonl")) ?? "";
-  for (const line of text.split("\n")) {
-    if (!line) continue;
-    let e: Record<string, unknown>;
-    try {
-      e = record(JSON.parse(line));
-    } catch (err) {
-      if (err instanceof SyntaxError) continue; // the store skips damaged lines too
-      throw err;
-    }
-    const { version, sha256, reach } = e;
-    if (e.event !== "created" || e.id !== id || !Number.isSafeInteger(version) || typeof sha256 !== "string" || !isReach(reach)) continue;
-    const v = version as number;
-    if (wanted === undefined ? !found || v > found.version : !found && v === wanted) found = { version: v, sha256, reach };
-  }
-  return found;
-}
-
-/** What a tool's declared reach asks of its caller. A test runs on an empty scratch project, so it changes nothing. */
-function capsOf({ project, network, secrets }: ToolboxReach, verb: "run" | "test"): Capability[] {
+/**
+ * What a tool's declared reach asks of its caller. A test runs on an empty scratch project, so it changes nothing; the
+ * toolsmith and reviewer (`judges`) test a network tool without `web`, since the host gives them only pass or fail.
+ */
+function capsOf({ project, network, secrets }: ToolboxReach, verb: "run" | "test", judges: boolean): Capability[] {
   const files: Capability[] = verb === "test" ? [] : project === "read" ? ["read"] : project === "change" ? ["edit", "delete"] : [];
-  return [...files, ...(network ? (["web"] as const) : []), ...(secrets.length ? (["secrets"] as const) : [])];
+  const online = network && !(judges && verb === "test");
+  return [...files, ...(online ? (["web"] as const) : []), ...(secrets.length ? (["secrets"] as const) : [])];
 }
 
 /** `run <id> [--version n] -- …` and `test <id> [--version n]`. */
-function judgeStart(verb: "run" | "test", words: string[], fs: PolicyFs): ToolVerdict {
+function judgeStart(verb: "run" | "test", words: string[], fs: PolicyFs, judges: boolean): ToolVerdict {
   const dash = words.indexOf("--");
   const head = words.slice(1, verb === "run" ? dash : words.length);
   const [id = "", flag, n] = head;
   const shaped = (verb === "test" || dash > 0) && (head.length === 1 || (head.length === 3 && flag === "--version" && /^[1-9]\d{0,8}$/.test(n!)));
   const usage = verb === "run" ? "`claude-manager tools run <id> [--version n] -- [args...]`" :"`claude-manager tools test <id> [--version n]`";
   if (!shaped || !ID_RE.test(id)) return refuse("usage", `use ${usage}.`);
-  let found: Version | null;
-  try {
-    found = recorded(id, n === undefined ? undefined : Number(n), fs);
-  } catch (err) {
-    return refuse("broken", `tool ${id} cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).name}). Go on without it and report this.`);
-  }
-  if (!found) return refuse("unknown", `no readable record of tool ${id}${n ? ` version ${n}` : ""}. See \`claude-manager tools list\`.`);
-  return { caps: capsOf(found.reach, verb), permit: { verb, words, id, version: found.version, sha256: found.sha256, reach: found.reach } };
+  const got = lookup(id, n === undefined ? undefined : Number(n), fs);
+  if ("refused" in got) return got.refused;
+  const { version, sha256, reach } = got.found;
+  return { caps: capsOf(reach, verb, judges), permit: { verb, words, id, version, sha256, reach } };
 }
 
 /** The installed binary is how hooks name the CLI when it is not on PATH. */
@@ -322,7 +287,9 @@ function judge(input: HookInput, main: boolean, fs: PolicyFs): ToolVerdict | nul
   const [cli, group, sub] = plain ?? [];
   if (!cli || !isOurCli(cli) || group?.text !== "tools" || !group.bare || sub?.text !== verb || !sub.bare) return refuse("form", PLAIN);
   const words = plain!.slice(2).map((w) => w.text);
-  if (verb === "run" || verb === "test") return judgeStart(verb, words, fs);
+  if (verb === "run" || verb === "test") return judgeStart(verb, words, fs, !main && Object.values(ONLY_ROLE).includes(String(input.agent_type)));
+  if (verb === "review") return judgeReview(words, fs);
+  if (verb === "need") return judgeNeed(words);
   if (verb !== "propose") return { caps: [] };
   const [, folder = "", why, text] = words;
   if (words.length !== 4 || !nodePath.isAbsolute(folder) || why !== "--why" || !text) return refuse("usage", "use `claude-manager tools propose <absolute folder> --why \"<text>\"`.");

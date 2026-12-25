@@ -9,7 +9,7 @@ import type { ToolboxReach } from "./store.types.ts";
 // The caller's identity comes from the permit only, never from the command line or the environment.
 
 export const PERMIT_TTL_MS = 60 * 60_000;
-export const PERMIT_VERBS = ["run", "test", "propose"] as const;
+export const PERMIT_VERBS = ["run", "test", "propose", "review", "need"] as const;
 export type PermitVerb = (typeof PERMIT_VERBS)[number];
 
 export interface Permit {
@@ -26,6 +26,8 @@ export interface Permit {
   reach?: ToolboxReach;
   argvHash: string;
   at: string;
+  /** Left while the owner was asked: dropped at the same agent's next shell call if nobody claimed it. */
+  asked?: true;
 }
 
 const permitsDir = () => join(toolboxDir(), ".permits");
@@ -33,11 +35,28 @@ const permitsDir = () => join(toolboxDir(), ".permits");
 /** Hash of the words after `tools`, so a permit fits only the command the hook judged. */
 export const argvHash = (words: string[]): string => new Bun.CryptoHasher("sha256").update(JSON.stringify(words)).digest("hex");
 
+/** An asked permit's file name starts with its caller, so dropping one reads no file. */
+const askedPrefix = (session: string, agentId?: string) => `asked-${argvHash([session, agentId ?? ""]).slice(0, 16)}-`;
+
+/** Removes the asked permits of one agent that nobody claimed: the owner said no, or the command never started. */
+export function dropAsked(session: string, agentId?: string): void {
+  refuseLink(toolboxDir());
+  const dir = permitsDir();
+  refuseLink(dir);
+  const prefix = askedPrefix(session, agentId);
+  for (const name of unlessGone(() => readdirSync(dir)) ?? []) {
+    if (!name.startsWith(prefix) || !name.endsWith(".json")) continue;
+    const file = join(dir, name);
+    assertTestWriteSafe(file);
+    rmSync(file, { force: true });
+  }
+}
+
 export function writePermit(permit: Permit): void {
   refuseLink(toolboxDir());
   const dir = permitsDir();
   refuseLink(dir);
-  const file = join(dir, `${crypto.randomUUID()}.json`);
+  const file = join(dir, `${permit.asked ? askedPrefix(permit.session, permit.agentId) : ""}${crypto.randomUUID()}.json`);
   assertTestWriteSafe(file);
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
@@ -64,8 +83,8 @@ function readPermit(file: string): Permit | null {
   }
   const whole = !!p && p.v === 1 && isText(p.session) && isText(p.managerId) && isText(p.cwd) && isText(p.argvHash)
     && PERMIT_VERBS.includes(p.verb as PermitVerb) && Number.isFinite(Date.parse(p.at ?? ""))
-    // A run or test carries which tool was judged, or the host would not know what it may start.
-    && (p.verb === "propose" || (isText(p.id) && Number.isSafeInteger(p.version) && isText(p.sha256) && !!p.reach));
+    // A run, test or review carries which tool was judged, or the host would not know what it may start or judge.
+    && (p.verb === "propose" || p.verb === "need" ||(isText(p.id) && Number.isSafeInteger(p.version) && isText(p.sha256) && !!p.reach));
   return whole ? (p as Permit) : null;
 }
 

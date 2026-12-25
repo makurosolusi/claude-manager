@@ -1,5 +1,6 @@
 import { goesBeyond, needsOwnerYes } from "./rules.approval.ts";
 import { NO_REACH, unionReach } from "./scan.reach.ts";
+import { SHARING_OPEN } from "./sharing.gate.ts";
 import type { Actor, EventName, HistoryEvent, ToolboxReach } from "./store.types.ts";
 
 // Pure: everything comes from the history and the arguments. Who may record which event is the hook's job.
@@ -48,12 +49,19 @@ export function isArchived(events: HistoryEvent[]): boolean {
   return events.filter((e) => e.event === "archived" || e.event === "restored").at(-1)?.event === "archived";
 }
 
-/** Tested, and passed by someone who did not write it. */
-function isReviewed(events: HistoryEvent[], version: number): boolean {
-  const own = eventsOf(events, version);
+export const testPassed = (events: HistoryEvent[], version: number) => passed(eventsOf(events, version), "tested");
+
+/** Somebody other than its author sent this content back. That stands for good: no later verdict lifts it. */
+export function isSentBack(events: HistoryEvent[], version: number): boolean {
+  const author = created(events, version)?.by.agentId;
+  return eventsOf(events, version).some((e) => e.event === "reviewed" && e.ok === false && (!author || e.by.agentId !== author));
+}
+
+/** Tested, passed by a worker who did not write it, and sent back by nobody else. */
+export function isReviewed(events: HistoryEvent[], version: number): boolean {
   const author = created(events, version)?.by;
-  if (!author || !passed(own, "tested")) return false;
-  return passed(own.filter((e) => e.event !== "reviewed" || !sameActor(e.by, author)), "reviewed");
+  if (!author || !testPassed(events, version) || isSentBack(events, version)) return false;
+  return eventsOf(events, version).some((e) => e.event === "reviewed" && e.ok !== false && !!e.by.agentId && !sameActor(e.by, author));
 }
 
 /** The owner's standing yeses to this content: those after his last no. */
@@ -106,10 +114,10 @@ export function versionState(events: HistoryEvent[], version: number, canConfine
 
 /**
  * A version that is not live runs only in the project it was born in, and only confined unless the owner said yes to
- * running it without limits.
+ * running it without limits. While sharing is closed that holds for the live version too.
  */
-export function mayRun(events: HistoryEvent[], version: number, project: string, canConfine: boolean): boolean {
+export function mayRun(events: HistoryEvent[], version: number, project: string, canConfine: boolean, sharing = SHARING_OPEN): boolean {
   if (isArchived(events) || saidNo(events, version)) return false;
-  if (liveVersion(events, canConfine) === version) return true;
+  if (sharing && liveVersion(events, canConfine) === version) return true;
   return created(events, version)?.project === project && (canConfine || saidYesUnconfined(events, version));
 }
