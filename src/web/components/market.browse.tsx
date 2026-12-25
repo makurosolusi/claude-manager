@@ -10,6 +10,7 @@ import { SearchField } from "@/components/search.field.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { categoriesOf, MARKET_API, MARKET_PATH, MARKET_SORTS } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.words.ts";
 
 const SKELETONS = 6;
 /** Pause after the last keystroke before the search runs. */
@@ -18,11 +19,11 @@ export const SEARCH_DEBOUNCE_MS = 300;
 /** Banner for a market that did not answer: the grid below is the last copy we have. */
 export const StaleBanner = () => (
   <p role="status" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
-    <WifiOff aria-hidden className="size-4 shrink-0" />The market did not answer. Showing the last copy we have; hiring a cached version still works.
+    <WifiOff aria-hidden className="size-4 shrink-0" />{SAY().stale}
   </p>
 );
 
-export const Err = ({ what, error }: { what: string; error: Error }) => <p role="alert" className="text-sm text-tone-danger-fg">Could not load {what}: {error.message}</p>;
+export const Err = ({ what, error }: { what: string; error: Error }) => <p role="alert" className="text-sm text-tone-danger-fg">{SAY().couldNotLoad(what, error.message)}</p>;
 
 interface GridProps {
   items: AgentCard[]; market: string; stale: boolean; q: string; filtered: boolean; next: string | null; busy: boolean; onMore: () => void;
@@ -36,11 +37,11 @@ export function Catalogue({ items, market, stale, q, filtered, next, busy, onMor
       {stale && <StaleBanner />}
       {items.length === 0
         ? (
-            <EmptyState icon={SearchX} title={filtered ? (q ? `No agents match “${q}”` : "No agents match these filters") : "This market lists no agents yet"}
-              line={filtered ? "Try a shorter search or another category." : undefined} action={filtered ? { label: "Clear search and filters", href: hashHref(MARKET_PATH, { market }) } : undefined} />
+            <EmptyState icon={SearchX} title={filtered ? SAY().noMatch(q) : SAY().noAgents}
+              line={filtered ? SAY().tryShorter : undefined} action={filtered ? { label: SAY().clearAll, href: hashHref(MARKET_PATH, { market }) } : undefined} />
           )
-        : <ul aria-label="Agents" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><MarketCard card={c} market={market} onHire={onHire} hiring={hiring === c.id} /></li>)}</ul>}
-      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? "Loading…" : "Load more"}</Button>}
+        : <ul aria-label={SAY().agents}className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">{items.map((c) => <li key={c.id}><MarketCard card={c} market={market} onHire={onHire} hiring={hiring === c.id} /></li>)}</ul>}
+      {next && <Button variant="outline" className="self-center max-sm:min-h-11" disabled={busy} onClick={onMore}>{busy ? SAY().loading : SAY().loadMore}</Button>}
     </div>
   );
 }
@@ -48,7 +49,7 @@ export function Catalogue({ items, market, stale, q, filtered, next, busy, onMor
 interface BrowseProps { market: string; params: URLSearchParams; dataVersion: number; onHire?: (c: AgentCard) => void; hiring?: string | null }
 
 /** Search field with a Search button; typing searches after `SEARCH_DEBOUNCE_MS`, Enter or the button searches at once. */
-export function SearchBox({ q, onSearch, what = "agents" }: { q: string; onSearch: (q: string) => void; /** Plural noun in the placeholder and label. */ what?: string }) {
+export function SearchBox({ q, onSearch, what = SAY().agentsNoun }: { q: string; onSearch: (q: string) => void; /** Plural noun in the placeholder and label. */ what?: string }) {
   const [text, setText] = useState(q);
   useEffect(() => setText(q), [q]);
   useEffect(() => {
@@ -59,8 +60,8 @@ export function SearchBox({ q, onSearch, what = "agents" }: { q: string; onSearc
   }, [text]);
   return (
     <form role="search" className="flex gap-2" onSubmit={(e) => { e.preventDefault(); onSearch(text.trim()); }}>
-      <SearchField value={text} onChange={setText} onEnter={() => onSearch(text.trim())} label={`Search ${what}`} placeholder={`Search ${what} by name, skill or author`} className="flex-1" />
-      <Button type="submit" className="max-sm:min-h-11">Search</Button>
+      <SearchField value={text} onChange={setText} onEnter={() => onSearch(text.trim())} label={SAY().searchFor(what)} placeholder={SAY().searchHint(what)} className="flex-1" />
+      <Button type="submit" className="max-sm:min-h-11">{SAY().search}</Button>
     </form>
   );
 }
@@ -96,13 +97,13 @@ export function Browse({ market, params, dataVersion, onHire, hiring }: BrowsePr
     <div className="flex flex-col gap-4">
       <SearchBox q={q} onSearch={(v) => go({ q: v || undefined })} />
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <FilterChips label="Category" className="flex-1" value={category} allValue="" onChange={(c) => go({ category: c || undefined })}
-          options={[{ value: "", label: "All" }, ...categoriesOf(items, category).map((c) => ({ value: c, label: c }))]} />
-        <ChoiceMenu label="Sort" showLabel icon={ArrowDownUp} value={sort} options={MARKET_SORTS.map((o) => ({ value: o.id, label: o.label }))} onChange={(v) => go({ sort: v === "downloads" ? undefined : v })} />
+        <FilterChips label={SAY().category} className="flex-1" value={category} allValue="" onChange={(c) => go({ category: c || undefined })}
+          options={[{ value: "", label: SAY().all }, ...categoriesOf(items, category).map((c) => ({ value: c, label: c }))]} />
+        <ChoiceMenu label={SAY().sort}showLabel icon={ArrowDownUp} value={sort} options={MARKET_SORTS.map((o) => ({ value: o.id, label: o.label }))} onChange={(v) => go({ sort: v === "downloads" ? undefined : v })} />
       </div>
-      {first.loading && !first.data && <div role="status" aria-label="Loading agents" className="grid grid-cols-1 gap-3sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
-      {first.error && !first.data && <Err what="the catalogue" error={first.error} />}
-      {moreError && <Err what="more agents" error={moreError} />}
+      {first.loading && !first.data && <div role="status" aria-label={SAY().loadingAgents}className="grid grid-cols-1 gap-3sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
+      {first.error && !first.data && <Err what={SAY().catalogue} error={first.error} />}
+      {moreError && <Err what={SAY().moreAgents} error={moreError} />}
       {first.data && <Catalogue items={items} market={market} stale={first.data.stale} q={q} filtered={!!(q || category)} next={next} busy={busy} onMore={() => void loadMore()} onHire={onHire} hiring={hiring} />}
     </div>
   );

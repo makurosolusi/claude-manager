@@ -3,6 +3,7 @@ import { ChevronsDownUp, ChevronsUpDown } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { ROLES_VIEWS, VIEW_LABEL, viewForKey, type RolesView } from "@/lib/roles.view.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
+import { SAY } from "@/lib/roles.words.ts";
 
 /** Segmented "By role / By model / By tier" control: an ARIA tablist with roving tabindex and arrow/Home/End keys. */
 export function ViewSwitch({ value, onChange }: { value: RolesView; onChange: (v: RolesView) => void }) {
@@ -15,7 +16,7 @@ export function ViewSwitch({ value, onChange }: { value: RolesView; onChange: (v
     refs.current[next]?.focus();
   };
   return (
-    <div role="tablist" aria-label="Group usage by" onKeyDown={onKeyDown} className="inline-flex max-w-full rounded-md border bg-muted/40 p-0.5">
+    <div role="tablist" aria-label={SAY().groupBy}onKeyDown={onKeyDown} className="inline-flex max-w-full rounded-md border bg-muted/40 p-0.5">
       {ROLES_VIEWS.map((v) => {
         const on = v === value;
         return (
@@ -46,7 +47,7 @@ export function ExpandAllButton({ allOpen, onClick }: { allOpen: boolean; onClic
   return (
     <button type="button" onClick={onClick} className="inline-flex h-10 max-sm:min-h-11 items-center gap-1.5 rounded-md px-2.5 text-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8">
       <Icon aria-hidden className="size-4" />
-      {allOpen ? "Collapse all" : "Expand all"}
+      {allOpen ? SAY().collapse : SAY().expand}
     </button>
   );
 }

@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { getJson, isNotFound, useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
 import { MARKET_API, MARKET_PATH } from "@/lib/market.view.ts";
+import { SAY } from "@/lib/market.words.ts";
 
 const SKELETONS = 6;
 const NO_DIVISIONS = "This market doesn't offer divisions yet";
@@ -96,7 +97,7 @@ export function PacksView({ state: first, items, next, busy, moreError, q, marke
   }
   return (
     <div className="flex flex-col gap-4">
-      <SearchBox q={q} what="divisions" onSearch={onSearch} />
+      <SearchBox q={q} what={SAY().divisionsNoun} onSearch={onSearch} />
       {first.loading && !first.data && <div role="status" aria-label="Loading divisions" className="grid grid-cols-1 gap-3sm:grid-cols-2 xl:grid-cols-3">{Array.from({ length: SKELETONS }, (_, i) => <CardSkeleton key={i} />)}</div>}
       {first.error && !first.data && <Err what="divisions" error={first.error} />}
       {moreError && <Err what="more divisions" error={moreError} />}

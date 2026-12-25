@@ -154,6 +154,9 @@ const STATUS_KEY = { Active: "enabled", Off: "disabled", Unknown: "unknown" } as
 /** Status filter value of a row: the badge's word, so the filter, its counts and the cards cannot disagree. */
 export const statusKey = (r: Parameters<typeof statusText>[0]) => STATUS_KEY[statusText(r).word];
 
+/** The filter option for rows whose badge says Unknown, in the badge's word. */
+export const unknownStatusLabel = (): string => statusLabel("Unknown");
+
 export interface Answer { yes: boolean; why: string }
 /** "no, because it is part of Claude Code." */
 export const answerText = (a: Answer): string => SAY().answer(a.yes, a.why);
