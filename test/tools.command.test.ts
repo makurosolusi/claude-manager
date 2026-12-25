@@ -66,6 +66,20 @@ test("a refusal after the start never says nothing ran", async () => {
   expect(said()).not.toContain("Nothing ran");
 });
 
+test("processes that would not end are told in one sentence", async () => {
+  await host({
+    "tools.run": () => reply({ survivors: 2 }),
+    "tools.test": () => ({ refused: "the test was cancelled.", ran: true, survivors: 1 }),
+  });
+  await toolsCommand.run(["run", "t1", "--"]);
+  expect(said()).toContain("2 of its processes could not be ended and may still be running.");
+  await toolsCommand.run(["test", "t1"]);
+  expect(said()).toContain("It had already started. 1 of its processes could not be ended and may still be running.");
+  appendRun({ at: "2026-12-25T00:00:00Z", id: "t1", version: 1, runId: "a", phase: "start", verb: "run" });
+  appendRun({ at: "2026-12-25T00:00:00Z", id: "t1", version: 1, runId: "a", phase: "end", ok: true, survivors: 2 });
+  expect(runsText()).toContain("ok; 2 of its processes could not be ended");
+});
+
 test("the list of runs tells a refusal from a run that was stopped", () => {
   const line = { at: "2026-12-25T00:00:00Z", id: "t1", version: 1 };
   for (const [runId, ran] of [["a", undefined], ["b", true]] as const) {

@@ -23,12 +23,12 @@ export interface Exec {
   /** Keeps the run's mark on disk, for the next host should this one crash. */
   onMark: (path: string) => void;
   /** What happened so far, also when the run ends in a refusal. */
-  seen: { ran: boolean };
+  seen: { ran: boolean; survivors: number[] };
 }
 
 /** A refusal after the tool had started. */
 export class Stopped extends Refused {
-  constructor(message: string, readonly mayChange: boolean) {
+  constructor(message: string, readonly mayChange: boolean, readonly survivors: number[]) {
     super(message);
   }
 }
@@ -79,6 +79,7 @@ async function once(exec: Exec, toolDir: string, start: Start, o: Pick<ToolRunIn
   });
   if (result.kind === "ran" || result.ran) exec.seen.ran = true;
   if (result.kind === "refused") throw new Refused(`${result.ran ? "the run did not end cleanly" : "this computer could not run it confined"}: ${masked(result.detail).text}`);
+  exec.seen.survivors.push(...result.survivors);
   return result;
 }
 

@@ -27,11 +27,14 @@ export interface ToolboxHostDeps {
 
 type Handler<V extends keyof ToolsVerbs> = (args: ToolsVerbs[V]["args"], ctx: Pick<HandlerContext, "onClose">) => Promise<ToolsVerbs[V]["result"]>;
 
+const countOf = (pids: number[]): { survivors?: number } => (pids.length ? { survivors: pids.length } : {});
+const notEnded = (runId: string, pids: number[]) => `toolbox: run ${runId}: processes that could not be ended: ${pids.join(", ")}`;
+
 async function orRefused<T>(fn: () => Promise<T> | T): Promise<T | ToolRefusal> {
   try {
     return await fn();
   } catch (err) {
-    if (err instanceof Stopped) return { refused: err.message, ran: true, ...(err.mayChange ? { mayChange: true } : {}) };
+    if (err instanceof Stopped) return { refused: err.message, ran: true, ...(err.mayChange ? { mayChange: true } : {}), ...countOf(err.survivors) };
     if (err instanceof Refused) return { refused: err.message };
     throw err;
   }
@@ -78,7 +81,8 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
   async function closeRun(runId: string, mark: string | undefined, start: RunLine | undefined): Promise<void> {
     const left = mark === undefined ? [] : await endLeftBehind(mark);
     if (!left) log(`toolbox: run ${runId}: its mark is gone or damaged, so what it may have left running cannot be looked for`);
-    if (start) appendRun({ runId, id: start.id, version: start.version, at: new Date().toISOString(), phase: "end", ok: false, interrupted: true });
+    else if (left.length) log(notEnded(runId, left));
+    if (start) appendRun({ runId, id: start.id, version: start.version, at: new Date().toISOString(), phase: "end", ok: false, interrupted: true, ...countOf(left ?? []) });
     if (mark === undefined) return;
     if (left) await removeMark(mark);
     dropMark(join(runsDir(), runId));
@@ -113,16 +117,19 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
         ...line, at: new Date().toISOString(), phase: "start", verb: permit.verb as "run" | "test", session: permit.session,
         managerId: permit.managerId, agentType: permit.agentType, agentId: permit.agentId, project: start.project, args: maskArgs(start.args),
       });
-      const end = (more: Partial<RunLine>) => appendRun({ ...line, ...more, at: new Date().toISOString(), phase: "end" });
-      const seen: Exec["seen"] = { ran: false };
+      const seen: Exec["seen"] = { ran: false, survivors: [] };
+      const end = (more: Partial<RunLine>) => {
+        if (seen.survivors.length) log(notEnded(runId, seen.survivors));
+        appendRun({ ...line, ...more, ...countOf(seen.survivors), at: new Date().toISOString(), phase: "end" });
+      };
       try {
         const out = await body({ run, signal: abort.signal, testMs, seen, onMark: (mark) => saveMark(dir, mark) }, runId, dir);
         end(out.end);
-        return out.reply;
+        return { ...out.reply, ...countOf(seen.survivors) };
       } catch (err) {
         end({ ok: false, refused: maskArgs([(err as Error).message]), ...(seen.ran ? { ran: true } : {}) });
         // A test only ever gets a scratch project.
-        if (err instanceof Refused && seen.ran) throw new Stopped(err.message, permit.verb === "run" && start.reach.project === "change");
+        if (err instanceof Refused && seen.ran) throw new Stopped(err.message, permit.verb === "run" && start.reach.project === "change", seen.survivors);
         throw err;
       }
     } finally {

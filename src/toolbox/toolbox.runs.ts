@@ -37,6 +37,8 @@ export interface RunLine {
   ran?: true;
   /** The host went away before the run ended; the next one wrote this line. */
   interrupted?: true;
+  /** How many of its processes could not be ended. */
+  survivors?: number;
 }
 
 /** The tool's arguments as one masked, short text. */

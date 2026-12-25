@@ -1,14 +1,19 @@
 import type { ToolboxReach, ToolCase } from "./store.types.ts";
 
+interface Leftover {
+  /** How many of its processes could not be ended; absent when none. */
+  survivors?: number;
+}
+
 /** A plain sentence saying why there is no result. Without `ran` nothing was started. */
-export interface ToolRefusal {
+export interface ToolRefusal extends Leftover {
   refused: string;
   ran?: true;
   /** It ran and was allowed to change the project. */
   mayChange?: true;
 }
 
-export interface ToolRunReply {
+export interface ToolRunReply extends Leftover {
   runId: string;
   id: string;
   version: number;
@@ -32,7 +37,7 @@ export interface ToolCaseReply {
   stderr?: string;
 }
 
-export interface ToolTestReply { runId: string; id: string; version: number; ok: boolean; cases: ToolCaseReply[] }
+export interface ToolTestReply extends Leftover { runId: string; id: string; version: number; ok: boolean; cases: ToolCaseReply[] }
 
 export interface ToolProposeArgs {
   argv: string[];

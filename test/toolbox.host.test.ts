@@ -172,6 +172,24 @@ describe("a refusal says whether the tool had started", () => {
   });
 });
 
+test("processes that would not end are logged, recorded and told, also when a test ends in a refusal", async () => {
+  const log: string[] = [];
+  const stubborn = (testMs?: number) => toolboxHost({ log: (l) => void log.push(l), testMs, run: async () => (await hold, { ...ran("hi"), kind: "ran", survivors: [991, 992] }) });
+  makeTool("t1", { cwd, cases: [1, 2].map(() => ({ args: ["hi"], exit: 0, stdout: ["hi"] })) });
+  const testIt = (h: typeof host) => {
+    permit(["test", "t1"], cwd);
+    return h.handlers["tools.test"]({ argv: ["test", "t1"], cwd }, open);
+  };
+  permit(words(), cwd);
+  expect(await stubborn().handlers["tools.run"]({ argv: words(), cwd }, open)).toMatchObject({ exitCode: 0, survivors: 2 });
+  expect(log.join("\n")).toContain("processes that could not be ended: 991, 992");
+  expect(readRuns().at(-1)).toMatchObject({ phase: "end", ok: true, survivors: 2 });
+  expect(await testIt(stubborn())).toMatchObject({ ok: true, survivors: 4 });
+  hold = Bun.sleep(60);
+  expect(await testIt(stubborn(30))).toEqual({ refused: expect.stringContaining("too long"), ran: true, survivors: 2 });
+  expect(readRuns().at(-1)).toMatchObject({ phase: "end", ran: true, survivors: 2 });
+});
+
 test("2 runs per session and 4 overall, no queue", async () => {
   makeTool("t1", { cwd });
   const gate = Promise.withResolvers<void>();
