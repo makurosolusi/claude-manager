@@ -45,9 +45,19 @@ export function seenMoreThanDeclared(events: HistoryEvent[], version: number): b
   return eventsOf(events, version).some((e) => goesBeyond(e.reach, declared));
 }
 
-export function isArchived(events: HistoryEvent[]): boolean {
-  return events.filter((e) => e.event === "archived" || e.event === "restored").at(-1)?.event === "archived";
+/** The archiving that still stands, if any. */
+function archiving(events: HistoryEvent[]): HistoryEvent | undefined {
+  const last = events.findLast((e) => e.event === "archived" || e.event === "restored");
+  return last?.event === "archived" ? last : undefined;
 }
+
+export const isArchived = (events: HistoryEvent[]): boolean => !!archiving(events);
+
+/** Who the host is in a history: it archives what nobody uses. */
+export const HOST_ACTOR = "host";
+
+/** Put away by the host for lack of use, not by the owner. */
+export const archivedByHost = (events: HistoryEvent[]): boolean => archiving(events)?.by.agentType === HOST_ACTOR;
 
 export const testPassed = (events: HistoryEvent[], version: number) => passed(eventsOf(events, version), "tested");
 
@@ -71,7 +81,7 @@ function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
 }
 
 /** His last word on this content was no: nothing else may stand in for a yes until he says yes to it. */
-const saidNo = (events: HistoryEvent[], version: number) =>
+export const saidNo =(events: HistoryEvent[], version: number) =>
   eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
 
 const saidYesUnconfined = (events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);

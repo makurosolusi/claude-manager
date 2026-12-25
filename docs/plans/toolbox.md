@@ -154,6 +154,7 @@ Detailed plan: [toolbox-phase3.md](toolbox-phase3.md). Wave 1 (toolsmith, review
 
 ### How the host does its part
 - **Needs** (`toolbox.need.ts`, kept in `toolbox/.needs.json`, 200 at most). Asked again by the same agent it counts once. At the second agent of a project, or once another project asked too, the calling manager gets one line. That is once per need and project, because a tool made in one project does not run in another. The line and the reply never show more of others than "another project"; a private project does not count for others at all. Like the rest of the store the file can be read by any program of this user.
+- **Twins** (`toolbox.twin.ts`). A tool new to a project is refused when its English purpose nearly equals that of another one made there, also one the owner archived or said no to. One the host archived for lack of use does not block, and a tool of another project is never mentioned.
 
 ## Phase 4: product defaults and linked devices
 Do not block it now: unique ids, content hashes, no absolute paths, a device id in the history. A received tool passes the gate again.

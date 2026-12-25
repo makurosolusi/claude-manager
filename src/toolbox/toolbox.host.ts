@@ -16,6 +16,8 @@ import { need } from "./toolbox.need.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
 import { appendRun, codeOf, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
+import { checkNoTwin } from "./toolbox.twin.ts";
+import type { ToolWords } from "../tools/tools.types.ts";
 
 // The host's side of `claude-manager tools run|test|propose|review|need`: it starts a tool for nobody without a permit.
 // `tools.owner` is not a command; it needs the dashboard key.
@@ -191,7 +193,9 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
       checkFiles(files);
       const id = manifest.id;
       if (listVersions(id).length) checkNotSentBack(checkHistory(id), manifest as never, files, cases);
-      const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project: toolProject(permit.cwd), why }, announce));
+      const project = toolProject(permit.cwd);
+      checkNoTwin(id, (manifest.purpose as ToolWords).en, project, log);
+      const made = recordHistory(id, (announce) => writeVersion({ manifest: manifest as never, files, cases, by: actorOf(permit), project, why }, announce));
       return { id, version: made.version, sha256: made.sha256 };
     } catch (err) {
       if (err instanceof Refused) throw err;
