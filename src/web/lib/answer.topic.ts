@@ -1,5 +1,6 @@
 import type { Topic } from "../../board/board.types.ts";
 import type { TopicMark } from "../../managers/topic.mark.ts";
+import { splitReply } from "../../tasks/reply.line.ts";
 import { explicitRef } from "../../tasks/tasks.link.ts";
 import { parentOf } from "../../tasks/tasks.mirror.ts";
 import { topicOfStep } from "@/components/topic.tag.tsx";
@@ -14,6 +15,15 @@ export interface TopicPart { topic?: Topic; text: string; named: boolean }
 
 /** What one message is about: the pieces of each of its texts, in their order, and every request it has something to do with. */
 export interface About { texts: TopicPart[][]; ids: Set<number>; key: string }
+
+/** The tasks an answer's own words are about; what its calls did is not counted. */
+export const tasksSaid = (about: About | undefined): Topic[] => [...new Map(about?.texts.flat().flatMap((p) => (p.topic ? [[p.topic.id, p.topic] as const] : []))).values()];
+
+/** The task a sent message of his replies about, when the page knows it. */
+export function repliedTopic(topics: readonly Topic[] | undefined, text: string): Topic | undefined {
+  const task = splitReply(text).reply?.task;
+  return task ? topicOfStep(topics, String(task)) : undefined;
+}
 
 interface Called { input?: unknown; task?: number }
 
@@ -55,7 +65,8 @@ type Piece =
   | { kind: "call"; msg: string; task?: number }
   /** A marker with no text after it: what follows is about that task. */
   | { kind: "mark"; msg: string; task: number }
-  | { kind: "end" };
+  /** A message of his; `about`: the task it replies about, so what answers it is about that task until something says another. */
+  | { kind: "end"; about?: Topic };
 
 function piecesOf(m: TopicItem, tools: Record<string, Called>): Piece[] {
   const out: Piece[] = [];
@@ -90,7 +101,8 @@ function withoutName(text: string, name: string): string {
 
 /**
  * What every assistant message is about, by id. A text's request: its marker, else the one request the calls right after it name, else
- * the previous text's of the same turn, else none. A report takes only its markers. `items`: the earlier messages, then the live ones.
+ * the previous text's of the same turn, else the one he replied about, else none. A report takes only its markers, else the one he
+ * replied about. `items`: the earlier messages, then the live ones.
  */
 export function topicsOf(
   items: readonly TopicItem[], topics: readonly Topic[] | undefined,
@@ -99,12 +111,13 @@ export function topicsOf(
   const out = new Map<string, About>();
   if (!topics?.length) return out;
   const topicOf = (task: number | undefined) => (task === undefined ? undefined : topicOfStep(topics, String(task)));
-  const pieces = items.flatMap((m): Piece[] => (m.role === "user" || isStopMark(m.text) ? [{ kind: "end" }] : m.role === "assistant" ? piecesOf(m, tools) : []));
+  const pieces = items.flatMap((m): Piece[] => (m.role === "user" || isStopMark(m.text) ? [{ kind: "end", about: repliedTopic(topics, m.text) }] : m.role === "assistant" ? piecesOf(m, tools) : []));
   let current: Topic | undefined;
+  let replied: Topic | undefined;
   let shown: number | undefined;
   pieces.forEach((p, i) => {
     if (p.kind === "end") {
-      current = undefined;
+      current = replied = p.about;
       shown = undefined;
       return;
     }
@@ -121,7 +134,7 @@ export function topicsOf(
         const t = next.kind === "call" ? topicOf(next.task) : undefined;
         if (t) after.add(t);
       }
-      const unmarked = voices?.get(p.msg)?.[about.texts.length] === "report" ? undefined : after.size === 1 ? [...after][0] : current;
+      const unmarked = voices?.get(p.msg)?.[about.texts.length] === "report" ? replied : after.size === 1 ? [...after][0] : current;
       const parts = sectionsOf(p.text, p.marks).map((s): TopicPart => {
         const topic = p.marks.length ? topicOf(s.id) : unmarked;
         const named = !!topic && topic.id !== shown;

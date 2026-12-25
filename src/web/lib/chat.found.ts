@@ -89,8 +89,8 @@ function quoteRow(t: QuoteTarget, rows: readonly Element[]): { row: Element; ran
   return null;
 }
 
-/** A message replied to: its exact id (`id` or `mid`), and what was quoted of it. */
-export interface ReplyTarget { id: string; words: string }
+/** A message replied to: its exact id (`id` or `mid`), and what was quoted of it. `task`: he replied to the part about that task. */
+export interface ReplyTarget { id: string; words: string; task?: number }
 
 /** The quoted lines a row holds, and how many characters of the quote that is. The quote is markdown: it is looked for as drawn, else as written (code). */
 function quotedIn(row: Element, quote: string): { row: Element; ranges: Range[]; size: number } {
@@ -108,10 +108,14 @@ function quotedIn(row: Element, quote: string): { row: Element; ranges: Range[];
   return { row, ranges, size };
 }
 
-/** The row of exactly that message, never a guess by words; among rows sharing a `mid`, the one holding most of the quote, else the first. */
+/**
+ * The row of exactly that message, never a guess by words; among rows sharing a `mid`, the one holding most of the quote, else the
+ * first. A reply to one task's part goes to that part: two parts can say the same words.
+ */
 function replyRow(t: ReplyTarget, rows: readonly Element[]): { row: Element; ranges: Range[] } | null {
   const own = rows.filter((r) => r.id === messageAnchor(t.id) || r.getAttribute("data-mid") === t.id);
-  return own.map((r) => quotedIn(r, t.words)).sort((a, b) => b.size - a.size)[0] ?? null;
+  const parts = t.task === undefined ? [] : own.flatMap((r) => [...r.querySelectorAll(`[data-topic="${t.task}"], [data-note-topic="${t.task}"]`)]);
+  return (parts.length ? parts : own).map((r) => quotedIn(r, t.words)).sort((a, b) => b.size - a.size)[0] ?? null;
 }
 
 /** Puts the keyboard where the jump landed, without scrolling again; never out of a box he is writing in. */

@@ -17,7 +17,9 @@ const subs = new Set<() => void>();
 function load(chat: string): ReplyRef | null {
   try {
     const v = JSON.parse(localStorage.getItem(keyOf(chat)) ?? "null") as Partial<ReplyRef> | null;
-    return typeof v?.id === "string" && typeof v.text === "string" && typeof v.mine === "boolean" ? (v as ReplyRef) : null;
+    if (typeof v?.id !== "string" || typeof v.text !== "string" || typeof v.mine !== "boolean") return null;
+    const { task, ...ref } = v as ReplyRef;
+    return Number.isSafeInteger(task) && task! > 0 ? { ...ref, task } : ref;
   } catch { return null; /* no storage, or a corrupt entry: nothing is pending */ }
 }
 
@@ -46,7 +48,7 @@ export function useReply(chat: string): ReplyRef | null {
 /** Whether a message's id can be written into a reply block. */
 export const canReplyTo = (id: string): boolean => /^[A-Za-z0-9_-]{1,80}$/.test(id);
 
-const refOf = (r: Reply): ReplyRef => ({ id: r.id, mine: r.mine, at: r.at && r.at.replace(" ", "T"), text: r.quote, ...(r.part ? { part: r.quote } : {}) });
+const refOf = (r: Reply): ReplyRef => ({ id: r.id, mine: r.mine, at: r.at && r.at.replace(" ", "T"), text: r.quote, ...(r.part ? { part: r.quote } : {}), ...(r.task === null ? {} : { task: r.task }) });
 
 /**
  * Makes a failed send's reply pending again, never over one he picked meanwhile, nor when other words than `text` stand in the

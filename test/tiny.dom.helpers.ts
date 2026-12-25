@@ -76,11 +76,11 @@ export function installTinyDom(): () => void {
 /** An empty box to draw into. */
 export const tinyBox = () => new TinyElement("div", HTML) as unknown as HTMLElement;
 
-/** Presses the first element in the box whose text is `text` and that has an `onClick`, through the props React keeps on its element. */
+/** Presses the first element in the box whose text or `aria-label` is `text` and that has an `onClick`, through the props React keeps on its element. */
 export function press(box: HTMLElement, text: string): void {
   const find = (n: TinyNode): (() => void) | null => {
     const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onClick?: (e: object) => void } | undefined;
-    if (props?.onClick && n.textContent === text) return () => props.onClick!({ currentTarget: { closest: () => null } });
+    if (props?.onClick && (n.textContent === text || (n instanceof TinyElement && n.getAttribute("aria-label") === text))) return () => props.onClick!({ currentTarget: { closest: () => null } });
     for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
     return null;
   };

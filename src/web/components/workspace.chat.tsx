@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PendingBubbles } from "@/components/workspace.chat.pending.tsx";
 import { composerText } from "@/components/workspace.composer.tsx";
-import { ReplyButton, sentAt, type Source } from "@/components/workspace.reply.to.tsx";
+import { ReplyButton, ReplyPartButton, sentAt, type Source } from "@/components/workspace.reply.to.tsx";
 import { canReplyTo, gist, takeReply } from "@/lib/chat.reply.ts";
 import { useKeptRows } from "@/lib/draw.kept.ts";
 import { retryNote } from "@/lib/claude.retry.ts";
@@ -18,13 +18,13 @@ import type { ChangeEntry } from "../../host/shadow.types.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
 import { parsePeer } from "../../managers/peer.message.ts";
 import type { Approval } from "../../host/approvals.ts";
-import { StoppedLine } from "@/components/answer.parts.tsx";
+import { StoppedLine, type ReplyPart } from "@/components/answer.parts.tsx";
 import { AnswerBody } from "@/components/workspace.answer.tsx";
 import type { CheckedReport } from "../../server/checked.api.ts";
 import { evidenceOf } from "@/lib/answer.evidence.ts";
 import { riskLine } from "@/lib/answer.risk.ts";
 import { answerParts, earlierParts } from "@/lib/answer.shape.ts";
-import { asks, topicsOf } from "@/lib/answer.topic.ts";
+import { asks, repliedTopic, tasksSaid, topicsOf } from "@/lib/answer.topic.ts";
 import type { Topic } from "../../board/board.types.ts";
 import { voicesOf } from "@/lib/answer.voice.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
@@ -203,6 +203,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const olderRuns = useMemo(() => toolRuns(older), [older]);
   const voices = useMemo(() => voicesOf([...older, ...chat.messages], view.footers, running), [older, chat.messages, view.footers, running]);
   const about = useMemo(() => topicsOf([...older, ...chat.messages], topics, { tools: chat.tools, voices }), [older, chat.messages, chat.tools, topics, voices]);
+  /** The task each reply of his is about, by message. */
+  const repliedAbout = useMemo(() => new Map([...older, ...chat.messages].map((m) => [m.id, m.role === "user" ? repliedTopic(topics, m.text) : undefined])), [older, chat.messages, topics]);
   /** Whether a reply's row has nothing for the chosen task and nothing that must stay. */
   const offTask = (ids: readonly string[], text: string) => only !== undefined && !asks(text) && !ids.some((id) => about.get(id)?.ids.has(only));
   const restartsAt = placeRows(restarts, [...older, ...chat.messages]);
@@ -239,12 +241,17 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** What a hand-off card is drawn from, besides its call. */
   const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, ctx.onOpenWorker];
   /** What his own message is drawn from, besides itself. */
-  const hisOf = (id: string) => [sentImages.get(id), fateAt.get(id), id === answering, crew.onOpenFile, crew.known];
+  const hisOf = (id: string) => [sentImages.get(id), fateAt.get(id), id === answering, repliedAbout.get(id)?.name, repliedAbout.get(id)?.hue, crew.onOpenFile, crew.known];
   const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf, view.workerViews, topics, crew.hidePaths, ctx.onOpenWorker];
   const sysCtx: SysCtx = { ...sys, workers: view.workerViews, topics, hidePaths: crew.hidePaths, onOpenWorker: ctx.onOpenWorker };
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
-  const replyTo = (m: Source, mine: boolean, line?: ReactNode) => (chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} /> : line);
+  /** An answer about one task carries it; one about more has a button on each part instead (`replyPart`). */
+  const replyTo = (m: Source, mine: boolean, line?: ReactNode) => {
+    const tasks = tasksSaid(about.get(m.id));
+    return chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} topic={tasks.length === 1 ? tasks[0] : undefined} /> : line;
+  };
+  const replyPart = (m: Source): ReplyPart | undefined => (chatId && tasksSaid(about.get(m.id)).length > 1 ? (topic, text) => <ReplyPartButton chat={chatId} message={m} topic={topic} text={text} /> : undefined);
   /** His message's words, live or loaded from before. */
   const hisText = (uuid: string) => byId.get(uuid)?.text ?? older.find((m) => m.id === uuid)?.text;
   const linesTo = (to: ReturnType<typeof answersTo>) => answerLine(to, hisText);
@@ -264,7 +271,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
     </Fragment>
   );
   /** What he wrote, and what became of it. */
-  const his = (m: Source & { images?: readonly AttachmentRef[]; link?: RowLink }, text: string) => <><div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text}>{words}</SentText></UserBubble>{fate(m.id)}</div>{replyTo(m, true, sentLine(m.link))}</>;
+  const his = (m: Source & { images?: readonly AttachmentRef[]; link?: RowLink }, text: string) => <><div><UserBubble images={imagesOf(m)} owner={m.id}><SentText text={text} topic={repliedAbout.get(m.id)}>{words}</SentText></UserBubble>{fate(m.id)}</div>{replyTo(m, true, sentLine(m.link))}</>;
   return (
     <ol className="flex flex-col gap-6" aria-label={t.conversation} data-select-source="chat">
       {hasTranscript && earlier.before !== null && (
@@ -291,7 +298,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const to = answersTo(m, fates);
         const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
@@ -346,7 +353,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "user" ? his(m, m.text) : (<>
               <AnswerBody crew={ctx} groups={view.workers} answer={{
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
-                voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
+                voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, error: m.error, answered: answeredWords(answeredAt.get(m.id)),
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
@@ -366,7 +373,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       {doing && <li><NowLine {...doing} /></li>}
       {chat.retry && <li><SystemRow text={retryNote(chat.retry, connection)} /></li>}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
-      <PendingBubbles pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} />
+      <PendingBubbles topics={topics} pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} />
     </ol>
   );
 }

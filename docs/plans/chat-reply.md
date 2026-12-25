@@ -146,7 +146,7 @@ A block without it reads as before. `HEADER`, `LEADING`, `ANYWHERE` and every re
 - the block names a request of the same project → one history comment on it with his words (block stripped, capped, once per message uuid), `why: "owner replied to this task"`. This includes "ok" and questions.
 - another project, an unknown number or no request → nothing is written; the message is captured as today.
 - it never changes the task's status. A closed task keeps the comment and stays closed.
-- taking the message back removes the comment, as it removes the inbox row.
+- taking the message back removes the inbox row and adds one row to the history, "owner took this message back" (history only grows, so the comment stays above it).
 
 **Filing.** The inbox row keeps the block. `nudgeNote` and `tasks.inbox` say `about T-n`. When nobody files it, the host files it: a plain question → question; an open task → merged into it, never a new task; a closed one → as today. A merge into the task that already holds the comment adds no second one.
 

@@ -1,7 +1,7 @@
 import type { ComponentProps } from "react";
 import type { Card } from "../../board/board.types.ts";
 import { AnsweredLine } from "@/components/approval.parts.tsx";
-import { EvidenceLine, LookLine, ResultLine, RiskFold, VoicedText } from "@/components/answer.parts.tsx";
+import { EvidenceLine, LookLine, ResultLine, RiskFold, VoicedText, type ReplyPart } from "@/components/answer.parts.tsx";
 import { PictureContext } from "@/components/chat.picture.mark.tsx";
 import { ToolGroup } from "@/components/chat.tool.group.tsx";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
@@ -36,6 +36,8 @@ export interface Answer {
   topics?: readonly (readonly TopicPart[])[];
   /** The one task he chose to see: texts about another one are left out, questions stay. */
   only?: number;
+  /** Draws the Reply button at the end of each part about a task; absent for an answer about fewer than two. */
+  replyPart?: ReplyPart;
   /** What a picture mark in the text opens. */
   pictures: Pictures;
   thought?: { ms: number; text: string };
@@ -71,7 +73,7 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
         text = kept.map((s) => s.text).join("\n\n");
       }
     }
-    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} />;
+    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} reply={a.replyPart} />;
   };
   return (
     <>

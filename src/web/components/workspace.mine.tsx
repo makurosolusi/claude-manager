@@ -88,7 +88,8 @@ export function MineList({ mine, filtered, onPick }: { mine: Mine; filtered: boo
         <>
           {page.messages.length === 0 && <p role="status" className={note}>{filtered ? t.noMatch : t.none}</p>}
           {page.before !== null && <div className="px-4 py-2"><Button type="button" variant="outline" className="min-h-11 w-full" onClick={mine.older}>{t.older}</Button></div>}
-          {page.state === "reading" && <p role="status" className={note}>{readingText()}</p>}        </>
+          {page.state === "reading" && <p role="status" className={note}>{readingText()}</p>}
+        </>
       )}
     </>
   );

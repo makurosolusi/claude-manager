@@ -1,5 +1,9 @@
 import type { KeyboardEvent, ReactNode } from "react";
 import { Reply, X } from "lucide-react";
+import type { Topic } from "../../board/board.types.ts";
+import type { ReplyRef } from "../../tasks/reply.line.ts";
+import { ReplyTask, replyTaskName } from "@/components/reply.task.tsx";
+import { topicOfStep } from "@/components/topic.tag.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ACTION } from "@/components/workspace.message.tsx";
@@ -14,11 +18,11 @@ const NAMED_CHARS = 60;
 
 const SAY = words(
   {
-    reply: "Reply", replyTo: (start: string) => `Reply to: ${start}`, strip: "Replying to", yours: "your message",
+    reply: "Reply", replyTo: (start: string) => `Reply to: ${start}`, replyAbout: (task: string, start: string) => `Reply to ${task}: ${start}`, strip: "Replying to", yours: "your message",
     never: "Never mind",
   },
   {
-    reply: "Balas", replyTo: (start) => `Balas: ${start}`, strip: "Membalas", yours: "pesan Anda",
+    reply: "Balas", replyTo: (start) => `Balas: ${start}`, replyAbout: (task, start) => `Balas ${task}: ${start}`, strip: "Membalas", yours: "pesan Anda",
     never: "Tidak jadi",
   },
 );
@@ -34,32 +38,44 @@ const IN_GAP = "[@media(hover:hover)]:-mt-2 [@media(hover:hover)]:-mb-6";
 /** When a message was sent (ISO), or null. */
 export const sentAt = (m: Source): string | null => m.ts ?? (m.at ? new Date(m.at).toISOString() : null);
 
-/**
- * `mine`: the message is the owner's own. Nothing for a message whose id cannot be referred to. `line` stands beside the button, in
- * its row, so one that arrives later moves nothing.
- */
-export function ReplyButton({ chat, message: m, mine, line }: { chat: string; message: Source; mine: boolean; line?: ReactNode }) {
-  const id = m.mid ?? m.id;
-  const side = mine ? "self-end" : "self-start";
-  if (!canReplyTo(id)) return line ? <div className={`flex min-w-0 max-w-full ${side}`}>{line}</div> : null;
+/** The button itself: it makes `to` the pending reply. `topic`: the task the reply is about. */
+function Pick({ chat, to, topic, className }: { chat: string; to: ReplyRef; topic?: Topic; className: string }) {
   const t = SAY();
-  const start = gist(m.text);
+  const start = gist(to.part ?? to.text).slice(0, NAMED_CHARS);
   const pick = () => {
-    setReply(chat, { id, mine, at: sentAt(m), text: m.text });
+    setReply(chat, { ...to, ...(topic && { task: topic.id }) });
     focusComposer();
   };
-  const button = (
-    <Tooltip side="bottom" content={t.reply} className={line ? "flex-none" : `${IN_GAP} ${side}`}>
-      <button type="button" data-reply-button onClick={pick} aria-label={start ? t.replyTo(start.slice(0, NAMED_CHARS)) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`}>
+  return (
+    <Tooltip side="bottom" content={t.reply} className={className}>
+      <button type="button" data-reply-button onClick={pick} aria-label={topic ? t.replyAbout(replyTaskName(topic.id, topic), start) : start ? t.replyTo(start) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`}>
         <Reply aria-hidden className="size-4" />
       </button>
     </Tooltip>
   );
+}
+
+/**
+ * `mine`: the message is the owner's own. Nothing for a message whose id cannot be referred to. `line` stands beside the button, in
+ * its row, so one that arrives later moves nothing. `topic`: the one task the whole message is about.
+ */
+export function ReplyButton({ chat, message: m, mine, line, topic }: { chat: string; message: Source; mine: boolean; line?: ReactNode; topic?: Topic }) {
+  const id = m.mid ?? m.id;
+  const side = mine ? "self-end" : "self-start";
+  if (!canReplyTo(id)) return line ? <div className={`flex min-w-0 max-w-full ${side}`}>{line}</div> : null;
+  const button = <Pick chat={chat} to={{ id, mine, at: sentAt(m), text: m.text }} topic={topic} className={line ? "flex-none" : `${IN_GAP} ${side}`} />;
   if (!line) return button;
   return <div className={`${IN_GAP} ${side} flex max-w-full min-w-0 items-center gap-1 ${mine ? "" : "flex-row-reverse"}`}>{line}{button}</div>;
 }
 
-export function ReplyStrip({ chat, name }: { chat: string; name: string }) {
+/** Reply to one task's part of an answer about several; `text` is that part. */
+export function ReplyPartButton({ chat, message: m, topic, text }: { chat: string; message: Source; topic: Topic; text: string }) {
+  const id = m.mid ?? m.id;
+  return canReplyTo(id) ? <Pick chat={chat} to={{ id, mine: false, at: sentAt(m), text: m.text, part: text }} topic={topic} className={`${IN_GAP} self-end`} /> : null;
+}
+
+/** `topics`: the requests the page knows, for the name of the one he replies about. */
+export function ReplyStrip({ chat, name, topics }: { chat: string; name: string; topics?: readonly Topic[] }) {
   const ref = useReply(chat);
   const readOnly = useWriteMode() === false; // the chat hides the Reply buttons there; one kept from before must not show either
   if (readOnly || !ref) return null;
@@ -72,10 +88,12 @@ export function ReplyStrip({ chat, name }: { chat: string; name: string }) {
     drop();
   };
   const to = ref.mine ? t.yours : name;
+  const { task } = ref;
+  const topic = task === undefined ? undefined : topicOfStep(topics, String(task));
   return (
-    <div role="group" aria-label={`${t.strip} ${to}`} onKeyDown={onKey} className="flex min-w-0 items-center gap-1">
+    <div role="group" aria-label={`${t.strip} ${to}${task === undefined ? "" : `, ${replyTaskName(task, topic)}`}`} onKeyDown={onKey} className="flex min-w-0 items-center gap-1">
       <p className="min-w-0 flex-1 truncate border-l-2 pl-2.5 text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">{t.strip} {to}:</span> {previewWords(ref.part ?? ref.text)}
+        <span className="font-medium text-foreground">{t.strip} {to}:</span>{task !== undefined && <> <ReplyTask task={task} topic={topic} className="inline-flex max-w-1/2 align-bottom" /></>} {previewWords(ref.part ?? ref.text)}
       </p>
       <Tooltip side="top" content={t.never}>
         <button type="button" onClick={drop} aria-label={t.never} className={`inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 ${TOUCH}`}>

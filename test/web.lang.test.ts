@@ -750,6 +750,7 @@ describe("translated files", () => {
     expect(found(`Row.displayName = "Project Row"; class E extends Error { constructor() { super(); this.name = "FilesError"; } } row.title = "Row title";`)).toEqual(["Row title"]);
     expect(found(`const h = { "Content-Type": type, ...{ "X-CM-Token": token } }; const s = on ? "Read-Only" : "Can Edit";`)).toEqual(["Can Edit", "Read-Only"]);
     expect(found(`export const get = <T>(path: string): Promise<T> => apiJson<T>("GET", path); const why = "Could not read it";`)).toEqual(["Could not read it"]);
+    expect(found(`const Page = lazyPage("MineDialog", () => import("@/x.tsx").then((m) => m.MineDialog)); const why = "Could not open it";`)).toEqual(["Could not open it"]);
     expect(() => shownStrings("const = <<")).toThrow();
   });
   test("a quote inside a regular expression after an arrow or a block is not the start of a string", () => {

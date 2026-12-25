@@ -1,5 +1,7 @@
 import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
 import { MousePointer2, X } from "lucide-react";
+import type { Topic } from "../../board/board.types.ts";
+import { ReplyTask, replyTaskName } from "@/components/reply.task.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { askLocate } from "@/lib/chat.locate.ts";
 import { gist, previewWords } from "@/lib/chat.reply.ts";
@@ -81,26 +83,30 @@ function QuoteBack({ quote, find }: { quote: string; find: string }) {
   return <button type="button" onClick={go} aria-label={SAY().quoted(quote)} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
 
-/** The message he replied to, over his own words; on a chat page a button to it. */
-function RepliedTo({ reply }: { reply: ReplyQuote }) {
+/** The message he replied to and the task it is about, over his own words; on a chat page a button to it, or to the part he replied to. */
+function RepliedTo({ reply, topic }: { reply: ReplyQuote; topic: Topic | undefined }) {
+  const { task } = reply;
   const t = SAY();
   const look = "mb-1.5 block w-full border-l-2 pl-2.5 text-left text-sm text-muted-foreground";
   const body = (
     <>
       <span className="block text-xs font-medium">{reply.mine ? t.ownMessage : t.managerMessage}</span>
+      {task !== null && <ReplyTask task={task} topic={topic} className="text-xs" />}
       <span className="line-clamp-3">{previewWords(reply.quote)}</span>
     </>
   );
   if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span data-reply-to={reply.id} className={look}>{body}</span>;
-  const go = () => askLocate({ kind: "msg", id: reply.id, words: reply.quote });
-  return <button type="button" data-reply-to={reply.id} onClick={go} aria-label={t.toMessage(previewWords(reply.quote).slice(0, NAMED_CHARS))} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
+  const go = () => askLocate({ kind: "msg", id: reply.id, words: reply.quote, ...(reply.part && task !== null && { task }) });
+  const name = `${task === null ? "" : `${replyTaskName(task, topic)}: `}${previewWords(reply.quote).slice(0, NAMED_CHARS)}`;
+  return <button type="button" data-reply-to={reply.id} onClick={go} aria-label={t.toMessage(name)} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
 
 /**
  * A sent message's text: a reply shows what it answers, a leading quote from the chat links back to its place (not when
  * `unlinked`: a message still on its way has no place yet), a trailing pointing line is a quiet chip; `children` renders the words.
+ * `topic`: the task a reply is about (`repliedTopic`); without it the reply shows the task's number.
  */
-export function SentText({ text, unlinked, children }: { text: string; unlinked?: boolean; children: (words: string) => ReactNode }) {
+export function SentText({ text, topic, unlinked, children }: { text: string; topic?: Topic; unlinked?: boolean; children: (words: string) => ReactNode }) {
   const { text: said, pointing } = splitPointing(text);
   const { reply, text: own } = splitReply(said);
   const quoted = reply || unlinked ? null : splitQuote(said);
@@ -108,7 +114,7 @@ export function SentText({ text, unlinked, children }: { text: string; unlinked?
   if (!pointing && !quoted && !reply) return <>{children(text)}</>;
   return (
     <>
-      {reply && <RepliedTo reply={reply} />}
+      {reply && <RepliedTo reply={reply} topic={topic} />}
       {quoted && <QuoteBack quote={quoted.quote} find={quoted.find} />}
       {rest && children(rest)}
       {pointing && <Pointed pointing={pointing} />}

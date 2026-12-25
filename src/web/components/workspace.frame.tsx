@@ -123,7 +123,7 @@ export function WorkspaceFrame({ rail, title, project, onRename, chat, newChatHr
   const readable = useWriteMode() === true;
   const [mineOf, setMineOf] = useState<string>();
   const tray = useChatTray({
-    managers, chat:chat ? at : undefined, root: parseHash(newChatHref).params.get("root") ?? undefined, composerId: COMPOSER_ID,
+    managers, chat: chat ? at : undefined, root: parseHash(newChatHref).params.get("root") ?? undefined, composerId: COMPOSER_ID,
     hrefFor: (root, id) => hashHref("/workspace", { root, chat: id }),
   });
   return (
