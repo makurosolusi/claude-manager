@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
@@ -8,8 +8,13 @@ import { chatToOpen, rememberChat } from "../src/web/lib/workspace.sidebar.last.
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { buildSidebar, NO_FILTERS } from "../src/web/lib/workspace.sidebar.model.ts";
 import { DEFAULT_PREFS, parsePrefs } from "../src/web/lib/workspace.sidebar.use.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { LIMITS } from "../src/server/workspace.sidebar.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+
+// The rail's static render opens the shared socket and runs no effect that would close it: left open, its retry
+// throws "location is not defined" inside whichever later file answers /api/session.
+afterAll(closeManagersSocket);
 
 const noop = () => {};
 const NOW = Date.parse("2026-12-06T12:00:00Z");

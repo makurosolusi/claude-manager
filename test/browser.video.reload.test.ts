@@ -3,6 +3,7 @@ import { browserApiDeps, browserModule } from "../src/server/browser.api.ts";
 import type { WriteSession } from "../src/server/write.guard.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { findVideo, resetVideo, videoState } from "../src/web/lib/video.widget.ts";
+import { start as startPage, type PageServer } from "./browser/page.server";
 import { makeRig, type Rig } from "./browser/session.deps";
 import { useTempHome } from "./test.home.ts";
 
@@ -14,24 +15,27 @@ const SESSION: WriteSession = { token: "k".repeat(64), readOnly: false };
 const BASE = "http://127.0.0.1:4567";
 
 let rig: Rig;
+let local: PageServer;
 const savedDeps = browserApiDeps.deps;
 const savedFetch = globalThis.fetch;
 
-beforeEach(() => {
+beforeEach(async () => {
   rig = makeRig();
+  local = await startPage();
   const real = rig.deps.run;
-  // No test may load a real site, and the fake has no viewport.
+  // No test may load a real site, and the fake has no viewport. It fetches what it opens, so not about:blank (Linux refuses it).
   rig.deps.run = async (argv, stdin) =>
-    argv.includes("viewport") ? { code: 0, out: "", err: "" } : real(argv.map((a) => (a.startsWith("https://") ? "about:blank" : a)), stdin);
+    argv.includes("viewport") ? { code: 0, out: "", err: "" } : real(argv.map((a) => (a.startsWith("https://") ? `${local.url}/account` : a)), stdin);
   browserApiDeps.deps = () => rig.deps;
   resetVideo();
   resetSession();
 });
-afterEach(() => {
+afterEach(async () => {
   globalThis.fetch = savedFetch;
   browserApiDeps.deps = savedDeps;
   resetVideo();
   resetSession();
+  await local.stop();
   rig.stop();
 });
 
