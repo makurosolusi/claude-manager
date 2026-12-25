@@ -51,7 +51,8 @@ function host(o: Opts) {
   const port = memPort(o.conns ?? []);
   const timers: (() => void)[] = [];
   const manual = { set: (fn: () => void) => (timers.push(fn), fn), clear: (h: unknown) => void (timers.includes(h as () => void) && timers.splice(timers.indexOf(h as () => void), 1)) };
-  const turns = new ConnectionFailover({ registry: s.reg, port, log: (l) => log.push(l), notify: () => undefined, announce: () => undefined, now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
+  const notices: string[] = [];
+  const turns = new ConnectionFailover({ registry: s.reg, port, log: (l) => log.push(l), notify: () => undefined, announce: (e) => void notices.push(e.kind), now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
   if (o.conns) {
     s.reg.useConnections(port);
     turns.useKept({ keeps: (id) => s.reg.keepsRefused(id), send: async (id) => (await s.reg.resume(id), s.reg.resendRefused(id)) });
@@ -76,7 +77,7 @@ function host(o: Opts) {
     if (log.slice(logged).some((l) => l.includes("; condensing its memory"))) await s.until(() => (compacts() > before ? true : undefined), "the condensing");
   };
   const logged = (text: string, n = 1) => s.until(() => (log.filter((l) => l.includes(text)).length >= n ? true : undefined), text);
-  return { ...s, goOn, db, log, file, saved, phone, relay, port, failover: turns, fire, quota,lines, compacts, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, "") };
+  return { ...s, goOn, db, log, file, saved, phone, relay, port, notices, failover: turns, fire, quota,lines, compacts, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, "") };
 }
 
 /** A host and what a test does with its chat `id`. */

@@ -205,18 +205,6 @@ describe("a refusal that cannot be about size", () => {
     expect(s.log.some((l) => l.includes("resent its last turn on the next connection"))).toBe(true);
   }, 20_000);
 
-  test("helpers stopped by a refusal switch are named to the chat with the message", async () => {
-    const s = await chat({ conns: two() });
-    await send(s, "HELPER");
-    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "the turn that left a helper");
-    s.quota("tok-aa");
-    await send(s, MSG);
-    await delivered(s);
-    const sent = s.lines().slice(1);
-    expect(sent.filter((l) => l === MSG)).toHaveLength(2);
-    expect(sent.join("\n")).toContain("coder");
-  }, 15_000);
-
   test("an app turn that was never read is not shortened to the line about one above", async () => {
     const s = await chat({});
     const turn = (text: string) => ({ uuid: crypto.randomUUID(), of: [], text, app: true });

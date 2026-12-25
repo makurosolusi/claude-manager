@@ -56,6 +56,10 @@ const SMALL_SHARE = 0.5;
 /** Rough size of waiting text, which the last count does not hold yet. */
 const CHARS_PER_TOKEN = 4;
 
+/** A helper or a background shell of the chat still works: stopping the chat would cost that work. */
+export const stillWorks = (reg: ManagerRegistry, id: string): boolean =>
+  reg.workNow(id).shells.length > 0 || reg.workerList(id).some((w) => w.status === "running" || w.status === "stopping");
+
 /** What only the host's task store knows (chat.next.ts gives it at start). */
 export interface CondenseDesk { db: Database }
 /** What the registry tells the condenser. */
@@ -231,7 +235,7 @@ export class Condenser implements CondenseHooks {
   }
 
   /** Not about size, or condensing is no help: the connection failover switches or waits and sends it; without one it waits here and goes as it is. */
-  private async elsewhere(id: string, why = "not about size"): Promise<"done" | "busy"> {
+  private async elsewhere(id: string, why = "not about size"): Promise<"done" | "busy" | "stopped"> {
     const { reg, log } = this.d;
     await Promise.resolve(); // the refused turn is still being recorded
     const k = reg.repairOf(id);
@@ -243,12 +247,21 @@ export class Condenser implements CondenseHooks {
       log(`manager ${id}: ${await reg.resendRefused(id)} refused message(s) sent again`);
       return "done";
     }
+    // The switch stops the chat: it waits for the work to end, and that uses up no round.
+    if (reg.refusalRoute() && stillWorks(reg, id)) {
+      reg.noteRepair(id, { away: "gone" });
+      const waiting = `${REFUSED} Your message is kept; it goes when the running work is done`;
+      if (reg.list().find((m) => m.id === id)?.lastError?.message !== waiting) this.tell(id, waiting, "ignore");
+      return "busy";
+    }
     const tokens = reg.condenseTokens(id) ?? "unknown";
+    const failed = k.failed + 1; // read now: noting it changes `k`
     reg.shortenRefused(id);
-    reg.noteRepair(id, { away: "gone", failed: k.failed + 1, at: this.now() + QUIET_MS });
+    reg.noteRepair(id, { away: "gone", failed, at: this.now() + QUIET_MS });
     const moved = !!reg.refusalRoute()?.refused(id);
     log(`manager ${id}: refused as too long, ${why} (known tokens ${tokens}, small under ${this.smallUnder(id)}); ${moved ? "connection failover" : "waiting to send it again"}`);
     if (!moved) {
+      if (failed >= REPAIRS_MAX) return "stopped"; // no try is left, so none is promised
       reg.noteRepair(id, { away: "wait" });
       this.tell(id, `${REFUSED} Your message is kept; the app waits and sends it again by itself`, "ignore");
     }

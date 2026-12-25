@@ -4,6 +4,7 @@ import { TITLE_RANK } from "../server/chat.title.ts";
 import { answerSending, answerUnderway, moveOpenWork, openWorkOf, type OpenWork } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { withoutKeptMark } from "./host.condense.ts";
+import { stillWorks } from "./host.condenser.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
@@ -39,9 +40,10 @@ export function openWorkNote(w: OpenWork): string {
 /** Why this chat can't go on elsewhere right now, in words for the owner; null = it can. */
 function notNow({ reg, db }: NextDeps, rec: ManagerRecord): string | null {
   if (rec.mode !== "chat" || rec.unattended) return "Only a chat can go on in a new chat.";
-  const running = reg.workNow(rec.id).shells.length > 0 || reg.workerList(rec.id).some((w) => w.status === "running" || w.status === "stopping");
   // A chat without a process does nothing; one with a process must be done with everything, or it would be done twice.
-  if (running || reg.approvalsOf(rec.id).length || (rec.pid !== null && !reg.quietChild(rec.id)) || rec.resumeAt) return "It is still working. Go on in a new chat when it is done.";
+  // One parked until a connection answers can be left: nothing of it runs meanwhile.
+  const due = rec.resumeAt && rec.exit?.reason !== "connection";
+  if (stillWorks(reg, rec.id) || reg.approvalsOf(rec.id).length || (rec.pid !== null && !reg.quietChild(rec.id)) || due) return "It is still working. Go on in a new chat when it is done.";
   if (answerUnderway(db, rec.id)) return ANSWER_UNDERWAY;
   return rec.noteImages?.length ? "A message with pictures still waits for it. Resume this chat first." : null;
 }

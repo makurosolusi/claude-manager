@@ -78,7 +78,16 @@ export class ConnectionFailover {
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent, park: (job: Job, until: string | null) => this.parking.park(job, until) };
-    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => (job.refused && this.kept?.keeps(job.id) ? this.resumeKept(job) : resumeJob(resume, job)).finally(() => this.handling.delete(job.id)) });
+    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => (this.leftBehind(job.id) ? Promise.resolve() : job.refused && this.kept?.keeps(job.id) ? this.resumeKept(job) : resumeJob(resume, job)).finally(() => this.handling.delete(job.id)) });
+  }
+
+  /** True when `id` went on in a new chat: it is not started again, and shows no resume time. */
+  private leftBehind(id: string): boolean {
+    const rec = this.d.registry.list().find((m) => m.id === id);
+    if (!rec?.continuedIn) return false;
+    // Stopping a chat without a process only drops its resume time.
+    if (rec.pid === null) void this.d.registry.stop(id, "connection").catch((err: unknown) => this.d.log(`manager ${id}: clearing its resume time failed: ${msg(err)}`));
+    return true;
   }
 
   /** True while `id` waits for a connection with a send the host promised: the owner's later messages wait behind it. */
@@ -354,7 +363,7 @@ export class ConnectionFailover {
     const pick = this.notices.usable(port.pick(at, { fromTop: true, skipSame: entry, avoid: this.avoid(id, rec.model) })); // a duplicate of the route fails alike
     const to = pick.entry;
     if (marked || (!failure && first && to)) this.notices.emit({ kind: marked && (f.why === "rejected" || f.why === "out of balance") ? "dead" : this.notices.toTop(to, entry.id) ? "back-to-primary" : "switch", cause: f.cause, from: f.from, to: to ? this.notices.ref(to) : null, ...this.notices.moved(entry.id), ...(f.limit?.busy ? { busy: true } : {}), ...(f.limit?.usedPct !== undefined ? { usedPct: f.limit.usedPct } : {}) });
-    if (!to) this.notices.allOut(f.from, f.cause, entry.id);
+    if (!to && !f.refused) this.notices.allOut(f.from, f.cause, entry.id); // one chat's refusal says nothing about the rest
     this.move(id, rec, { ...f, to, waitUntil: pick.waitUntil });
   }
 
