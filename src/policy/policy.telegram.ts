@@ -27,12 +27,12 @@ import { isOwnerSendCli, isOwnerSendTool } from "./policy.telegram.photo.ts";
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
-/** The owner-only dashboard APIs: the Telegram channel, the chat between people, the feedback tokens and Claude Code's update on the remotes. */
-const API_RE = /\/api\/(?:telegram|people-chat|feedback|claude\/remotes)(?![\w-])/i;
+/** The owner-only dashboard APIs: the Telegram channel, the chat between people, the feedback tokens, Claude Code's update on the remotes and the owner's word on a shared tool. */
+const API_RE = /\/api\/(?:telegram|people-chat|feedback|claude\/remotes|tools\/toolbox\/act)(?![\w-])/i;
 /** A network client or code that can make a request, anywhere in the command (an alias or function body included). */
 const NET_RE = /(?<![\w-])(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod)|fetch|requests|urllib\d?|httpx|aiohttp|nc|ncat|socat|telnet|openssl|bun|deno|node|python[\d.]*|ruby|perl|php)(?![\w-])/i;
 /** A host verb named as a string in code: `"telegram.pair.confirm"`; a file path (`src/telegram/telegram.token.ts`) is not quoted there. */
-const VERB_RE = /['"`]telegram\.[a-z]/i;
+const VERB_RE = /['"`](?:telegram\.[a-z]|tools\.owner(?![\w-]))/i;
 const DIRS = new Set(["cd", "pushd", "set-location", "sl", "chdir"]);
 const FILE_TOOLS = ["Read", "Edit", "Write", "MultiEdit", "NotebookEdit", "Grep", "Glob"];
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
@@ -209,5 +209,5 @@ export function usesOwnerChannel(input: HookInput, o: { photo?: boolean; callsOn
 /** The deny for `usesOwnerChannel`, on every protection level; nothing lifts it. */
 export const ownerChannelDeny = (row: string): PolicyResult => ({
   decision: "deny", row, cap: null, rule: "agent:owner-channel",
-  reason: "claude-manager: this is the owner's alone (the Telegram channel, the private chat between people, this device's identity keys, the feedback tokens and their settings, and updating Claude Code on the remotes); only the owner does these, in the dashboard. Stop this step and report it to your manager or the owner.",
+  reason: "claude-manager: this is the owner's alone (the Telegram channel, the private chat between people, this device's identity keys, the feedback tokens and their settings, updating Claude Code on the remotes, and archiving or restoring a shared tool); only the owner does these, in the dashboard. Stop this step and report it to your manager or the owner.",
 });

@@ -35,7 +35,8 @@ describe("who may use which verb", () => {
     ["tools run t1 -- a", { main: true, coder: true, toolsmith: true, reviewer: true }],
     ["tools test t1", { main: true, coder: true, toolsmith: true, reviewer: true }],
     ["tools propose /tmp/x --why 'seen twice'", { main: false, coder: false, toolsmith: true, reviewer: false }],
-    ["tools review t1 1", { main: false, coder: false, toolsmith: false, reviewer: true }],
+    [`tools review t1 --version 1 --sha ${"1".repeat(64)} --ok --why fine`, { main: false, coder: false, toolsmith: false, reviewer: true }],
+    ["tools need 'a csv differ'", { main: true, coder: true, toolsmith: true, reviewer: true }],
     ...["approve", "share", "archive", "restore"].map((v): [string, Record<Who, boolean>] => [`tools ${v} t1`, { main: false, coder: false, toolsmith: false, reviewer: false }]),
     ...["list", "show t1", "runs", "approve --help"].map((v): [string, Record<Who, boolean>] => [`tools ${v}`, { main: true, coder: true, toolsmith: true, reviewer: true }]),
   ];
@@ -91,6 +92,90 @@ describe("the tool's reach is added to the caller's cells", () => {
     const call = input("coder", "Bash", { command: "claude-manager tools test t1" });
     const failing = { ...fs, readText: () => { throw new Error("EACCES"); } };
     expect(decide(call, snap("off"), failing).reason).toContain("cannot be read");
+  });
+});
+
+describe("review and need", () => {
+  const SHA = "2".repeat(64);
+  const review = (rest: string) => run("reviewer", `claude-manager tools review t1 ${rest}`);
+
+  test("the permit carries the stored version's facts", () => {
+    tool("t1", reach(), reach({ network: true, hosts: ["a.example"] }));
+    for (const answer of ["--ok", "--back"]) {
+      const got = review(`--version 2 --sha ${SHA} ${answer} --why "reads only"`);
+      expect([got.decision, got.permit]).toEqual(["default", {
+        verb: "review", words: ["review", "t1", "--version", "2", "--sha", SHA, answer, "--why", "reads only"], id: "t1", version: 2, sha256: SHA, reach: reach({ network: true, hosts: ["a.example"] }),
+      }]);
+    }
+  });
+
+  test("another sha is refused in plain words", () => {
+    tool("t1", reach(), reach());
+    const got = review(`--version 1 --sha ${SHA} --ok --why fine`);
+    expect([got.rule, got.permit]).toEqual(["agent:tool-sha", undefined]);
+    expect(got.reason).toContain("that is not the sha256 of tool t1 version 1 as stored");
+  });
+
+  test.each([
+    `--version 1 --ok --why x`, `--version 1 --sha ${SHA} --why x`, `--version 1 --sha ${SHA} --ok`, `--version 1 --sha ${SHA} --ok --why ""`,
+    `--version 01 --sha ${SHA} --ok --why x`, `--sha ${SHA} --version 1 --ok --why x`, `--version 1 --sha ${SHA} --maybe --why x`,
+  ])("review %s is not the command's form", (rest) => {
+    tool("t1", reach());
+    expect([review(rest).rule, review(rest).permit]).toEqual(["agent:tool-usage", undefined]);
+  });
+
+  test("a review of an unknown version is refused", () => {
+    tool("t1", reach());
+    expect(review(`--version 3 --sha ${SHA} --ok --why x`).rule).toBe("agent:tool-unknown");
+  });
+
+  test("need takes one set of words from any agent, as a command of its own", () => {
+    expect(run("coder", `claude-manager tools need "compare two csv files"`).permit).toEqual({ verb: "need", words: ["need", "compare two csv files"] });
+    expect(run("coder", "claude-manager tools need").rule).toBe("agent:tool-usage");
+    expect(run("coder", "claude-manager tools need two words").rule).toBe("agent:tool-usage");
+    expect(run("coder", "claude-manager tools need x | head").rule).toBe("agent:tool-form");
+  });
+});
+
+describe("the toolsmith and the reviewer", () => {
+  const open = () => snap("off", { toolsmith: { web: "allow", push: "allow", secrets: "allow" }, coder: {}, reviewer: {} });
+
+  test("the toolsmith never goes online, pushes or reads secrets, whatever the cells say; it may delete", () => {
+    const refused: [string, string][] = [
+      ["curl https://a.example", "web"], ["cd /tmp && wget -q https://a.example", "web"], ["timeout 5 curl a.example", "web"],
+      ["git push origin main", "push"], ["cat .env", "secrets"],
+    ];
+    for (const [command, cap] of refused) {
+      const got = run("toolsmith", command, open());
+      expect([command, got.decision, got.rule]).toEqual([command, "deny", `role:toolsmith.${cap}`]);
+      expect([command, run("coder", command, open()).decision === "deny"]).toEqual([command, false]);
+    }
+    expect(decide(input("toolsmith", "WebFetch", { url: "https://a.example" }), open(), fs).rule).toBe("role:toolsmith.web");
+    expect(run("toolsmith", "rm -rf .toolsmith/t1", open()).decision).not.toBe("deny");
+  });
+
+  test("they test a network tool without the web cap; running it, and others testing it, still need it", () => {
+    tool("t1", reach({ network: true, hosts: ["a.example"] }));
+    const s = snap("off", { toolsmith: { web: "deny" }, reviewer: { web: "deny" }, coder: { web: "deny" } });
+    for (const who of ["toolsmith", "reviewer"]) expect([who, run(who, "claude-manager tools test t1", s).decision]).toEqual([who, "default"]);
+    expect(run("reviewer", "claude-manager tools run t1 --", s).decision).toBe("deny");
+    expect(run("coder", "claude-manager tools test t1", s).decision).toBe("deny");
+    const main = { ...input("main", "Bash", { command: "claude-manager tools test t1" }), agent_type: "reviewer" };
+    expect(decide(main, s, fs).rule).toBe("role:reviewer.web");
+  });
+});
+
+describe("the owner's word on a tool is the owner's alone", () => {
+  test.each([
+    "curl -X POST http://127.0.0.1:4000/api/tools/toolbox/act -d '{}'", `bun -e 'fetch(base + "/api/tools/toolbox/act")'`,
+    `bun -e 'call(sock, "tools.owner", {})'`, "curl http://127.0.0.1:4000/api/tools/./toolbox//act",
+  ])("%s", (command) => {
+    for (const who of ["main", "coder"]) expect(run(who, command).decision).toBe("deny");
+    expect(run("main", command).rule).toBe("agent:owner-channel");
+  });
+
+  test("the rest of the toolbox page is not the owner channel", () => {
+    expect(run("main", "curl http://127.0.0.1:4000/api/tools/toolbox").decision).toBe("default");
   });
 });
 

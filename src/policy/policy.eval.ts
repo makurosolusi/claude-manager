@@ -18,6 +18,7 @@ import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath, readsVaultAfterCd } from "./policy.vault.ts";
 import { forgesOwnerRule, ownerRuleDeny } from "./policy.brain.ts";
 import { isToolStore, judgeToolbox, shellWritesStore, storeDeny } from "./policy.toolbox.ts";
+import { fetchesWeb } from "./policy.toolbox.verbs.ts";
 import { answersApproval, changesProtection, deletesFolder, isBrainStore, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
@@ -36,6 +37,8 @@ export const TOOL_CAP: Record<string, Capability> = {
 export const SHELL_TOOLS: readonly string[] = ["Bash", "Monitor", "PowerShell"];
 const PATH_FIELDS = ["file_path", "notebook_path", "path"];
 const GIT_LOCAL = ["add", "commit", "switch", "checkout", "restore", "stash", "branch"];
+/** The toolsmith only writes small tools: these are refused whatever the owner's cells say. */
+const TOOLSMITH_NEVER: readonly Capability[] = ["web", "push", "secrets"];
 /** The strictest cap of a call wins. */
 const RANK: Record<Decision, number> = { allow: 0, default: 1, ask: 2, deny: 3 };
 const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the owner for", deny: "may not use", default: "" };
@@ -198,6 +201,10 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   let caps: Capability[];
   try {
     caps = touches(input, snap, fs);
+    if (row === "toolsmith") {
+      const never = fetchesWeb(input) ? "web" : TOOLSMITH_NEVER.find((c) => caps.includes(c));
+      if (never) return { decision: "deny", row, cap: never, rule: `role:${row}.${never}`, reason: `claude-manager: the toolsmith never uses ${never}: it only writes small tools from what is in the project. Go on without it, or report the need to your manager.` };
+    }
     if (toolbox) caps.push(...toolbox.caps); // the tool's declared reach on top of the caller's own shell
   } catch (err) {
     // A broken check decides nothing, except an owner Deny that needs no check.

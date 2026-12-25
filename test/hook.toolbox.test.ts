@@ -37,7 +37,28 @@ test("an ask writes one too; the main session is its own manager", async () => {
   setup("off", { main: { read: "ask" } });
   const out = await hook("claude-manager tools run t1 --");
   expect(out.stdout).toContain('"permissionDecision":"ask"');
-  expect(permits().map((p) => [p.managerId, p.agentId])).toEqual([["s1", undefined]]);
+  expect(permits().map((p) => [p.managerId, p.agentId, p.asked])).toEqual([["s1", undefined, true]]);
+});
+
+test("an asked permit is dropped at the same agent's next shell call, not by reads or another agent", async () => {
+  setup("off", { coder: { read: "ask" } });
+  const coder = { agent_id: "a1", agent_type: "coder" };
+  await hook("claude-manager tools run t1 --", coder);
+  const read = { tool_name: "Read", tool_input: { file_path: join(env.project, "x") }, ...coder };
+  await Promise.all([hook("", read), hook("", read)]);
+  await hook("ls", { agent_id: "a2", agent_type: "coder" });
+  await hook("ls", { session_id: "s2", ...coder });
+  expect(permits().map((p) => [p.agentId, p.asked])).toEqual([["a1", true]]);
+  await hook("bun refused.ts", coder);
+  expect(permits()).toEqual([]);
+});
+
+test("a permit on allow stays until claimed", async () => {
+  setup("off", { coder: { read: "allow" } });
+  const coder = { agent_id: "a1", agent_type: "coder" };
+  await hook("claude-manager tools run t1 --", coder);
+  await hook("ls", coder);
+  expect(permits().map((p) => [p.verb, p.asked])).toEqual([["run", undefined]]);
 });
 
 test("no permit for a deny, a free verb, another command or a broken input", async () => {

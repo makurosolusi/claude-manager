@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { argvHash, claimPermit, PERMIT_TTL_MS, type Permit, writePermit } from "../src/toolbox/toolbox.permit.ts";
+import { argvHash, claimPermit, dropAsked, PERMIT_TTL_MS, type Permit, writePermit } from "../src/toolbox/toolbox.permit.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -32,12 +32,27 @@ test("finding 7: a permit fits only the folder it was given in, however that fol
 });
 
 test.each(["id", "version", "sha256", "reach"] as const)("finding 8: a run or test without %s is no permit, a proposal needs none", (field) => {
-  for (const verb of ["run", "test"] as const) {
+  for (const verb of ["run", "test", "review"] as const) {
     writePermit(permit({ verb, [field]: undefined }));
     expect(claim()).toBeNull();
+    writePermit(permit({ verb }));
+    expect(claim()?.verb).toBe(verb);
   }
-  writePermit(permit({ verb: "propose", id: undefined, version: undefined, sha256: undefined, reach: undefined }));
-  expect(claim()?.verb).toBe("propose");
+  for (const verb of ["propose", "need"] as const) {
+    writePermit(permit({ verb, id: undefined, version: undefined, sha256: undefined, reach: undefined }));
+    expect(claim()?.verb).toBe(verb);
+  }
+});
+
+test("dropping takes only that caller's asked permits; an unclaimed one can be claimed until then", () => {
+  dropAsked("s", "a1");
+  writePermit(permit({ agentId: "a1", asked: true, argvHash: "one" }));
+  writePermit(permit({ agentId: "a1", argvHash: "two" }));
+  writePermit(permit({ asked: true, argvHash: "three" }));
+  writePermit(permit({ agentId: "a1", asked: true, argvHash: "four" }));
+  expect(claim("four")?.asked).toBe(true);
+  dropAsked("s", "a1");
+  expect([claim("one"), claim("two")?.argvHash, claim("three")?.argvHash]).toEqual([null, "two", "three"]);
 });
 
 test("the newest of two permits for one command goes first", () => {
