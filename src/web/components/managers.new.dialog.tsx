@@ -68,7 +68,7 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
     <form onSubmit={(e) => { e.preventDefault(); void run(null); }} className="flex flex-col gap-4">
       {loading ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>
         : <NewManagerFields values={values} projects={projects} onChange={(p) => setV((s) => ({ ...s, ...p }))}
-          division={<DivisionSelect choices={div.choices} value={div.value} onChange={div.set} disabled={busy} />} />}
+          division={div.value !== undefined ? <DivisionSelect choices={div.choices} value={div.value} onChange={div.set} disabled={busy} /> : undefined} />}
       {pinned && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} className="size-4" />

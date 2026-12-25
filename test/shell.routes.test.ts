@@ -129,7 +129,7 @@ test("an Indonesian owner reads the tabs, the strip link and the crumbs in Indon
   setCurrentLang("id");
   try {
     const items = NAV_GROUPS.flatMap((g) => g.items);
-    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Manager", "Agent", "Divisi", "Alat", "Pengingat", "Tugas terjadwal", "Catatan", "Ingatan","Ringkasan", "Proyek", "Sesi", "Komputer", "Jarak jauh"]);
+    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Manager", "Agen", "Divisi","Alat", "Pengingat", "Tugas terjadwal", "Catatan", "Ingatan","Ringkasan", "Proyek", "Sesi", "Komputer", "Jarak jauh"]);
     expect(items.find((i) => i.path === "/machine")!.action!.label).toBe("Hubungkan perangkat");
     expect(crumbs("/jobs/j1")).toEqual([{ label: "Tugas terjadwal", path: "/jobs" }, { label: "j1" }]);
     expect(crumbs("/faces")).toEqual([{ label: "Wajah bot" }]);

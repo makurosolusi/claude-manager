@@ -3,7 +3,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { HealthItem } from "../src/server/managers.types.ts";
+import { NewManagerFields } from "../src/web/components/managers.new.form.tsx";
+import { FIELDS_SAY } from "../src/web/components/managers.new.words.ts";
 import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
+import { Topbar } from "../src/web/components/shell.topbar.tsx";
 import { HostDownPanel } from "../src/web/components/managers.states.tsx";
 import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
 import type { Range } from "../src/web/lib/range.ts";
@@ -27,6 +30,23 @@ describe("breadcrumb of a manager whose name is not known", () => {
       expect(html).toContain(">Manager</span>");
       expect(html).not.toContain(id);
     }
+  });
+});
+
+describe("menu button and new manager form", () => {
+  test("the menu button is named in the owner's language", () => {
+    setCurrentLang("id");
+    const html = renderToStaticMarkup(<Topbar route={{ path: "/", params: new URLSearchParams() }} range={"7d" as Range} meta={undefined} dataVersion={0} menuOpen={false} onMenu={noop} onSearch={noop} />);
+    expect(html).toContain('aria-label="Buka menu"');
+  });
+
+  test("without a division to pick, the dialog passes none, so the agent hint does not mention one", async () => {
+    // The dialog loads its choices over the network, so the condition is checked in its source.
+    const source = await Bun.file(new URL("../src/web/components/managers.new.dialog.tsx", import.meta.url)).text();
+    expect(source).toContain("division={div.value !== undefined ? <DivisionSelect");
+    const values = { choice: "/a", other: "", agent: "manager", prompt: "" };
+    expect(renderToStaticMarkup(<NewManagerFields values={values} projects={[]} onChange={noop} />)).not.toContain(FIELDS_SAY().agentHint("manager"));
+    expect(renderToStaticMarkup(<NewManagerFields values={values} projects={[]} onChange={noop} division="x" />)).toContain(FIELDS_SAY().agentHint("manager"));
   });
 });
 
