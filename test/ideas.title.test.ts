@@ -4,7 +4,14 @@ import { IDEA_TITLE_MAX, ideaTitle, saysMore } from "../src/ideas/ideas.title.ts
 describe("ideaTitle", () => {
   test.each([
     ["pada bagian ide harusnya bisa diberikan title otomatis yang mudah dikenali daripada hanya 'Ide · 1', lalu saat edit tidak bisa menambah gambar, harusnya bisa, namanya juga edit",
-      "Pada bagian ide harusnya bisa diberikan title otomatis yang…"],
+      "Ide: title otomatis yang mudah dikenali"],
+    ["pada bagian ide harunya bisa diberikan title otomatis yang mudah dikenali daripada hanya ide 1 , lalu saat edit tidak bisa menambah gambar", "Ide: title otomatis yang mudah dikenali"],
+    ["lalu di widget card aku melihat beberapa menggunakan tombol yang besar menurutku itu kurang sesuai", "Widget card: beberapa menggunakan tombol yang besar"],
+    ["pada koneksi yang di pause harusnya diberikan penanda pembeda yang mudah dikenali , dari background", "Pada koneksi yang di pause harusnya diberikan penanda…"],
+    ["on the reports page, please add a dark mode so that nights are easier", "Reports page: add a dark mode"],
+    ["di halaman utama ada tiga kartu yang sama", "Di halaman utama ada tiga kartu yang sama"],
+    ["tambahkan filter pada daftar laporan bulanan milik semua divisi kantor yang lama", "Tambahkan filter pada daftar laporan bulanan milik semua…"],
+    ["tampilkan ringkasan biaya untuk supaya mudah dibaca", "Tampilkan ringkasan biaya"],
     ["[Gambar 1] menurutku tombol simpan terlalu kecil di hp, tapi ini bisa dibesarkan", "Tombol simpan terlalu kecil di hp"],
     ["jujur, bagaimana agar notifikasi tidak terlalu ramai karena saya jadi terganggu", "Notifikasi tidak terlalu ramai"],
     ["tolong tambahkan mode gelap untuk halaman laporan", "Tambahkan mode gelap untuk halaman laporan"],

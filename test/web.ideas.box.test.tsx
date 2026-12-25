@@ -123,6 +123,29 @@ const close = async () => { flushSync(() => root!.unmount()); root = null; await
 const writes = () => calls.map((c) => `${c.method} ${c.path.replace("/api/ideas", "")}`);
 
 describe("the box hook-up", () => {
+  test("a picture pasted on an idea's edit form goes to that form, not into the message box", async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    let uploads = 0;
+    put("XMLHttpRequest", class { upload = {}; open() {} setRequestHeader() {} send() { uploads++; } });
+    const boxAdds: unknown[] = [];
+    await open({ attach: { add: (files: unknown) => { boxAdds.push(files); return []; } } });
+    await type("untouched");
+    await press(CLOSED);
+    await press("Edit");
+    const form = find((p) => p["data-own-drop"] === "");
+    const field = form.childNodes.find((c) => c.nodeName === "TEXTAREA")!;
+    Object.assign(field, { value: "text of idea-one1", selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {} });
+    // Every paste handler from the edit's text field outwards, as the browser's bubbling would reach them.
+    const path = (n: Node): Node[] | null => (n === field ? [n] : n.childNodes.reduce<Node[] | null>((hit, c) => hit ?? path(c)?.concat(n) ?? null, null));
+    const event = { clipboardData: { files: [new File(["x"], "shot.png", { type: "image/png" })], getData: () => "" }, preventDefault() {} };
+    for (const n of path(box as unknown as Node)!) flushSync(() => propsOf(n).onPaste?.(event));
+    await settle();
+    expect(uploads).toBe(1);
+    expect(boxAdds).toEqual([]);
+    expect(value()).toBe("untouched");
+    delete (globalThis as unknown as Record<string, unknown>).XMLHttpRequest;
+  });
+
   test("Ctrl+S saves the text and empties the box", async () => {
     await open();
     await type("a thought");
