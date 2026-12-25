@@ -1,1 +1,1 @@
-**A long message takes less room on a small phone.** On a low screen the message box in Workspace now stops growing sooner and scrolls. [Open Workspace](#/workspace)
+**Writing on a small phone has more room.** In Workspace on a low screen the message box, the Ideas list and Ask/Do take less height, Ideas closes after "Discuss now", and "Plain Claude" is no longer cut off. [Open Workspace](#/workspace)

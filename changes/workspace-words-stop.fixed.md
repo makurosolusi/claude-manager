@@ -1,0 +1,1 @@
+**Workspace speaks your language in more places.** Why a request is held and a few buttons and labels now follow your language, and "Your requests" no longer reports a failed check after you stop Claude yourself. [Open Workspace](#/workspace)
