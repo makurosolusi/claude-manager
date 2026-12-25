@@ -377,11 +377,15 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         />
         {/* One row or two, never a wrapped one (the cells below say where each group goes): from 64rem of box one row;
             narrower, the options and the text actions sit above the buttons. Under 26rem the switch moves up too.
-            Under 22rem options, switch and buttons each have a row: a full row spans the 1fr track, so it widens no button column. */}
+            Under 22rem options, switch and buttons each have a row: a full row spans the 1fr track, so it widens no button column.
+            A short window has no height for that: under 26rem the switch stands inside the options' own line (a second copy, one shown). */}
         <div data-composer-bar="" className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 gap-y-1 pt-1 pr-2 pb-2 pl-2 @max-[22rem]/box:gap-x-0 @[26rem]/box:gap-x-3 @[26rem]/box:pr-4">
           {/* Under 26rem the text actions take a line above the options: the buttons below do not move when it comes. */}
-          <div className="col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-5 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2">
-            <div className="flex min-w-0 flex-1 @max-[26rem]/box:flex-none">{options}</div>
+          <div className={"col-span-3 col-start-1 row-start-1 flex min-w-0items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-5 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2" + (short ? " @max-[26rem]/box:col-span-5" : "")}>
+            <div className="flex min-w-0 flex-1 items-center gap-1 @max-[26rem]/box:flex-none">
+              {options}
+              {short && allowQuestion && <div className="ml-auto flex-none @[26rem]/box:hidden"><AskSwitch question={question} onChange={setQuestion} /></div>}
+            </div>
             <div className="flex flex-none items-center justify-end gap-1 empty:hidden">
               {working && canAside && (
                 <Tooltip side="top" content={t.asideTip}>
@@ -418,7 +422,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
           </div>
           {allowQuestion && (
-            <div className="col-span-2 col-start-4 row-start-1 flex justify-end self-end @max-[22rem]/box:col-span-5 @max-[22rem]/box:col-start-1 @max-[22rem]/box:row-start-2 @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1">
+            <div className={"col-span-2 col-start-4 row-start-1 flex justify-end self-end @max-[22rem]/box:col-span-5 @max-[22rem]/box:col-start-1 @max-[22rem]/box:row-start-2 @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1" + (short ? " @max-[26rem]/box:hidden" : "")}>
               <AskSwitch question={question} onChange={setQuestion} />
             </div>
           )}

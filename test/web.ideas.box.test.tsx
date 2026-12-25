@@ -182,7 +182,17 @@ describe("a short window", () => {
     expect(propsOf(area()).className).not.toContain("max-h-[200px]");
   }));
 
-  test("the open idea list takes less of it", () => onShortWindow(async () => {
+  test("in a narrow box Ask/Do shares the options line instead of taking a row", () => onShortWindow(async () => {
+    await open({ allowQuestion: true, options: createElement("span", null, "OPTIONS") });
+    const classes = all().map((node) => String(propsOf(node).className ?? ""));
+    expect(classes.filter((c) => c.includes("@[26rem]/box:hidden"))).toHaveLength(1);
+    expect(classes.filter((c) => c.includes("@max-[26rem]/box:hidden"))).toHaveLength(1);
+    const line = find((p) => String(p.className).includes("@[26rem]/box:hidden"));
+    const host = all().find((node) => node.childNodes.includes(line))!;
+    expect(host.textContent).toStartWith("OPTIONS");
+  }));
+
+  test("the open idea list takes less of it",() => onShortWindow(async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open();
     await press("Ideas · 1");
