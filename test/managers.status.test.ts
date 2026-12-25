@@ -14,7 +14,7 @@ type Src = Parameters<typeof managerStatus>[0];
 const src = (status: ManagerStatus, over: Partial<Src> = {}): Src => ({ status, exit: null, lastEventAt: ago(5), createdAt: ago(60), ...over });
 const exit = (reason: ExitReason, over: { detail?: string; at?: string } = {}) => ({ code: 1, signal: null, at: ago(0), reason, ...over });
 /** The local "10:42" the row prints (managers.status.ts `clockOf`). */
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 
 describe("status vocabulary", () => {
   test("starting and working are info with no reason", () => {

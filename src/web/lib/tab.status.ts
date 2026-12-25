@@ -1,4 +1,5 @@
-import type { ManagerRow } from "../../server/managers.types.ts";
+import { words } from "../../lang/lang.ts";
+import type { ManagerRow }from "../../server/managers.types.ts";
 import type { NeedsState } from "./needs.store.ts";
 import { isWorking } from "./workspace.sidebar.model.ts";
 
@@ -26,8 +27,12 @@ export const tabState = (needs: Pick<NeedsState, "count" | "view">, managers: re
 /** Tab title: "! 3 need you · base", "(3) working · base", or the plain base when idle. */
 export function titleFor(s: TabStatus, base: string): string {
   const unread = s.unread ? `(${s.unread}) ` : "";
-  if (s.mode === "needs") return `${unread}! ${s.count} ${s.count === 1 ? "needs" : "need"} you · ${base}`;
+  if (s.mode === "needs") return `${unread}! ${TITLE_SAY().needs(s.count)} · ${base}`;
   if (s.mode === "unread") return `${unread}${base}`;
-  if (s.mode === "working") return `(${s.count}) working · ${base}`;
+  if (s.mode === "working") return `(${s.count}) ${TITLE_SAY().working} · ${base}`;
   return base;
 }
+const TITLE_SAY = words(
+  { needs: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`, working: "working" },
+  { needs: (n) => `${n} menunggu Anda`, working: "bekerja" },
+);

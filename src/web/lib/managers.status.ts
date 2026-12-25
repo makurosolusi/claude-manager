@@ -6,6 +6,7 @@ import type { Act } from "./act.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration, fmtInt, plural } from "./format.ts";
 import { crashWords, RESTART_SAY } from "./host.words.ts";
+import { clockAt } from "./workspace.dock.read.ts";
 
 // One status vocabulary for a manager row (docs/ux.md): label, tone and the reason line. Pure: `now` is passed in.
 
@@ -151,7 +152,7 @@ function exited(m: Source, now: number): RowStatus {
 export const runningOf = (list: readonly { status: string }[] | null | undefined): number => (list ?? []).filter((w) => w.status === "running" || w.status === "stopping").length;
 
 /** "10:42" local clock of an ISO time. */
-const clockOf = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clockOf = (iso: string): string => clockAt(Date.parse(iso));
 
 type TurnError = NonNullable<ManagerRecord["lastError"]>;
 

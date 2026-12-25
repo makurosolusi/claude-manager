@@ -2,7 +2,13 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import { ColumnMenu } from "../src/web/components/column.menu.tsx";
 import { liveColumns } from "../src/web/components/live.columns.tsx";
+import { managerFace } from "../src/web/components/managers.persona.ts";
+import { budgetLine, levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
+import { confirmWords } from "../src/web/lib/managers.actions.ts";
+import { managerStatus } from "../src/web/lib/managers.status.ts";
+import { titleFor } from "../src/web/lib/tab.status.ts";
 import { ReasonLine } from "../src/web/components/managers.cells.tsx";
 import { ManagerList } from "../src/web/components/managers.list.tsx";
 import type { RowCtl } from "../src/web/lib/managers.row.use.ts";
@@ -17,6 +23,35 @@ const list = () => {
   const [row] = unifiedRows({ managers: [rec], others: [], now: Date.parse("2026-11-28T10:06:00Z"), home: "/Users/dev" }).saved;
   return renderToStaticMarkup(<ManagerList rows={[row!]} caption="Saved" canWrite ctl={{ busyId: null, pending: {}, health: noop } as unknown as RowCtl} ask={noop as never} health={{}} selfWork={{}} busyId={null} onContinue={noop} />);
 };
+
+describe("in Indonesian no English is left on the Managers page", () => {
+  const state = { limitTodayUsd: 0.5, spentTodayUsd: 2, at: "2026-11-28T10:00:00.000Z" } as never;
+
+  test("the View button of the Live sessions table and its menu", () => {
+    setCurrentLang("id");
+    const html = renderToStaticMarkup(<ColumnMenu columns={[]} onToggle={noop} density="compact" onDensity={noop} />);
+    for (const word of ["View", "Columns", "Density", "Compact", "Comfortable"]) expect(html).not.toContain(word);
+  });
+
+  test("the budget words", () => {
+    setCurrentLang("id");
+    expect(spentText(state)).toContain(" dari ");
+    expect(overrideLabel()).not.toContain("today");
+    expect(todayText(state)).toStartWith("Hari ini ");
+    expect(levelNote("paused")).toBe("Dijeda oleh anggaran");
+    expect(budgetLine({ enabled: false, dailyUsd: 5 } as never, state)).not.toContain("Budget is off");
+  });
+
+  test("the main agent, the tab title, the forget text and the clock", () => {
+    setCurrentLang("id");
+    expect(managerFace("coder", null).line).toBe("Agen utama");
+    expect(titleFor({ mode: "needs", count: 3 }, "cm")).toBe("! 3 menunggu Anda · cm");
+    expect(titleFor({ mode: "working", count: 2 }, "cm")).toBe("(2) bekerja · cm");
+    expect(confirmWords().forgetBody).toContain("di Sesi,");
+    const at = new Date(2026, 10, 28, 22, 5).toISOString();
+    expect(managerStatus({ status: "suspended", exit: { reason: "owner", at }, lastEventAt: at, createdAt: at }, Date.parse(at)).reason).toContain("sejak 22:05");
+  });
+});
 
 describe("live sessions table leaves room for the session title", () => {
   const s = { id: "abc", title: "Fix checkout", project_cwd: "/Users/dev/code/shop", model: "claude-opus-4-5", context_used: 10, context_window: 100, cost_usd: 1, last_ts: "2026-11-28T10:05:00.000Z" } as never;

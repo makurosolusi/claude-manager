@@ -49,7 +49,7 @@ const SAY = words(
       ? `Giliran saat ini berakhir dan ${fmtInt(n)} pembantu yang berjalan ikut berhenti. Anda bisa melanjutkannya nanti.`
       : "Giliran saat ini berakhir. Anda bisa melanjutkannya nanti."),
     forgetTitle: "Lupakan manager ini?",
-    forgetBody: "Menghentikannya bila sedang berjalan dan menghapusnya dari daftar ini, beserta pengaturan bawaan proyek dan izin sementara yang pernah diberikannya. Percakapannya tetap ada di Sessions, dan keputusan serta ingatan proyeknya disimpan.",
+    forgetBody: "Menghentikannya bila sedang berjalan dan menghapusnya dari daftar ini, beserta pengaturan bawaan proyek dan izin sementara yang pernah diberikannya. Percakapannya tetap ada di Sesi, dan keputusan serta ingatan proyeknya disimpan.",
     forgetLabel: "Lupakan manager", stopTitle: "Hentikan manager ini?", stopLabel: "Hentikan manager",
   },
 );

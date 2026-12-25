@@ -7,7 +7,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { LIST_POLL_MS } from "@/lib/managers.live.ts";
-import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, OVERRIDE_LABEL, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
+import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, overrideLabel, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
 import type { AttentionItem } from "@/lib/managers.attention.ts";
 
 export type HostState = "running" | "reconnecting" | "stopped";
@@ -31,7 +31,7 @@ function BudgetCell({ budget: b, canWrite }: { budget: BudgetCtl; canWrite: bool
       </span>
       <span className="flex flex-wrap items-center gap-x-3">
         <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs text-muted-foreground hover:text-foreground")}>{t.budgetSettings}</a>
-        {isPaused(level) && canWrite && <Button size="sm" variant="outline" disabled={b.busy} onClick={b.onOverride} className="max-sm:min-h-11">{OVERRIDE_LABEL}</Button>}
+        {isPaused(level) && canWrite && <Button size="sm" variant="outline" disabled={b.busy} onClick={b.onOverride} className="max-sm:min-h-11">{overrideLabel()}</Button>}
       </span>
       {b.error && <span role="alert" className="text-xs text-tone-danger-fg">{b.error}</span>}
     </div>

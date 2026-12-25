@@ -3,9 +3,11 @@ import { useEffect, useState } from "react";
 import { getJson } from "@/lib/api.client.ts";
 import { botIcon, botName, isDivisionManager, managerPersona } from "@/lib/bot.persona.ts";
 import { projectLabel } from "@/lib/managers.list.ts";
+import { words } from "../../lang/lang.ts";
 
 // Who a manager is, as people see it: the persona of its division's manager role (Max for Default), never a path or a session id.
 
+const PERSONA_SAY = words({ mainAgent: "Main agent" }, { mainAgent: "Agen utama" });
 const SUFFIX = "-manager";
 /** A folder privacy mode replaced with its `[path 1a2b3c4d]` name: never shown as a project. */
 const MASKED = /^\[path\b/;
@@ -37,7 +39,7 @@ export function managerFace(agent: string, project: string | null, teams: readon
   const role = managerRole(agent, teams);
   const isManager = role === "manager" || agent.endsWith(SUFFIX) || !!team;
   const teamName = team ? (team.implicit ? "Default" : team.name) : division ?? (agent === "manager" ? "Default" : null);
-  const what = isManager ? `${teamName && teamName !== "Default" ? `${teamName} manager` : "Manager"}` : "Main agent";
+  const what = isManager ? `${teamName && teamName !== "Default" ? `${teamName} manager` : "Manager"}` : PERSONA_SAY().mainAgent;
   if (project && MASKED.test(project)) project = null;
   // A division's manager goes by its own persona (name and face), so pass its agent name as the face role (BotIdentity and botIcon know it).
   const own = isDivisionManager(agent);

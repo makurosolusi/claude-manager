@@ -12,7 +12,20 @@ import { FAMILY_LABEL, modelFamily, type ModelFamily } from "./model.tier.ts";
 export interface BudgetCtl { state: BudgetState; busy: boolean; error: string | null; onOverride: () => void }
 
 export const BUDGET_ROUTE = "/settings/budget";
-export const OVERRIDE_LABEL = `+$${BUDGET_OVERRIDE_STEP_USD} today`;
+const BUDGET_SAY = words(
+  {
+    override: (usd: number) => `+$${usd} today`, of: (a: string, b: string) => `${a} of ${b}`, today: (spent: string) => `Today ${spent}`, paused: "Paused by budget",
+    off: (usd: string) => `Budget is off: nothing is paused. One notice a day once spend passes ${usd}.`,
+    badDaily: "Daily limit must be a number above 0.", badWeekly: "Weekly limit must be a number above 0, or empty for none.", badManager: "Manager limits must be numbers above 0, or empty for none.",
+  },
+  {
+    override: (usd) => `+$${usd} hari ini`, of: (a, b) => `${a} dari ${b}`, today: (spent) => `Hari ini ${spent}`, paused: "Dijeda oleh anggaran",
+    off: (usd) => `Anggaran mati: tidak ada yang dijeda. Satu pemberitahuan sehari bila biaya melewati ${usd}.`,
+    badDaily: "Batas harian harus angka di atas 0.", badWeekly: "Batas mingguan harus angka di atas 0, atau kosong bila tanpa batas.", badManager: "Batas manager harus angka di atas 0, atau kosong bila tanpa batas.",
+  },
+);
+/** The button that lifts today's pause. */
+export const overrideLabel = (): string => BUDGET_SAY().override(BUDGET_OVERRIDE_STEP_USD);
 export const LEVEL_TONE: Record<BudgetLevel, ToneKey> = { ok: "success", paused: "danger", runaway: "danger" };
 
 export const isPaused = (l: BudgetLevel): boolean => l === "paused" || l === "runaway";
@@ -20,7 +33,7 @@ export const isPaused = (l: BudgetLevel): boolean => l === "paused" || l === "ru
 export const levelFor = (s: BudgetState, managerId?: string): BudgetLevel => (managerId && s.perManager[managerId]?.level) || s.level;
 export const usedPct = (s: BudgetState): number => (s.limitTodayUsd > 0 ? Math.min(100, Math.round((s.spentTodayUsd / s.limitTodayUsd) * 100)) : 0);
 /** "$4.20 of $20.00", or "$4.20" without a daily limit. */
-export const spentText = (s: BudgetState): string => (s.limitTodayUsd > 0 ? `${fmtUsd(s.spentTodayUsd)} of ${fmtUsd(s.limitTodayUsd)}` : fmtUsd(s.spentTodayUsd));
+export const spentText = (s: BudgetState): string => (s.limitTodayUsd > 0 ? BUDGET_SAY().of(fmtUsd(s.spentTodayUsd), fmtUsd(s.limitTodayUsd)) : fmtUsd(s.spentTodayUsd));
 /** What all chats cost today, and when that was counted (ms). */
 export interface TodayCost { usd: number; limitUsd?: number; at: number }
 /** The budget page's own number; the limit only while it pauses (`enabled`), else it is a guide. */
@@ -37,15 +50,15 @@ const TODAY_SAY = words(
   { today: (usd: string, limit: string) => `today ${usd}${limit ? ` of ${limit}` : ""}` },
   { today: (usd, limit) => `hari ini ${usd}${limit ? ` dari ${limit}` : ""}` },
 );
-export const todayText =(s: BudgetState): string => `Today ${spentText(s)}`;
+export const todayText = (s: BudgetState): string => BUDGET_SAY().today(spentText(s));
 /** The PUT body that turns pausing on: the switch itself. */
 export const turnOn = (): { enabled: true } => ({ enabled: true });
 /** The line above the budget form: today's spend when global limits pause, else what an off budget still does. */
 export function budgetLine(s: SmartSettings["budget"], state: BudgetState): string {
   if (s.enabled) return todayText(state);
-  return `${todayText(state)}. Budget is off: nothing is paused. One notice a day once spend passes ${fmtUsd(s.dailyUsd)}.`;
+  return `${todayText(state)}. ${BUDGET_SAY().off(fmtUsd(s.dailyUsd))}`;
 }
-export const levelNote = (l: BudgetLevel): string | null => (isPaused(l) ? "Paused by budget" : null);
+export const levelNote = (l: BudgetLevel): string | null => (isPaused(l) ? BUDGET_SAY().paused : null);
 
 export interface ModelChoice { value: string | null; label: string; hint: string }
 // ponytail: relative hints, not dollars. Pricing lives server-side (pricing.service.ts, per full model id) and is not served to the web.
@@ -120,12 +133,12 @@ export function limitsPatch(d: LimitsDraft, now: Limits): { budget: { dailyUsd?:
   const weekly = parseLimit(d.weeklyUsd);
   const was = draftOf(now);
   const dailyEdited = d.dailyUsd.trim() !== was.dailyUsd;
-  if (dailyEdited && (daily === null || daily === undefined)) return { error: "Daily limit must be a number above 0." };
-  if (weekly === undefined) return { error: "Weekly limit must be a number above 0, or empty for none." };
+  if (dailyEdited && (daily === null || daily === undefined)) return { error: BUDGET_SAY().badDaily };
+  if (weekly === undefined) return { error: BUDGET_SAY().badWeekly };
   const perManager: Limits["perManager"] = {};
   for (const [id, l] of Object.entries(d.perManager)) {
     const [dd, ww] = [parseLimit(l.dailyUsd), parseLimit(l.weeklyUsd)];
-    if (dd === undefined || ww === undefined) return { error: "Manager limits must be numbers above 0, or empty for none." };
+    if (dd === undefined || ww === undefined) return { error: BUDGET_SAY().badManager };
     if (dd !== null || ww !== null) perManager[id] = { ...(dd === null ? {} : { dailyUsd: dd }), ...(ww === null ? {} : { weeklyUsd: ww }) };
   }
   const limitsOf = (m: Limits["perManager"]) => JSON.stringify(Object.keys(m).sort().map((id) => [id, m[id]!.dailyUsd ?? null, m[id]!.weeklyUsd ?? null]));
