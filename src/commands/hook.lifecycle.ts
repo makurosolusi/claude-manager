@@ -1,5 +1,6 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { brainFile, brainQueueFile, BRAIN_FILE_MODE, ensureBrainRoot } from "../brain/brain.paths.ts";
+import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
 import { INJECT_MAX_CHARS, ownerAddressLine, ownerLanguageLine, summaryFor, type InjectSource } from "../brain/brain.inject.ts";
 import { latelyFor } from "../brain/brain.lately.ts";
 import { readBrain } from "../brain/brain.store.ts";
@@ -45,8 +46,6 @@ export const SESSION_CONTEXT_MAX_CHARS = 10_000;
 /** Between two blocks of the start context. */
 const BLOCK_GAP = "\n\n";
 export const QUEUE_LINE_MAX_BYTES = 512;
-/** Env var set on the summarizer's own runs: their lifecycle hooks must do nothing. */
-export const BRAIN_RUN_ENV = "CLAUDE_MANAGER_BRAIN_RUN";
 /** Plain stdout of PreCompact becomes compaction instructions (code.claude.com/docs/en/hooks). */
 export const PRESERVE_INSTRUCTIONS =
   "Keep in the summary: the goal and open tasks, the owner's latest orders and decisions, the next step, the ids of running workers, and worker results not yet reported to the owner.";

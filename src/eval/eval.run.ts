@@ -1,7 +1,8 @@
 import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveClaudeBin } from "../claude/claude.bin.ts";
-import { BRAIN_RUN_ENV, defaultRun, ONESHOT_ENV, type OneshotRun } from "../claude/claude.oneshot.ts";
+import { defaultRun, ONESHOT_ENV, type OneshotRun } from "../claude/claude.oneshot.ts";
+import { BRAIN_RUN_ENV } from "../claude/run.env.ts";
 import { spawnEnv } from "../claude/connections.spawn.ts";
 import { parseStream, summarizeRows } from "./eval.metrics.ts";
 import { prepareTrial } from "./eval.sandbox.ts";
