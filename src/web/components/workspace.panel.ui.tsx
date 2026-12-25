@@ -1,6 +1,9 @@
 import type { ReactNode } from "react";
 import { Toast } from "@/components/toaster.tsx";
 
+/** Here, not in workspace.panel.tsx: the header names the panel before the panel's code is loaded. */
+export const PANEL_ID = "workspace-panel";
+export const PANEL_TOGGLE_ID = "workspace-panel-toggle";
 /** How long a "Saved" / "Uploaded" / "Undone" toast stays. */
 const TOAST_MS = 3000;
 

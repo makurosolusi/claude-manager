@@ -19,7 +19,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { ChatMenuItems, DeleteChatDialog, type ChatActions } from "@/components/workspace.chat.menu.tsx";
 import { HeaderBadge } from "@/components/workspace.float.shell.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM, type ChatHead } from "@/components/workspace.header.tsx";
-import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.tsx";
+import { PANEL_ID, PANEL_TOGGLE_ID } from "@/components/workspace.panel.ui.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";

@@ -144,6 +144,7 @@ lazyPage<P>(name: string, load: () => Promise<ComponentType<P>>): ComponentType<
 - A missing chunk in an old tab reloads once per server build, at the safe moment `build.watch.ts` defines, with its own mark beside the new-version one. No automatic reload when sessionStorage can't keep the mark.
 - `memory.page.tsx` is only imported, not edited.
 - Built: first load 1,017 KB gzip / 778 KB br (from 1,505 / 1,144). Open: the rest of the entry is the Workspace and the shell's own parts.
+- Then the Workspace's panels and dialogs that are not on screen at first (Files/terminal/browser/changes panel, Tasks view, Notes panel, job sheet, folder dialogs) went the same way: 1,028 KB to 909 KB gzip (Bun 1.4.2). Not moved: people chat, Telegram and device pairing (owner-only areas), the screenshot editor, the agent-file dialog.
 - Risk: a brief blank on a very early click. Undo: static imports again.
 
 ### F9 Compress API answers (installable alone)
@@ -172,9 +173,9 @@ Files: `src/web/lib/sync.meta.ts`, `src/web/lib/api.client.ts`, `src/web/lib/man
 
 ### F12 Speed limit in CI (after F8)
 Files: `test/web.budget.test.ts` (new). Runs in the existing shards (`.github/workflows/ci.yml:44`).
-- Gzip bytes of entry, its static imports, landing page and CSS: ≤ 1,120 KB (F8's measured value + 10 %; 350 KB was not reached).
+- Gzip bytes of entry, its static imports, landing page and CSS: ≤ 1,001 KB (measured 909 KB + 10 %; 350 KB was not reached).
 - `recharts` and Monaco are not in the entry's static imports.
-- Replay A→B→A with a fake fetch and a virtual clock: the return needs 0 requests before content; never more than 5 GETs at once. No wall clock, so a loaded runner can't fail it.
+- Replay A→B→A with a fake fetch and a virtual clock: the return needs 0 requests before content; never more than 5 GETs at once. No wall clock, so a loaded runner can't fail it. (`test/web.replay.test.tsx`)
 
 ## Order and parallel groups
 1. **F0, F1, F4, F9** together

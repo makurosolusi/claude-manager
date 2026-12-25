@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 const SRC = readFileSync(new URL("../src/web/components/workspace.float.shell.tsx", import.meta.url), "utf8");
 
 test("the Notes panel is the shared FloatPanel frame", () => {
-  expect(readFileSync(new URL("../src/web/components/notes.float.tsx", import.meta.url), "utf8")).toMatch(/<FloatPanel\b/);
+  expect(readFileSync(new URL("../src/web/components/notes.float.panel.tsx", import.meta.url), "utf8")).toMatch(/<FloatPanel\b/);
 });
 
 describe("Notes panel: Esc closes it even when focus fell to the page", () => {

@@ -47,6 +47,17 @@ test("a failed download says so, and Try again brings the page", async () => {
   close();
 });
 
+test("a quiet part draws nothing until it is loaded", async () => {
+  let arrive = () => {};
+  const Part = lazyPage("Quiet", () => new Promise<() => React.JSX.Element>((resolve) => { arrive = () => resolve(() => <p>the part</p>); }), { quiet: true });
+  const { box, close } = await open(Part);
+  expect(box.textContent).toBe("");
+  arrive();
+  await Bun.sleep(20);
+  expect(box.textContent).toBe("the part");
+  close();
+});
+
 test("a failed quiet download is asked again when the page opens", async () => {
   const Page = flaky(1);
   await expect(Page.preload()).rejects.toThrow("load page Probe: chunk is gone");
