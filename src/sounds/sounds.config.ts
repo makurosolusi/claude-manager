@@ -14,7 +14,7 @@ const ONCE_MESSAGE: readonly SoundEvent[] = ["request", "chat"];
 /**
  * The sound settings in a parsed config.json (an invalid value reads as its default, like every managers key). While `message` is off,
  * `request` and `chat` are too until the owner picks a sound for them: whoever wanted silence keeps it.
- * Until `report` is picked, a sound picked for `turn_end` is its sound too.
+ * A `turn_end` sound picked before `report` existed (no `soundReport` in the file) is used for reports too.
  */
 export function soundSettingsOf(config: Record<string, unknown>): SoundSettings {
   const { settings } = managersSettings(config);

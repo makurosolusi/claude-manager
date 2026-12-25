@@ -226,7 +226,7 @@ export const TOPICS: Record<string, Topic> = {
     summary: "Notification sounds for messages, confirmations and turn ends",
     text: [
       "Each event has its own sound: confirm (Claude asks for permission) and request (a message needs the owner's yes or no) start with app:needs-you, message (any other message for a manager) and report (a report appears: a main session's turn closes with a text) with app:message, chat (a private chat message) with app:chat, browser_open (an agent opens a browser) with a system sound.",
-      "turn_end (a turn ends while workers still run) and all_done (a turn ends and no worker is left) start off. With no all_done sound, that moment plays the turn_end sound. A turn end plays one sound: all_done if it has its own and no worker is left, else report, else turn_end. Until a report sound is picked, a picked turn_end sound is used for it. On a machine without a display every event starts off.",
+      "turn_end (a turn ends while workers still run) and all_done (a turn ends and no worker is left) start off. With no all_done sound, that moment plays the turn_end sound. A turn end plays one sound: all_done if it has its own and no worker is left, else report, else turn_end. A turn_end sound picked before the report sound existed is used for reports too, until one is picked. On a machine without a display every event starts off.",
       "Pick a sound with `sounds set`, try it with `sounds test`. Your own files go in with `sounds add`. If you already play sounds from your own afplay hooks, `sounds adopt` moves them here so nothing plays twice.",
       "The hooks come with `install`; a sound plays on the computer that runs Claude Code. Quiet hours and sleep mode silence messages and the report sound.",
     ],

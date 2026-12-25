@@ -88,6 +88,16 @@ describe("a picked turn_end sound", () => {
     expect(soundSettingsOf({ soundTurnEnd: null }).events.report).toBe(defaultSound("report"));
   });
 
+  test("picking turn_end today leaves the report sound as it was", async () => {
+    const f = soundsFixture(ctx);
+    f.config({});
+    const report = async () => soundSettingsOf((await loadConfig()) as unknown as Record<string, unknown>).events.report;
+    const before = await report();
+    await setEventSound("turn_end", "system:Basso", { systemDir: f.systemDir });
+    expect(await report()).toBe(before);
+    expect(await report()).not.toBe("system:Basso");
+  });
+
   test("picking the app's own sound for report afterwards is kept", async () => {
     const f = soundsFixture(ctx);
     f.config({ soundTurnEnd: "system:Basso" });
