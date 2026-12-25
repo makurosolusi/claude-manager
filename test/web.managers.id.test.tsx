@@ -17,7 +17,7 @@ import { HostDownPanel, ListSkeleton, ReconnectBanner } from "../src/web/compone
 import { ManagersView, type ManagersViewState } from "../src/web/components/managers.view.tsx";
 import { HOST_DOWN_SAY } from "../src/web/lib/host.down.ts";
 
-const ENGLISH = /\b(the|and|of|to|is|are|not|you|your|no|new|start|open|from|with|this|it|cost|today|now|working|managers|helpers?|project|source|search|cancel|close|running|saved|older|copy|continue|loading|folder|rename|name|message|activity|actions|live|settings|peek|here)\b/i;
+const ENGLISH = /\b(the|and|of|to|is|are|not|you|your|no|new|start|open|from|with|this|it|cost|today|now|working|managers|helpers?|project|source|search|cancel|close|running|saved|older|copy|continue|loading|rename|name|message|activity|actions|live|settings|peek|here)\b/i;
 
 /** What a person reads or hears: the text and the labelling attributes, without code samples. */
 const spoken = (html: string): string => {

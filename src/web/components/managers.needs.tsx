@@ -43,7 +43,7 @@ export function NeedsYouStrip({ approvals, requests, managers, deviceNames, canW
           const request = it.kind === "policy" ? requests.find((r) => r.id === it.id) : undefined;
           return (
             <li key={`${it.kind}:${it.id}`} className="flex flex-col gap-1">
-              <span className="text-xs text-muted-foreground">{name(managers, it.managerId)} · {t.kind[it.kind]} ·<RelativeTime iso={it.createdAt} /></span>
+              <span className="text-xs text-muted-foreground">{name(managers, it.managerId)} · {t.kind[it.kind]} · <RelativeTime iso={it.createdAt} /></span>
               {approval && <ApprovalCard approval={approval} deviceNames={deviceNames} onAnswered={onAnswered} compact readOnly={!canWrite} />}
               {request && <PolicyRequestCard request={request} deviceNames={deviceNames} onAnswered={onAnswered} readOnly={!canWrite} />}
               {it.kind === "manager" && (

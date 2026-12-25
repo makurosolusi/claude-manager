@@ -46,13 +46,13 @@ export const PROFILE_SAY = words(
   {
     back: "Agents", readOnly: "Read-only: its rules and team live on the division page.", open: (name: string) => `Open ${name}`,
     handOff: (who: string) => `Who ${who} can hand work to`, noTeam: "No one on the team yet", addAgents: "Add agents on the division page.",
-    running: "Running now", notRunning: (who: string) => `${who} is not running`, startOne: (team: string) => `Start a manager in ${team} to give it work.`,
+    running: "Running managers", notRunning: (who: string) => `${who} is not running`, startOne: (team: string) => `Start a manager in ${team} to give it work.`,
     goodFor: "Good for", rules: "Division rules",
   },
   {
     back: "Agen", readOnly: "Hanya bisa dilihat: aturan dan timnya diatur di halaman divisi.", open: (name) => `Buka ${name}`,
     handOff: (who) => `Kepada siapa ${who} bisa membagi pekerjaan`, noTeam: "Belum ada anggota tim", addAgents: "Tambahkan agen di halaman divisi.",
-    running: "Berjalan sekarang", notRunning: (who) => `${who} sedang tidak berjalan`, startOne: (team) => `Mulai manager di ${team} untuk memberinya pekerjaan.`,
+    running: "Manager yang berjalan", notRunning: (who) => `${who} sedang tidak berjalan`, startOne: (team) => `Mulai manager di ${team} untuk memberinya pekerjaan.`,
     goodFor: "Cocok untuk", rules: "Aturan divisi",
   },
 );
