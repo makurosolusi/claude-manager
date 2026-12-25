@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { ChevronRight } from "lucide-react";
 import type { ManagerRow } from "../../server/managers.types.ts";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { closeDrawer } from "@/components/workspace.dock.contacts.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -64,6 +66,7 @@ export function useElsewhere(on: boolean, chat: string | undefined): ElsewhereRo
 
 /** One closed line for the other projects; opened it says who and where, each a link to that chat. */
 export function Elsewhere({ rows }: { rows: readonly ElsewhereRow[] }) {
+  const { visible, pager } = usePager(rows, SHOW_MORE_WIDGET);
   if (!rows.length) return null;
   const waiting = rows.filter((r) => r.waits).length;
   const line = elsewhereLine(rows);
@@ -76,7 +79,7 @@ export function Elsewhere({ rows }: { rows: readonly ElsewhereRow[] }) {
         {waiting > 0 && <span className={cn("ml-auto shrink-0", TONE_CLASSES.warning.text)}>{waiting} {t.waiting(waiting)}</span>}
       </summary>
       <ul aria-label={t.list}className="flex min-w-0 flex-col pl-4">
-        {rows.map((r) => (
+        {visible.map((r) => (
           <li key={r.id} className="min-w-0">
             <a href={hashHref("/workspace", { chat: r.id })} onClick={closeDrawer} className={cn("flex min-h-8 min-w-0 items-center gap-1.5 rounded-sm text-sm hover:underline max-sm:min-h-11", FOCUS)}>
               <span className="min-w-0 truncate">{r.call} · {r.project}</span>
@@ -85,6 +88,7 @@ export function Elsewhere({ rows }: { rows: readonly ElsewhereRow[] }) {
           </li>
         ))}
       </ul>
+      <Pager {...pager} label={t.list} className="pl-4" />
     </details>
   );
 }

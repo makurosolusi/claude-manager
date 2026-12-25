@@ -1,5 +1,7 @@
 import { ChevronRight } from "lucide-react";
 import type { OwnRule } from "../../habits/habits.types.ts";
+import { Pager, usePager } from "@/components/pager.tsx";
+import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
@@ -16,6 +18,7 @@ const ROW ="flex min-h-7 items-center gap-1 rounded text-xs text-muted-foregroun
 
 /** "Follows 3 of your rules", opening to them in his own words, with the page where he changes them. No rules, no line. */
 export function RulesView({ rules }: { rules: readonly OwnRule[] }) {
+  const { visible, pager } = usePager(rules, SHOW_MORE_WIDGET);
   if (!rules.length) return null;
   return (
     <details className="group/rules min-w-0">
@@ -23,7 +26,8 @@ export function RulesView({ rules }: { rules: readonly OwnRule[] }) {
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/rules:rotate-90 motion-safe:transition-transform" />
         <span>{SAY().follows(rules.length)}</span>
       </summary>
-      <ul className="flex min-w-0 list-disc flex-col gap-1 pl-7 text-xs">{rules.map((r) => <li key={r.id} className="break-words">{r.text}</li>)}</ul>
+      <ul className="flex min-w-0 list-disc flex-col gap-1 pl-7 text-xs">{visible.map((r) => <li key={r.id} className="break-words">{r.text}</li>)}</ul>
+      <Pager {...pager} label={SAY().follows(rules.length)} className="pl-4" />
       <a href={memoryHref(GLOBAL_KEY)} className={cn(ROW, "pl-4 underline hover:text-foreground", FOCUS)}>{SAY().change}</a>
     </details>
   );

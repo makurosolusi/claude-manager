@@ -161,11 +161,11 @@ describe("the contacts of the People card", () => {
     const denied = rows([contact({ perms: { directory: true, call: false, projects: null, deny: ["site"] } })], { myProjects: ["site", "api"] });
     expect(denied.match(/checked=""/g)?.length).toBe(1);
   });
-  test("the card lists 5 who are around, then Show more (N left); who was not here lately waits behind \"others\"; the panel lists everybody", () => {
+  test("the card lists 5 who are around a page; who was not here lately waits behind \"others\"; the panel lists everybody", () => {
     const many = Array.from({ length: 8 }, (_, i) => contact({ deviceId: `d${i}`, name: `peer-${i}` }));
     const out = rows(many, {}, false);
     expect(out.match(/<li /g)?.length).toBe(5);
-    expect(out).toContain("Show more (3 left)");
+    expect(out).toContain("1–5 of 8");
     const away = rows([contact(), contact({ deviceId: "d2", name: "eko", online: false, lastSeen: null })], {}, false);
     expect(away).not.toContain("eko");
     expect(away).toMatch(/<button[^>]*aria-expanded="false"[^>]*>1 other</);
