@@ -87,7 +87,7 @@ export async function runStep<T>(call: () => Promise<T>, after?: (r: T) => void)
 }
 
 /** Owner actions on one manager plus the transcript pager; failures land in `error` with the server's text. */
-export function useSessionActions(id: string, onForgot: () => void = () => { location.hash = "#/managers"; }) {
+export function useSessionActions(id: string, onForgot: () => void = () => { location.hash = "#/managers"; }, onSwitched?: () => Promise<unknown>) {
   const [pending, setPending] = useState<PendingSend[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -173,7 +173,8 @@ export function useSessionActions(id: string, onForgot: () => void = () => { loc
       void run("mode", async () => {
         setSwitchBlock(null);
         try {
-          return await setMode(id, mode, force);
+          await setMode(id, mode, force);
+          await onSwitched?.(); // still busy until the caller has the new record, where no status frame brings it
         } catch (e) {
           // 409 = switching would stop live work: show the host's message with Switch anyway instead of a plain error.
           if (!force && e instanceof ManagersApiError && e.status === CONFLICT) setSwitchBlock({ mode, text: e.serverMessage });

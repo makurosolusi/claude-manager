@@ -13,6 +13,8 @@ const SAY = words(
     approvals: "It is waiting for your approval. Answer it first; switching would deny it.", working: "It is working. Try again when this turn ends.",
     untrusted: "First open this folder in Claude once to trust it",
     switchingTo: (to: "terminal" | "web") => `Switching to ${to}…`,
+    clickToCancel: "Click to cancel.", resumeTitle: "Now in your terminal", resumeBody: "Run this in the project folder to carry on there:",
+    copy: "Copy command", copied: "Copied", copyFailed: "Could not copy; select the command and copy it.", close: "Close",
   },
   {
     toChat: "Lanjutkan di web", toTerminal: "Kembali ke terminal", waitTitle: "Lanjutkan setelah giliran ini?", waitBody: "Sedang bekerja; lanjutkan setelah giliran ini?",
@@ -20,6 +22,8 @@ const SAY = words(
     approvals: "Sedang menunggu persetujuan Anda. Jawab dulu; berpindah akan menolaknya.", working: "Sedang bekerja. Coba lagi setelah giliran ini selesai.",
     untrusted: "Buka dulu folder ini di Claude sekali untuk mempercayainya",
     switchingTo: (to) => `Berpindah ke ${to}…`,
+    clickToCancel: "Klik untuk batal.", resumeTitle: "Sekarang di terminal Anda", resumeBody: "Jalankan ini di folder proyek untuk lanjut di sana:",
+    copy: "Salin perintah", copied: "Tersalin", copyFailed: "Tidak bisa menyalin; pilih perintahnya lalu salin.", close: "Tutup",
   },
 );
 

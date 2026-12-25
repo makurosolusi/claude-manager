@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type SyntheticEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { useSessionActions } from "@/components/manager.session.actions.tsx";
@@ -11,6 +11,9 @@ import { ChatDetailsSections, Section } from "@/components/workspace.chat.detail
 import { SAY } from "@/components/workspace.chat.details.words.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { managerHash } from "@/lib/continue.session.ts";
+import { stateOf } from "@/lib/handoff.ts";
+import { cancelSwitch, SWITCH_POLL_MS, useHeldSwitch } from "@/lib/handoff.use.ts";
+import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { getManager, whyOf } from "@/lib/managers.client.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
@@ -19,33 +22,45 @@ import { readLastChat, readLastRoot, rememberChat } from "@/lib/workspace.restor
 interface Detail { manager: ManagerRecord; view: ChatView; approvals: Approval[] }
 
 /**
- * One read of the chat's record, again after each change made here. Not `useManagerSession`: that unsubscribes the chat's live
- * feed when it unmounts, which the chat on screen still needs.
+ * The chat's record: read on open, after each change made here, and on a poll while a turn runs or a switch waits (status frames
+ * only reach chats someone subscribed to). Not `useManagerSession`: that unsubscribes the chat's live feed when it unmounts,
+ * which the chat on screen still needs.
  */
 function useDetail(id: string) {
   const socket = useManagersSocket();
   const [detail, setDetail] = useState<Detail>();
   const [failure, setFailure] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
-  useEffect(() => {
-    let alive = true;
-    getManager(id).then(
+  const order = useRef({ asked: 0, shown: 0 });
+  const read = useCallback(() => {
+    const n = ++order.current.asked;
+    const late = () => n < order.current.shown || (order.current.shown = n, false);
+    return getManager(id).then(
       (d) => {
-        if (!alive) return;
+        if (late()) return;
         setFailure(null);
         setDetail({ manager: d.manager, approvals: d.approvals as Approval[], view: withWorkerViews(mergeSnapshot(emptyView(), d.events), d) });
       },
       (e: unknown) => {
         console.warn(`chat details ${id}: reading the chat failed: ${(e as Error).message}`);
-        if (alive) setFailure(whyOf(e));
+        if (!late()) setFailure(whyOf(e));
       },
     );
-    return () => { alive = false; };
-  }, [id, tick]);
+  }, [id]);
+  useEffect(() => { void read(); }, [read, tick]);
+  const waiting = useHeldSwitch(id)?.name === "waiting";
+  const unsettled = waiting || (!!detail && stateOf(detail.manager).working);
+  useEffect(() => (unsettled ? startVisiblePoll(read, SWITCH_POLL_MS) : undefined), [unsettled, read]);
+  // The kept switch ended (done or refused): show what the chat is now.
+  const waited = useRef(waiting);
+  useEffect(() => {
+    if (waited.current && !waiting) void read();
+    waited.current = waiting;
+  }, [waiting]);
   useEffect(() => socket.on("status", (f: { managerId?: string; manager: ManagerRecord }) => {
     if (f.managerId === id) setDetail((d) => d && { ...d, manager: f.manager });
   }), [socket, id]);
-  return { detail, failure, tick, reload: () => setTick((n) => n + 1) };
+  return { detail, failure, tick, read, reload: () => setTick((n) => n + 1) };
 }
 
 /** A chat taken off the list: stay on this page (a new chat of the same project) when it was the one on screen. */
@@ -59,7 +74,7 @@ export function leaveForgottenChat(id: string): void {
 /** The old page's Continue in web / Return to terminal, with its questions. */
 function Where({ manager: m, act }: { manager: ManagerRecord; act: ReturnType<typeof useSessionActions> }) {
   const t = SAY();
-  const handoff = useHandoffMenu(m, act.busy === "mode", act.actions.mode);
+  const handoff = useHandoffMenu(m, act.busy === "mode", act.actions.mode, m.id);
   return (
     <Section title={t.where}>
       <div role="menu" aria-label={t.where} className="flex flex-col">
@@ -83,8 +98,8 @@ export interface ChatDetailsProps {
 /** "Chat details": everything about one chat that the old manager page has. Drawn only while open, so nothing is read before. */
 export function ChatDetails({ id, onClose, onForgot }: ChatDetailsProps) {
   const t = SAY();
-  const { detail, failure, tick, reload } = useDetail(id);
-  const act = useSessionActions(id, () => { leaveForgottenChat(id); onForgot?.(); onClose(); });
+  const { detail, failure, tick, read, reload } = useDetail(id);
+  const act = useSessionActions(id, () => { cancelSwitch(id); leaveForgottenChat(id); onForgot?.(); onClose(); }, read);
   const readOnly = useWriteMode() === false;
   const was = useRef(act.busy);
   useEffect(() => {

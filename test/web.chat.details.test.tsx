@@ -1,4 +1,6 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
+import { SWITCH_POLL_MS } from "../src/web/lib/handoff.use.ts";
+import { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { createElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -44,7 +46,11 @@ function answer(url: string, method: string): Response {
     return server.chatDown ? json({ error: "host is down" }, 500) : json({ manager: server.chat, approvals: [], events: [], health: [], workers: [] });
   }
   if (path === "/api/session") return json({ token: "t", write: true });
-  if (path.endsWith("/mode")) return server.switchRefused ? json({ error: "It is working." }, 409) : json({});
+  if (path.endsWith("/mode")) {
+    if (server.switchRefused) return json({ error: "It is working." }, 409);
+    server.chat = { ...server.chat, mode: server.chat.mode === "chat" ? "terminal" : "chat" };
+    return json({});
+  }
   if (path.endsWith("/checkpoint")) return json({ queued: true });
   if (method !== "GET") return json({});
   if (server.reads === "down") return json({ error: "no answer" }, 500);
@@ -177,6 +183,86 @@ describe("Chat details", () => {
     await tap("Return to terminal");
     expect(text()).toContain("It is working.");
     expect(text()).toContain("Switch anyway");
+  });
+
+  test("a switch that succeeds shows the resume command, with no status frame", async () => {
+    server.chat = record("s1");
+    await draw(dialog());
+    await tap("Return to terminal");
+    expect(server.asked).toContain("POST /api/managers/s1/mode");
+    const resume = named("DIALOG").find((d) => d.textContent.startsWith("Now in your terminal"))!;
+    expect(resume.open).toBe(true); // its words are in the page while it is closed, too
+    expect(resume.textContent).toContain("claude --resume s-s1");
+    expect(section("Where it runs").textContent).toContain("Continue in web");
+  });
+
+  test("the resume dialog and the waiting line speak Indonesian", async () => {
+    setCurrentLang("id");
+    try {
+      server.chat = record("s2");
+      await draw(dialog());
+      await tap("Kembali ke terminal");
+      for (const s of ["Sekarang di terminal Anda", "Salin perintah", "Tutup"]) expect(text()).toContain(s);
+    } finally { setCurrentLang("en"); }
+  });
+
+  const busyInTerminal = (id: string) => record(id, { mode: "terminal", status: "working" });
+  const posted = (id: string) => server.asked.includes(`POST /api/managers/${id}/mode`);
+  const poll = async () => { await Bun.sleep(SWITCH_POLL_MS + 100); await settle(); };
+  const startWait = async () => { await draw(dialog()); await tap("Continue in web"); await tap("Wait and continue"); };
+  const close = () => draw(null);
+
+  test("a waiting switch outlives the dialog and runs when the turn ends", async () => {
+    server.chat = busyInTerminal("w1");
+    await startWait();
+    await close();
+    expect(posted("w1")).toBe(false);
+    server.chat = { ...server.chat, status: "waiting" };
+    await poll();
+    expect(posted("w1")).toBe(true);
+  });
+
+  test("reopening shows the wait, and it can be stopped there", async () => {
+    server.chat = busyInTerminal("w2");
+    await startWait();
+    await close();
+    await draw(dialog());
+    expect(text()).toContain("Waiting for this turn to end");
+    await tap("Waiting for this turn to end…Click to cancel.");
+    expect(text()).not.toContain("Waiting for this turn to end");
+    server.chat = { ...server.chat, status: "waiting" };
+    await poll();
+    expect(posted("w2")).toBe(false);
+  });
+
+  test("an open dialog sees the turn end without a status frame", async () => {
+    server.chat = record("w3", { status: "working" });
+    await draw(dialog());
+    expect(section("Where it runs").textContent).toContain("Try again when this turn ends.");
+    server.chat = { ...server.chat, status: "waiting" };
+    await poll();
+    expect(section("Where it runs").textContent).not.toContain("Try again when this turn ends.");
+    const settled = reads("/api/managers/w3");
+    await poll();
+    expect(reads("/api/managers/w3")).toBe(settled);
+  });
+
+  test("closing the dialog leaves another view's live feed subscribed", async () => {
+    const dropped = spyOn(ManagersSocket.prototype, "unsubscribe");
+    try {
+      await draw(dialog());
+      await close();
+      expect(dropped).not.toHaveBeenCalled();
+    } finally { dropped.mockRestore(); }
+  });
+
+  test("Escape on a question inside the dialog leaves the dialog open", async () => {
+    const done: string[] = [];
+    await draw(dialog(() => done.push("closed")));
+    flushSync(() => propsOf(panel()).onCancel!({ target: {}, currentTarget: {}, preventDefault() {}, stopPropagation() {} }));
+    expect(done).toEqual([]);
+    await escape();
+    expect(done).toEqual(["closed"]);
   });
 
   test("taking it off asks first, reads the list again and stays on the page", async () => {
