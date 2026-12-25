@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { AlertTriangle, Hourglass, ListChecks, SquareTerminal, User, X } from "lucide-react";
 import type { Board, Debt, NowRow } from "../../board/board.types.ts";
 import { SMART_PAGE_ROWS } from "@/components/requests.smart.list.tsx";
-import { WorkBody } from "@/components/workspace.dock.work.tsx";
+import { WorkBody, workCount } from"@/components/workspace.dock.work.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
 import { DebtLine, debtLine } from "@/components/work.card.debt.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -31,7 +31,7 @@ const SAY = words(
   },
   {
     debtKind: { unverified: "Belum diperiksa", unpushed: "Belum dikirim ke repo", unreleased: "Belum dirilis", skipped: "Tes dilewati", todo: "Catatan TODO ditambahkan", question: "Menunggu Anda" },
-    title: "Work board", close: "Tutup", now: "Sekarang", tasks: "Tugas", debt: "Belum beres", last: "Kartu terakhir",
+    title: "Work board", close: "Tutup", now: "Sekarang", tasks: "Tasks", debt: "Belum beres", last: "Kartu terakhir",
     idle: "Tidak ada yang berjalan.", noTasks: "Belum ada tugas.", noDebt: "Semua sudah beres.", noCard: "Belum ada kartu penutup.",
     failed: (why) => `Work board tidak bisa dibaca: ${why}`, loading: "Memuat…",
     shell: "perintah latar", manager: "manager", thinking: "sedang berpikir", background: "tugas latar",
@@ -132,7 +132,7 @@ export function BoardBody({ board, loading, error, shells = [], onOpenShell, roo
         <div className={roomy ? "grid gap-6 lg:grid-cols-2" : "contents"}>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
             <Section title={t.now} count={board.now.length}>{board.now.length ? <ul className="flex flex-col gap-1.5">{board.now.map((r, i) => { const sh = r.kind === "shell" && onOpenShell ? shellOfRow(shells, r.last, r.taskId) : undefined; return <NowItem key={i} row={r} onOpen={sh && (() => onOpenShell!(sh.taskId))} />; })}</ul> : <p className="text-sm text-muted-foreground">{t.idle}</p>}</Section>
-            <Section title={t.tasks} count={board.steps.length}>{board.steps.length ? <WorkBody board={board} onAsk={onAsk} readOnly={!onAsk} size={SMART_PAGE_ROWS} /> : <p className="text-sm text-muted-foreground">{t.noTasks}</p>}</Section>
+            <Section title={t.tasks} count={workCount(board)?.n}>{board.steps.length ? <WorkBody board={board} onAsk={onAsk} readOnly={!onAsk} size={SMART_PAGE_ROWS} /> : <p className="text-sm text-muted-foreground">{t.noTasks}</p>}</Section>
           </div>
           <div className={roomy ? "flex min-w-0 flex-col gap-6" : "contents"}>
             <Section title={t.debt} count={board.debt.length}>{board.debt.length ? <ul className="flex flex-col gap-3">{board.debt.map((d, i) => (d.kind === "unverified" ? <DebtLine key={i} debt={d} at={board.at} /> : <li key={i} className="text-sm break-words">{labelled(d)}</li>))}</ul> : <p className="text-sm text-muted-foreground">{t.noDebt}</p>}</Section>

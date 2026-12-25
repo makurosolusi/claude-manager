@@ -214,6 +214,17 @@ test("the panel says so when it is empty, loading or failed", () => {
   expect(html({ board: null, loading: false, error: "host down", onClose: () => {} })).toContain("Could not read the board: host down");
 });
 
+test("the Tasks heading counts the team's queue like the card's header, never his requests themselves", () => {
+  const own = { id: "T-1", text: "Make the login", state: "next", from: { kind: "own" } } as const;
+  const piece = { id: "T-2", text: "Add the form", state: "next", from: { kind: "request", id: 1, title: "Make the login" } } as const;
+  const view = (steps: Board["steps"]) => renderToStaticMarkup(createElement(WorkBoard, { board: board({ steps }), loading: false, error: null, onClose: () => {} }));
+  const counted = /aria-label="Tasks"[^>]*><h3[^>]*>Tasks<span[^>]*>(\d+)</;
+  expect(counted.exec(view([own, piece]))?.[1]).toBe("1");
+  const onlyOwn = view([own]);
+  expect(onlyOwn).not.toMatch(counted);
+  expect(onlyOwn).toContain("No tasks right now. Your requests are in My requests.");
+});
+
 test("the overview route has its own breadcrumb under Managers, not a manager named work", () => {
   expect(crumbs("/managers/work")).toEqual([{ label: "Managers", path: "/managers" }, { label: "Work overview" }]);
 });
