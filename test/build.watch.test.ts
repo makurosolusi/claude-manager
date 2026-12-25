@@ -273,11 +273,11 @@ describe("BuildWatch: a page's code did not load", () => {
   });
 
   const blocked = (): never => { throw new Error("storage is blocked"); };
-  test.each([
+  test.each<[string, BuildEnv["storage"]]>([
     ["no storage", null],
     ["storage that throws", { getItem: blocked, setItem: blocked, removeItem: blocked }],
     ["storage that only reads", { getItem: () => null, setItem: blocked, removeItem: blocked }],
-  ] as const)("%s: no automatic reload, nothing throws, the owner's Reload still works", async (_name, storage) => {
+  ])("%s: no automatic reload, nothing throws, the owner's Reload still works", async (_name, storage) => {
     const warn = spyOn(console, "warn").mockImplementation(() => {});
     try {
       const { box, watch } = fake({ storage });
