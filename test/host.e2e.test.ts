@@ -4,7 +4,6 @@ import { join } from "node:path";
 import * as store from "../src/brain/brain.store.ts";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
 import { DEFAULT_TIER_MODELS } from "../src/config/config.store.ts";
-import type { ApprovalAuditLine } from "../src/host/approvals.audit.ts";
 import type { Approval } from "../src/host/approvals.ts";
 import type { ModState } from "../src/mod/mod.state.ts";
 import type { UiEvent } from "../src/host/chat.events.ts";

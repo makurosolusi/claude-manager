@@ -10,11 +10,7 @@ import { smartSettings } from "../src/config/config.smart.ts";
 import { configPath } from "../src/config/config.store.ts";
 import { openDb } from "../src/db/db.schema.ts";
 import { makeSmartModule } from "../src/server/smart.api.ts";
-import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
-import { SummaryStrip } from "../src/web/components/managers.summary.tsx";
-import { budgetAbility } from "../src/web/lib/abilities.text.ts";
-import { draftOf, limitsPatch, todayText, turnOn } from "../src/web/lib/budget.model.ts";
+import { draftOf, limitsPatch, turnOn } from "../src/web/lib/budget.model.ts";
 import { useTempHome } from "./test.home.ts";
 
 // The budget is one switch: limits pause only while it is on; saving a limit while a saved off stands never flips it.

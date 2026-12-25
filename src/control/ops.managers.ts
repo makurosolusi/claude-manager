@@ -1,4 +1,3 @@
-import type { Caller } from "./control.caller.ts";
 import type { Field, Op, Values } from "./control.types.ts";
 import { markMessage } from "./message.mark.ts";
 import { managersListText, managersShowText, outsideListText } from "./ops.text.ts";

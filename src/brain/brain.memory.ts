@@ -10,8 +10,8 @@ import { projectNotes, toNote } from "./brain.notes.project.ts";
 import { buildRefs } from "./brain.refs.ts";
 import { byId, normalizeText, scoreOf } from "./brain.score.ts";
 import { readBrain, readHistory, readMeta, writeBrain } from "./brain.store.ts";
-import { BRAIN_SECTIONS, type ApplyOpsResult, type BrainItem, type BrainItemSrc, type BrainOp, type BrainSectionId, type BrainView } from "./brain.types.ts";
-import type { MemoryItem, MemoryScope, MemorySource, UsageMap } from "./brain.memory.types.ts";
+import { BRAIN_SECTIONS, type ApplyOpsResult, type BrainOp, type BrainSectionId, type BrainView } from "./brain.types.ts";
+import type { MemoryItem, MemoryScope, MemorySource } from "./brain.memory.types.ts";
 
 // Note CRUD over both layers for the CLI, the MCP tools and the dashboard. Global notes: `_global.json`. Project notes
 // are project brain items, written with `applyOps` (managers as source `update`, so pins and decisions stay owner-only).

@@ -20,7 +20,6 @@ import { withConfigLock } from "../config/config.apply.ts";
 import { loadConfig } from "../config/config.store.ts";
 import { reapplyAll } from "../install/install.service.ts";
 import { fileWatchStore, modelsTick, type WatchDeps, type WatchStore } from "./connection.models.watch.ts";
-import type { RefusalRoute } from "./host.condense.ts";
 import type { ConnectionVerbs } from "./connection.types.ts";
 import { connectionFacts, connectionsUsedBy } from "./connection.views.ts";
 import { fileConnections, type ConnectionsPort, type Env } from "./connections.port.ts";

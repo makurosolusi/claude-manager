@@ -1,4 +1,4 @@
-import { beforeEach, expect, test } from "bun:test";
+import { beforeEach, expect } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";

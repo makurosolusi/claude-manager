@@ -3,14 +3,12 @@ import { mapTask } from "../src/host/chat.events.tasks.ts";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
-import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 import { liveShells, SHELL_STALE_MS } from "../src/web/lib/workspace.background.ts";
 import { recapOf } from "../src/web/lib/workspace.turn.ts";
 import { agentCall, reg, result } from "./workers.registry.fixture.ts";
 
 // Owner order 2026-12-12 item (5): the sidebar spun while the chat said "2 bots done", a worker showed 0s, the recap repeated itself.
 
-const MAX = CLAUDE_SPEAKER; // test-only
 const T0 = Date.parse("2026-12-12T08:00:00.000Z"); // test-only
 
 describe("bug 1: a spinning chat names what runs (background shell)", () => {

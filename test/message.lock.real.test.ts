@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
@@ -10,7 +10,7 @@ import { PERMISSION_ARGV } from "../src/host/chat.permission.ts";
 import { ChatProcess } from "../src/host/chat.process.ts";
 import type { HostEvent } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
-import { dropMessageLock, MESSAGE_DENY, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
+import { MESSAGE_DENY, noOrderStands, readMessageLock, writeMessageLock } from "../src/policy/message.lock.ts";
 import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { lifecycleHooks } from "../src/install/lifecycle.hooks.ts";
 import { messageLockHook } from "../src/policy/policy.hook.ts";

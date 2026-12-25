@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { BoardSummary } from "../src/board/board.types.ts";
 import { buildHandlers, Subscribers } from "../src/host/host.dispatch.ts";
 import type { HandlerContext } from "../src/host/host.socket.ts";
-import { SHUTDOWN_SAFE_VERBS, HOST_VERBS, type ManagerRecord } from "../src/host/host.types.ts";
+import { SHUTDOWN_SAFE_VERBS, HOST_VERBS } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 
 const SUMMARY: BoardSummary = { line: "Done · 1 debt", step: null, done: 0, total: 0, stalled: false, debt: 1, card: "done-debt" };

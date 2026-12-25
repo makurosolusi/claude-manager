@@ -7,7 +7,7 @@ import { DASHBOARD_PORT_DEFAULT, isDashboardAddress, namesDashboard } from "../s
 import { openAsOwner } from "../src/browser/browser.owner.ts";
 import { shotsDir } from "../src/browser/browser.paths.ts";
 import { setControl } from "../src/browser/browser.control.ts";
-import { readSession, readSessions, updateSession } from "../src/browser/browser.registry.ts";
+import { readSessions, updateSession } from "../src/browser/browser.registry.ts";
 import { runBrowser } from "../src/commands/browser.command.ts";
 import type { BrowserIo } from "../src/commands/browser.command.io.ts";
 import type { Caller } from "../src/control/control.caller.ts";

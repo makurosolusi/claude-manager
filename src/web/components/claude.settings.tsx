@@ -3,7 +3,6 @@ import type { SettingsView, WritableScope } from "../../server/claude.types.ts";
 import { EnvAdd, needsConfirm } from "@/components/claude.env.tsx";
 import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
 import { ENV_PREFIX } from "@/components/claude.settings.control.tsx";
-import { defaultScope } from "@/components/claude.settings.edit.tsx";
 import { SettingsGroups } from "@/components/claude.settings.group.tsx";
 import { SettingsRaw } from "@/components/claude.settings.raw.tsx";
 import { Async, ClaudeNotice, TAP } from "@/components/claude.ui.tsx";

@@ -11,7 +11,6 @@ import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { setProtect } from "../src/policy/policy.service.ts";
 import { addRole, setRoleModel } from "../src/roles/roles.service.ts";
 import type { AgentInput } from "../src/server/agents.types.ts";
-import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();

@@ -10,7 +10,6 @@ import { applyPolicy } from "../src/policy/policy.apply.ts";
 import { decide, nodePolicyFs, parseSnapshot } from "../src/policy/policy.eval.ts";
 import { policySnapshotPath } from "../src/policy/policy.paths.ts";
 import { setProtect } from "../src/policy/policy.service.ts";
-import { sha256 } from "../src/storage/json.file.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();

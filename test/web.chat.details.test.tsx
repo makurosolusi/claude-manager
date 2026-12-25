@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { SWITCH_POLL_MS } from "../src/web/lib/handoff.use.ts";
 import { ManagersSocket } from "../src/web/lib/managers.socket.ts";
-import { createElement, type ReactNode } from "react";
+import { type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { setCurrentLang } from "../src/lang/lang.ts";

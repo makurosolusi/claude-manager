@@ -1,4 +1,3 @@
-import { DAY_MS } from "../../jobs/job.limits.ts";
 import type { JobRun, JobType } from "../../jobs/job.types.ts";
 import type { JobListResponse, JobRunsResponse, JobView, JobWriteResponse } from "../../server/jobs.types.ts";
 import { whenLabel } from "../../commands/job.format.ts";

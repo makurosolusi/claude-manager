@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { needsConfirm } from "../../claude/env.confirm.ts";
-import type { ClaudeScope, EffectiveKey, SettingsView, WritableScope } from "../../server/claude.types.ts";
+import type { EffectiveKey, SettingsView, WritableScope } from "../../server/claude.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { SaveTo } from "@/components/claude.settings.control.tsx";
 import { lockReason } from "@/components/claude.settings.edit.tsx";

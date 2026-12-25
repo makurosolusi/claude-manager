@@ -8,7 +8,7 @@ import { changeSetting } from "../src/control/config.change.ts";
 import { telegramSettings } from "../src/telegram/telegram.config.ts";
 import { useTempHome } from "./test.home.ts";
 
-const ctx = useTempHome();
+useTempHome();
 const SHOTS = migrationId(DEFAULT_MIGRATIONS.find((m) => m.key === "telegram.screenshots")!);
 const stored = () => JSON.parse(readFileSync(configPath(), "utf8")) as { telegram?: Record<string, unknown>; migrations?: string[] };
 

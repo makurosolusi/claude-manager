@@ -67,7 +67,6 @@ export interface Needs {
 }
 
 type Slow = Pick<NeedsSources, "browsers" | "friends" | "jobs" | "finished">;
-type SlowKind = "browser" | "friend" | "job" | "finished";
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const epoch = (iso: string): number => Date.parse(iso) || 0;

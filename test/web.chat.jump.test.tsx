@@ -7,7 +7,7 @@ import { SentText } from "../src/web/components/pointing.chip.tsx";
 import { parseLocate, useChatLocate } from "../src/web/lib/chat.locate.ts";
 import { askMessage, CHAT_QUOTE_INTRO } from "../src/web/lib/selection.actions.ts";
 import { replyBlock } from "../src/tasks/reply.line.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 // The jump to a quoted message as the page runs it: the pager, the note and way back, and the history it leaves.
 

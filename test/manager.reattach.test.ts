@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import type { ChatProcess } from "../src/host/chat.process.ts";
 import { childPaths } from "../src/host/chat.stdio.ts";

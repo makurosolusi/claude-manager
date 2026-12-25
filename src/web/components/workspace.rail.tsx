@@ -38,7 +38,6 @@ import { TasksToggle } from "@/components/tasks.toggle.tsx";
 import { RequestsToggle } from "@/components/requests.toggle.tsx";
 import { AuthStatus } from "@/components/workspace.rail.auth.tsx";
 import { CompactChats, CompactToggle } from "@/components/workspace.rail.compact.tsx";
-import type { ManagerRow } from "../../server/managers.types.ts";
 
 const SAY = words(
   {

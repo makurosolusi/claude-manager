@@ -6,7 +6,6 @@ import { sessionFacets, sessionGroups, sessionsPage } from "../db/sessions.repos
 import { withWriteLock } from "../ingest/ingest.lock.ts";
 import { pageQuery, sessionFilter, sessionGroupBy, sessionQuery, wantsFacets } from "./dashboard.params.ts";
 import type { ArchiveResult, SessionGroups, SessionsResponse } from "./dashboard.types.ts";
-import { HttpError } from "./filter.params.ts";
 import { errorResponse, fail, STATUS, trim } from "./policy.api.ts";
 import { privatePath } from "./privacy.state.ts";
 import { configured, listRow } from "./sessions.rows.ts";

@@ -6,11 +6,11 @@ import { COMPANION_DOCK_ATTR, setCompanionMinimized, useCompanionMode } from "@/
 import { InstallEntry } from "@/components/install.app.tsx";
 import { JOBS_SHORTCUT, JobsFloat } from "@/components/jobs.float.tsx";
 import { LiveDot, type LiveTone } from "@/components/live.dot.tsx";
-import { NOTES_SHORTCUT, NotesFloat } from "@/components/notes.float.tsx";
+import { NotesFloat } from "@/components/notes.float.tsx";
 import { CHAT_SHORTCUT, ChatFloat } from "@/components/people.float.tsx";
 import { WorkingMenu } from "@/components/presence.menu.tsx";
 import { presenceSummary } from "@/components/presence.pill.tsx";
-import { REMINDERS_SHORTCUT, RemindersFloat } from "@/components/reminders.float.tsx";
+import { RemindersFloat } from "@/components/reminders.float.tsx";
 import { SleepPanel } from "@/components/sleep.panel.tsx";
 import { sleepOffReason } from "@/components/sleep.toggle.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";

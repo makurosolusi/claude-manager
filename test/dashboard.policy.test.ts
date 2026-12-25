@@ -19,7 +19,6 @@ const TOKEN = "t".repeat(64); // test-only token
 const RW: WriteSession = { readOnly: false, token: TOKEN };
 const RO: WriteSession = { readOnly: true, token: null };
 const ASK = { protect: "ask" };
-const READ_ONLY_ERROR = "dashboard is read-only (started with --read-only)";
 let db: Database;
 let cwd: string;
 

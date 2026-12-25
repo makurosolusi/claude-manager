@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { askLocate } from "@/lib/chat.locate.ts";
-import { gist, previewWords } from "@/lib/chat.reply.ts";
+import { previewWords } from "@/lib/chat.reply.ts";
 import { getFocusPick, onFocusPick, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
 import { isChatPath, parseHash } from "@/lib/hash.route.ts";
 import { splitQuote } from "@/lib/selection.actions.ts";

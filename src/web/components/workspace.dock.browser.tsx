@@ -22,7 +22,7 @@ import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
 import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
-import { browserName, needsYouReason, sessionsOf, startedByText, withoutVideo, type BrowserSession } from "@/lib/browser.view.ts";
+import { browserName, needsYouReason, sessionsOf,withoutVideo, type BrowserSession } from "@/lib/browser.view.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";

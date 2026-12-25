@@ -2,7 +2,7 @@ import type { AgentRow, AgentScope } from "../../server/agents.types.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { toolsLabel, toolsTitle } from "@/lib/agents.table.ts";
+import { toolsLabel } from "@/lib/agents.table.ts";
 import { words } from "../../lang/lang.ts";
 
 /** Scope states that need attention (a warning dot beside the chip). */

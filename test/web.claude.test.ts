@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
+import { createElement, type ReactElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { ClaudeProject, EffectiveKey, FileView, MdEntry, PluginsView, SettingsView } from "../src/server/claude.types.ts";
+import type { ClaudeProject, EffectiveKey, MdEntry, SettingsView } from "../src/server/claude.types.ts";
 import { MemoryList, indentOf, sizeText } from "../src/web/components/claude.memory.tsx";
 import { SettingsGroups as SettingsTable } from "../src/web/components/claude.settings.group.tsx";
 import { CLAUDE_DEFAULT as NOT_SET } from "../src/web/lib/claude.settings.catalog.ts";
@@ -16,16 +16,6 @@ import { CLAUDE_TABS, claudeHref, parseProject, parseTab } from "../src/web/lib/
 const html = (el: ReactElement) => renderToStaticMarkup(el);
 const count = (s: string, needle: string) => s.split(needle).length - 1;
 const noop = () => {};
-
-/** Every element in a not-yet-rendered tree that has an `onClick` (hook-free components only). */
-function clickables(node: ReactNode, out: ReactElement<{ onClick?: (e: unknown) => void; children?: ReactNode }>[] = []): ReactElement<{ onClick?: (e: unknown) => void; children?: ReactNode }>[] {
-  if (Array.isArray(node)) node.forEach((n) => clickables(n, out));
-  else if (isValidElement<{ children?: ReactNode; onClick?: (e: unknown) => void }>(node)) {
-    if (node.props.onClick) out.push(node as never);
-    clickables(node.props.children, out);
-  }
-  return out;
-}
 
 const view = (): SettingsView => ({
   project: "/p", warnings: [],
@@ -147,7 +137,6 @@ describe("claude settings", () => {
 
 describe("claude CLAUDE.md", () => {
   const md = (name: string, over: Partial<MdEntry> = {}): MdEntry => ({ id: name, kind: "claude-md", name, scope: "user", path_display: `~/${name}`, bytes: 2048, lines: 42, description: null, flags: [], editable: false, ...over });
-  const file = (over: Partial<FileView> = {}): FileView => ({ id: "x", text: "# hi", etag: "e", editable: true, masked: false, reason: null, ...over });
 
   test("imports indent by depth; Edit only on editable rows", () => {
     expect(indentOf(undefined)).toBe("pl-0");

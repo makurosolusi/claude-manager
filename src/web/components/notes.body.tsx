@@ -14,7 +14,6 @@ import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { Z } from "@/lib/layers.ts";
 import { appendTranscript } from "@/lib/mic.record.ts";
-import type { SaveState } from "@/lib/notes.autosave.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
 import type { NoteAt } from "@/lib/notes.view.ts";
 import { retryRecording } from "@/lib/rec.client.ts";

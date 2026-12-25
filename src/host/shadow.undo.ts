@@ -1,7 +1,7 @@
 import { rmSync } from "node:fs";
 import { CliError } from "../cli.error.ts";
 import { confine } from "../server/workspace.path.ts";
-import { entryOf, type LedgerRow } from "./shadow.ledger.ts";
+import type { LedgerRow } from "./shadow.ledger.ts";
 import { nestedRepoOf } from "./shadow.nested.ts";
 import type { Project } from "./shadow.project.ts";
 import type { UndoResult } from "./shadow.types.ts";

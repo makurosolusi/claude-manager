@@ -19,7 +19,7 @@ function setup() {
 test("the guess: a click within CLICK_FRESH_MS, else a hover held HOVER_HOLD_MS; a selection is labelled by its text", () => {
   const save = el("BUTTON", {}, "Save");
   const label = el("SPAN", {}, "Voice");
-  const tab = el("BUTTON", { role: "tab" }).add(label);
+  el("BUTTON", { role: "tab" }).add(label);
   const para = el("P", { "data-spot": "intro" }, "Spend this month");
   const { tr, tick } = setup();
   tr.hover(E(label));

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { readdirSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { findGit, GIT_MISSING_GUIDANCE, GIT_MISSING_GUIDANCE_WIN, type Runner } from "../src/host/shadow.git.ts";
 import { Projects } from "../src/host/shadow.project.ts";
