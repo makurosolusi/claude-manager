@@ -53,7 +53,7 @@ test("preset cards and editor are Indonesian, the mode names stay Claude Code's"
 });
 
 test("the not-set-up note is chosen from the server's fields, not from its text", () => {
-  expect(whyText({ why: "server words", can_apply: true }, null)).toBe("claude-manager belum disiapkan. Jalankan claude-manager install.");
+  expect(whyText({ why: "server words", can_apply: true }, null)).toBe("Penyiapan claude-manager belum dilakukan. Jalankan claude-manager install.");
   expect(whyText({ why: "server words", can_apply: false }, null)).toContain("jalankan claude-manager dashboard");
   expect(whyText({ why: null, can_apply: true }, null)).toBeNull();
 });
