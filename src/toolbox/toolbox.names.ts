@@ -1,17 +1,44 @@
-/** File and folder names both confinements guard, at any depth below the project and the work folder. `*` is any run of characters. */
+/** Names both confinements and the store judge the same way. */
 
-/** Never readable or writable. */
+/** Never readable or writable. `*` is any run of characters. */
 export const SECRET_NAMES = [
-  ".env*", "*.pem", "*.key", "*.p12", "*.pfx", "*.keystore",
-  "credentials.json", "service-account*.json", "id_rsa*", "id_ed25519*", ".npmrc", ".netrc",
+  ".env*", "*.pem", "*.key", "*.p12", "*.p8", "*.pfx", "*.ppk", "*.jks", "*.keystore",
+  "credentials.json", "service-account*.json", "id_rsa*", "id_dsa*", "id_ecdsa*", "id_ed25519*", "id_xmss*", ".npmrc", ".netrc",
 ];
 
 /** Never writable: other programs later run or obey what is in them. */
-export const LOCKED_NAMES = [".git", ".claude", ".claude-manager", ".husky", "CLAUDE.md", ".mcp.json"];
+export const LOCKED_NAMES = [".git", ".claude", ".claude-manager", ".husky", "CLAUDE.md", "CLAUDE.local.md", ".mcp.json"];
 
-/** A regex source matching any of `names` whatever its case, valid for JavaScript and for the macOS profile. */
-export function namesPattern(names: string[]): string {
-  const one = (name: string) =>
-    name.replace(/[a-z]|\.|\*/gi, (c) => (c === "." ? String.raw`\.` : c === "*" ? "[^/]*" : `[${c.toLowerCase()}${c.toUpperCase()}]`));
-  return `(${names.map(one).join("|")})`;
+/** Characters APFS folds onto plain letters (probed; test/toolbox.confine holds the list against the file system). */
+const FOLDS: [string, string[]][] = [
+  ["s", ["ſ"]], ["k", ["K"]], ["ss", ["ß", "ẞ"]], ["st", ["ﬅ", "ﬆ"]],
+  ["ff", ["ﬀ"]], ["fi", ["ﬁ"]], ["fl", ["ﬂ"]], ["ffi", ["ﬃ"]], ["ffl", ["ﬄ"]],
+];
+
+/** Alternations, not character classes: the macOS profile matches bytes, and these letters are several. */
+function fold(name: string): string {
+  if (!name) return "";
+  const c = name[0]!;
+  const one = c === "." ? String.raw`\.` : c === "*" ? "[^/]*" : /[a-z]/i.test(c) ? `[${c.toLowerCase()}${c.toUpperCase()}]` : c;
+  const single = FOLDS.find(([plain]) => plain === c.toLowerCase())?.[1];
+  const ways = [(single ? `(${[one, ...single].join("|")})` : one) + fold(name.slice(1))];
+  for (const [plain, others] of FOLDS) {
+    if (plain.length > 1 && name.toLowerCase().startsWith(plain)) ways.push(`(${others.join("|")})${fold(name.slice(plain.length))}`);
+  }
+  return ways.length === 1 ? ways[0]! : `(${ways.join("|")})`;
+}
+
+/** A regex source matching any of `names` however the file system would, valid for JavaScript and the macOS profile. */
+export const namesPattern = (names: string[]): string => `(${names.map(fold).join("|")})`;
+
+const HOST = /^([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?\.)*[a-z]([a-z0-9_-]{0,61}[a-z0-9_])?$/;
+
+/** A host name with an optional port; null for anything else (wildcards, IP literals, odd letters). */
+export function parseHost(text: string): { host: string; port?: number } | null {
+  const m = /^([A-Za-z0-9._-]{1,254})(?::(\d{1,5}))?$/.exec(text);
+  if (!m) return null;
+  const host = m[1]!.toLowerCase().replace(/\.$/, "");
+  const port = m[2] === undefined ? undefined : Number(m[2]);
+  if (!HOST.test(host) || (port !== undefined && (port < 1 || port > 65535))) return null;
+  return { host, port };
 }

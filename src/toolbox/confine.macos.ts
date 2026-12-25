@@ -4,9 +4,13 @@ import type { ConfineSpec } from "./toolbox.types";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 
-const SYSTEM_READ = ["/usr", "/bin", "/sbin", "/System", "/Library/Apple", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select", "/dev"];
-/** Links into /private that must be seen to be followed. */
-const SYSTEM_LINKS = ["/etc", "/tmp", "/var"];
+// Known limit: any process of this user can read the environment of the others (sysctl kern.procargs2); no profile stops it.
+
+const SYSTEM_READ = ["/usr", "/bin", "/sbin", "/System", "/Library/Apple", "/private/var/db/dyld", "/private/var/db/timezone", "/private/var/select"];
+/** Never all of /dev: it holds the owner's terminals. */
+const DEVICES = `${["null", "zero", "random", "urandom", "tty"].map((d) => `(literal "/dev/${d}")`).join(" ")} (subpath "/dev/fd")`;
+/** Links into /private, and /dev, that must be seen to be followed. */
+const SEEN = ["/etc", "/tmp", "/var", "/dev"];
 
 /**
  * Matches `names` only below `folder`: its own path may well contain one (a project under `.claude/worktrees`).
@@ -29,8 +33,13 @@ export function macosConfinement(spec: ConfineSpec, command: string[]): { profil
   const project = spec.grant.project === "none" ? undefined : spec.projectDir;
   const params: [string, string][] = [["RUNTIME", spec.runtime], ["TOOL", spec.toolDir], ["WORK", spec.workDir]];
   if (project) params.push(["PROJECT", project]);
+  if (spec.mark) params.push(["MARK", spec.mark]);
   const parents = [...new Set(params.flatMap(([, path]) => ancestors(path)))];
-  parents.forEach((path, i) => params.push([`PARENT${i}`, path]));
+  const named = (prefix: string, paths: string[]) =>
+    paths.map((path, i) => {
+      params.push([`${prefix}${i}`, path]);
+      return `(param "${prefix}${i}")`;
+    });
 
   const system = SYSTEM_READ.map((p) => `(subpath "${p}")`).join(" ");
   const folders = `(literal (param "RUNTIME")) (subpath (param "TOOL")) (subpath (param "WORK"))${project ? ' (subpath (param "PROJECT"))' : ""}`;
@@ -44,27 +53,24 @@ export function macosConfinement(spec: ConfineSpec, command: string[]): { profil
     "(allow signal (target same-sandbox))",
     "(allow sysctl-read)",
     '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))',
-    `(allow file-read-metadata ${system} ${folders} ${SYSTEM_LINKS.map((p) => `(literal "${p}")`).join(" ")} ${parents.map((_, i) => `(literal (param "PARENT${i}"))`).join(" ")})`,
-    `(allow file-read* (literal "/") ${system} ${folders})`,
+    `(allow file-read-metadata ${system} ${folders} ${SEEN.map((p) => `(literal "${p}")`).join(" ")} ${named("PARENT", parents).map((p) => `(literal ${p})`).join(" ")})`,
+    `(allow file-read* (literal "/") ${system} ${DEVICES} ${folders}${spec.mark ? ' (literal (param "MARK"))' : ""})`,
     '(allow file-write* (subpath (param "WORK")) (literal "/dev/null") (literal "/dev/tty"))',
   ];
   if (project && spec.grant.project === "change") lines.push('(allow file-write* (subpath (param "PROJECT")))');
   // Last rule wins. The work folder is guarded too: a secret moved there stays unreadable, and nothing locked can be
-  // prepared there and then moved into the project.
+  // prepared there and then moved into the project. The folders themselves stay: a link in their place would be followed.
   for (const [name, folder] of guarded) {
-    lines.push(`(deny file-write* ${within(name, folder, LOCKED_NAMES)})`, `(deny file-read* file-write* ${within(name, folder, SECRET_NAMES)})`);
-  }
-  if (spec.grant.network) {
-    // IP and the DNS resolver only: other local sockets (ssh agent, docker) stay closed. To the sandbox "localhost" is
-    // every address of this computer (loopback, 0.0.0.0, its LAN address), so the deny closes its own servers.
     lines.push(
-      '(allow network-outbound (remote ip) (literal "/private/var/run/mDNSResponder"))',
-      '(deny network-outbound (remote ip "localhost:*"))',
-      "(allow system-socket)",
-      '(allow mach-lookup (global-name "com.apple.dnssd.service") (global-name "com.apple.SystemConfiguration.configd") (global-name "com.apple.trustd.agent"))',
-      '(allow file-read* (subpath "/private/etc"))',
+      `(deny file-write* (literal (param "${name}")))`,
+      `(deny file-write* ${within(name, folder, LOCKED_NAMES)})`,
+      `(deny file-read* file-write* ${within(name, folder, SECRET_NAMES)})`,
     );
   }
+  for (const path of named("LOCK", spec.lock ?? [])) lines.push(`(deny file-write* (subpath ${path}))`);
+  for (const path of named("KEEP", spec.keep ?? [])) lines.push(`(deny file-write-unlink (literal ${path}))`);
+  // The run's own proxy and nothing else: no other address, no DNS, no local socket.
+  if (spec.grant.network && spec.proxyPort) lines.push(`(allow network-outbound (remote ip4 "localhost:${Number(spec.proxyPort)}"))`);
   const profile = lines.join("\n");
   return { profile, argv: [SANDBOX_EXEC, ...params.flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-p", profile, ...command] };
 }

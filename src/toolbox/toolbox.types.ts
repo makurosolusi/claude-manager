@@ -1,11 +1,12 @@
+import type { ProxyNet } from "./toolbox.proxy";
+
 /** What one tool script may reach. Everything not granted here is refused by the operating system. */
 export interface ToolGrant {
   project: "none" | "read" | "change";
-  /**
-   * Outbound network, not this computer: macOS refuses loopback and the computer's own addresses (other machines on the
-   * LAN stay reachable). Linux cannot separate them (`--share-net`): a granted tool reaches every server on this computer.
-   */
+  /** Outbound web requests through the run's own proxy, to `hosts` only. Refused on Linux for now. */
   network: boolean;
+  /** `name` (port 443) or `name:port`; at least one when `network`. */
+  hosts?: string[];
 }
 
 export interface ToolRunInput {
@@ -28,7 +29,8 @@ export interface ToolRunInput {
 export type RefusedReason = "cannot-confine" | "already-confined" | "bad-input";
 
 export type ToolRunResult =
-  | { kind: "ran"; exitCode: number; stdout: string; stderr: string; truncated: boolean; timedOut: boolean; ms: number }
+  /** `survivors`: pids of this run that could not be ended, normally none. */
+  | { kind: "ran"; exitCode: number; stdout: string; stderr: string; truncated: boolean; timedOut: boolean; ms: number; survivors: number[] }
   | { kind: "refused"; reason: RefusedReason; detail: string };
 
 /** Whether confinement was proven to hold on this computer. */
@@ -42,6 +44,13 @@ export interface ConfineSpec {
   workDir: string;
   projectDir?: string;
   grant: ToolGrant;
+  /** The port of the run's proxy, when `grant.network`. */
+  proxyPort?: number;
+  /** A file only this run's sandbox may read, to find its processes again (macOS). */
+  mark?: string;
+  /** Extra places nothing may write, and folders that may not be moved or removed. */
+  lock?: string[];
+  keep?: string[];
 }
 
 export interface SpawnOptions {
@@ -68,4 +77,8 @@ export interface ToolboxDeps {
   now: () => number;
   /** Where `bwrap` is, on Linux. */
   findBwrap: () => string | null;
+  /** Ends the processes still confined under a mark; returns those that would not end. */
+  sweep: (mark: string) => Promise<number[]>;
+  /** How the proxy looks names up and connects. */
+  net: ProxyNet;
 }

@@ -12,6 +12,11 @@ const DATA = /\.(json|md|txt|csv)$/i;
 const MAX_LINE = 2000;
 const URL_HOST = /\b(?:https?|wss?):\/\/([A-Za-z0-9.-]+)/g;
 
+/** A `fetch` whose address is not written out right there. */
+const BLIND_FETCH = /\bfetch\b(?!\s*\(\s*["'`](?:https?|wss?):\/\/[A-Za-z0-9.-]+["'`\/:?#])/;
+/** A host written out in full: what follows ends it, so `api.${x}` is none. */
+const NAMED_HOST = /\b(?:https?|wss?):\/\/[A-Za-z0-9.-]+(?=["'`\/:?#\s)]|$)/;
+
 function scanLine(line: string, shell: boolean): Hit[] {
   if (line.length > MAX_LINE || /[\u0000-\u0008\u000e-\u001f]/.test(line)) return [{ reason: "cannot be read (very long line or binary)", reach: WIDEST_REACH }];
   if (shell && /^\s*#/.test(line)) return [];
@@ -23,6 +28,7 @@ export function scanFiles(files: Record<string, string>): ScanResult {
   const findings: ScanFinding[] = [];
   const reaches: ToolboxReach[] = [];
   const hosts = new Set<string>();
+  let anyHost = false;
   for (const [file, text] of Object.entries(files)) {
     if (DATA.test(file)) continue;
     const shell = file.endsWith(".sh") || /^#!.*\b(ba|z|da)?sh\b/.test(text);
@@ -35,10 +41,12 @@ export function scanFiles(files: Record<string, string>): ScanResult {
       for (const hit of scanLine(line, shell)) {
         findings.push({ file, line: at, reason: hit.reason });
         reaches.push(hit.reach);
+        if (hit.reach.network && (!NAMED_HOST.test(line) || (!shell && BLIND_FETCH.test(line)))) anyHost = true;
       }
       for (const m of line.matchAll(URL_HOST)) hosts.add(m[1]!.toLowerCase());
     }
   }
   const reach = unionReach(...reaches);
-  return { findings, reach: reach.network ? unionReach(reach, { ...reach, hosts: [...hosts] }) : reach };
+  // An empty list means "any": one call to an unknown place makes the named ones meaningless.
+  return { findings, reach: reach.network && !anyHost ? unionReach(reach, { ...reach, hosts: [...hosts] }) : reach };
 }
