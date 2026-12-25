@@ -6,9 +6,8 @@ import type { ProjectPlace } from "../../tasks/requests.types.ts";
 import { GanttFrame } from "@/components/gantt.frame.tsx";
 import { STATE_ICON } from "@/components/gantt.history.tsx";
 import { GanttGroupRow } from "@/components/gantt.row.tsx";
-import { chartNow, GanttLines, JourneyTimeline, Legend, paneOf, RangeBar, TimelineFailed, useOpenBar,type GanttLinesProps, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
+import { chartNow, GanttLines, JourneyTimeline, Legend, MoreRows, paneOf,RangeBar, TimelineFailed, useOpenBar,type GanttLinesProps, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
-import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { countsOf, matchesRow, oldestOf, readTimelineProjects, TIMELINE_POLL_MS, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
@@ -172,8 +171,8 @@ function GroupLines({ root, kind, view, filter, onReport, openId, onBar, ...line
       {!page && !read.fail && <Under><p role="status" className="text-xs text-muted-foreground">{words.loading}</p></Under>}
       <GanttLines rows={rows} {...lines} />
       {page && !rows.length && <Under><p className="text-xs text-muted-foreground">{filter !== "all" || countsOf(latest!, unfiltered).all > 0 ? words.noMatch : t.empty}</p></Under>}
-      {read.moreFail && <Under><TimelineFailed message={read.moreFail.message} retry={() => void read.more()} /></Under>}
-      {page?.next && !nothingMore && !read.moreFail && <Under><Button type="button" size="xs" variant="outline" className="self-start" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button></Under>}
+      {read.moreFail && <Under><TimelineFailed message={read.moreFail.message} /></Under>}
+      {page?.next && !nothingMore && <Under><MoreRows loading={read.loading} failed={!!read.moreFail} onMore={() => void read.more()} /></Under>}
       {latest != null && latest.knownFrom !== null && <Under><p className="text-xs text-muted-foreground">{t.since(shortDay(latest.knownFrom))}</p></Under>}
     </>
   );

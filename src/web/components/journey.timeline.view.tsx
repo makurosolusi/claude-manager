@@ -86,13 +86,35 @@ export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" 
   );
 }
 
-export function TimelineFailed({ message, retry }: { message: string; retry: () => void }) {
+/** `retry` is left out where the button that asked is still there. */
+export function TimelineFailed({ message, retry }: { message: string; retry?: () => void }) {
   return (
     <p role="alert" className="flex flex-wrap items-center gap-2 text-sm">
       <span>{TIMELINE_WORDS().failed} {message}</span>
-      <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={retry}>{REQUEST_WORDS().retry}</Button>
+      {retry && <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={retry}>{REQUEST_WORDS().retry}</Button>}
     </p>
   );
+}
+
+/**
+ * The next page: read by itself each time this button comes into view, and by pressing it. After a failed read it waits to
+ * be pressed, so a lost connection is never asked again and again.
+ */
+export function MoreRows({ loading, failed, onMore, className }: { loading: boolean; failed: boolean; onMore: () => void; className?: string }) {
+  const button = useRef<HTMLButtonElement>(null);
+  const appeared = useStable(() => { if (!loading && !failed) onMore(); });
+  useEffect(() => {
+    if (typeof IntersectionObserver === "undefined") return;
+    let inView = false;
+    const seen = new IntersectionObserver((entries) => {
+      const now = entries.at(-1)!.isIntersecting;
+      if (now && !inView) appeared();
+      inView = now;
+    });
+    seen.observe(button.current!);
+    return () => seen.disconnect();
+  }, []);
+  return <Button ref={button} type="button" size="xs" variant="outline" className={cn("self-start", className)} disabled={loading} onClick={onMore}>{loading ? REQUEST_WORDS().loading : TIMELINE_WORDS().more}</Button>;
 }
 
 export interface GanttLinesProps {
@@ -168,9 +190,13 @@ function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFo
   const states = new Set<TimelineState>(rows.flatMap((r) => [r, ...(steps.isOpen(r.id) ? r.steps : [])]).flatMap((bar) => drawn(bar, { span, now }).map((p) => p.state)));
   for (const r of rows) states.add(r.state);
   const empty = page && !rows.length ? (counts.all > 0 || filter !== "all" ? words.noMatch : t.empty) : !page && !read.fail ? words.loading : null;
-  const more = read.moreFail ? <TimelineFailed message={read.moreFail.message} retry={() => void read.more()} />
-    : page?.next && !nothingMore ? <Button type="button" size="xs" variant="outline" className="self-start max-sm:h-11" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button>
-    : null;
+  const next = !!page?.next && !nothingMore;
+  const more = (read.moreFail || next) && (
+    <>
+      {read.moreFail && <TimelineFailed message={read.moreFail.message} />}
+      {next && <MoreRows className="max-sm:h-11" loading={read.loading} failed={!!read.moreFail} onMore={() => void read.more()} />}
+    </>
+  );
   const note = empty && <p role={page ? undefined : "status"} className="text-sm text-muted-foreground">{empty}</p>;
   return (
     <div className={cn("flex min-w-0 flex-col gap-2", !narrow && "min-h-0 flex-1")}>
