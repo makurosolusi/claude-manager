@@ -49,12 +49,16 @@ const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h
 type HistoryPage = { items: HistoryItem[]; next: string | null };
 
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
-export function useRecents(root: string | undefined): Recents & { reload: () => void; /** The live list was read since this mount: only then does a chat that is not in it not exist. */ fresh: boolean } {
+export function useRecents(root: string | undefined): Recents & {
+  reload: () => void; /** The live list was read since this mount: only then does a chat that is not in it not exist. */ fresh: boolean;
+  /** Why the last read of the live list failed; the rows already held stay. */ failure: Error | undefined;
+} {
   const warm = rememberedManagers(); // what a page shows while it reads the list again
   const [all, setAll] = useState<ManagerRow[]>(warm?.managers ?? []);
   const [terminal, setTerminal] = useState<OutsideSession[]>(warm?.others ?? []);
   const [liveRead, setLiveRead] = useState(warm !== undefined);
   const [fresh, setFresh] = useState(false);
+  const [failure, setFailure] = useState<Error>();
   const [tick, setTick] = useState(0);
   const first = useApi<HistoryPage>(root ? "/api/workspace/history" : null, { root }, tick);
   const page = first.stale ? undefined : first.data; // never another project's chats
@@ -63,11 +67,11 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const later = older && older.after === page ? older : undefined;
   const next = later ? later.next : page?.next;
   const loadLive = useCallback((read: typeof readManagers = readManagers) => read().then(
-    (r) => { setAll(r.managers); setTerminal(r.others ?? []); },
-    (e: unknown) => console.warn(`recents unavailable: ${(e as Error).message}`),
+    (r) => { setAll(r.managers); setTerminal(r.others ?? []); setFresh(true); setFailure(undefined); },
+    (e: unknown) => { console.warn(`recents unavailable: ${(e as Error).message}`); setFailure(e as Error); },
   ), [root]);
   useEffect(() => {
-    void loadLive().then(() => { setLiveRead(true); setFresh(true); });
+    void loadLive().then(() => setLiveRead(true));
     return startVisiblePoll(() => loadLive(pollManagers), nextPollMs);
   }, [loadLive]);
   useEffect(() => { if (first.error) console.warn(`history unavailable: ${first.error.message}`); }, [first.error]);
@@ -84,7 +88,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const live = open.filter((m) => within(m.cwd, root));
   const held = new Set(all.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
-    live, all: open, terminal, past: [...(page?.items ?? []), ...(later?.items ?? [])].filter((h) => !held.has(h.sessionId)).map(asPast), loaded: settled.current, fresh, more: !!next,
+    live, all: open, terminal, past: [...(page?.items ?? []), ...(later?.items ?? [])].filter((h) => !held.has(h.sessionId)).map(asPast), loaded: settled.current, fresh, failure, more: !!next,
     loadMore, reload: () => { setOlder(undefined); setTick((n) => n + 1); void loadLive(); },
   };
 }

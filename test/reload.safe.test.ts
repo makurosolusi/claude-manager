@@ -5,7 +5,9 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import type { ViewBoot } from "../src/server/view.boot.ts";
-import { resetStore, seed } from "../src/web/lib/api.store.ts";
+import { awaitRead, resetStore, seed } from "../src/web/lib/api.store.ts";
+import { fileOp, saveText } from "../src/web/lib/workspace.files.ts";
+import { useRecents } from "../src/web/lib/workspace.use.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { forgetManagers, seedManagers } from "../src/web/lib/managers.list.shared.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
@@ -168,6 +170,60 @@ async function inPage(run: (stored: Map<string, string>, went: string[]) => Prom
 
 /** The new-chat screen reads the project's commands or drafts only once it is drawn: its team roster is the sign. */
 const composing = () => sent.some((s) => s.path === "/api/divisions");
+
+const row = (id: string) => ({ id, cwd: "/p", status: "waiting", restarts: [] });
+const chatList = (...ids: string[]) => ({ managers: ids.map(row), others: [], max: 5 });
+const HISTORY = { items: [], next: null };
+
+test("a failed read of the chat list is shown, is not fresh and is not waited for; a later good one is fresh", async () => {
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  failing.add("/api/managers");
+  answers["/api/workspace/history"] = HISTORY;
+  let now!: ReturnType<typeof useRecents>;
+  const Probe = () => { now = useRecents("/p"); return null; };
+  const at = createRoot(tinyBox());
+  flushSync(() => at.render(createElement(Probe)));
+  await Bun.sleep(50);
+  expect([now.fresh, now.loaded, now.failure?.message.includes("test-only failure")]).toEqual([false, true, true]);
+  failing.clear();
+  answers["/api/managers"] = chatList("m1");
+  now.reload();
+  await Bun.sleep(50);
+  expect([now.fresh, now.failure, now.live.map((m) => m.id)]).toEqual([true, undefined, ["m1"]]);
+  flushSync(() => at.unmount());
+  warn.mockRestore();
+});
+
+test("a bare Workspace shows no box to type in until it is settled where he lands", () => inPage(async (stored, went) => {
+  stored.set("cm-workspace-last-root", "/p");
+  stored.set("cm-workspace-last-chat:/p", "m1");
+  const kept = { "/api/workspace/roots": { roots: [root("/p")] }, "/api/managers": chatList("m1") };
+  // The kept lists know the last chat, but this visit's roots are not read yet.
+  let close = await page("", kept);
+  expect([composing(), went]).toEqual([false, []]);
+  close();
+  resetStore();
+  // The read failed: it lands on the kept chat instead of waiting for ever.
+  failing.add("/api/workspace/roots");
+  close = await page("", kept);
+  expect(went.at(-1)).toContain("chat=m1");
+  expect(composing()).toBe(false);
+  close();
+}));
+
+test("a write of the files funnel waits for kept data to be read, a closing page's does not", async () => {
+  answers["/api/session"] = { token: "test-only" };
+  answers["/api/workspace/files/ops"] = { path: "a", tracked: false };
+  answers["/api/workspace/files/text"] = { path: "a", etag: "e", size: 1, tracked: false };
+  const read = awaitRead(); // a kept answer on screen, still unread
+  const posted = () => sent.filter((s) => s.method !== "GET").map((s) => s.method);
+  const waiting = fileOp("/p", { op: "mkdir", path: "a" });
+  await saveText("/p", "a", "x", "e", { keepalive: true });
+  expect(posted()).toEqual(["PUT"]);
+  read();
+  await waiting;
+  expect(posted()).toEqual(["PUT", "POST"]);
+});
 
 test("a link to a project the kept list lacks waits for the read, and after a failed read takes nothing", () => inPage(async () => {
   const kept = { "/api/workspace/roots": { roots: [root("/p")] } };
