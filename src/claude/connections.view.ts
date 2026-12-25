@@ -2,12 +2,13 @@ import { CliError } from "../cli.error.ts";
 import { fileCapsStore, mappedModel, visionFor, type CapsState } from "../host/connection.caps.ts";
 import { estimateRates, type Rates } from "../ingest/pricing.service.ts";
 import { listBackupFiles, readBackupText } from "./connection.backup.ts";
+import { CENTRAL_WINDOWS, routeOf, windowLive } from "./connection.quota.ts";
 import { duplicatesOf, entryFp } from "./connection.fingerprint.ts";
 import { connectionPath, loadList, parseListText, writeList, type LoadedList } from "./connection.store.ts";
 import { daysUntil, expiryWarnings, pickConnection } from "./connections.pick.ts";
 import { settingsEnvFindings } from "./connections.settings.ts";
 import { healthNow, quotaNow, readState, resultNow } from "./connections.state.ts";
-import type { ConnBackupView, ConnEntry, ConnectionsView, ConnEntryView, ConnQuotaRecord, ConnResult, ConnUsedBy } from "./connections.types.ts";
+import type { ConnBackupView, ConnEntry, ConnectionsView, ConnEntryView, ConnQuotaRecord, ConnResult, ConnStateFile, ConnUsedBy } from "./connections.types.ts";
 
 // What the API and the CLI show of the connection list: fingerprints, health, expiry; never a token value.
 
@@ -55,6 +56,13 @@ export function quotaView(q: ConnQuotaRecord | null): ConnEntryView["quota"] {
   return { usedPct: Math.min(100, Math.floor((q.used / q.limit) * 100)), left: Math.max(0, q.limit - q.used), limit: q.limit, at: q.at };
 }
 
+/** The central account's windows shown for `e`'s route: only readings from before no reset since. */
+export function centralView(e: ConnEntry, state: ConnStateFile, now = Date.now()): ConnEntryView["central"] {
+  const record = e.kind === "token" && e.api !== "openai" ? state.central?.[routeOf(e)] : undefined;
+  const live = CENTRAL_WINDOWS.flatMap((k) => (record?.[k] && windowLive(k, record[k], now) ? [[k, Math.floor(record[k].pct)] as const] : []));
+  return live.length ? Object.fromEntries(live) : undefined;
+}
+
 /** One entry as shown. */
 export function entryView(e: ConnEntry, health: ConnEntryView["health"], result: ConnResult | null, usedBy: ConnUsedBy, now = new Date(), duplicateOf: ConnEntryView["duplicateOf"] = null, deps: EntryFactsDeps = {}, quota: ConnQuotaRecord | null = null): ConnEntryRow {
   return {
@@ -81,7 +89,8 @@ export function viewOfLoaded({ list, text, etag }: LoadedList, cwd: string | nul
     mode: list.mode, preferred: list.preferred ?? null, setAt: text === undefined ? null : list.setAt || null, source: text === undefined ? null : list.source,
     entries: list.entries.map((e) => {
       const u = used[e.id] ?? nobody();
-      return entryView(e, healthNow(e, state, now), resultNow(e, state), { ...u, host: u.host || pick.entry?.id === e.id }, now, dups.get(e.id) ?? null, facts, quotaNow(e, state));
+      const central = centralView(e, state, now.getTime());
+      return { ...entryView(e, healthNow(e, state, now), resultNow(e, state), { ...u, host: u.host || pick.entry?.id === e.id }, now, dups.get(e.id) ?? null, facts, quotaNow(e, state)), ...(central ? { central } : {}) };
     }),
     usedByKnown: usedBy !== null, active: pick.entry?.id ?? null, allUnusable: pick.allUnusable, expiry: expiryWarnings(list, now), etag,
     envApiKey: Boolean(process.env.ANTHROPIC_API_KEY), settingsEnv: settingsEnvFindings(cwd),

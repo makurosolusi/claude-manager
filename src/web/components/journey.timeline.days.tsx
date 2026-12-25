@@ -22,7 +22,8 @@ export interface TimelineContext {
   onOpen?: (bar: TimelineBar) => void;
 }
 
-interface Change { at: number; text: string; icon?: keyof typeof STATE_ICON }
+/** `current`: this change's words are the row's status now, so its line is the card's status and it is said once. */
+interface Change { at: number; text: string; icon?: keyof typeof STATE_ICON; current?: boolean }
 
 const LINES_SHOWN = 4;
 
@@ -37,12 +38,14 @@ function short(lines: Change[]): Change[] {
 function changes(row: TimelineRow, from: number, to: number): Change[] {
   const t = TIMELINE_WORDS();
   const closing = closingOf(row);
+  const last = row.pieces.at(-1);
+  const status = barStateWord(row);
   const all: Change[] = [
     // A closing the history has no mark for still says when it happened.
-    ...(closing && !row.marks.some(closing.records) ? [{ at: closing.at, text: t.marks[closing.kind] }] : []),
+    ...(closing && !row.marks.some(closing.records) ? [{ at: closing.at, text: t.marks[closing.kind], current: t.marks[closing.kind] === status }] : []),
     { at: row.askedAt, text: t.asked },
-    ...row.pieces.map((p) => ({ at: p.from, text: timelineStateWord(p.state), icon: p.state })),
-    ...row.marks.map((m) => ({ at: m.at, text: t.marks[m.kind] })),
+    ...row.pieces.map((p) => ({ at: p.from, text: timelineStateWord(p.state), icon: p.state, current: p === last && timelineStateWord(p.state) === status })),
+    ...row.marks.map((m) => ({ at: m.at, text: t.marks[m.kind], current: !!closing?.records(m) && t.marks[m.kind] === status })),
   ];
   return all.filter((c) => c.at >= from && c.at < to).sort((a, b) => a.at - b.at);
 }
@@ -67,7 +70,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
         )}
         <button type="button" aria-expanded={ctx.onOpen ? undefined : open} onClick={() => (ctx.onOpen ? ctx.onOpen(row) : setOpen(!open))} className={cn("flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
           <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
-          <StateLine bar={row} />
+          {!(all ? lines : brief).some((c) => c.current) && <StateLine bar={row} />}
           {waits && <span className="text-xs text-muted-foreground">{waits}</span>}
           {note && <span className="text-xs text-muted-foreground">{note}</span>}
           {(all ? lines : brief).map((c) => {
@@ -75,8 +78,10 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
             return (
               <span key={`${c.at}:${c.text}`} className="flex max-w-full items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="tabular-nums">{timeOf(c.at)}</span>
-                {Icon && <Icon aria-hidden className="size-3 shrink-0" />}
-                <span className="min-w-0 break-words">{c.text}</span>
+                {c.current ? <StateLine bar={row} /> : <>
+                  {Icon && <Icon aria-hidden className="size-3 shrink-0" />}
+                  <span className="min-w-0 break-words">{c.text}</span>
+                </>}
               </span>
             );
           })}

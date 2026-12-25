@@ -69,6 +69,8 @@ export interface ConnHealth {
   reason?: ConnReason;
   /** The mark comes from a quota reading: only the owner's own check, or `until`, ends it. */
   quota?: true;
+  /** The route of a quota mark: the same token on another base URL is another quota. */
+  route?: string;
   /** Consecutive rate-limit marks without a reset time; picks the backoff step. */
   strikes: number;
   at: string;
@@ -90,15 +92,23 @@ export interface ConnResult {
  * `<appDir>/claude-connection.state.json`; written by the host only. `current` is the sticky connection: new spawns use it
  * while it is usable, so a session never flaps back to the top entry on its own.
  */
-export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult>; quotas?: Record<string, ConnQuotaRecord> }
+export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult>; quotas?: Record<string, ConnQuotaRecord>; /** By route. */ central?: Record<string, ConnCentralRecord> }
 
 /** The share of a quota the owner was warned at. */
 export type ConnWarnLevel = 80 | 95;
 /** The kept quota of one entry's token: the latest numbers, the recent readings (for the forecast) and the warning sent. */
-export type ConnQuotaRecord = ConnQuota & { fp: Fingerprint; readings?: ConnQuotaReading[]; warned?: ConnWarnLevel };
+export type ConnQuotaRecord = ConnQuota & { fp: Fingerprint; route?: string; readings?: ConnQuotaReading[]; warned?: ConnWarnLevel };
 export interface ConnQuotaReading { at: number; used: number }
-/** What a proxy's usage answer says (connection.quota.ts). */
+/** A token's own quota, in tokens. */
 export interface ConnUsage { used: number; limit: number }
+/** The central Claude account behind a proxy: one limit window, `pct` 0-100. */
+export type ConnWindowKey = "fiveHour" | "sevenDay";
+export interface ConnWindowReading { pct: number; resetsAt: string | null }
+export type ConnCentralReading = Record<ConnWindowKey, ConnWindowReading | null>;
+/** The kept central-account windows of one route, each with when it was read and the warning sent. */
+export type ConnCentralRecord = Partial<Record<ConnWindowKey, ConnWindowReading & { at: string; warned?: ConnWarnLevel }>>;
+/** What a proxy's usage answer says (connection.quota.ts); null and a null window are "unknown now". */
+export interface ConnProxyUsage { quota: ConnUsage | "unlimited" | null; central: ConnCentralReading }
 
 /** The latest quota numbers a refusal carried, per connection; `resetsAt` null when it gave none. */
 export interface ConnQuota { used: number; inFlight: number; limit: number; resetsAt: string | null; at: string }
@@ -162,6 +172,8 @@ export interface ConnEntryView {
   usedBy: ConnUsedBy;
   /** From the proxy's usage answer while a chat runs on it (host/connection.quota.watch.ts); "unknown" without one. */
   quota: "unknown" | { usedPct: number; left: number; limit: number; at: string };
+  /** Percent used of the central Claude account's limits on this route; absent without a current reading. */
+  central?: { fiveHour?: number; sevenDay?: number };
   /** An earlier entry with the same token (compared by full hash) or the same login, or null: offer Merge or Replace. */
   duplicateOf: { id: string; name: string } | null;
 }

@@ -1,18 +1,22 @@
-import { fetchUsage, runsOutAt, type ParseUsage } from "../claude/connection.quota.ts";
+import { CENTRAL_WINDOWS, fetchUsage, routeOf, runsOutAt, windowLive } from "../claude/connection.quota.ts";
 import { shortTokens } from "../claude/connection.tokens.ts";
-import type { ConnEntry, ConnQuotaRecord, ConnUsage, ConnWarnLevel } from "../claude/connections.types.ts";
+import type { ConnCentralReading, ConnCentralRecord, ConnEntry, ConnQuotaRecord, ConnUsage, ConnWarnLevel, ConnWindowKey } from "../claude/connections.types.ts";
 import { fileOnNode } from "./connection.announce.ts";
 import type { ConnectionsPort } from "./connections.port.ts";
 import { CONNECTIONS_PAGE_VERB, type PrimaryAction } from "./health.ts";
 
 // Asks each proxy how much of a token's quota is used while a chat runs on it, tells the owner at 80% and 95% (dashboard
-// notice and Telegram), and lets a "quota used up" mark follow what is really left. Ticked by the host's minute timer.
+// notice and Telegram), and lets a "quota used up" mark follow what is really left. The same answer says how full the
+// central Claude account behind the proxy is: that is told once per route and window, and marks nothing. Ticked by the
+// host's minute timer.
 
 const MINUTE_MS = 60_000;
 const EVERY_MS = 5 * MINUTE_MS;
 /** From this share used it is asked every minute, so a fast run does not jump past a warning. */
 const CLOSE_SHARE = 0.7;
 const UNSUPPORTED_MS = 360 * MINUTE_MS;
+/** A token the admin paused (403) may be lifted any time. */
+const PAUSED_MS = 30 * MINUTE_MS;
 const RETRY_TELEGRAM_MS = 10 * MINUTE_MS;
 /** A warning is taken back once the share is more than this many points under it, so it does not flap. */
 const CLEAR_POINTS = 5;
@@ -28,9 +32,8 @@ export interface QuotaWatchDeps {
   notice?: (code: string, message: string, action?: PrimaryAction) => void;
   withdraw?: (code: string) => void;
   telegram?: (title: string, body: string) => string | void | undefined;
-  /** test-only seams: the call, the parser of its answer and the clock. */
+  /** test-only seams: the call and the clock. */
   fetch?: typeof fetch;
-  parse?: ParseUsage;
   now?: () => number;
 }
 
@@ -41,15 +44,42 @@ interface Schedule { next: number; every: number; marked: boolean; unsupported?:
 const code = (id: string) => `quota:${id}`;
 const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`;
-/** One account on one route: entries that share it are asked once and warned once. */
-const route = (e: ConnEntry) => (e.baseUrl ?? "").replace(/\/+$/, "").replace(/\/v1$/, "");
+const centralCode = (route: string) => `central:${route}`;
+const levelOf = (pct: number): ConnWarnLevel | null => (pct >= 95 ? 95 : pct >= 80 ? 80 : null);
+
+/** "Akun Claude pusat ... sudah 82% dari batas 5 jam." for the windows of `record` named by `keys`; 7 d gives the day too. */
+function centralText(lang: "id" | "en", names: string[], record: ConnCentralRecord, keys: ConnWindowKey[], now: number) {
+  const id = lang === "id";
+  const and = id ? " dan " : " and ";
+  const span = (k: ConnWindowKey) => (k === "fiveHour" ? (id ? "5 jam" : "5-hour") : id ? "7 hari" : "7-day");
+  const share = keys.map((k) => (id ? `${Math.floor(record[k]!.pct)}% dari batas ${span(k)}` : `${Math.floor(record[k]!.pct)}% of its ${span(k)} limit`)).join(and);
+  const resets = keys.flatMap((k) => {
+    const at = Date.parse(record[k]!.resetsAt ?? "");
+    if (!(at > now)) return [];
+    const day = k === "sevenDay" ? `${new Date(at).toLocaleDateString(id ? "id-ID" : "en-US", { weekday: "long", day: "numeric", month: "short" })} ` : "";
+    const which = keys.length === 1 ? (id ? "Batas itu" : "That limit") : id ? `Batas ${span(k)}` : `The ${span(k)} limit`;
+    return [id ? `${which} pulih sekitar ${day}jam ${clock(at)}.` : `${which} resets around ${day}${clock(at)}.`];
+  });
+  const who = names.join(and);
+  return {
+    title: id ? "Akun Claude pusat hampir penuh" : "Central Claude account almost full",
+    body: [
+      id ? `Akun Claude pusat yang dipakai ${who} sudah ${share}.` : `The central Claude account used by ${who} is at ${share}.`,
+      ...resets,
+      id ? "Kalau penuh, chat lewat koneksi ini bisa berhenti walau kuota Anda masih ada." : "When it is full, chats on this connection can stop even with quota left.",
+    ].join(" "),
+  };
+}
 
 export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
   const now = d.now ?? Date.now;
   /** By token fingerprint and route, so a new token is asked at once. */
   const schedule = new Map<string, Schedule>();
   /** The notices raised by this process (they live in memory only). */
-  const shown = new Map<string, { fp: string | null; level: ConnWarnLevel }>();
+  const shown = new Map<string, { key: string; level: ConnWarnLevel }>();
+  /** The central notices raised, by route: the windows and levels they say. */
+  const shownCentral = new Map<string, string>();
+  const centralRetryAt = new Map<string, number>();
   let busy = false;
   let disposed = false;
 
@@ -58,7 +88,7 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     return h.status === "exhausted" && !!h.quota;
   };
 
-  const keyOf = (e: ConnEntry) => `${d.port.fp(e)} ${route(e)}`;
+  const keyOf = (e: ConnEntry) => `${d.port.fp(e)} ${routeOf(e)}`;
   const groups = (): ConnEntry[][] => {
     const all = new Map<string, ConnEntry[]>();
     for (const e of d.port.list().entries) {
@@ -88,20 +118,94 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     if (shown.get(e.id)?.level === level) return;
     d.withdraw?.(code(e.id));
     d.notice?.(code(e.id), body, { label: "Open Connections", verb: CONNECTIONS_PAGE_VERB, args: {} });
-    shown.set(e.id, { fp: d.port.fp(e), level });
+    shown.set(e.id, { key: keyOf(e), level });
   };
 
-  /** Takes back the notice of a paused, removed or re-tokened entry, and raises the kept ones again after a restart. */
+  /** The connections of each route: they share one central account. */
+  const routes = (): Map<string, ConnEntry[]> => {
+    const all = new Map<string, ConnEntry[]>();
+    for (const e of groups().flat()) all.set(routeOf(e), [...(all.get(routeOf(e)) ?? []), e]);
+    return all;
+  };
+
+  const dropCentral = (route: string) => {
+    d.withdraw?.(centralCode(route));
+    shownCentral.delete(route);
+  };
+
+  /** The windows of `record` at a warning level that have not reset since they were read. */
+  const full = (record: ConnCentralRecord, also: ConnWindowKey[] = []) =>
+    CENTRAL_WINDOWS.filter((k) => record[k] && (record[k].warned || also.includes(k)) && windowLive(k, record[k], now()));
+
+  const raiseCentral = (route: string, members: ConnEntry[], record: ConnCentralRecord, keys: ConnWindowKey[]) => {
+    // The level told, not the latest reading's: going back and forth around 80 or 95 must not raise it again.
+    const said = keys.map((k) => `${k} ${Math.max(record[k]!.warned ?? 0, levelOf(record[k]!.pct) ?? 0)}`).join();
+    if (shownCentral.get(route) === said) return;
+    d.withdraw?.(centralCode(route));
+    d.notice?.(centralCode(route), centralText(d.language(), members.map((m) => m.name), record, keys, now()).body, { label: "Open Connections", verb: CONNECTIONS_PAGE_VERB, args: {} });
+    shownCentral.set(route, said);
+  };
+
+  /**
+   * Takes back the notice of a paused, removed, re-tokened or re-routed entry (a central one: of a route with no connection
+   * left, or whose windows have reset), and raises the kept ones again after a restart.
+   */
   const tidy = () => {
     const entries = d.port.list().entries;
     for (const [id, n] of shown) {
       const e = entries.find((x) => x.id === id);
-      if (!e || e.paused || d.port.fp(e) !== n.fp) drop(id);
+      if (!e || e.paused || keyOf(e) !== n.key) drop(id);
     }
     for (const [e] of groups()) {
       const q = d.port.quotaKept(e!);
       if (q?.warned && !shown.has(e!.id)) raise(e!, q.warned, text(e!, q).body);
     }
+    const live = routes();
+    for (const route of shownCentral.keys()) {
+      const record = live.has(route) ? d.port.centralKept(route) : null;
+      if (!record || !CENTRAL_WINDOWS.some((k) => record[k] && windowLive(k, record[k], now()))) dropCentral(route);
+    }
+    for (const [route, members] of live) {
+      const record = d.port.centralKept(route);
+      if (record && !shownCentral.has(route) && full(record).length) raiseCentral(route, members, record, full(record));
+    }
+  };
+
+  /**
+   * Keeps what was read of the central account and tells the owner when a window reaches 80% or 95%. A window it did not
+   * say stays as it was. A warning is taken back quietly once its window has reset or is well under it.
+   */
+  const warnCentral = (route: string, members: ConnEntry[], reading: ConnCentralReading) => {
+    const record: ConnCentralRecord = { ...d.port.centralKept(route) };
+    const due: ConnWindowKey[] = [];
+    let takenBack = false;
+    for (const k of CENTRAL_WINDOWS) {
+      const got = reading[k];
+      if (!got) continue;
+      const was = record[k];
+      let warned = was?.warned;
+      const reset = !!was?.resetsAt && Date.parse(was.resetsAt) <= now() && got.resetsAt !== was.resetsAt;
+      if (warned && (reset || got.pct < warned - CLEAR_POINTS)) {
+        warned = reset ? undefined : (levelOf(got.pct) ?? undefined);
+        takenBack = true;
+      }
+      record[k] = { ...got, at: new Date(now()).toISOString(), ...(warned ? { warned } : {}) };
+      const level = levelOf(got.pct);
+      if (level && level > (warned ?? 0)) due.push(k);
+    }
+    if (takenBack) dropCentral(route);
+    const ready = due.filter((k) => (centralRetryAt.get(`${route} ${k} ${levelOf(record[k]!.pct)}`) ?? 0) <= now());
+    const keys = full(record, due);
+    if (keys.length) raiseCentral(route, members, record, keys);
+    else dropCentral(route);
+    if (ready.length) {
+      const { title, body } = centralText(d.language(), members.map((m) => m.name), record, ready, now());
+      if (tell(title, body)) {
+        for (const k of ready) record[k]!.warned = levelOf(record[k]!.pct)!;
+        d.log(`connections: the central Claude account of ${members[0]!.name} is almost full; the owner is told`);
+      } else for (const k of ready) centralRetryAt.set(`${route} ${k} ${levelOf(record[k]!.pct)}`, now() + RETRY_TELEGRAM_MS);
+    }
+    d.port.setCentral(route, record);
   };
 
   const tell = (title: string, body: string): boolean => {
@@ -121,7 +225,7 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     if (warned && usage.used * 100 < (warned - CLEAR_POINTS) * usage.limit) {
       keep(level);
       members.forEach((m) => drop(m.id));
-      if (level) shown.set(lead.id, { fp: d.port.fp(lead), level });
+      if (level) shown.set(lead.id, { key: keyOf(lead), level });
       return;
     }
     if (!level || level <= warned) return;
@@ -147,21 +251,28 @@ export function quotaWatch(d: QuotaWatchDeps): QuotaWatch {
     if (isMarked && !s.marked && !s.unsupported) s.next = 0;
     s.marked = isMarked;
     if (now() < s.next) return;
-    const answer = await fetchUsage(lead, { fetch: d.fetch, parse: d.parse, now: now() });
+    const answer = await fetchUsage(lead, { fetch: d.fetch });
     if (disposed) return;
-    s.unsupported = answer === "unsupported";
+    s.unsupported = answer === "unsupported" || answer === "paused";
     if (answer === "unsupported") return void (s.next = now() + UNSUPPORTED_MS);
+    if (answer === "paused") return void (s.next = now() + PAUSED_MS);
     if (answer === "retry") return void (s.next = now() + s.every);
     // The list may have changed during the call: the numbers belong only to who still has this token, route and no pause.
     const still = groups().find((g) => keyOf(g[0]!) === key);
     if (!still) return;
+    const { quota, central } = answer.usage;
     const at = new Date(now());
-    const back = still.filter((m) => d.port.quotaRead(m, answer.usage, at) === "back");
+    const back = quota ? still.filter((m) => d.port.quotaRead(m, quota, at) === "back") : [];
     if (back[0]) d.onBack(back[0]);
     s.marked = still.some(marked);
-    s.every = !s.marked && answer.usage.used >= CLOSE_SHARE * answer.usage.limit ? MINUTE_MS : EVERY_MS;
+    const counted = quota === "unlimited" ? null : quota;
+    const close = (!!counted && counted.used >= CLOSE_SHARE * counted.limit) || CENTRAL_WINDOWS.some((k) => (central[k]?.pct ?? 0) >= CLOSE_SHARE * 100);
+    s.every = !s.marked && close ? MINUTE_MS : EVERY_MS;
     s.next = now() + s.every;
-    warn(still, answer.usage, s);
+    if (counted) warn(still, counted, s);
+    else if (quota === "unlimited") still.forEach((m) => drop(m.id));
+    const sharing = routes().get(routeOf(lead));
+    if (sharing) warnCentral(routeOf(lead), sharing, central);
   };
 
   return {

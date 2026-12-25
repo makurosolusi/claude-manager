@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ConnSwitchCause, ConnSwitchEvent } from "../src/claude/connections.types.ts";
-import { OUTAGE_DEDUPE_MS, OutageAlerts, fileAlertStore, outageAnnouncer, type AlertState, type AlertStore } from "../src/host/outage.alert.ts";
+import { BACK_RETRY_MS, OUTAGE_DEDUPE_MS,OutageAlerts, fileAlertStore, outageAnnouncer, type AlertState, type AlertStore } from "../src/host/outage.alert.ts";
 import { ownerAlert, type PushResult } from "../src/telegram/telegram.milestone.ts";
 
 // test-only fixtures: a fake clock and an in-memory store that outlives one OutageAlerts (a host restart)
@@ -175,6 +175,46 @@ describe("a connection works again: one kembali normal", () => {
     const b = rig(a.store);
     expect(b.alerts.onEvent(heal())).toBe("healed");
     expect(b.sent.notify).toHaveLength(1);
+  });
+});
+
+describe("a back message Telegram refused", () => {
+  test("is offered again after ten minutes, also after a restart, until taken", () => {
+    let answer = "queued";
+    const tg: string[] = [];
+    const clock = { t: T0 };
+    const store = memoryStore();
+    const make = () => new OutageAlerts({ notify: () => undefined, telegram: (t) => (tg.push(t), answer), report: () => undefined, store, now: () => clock.t, log: () => undefined });
+    const a = make();
+    a.onEvent(out());
+    answer = "refused";
+    a.onEvent(heal());
+    a.retry();
+    expect(tg).toHaveLength(2);
+    clock.t += BACK_RETRY_MS;
+    make().retry();
+    expect(tg).toHaveLength(3);
+    clock.t += BACK_RETRY_MS;
+    answer = "queued";
+    make().retry();
+    clock.t += BACK_RETRY_MS;
+    make().retry();
+    expect(tg).toEqual([tg[0]!, "Koneksi Claude kembali normal.", "Koneksi Claude kembali normal.", "Koneksi Claude kembali normal."]);
+  });
+
+  test("is dropped when everything is out again", () => {
+    let answer = "queued";
+    const tg: string[] = [];
+    const clock = { t: T0 };
+    const alerts = new OutageAlerts({ notify: () => undefined, telegram: (t) => (tg.push(t), answer), report: () => undefined, store: memoryStore(), now: () => clock.t, log: () => undefined });
+    alerts.onEvent(out());
+    answer = "refused";
+    alerts.onEvent(heal());
+    answer = "queued";
+    alerts.onEvent(out("429"));
+    clock.t += BACK_RETRY_MS;
+    alerts.retry();
+    expect(tg).toHaveLength(3);
   });
 });
 

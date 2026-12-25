@@ -146,6 +146,20 @@ function readAt(iso: string, now: number): string {
 export const quotaText = (e: ConnEntryView, now = Date.now()): string | null =>
   e.quota === "unknown" ? null : QUOTA_SAY().line(e.quota.usedPct, shortTokens(e.quota.left, currentLang()), readAt(e.quota.at, now));
 
+const CENTRAL_SAY = words(
+  { name: "Central account", h5: "5 h", d7: "7 d" },
+  { name: "Akun pusat", h5: "5 jam", d7: "7 hari" },
+);
+/** "Central account: 5 h 82%, 7 d 40%"; null without a current reading. */
+export function centralText(e: ConnEntryView): string | null {
+  const say = CENTRAL_SAY();
+  const parts = [
+    ...(e.central?.fiveHour === undefined ? [] : [`${say.h5} ${e.central.fiveHour}%`]),
+    ...(e.central?.sevenDay === undefined ? [] : [`${say.d7} ${e.central.sevenDay}%`]),
+  ];
+  return parts.length ? `${say.name}: ${parts.join(", ")}` : null;
+}
+
 /** The one state chip of an entry: No balance left or Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
 export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
   const h = e.health;

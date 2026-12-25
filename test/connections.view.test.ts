@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { capKey, fileCapsStore, type CapsState } from "../src/host/connection.caps.ts";
 import { entryFp } from "../src/claude/connection.fingerprint.ts";
-import { entryPrice, entryView, entryVision, viewOfLoaded } from "../src/claude/connections.view.ts";
+import { centralView, entryPrice, entryView, entryVision, viewOfLoaded } from "../src/claude/connections.view.ts";
 import type { ConnEntry, ConnList, ConnQuotaRecord } from "../src/claude/connections.types.ts";
 import type { Rates } from "../src/ingest/pricing.service.ts";
 import { useTempHome } from "./test.home.ts";
@@ -29,6 +29,20 @@ describe("quota per entry", () => {
     expect(view(null)).toBe("unknown");
     expect(view(q)).toBe("unknown");
     expect(view({ ...q, readings: [{ at: 1, used: 3_280_000 }] })).toEqual({ usedPct: 82, left: 720_000, limit: 4_000_000, at: q.at });
+  });
+});
+
+describe("central account per route", () => {
+  test("shown for token entries of the route, only for windows that have not reset", () => {
+    const at = "2026-12-25T07:05:00.000Z";
+    const e = token({ baseUrl: "https://proxy.example.test/v1" });
+    const state = { version: 1 as const, entries: {}, central: { "https://proxy.example.test": { fiveHour: { pct: 82.5, resetsAt: "2026-12-25T09:00:00.000Z", at }, sevenDay: { pct: 40, resetsAt: null, at } } } };
+    const now = Date.parse(at);
+    expect(centralView(e, state, now)).toEqual({ fiveHour: 82, sevenDay: 40 });
+    expect(centralView(e, state, now + 3 * 3_600_000)).toEqual({ sevenDay: 40 });
+    expect(centralView(e, state, now + 8 * 24 * 3_600_000)).toBeUndefined();
+    expect(centralView(token({ baseUrl: "https://other.example.test" }), state, now)).toBeUndefined();
+    expect(centralView(login(), state, now)).toBeUndefined();
   });
 });
 

@@ -1,5 +1,5 @@
 import type {
-  ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ConnQuota, ConnQuotaRecord, ConnUsage, ConnWarnLevel, ExpiryWarning, Fingerprint, SettingsEnvFinding,
+  ConnCentralRecord, ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ConnQuota, ConnQuotaRecord, ConnUsage, ConnWarnLevel, ExpiryWarning, Fingerprint, SettingsEnvFinding,
 } from "../claude/connections.types.ts";
 import { cloudRouted, stripInherited } from "../claude/connection.env.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
@@ -7,7 +7,7 @@ import { readList } from "../claude/connection.store.ts";
 import { expiryWarnings, pickConnection, type PickOptions } from "../claude/connections.pick.ts";
 import { settingsEnvFindings } from "../claude/connections.settings.ts";
 import { resumeEntry } from "../claude/connections.use.ts";
-import { healthNow, markFailure, noteQuota, quotaKept, quotaRead, readState, recordResult, resultNow, setCurrent, setQuotaWarned } from "../claude/connections.state.ts";
+import { centralKept, healthNow, markFailure, noteQuota, quotaKept, quotaRead, readState, recordResult, resultNow, setCentral, setCurrent, setQuotaWarned } from "../claude/connections.state.ts";
 import { routeEnv } from "../gateway/gateway.env.ts";
 
 // What the host needs from the owner's connection list (src/claude/connection*.ts, T1). The registry and the failover
@@ -27,9 +27,12 @@ export interface ConnectionsPort {
   /** Keeps the latest quota numbers a refusal on `entry` carried. */
   noteQuota(entry: ConnEntry, quota: ConnQuota): void;
   /** Keeps a usage reading and moves the quota mark by it (`quotaRead`, connections.state.ts). */
-  quotaRead(entry: ConnEntry, usage: ConnUsage, now: Date): "back" | "held" | null;
+  quotaRead(entry: ConnEntry, usage: ConnUsage | "unlimited", now: Date): "back" | "held" | null;
   /** The kept quota of `entry`'s current token, or null. */
   quotaKept(entry: ConnEntry): ConnQuotaRecord | null;
+  /** The kept central-account windows of a route (`routeOf`), or null. */
+  centralKept(route: string): ConnCentralRecord | null;
+  setCentral(route: string, record: ConnCentralRecord): void;
   setQuotaWarned(entry: ConnEntry, level: ConnWarnLevel | null): void;
   /** Records a real call's outcome on `entry` (the honest "connected" state the Connections card shows). */
   result(entry: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now: Date, owner?: boolean): void;
@@ -62,6 +65,8 @@ export function fileConnections(): ConnectionsPort {
     pick: (now, o) => pickConnection(readList(), readState(), now, o),
     mark: (entry, failure, now) => markFailure(byId(entry.id) ?? entry, failure, now),
     setCurrent,
+    centralKept,
+    setCentral,
     resume: (entry, now) => resumeEntry(entry.id, now),
     noteQuota: (entry, quota) => noteQuota(byId(entry.id) ?? entry, quota),
     quotaRead: (entry, usage, now) => quotaRead(byId(entry.id) ?? entry, usage, now),

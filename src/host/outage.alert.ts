@@ -17,6 +17,8 @@ export type OutageCause = "rejected" | "balance" | "rate-limit" | "network" | "r
 export const OUTAGE_DEDUPE_MS = 6 * 3_600_000;
 /** How long a switch notice for one destination entry is not repeated. */
 export const SWITCH_DEDUPE_MS = 30 * 60_000;
+/** How long until a "back" message Telegram refused is offered again. */
+export const BACK_RETRY_MS = 10 * 60_000;
 
 const CAUSES: Record<ConnSwitchCause, OutageCause> = { "401": "rejected", "403": "rejected", billing: "balance", expiry: "rejected", owner: "rejected", "429": "rate-limit", "5xx": "network", timeout: "network", refused: "refused" };
 const FIX = "Settings > Claude > Connections";
@@ -24,7 +26,7 @@ const pad = (n: number) => String(n).padStart(2, "0");
 const clock = (ms: number) => `${pad(new Date(ms).getHours())}:${pad(new Date(ms).getMinutes())}`;
 
 /** What survives a restart: when each cause was last alerted, and the cause of the alert a heal note still owes. */
-export interface AlertState { sent: Partial<Record<OutageCause, number>>; open: OutageCause | null; /** destination entry id -> when its switch notice was last sent */ moved?: Record<string, number> }
+export interface AlertState { sent: Partial<Record<OutageCause, number>>; open: OutageCause | null; /** destination entry id -> when its switch notice was last sent */ moved?: Record<string, number>; /** a "back" message Telegram refused, still to be sent */ owed?: { title: string; body: string; at: number } }
 export interface AlertStore { load(): AlertState; save(s: AlertState): void }
 
 /** The state in `<hostDir>/connection.alerts.json`; a missing file is an empty state, a bad one throws with its path. */
@@ -40,7 +42,7 @@ export function fileAlertStore(path: string = join(hostDir(), "connection.alerts
       }
       try {
         const j = JSON.parse(text) as Partial<AlertState>;
-        return { sent: j.sent && typeof j.sent === "object" ? j.sent : {}, open: typeof j.open === "string" ? j.open : null, moved: j.moved && typeof j.moved === "object" ? j.moved : {} };
+        return { sent: j.sent && typeof j.sent === "object" ? j.sent : {}, open: typeof j.open === "string" ? j.open : null, moved: j.moved && typeof j.moved === "object" ? j.moved : {}, ...(typeof j.owed?.title === "string" && typeof j.owed.body === "string" ? { owed: j.owed } : {}) };
       } catch (err) {
         throw new Error(`parse connection alert state ${path}: ${(err as Error).message}`, { cause: err });
       }
@@ -126,7 +128,7 @@ export class OutageAlerts {
     const name = ev.from?.name ?? "Claude";
     const sent = this.send("Claude connections: all out", this.text(cause, until, name), ev, this.owner(cause, until, name));
     // Deduped only once every channel took it: a failed send is tried again at the next all-out, never dropped for 6 h.
-    this.persist({ ...s, sent: sent ? { ...s.sent, [cause]: this.now() } : s.sent, open: cause });
+    this.persist({ ...s, owed: undefined, sent: sent ? { ...s.sent, [cause]: this.now() } : s.sent, open: cause }); // out again: "back" is no longer true
     return "alerted";
   }
 
@@ -138,16 +140,29 @@ export class OutageAlerts {
     if (last !== undefined && this.now() - last < SWITCH_DEDUPE_MS) return "deduped";
     const text = plainSwitch(ev, { ...this.d.facts?.(to), until: this.d.topUntil?.() ?? null });
     if (!text) return null;
-    if (this.send("Claude connections: pindah", text, ev, [text, ""], false)) this.persist({ ...s, moved: { ...s.moved, [to]: this.now() } });
+    if (this.send("Claude connections: pindah", text, ev, [text, ""], false)) this.persist({ ...this.state(), owed: undefined, moved: { ...s.moved, [to]: this.now() } });
     return "switched";
   }
 
   private heal(ev: ConnSwitchEvent): AlertResult {
     const s = this.state();
-    this.persist({ ...s, open: null });
+    this.persist({ ...s, open: null, owed: undefined });
     const n = ev.managers.length;
     this.send("Claude connections: kembali normal", `Kembali normal: Claude connection ${ev.to!.name} works again; ${n} chat${n === 1 ? "" : "s"} resumed.`, ev, ["Koneksi Claude kembali normal.", "Manager lanjut."]);
     return "healed";
+  }
+
+  /** Offers Telegram a refused "back" message again, every BACK_RETRY_MS until it takes it. */
+  retry(): void {
+    const s = this.state();
+    if (!s.owed || this.now() - s.owed.at < BACK_RETRY_MS) return;
+    let refused = true;
+    try {
+      refused = this.d.telegram?.(s.owed.title, s.owed.body) === "refused";
+    } catch (err) {
+      this.d.log(`connection alert (back): sending to Telegram failed: ${(err as Error).message}`);
+    }
+    this.persist({ ...s, owed: refused ? { ...s.owed, at: this.now() } : undefined });
   }
 
   /** The plain cause and the one thing the owner can do. */
@@ -182,7 +197,10 @@ export class OutageAlerts {
     step("notifying", () => this.d.notify(body));
     step("sending to Telegram", () => {
       // Only a refused push failed; "off" (no Telegram here) and "node" (its report is the alert) have nothing to send.
-      if (this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body) === "refused") throw new Error("the Telegram outbox refused it");
+      if (this.d.telegram?.(owner?.[0] ?? title, owner?.[1] ?? body) !== "refused") return;
+      // A move or "back" message has no later event to say it again, so it is owed (`retry`).
+      if (ev.kind !== "all-exhausted") this.persist({ ...this.state(), owed: { title: owner?.[0] ?? title, body: owner?.[1] ?? body, at: this.now() } });
+      throw new Error("the Telegram outbox refused it");
     });
     if (report) step("reporting to the principal", () => this.d.report(title, body));
     this.d.log(`${title}: ${body}`);
