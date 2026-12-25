@@ -1,7 +1,7 @@
 import { FacetFilter, type FacetDef } from "@/components/facet.filter.tsx";
 import { REACH_LOOK } from "@/components/tools.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Input } from "@/components/ui/input.tsx";
+import { SearchField } from "@/components/search.field.tsx";
 import type { ToolRow } from "../../tools/tools.types.ts";
 import { ShieldCheck, Sparkles, Wrench, CircleDashed, Package, TriangleAlert, type LucideIcon } from "lucide-react";
 import { botLabel } from "@/lib/bot.persona.ts";
@@ -74,8 +74,7 @@ export function ToolsSummary({ rows, use, since, useFailed, onRetryUse, filter, 
           : since === undefined ? null : since === null ? say.noSince : say.since(shortDate(since))}
       </p>
       <div className="flex flex-wrap items-center gap-2">
-        <Input type="search" value={filter.q} onChange={(e) => onFilter({ q: e.target.value })} aria-label={say.search} placeholder={say.search}
-          className="h-11 w-full sm:h-8 sm:w-64" />
+        <SearchField value={filter.q} onChange={(q) => onFilter({ q })} label={say.search} className="w-full sm:h-8 sm:w-64" />
         {facets(rows, filter, onFilter).map((f) => <FacetFilter key={f.id} facet={f} />)}
         {isFiltering(filter) && <Button type="button" variant="ghost" size="sm" onClick={() => onFilter({ q: "", show: "", origin: [], reach: [], role: [] })}>{say.clear}</Button>}
       </div>

@@ -19,7 +19,7 @@ import { withParams } from "@/lib/hash.route.ts";
 import { useNow } from "@/lib/now.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { TOOLS_API, TOOLS_PATH } from "@/components/tools.tab.note.tsx";
-import { filterOf, filterTools, isSkill, sectionOf, toolTitle, unseenServers, type ToolFilter } from "@/lib/tools.view.ts";
+import { filterOf, filterTools, isFiltering, isSkill,sectionOf, toolTitle, unseenServers, type ToolFilter } from "@/lib/tools.view.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 
 const SEEN_API = `${TOOLS_API}/seen`;
@@ -95,7 +95,7 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
         {noneMade && <p role="status" className="text-sm text-muted-foreground">{BOX_SAY().none}</p>}
         {!rows.length ? <EmptyState title={say.emptyTitle} icon={Wrench} />
           : noneMade && !shown!.length ? null
-          : shown!.length ? <ToolsList rows={shown!} use={use} useFailed={useFailed} now={now} hrefOf={(name) => withParams(route, { tool: name })} />
+          : shown!.length ? <ToolsList rows={shown!} filtering={isFiltering(filter)}use={use} useFailed={useFailed} now={now} hrefOf={(name) => withParams(route, { tool: name })} />
           : filter.show === "unused" && !use ? <p role="status" className="text-sm text-muted-foreground">{useFailed ? say.useFailed : say.loading}</p>
           : <EmptyState title={say.noMatchTitle} line={say.noMatch} action={{ label: say.clear, onClick: () => onFilter({ q: "", show: "", origin: [], reach: [], role: [] }) }} />}
         {unseen.length > 0 && <p className="text-xs break-words text-muted-foreground">{say.unseenServers(unseen.join(", "))}</p>}
