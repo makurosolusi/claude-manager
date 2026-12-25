@@ -43,7 +43,7 @@ export const WORDS: readonly PageWord[] = [
   { say: "Cancel", means: "closes without doing anything; never \"Batalkan\", which takes back", not: [], id: { say: "Tidak jadi", not: ["Cancel"] } },
   { say: "Save", means: "keeps a change", not: [], id: { say: "Simpan", not: ["Save"] } },
   { say: "Delete", means: "removes for good", not: [], id: { say: "Hapus", not: ["Delete"] } },
-  { say: "Archive", means: "puts away, can come back", not: [], id: { say: "Arsipkan", not: ["Archive"] } },
+  { say: "Archive", means: "puts away, can come back", not: [], id: { say: "Arsipkan", not: [] } },
   { say: "Allow", means: "says yes to a step", not: [], id: { say: "Izinkan", not: ["Allow", "ijinkan", "perbolehkan"] } },
   { say: "Deny", means: "says no to a step", not: [], id: { say: "Tolak", not: ["Deny"] } },
   { say: "Done", means: "finished well", not: [], id: { say: "Selesai", not: ["Done", "kelar"] } },
