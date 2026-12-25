@@ -205,8 +205,10 @@ describe("History tab", () => {
     expect(html).toContain('role="search"');
   });
 
-  test("the Browser page has a History tab beside Live", () => {
-    const html = renderToStaticMarkup(renderPage({ path: "/browser", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 }) as never);
+  test("the Browser page has a History tab beside Live", async () => {
+    const page = () => renderPage({ path: "/browser", params: new URLSearchParams() }, { since: "", range: "30d", dataVersion: 0 });
+    await (page() as unknown as { type: { preload(): Promise<void> } }).type.preload();
+    const html = renderToStaticMarkup(page() as never);
     expect(html).toContain('id="browser-tab-history"');
     expect(html).toContain('id="browser-tab-live"');
   });

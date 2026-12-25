@@ -143,6 +143,7 @@ lazyPage<P>(name: string, load: () => Promise<ComponentType<P>>): ComponentType<
 - Keeps `el.type.name`, which these tests check, and renders synchronously once loaded. The landing page stays static. Other pages preload at low priority after first paint.
 - A missing chunk in an old tab reloads once through the `build.watch.ts` guard.
 - `memory.page.tsx` is only imported, not edited.
+- Built: first load 1,017 KB gzip / 778 KB br (from 1,505 / 1,144). Open: the rest of the entry is the Workspace and the shell's own parts.
 - Risk: a brief blank on a very early click. Undo: static imports again.
 
 ### F9 Compress API answers (installable alone)
@@ -169,7 +170,7 @@ Files: `src/web/lib/sync.meta.ts`, `src/web/lib/api.client.ts`, `src/web/lib/man
 
 ### F12 Speed limit in CI (after F8)
 Files: `test/web.budget.test.ts` (new). Runs in the existing shards (`.github/workflows/ci.yml:44`).
-- Gzip bytes of entry, its static imports, landing page and CSS: ≤ 350 KB, or F8's measured value + 10 %.
+- Gzip bytes of entry, its static imports, landing page and CSS: ≤ 1,120 KB (F8's measured value + 10 %; 350 KB was not reached).
 - `recharts` and Monaco are not in the entry's static imports.
 - Replay A→B→A with a fake fetch and a virtual clock: the return needs 0 requests before content; never more than 5 GETs at once. No wall clock, so a loaded runner can't fail it.
 

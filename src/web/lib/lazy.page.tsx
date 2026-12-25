@@ -1,0 +1,84 @@
+import { useEffect, useSyncExternalStore, type ComponentType, type JSX } from "react";
+import { Button } from "@/components/ui/button.tsx";
+import { pageMissing, retryMissingPage } from "@/lib/build.watch.ts";
+import { words } from "../../lang/lang.ts";
+
+// Pages whose code is downloaded when needed (docs/plans/fast-dashboard.md F8): the first load carries only the landing page.
+// The rest follows quietly after first paint, and at once for a link under the pointer or the focus, so a click rarely waits.
+
+/** The first quiet download starts this long after the page runs, so the landing page's own reads go first. */
+export const PRELOAD_DELAY_MS = 1500;
+/** Between two quiet downloads where the browser cannot say it is idle (Safari). */
+const PRELOAD_GAP_MS = 200;
+
+const SAY = words(
+  { loading: "Loading…", failed: "This page did not load.", retry: "Try again" },
+  { loading: "Memuat…", failed: "Halaman ini tidak termuat.", retry: "Coba lagi" },
+);
+
+export type LazyPage<P> = ((props: P) => JSX.Element) & { preload(): Promise<void> };
+
+const pages: { preload(): Promise<void> }[] = [];
+
+/** A component that loads its page on first use, and renders it in the same pass once loaded. `name` stays the element's type name. */
+export function lazyPage<P extends object>(name: string, load: () => Promise<ComponentType<P>>): LazyPage<P> {
+  let state: { Page?: ComponentType<P>; failed: boolean } = { failed: false };
+  let pending: Promise<void> | undefined;
+  const listeners = new Set<() => void>();
+  const set = (next: typeof state) => { state = next; listeners.forEach((l) => l()); };
+  const subscribe = (l: () => void) => { listeners.add(l); return () => void listeners.delete(l); };
+  const snapshot = () => state;
+  const preload = () => (pending ??= load().then(
+    (Page) => set({ Page, failed: false }),
+    (err: Error) => {
+      pending = undefined; // the next use asks again
+      throw new Error(`load page ${name}: ${err.message}`, { cause: err });
+    },
+  ));
+  const show = () => void preload().catch((err: Error) => {
+    console.warn(err.message);
+    set({ failed: true });
+    void pageMissing();
+  });
+  function Lazy(props: P) {
+    const { Page, failed } = useSyncExternalStore(subscribe, snapshot, snapshot);
+    useEffect(() => { if (!Page) show(); }, [Page]);
+    if (Page) return <Page {...props} />;
+    if (!failed) return <p role="status" className="p-4 text-sm text-muted-foreground">{SAY().loading}</p>;
+    return (
+      <div role="alert" className="flex flex-col items-start gap-3 p-4 text-sm">
+        <p>{SAY().failed}</p>
+        {/* A browser may remember a failed import for good: with the server there, only a reload brings the page. */}
+        <Button variant="outline" size="sm" onClick={() => void retryMissingPage().then((reloading) => { if (!reloading) show(); })}>{SAY().retry}</Button>
+      </div>
+    );
+  }
+  Object.defineProperty(Lazy, "name", { value: name });
+  const page = Object.assign(Lazy, { preload });
+  pages.push(page);
+  return page;
+}
+
+/** A download ahead of need: a failure only warns, and opening the page tries again and says so there. */
+const quietly = (page: { preload(): Promise<void> }) => page.preload().then(() => true, (err: Error) => { console.warn(err.message); return false; });
+
+/**
+ * Downloads pages ahead of need: each in turn once the browser is idle, and the one behind a link the reader points at or
+ * focuses. `pageAt` names the page of a `#/...` address. The first failure ends the background turn (the line is down).
+ */
+export function preloadPages(pageAt: (hash: string) => { preload(): Promise<void> } | undefined): void {
+  const onLink = (e: Event) => {
+    const href = (e.target as Element | null)?.closest?.('a[href^="#/"]')?.getAttribute("href");
+    const page = href ? pageAt(href) : undefined;
+    if (page) void quietly(page);
+  };
+  document.addEventListener("pointerover", onLink, { passive: true });
+  document.addEventListener("focusin", onLink);
+  const idle = (run: () => void) => (window.requestIdleCallback ? window.requestIdleCallback(run) : setTimeout(run, PRELOAD_GAP_MS));
+  let at = 0;
+  const next = () => {
+    const page = pages[at++];
+    if (page) idle(() => void quietly(page).then((ok) => { if (ok) next(); }));
+  };
+  setTimeout(next, PRELOAD_DELAY_MS);
+}

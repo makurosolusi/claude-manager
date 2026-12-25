@@ -22,6 +22,9 @@ export const SAFE_CHECK_MS = 5_000;
 export const RELOADED_KEY = "cm.build.reloadedFor";
 /** sessionStorage: the hash route and scroll position to come back to after the reload. */
 export const SCROLL_KEY = "cm.build.scroll";
+/** Marks the pending reload for a page whose code did not load, so it gets its own one automatic reload per build. */
+const MISSING = "#missing";
+const PROBE_KEY = "cm.build.probe";
 const SCROLL_RETRIES_MS = [0, 300, 1000];
 const ACTIVITY = ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const;
 
@@ -78,6 +81,46 @@ export class BuildWatch {
     this.trySafe();
   }
 
+  /** Whether the server answers, and with which build; null when it can't be reached. */
+  private async serverBuild(): Promise<string | null> {
+    try {
+      return await this.env.fetchBuild();
+    } catch (err) {
+      console.warn(`build: reaching the server for a missing page failed: ${(err as Error).message}`);
+      return null;
+    }
+  }
+
+  /**
+   * A page's code did not load. With the server there, the dashboard was updated under this tab (or the line blinked): reload at
+   * a safe moment, once per build. Without it a reload would only show the browser's own error page, so nothing happens.
+   */
+  async missing(): Promise<void> {
+    const key = await this.serverBuild();
+    if (key === null) return;
+    this.set({ next: key + MISSING, banner: true });
+    this.trySafe();
+  }
+
+  /** The Try again button: reloads when the server answers, else says it did not. */
+  async retry(): Promise<boolean> {
+    if ((await this.serverBuild()) === null) return false;
+    this.reloadNow();
+    return true;
+  }
+
+  /** Without storage that keeps the mark, a reload for a missing page could repeat for ever. */
+  private canRemember(): boolean {
+    try {
+      this.env.storage?.setItem(PROBE_KEY, "1");
+      this.env.storage?.removeItem(PROBE_KEY);
+      return this.env.storage !== null;
+    } catch (err) {
+      console.warn(`build: storage can't remember a reload: ${(err as Error).message}`);
+      return false;
+    }
+  }
+
   /** Safe: voice is idle, and the tab is hidden, or the page has been idle for IDLE_MS and nobody is typing in a focused field.
    *  Talking is not keys or pointer, so a busy voice counts as activity: the idle time starts when voice ends. */
   safe(): boolean {
@@ -92,6 +135,7 @@ export class BuildWatch {
   trySafe(): boolean {
     const next = this.state.next;
     if (!next || this.env.storage?.getItem(RELOADED_KEY) === next || !this.safe()) return false;
+    if (next.endsWith(MISSING) && !this.canRemember()) return false;
     this.reloadNow();
     return true;
   }
@@ -175,6 +219,11 @@ let watch: BuildWatch | null = null;
 let starts = 0;
 let stopAll: (() => void) | null = null;
 
+const shared = (): BuildWatch => (watch ??= new BuildWatch(browserEnv()));
+
+export const pageMissing = (): Promise<void> => shared().missing();
+export const retryMissingPage = (): Promise<boolean> => shared().retry();
+
 /** The same safe moment for code outside React (the card that holds back the dashboard's own restart). */
 export const tabSafe = (): boolean => watch?.safe() ?? true;
 
@@ -205,8 +254,7 @@ const EMPTY: BuildState = { loaded: null, next: null, banner: false };
 
 /** The shared watcher's state plus the banner's actions; the watcher runs while any caller is mounted. */
 export function useBuildWatch(): { state: BuildState; reload: () => void; dismiss: () => void } {
-  watch ??= new BuildWatch(browserEnv());
-  const w = watch;
+  const w = shared();
   useEffect(() => {
     if (starts++ === 0) stopAll = start(w);
     return () => { if (--starts === 0) { stopAll?.(); stopAll = null; } };
