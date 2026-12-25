@@ -10,6 +10,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { budgetLine } from "@/lib/budget.model.ts";
 import { fmtProject } from "@/lib/format.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
 import { useBudget, useSmartSave, type BudgetView } from "@/lib/smart.client.ts";
 import { chatTitle } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
@@ -35,7 +36,7 @@ export function BudgetSettings({ view, managers, readOnly, busy, save }: {
 }) {
   const s = view.smart;
   const limits = useSaved(save); // held here: the card below restarts after a save
-  const rows = managers.map((m) => ({ id: m.id, label: chatTitle(m), detail: fmtProject(m.cwd) }));
+  const rows = managers.map((m) => ({ id: m.id, label: chatTitle(m), detail: `${callNameOf(m)} · ${fmtProject(m.cwd)}` }));
   return (
     <>
       <p className="text-sm tabular-nums" data-level={view.state.level}>{budgetLine(s.budget, view.state)}</p>

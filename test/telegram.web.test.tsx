@@ -137,7 +137,7 @@ describe("wizard render", () => {
     expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Reminders when they come due/);
     expect(out).toMatch(/<input type="checkbox"[^>]*checked=""[^>]*\/>Morning summary, on days with something to say/);
     expect(out).toContain('value="22:00"');
-    expect(out).toMatch(/role="switch"[^>]*checked=""/);
+    expect(out).toMatch(/role="switch"[^>]*aria-checked="true"/);
     expect(out).toContain(">Replace token</button>");
     expect(out).toContain(">Unpair</button>");
   });

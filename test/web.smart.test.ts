@@ -167,6 +167,13 @@ describe("budget page", () => {
     expect(out).toMatch(/role="switch"[^>]*aria-checked="true"/);
   });
 
+  test("two chats with one title are told apart by the manager's call name", () => {
+    const rows = [rec({ id: "a", callName: "Rusa" }), rec({ id: "b", callName: "Elang" })];
+    const out = html(createElement(BudgetSettings, { view: view(), managers: rows, readOnly: false, busy: false, save: async () => true }));
+    expect(out).toContain("Rusa · code/web");
+    expect(out).toContain("Elang · code/web");
+  });
+
   test("limits form lists a manager that only exists in the config", () => {
     const s = smartDefaults();
     s.budget.perManager = { ghost: { dailyUsd: 2 } };

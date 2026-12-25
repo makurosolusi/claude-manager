@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
+import { Switch } from "@/components/ui/switch.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { PRIVACY_HINT, privacyError } from "@/lib/privacy.ts";
@@ -28,12 +29,11 @@ export function PrivacyChip({ on }: { on: boolean }) {
   );
 }
 
-/** Top-bar switch for privacy mode. The server withholds the data, so the page reloads after a change to refetch everything. */
-export function PrivacyToggle({ on }: { on: boolean }) {
+/** Turns privacy mode on or off. The server withholds the data, so the page reloads after a change to refetch everything. */
+function usePrivacyFlip(on: boolean) {
   const canWrite = useWriteStatus().status === "write";
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const Icon = on ? EyeOff : Eye;
   const flip = async () => {
     setBusy(true);
     setError(null);
@@ -46,6 +46,24 @@ export function PrivacyToggle({ on }: { on: boolean }) {
       setBusy(false);
     }
   };
+  return { canWrite, busy, error, flip };
+}
+
+/** The same choice as a labelled switch (Settings › General). */
+export function PrivacySwitch({ on }: { on: boolean | undefined }) {
+  const { canWrite, busy, error, flip } = usePrivacyFlip(on === true);
+  return (
+    <span className="flex flex-col gap-1">
+      <Switch label={SAY().mode} checked={on === true} disabled={!canWrite || on === undefined} busy={busy} showState onCheckedChange={() => void flip()} />
+      {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
+    </span>
+  );
+}
+
+/** Top-bar switch for privacy mode. */
+export function PrivacyToggle({ on }: { on: boolean }) {
+  const { canWrite, busy, error, flip } = usePrivacyFlip(on);
+  const Icon = on ? EyeOff : Eye;
   const t = SAY();
   return (
     <>

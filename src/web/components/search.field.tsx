@@ -15,6 +15,10 @@ export interface SearchFieldProps {
   /** Classes of the box around the field (width, borders). */
   className?: string;
   ref?: Ref<HTMLInputElement>;
+  /** Enter was pressed, e.g. to open the first result. */
+  onEnter?: () => void;
+  /** Id of the list the search fills. */
+  controls?: string;
 }
 
 /** Esc empties a filled field and goes no further; on an empty one it is left to the dialog or panel around it. */
@@ -25,7 +29,7 @@ export function searchKey(e: Pick<KeyboardEvent, "key" | "preventDefault" | "sto
   onChange("");
 }
 
-export function SearchField({ value, onChange, label, placeholder, className, ref }: SearchFieldProps) {
+export function SearchField({ value, onChange, label, placeholder, className, ref, onEnter, controls }: SearchFieldProps) {
   const id = useId();
   const own = useRef<HTMLInputElement | null>(null);
   const attach = (el: HTMLInputElement | null) => {
@@ -37,7 +41,11 @@ export function SearchField({ value, onChange, label, placeholder, className, re
     <div className={cn("flex h-11 min-w-0 items-center gap-2 rounded-md border border-input bg-background pl-3 focus-within:ring-[3px] focus-within:ring-ring/50 sm:h-9 dark:bg-input/30", className)}>
       <Search aria-hidden className="size-4 shrink-0 text-muted-foreground" />
       <input ref={attach} id={id} type="search" value={value} aria-label={label} placeholder={placeholder ?? label}
-        onChange={(e) => onChange(e.target.value)} onKeyDown={(e) => searchKey(e, value, onChange)}
+        aria-controls={controls} onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && onEnter) { e.preventDefault(); onEnter(); }
+          searchKey(e, value, onChange);
+        }}
         className="h-full min-w-0 flex-1 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none" />
       {value && (
         <button type="button" aria-label={SAY().clear} onClick={() => { onChange(""); own.current?.focus(); }}

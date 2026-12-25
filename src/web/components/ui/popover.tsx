@@ -20,17 +20,24 @@ export function menuStep(key: string, at: number, count: number): number | null 
 const LIST_ITEMS = `${ITEMS},[role=option]:not([aria-disabled=true]),input[type=checkbox]:not(:disabled),input[type=radio]:not(:disabled)`;
 const FOCUSABLE = "input:not(:disabled),textarea:not(:disabled),select:not(:disabled),button:not(:disabled),a[href],[tabindex]:not([tabindex='-1'])";
 
-/** On open the focus moves into the panel (first menu entry, else first control, else the panel); what already holds it keeps it. */
-export function enterPanel(panel: HTMLElement, active: Element | null): void {
+const TEXT_FIELD = "textarea,input:not([type=checkbox]):not([type=radio]):not([type=button]):not([type=submit])";
+
+/**
+ * On open the focus moves into the panel (first menu entry, else first control, else the panel); what already holds it keeps it.
+ * On a touch screen a text field would bring up the keyboard, so the panel takes the focus instead.
+ */
+export function enterPanel(panel: HTMLElement, active: Element | null, touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false): void {
   if (active && panel.contains(active)) return;
-  (panel.querySelector<HTMLElement>(`[role=menu] :is(${ITEMS})`) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel).focus();
+  const first = panel.querySelector<HTMLElement>(`[role=menu] :is(${ITEMS})`) ?? panel.querySelector<HTMLElement>(FOCUSABLE) ?? panel;
+  (touch && first.matches?.(TEXT_FIELD) ? panel : first).focus();
 }
 
 /**
  * Arrows, Home and End between the entries of a panel; they then no longer scroll the page. From a search box only ArrowDown leaves it,
- * and every other field keeps its own keys.
+ * and every other field keeps its own keys. A radio button keeps them too: arrows choose, as in any native group.
  */
 export function panelKey(e: Pick<React.KeyboardEvent, "key" | "preventDefault">, panel: HTMLElement, active: Element | null): void {
+  if (active?.matches("input[type=radio]")) return;
   const all = [...panel.querySelectorAll<HTMLElement>(LIST_ITEMS)];
   const at = all.indexOf(active as HTMLElement);
   const field = at < 0 && active?.matches("input,textarea,select");

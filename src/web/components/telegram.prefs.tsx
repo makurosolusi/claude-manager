@@ -5,6 +5,7 @@ import { SELECT } from "@/components/budget.panel.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { managerLabel } from "@/lib/needs.group.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
@@ -77,15 +78,13 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
       </Row>
       <p className="pb-2 text-xs text-muted-foreground">{settings.quietHours ? `Quiet ${settings.quietHours}: only urgent messages, without a sound.` : "No quiet hours: messages arrive any time."}</p>
       <Row label="I'm away (AFK)" id={ids.afk}>
-        <input id={ids.afk} type="checkbox" role="switch" className="size-5 accent-primary" disabled={disabled} checked={status.afk}
-          aria-describedby={`${ids.afk}-help`} onChange={(e) => save(() => setAfk(e.target.checked))} />
+        <Switch id={ids.afk} label="I'm away (AFK)" checked={status.afk} disabled={disabled} onCheckedChange={(on) => void save(() => setAfk(on))} />
       </Row>
-      <p id={`${ids.afk}-help`} className="pb-2 text-xs text-muted-foreground">While away, every kind you picked goes to Telegram even with the dashboard open.</p>
+      <p className="pb-2 text-xs text-muted-foreground">While away, every kind you picked goes to Telegram even with the dashboard open.</p>
       <Row label="Close idle apps from Telegram" id={ids.apps}>
-        <input id={ids.apps} type="checkbox" role="switch" className="size-5 accent-primary" disabled={disabled || local !== true} checked={status.closeApps}
-          aria-describedby={`${ids.apps}-help`} onChange={(e) => save(() => setCloseApps(e.target.checked))} />
+        <Switch id={ids.apps} label="Close idle apps from Telegram" checked={status.closeApps} disabled={disabled || local !== true} onCheckedChange={(on) => void save(() => setCloseApps(on))} />
       </Row>
-      <p id={`${ids.apps}-help`} className="pb-2 text-xs text-muted-foreground">
+      <p className="pb-2 text-xs text-muted-foreground">
         Two taps in your private chat close an idle app on this computer; never forced, unsaved work may be lost.
         {local === false && " You can change this only on the computer that runs claude-manager."}
       </p>

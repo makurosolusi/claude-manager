@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { BrainHistory } from "../src/web/components/brain.history.tsx";
 import { costText } from "../src/web/components/managers.cells.tsx";
-import { PrivacyChip, PrivacyToggle } from "../src/web/components/privacy.control.tsx";
+import { PrivacyChip, PrivacySwitch, PrivacyToggle } from "../src/web/components/privacy.control.tsx";
 import { JumpToLatest, ScrollPane } from "../src/web/components/scroll.pane.tsx";
 import { SidePanel } from "../src/web/components/side.panel.tsx";
 import { historyText } from "../src/web/lib/brain.model.ts";
@@ -20,6 +20,7 @@ const all = () => renderToStaticMarkup(
     <JumpToLatest onJump={() => {}} unseen={0} />
     <PrivacyChip on />
     <PrivacyToggle on={false} />
+    <PrivacySwitch on={false} />
     <SidePanel open title="T" onClose={() => {}}>x</SidePanel>
     <p>{costText(0.68)}</p>
   </>,
