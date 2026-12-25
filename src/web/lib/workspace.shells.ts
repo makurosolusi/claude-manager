@@ -62,7 +62,7 @@ const SAY = words(
   {
     exited: (code, signal) => `sudah berhenti${code != null ? ` dengan kode ${code}` : signal ? ` oleh ${signal}` : ""}`, unseen: "ada keluaran baru", running: "berjalan",
     ask: (command) => `${command || "Sebuah perintah"} masih berjalan. Akhiri?`,
-    load: (why) => `Daftar terminal tidak bisa dimuat. ${why}`, start: (why) => `Terminal tidak bisa dimulai. ${why}`, close: (why) => `Terminal tidak bisa ditutup. ${why}`, dismiss: (why) => `Saran tidak bisa disingkirkan. ${why}`,
+    load: (why) => `List terminal tidak bisa dimuat. ${why}`, start: (why) => `Terminal tidak bisa dimulai. ${why}`, close: (why) => `Terminal tidak bisa ditutup. ${why}`, dismiss: (why) => `Saran tidak bisa disingkirkan. ${why}`,
   },
 );
 

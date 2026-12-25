@@ -33,7 +33,7 @@ const SAY = words(
     status: { running: "berjalan", paused: "dijeda", stopping: "dihentikan…", stopped: "dihentikan", completed: "selesai", failed: "gagal" },
     lastTool: "Tool terakhir:", started: "Mulai:", ended: "Berakhir:", result: "Hasil:", stalled: (min) => `Macet · diam ${fmtInt(min)} mnt`, activity: "Aktivitas terakhir",
     gitOp: "dalam operasi git", by: (who) => `oleh ${who}`, pause: "Jeda", resume: "Lanjutkan", stop: "Hentikan", pauseWho: (who) => `Jeda ${who}`, resumeWho: (who) => `Lanjutkan ${who}`,
-    stopWho: (who) => `Hentikan ${who}`, message: "Kirim pesan lewat manager", messageWho: (who) => `Kirim pesan lewat manager: ${who}`, force: "Paksa hentikan", forceTitle: "Paksa hentikan pembantu ini?",
+    stopWho: (who) => `Hentikan ${who}`, message: "Kirim pesan lewat manager", messageWho: (who) => `Kirim pesan lewat manager: ${who}`, force: "Paksa hentikan", forceTitle: "Paksa hentikan helper ini?",
     forceBody: "Ia sedang di tengah operasi git. Menghentikannya sekarang bisa meninggalkan merge, rebase, atau file lock yang setengah jadi di repository.",
   },
 );

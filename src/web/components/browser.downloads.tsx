@@ -13,9 +13,9 @@ const SAY = words(
     list: "Downloaded files", button: (count: number) => `Downloads (${count})`,
   },
   {
-    unreachable: (why) => `Server tidak bisa dihubungi (${why}).`, failed: (status) => `Unduhan gagal (${status}).`,
+    unreachable: (why) => `Server tidak bisa dihubungi (${why}).`, failed: (status) => `Download gagal (${status}).`,
     kb: (n) => `${n.replace(".", ",")} KB`, mb: (n) => `${n.replace(".", ",")} MB`, time: (ms) => new Date(ms).toLocaleTimeString("en-GB"),
-    list: "File yang diunduh", button: (count) => `Unduhan (${count})`,
+    list: "File yang di-download", button: (count) => `Download (${count})`,
   },
 );
 

@@ -34,7 +34,7 @@ const SAY = words(
     },
   },
   {
-    search: "Cari", showShortcuts: "Tampilkan pintasan", searching: "Mencari…",
+    search: "Cari", showShortcuts: "Tampilkan shortcut", searching: "Mencari…",
     nothing: "Tidak ada yang cocok. Coba kata lain: pencarian ini mencakup proyek, chat, tugas, catatan, pengingat, halaman, dan pengaturan.",
     field: "Cari proyek, chat, tugas, catatan, pengingat, file, halaman, dan pengaturan", placeholder: "Cari apa saja: chat, tugas, catatan, halaman",
     results: "Hasil", count: (n) => `${n} hasil`, partial: "Sebagian hasil tidak bisa dimuat.",

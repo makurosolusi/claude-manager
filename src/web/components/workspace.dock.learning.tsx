@@ -26,9 +26,9 @@ const SAY = words(
   },
   {
     notReported: "belum dilaporkan", fromYou: "Dari Anda", learned: (n, waiting) => `${fmtInt(n)} hal baru dipelajari dari Anda dalam 2 minggu ini${waiting ? `, ${fmtInt(waiting)} menunggu diterapkan di semua tempat` : ""}`,
-    repeated: "Kesalahan berulang", was: (now, before) => `${fmtInt(now)} (sebelumnya ${fmtInt(before)})`, claims: "Klaim pembantu yang terbukti benar",
+    repeated: "Kesalahan berulang", was: (now, before) => `${fmtInt(now)} (sebelumnya ${fmtInt(before)})`, claims: "Klaim helper yang terbukti benar",
     checked: (acc, was, n) => `${acc}${was === null ? "" : ` (sebelumnya ${was})`} dari ${fmtInt(n)} laporan`,
-    lessons: "Pelajaran untuk pembantu", inUse: (n, recur) => `${fmtInt(n)} dipakai; kesalahan terulang setelah pelajaran: ${recur}`, memory: "Ingatan",
+    lessons: "Pelajaran untuk helper", inUse: (n, recur) => `${fmtInt(n)} dipakai; kesalahan terulang setelah pelajaran: ${recur}`, memory: "Ingatan",
     startup: (share) => `memakai ${share} dari jatah awalnya`, noStartup: (unknown) => `pemakaian awal ${unknown}`,
     archived: (n) => `${fmtInt(n)} diarsipkan`, tidied: (n) => `${fmtInt(n)} dirapikan dalam 2 minggu ini`,
     brain: (notes, startup, kept) => `${fmtInt(notes)} catatan, ${startup}${kept ? ` (${kept})` : ""}`,

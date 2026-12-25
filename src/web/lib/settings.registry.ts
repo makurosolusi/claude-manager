@@ -3,7 +3,7 @@ import { EVENTS, soundSpot } from "@/lib/sounds.api.ts";
 import { SOUND_KEYS } from "../../sounds/sounds.types.ts";
 import { words } from "../../lang/lang.ts";
 
-// Section names and the Protection entries follow the page's language; the other entries are English still.
+// Section names are English in both languages; the Protection entries' help follows the page's language; the other entries are English still.
 const SAY = words(
   {
     sections: {
@@ -19,13 +19,13 @@ const SAY = words(
   },
   {
     sections: {
-      general: "Umum", notifications: "Notifikasi", messages: "Pesan", voice: "Suara", managers: "Manager", protection: "Perlindungan",
-      budget: "Anggaran", models: "Model", "claude-code": "Claude Code", market: "Market", feedback: "Masukan", system: "Sistem",
+      general: "General", notifications: "Notifications", messages: "Messages", voice: "Voice", managers: "Managers", protection: "Protection",
+      budget: "Budget", models: "Models", "claude-code": "Claude Code", market: "Market", feedback: "Feedback", system: "System",
     },
     protectionAbout: "Apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.",
-    protection: { label: "Perlindungan", help: "Preset, mode, pilihan per tindakan, tidur, dan wewenang." },
-    managerApprovals: { label: "Manager menjawab pembantu", help: "Manager boleh menjawab permintaan izin pembantunya sendiri, disertai alasan. Setiap jawaban dicatat; Anda tetap bisa menjawab lebih dulu." },
-    managerApprovalGraceMin: { label: "Waktu tunggu jawaban manager", help: "Berapa menit permintaan pembantu menunggu managernya saat Anda tidur sebelum ditolak (1 sampai 10)." },
+    protection: { label: "Protection", help: "Preset, mode, pilihan per tindakan, tidur, dan wewenang." },
+    managerApprovals: { label: "Manager menjawab helper", help: "Manager boleh menjawab permintaan izin helper-nya sendiri, disertai alasan. Setiap jawaban dicatat; Anda tetap bisa menjawab lebih dulu." },
+    managerApprovalGraceMin: { label: "Waktu tunggu jawaban manager", help: "Berapa menit permintaan helper menunggu managernya saat Anda tidur sebelum ditolak (1 sampai 10)." },
     logDetail: { label: "Rincian log", help: "Yang dicatat Log untuk tiap tindakan: lengkap, dasar (nama saja), atau mati (hanya siapa, jenisnya, dan hasilnya)." },
     logValues: { full: "lengkap", basic: "dasar", off: "mati" },
   },
@@ -193,7 +193,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("managers", "memoryLatelyHidden", "Lately lines left out", "Lines of what you did lately that managers are not told.", ["brain", "memory", "lately"], ADV),
 
   said("protection", { id: "protection", section: "protection", label: "", help: "", keywords: ["policy", "preset", "sleep", "authority", "permissions", "izin", "tidur", "wewenang", "kebijakan"], store: "policy", scope: "machine", gate: "write" }),
-  said("managerApprovals", cfg("protection", "managerApprovals", "", "", ["approve", "approval", "permission", "worker", "helper", "sleep", "setuju", "izin", "pembantu", "tidur"])),
+  said("managerApprovals", cfg("protection", "managerApprovals", "", "", ["approve", "approval", "permission", "worker", "helper", "sleep", "setuju", "izin", "pembantu", "tidur", "perlindungan"])),
   said("managerApprovalGraceMin", cfg("protection", "managerApprovalGraceMin", "", "", ["grace", "timeout", "sleep", "tunggu", "tidur"], ADV)),
   said("logDetail", cfg("protection", "logDetail", "", "", ["audit", "logs", "record", "command", "catatan", "rekam", "perintah"], ADV)),
 

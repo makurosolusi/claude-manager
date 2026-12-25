@@ -105,7 +105,7 @@ const SAY = words(
     untitled: "Terminal session", now: "now", weeks: (n: number) => `${n}w`,
     busy: (n: number) => `${n === 1 ? "A chat is" : `${n} chats are`} running here (a chat or its helpers). Stop ${n === 1 ? "it" : "them"} first.`,
   },
-  { untitled: "Sesi terminal", now: "baru saja", weeks: (n) => `${n} mgg`, busy: (n) => `${n} chat masih berjalan di sini (chat atau pembantunya). Hentikan dulu.` },
+  { untitled: "Sesi terminal", now: "baru saja", weeks: (n) => `${n} mgg`, busy: (n) => `${n} chat masih berjalan di sini (chat atau helper-nya). Hentikan dulu.` },
 );
 /** Shown when a terminal session has no title or summary yet (the chat page's copy; the rows here follow the language in use). */
 export const TERMINAL_UNTITLED = SAY("en").untitled;

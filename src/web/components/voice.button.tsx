@@ -29,7 +29,7 @@ const SAY = words(
     endTip: "End the conversation (Esc)", talkTip: "Talk: it writes what you say in the box",
   },
   {
-    openVoice: "Buka Pengaturan › Suara", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", on: "aktif", talk: "bicara dua arah",
+    openVoice: "Buka Settings › Voice", dismiss: "Tutup", voice: "Suara", endConv: "Akhiri percakapan", conv: "Percakapan", on: "aktif", talk: "bicara dua arah",
     replies: "Balasan suara", off: "mati", aloud: "aktif, jawaban dibacakan", onceSetUp: "aktif, setelah suara disiapkan", repliesOn: "Balasan suara aktif",
     more: "Cara lain memakai suara", moreAnd: (state) => `Cara lain memakai suara. ${state}`,
     endTip: "Akhiri percakapan (Esc)", talkTip: "Bicara: ucapan Anda ditulis di kotak pesan",

@@ -8,7 +8,7 @@ import { needsNote } from "./overview.suggest.ts";
 
 const SAY = words(
   { needs: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`, inTerminal: (n: number) => `${n} waiting in a terminal`, stalled: (n: number) => plural(n, "stalled helper") },
-  { needs: (n) => `${fmtInt(n)} menunggu Anda`, inTerminal: (n) => `${fmtInt(n)} menunggu di terminal`, stalled: (n) => `${fmtInt(n)} pembantu macet` },
+  { needs: (n) => `${fmtInt(n)} menunggu Anda`, inTerminal: (n) => `${fmtInt(n)} menunggu di terminal`, stalled: (n) => `${fmtInt(n)} helper macet` },
 );
 
 /** An `others` row as GET /api/managers sends it: the server adds the stalled-worker count. */

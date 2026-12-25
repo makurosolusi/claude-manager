@@ -10,7 +10,7 @@ import type { DirState } from "@/lib/workspace.tree.ts";
 
 const SAY = words(
   { downloading: "Downloading", sort: "Sort", sortFiles: "Sort files", name: "Name", size: "Size", modified: "Date modified" },
-  { downloading: "Mengunduh", sort: "Urutkan", sortFiles: "Urutkan file", name: "Nama", size: "Ukuran", modified: "Diubah" },
+  { downloading: "Men-download", sort: "Urutkan", sortFiles: "Urutkan file", name: "Nama", size: "Ukuran", modified: "Diubah" },
 );
 
 /** The muted, right-aligned size of a file row. */

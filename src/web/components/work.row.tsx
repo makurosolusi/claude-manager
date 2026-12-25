@@ -26,7 +26,7 @@ const SAY = words(
     } satisfies Record<AiWhy, string>,
   },
   {
-    helper: "Pembantu", manager: "Manager", chat: "Chat", lastActive: "Terakhir aktif", failed: (n) => `${n} gagal`, steps: "Lihat langkah",
+    helper: "Helper", manager: "Manager", chat: "Chat", lastActive: "Terakhir aktif", failed: (n) => `${n} gagal`, steps: "Lihat langkah",
     model: "Panggilan AI di latar", state: { running: "Berjalan", ok: "Selesai", failed: "Gagal", unknown: "Hasil tidak diketahui" },
     problem: (n) => (n === 1 ? "Kendala kecil" : `Kendala kecil, ${n} kali`), note: "Catatan teknis",
     purpose: {

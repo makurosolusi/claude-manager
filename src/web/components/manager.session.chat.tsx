@@ -18,7 +18,7 @@ export const CHAT_COLUMN = "mx-auto w-full max-w-[760px] px-4";
 
 export interface Fill { text: string; n: number }
 
-const SAY = words({ readOnly: "Read-only dashboard. Continue this manager from the terminal:" }, { readOnly: "Dasbor hanya-baca. Lanjutkan manager ini dari terminal:" });
+const SAY = words({ readOnly: "Read-only dashboard. Continue this manager from the terminal:" }, { readOnly: "Dashboard hanya-baca. Lanjutkan manager ini dari terminal:" });
 
 /** The conversation: chat with inline cards and the composer, or the terminal; pending cards pinned below either. */
 export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: Fill | undefined; onPrompt: (text: string) => void }) {

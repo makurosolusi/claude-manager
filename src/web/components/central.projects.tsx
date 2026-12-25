@@ -19,7 +19,7 @@ const SAY = words(
     state: { stuck: "Stuck", needs_you: "Needs you", working: "Working", idle: "Idle", off: "Off" },
   },
   {
-    projects: "Proyek", none: "Belum ada proyek.", noManager: "Belum ada manager",
+    projects: "Projects", none: "Belum ada proyek.", noManager: "Belum ada manager",
     tasks: (n) => `${fmtInt(n)} tugas terbuka`, more: (n) => `${fmtInt(n)} proyek lain tidak ditampilkan`,
     state: { stuck: "Macet", needs_you: "Menunggu Anda", working: "Bekerja", idle: "Menganggur", off: "Mati" },
   },

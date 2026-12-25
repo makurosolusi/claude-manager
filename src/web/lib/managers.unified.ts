@@ -19,9 +19,9 @@ const SAY = words(
     forHelpers: (n: number) => `Waiting for ${n} helper${n === 1 ? "" : "s"}`, quiet: "No activity in the last 2 minutes",
   },
   {
-    chat: "Chat dasbor", terminal: "Terminal", working: "Bekerja", idle: "Menganggur", attention: "Menunggu Anda",
+    chat: "Chat dashboard", terminal: "Terminal", working: "Bekerja", idle: "Menganggur", attention: "Menunggu Anda",
     activity: "Ada kegiatan dalam 2 menit terakhir", needsYou: "Menunggu Anda", answerThere: "Menunggu jawaban di terminalnya",
-    forHelpers: (n) => `Menunggu ${fmtInt(n)} pembantu`, quiet: "Tidak ada kegiatan dalam 2 menit terakhir",
+    forHelpers: (n) => `Menunggu ${fmtInt(n)} helper`, quiet: "Tidak ada kegiatan dalam 2 menit terakhir",
   },
 );
 export const SOURCE_LABEL: Readonly<Record<Source, string>> = { get dashboard() { return SAY().chat; }, get terminal() { return SAY().terminal; } };

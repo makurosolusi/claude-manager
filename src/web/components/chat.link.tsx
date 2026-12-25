@@ -8,7 +8,7 @@ const ITEM = "flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text
 
 const SAY = words(
   { region: "Open link", manager: "Open in claude-manager browser", system: "Open in default browser", failed: (why: string) => `Not opened: ${why}`, open: (label: string) => `Open ${label}` },
-  { region: "Buka tautan", manager: "Buka di browser claude-manager", system: "Buka di browser bawaan", failed: (why) => `Belum terbuka: ${why}`, open: (label) => `Buka ${label}` },
+  { region: "Buka link", manager: "Buka di browser claude-manager", system: "Buka di browser bawaan", failed: (why) => `Belum terbuka: ${why}`, open: (label) => `Buka ${label}` },
 );
 
 /** The two ways to open a link: a claude-manager browser session, or the OS default browser. */

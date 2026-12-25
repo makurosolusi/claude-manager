@@ -16,7 +16,7 @@ const SAY = words(
   },
   {
     group: "Chat ini", mine: "Pesan Anda", minimize: "Kecilkan chat", rename: "Ganti nama", next: "Lanjut di chat baru", pin: "Sematkan", unpin: "Lepas sematan", read: "Tandai sudah dibaca", unread: "Tandai belum dibaca", up: "Naikkan", down: "Turunkan", select: "Pilih", restore: "Pulihkan", archive: "Arsipkan",
-    del: "Hapus selamanya", board: "Buka papan kerja", details: "Rincian chat", technical: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
+    del: "Hapus selamanya", board: "Buka Work board", details: "Rincian chat", technical: "Buka tampilan teknis", delTitle: (title) => `Hapus “${title}” selamanya?`, delThis: "Hapus chat ini selamanya?", cancel: "Tidak jadi",
     actionsFor: (title) => `Aksi untuk ${title}`, moreFor: (title) => `Menu untuk ${title}`, actions: "Menu chat",
   },
 );

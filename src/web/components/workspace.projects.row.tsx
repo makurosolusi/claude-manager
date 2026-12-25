@@ -28,7 +28,7 @@ const SAY = words(
   },
   {
     branch: (name, dirty) => `Branch ${name}${dirty ? ", ada perubahan belum di-commit" : ""}`, mergedHint: "Sudah di-merge: hasilnya ada di branch utama",
-    synthetic: "Repo ini tidak ada di daftar proyek Anda; worktree-nya ada", spent: (usd) => `Biaya hari ini ${usd}`, pinned: "Disematkan", notOpened: "Belum dibuka", dirty: "Belum di-commit", merged: "Sudah di-merge",
+    synthetic: "Repo ini tidak ada di list proyek Anda; worktree-nya ada", spent: (usd) => `Biaya hari ini ${usd}`, pinned: "Disematkan", notOpened: "Belum dibuka", dirty: "Belum di-commit", merged: "Sudah di-merge",
     count: (n) => `${fmtInt(n)} worktree`, group: (n, project, shown) => `${fmtInt(n)} worktree di ${project}, ${shown ? "ditampilkan" : "dilipat"}`,
     old: (n) => `+${fmtInt(n)} worktree lama`, oldGroup: (n, project, shown) => `${fmtInt(n)} worktree lama di ${project}, ${shown ? "ditampilkan" : "dilipat"}`, unread: ", belum dibaca", more: (name) => `Menu untuk ${name}`,
     moreBusy: (n) => `+${fmtInt(n)} lagi`, moreIn: (n, project) => `${fmtInt(n)} manager lagi di ${project}`, fewer: "Lebih sedikit", fewerIn: (project) => `Lebih sedikit manager di ${project}`,

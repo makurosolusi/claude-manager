@@ -7,8 +7,8 @@ export const VIEW_SAY = words(
     loadFailed: (why: string) => `Couldn't load managers. ${why}.`, retry: "Try again", older: "Older saved managers",
   },
   {
-    title: "Manager", description: "Manager merencanakan pekerjaan dan membaginya ke pembantu. Sesi utama Claude Anda juga manager.", newManager: "Manager baru",
-    loadFailed: (why) => `Daftar manager belum bisa dimuat. ${why}.`, retry: "Coba lagi", older: "Manager tersimpan yang lebih lama",
+    title: "Managers", description: "Manager merencanakan pekerjaan dan membaginya ke helper. Sesi utama Claude Anda juga manager.", newManager: "Manager baru",
+    loadFailed: (why) => `List manager belum bisa dimuat. ${why}.`, retry: "Coba lagi", older: "Manager tersimpan yang lebih lama",
   },
 );
 
@@ -21,7 +21,7 @@ export const STATES_SAY = words(
   {
     loading: "Memuat manager…", stoppedByYou: "Anda menghentikan layanan latar aplikasi", notRunning: "Layanan latar aplikasi tidak berjalan", stayDown: "Tidak ada manager yang bekerja atau menjawab sampai Anda menjalankannya.",
     starting: "Menjalankan…", startHost: "Jalankan", reload: "Muat ulang", startFrom: "Jalankan dari terminal dengan", reconnecting: "Pembaruan langsung terhenti. Menyambung lagi…",
-    noneTitle: "Belum ada manager", noneLine: "Mulai satu untuk merencanakan pekerjaan dan membaginya ke pembantu.", newManager: "Manager baru", readOnly: "Di sini hanya bisa melihat. Mulai manager dari terminal dengan",
+    noneTitle: "Belum ada manager", noneLine: "Mulai satu untuk merencanakan pekerjaan dan membaginya ke helper.", newManager: "Manager baru", readOnly: "Di sini hanya bisa melihat. Mulai manager dari terminal dengan",
   },
 );
 
@@ -33,7 +33,7 @@ export const SUMMARY_SAY = words(
     working: "Working now", noBots: "No bots working", attention: "Needs you", nothing: "Nothing needs you",
   },
   {
-    summary: "Ringkasan", budget: "Anggaran", today: (spent) => `Perkiraan hari ini ${spent}`, budgetUsed: "Anggaran terpakai hari ini", budgetSettings: "Pengaturan anggaran",
+    summary: "Ringkasan", budget: "Anggaran", today: (spent) => `Perkiraan hari ini ${spent}`, budgetUsed: "Anggaran terpakai hari ini", budgetSettings: "Settings Budget",
     live: (seconds) => `Langsung · tiap ${seconds} dtk`, paused: "Pembaruan langsung terhenti", running: "Manager yang berjalan", costToday: "Biaya hari ini", est: (usd) => `perkiraan ${usd}`, loading: "Memuat…",
     costFailed: "Biaya hari ini belum bisa dibaca; dicoba lagi.",
     working: "Sedang bekerja", noBots: "Tidak ada bot yang bekerja", attention: "Menunggu Anda", nothing: "Tidak ada yang menunggu Anda",
@@ -64,11 +64,11 @@ export const LIST_SAY = words(
   },
   {
     workingFor: (name) => `Bekerja untuk ${name}`, openChatWith: (name) => `Buka chat dengan ${name}`, openChat: "Buka chat", peekAt: (name) => `Intip ${name}`, peek: "Intip",
-    manager: "Manager", division: "Divisi", status: "Status", helpers: "Pembantu", cost: "Biaya", lastActivity: "Aktivitas terakhir", source: "Sumber", actions: "Tindakan",
+    manager: "Manager", division: "Divisi", status: "Status", helpers: "Helper", cost: "Biaya", lastActivity: "Aktivitas terakhir", source: "Sumber", actions: "Tindakan",
   },
 );
 
 export const SWITCH_SAY = words(
   { managers: "Managers", live: "Live sessions", work: "Work overview", label: "Managers, live sessions and work overview" },
-  { managers: "Manager", live: "Sesi langsung", work: "Ringkasan kerja", label: "Manager, sesi langsung, dan ringkasan kerja" },
+  { managers: "Managers", live: "Live sessions", work: "Work overview", label: "Managers, Live sessions, dan Work overview" },
 );

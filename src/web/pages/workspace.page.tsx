@@ -68,7 +68,7 @@ const SAY = words(
   },
   {
     empty: "Belum ada proyek", emptyLine: "Buka folder atau buat proyek baru untuk mengobrol tentangnya. Proyek yang sudah pernah Anda pakai dengan Claude Code juga muncul di sini.",
-    openFolder: "Buka folder…", newProject: "Proyek baru…", tasks: "Tugas", chat: "Chat", newChat: "Chat baru", retry: "Coba lagi", dismiss: "Tutup", renameWhat: "mengganti nama chat", nextWhat: "lanjut di chat baru",
+    openFolder: "Buka folder…", newProject: "Proyek baru…", tasks: "Tasks", chat: "Chat", newChat: "Chat baru", retry: "Coba lagi", dismiss: "Tutup", renameWhat: "mengganti nama chat", nextWhat: "lanjut di chat baru",
     noProject: "Proyek ini tidak tersedia", noProjectLine: "Mungkin sudah dipindah atau dihapus.", openProject: (name) => `Buka ${name}`,
     couldnt: (what, why) => `Tidak bisa ${what}: ${why}`,
   },

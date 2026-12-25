@@ -40,7 +40,7 @@ const SAY = words(
   {
     title: { created: "dibuat", edited: "disimpan", started: "mulai dalam semenit", ran: "baru saja berjalan" },
     wait: { host: "akan mulai saat host berjalan", budget: "menunggu anggaran", cap: "tidak bisa berjalan hari ini: batas hariannya habis" },
-    hostBack: (agent) => `${agent} berjalan setelah host aktif lagi; mulai dari halaman Manager.`,
+    hostBack: (agent) => `${agent} berjalan setelah host aktif lagi; mulai dari halaman Managers.`,
     budgetLifts: (agent) => `${agent} berjalan setelah jeda anggaran dicabut; tidak ada jadwal yang mulai selama dijeda.`,
     spent: (usd) => `Batas ${fmtUsd(usd)} hari ini untuk jadwal ini sudah habis: host menjedanya (anggaran), bukan menjalankannya.`,
     tick: (agent) => `${agent} berjalan pada putaran host berikutnya, dalam batas jadwal ini.`,

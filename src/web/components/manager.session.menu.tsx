@@ -24,8 +24,8 @@ const SAY = words(
     makeDefault: "Make default", makeDefaultHint: "The one that opens for this project.", destructive: "Destructive", forget: "Forget", title: "Forget this manager?", confirm: "Forget manager",
   },
   {
-    body: "Manager dihentikan dan dikeluarkan dari daftar manager Anda. Claude Code tetap menyimpan percakapannya di riwayat.", region: "Aksi manager", more: "Aksi lainnya", rename: "Ganti nama",
-    makeDefault: "Jadikan bawaan", makeDefaultHint: "Yang dibuka untuk proyek ini.", destructive: "Aksi berbahaya", forget: "Hapus dari daftar", title: "Hapus manager ini dari daftar?", confirm: "Hapus manager",
+    body: "Manager dihentikan dan dikeluarkan dari list manager Anda. Claude Code tetap menyimpan percakapannya di riwayat.", region: "Aksi manager", more: "Aksi lainnya", rename: "Ganti nama",
+    makeDefault: "Jadikan bawaan", makeDefaultHint: "Yang dibuka untuk proyek ini.", destructive: "Aksi berbahaya", forget: "Hapus dari list", title: "Hapus manager ini dari list?", confirm: "Hapus manager",
   },
 );
 /** Body of the Forget confirm: says what is lost and what stays. */

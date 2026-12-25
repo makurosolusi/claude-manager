@@ -19,7 +19,7 @@ const SAY = words(
     notStarted: "Not started yet: it waits its turn.", idle: "Nobody is working on it right now.",
   },
   {
-    cost: "Perkiraan dari harga token, termasuk pembantu. Bukan tagihan Anda.", asked: "Anda meminta:", askedWhen: (ago) => `Diminta ${ago}`,
+    cost: "Perkiraan dari harga token, termasuk helper. Bukan tagihan Anda.", asked: "Anda meminta:", askedWhen: (ago) => `Diminta ${ago}`,
     waiting: "Menunggu Anda", answer: "Jawab di bawah", steps: "Langkah",
     notStarted: "Belum dimulai: menunggu giliran.", idle: "Saat ini belum ada yang mengerjakannya.",
   },

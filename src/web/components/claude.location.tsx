@@ -29,7 +29,7 @@ const SAY = words(
     source: { config: "lokasi pilihan Anda", env: "CLAUDE_MANAGER_CLAUDE_BIN", newest: "versi terbaru di sini", path: "PATH", known: "folder pemasangannya" },
     label: "Lokasi Claude Code", checking: "Memeriksa…", use: "Pakai lokasi ini", printsBefore: "Di Terminal,", printsAfter: "menampilkannya.",
     custom: "Pakai lokasi lain…", reset: "Atur ulang ke otomatis", find: "Cari lagi", unread: "Lokasi Claude Code tidak bisa dibaca:",
-    readOnly: "Dasbor ini hanya-baca. Atur dengan: claude-manager config set claudePath <path>", elsewhere: "Atur di komputer yang menjalankan claude-manager.",
+    readOnly: "Dashboard ini hanya-baca. Atur dengan: claude-manager config set claudePath <path>", elsewhere: "Atur di komputer yang menjalankan claude-manager.",
   },
 );
 

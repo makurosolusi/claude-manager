@@ -10,7 +10,7 @@ import { COULDNT } from "@/lib/workspace.dock.read.ts";
 
 const SAY = words(
   { title: "Steps", loading: "Loading…", more: "Show more", retry: "Try again", failed: "Failed", none: "No tools were used.", load: "load the steps" },
-  { title: "Langkah", loading: "Memuat…", more: "Tampilkan lebih banyak", retry: "Coba lagi", failed: "Gagal", none: "Tidak ada alat yang dipakai.", load: "memuat langkah" },
+  { title: "Langkah", loading: "Memuat…", more: "Tampilkan lebih banyak", retry: "Coba lagi", failed: "Gagal", none: "Tidak ada tool yang dipakai.", load: "memuat langkah" },
 );
 
 export function StepList({ steps }: { steps: readonly WorkStep[] }) {

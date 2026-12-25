@@ -23,7 +23,7 @@ const SAY = words(
     requestsMonth: "Requests (30d)", costEst: "Cost (est.)",
   },
   {
-    agent: "Agent", description: "Kapan dipakai", model: "Model", tools: "Alat", permission: "Diatur sendiri", requests: "Permintaan", cost: "Biaya", last: "Terakhir dipakai", rerouted: "Dialihkan",
+    agent: "Agent", description: "Kapan dipakai", model: "Model", tools: "Tools", permission: "Diatur sendiri", requests: "Permintaan", cost: "Biaya", last: "Terakhir dipakai", rerouted: "Dialihkan",
     requestsMonth: "Permintaan (30 hr)", costEst: "Biaya (perkiraan)",
   },
 );

@@ -76,9 +76,9 @@ const SAY = words(
     answer: "Allow or refuse, on that approval", message: "Next or previous message", newest: "Newest message", speech: "Pause the voice, or go on", minimize: "Minimize the chat",
   },
   {
-    search: "Cari semuanya", newChat: "Chat baru", findProject: "Cari proyek", nextNeeds: "Chat berikutnya yang menunggu Anda", files: "File dan alat", notes: "Catatan",
-    reminders: "Pengingat", messages: "Pesan", thisList: "Daftar ini", working: "Siapa yang sedang bekerja", settings: "Pengaturan", screenshot: "Ambil tangkapan layar",
-    openFolder: "Buka folder", byPlace: "Buka proyek menurut urutannya", byTab: "Buka tab file dan alat", chats: "Tampilkan atau lipat chat",
+    search: "Cari semuanya", newChat: "Chat baru", findProject: "Cari proyek", nextNeeds: "Chat berikutnya yang menunggu Anda", files: "File dan tools", notes: "Notes",
+    reminders: "Reminders", messages: "Messages", thisList: "List ini", working: "Siapa yang sedang bekerja", settings: "Settings", screenshot: "Ambil screenshot",
+    openFolder: "Buka folder", byPlace: "Buka proyek menurut urutannya", byTab: "Buka tab file dan tools", chats: "Tampilkan atau lipat chat",
     rail: "Chat ringkas atau lebar", collapse: "Lipat proyek", menu: "Lipat menu di kiri", approval: "Ke persetujuan terbaru",
     answer: "Izinkan atau tolak, di persetujuan itu", message: "Pesan berikutnya atau sebelumnya", newest: "Pesan terbaru", speech: "Jeda suara, atau lanjutkan", minimize: "Kecilkan chat",
   },

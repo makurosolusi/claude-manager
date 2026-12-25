@@ -36,8 +36,8 @@ const SAY = words(
     nextFailed: (why: string) => `Could not go on in a new chat: ${why}`,
   },
   {
-    overview: "Ringkasan", menu: "Menu", retry: "Coba lagi", dismiss: "Tutup",
-    notStarted: "Dasbor ini hanya bisa dibaca dan Central belum berjalan. Buka halaman ini dari dasbor yang bisa membuat perubahan.",
+    overview: "Overview", menu: "Menu", retry: "Coba lagi", dismiss: "Tutup",
+    notStarted: "Dashboard ini hanya bisa dibaca dan Central belum berjalan. Buka halaman ini dari dashboard yang bisa membuat perubahan.",
     nextFailed: (why) => `Tidak bisa lanjut di chat baru: ${why}`,
   },
 );

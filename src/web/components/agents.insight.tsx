@@ -16,7 +16,7 @@ const SAY = words(
   },
   {
     removed: "Catatan dihapus.", removeNote: "menghapus catatan", have: "Manager Anda sudah punya catatan ini.", done: "Selesai. Manager membaca catatan ini saat mulai berikutnya.",
-    addNote: "menambah catatan", region: "Wawasan", prefer: "Utamakan coder untuk pekerjaan kode", preferTitle: "Utamakan coder untuk pekerjaan kode?", confirm: "Tambah catatan",
+    addNote: "menambah catatan", region: "Insight", prefer: "Utamakan coder untuk pekerjaan kode", preferTitle: "Utamakan coder untuk pekerjaan kode?", confirm: "Tambah catatan",
     body: (note) => `Ini menambah catatan yang dibaca semua manager: "${note}" Agent, model, dan pengaturan tidak diubah.`,
   },
 );

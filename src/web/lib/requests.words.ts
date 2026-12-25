@@ -95,7 +95,7 @@ export const REQUEST_WORDS = words(
       bounced: (what) => `Dikembalikan untuk diperbaiki: ${what}`, stuck: (what) => `Macet: ${what}`,
       started: (who, what) => `${who} mulai: ${what}`, stepDone: (what) => `Langkah selesai: ${what}`,
     },
-    who: { Checker: "Pemeriksa", Builder: "Pembangun", Helper: "Pembantu" },
+    who: { Checker: "Pemeriksa", Builder: "Pembangun", Helper: "Helper" },
     act: { first: "Dahulukan", later: "Tunda", keep: "Simpan dulu", continue: "Lanjutkan", drop: "Hentikan", reopen: "Belum beres" },
     actOn: (label, name) => `${label}: ${name}`, more: "Lainnya", moreFor: (name) => `Tindakan lain: ${name}`,
     tomorrow: "Besok", nextWeek: "Minggu depan", pickDate: "Pilih tanggal", back: "Kembali", undo: "Batalkan",

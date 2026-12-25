@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { label: "Resize dock", hint: "Drag to resize, double-click to reset" },
-  { label: "Ubah lebar Ringkasan", hint: "Seret untuk mengubah lebar, klik dua kali untuk setel ulang" },
+  { label: "Ubah lebar Overview", hint: "Seret untuk mengubah lebar, klik dua kali untuk setel ulang" },
 );
 
 /** The viewport width the clamp works against (the dock tests run without a window). */

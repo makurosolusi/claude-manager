@@ -31,7 +31,7 @@ const SAY = words(
     unsaved: "Ada perubahan catatan yang belum tersimpan. Selesaikan dulu.", made: (ref) => `Tugas ${ref} dibuat.`, open: (ref) => `Buka ${ref}`,
     notRead: (before, why) => `${before} Catatan tidak bisa dibaca ulang: ${why}`, saved: "Tersimpan di brain proyek.", had: "Brain sudah punya keputusan ini.",
     cut: "Terkirim ke manager (catatan dipotong di 8.000 karakter).", sent: "Terkirim ke manager.", openChat: "Buka chat",
-    promoted: (kind, path) => `Berkas ${kind === "plan" ? "rencana" : "riset"} ${path} dan kartunya dibuat.`, pinFailed: "Sematan tidak tersimpan.", restored: "Versi itu dipulihkan. Teks sebelumnya disimpan di riwayat.",
+    promoted: (kind, path) => `File ${kind === "plan" ? "rencana" : "riset"} ${path} dan kartunya dibuat.`, pinFailed: "Sematan tidak tersimpan.", restored: "Versi itu dipulihkan. Teks sebelumnya disimpan di riwayat.",
   },
 );
 

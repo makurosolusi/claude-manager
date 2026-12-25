@@ -9,16 +9,25 @@ const SAY = words(
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
     connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live", roles: "Roles", market: "Market", notFound: "Not found" },
   {
-    reminders: "Pengingat", jobs: "Tugas terjadwal", notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh",
-    connect: "Hubungkan perangkat", faces: "Wajah bot", whatsnew: "Yang baru", workOverview: "Ringkasan kerja", needsYou: "Menunggu Anda", brain: "Otak", global: "Global", live: "Langsung", roles: "Peran", market: "Pasar", notFound: "Tidak ditemukan",
-    work: "Kerja", workspace: "Ruang kerja", central: "Central", tasks: "Tugas", myRequests: "Permintaan saya", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan", activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", managers: "Manager", agents: "Agen", divisions: "Divisi", tools: "Alat", hire: "Rekrut" },
+    // Menu and tab names are English in both languages (docs/plans/indonesian-interface.md, section 10); only what names no place is translated.
+    reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
+    connect: "Hubungkan perangkat", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Menunggu Anda", brain: "Brain", global: "Global", live: "Live", roles: "Roles", market: "Market", notFound: "Tidak ditemukan",
+    work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire" },
 );
 
-/** `labels` (as drawn now) in both languages, so the quick search finds a page by either name. */
+/** The Indonesian names these places had: the quick search still finds them by these. */
+const OLD_ID_NAMES: Partial<Record<keyof ReturnType<typeof SAY>, string>> = {
+  work: "Kerja", workspace: "Ruang kerja", tasks: "Tugas", myRequests: "Permintaan saya", inbox: "Kotak masuk", manage: "Kelola", team: "Tim", schedule: "Jadwal", knowledge: "Pengetahuan", insight: "Wawasan",
+  activity: "Aktivitas", usage: "Pemakaian", devices: "Perangkat", settings: "Pengaturan", agents: "Agen", divisions: "Divisi", tools: "Alat", hire: "Rekrut", reminders: "Pengingat", jobs: "Tugas terjadwal",
+  notes: "Catatan", memory: "Ingatan", overview: "Ringkasan", projects: "Proyek", sessions: "Sesi", machine: "Komputer", remotes: "Jarak jauh", faces: "Wajah bot", whatsnew: "Yang baru",
+  workOverview: "Ringkasan kerja", brain: "Otak", live: "Langsung", roles: "Peran", market: "Pasar",
+};
+
+/** `labels` (as drawn now) in both languages and by their old Indonesian names, so the quick search finds a page by any of them. */
 export function bothNames(...labels: string[]): string {
   const now = SAY(), en = SAY("en"), id = SAY("id");
   const keys = Object.keys(now) as (keyof typeof now)[];
-  return labels.flatMap((label) => keys.filter((k) => now[k] === label).flatMap((k) => [en[k], id[k]])).join(" ");
+  return labels.flatMap((label) => keys.filter((k) => now[k] === label).flatMap((k) => [...new Set([en[k], id[k], OLD_ID_NAMES[k]])])).filter(Boolean).join(" ");
 }
 
 /** Facts the shell asks once: a remote machine exists (its tab hides when false; unknown shows it), this computer reads feedback reports. */

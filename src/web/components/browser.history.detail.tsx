@@ -20,7 +20,7 @@ const SAY = words(
     steps: (n: number) => plural(n, "step"), profile: (name: string) => `profile ${name}`, stepsFailed: (why: string) => `Couldn't load the steps. ${why}`, loading: "Loading the steps",
   },
   {
-    why: "Mengapa gagal", failed: (why) => `Gagal: ${why}`, on: (place) => ` di ${place}`, detail: "Detail sesi", back: "Kembali ke daftar sesi",
+    why: "Mengapa gagal", failed: (why) => `Gagal: ${why}`, on: (place) => ` di ${place}`, detail: "Detail sesi", back: "Kembali ke list sesi",
     steps: (n) => `${fmtInt(n)} langkah`, profile: (name) => `profil ${name}`, stepsFailed: (why) => `Langkah tidak bisa dimuat. ${why}`, loading: "Memuat langkah",
   },
 );

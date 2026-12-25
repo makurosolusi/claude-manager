@@ -36,7 +36,7 @@ const SAY = words(
     note: "Note to the manager (optional)", approve: "Approve", day: "Allow for 24 h", deny: "Deny",
   },
   {
-    stale: "Aturan sudah berubah; muat ulang", unavailable: (why) => `Pratinjau tidak tersedia: ${why}`, preview: "Pratinjau", snapshot: "Hanya cuplikan: tidak ada perubahan file pengaturan.",
+    stale: "Aturan sudah berubah; muat ulang", unavailable: (why) => `Preview tidak tersedia: ${why}`, preview: "Preview", snapshot: "Hanya cuplikan: tidak ada perubahan file pengaturan.",
     revoked: "Sudah dicabut", until: (time) => `Diizinkan sampai ${time}`, revoke: "Cabut sekarang", answered: "Sudah dijawab", status: (status) => `Permintaan perubahan aturan: ${status}`,
     reload: "Muat ulang", approved: "Disetujui", denied: "Ditolak", region: "Permintaan perubahan aturan", risk: { low: "risiko rendah", medium: "risiko sedang", high: "risiko tinggi" },
     change: "Ubah aturan?", unknown: "tidak diketahui", blocked: (count) => (count > 1 ? `Diblokir ${fmtInt(count)} kali` : "Diblokir"),

@@ -36,11 +36,11 @@ const SAY = words(
     verdict: (allowed) => (allowed ? "Diizinkan" : "Ditolak"),
     planReady: "Rencana siap —", review: "tinjau rencana di atas", inChat: "di chat",
     waiting: (tool) => `${tool} menunggu di terminal`, waitingIn: "Menunggu di terminal", openTerminal: "Buka terminal",
-    blocked: (tool) => `Diblokir oleh Perlindungan: ${tool || "alat"}, satu langkah dihentikan.`, rules: "Tinjau aturan", details: "Rincian",
+    blocked: (tool) => `Diblokir oleh Protection: ${tool || "tool"}, satu langkah dihentikan.`, rules: "Tinjau aturan", details: "Rincian",
     denial: (kind, tool) => (kind === "connection"
       ? "Satu langkah yang bisa membaca kunci masuk Anda yang tersimpan dihentikan. Tidak ada yang dibaca."
-      : `Satu langkah ${tool || "alat"} dihentikan: aturan keamanan claude-manager tidak mengizinkannya.`),
-    changed: "Tidak diizinkan: proyek atau berkasnya berubah selama menunggu, jadi tidak ada yang dijalankan", expired: "Tidak diizinkan: permintaan ini sudah kedaluwarsa, jadi tidak ada yang dijalankan",
+      : `Satu langkah ${tool || "tool"} dihentikan: aturan keamanan claude-manager tidak mengizinkannya.`),
+    changed: "Tidak diizinkan: proyek atau filenya berubah selama menunggu, jadi tidak ada yang dijalankan", expired: "Tidak diizinkan: permintaan ini sudah kedaluwarsa, jadi tidak ada yang dijalankan",
   },
 );
 /** Button class shared by the cards: full-width tap targets at phone width. */

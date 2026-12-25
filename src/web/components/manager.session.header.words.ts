@@ -11,7 +11,7 @@ export const SAY = words(
   },
   {
     tip: { chat: "Chat: Anda berbicara dengannya di halaman ini.", terminal: "Terminal: layar Claude Code asli, berjalan di host." },
-    mode: { chat: "Chat", terminal: "Terminal" }, used: "Ingatan terpakai", context: (pct) => `ingatan ${fmtInt(pct)}%`, back: "Kembali ke daftar manager", rename: "Ganti nama manager",
+    mode: { chat: "Chat", terminal: "Terminal" }, used: "Ingatan terpakai", context: (pct) => `ingatan ${fmtInt(pct)}%`, back: "Kembali ke list manager", rename: "Ganti nama manager",
     isDefault: "Bawaan untuk proyek ini", interrupt: "Sela", resume: "Lanjutkan", connTitle: "Koneksi yang dipakai manager ini", conn: (name) => `Koneksi: ${name}`,
     runsIn: (mode) => `Berjalan di: ${mode}`, profile: (name) => `Profil ${name}`, modelFailed: (why) => `Model tidak diganti: ${why}`, project: "proyek ini",
   },

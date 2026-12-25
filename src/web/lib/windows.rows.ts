@@ -15,7 +15,7 @@ const SAY = words(
   },
   {
     locale: "id-ID", colon: ".", dash: "–", took: (min) => span(min, "jam", "menit"),
-    none: (when, took) => `Tidak ada jendela dasbor yang terhubung, ${when} (${took}).`,
+    none: (when, took) => `Tidak ada jendela dashboard yang terhubung, ${when} (${took}).`,
     running: "Aplikasi di komputer ini tetap berjalan; suara, video, dan rekaman di browser tidak bisa jalan selama itu.",
     unknown: (took) => `Aplikasinya sendiri tidak berjalan selama ${took} dari waktu itu, jadi bagian itu tidak diketahui.`,
   },

@@ -30,9 +30,9 @@ const SAY = words(
     terminal: "an answer in the terminal", next: "preparing the next step",
   },
   {
-    think: "Berpikir", write: "Mengubah file", run: "Menjalankan perintah", look: "Membaca", web: "Membuka web", helpers: "Menunggu pembantu",
+    think: "Berpikir", write: "Mengubah file", run: "Menjalankan perintah", look: "Membaca", web: "Membuka web", helpers: "Menunggu helper",
     you: "Menunggu Anda", failed: "Gagal", done: "Selesai", paused: "Dijeda", asleep: "Menganggur",
-    helpersOf: (n) => `Menunggu ${fmtInt(n)} pembantu`,
+    helpersOf: (n) => `Menunggu ${fmtInt(n)} helper`,
     permission: (what) => `izin: ${what}`, question: "jawaban atas pertanyaannya", plan: "persetujuan atas rencananya",
     terminal: "jawaban di terminal", next: "menyiapkan langkah berikutnya",
   },

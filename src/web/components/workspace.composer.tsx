@@ -61,11 +61,11 @@ const SAY = words(
     ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "to send",sendsNow: "sends now", newLine: "for a new line", making: "Making it an attachment…", make: "Make it an attachment",
   },
   {
-    failedUpload: "Ada file yang gagal diunggah. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih diunggah.",
+    failedUpload: "Ada file yang gagal di-upload. Hapus file itu untuk mengirim pesan tanpanya.", uploading: "Ada file yang masih di-upload.",
     signs: { "@": "Manager dan file", "#": "Tugas, catatan, laporan", "/": "Perintah dan skill" },
     usePicture: "memakai gambar itu lagi", makeFileWhat: "menjadikannya lampiran",
     tooLong: (n) => `Pesan ini kelebihan ${fmtInt(n)} karakter.`,
-    drop: "Lepaskan file untuk menambahkannya ke chat", add: "Tambahkan ke pesan", addFiles: "Tambah file", upload: "Unggah file atau gambar", mention: "Sebut file proyek",
+    drop: "Lepaskan file untuk menambahkannya ke chat", add: "Tambahkan ke pesan", addFiles: "Tambah file", upload: "Upload file atau gambar", mention: "Sebut file proyek",
     asideTip: "Pertanyaan singkat. Pekerjaan tetap berjalan, dan manager tidak melihatnya.", aside: "Tanya di samping",
     nowTip: "Hentikan giliran ini dulu, lalu kirim (Ctrl/Cmd+Enter)", now: "Kirim sekarang", stop: "Hentikan", stopEsc: "Hentikan (Esc)", send: "Kirim pesan",
     ctrlEnter: "Ctrl Enter", shiftEnter: "Shift Enter", toSend: "untuk mengirim",sendsNow: "kirim sekarang", newLine: "untuk baris baru", making: "Menjadikannya lampiran…", make: "Jadikan lampiran",

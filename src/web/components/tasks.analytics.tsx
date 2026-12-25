@@ -29,7 +29,7 @@ const SAY = words(
   },
   {
     tab: { roles: "Per peran", tasks: "Tugas termahal" }, window: (d) => `${fmtInt(d)} hari terakhir`, described: "Run yang selesai dan tugas yang berubah dalam rentang ini.", analytics: "Analitik",
-    tasks: (n) => `${fmtInt(n)} tugas`, showList: "Tampilkan tugas-tugas ini sebagai daftar", back: (n) => `${fmtInt(n)} dikirim balik`,
+    tasks: (n) => `${fmtInt(n)} tugas`, showList: "Tampilkan tugas-tugas ini sebagai list", back: (n) => `${fmtInt(n)} dikirim balik`,
     openWorst: (ref, n) => `Buka ${ref}, dikirim balik ${fmtInt(n)} kali`, byRole: "Tampilkan run per peran", work: (t) => `${t} kerja`, tokens: (t) => `${t} token`,
     details: "Rincian", unavailable: (why) => `Analitik tidak tersedia: ${why}`,
   },

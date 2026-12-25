@@ -34,7 +34,7 @@ const SAY = words(
   {
     save: { saved: "Tersimpan", dirty: "Perubahan belum disimpan…", saving: "Menyimpan…", conflict: "Belum tersimpan", error: "Belum tersimpan" },
     summary: "Ringkasan", note: "Catatan", original: "Teks asli", originalFor: (length) => `Teks asli · ${length}`, tabs: "Yang dibaca",
-    hidden: "Mode privasi aktif: catatan ini hanya bisa dibaca.", words: (n) => `${fmtInt(n)} kata`, slash: " · Tekan / untuk judul, daftar, dan tabel",
+    hidden: "Mode privasi aktif: catatan ini hanya bisa dibaca.", words: (n) => `${fmtInt(n)} kata`, slash: " · Tekan / untuk judul, list, dan tabel",
     notKept: (why) => `Teks aslinya tidak bisa disimpan. Ucapan Anda ada di catatan. ${why}`, dismiss: "Tutup", notSaved: (why) => `Perubahan Anda belum tersimpan: ${why}`,
     fromNote: "Dari catatan ini", title: "Judul", untitled: "Catatan tanpa judul",
   },

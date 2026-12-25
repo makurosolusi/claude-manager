@@ -18,7 +18,7 @@ const SAY = words(
     archived: "The old chat is archived. Its open requests and questions are here now.", from: "Goes on from", earlier: "an earlier chat", into: "Goes on in", newer: "a new chat",
   },
   {
-    stillListed: (why) => `Chat lama tidak bisa diarsipkan, jadi masih ada di daftar: ${why}`, undo: "Batalkan", noUndo: (why) => `Chat lama tidak bisa dikembalikan: ${why}`,
+    stillListed: (why) => `Chat lama tidak bisa diarsipkan, jadi masih ada di list:${why}`, undo: "Batalkan", noUndo: (why) => `Chat lama tidak bisa dikembalikan: ${why}`,
     archived: "Chat lama sudah diarsipkan. Permintaan dan pertanyaan yang masih terbuka sekarang ada di sini.", from: "Lanjutan dari", earlier: "chat sebelumnya", into: "Berlanjut di", newer: "chat baru",
   },
 );

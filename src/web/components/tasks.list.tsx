@@ -17,7 +17,7 @@ const SAY = words(
     on: (ref: string, title: string, machine: string) => `${ref} ${title} on ${machine}`,
   },
   {
-    tasks: "Tugas", tok: (n) => `${n} tok · `, more: "Muat lagi", others: "Mesin lain", readOnly: "hanya tugas terbuka, hanya baca",
+    tasks: "Tasks", tok: (n) => `${n} tok · `, more: "Muat lagi", others: "Mesin lain", readOnly: "hanya tugas terbuka, hanya baca",
     on: (ref, title, machine) => `${ref} ${title} di ${machine}`,
   },
 );

@@ -30,7 +30,7 @@ const isSession = (tag: string | undefined, id: string) => !!tag && tag.length >
 
 const SAY = words(
   { delegated: (byHelper: boolean, to: string | null | undefined) => `${byHelper ? "A helper delegated" : "Delegated"} to ${to ?? "a helper"}` },
-  { delegated: (byHelper, to) => `${byHelper ? "Pembantu mendelegasikan" : "Didelegasikan"} ke ${to ?? "pembantu"}` },
+  { delegated: (byHelper, to) => `${byHelper ? "Helper mendelegasikan" : "Didelegasikan"} ke ${to ?? "helper"}` },
 );
 
 /** One list from the four sources, newest first, at most TIMELINE_MAX. An entry with no usable time is left out. */

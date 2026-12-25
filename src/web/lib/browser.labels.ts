@@ -52,7 +52,7 @@ const SAY = words(
     plain: {
       back: "Kembali ke halaman sebelumnya", forward: "Maju ke halaman berikutnya", reload: "Memuat ulang halaman", snapshot: "Membaca halaman", screenshot: "Mengambil gambar layar",
       fill: "Mengisi kolom", type: "Mengetik teks", scroll: "Menggulir halaman", hover: "Mengarahkan kursor", select: "Memilih opsi", check: "Mencentang kotak",
-      uncheck: "Menghapus centang", eval: "Menjalankan skrip", get: "Membaca detail halaman", record: "Merekam layar", "needs-you": "Meminta Anda mengambil alih", upload: "Mengunggah file",
+      uncheck: "Menghapus centang", eval: "Menjalankan skrip", get: "Membaca detail halaman", record: "Merekam layar", "needs-you": "Meminta Anda mengambil alih", upload: "Meng-upload file",
       set: "Mengatur tampilan browser", keyboard: "Menekan tombol",
     },
     other: (verb) => (verb ? `Langkah "${verb}"` : "Langkah"),

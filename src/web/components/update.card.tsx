@@ -21,8 +21,8 @@ const SAY = words(
   {
     updateTo: (v) => `Perbarui ke ${v}`, ask: (v) => `Perbarui ke ${v}?`,
     update: "Perbarui", updatingTo: (v) => `Memperbarui ke ${v}`, updating: "Memperbarui", progress: "Kemajuan pembaruan", cannot: "Salinan ini tidak bisa diperbarui dari sini.",
-    fetching: (size) => `Mengunduh ${size} MB`, fetchingUnknown: "Mengunduh pembaruan…", ready: "Siap: pemasangan hanya memulai ulang aplikasi",
-    notFetched: (why) => `Belum terunduh lebih dulu: ${why}. Akan dicoba lagi; tombol Perbarui tetap bisa dipakai.`,
+    fetching: (size) => `Men-download ${size} MB`, fetchingUnknown: "Men-download pembaruan…", ready: "Siap: pemasangan hanya memulai ulang aplikasi",
+    notFetched: (why) => `Belum di-download lebih dulu: ${why}. Akan dicoba lagi; tombol Perbarui tetap bisa dipakai.`,
   },
 );
 
@@ -41,7 +41,7 @@ function preparedText(view: UpdateAnswer): string | null {
 }
 
 /** Outside the table: the English says "workers", which a word table may not (workspace.words.ts), and it stays as it was. */
-const keeps = (): string => (currentLang() === "id" ? "Chat dan pembantu tetap berjalan. Halaman ini dimuat ulang dengan versi baru." : "Chats and workers keep running. This page reloads on the new version.");
+const keeps = (): string => (currentLang() === "id" ? "Chat dan helper tetap berjalan. Halaman ini dimuat ulang dengan versi baru." : "Chats and workers keep running. This page reloads on the new version.");
 
 /** The confirm dialog's body: what closes (open dashboard terminals) and what keeps running. */
 export const confirmText = (openShells: number): string => `${dashboardShellsText(openShells)} ${keeps()}`;

@@ -11,12 +11,12 @@ export const EXAMPLE_PROMPTS = words(
   {
     tests: "Jalankan tes dan perbaiki yang gagal.",
     review: "Tinjau perubahan terbaru dan sebutkan risikonya.",
-    plan: "Rencanakan cara menambah fitur baru, lalu bagi ke beberapa pembantu.",
+    plan: "Rencanakan cara menambah fitur baru, lalu bagi ke beberapa helper.",
   },
 );
 const SAY = words(
   { region: "Example prompts", empty: "No messages yet. Tell the manager what you want done; it plans the work and sends it to helpers." },
-  { region: "Contoh prompt", empty: "Belum ada pesan. Beri tahu manager apa yang Anda inginkan; ia merencanakan pekerjaannya dan membaginya ke pembantu." },
+  { region: "Contoh prompt", empty: "Belum ada pesan. Beri tahu manager apa yang Anda inginkan; ia merencanakan pekerjaannya dan membaginya ke helper." },
 );
 
 /** Empty-chat state for a manager with no messages yet. */

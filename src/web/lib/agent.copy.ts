@@ -6,7 +6,7 @@ export const AGENT_LIVE_NOTE =
 
 const SAY = words(
   { live: AGENT_LIVE_NOTE },
-  { live: "Sesi yang sedang berjalan memakai perubahan ini dalam beberapa detik; pembantu yang sedang sibuk menyelesaikan tugasnya dengan versi lama. Sesi yang dimulai dengan folder agent tambahan perlu dimulai ulang." },
+  { live: "Sesi yang sedang berjalan memakai perubahan ini dalam beberapa detik; helper yang sedang sibuk menyelesaikan tugasnya dengan versi lama. Sesi yang dimulai dengan folder agent tambahan perlu dimulai ulang." },
 );
 /** The note in the interface's language. */
 export const agentLiveNote = (): string => SAY().live;

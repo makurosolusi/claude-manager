@@ -15,7 +15,7 @@ const SAY = words(
   },
   {
     noted: "Dicatat", cancelled: "Dibatalkan", notPickedUp: "Belum diambil",
-    cost: (about, usd, helpers) => `Permintaan ini: ${about ? "sekitar " : ""}${usd}${helpers ? `, ${fmtInt(helpers)} pembantu` : ""}`,
+    cost: (about, usd, helpers) => `Permintaan ini: ${about ? "sekitar " : ""}${usd}${helpers ? `, ${fmtInt(helpers)} helper` : ""}`,
   },
 );
 

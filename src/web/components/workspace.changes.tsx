@@ -43,7 +43,7 @@ const SAY = words(
   {
     status: { added: "Baru", modified: "Diedit", deleted: "Dihapus" },
     statusWord: { added: "Ditambahkan", modified: "Diubah", deleted: "Dihapus" },
-    kind: { turn: "Balasan Claude", worker: "Pembantu di latar", manual: "Editan Anda", undo: "Pembatalan" },
+    kind: { turn: "Balasan Claude", worker: "Helper di latar", manual: "Editan Anda", undo: "Pembatalan" },
     undoPart: "Batalkan bagian ini",
     gitTitle: "Perlu satu langkah lagi agar bisa membatalkan",
     gitKeeps: "Chat dan file tetap jalan tanpanya. Kembali ke sini setelah instalasi selesai.",

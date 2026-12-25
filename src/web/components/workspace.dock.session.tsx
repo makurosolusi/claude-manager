@@ -23,7 +23,7 @@ const SAY = words(
     chat: "This chat: ", left: (pct: number) => `${pct}% memory left`, ownCost: (usd: string) => `this chat ${usd}`,
   },
   {
-    costTip: "Perkiraan dari harga token: total chat ini sejak proses Claude-nya mulai, termasuk pembantu. Bukan tagihan Anda.",
+    costTip: "Perkiraan dari harga token: total chat ini sejak proses Claude-nya mulai, termasuk helper. Bukan tagihan Anda.",
     memoryTip: "Seberapa banyak lagi yang bisa ditampung chat ini sebelum pesan lama diringkas",
     model: "Model", memory: "Sisa ingatan", unknown: "belum dilaporkan", cost: "Biaya sejauh ini (perkiraan)", lastRun: (at) => `Ingatan dan biaya ${at}, saat chat ini terakhir berjalan.`,
     chat: "Chat ini: ", left: (pct) => `sisa ingatan ${pct}%`, ownCost: (usd) => `chat ini ${usd}`,

@@ -12,8 +12,8 @@ const SAY = words(
     hint: PRIVACY_HINT, readOnly: "Restart without --read-only to change it here.",
   },
   {
-    hidden: "Detail mesin disembunyikan untuk tangkapan layar.", mode: "Mode privasi", on: "Nyalakan mode privasi", off: "Matikan mode privasi",
-    hint: "Mode privasi: menyembunyikan detail mesin untuk tangkapan layar.", readOnly: "Jalankan ulang tanpa --read-only untuk mengubahnya di sini.",
+    hidden: "Detail mesin disembunyikan untuk screenshot.", mode: "Mode privasi", on: "Nyalakan mode privasi", off: "Matikan mode privasi",
+    hint: "Mode privasi: menyembunyikan detail mesin untuk screenshot.", readOnly: "Jalankan ulang tanpa --read-only untuk mengubahnya di sini.",
   },
 );
 

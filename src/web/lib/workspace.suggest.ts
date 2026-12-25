@@ -38,8 +38,8 @@ const SAY = words(
     please: "Tolong cari penyebabnya dan perbaiki.", code: (n) => `berhenti dengan kode ${n}`, killed: (signal) => `dihentikan paksa oleh ${signal}`,
     crashed: (command, why) => `\`${command}\` ${why}.`, restart: "Mulai ulang", askClaude: "Tanya Claude",
     errorIn: (file, line) => `Error di ${file}, baris ${line}.`, openAt: (file, line) => `Buka ${file} baris ${line}`, askFix: "Minta Claude memperbaiki",
-    errorAsk: (file, line) => `Ada error di ${file}:${line}.`, testFailed: "Ada tes yang gagal.", listening: (port) => `Port ${port} sedang dipakai.`, previewIt: "Pratinjau",
-    startAsk: (run) => `Jalankan \`${run}\` dan pratinjau?`, start: "Jalankan", previewAsk: (entry) => `Pratinjau ${entry}?`, preview: "Pratinjau",
+    errorAsk: (file, line) => `Ada error di ${file}:${line}.`, testFailed: "Ada tes yang gagal.", listening: (port) => `Port ${port} sedang dipakai.`, previewIt: "Preview",
+    startAsk: (run) => `Jalankan \`${run}\` dan preview?`, start: "Jalankan", previewAsk: (entry) => `Preview ${entry}?`, preview: "Preview",
   },
 );
 const ask = (what: string, text: string): SuggestAct => ({ kind: "ask", text: `${what}\n\n\`\`\`\n${tailForAsk(text)}\n\`\`\`\n${SAY().please}` });

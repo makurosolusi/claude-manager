@@ -35,14 +35,14 @@ export const MIC_SAY = {
 const MIC_WORDS = words(
   MIC_SAY,
   {
-    blocked: "Mikrofon diblokir untuk halaman ini. Izinkan di bilah alamat, lalu coba lagi.",
+    blocked: "Mikrofon diblokir untuk halaman ini. Izinkan di address bar, lalu coba lagi.",
     none: "Mikrofon tidak ditemukan. Colokkan satu, lalu coba lagi.",
     unsupported: "Browser ini tidak bisa merekam suara di sini.",
     short: "Terlalu pendek. Klik mikrofon, bicara, lalu klik lagi untuk berhenti.",
     quiet: "Tidak ada ucapan yang terdengar. Klik mikrofon, bicara, lalu klik lagi untuk berhenti.",
     failed: "Mikrofon tidak bisa dimulai. Coba lagi.",
-    noKey: "Input suara perlu kunci gratis lebih dulu. Tambahkan di Pengaturan › Suara.",
-    network: "Rekaman tidak sampai ke dasbor. Coba lagi.",
+    noKey: "Input suara perlu kunci gratis lebih dulu. Tambahkan di Settings › Voice.",
+    network: "Rekaman tidak sampai ke dashboard. Coba lagi.",
   },
 );
 

@@ -22,7 +22,7 @@ const REASON = words(
     "a reCAPTCHA check": "pemeriksaan reCAPTCHA", "an hCaptcha check": "pemeriksaan hCaptcha", "a Cloudflare check": "pemeriksaan Cloudflare", "a human check": "pemeriksaan bahwa ini manusia", "needs a person": "perlu orang",
     "no evidence": "belum ada bukti hasilnya", unverified: "hasilnya belum diperiksa", "merge not detected": "belum terlihat digabungkan", "a step without a run": "ada langkah yang belum pernah dikerjakan",
     "the last report is not a finished one": "laporan terakhir belum menyatakan selesai", "opened again": "dibuka lagi", "no change for 14 days": "14 hari tanpa perubahan",
-    "no change in the main branch yet": "perubahannya belum ada di cabang utama", "no answer in the chat yet": "belum ada jawaban di obrolan",
+    "no change in the main branch yet": "perubahannya belum ada di branch utama", "no answer in the chat yet": "belum ada jawaban di chat",
   },
 );
 function reason(why = ""): string {
@@ -64,7 +64,7 @@ export const NEED_SAY = words(
     "turn-failed": { title: "Giliran terakhir gagal" },
     "budget-paused": (f) => ({ title: `Dijeda: batas biaya${f.chats > 1 ? ` (${fmtInt(f.chats)} chat)` : ""}` }),
     "no-connection": (f) => ({ title: `Tidak ada koneksi yang bisa dipakai${f.chats > 1 ? ` (${fmtInt(f.chats)} chat)` : ""}` }),
-    "friend-asks": (f) => ({ title: `${f.name ?? "Perangkat tertaut"} meminta sesuatu dikerjakan` }),
+    "friend-asks": (f) => ({ title: `${f.name ?? "Perangkat yang terhubung"} meminta sesuatu dikerjakan` }),
     "job-failed": (f) => ({ title: `Pekerjaan terjadwal gagal: ${f.job}` }),
     "job-timeout": (f) => ({ title: `Pekerjaan terjadwal kehabisan waktu: ${f.job}` }),
     finished: (f) => ({ detail: reason(f.why) }),
@@ -133,9 +133,9 @@ export const WARNING_SAY = words(
     "friend-auto-replies": lines("Messages from friends and your other computers now reach your managers. A manager can only answer them; work needs your yes. Stop all messages in Settings › Messages, or mute or block one friend in Inbox › People.", "Dismiss"),
   },
   {
-    "session-missing": lines("Transkrip sesi ini hilang, tetapi ada salinan cadangannya.", "Pulihkan dari cadangan dan lanjutkan"),
-    "session-missing-no-vault": lines("Transkrip sesi ini hilang dan tidak ada salinan cadangannya.", "Mulai manager baru dengan ingatan proyek"),
-    "transcript-aging": (f) => lines(`Claude Code mungkin segera menghapus transkrip ini.${f.vault ? " Cadangannya sudah tersimpan." : ""}`, "Lanjutkan manager"),
+    "session-missing": lines("Transkrip sesi ini hilang, tetapi ada backup-nya.", "Pulihkan dari backup dan lanjutkan"),
+    "session-missing-no-vault": lines("Transkrip sesi ini hilang dan tidak ada backup-nya.", "Mulai manager baru dengan ingatan proyek"),
+    "transcript-aging": (f) => lines(`Claude Code mungkin segera menghapus transkrip ini.${f.vault ? " Backup-nya sudah tersimpan." : ""}`, "Lanjutkan manager"),
     "session-broken": lines("Sesi ini tidak bisa dilanjutkan.", "Mulai manager baru dengan ingatan proyek"),
     "message-unsent": (f) => lines(`Belum terkirim, chat berhenti sebelum membaca ini: “${f.said}”${f.more > 0 ? ` dan ${fmtInt(f.more)} pesan lain` : ""}`, "Kirim sekarang"),
     "crash-loop": (f) => lines(`Berhenti karena error ${fmtInt(f.times)} kali dalam waktu singkat, jadi tidak lagi dilanjutkan otomatis.`, "Lanjutkan"),
@@ -144,8 +144,8 @@ export const WARNING_SAY = words(
     crashed: lines("Claude berhenti tiba-tiba.", "Lanjutkan"),
     "startup-failed": (f) => lines(f.detail ? `Gagal dimulai: ${f.detail}` : "Gagal dimulai.", "Coba lagi"),
     "missing-transcript": (f) => (f.vault
-      ? lines("Claude Code tidak punya percakapan sesi ini, tetapi ada salinan cadangannya.", "Pulihkan dari cadangan dan lanjutkan")
-      : lines("Claude Code tidak punya percakapan sesi ini dan tidak ada salinan cadangannya.", "Mulai manager baru dengan ingatan proyek")),
+      ? lines("Claude Code tidak punya percakapan sesi ini, tetapi ada backup-nya.", "Pulihkan dari backup dan lanjutkan")
+      : lines("Claude Code tidak punya percakapan sesi ini dan tidak ada backup-nya.", "Mulai manager baru dengan ingatan proyek")),
     "host-restart": lines(RESTART_SAY("id").cut, "Lanjutkan"),
     "bg-session": lines("Sesi ini sedang berjalan di latar belakang, di proses claude lain.", "Salin ke manager baru"),
     "brain-failing": (f) => lines(f.kind === "limit" ? "Ingatan proyek belum tersimpan: batas pemakaian Claude tercapai. Akan dicoba lagi otomatis."
@@ -158,21 +158,21 @@ export const WARNING_SAY = words(
       : `Claude Code ${f.version} lebih lama dari ${f.tested}, versi terlama yang sudah diuji: ${tooOldId(f.below)}. Pekerjaan tetap berjalan.`, "Perbarui Claude Code"),
     "claude-newest": (f) => lines(`Chat memakai Claude Code ${f.version}, yang terbaru di komputer ini; yang ada di PATH ${f.from ? `versi ${f.from}` : "tidak bisa dijalankan"}.`, "Batalkan"),
     "claude-shadowed": (f) => lines(
-      `Chat memakai ${f.used} (${f.usedVersion}), padahal ${f.newer} lebih baru (${f.newerVersion}). Taruh ${f.newerDir} sebelum ${f.usedDir} di PATH, atau ${f.uninstall ? `jalankan ${f.uninstall}` : `hapus ${f.used}`}, atau pilih ${f.newer} di Pengaturan › Claude › Lokasi Claude Code.`,
-      "Buka pengaturan Claude"),
+      `Chat memakai ${f.used} (${f.usedVersion}), padahal ${f.newer} lebih baru (${f.newerVersion}). Taruh ${f.newerDir} sebelum ${f.usedDir} di PATH, atau ${f.uninstall ? `jalankan ${f.uninstall}` : `hapus ${f.used}`}, atau pilih ${f.newer} di Settings › Claude › Claude Code location.`,
+      "Buka Settings Claude"),
     "claude-child-old": (f) => lines(`Chat ini masih memakai Claude Code ${f.runs}, padahal ${f.installed} sudah terpasang. Saat tidak sibuk, chat ini pindah sendiri ke ${f.installed}.`, "Mulai ulang chat ini"),
-    "connection-host-env-ignored": (f) => lines(`Lingkungan host mengatur ${f.names}, tetapi chat tidak memakainya lagi. Pindahkan ke Koneksi agar tetap dipakai.`, "Pindahkan ke Koneksi"),
-    "connection-settings-override": (f) => lines(`Koneksi proyek ini diatur oleh file pengaturan Claude (${f.scope}), jadi tidak bisa berpindah sendiri saat gagal. Pindahkan ke Koneksi.`, "Buka Koneksi"),
+    "connection-host-env-ignored": (f) => lines(`Lingkungan host mengatur ${f.names}, tetapi chat tidak memakainya lagi. Pindahkan ke Connections agar tetap dipakai.`, "Pindahkan ke Connections"),
+    "connection-settings-override": (f) => lines(`Koneksi proyek ini diatur oleh file pengaturan Claude (${f.scope}), jadi tidak bisa berpindah sendiri saat gagal. Pindahkan ke Connections.`, "Buka Connections"),
     "connection-failed-terminal": (f) => lines(`Koneksi ${f.name ?? "?"} ${f.rejected ? "ditolak" : "sudah mencapai batas"}. Sesi terminal tidak berpindah sendiri.`, `Mulai ulang dengan ${f.next}`),
     "connection-waiting": (f) => lines(`Semua koneksi Claude sudah mencapai batas. Chat ini lanjut lagi pada ${fmtTime(f.until)}.`, "Lanjutkan sekarang"),
     "connection-none-usable": (f) => lines(f.billing
       ? `Saldo ${f.name ?? "koneksi ini"} habis. Chat ini menunggu, lalu lanjut sendiri saat ada koneksi yang berfungsi lagi.`
-      : "Semua koneksi Claude ditolak. Chat ini menunggu sampai token diganti, lalu lanjut sendiri.", "Buka Koneksi"),
-    "connection-stale": (f) => lines(`Daftar koneksi berubah. Sesi ini masih memakai ${f.name ?? "koneksi lama"}.`, "Mulai ulang saat tidak sibuk"),
-    "budget-paused": lines("Dijeda: batas biaya", "Buka batas biaya"),
+      : "Semua koneksi Claude ditolak. Chat ini menunggu sampai token diganti, lalu lanjut sendiri.", "Buka Connections"),
+    "connection-stale": (f) => lines(`List koneksi berubah. Sesi ini masih memakai ${f.name ?? "koneksi lama"}.`, "Mulai ulang saat tidak sibuk"),
+    "budget-paused": lines("Dijeda: batas biaya", "Buka Budget"),
     "state-corrupt": (f) => lines(`File status host rusak. Salinannya disimpan sebagai ${f.file}`, "Tutup"),
     "orphans-stopped": (f) => lines(`${fmtInt(f.count)} proses claude yang tertinggal dari host sebelumnya sudah dihentikan.`, "Tutup"),
-    "friend-auto-replies": lines("Pesan dari teman dan komputer Anda yang lain sekarang sampai ke manager Anda. Manager hanya bisa membalasnya; pekerjaan perlu persetujuan Anda. Hentikan semua pesan di Pengaturan › Pesan, atau senyapkan atau blokir seorang teman di Kotak masuk › Orang.", "Tutup"),
+    "friend-auto-replies": lines("Pesan dari teman dan komputer Anda yang lain sekarang sampai ke manager Anda. Manager hanya bisa membalasnya; pekerjaan perlu persetujuan Anda. Hentikan semua pesan di Settings › Messages, atau senyapkan atau blokir seorang teman di Inbox › People.", "Tutup"),
   },
 );
 

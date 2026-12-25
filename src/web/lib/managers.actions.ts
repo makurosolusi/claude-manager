@@ -50,13 +50,13 @@ const SAY = words(
     forgetLabel: "Forget manager", stopTitle: "Stop this manager?", stopLabel: "Stop manager",
   },
   {
-    open: "Buka", resume: "Lanjutkan", restore: "Pulihkan dari cadangan", fresh: "Mulai baru dengan ingatan proyek", stop: "Hentikan", rename: "Ganti nama",
+    open: "Buka", resume: "Lanjutkan", restore: "Pulihkan dari backup", fresh: "Mulai baru dengan ingatan proyek", stop: "Hentikan", rename: "Ganti nama",
     default: "Jadikan bawaan", undefault: "Hapus dari bawaan", model: "Model", mode: "Ganti mode", forget: "Lupakan",
     stopBody: (n) => (n > 0
-      ? `Giliran saat ini berakhir dan ${fmtInt(n)} pembantu yang berjalan ikut berhenti. Anda bisa melanjutkannya nanti.`
+      ? `Giliran saat ini berakhir dan ${fmtInt(n)} helper yang berjalan ikut berhenti. Anda bisa melanjutkannya nanti.`
       : "Giliran saat ini berakhir. Anda bisa melanjutkannya nanti."),
     forgetTitle: "Lupakan manager ini?",
-    forgetBody: "Menghentikannya bila sedang berjalan dan menghapusnya dari daftar ini, beserta pengaturan bawaan proyek dan izin sementara yang pernah diberikannya. Percakapannya tetap ada di Sesi, dan keputusan serta ingatan proyeknya disimpan.",
+    forgetBody: "Menghentikannya bila sedang berjalan dan menghapusnya dari list ini, beserta pengaturan bawaan proyek dan izin sementara yang pernah diberikannya. Percakapannya tetap ada di Sessions, dan keputusan serta ingatan proyeknya disimpan.",
     forgetLabel: "Lupakan manager", stopTitle: "Hentikan manager ini?", stopLabel: "Hentikan manager",
   },
 );

@@ -21,7 +21,7 @@ const SAY = words(
     noEnd: "Anda bangunkan", sleeping: (at) => `Tidur sampai ${at}. Agent terus bekerja; apa pun yang perlu bertanya kepada Anda disimpan untuk laporan pagi.`,
     over: "Waktu tidur sudah habis, tetapi agent belum bisa bertanya kepada Anda sampai Anda bangun.", wake: "Bangunkan sekarang", report: "Lihat laporan",
     slept: (from, to, decisions, things) => `Selama Anda tidur (${from}–${to}): ${fmtInt(decisions)} keputusan, ${fmtInt(things)} hal disimpan untuk Anda.`,
-    hint: "Jalankan: claude-manager sleep off", needsBinary: "Jalankan dasbor dari aplikasi yang terpasang untuk memakai mode tidur",
+    hint: "Jalankan: claude-manager sleep off", needsBinary: "Jalankan dashboard dari aplikasi yang terpasang untuk memakai mode tidur",
     notInstalled: "Belum terpasang. Jalankan: claude-manager install",
     endless: "tanpa batas", underMinute: "kurang dari semenit", mins: (m) => `${m} mnt`, hoursMins: (h, m) => `${h} jam ${m} mnt`,
     hoursChip: (n) => `${n} jam`, asleep: (at) => `Pemilik tidur sampai ${at}`, notWoken: "Waktu tidur sudah habis, belum dibangunkan",

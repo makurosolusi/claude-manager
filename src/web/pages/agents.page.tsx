@@ -58,12 +58,12 @@ const SAY = words(
     select: (name: string) => `Select ${name}`, agents: "Agents", newAgent: "New agent", market: "Browse market", hire: "Hire from a plugin", loading: "Loading…",
   },
   {
-    tierModels: (line) => `Model per tier: ${line} — `, modelsLink: "Pengaturan › Model",
+    tierModels: (line) => `Model per tier: ${line} — `, modelsLink: "Settings › Models",
     noCreate: (why) => `Membuat agent sedang tidak bisa. ${why}`,
     agentCount: (n) => `${fmtInt(n)} agent`, requestCount: (n) => `${fmtInt(n)} permintaan`,
-    est: "perkiraan", inTab: "di tab ini, 30 hari terakhir", truncated: " · daftar dipotong",
-    nothingNew: "Belum ada yang baru untuk direkrut di sini. Pasang plugin yang punya agent, tambahkan agent ke folder", folder: "milik proyek, atau", browse: "lihat market",
-    select: (name) => `Pilih ${name}`, agents: "Agent", newAgent: "Agent baru", market: "Lihat market", hire: "Rekrut dari plugin", loading: "Memuat…",
+    est: "perkiraan", inTab: "di tab ini, 30 hari terakhir", truncated: " · list dipotong",
+    nothingNew: "Belum ada yang baru untuk direkrut di sini. Pasang plugin yang punya agent, tambahkan agent ke folder", folder: "milik proyek, atau", browse: "lihat Market",
+    select: (name) => `Pilih ${name}`, agents: "Agents", newAgent: "Agent baru", market: "Lihat Market", hire: "Rekrut dari plugin", loading: "Memuat…",
   },
 );
 

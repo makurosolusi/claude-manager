@@ -30,7 +30,7 @@ const SAY = words(
   },
   {
     hideHistory: "Sembunyikan riwayat", history: "Riwayat", rewrite: "Tulis ulang ringkasan", rewriteHint: "Dari teks asli rekaman",
-    summarise: "Ringkas dengan manager", summariseHint: "Mengirim catatan ke manager di chat Anda", copyLink: "Salin tautan", research: "Buat berkas riset", plan: "Buat rencana",
+    summarise: "Ringkas dengan manager", summariseHint: "Mengirim catatan ke manager di chat Anda", copyLink: "Salin link", research: "Buat file riset", plan: "Buat rencana",
     deleteAudio: "Hapus audio", deleteAudioHint: "Teks dan ringkasan tetap ada", group: "Tindakan catatan", unpin: "Lepas sematan", pin: "Sematkan", moreActions: "Tindakan lainnya", more: "Lainnya", remove: "Buang", toTrash: "Pindahkan ke sampah",
   },
 );

@@ -22,7 +22,7 @@ const SAY = words(
   },
   {
     noDraw: "Gambar ini tidak bisa dibuka.", image: (n) => `gambar ${n}`, open: (label) => `Buka ${label}`,
-    noPreview: "Pratinjau tidak ada", noPreviewOf: (n) => `Gambar ${n} (pratinjau tidak ada)`, uploading: (label) => `Mengunggah ${label}`,
+    noPreview: "Preview tidak ada", noPreviewOf: (n) => `Gambar ${n} (preview tidak ada)`, uploading: (label) => `Meng-upload ${label}`,
     insert: (n) => `Sisipkan gambar ${n} ke teks`, drawOn: (label) => `Coret-coret ${label}`, drawIt: "Coret-coret gambar",
     undoOn: (label) => `Batalkan coretan di ${label}`, undo: "Batalkan coretan", remove: (label) => `Hapus ${label}`, use: "Pakai gambar ini", list: "Lampiran",
   },

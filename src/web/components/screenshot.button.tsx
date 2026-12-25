@@ -11,7 +11,7 @@ import type { Source } from "@/lib/screenshot.render.ts";
 
 const SAY = words(
   { take: "Take a screenshot", tip: (key: string) => `Screenshot (${key})`, notImage: (name: string) => `${name || "That file"} is not an image I can open.`, choose: "Choose file" },
-  { take: "Ambil tangkapan layar", tip: (key) => `Tangkapan layar (${key})`, notImage: (name) => `${name || "File itu"} bukan gambar yang bisa dibuka.`, choose: "Pilih file" },
+  { take: "Ambil screenshot", tip: (key) => `Screenshot (${key})`, notImage: (name) => `${name || "File itu"} bukan gambar yang bisa dibuka.`, choose: "Pilih file" },
 );
 
 type Props = { onImage: (file: File) => void; className?: string };

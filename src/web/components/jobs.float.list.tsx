@@ -38,7 +38,7 @@ const SAY = words(
     pauseJob: (id) => `Jeda jadwal ${id}`, pause: "Jeda", resumeJob: (id) => `Lanjutkan jadwal ${id}`, resume: "Lanjutkan", history: "Riwayat",
     runJob: (verb, id) => `${verb}: jadwal ${id}`, noJobs: "Belum ada jadwal", what: "Jadwal menjalankan agent pada waktu tertentu atau berulang, sendiri, dalam batas yang Anda tetapkan.",
     newJob: "Jadwal baru", loading: "Memuat jadwal", load: "memuat jadwal", retry: "Coba lagi", open: "buka", runNow: "jalankan sekarang",
-    workingNow: (span) => `Sedang berjalan · ${span}`, openPage: "Buka Jadwal", list: "Jadwal",
+    workingNow: (span) => `Sedang berjalan · ${span}`, openPage: "Buka Schedule", list: "Schedule",
   },
 );
 

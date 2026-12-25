@@ -38,7 +38,7 @@ const SAY = words(
     design: "Rencanakan perubahan sebelum menulis kode", designPrompt: (p) => `Susun rencana bertahap yang aman untuk perubahan ini di ${p}, tanpa menulis kode dulu: `,
     test: "Uji fitur dari awal sampai akhir", testPrompt: (p) => `Coba fitur ini di ${p} seperti pengguna dan catat setiap bug yang ditemukan sebagai tes: `,
     docs: "Perbarui dokumentasi", docsPrompt: (p) => `Periksa apakah dokumentasi ${p} sesuai dengan kerja kodenya dan perbaiki yang usang.`,
-    release: "Siapkan rilis", releasePrompt: (p) => `Jalankan daftar periksa prarilis untuk ${p} dan beri tahu apa yang menghalangi rilis.`,
+    release: "Siapkan rilis", releasePrompt: (p) => `Jalankan checklist prarilis untuk ${p} dan beri tahu apa yang menghalangi rilis.`,
     splits: (needs) => `Manager membaginya ke ${needs}`, help: (nick) => `Minta bantuan ${nick}`, helpPrompt: (name, p) => `Minta agent ${name} membantu hal ini di ${p}: `,
     piece: "Rencanakan satu pekerjaan", piecePrompt: (p) => `Rencanakan pekerjaan ini di ${p} dan beri tahu langkahnya: `, manager: "Manager",
     tell: (nick) => `Sampaikan kebutuhan Anda ke ${nick}…`, tellTeam: "Sampaikan kebutuhan Anda ke tim…", askAbout: (p) => `Tanya Claude tentang ${p}`, direct: (name) => `Tanya langsung agent ${name}: `,

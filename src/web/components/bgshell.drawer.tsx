@@ -28,11 +28,11 @@ const SAY = words(
     ok: "Sedang berjalan", late: "Berjalan lebih lama", veryLate: "Berjalan jauh lebih lama", ended: "Berakhir",
     progress: "Kemajuan", of: (done, total) => `${fmtInt(done)} dari ${fmtInt(total)}`, actions: "Tindakan pemilik",
     sent: "Permintaan berhenti terkirim. Chat tetap berjalan.", ask: "Hentikan perintah ini? Chat tetap berjalan.", stopIt: "Hentikan", keep: "Biarkan berjalan", stop: "Hentikan perintah",
-    title: "Perintah latar belakang", gone: "Perintah ini tidak ada lagi di daftar.", command: "Perintah", copied: "Tersalin", copy: "Salin perintah",
-    folder: "Folder", startedBy: "Dijalankan oleh", manager: "Manager", helper: "Pembantu", task: "Tugas", call: "Lihat panggilannya di chat",
+    title: "Perintah latar belakang", gone: "Perintah ini tidak ada lagi di list.", command: "Perintah", copied: "Tersalin", copy: "Salin perintah",
+    folder: "Folder", startedBy: "Dijalankan oleh", manager: "Manager", helper: "Helper", task: "Tugas", call: "Lihat panggilannya di chat",
     started: "Mulai", expected: "Perkiraan", output: "Keluaran", failed: (why) => `Keluaran tidak bisa dibaca: ${why}`,
     tail: "Akhir keluaran", empty: "(belum ada keluaran)", loading: "Memuat…",
-    noOutput: "Keluaran langsung tidak tersedia untuk perintah pembantu ini.", endsWith: "Ditandai berakhir saat pembantunya selesai.",
+    noOutput: "Keluaran langsung tidak tersedia untuk perintah helper ini.", endsWith: "Ditandai berakhir saat helper-nya selesai.",
   },
 );
 const STATE_WORD = { ok: "ok", late: "late", "very-late": "veryLate" } as const;

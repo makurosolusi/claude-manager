@@ -73,7 +73,7 @@ const SAY = words(
     searched: (pattern, tail) => `Mencari "${pattern}"${tail}`, inFiles: (n) => ` di ${n} file`, inPath: (where) => ` di ${where}`,
     found: (n, pattern) => `Menemukan ${n ? `${fmtInt(n)} ` : ""}file yang cocok dengan ${pattern}`,
     fetched: (host) => `Mengambil ${host}`, searchedWeb: (query) => `Mencari "${query}" di web`,
-    todos: (n) => `Memperbarui daftar tugas (${fmtInt(n)} item)`,
+    todos: (n) => `Memperbarui list tugas (${fmtInt(n)} item)`,
     steps: (n) => `${fmtInt(n)} langkah kerja`,
     asked: "Bertanya kepada Anda", planned: "Menunjukkan rencananya",
   },

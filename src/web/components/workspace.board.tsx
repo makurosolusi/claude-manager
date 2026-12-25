@@ -13,7 +13,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { board: "Workspace board", search: "Search workspaces", close: "Close the board", nonePinned: "Nothing pinned", noMatch: "No match", drop: "Drop a project here" },
-  { board: "Papan Workspace", search: "Cari workspace", close: "Tutup papan", nonePinned: "Belum ada yang disematkan", noMatch: "Tidak ada yang cocok", drop: "Taruh proyek di sini" },
+  { board: "Workspace board", search: "Cari workspace", close: "Tutup board", nonePinned: "Belum ada yang disematkan", noMatch: "Tidak ada yang cocok", drop: "Taruh proyek di sini" },
 );
 
 // The Workspace board (as in Orca): every tag as a column of project cards, with a Pinned strip on top. It opens in two

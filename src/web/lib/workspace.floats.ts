@@ -23,7 +23,7 @@ const SAY = words(
     running: (n: number, failed: boolean) => `${n > 0 ? `${n} running` : "none running"}${failed ? ", last run failed" : ""}`,
   },
   {
-    chat: "Pesan", notes: "Catatan", reminders: "Pengingat", jobs: "Jadwal", putAway: (name) => `${name} disimpan dulu. Tidak ada yang hilang.`,
+    chat: "Messages", notes: "Notes", reminders: "Reminders", jobs: "Schedule", putAway: (name) => `${name} disimpan dulu. Tidak ada yang hilang.`,
     unread: (n) => (n > 0 ? `${fmtInt(n)} belum dibaca` : "tidak ada yang baru"), changed: (n) => (n > 0 ? `${fmtInt(n)} baru atau berubah` : "tidak ada yang baru"),
     open: (open, due) => `${open > 0 ? `${fmtInt(open)} terbuka` : "tidak ada yang terbuka"}${due > 0 ? `, ${fmtInt(due)} jatuh tempo` : ""}`,
     running: (n, failed) => `${n > 0 ? `${fmtInt(n)} berjalan` : "tidak ada yang berjalan"}${failed ? ", yang terakhir gagal" : ""}`,

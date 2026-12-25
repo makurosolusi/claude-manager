@@ -12,7 +12,7 @@ import { words } from "../../lang/lang.ts";
 
 const LABEL = words<Record<RequestDim, string>>(
   { agent: "Agent", family: "Model", stop: "Stop", tool: "Tool", rerouted: "Rerouted" },
-  { agent: "Agent", family: "Model", stop: "Alasan berhenti", tool: "Alat", rerouted: "Dialihkan" },
+  { agent: "Agent", family: "Model", stop: "Alasan berhenti", tool: "Tool", rerouted: "Dialihkan" },
 );
 const SAY = words({ none: "none" }, { none: "tidak ada" });
 const ICON = { agent: KPI_ICON.agents, family: FAMILY_ICON.other, stop: CircleSlash, tool: Wrench, rerouted: Shuffle };

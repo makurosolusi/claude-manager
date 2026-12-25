@@ -13,7 +13,7 @@ const SAY = words(
     sections: "Agent sections", more: "More ways to add agents", market: "Browse market", hire: "Hire from a plugin",
   },
   {
-    sections: "Bagian agent", more: "Cara lain menambah agent", market: "Lihat market", hire: "Rekrut dari plugin",
+    sections: "Bagian agent", more: "Cara lain menambah agent", market: "Lihat Market", hire: "Rekrut dari plugin",
   },
 );
 

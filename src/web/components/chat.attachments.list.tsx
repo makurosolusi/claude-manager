@@ -100,7 +100,7 @@ const SAY = words(
     empty: "No images in this chat yet", emptyLine: "Pictures you send, and ones a tool returns, show here.", list: "Images in this chat", older: "Show older",
   },
   {
-    locate: "Tampilkan di chat", del: "Hapus", loading: "Memuat…", failed: (why) => `Tidak bisa memuat daftar gambar: ${why}`,
+    locate: "Tampilkan di chat", del: "Hapus", loading: "Memuat…", failed: (why) => `Tidak bisa memuat list gambar: ${why}`,
     empty: "Belum ada gambar di chat ini", emptyLine: "Gambar yang Anda kirim, dan yang dihasilkan tool, muncul di sini.", list: "Gambar di chat ini", older: "Tampilkan yang lebih lama",
   },
 );

@@ -27,7 +27,7 @@ const SAY = words(
     revokedAll: "Revoked all temporary permissions.",
   },
   {
-    title: "Yang boleh diizinkan manager", header: "Manager bisa memberi pembantunya izin ini untuk sementara, tanpa bertanya kepada Anda.",
+    title: "Yang boleh diizinkan manager", header: "Manager bisa memberi helper-nya izin ini untuk sementara, tanpa bertanya kepada Anda.",
     overlaysNote: "Masing-masing membolehkan satu agent melakukan satu hal tanpa bertanya kepada Anda, sampai izinnya berakhir. Blokir yang Anda pasang tidak pernah dibuka.",
     policyOff: "Hanya berpengaruh saat perlindungan menyala.", undone: "Dibatalkan · yang boleh diizinkan manager kembali seperti semula", saved: "Tersimpan", undo: "Batalkan",
     temporary: "Izin sementara", grantsToday: "Izin hari ini",

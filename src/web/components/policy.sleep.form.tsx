@@ -31,7 +31,7 @@ const SAY = words(
   {
     copy: "Selama Anda pergi, agent terus bekerja. Apa pun yang perlu bertanya kepada Anda dilewati dan disimpan untuk laporan pagi.",
     scope: {
-      managers: ["Hanya sesi manager", "Manager yang dimulai dari dasbor ini tidak meminta izin. Sesi Claude Anda sendiri tetap bertanya kepada Anda."],
+      managers: ["Hanya sesi manager", "Manager yang dimulai dari dashboard ini tidak meminta izin. Sesi Claude Anda sendiri tetap bertanya kepada Anda."],
       all: ["Semua sesi Claude di komputer ini", "Semua sesi tidak meminta izin. Ditulis ke ~/.claude/settings.json sampai Anda bangunkan."],
     },
     scopeHelp: "Manager yang sudah berjalan mendapat ini saat dimulai lagi; sampai saat itu permintaan izinnya dilewati untuk Anda.",

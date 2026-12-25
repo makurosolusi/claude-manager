@@ -30,7 +30,7 @@ const SAY = words(
   },
   {
     terminal: (title) => `Terminal ${title}`, rename: (name) => `Ganti nama ${name}`, tip: (name, status) => `${name}: ${status}. Klik dua kali untuk ganti nama.`, opener: (name) => `Dibuka oleh ${name}`,
-    close: (name) => `Tutup ${name}`, copied: "Tersalin", terminals: "Daftar terminal", fresh: "Baru", minimize: "Kecilkan terminal", restore: "Kembalikan ukuran terminal", maximize: "Besarkan terminal",
+    close: (name) => `Tutup ${name}`, copied: "Tersalin", terminals: "List terminal", fresh: "Baru", minimize: "Kecilkan terminal", restore: "Kembalikan ukuran terminal", maximize: "Besarkan terminal",
     none: "Belum ada terminal", open: "Buka shell di proyek ini.", newShell: "Shell baru", noCopy: "Tidak bisa menyalin; pilih perintahnya lalu salin.",
     closing: (name) => `Menutup terminal ${name} menghentikannya untuk selamanya.`, end: "Akhiri", keep: "Biarkan berjalan", exited: "(sudah berhenti)",
   },
