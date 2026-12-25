@@ -17,14 +17,14 @@ const run = async (config: Config) => install(resolveTarget("user"), config);
 const team = (body: string) => [...body.slice(body.indexOf("## Team")).split("\n\n")[0]!.matchAll(/^- \*\*([^*]+)\*\*/gm)].map((m) => m[1]);
 
 /** sha256 of today's manager.md with default config (update only when the manager prompt itself changes on purpose). */
-const MANAGER_MD_SHA = "4b6c806bf9d458d90282b731e6ba3c1cef6729c45f7ba3383e707101f8d66c67"; // re-pinned: the user's part in briefs and results (T-1152)
+const MANAGER_MD_SHA = "817ee882548a71c54685fd638aa7d4073870abb320faf9e89d5d81ec98f5925f"; // re-pinned: the toolsmith (T-1434)
 
 describe("install with divisions", () => {
   test("no divisions key: manager.md is byte-identical to the snapshot and no extra files appear", async () => {
     await run(await loadConfig());
     expect(sha256(read("manager"))).toBe(MANAGER_MD_SHA);
     expect(team(read("manager"))).not.toContain("central");
-    expect(readdirSync(agentsDir())).toHaveLength(12);
+    expect(readdirSync(agentsDir())).toHaveLength(13);
   });
 
   test("manager.md routes the owner's catat to Notes, ingatkan to a reminder, brain to the brain", async () => {
