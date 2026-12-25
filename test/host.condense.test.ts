@@ -10,7 +10,7 @@ import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
 import { isForManager } from "../src/web/lib/chat.system.ts";
 import { applySnapshot } from "../src/web/lib/managers.model.ts";
-import { chat as chatIn, dbs, type Opts } from "./host.condense.fixture.ts";
+import { chat as chatIn, dbs, ENDLESS_BIG, ENDLESS_WINDOW, type Opts } from "./host.condense.fixture.ts";
 import { MIN, regs } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -197,21 +197,21 @@ describe("a chat that is too long", () => {
   }, 15_000);
 
   test("still too long after it: sent again once, never twice, then the chat goes on in a new one with the message", async () => {
-    const s = await chat();
-    await send(s, "ENDLESS please");
+    const s = await chat({ window: ENDLESS_WINDOW });
+    await send(s, ENDLESS_BIG);
     await s.until(() => (s.rec().continuedIn ? true : undefined), "the new chat");
     await s.until(() => (s.lines().length >= 5 ? true : undefined), "its first turns");
     const lines = s.lines();
-    expect(lines.slice(0, 3)).toEqual(["ENDLESS please", "/compact", "ENDLESS please"]);
+    expect(lines.slice(0, 3)).toEqual([ENDLESS_BIG, "/compact", ENDLESS_BIG]);
     expect(lines[3]).toContain("You are taking over");
-    expect(lines[4]).toBe("ENDLESS please"); // as a turn of its own, behind what the new chat was told
+    expect(lines[4]).toBe(ENDLESS_BIG);// as a turn of its own, behind what the new chat was told
     expect(s.rec().note).toBeUndefined();
   }, 15_000);
 
   test("a message that fits nowhere moves the chat once, not on and on", async () => {
-    const s = await chat();
-    await send(s, "ENDLESS please");
-    await s.until(() => (s.log.some((l) => l.includes("still too long in the new chat")) ? true : undefined), "the end of it");
+    const s = await chat({ window: ENDLESS_WINDOW });
+    await send(s, ENDLESS_BIG);
+    await s.until(() => (s.log.some((l) => l.includes("still too long in the new chat"))? true : undefined), "the end of it");
     expect(s.reg.list()).toHaveLength(2);
   }, 15_000);
 

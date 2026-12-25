@@ -8,7 +8,7 @@ import { CONDENSE_DAY_MAX } from "../src/host/host.condenser.ts";
 import type { HandoffFile } from "../src/host/host.handoff.types.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { applyEvents, emptyChat } from "../src/web/lib/managers.model.ts";
-import { chat as chatIn, dbs, restart as restartIn, verbs, type Chat, type Opts } from "./host.condense.fixture.ts";
+import { chat as chatIn, dbs, ENDLESS_BIG, ENDLESS_WINDOW, restart as restartIn, verbs, type Chat, type Opts } from "./host.condense.fixture.ts";
 import { MIN, regs } from "./manager.registry.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 import { posixOnly } from "./test.platform.ts";
@@ -159,16 +159,16 @@ describe("a refused message is never forgotten, cut or doubled", () => {
 
 describe("the repair ends", () => {
   test("a message that never fits: three rounds, and no paid condensing after that", async () => {
-    const s = await chat({ next: noMove });
-    await send(s, "ENDLESS please");
+    const s = await chat({ next: noMove, window: ENDLESS_WINDOW });
+    await send(s, ENDLESS_BIG);
     for (let i = 1; i <= 8; i++) await round(s, FAILED, Math.min(i, 3));
-    expect([s.compacts(), count(s, "ENDLESS please")]).toEqual([3, 4]);
-    expect(s.rec()).toMatchObject({ unread: { his: 1, said: "ENDLESS please" }, lastError: { next: "owner" } });
+    expect([s.compacts(), count(s, ENDLESS_BIG)]).toEqual([3, 4]);
+    expect(s.rec()).toMatchObject({ unread: { his: 1, said: ENDLESS_BIG.slice(0, 120) }, lastError: { next: "owner" } });
   }, 20_000);
 
   test("one that fits nowhere ends in the new chat too, and makes no third one", async () => {
-    const s = await chat();
-    await send(s, "ENDLESS please");
+    const s = await chat({ window: ENDLESS_WINDOW });
+    await send(s, ENDLESS_BIG);
     const id = await s.until(() => s.rec().continuedIn, "the new chat");
     for (let i = 1; i <= 6; i++) await round(s, "still too long in the new chat", Math.min(i, 3));
     expect(s.reg.list()).toHaveLength(2);
