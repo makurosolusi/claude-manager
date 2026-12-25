@@ -53,7 +53,7 @@ const SAY = words<Texts>(EN, {
     goodFor: ["Mengaudit metadata, sitemap, dan data terstruktur", "Masalah Core Web Vitals dan rendering", "Pratinjau media sosial dan halaman internasional"],
   },
   toolsmith: {
-    title: "sang Pembuat Alat", tagline: "Mengubah kerjaan yang diulang menjadi alat yang bisa dijalankan setiap agent.",
+    title: "sang Pembuat Alat", tagline: "Mengubah kerjaan yang diulang menjadi alat yang bisa dijalankan setiap agen.",
     goodFor: ["Membuat alat bersama untuk kerjaan berulang", "Memperbaiki alat yang hampir pas", "Menulis kasus uji sebuah alat"],
   },
 });

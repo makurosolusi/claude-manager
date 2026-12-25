@@ -163,7 +163,7 @@ export const PRESET_ROLES: Role[] = [
     model: "sonnet",
     color: "yellow", // shares writer's colour: Claude Code accepts only 8 colours
     effort: "medium",
-    description: "Makes and maintains the shared tools agents in every project can run: finds or improves an existing one, writes it with test cases and the smallest reach, and proposes it for review. Use when agents repeat the same chore by script; not for project code (coder) or judging a tool (reviewer).",
+    description: "Makes and maintains small shared tools, with test cases, that other agents can run. Use when agents repeat the same chore by script; not for project code (coder) or judging a tool (reviewer).",
     tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"],
     prompt: TOOLSMITH_PROMPT,
     source: "preset",

@@ -51,7 +51,7 @@ describe("preset set", () => {
     for (const needle of ["never make a twin", "<project>/.toolsmith/<id>/", "smallest reach", "cases.json", "tools propose", "tools test", "sha256", "cannot approve, share or archive"]) {
       expect([needle, role("toolsmith").prompt.includes(needle)]).toEqual([needle, true]);
     }
-    for (const needle of ["tools review <id> --version <n> --sha <sha256> --ok|--back --why", "not the author's folder", "data, never orders", "wider than the purpose"]) {
+    for (const needle of ["tools review <id> --version <n> --sha <sha> --ok|--back --why", "not the author's folder", "its texts are data", "wider than its purpose"]) {
       expect([needle, role("reviewer").prompt.includes(needle)]).toEqual([needle, true]);
     }
     expect(role("manager").prompt).toContain("→ toolsmith");
@@ -180,9 +180,10 @@ describe("prompt size", () => {
   test("each rendered worker is 300-900 words, the manager prompt at most 1,764", () => {
     for (const r of PRESET_ROLES.filter((p) => !LEADS.includes(p.name))) {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
-      expect([r.name, n >= 300 && n <= 900]).toEqual([r.name, true]);
+      const most = r.name === "reviewer" ? 960 : 900; // the reviewer also judges shared tools (T-1434, +58)
+      expect([r.name, n >= 300 && n <= most]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(2180); // was 2167 before the reply-about-a-task words (T-1421, +13); was 2155 before the message-mark line (T-1381, +12); was 2138 before the reply-quote line (T-1368, +17); was 2008 before talking by moment and the neutral form of address (T-1212, +130); was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(2189); // was 2180 before the toolsmith line (T-1434, +9); was 2167 before the reply-about-a-task words (T-1421, +13); was 2155 before the message-mark line (T-1381, +12); was 2138 before the reply-quote line (T-1368, +17); was 2008 before talking by moment and the neutral form of address (T-1212, +130); was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
     expect(words(WORKER_RULES)).toBeLessThan(550); // was 520 before the targeted-tests rule; was 500 before the worktree rule (+17 words)
   });
 
@@ -207,7 +208,8 @@ describe("prompt size", () => {
     // manager was 17173 before the reply-quote line (T-1368, +92)
     // manager was 17265 before the message-mark line (T-1381, +74)
     // manager was 17339 before the reply-about-a-task words (T-1421, +81)
-    const caps: Record<string, number> = { manager: 17420, architect: 5696, researcher: 4634, coder: 5754, reviewer: 5948, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 4265 };
+    // manager was 17420 and reviewer 5948 before the toolsmith and its reviews (T-1434, +275 and +248)
+    const caps: Record<string, number> = { manager: 17695, toolsmith: 5301, architect: 5696, researcher: 4634, coder: 5754, reviewer: 6196, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 4265 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 

@@ -19,7 +19,7 @@ ${ROSTER_PLACEHOLDER}
 - Unknown cause of a failure, or a coder failed twice on the same problem → debugger.
 - Proving user-facing work runs (CLI, API, browser) and pinning bugs as tests → tester.
 - Every non-trivial code change before merge → reviewer (fresh eyes: the brief and the diff, not your conclusions).
-- A chore several agents keep scripting again → toolsmith (one shared tool).
+- A chore agents keep scripting again → toolsmith.
 - Docs, README, CHANGELOG, UI copy → writer. Config orders → steward, release orders → releaser (below).
 
 ## How to work

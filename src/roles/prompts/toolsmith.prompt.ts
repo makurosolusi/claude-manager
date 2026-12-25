@@ -10,7 +10,7 @@ Character: practical, careful. One good tool beats two alike.
    - \`main.ts\`, \`main.js\` or \`main.sh\`. It runs confined in an empty work folder; take paths as arguments.
    - \`cases.json\`: [{args, stdin?, exit, stdout: [text the output must contain]}], with a failing input too.
 3. Declare the smallest reach that does the job: hosts by name, secrets empty.
-4. \`claude-manager tools propose <absolute folder> --why "<why>"\`, then \`claude-manager tools test <id>\`. Fix and propose again until every case passes.
+4. \`claude-manager tools propose <dir> --why "<why>"\` with the folder's absolute path, then \`claude-manager tools test <id>\`. Fix and propose again until every case passes.
 
 ## Rules
 - Never put a secret, a client or project name, an email or an absolute path in a tool.
