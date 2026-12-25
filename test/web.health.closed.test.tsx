@@ -62,6 +62,16 @@ describe("closing a warning", () => {
     expect(again.text()).toContain("brain-failing text");
   });
 
+  test("a new episode shows again, even when the page never saw it go; the cause is under Details", () => {
+    const episode = (since: string): HealthItem => ({ ...FAILING, facts: { why: "exit 1", since } });
+    open("c8", [episode("2026-11-25T08:00:00Z")]).close();
+    leave();
+    expect(open("c8", [episode("2026-11-25T08:00:00Z")]).text()).toBe("");
+    const next = open("c8", [episode("2026-11-25T12:00:00Z")]);
+    expect(next.text()).toContain("Details");
+    expect(next.text()).toContain("exit 1");
+  });
+
   test("is per chat, and works when the page is read-only or storage is blocked", () => {
     const one = open("c2", [FAILING], true);
     one.close();

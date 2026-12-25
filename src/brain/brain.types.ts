@@ -135,7 +135,8 @@ export interface BrainMeta {
   offsets: Record<string, number>;
   injected?: { etag: string; at: string };
   lastCheckpointAt?: string;
-  failure?: { at: string; cause: string };
+  /** `session`: whose activity is not saved (absent in older files); `at`: when the trouble began. */
+  failure?: { at: string; cause: string; session?: string };
   /** `weekStart` is the Monday (UTC, YYYY-MM-DD) of the week `usd` covers. */
   costWeek: { weekStart: string; usd: number };
 }

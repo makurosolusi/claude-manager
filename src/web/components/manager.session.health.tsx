@@ -14,11 +14,11 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    region: "Health", run: "Run", updating: "Updating Claude Code…", checking: "Checking…", recheck: "Re-check", dismiss: "Dismiss",
+    region: "Health", run: "Run", updating: "Updating Claude Code…", checking: "Checking…", recheck: "Re-check", dismiss: "Dismiss", details: "Details",
     checkFailed: (why: string) => `Couldn't check Claude Code. ${why}`, undoFailed: (why: string) => `Couldn't undo. ${why}`, updateFailed: (why: string) => `Couldn't update Claude Code. ${why}`,
   },
   {
-    region: "Kondisi chat", run: "Jalankan", updating: "Memperbarui Claude Code…", checking: "Memeriksa…", recheck: "Periksa lagi", dismiss: "Tutup",
+    region: "Kondisi chat", run: "Jalankan", updating: "Memperbarui Claude Code…", checking: "Memeriksa…", recheck: "Periksa lagi", dismiss: "Tutup", details: "Rincian",
     checkFailed: (why) => `Claude Code tidak bisa diperiksa. ${why}`, undoFailed: (why) => `Tidak bisa diurungkan. ${why}`, updateFailed: (why) => `Claude Code tidak bisa diperbarui. ${why}`,
   },
 );
@@ -133,7 +133,7 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props
         return (
           <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge)}>
             <s.icon aria-hidden className="size-4 shrink-0" />
-            <span className={MESSAGE} title={h.code === "brain-failing" && h.facts?.why ? String(h.facts.why) : undefined}>{text}</span>
+            <span className={MESSAGE}>{text}</span>
             {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onRecheck} className="max-sm:min-h-11">{recheck ? t.checking : action}</Button>
               : h.primaryAction.verb === CLAUDE_NEWEST_UNDO_VERB && !readOnly
@@ -145,6 +145,12 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props
               </Button>
             )}
             <ClaudeCheck item={h} readOnly={readOnly} recheck={recheck} onRecheck={onRecheck} />
+            {h.code === "brain-failing" && h.facts?.why ? (
+              <details className="basis-full text-xs opacity-80">
+                <summary className="flex min-h-11 w-fit cursor-pointer items-center focus-ring sm:min-h-0">{t.details}</summary>
+                <code className="font-mono [overflow-wrap:anywhere]">{String(h.facts.why)}</code>
+              </details>
+            ) : null}
           </li>
         );
       })}

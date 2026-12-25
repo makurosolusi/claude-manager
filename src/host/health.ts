@@ -36,6 +36,8 @@ export interface HealthContext {
   /** A resume failed with a parse / "no conversation" error even after the path retry. */
   resumeBroken: boolean;
   brainFailure: string | null;
+  /** When that trouble began: a later one is a new warning, also to a page that closed the earlier. */
+  brainFailedAt?: string;
   claudeVersion: string | null;
   /** The host's last Claude Code check (path, when, why it failed, other installs); unset = only `claudeVersion` is known. */
   claude?: ClaudeHealthFacts;
@@ -104,7 +106,7 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
     // Only the model run's own error says something about the account: a file's "permission denied" is no sign-in.
     const kind = ctx.brainFailure.startsWith("brain summarizer failed") ? whyOf(ctx.brainFailure) : "other";
     const because = kind === "limit" ? ": the Claude usage limit is reached" : kind === "signin" ? ": Claude needs you to sign in again" : "";
-    add("brain-failing", "warn", `Project memory isn't saved yet${because}. It is tried again by itself.`, act("Retry", "checkpoint", {}), { why: ctx.brainFailure, kind });
+    add("brain-failing", "warn", `Project memory isn't saved yet${because}. It is tried again by itself.`, act("Retry", "checkpoint", {}), { why: ctx.brainFailure, kind, ...(ctx.brainFailedAt ? { since: ctx.brainFailedAt } : {}) });
   }
   out.push(...claudeHealth(record, ctx));
   if (ctx.managedBlocking.length) add("managed-blocking", "warn", `Managed settings override: ${ctx.managedBlocking.join(", ")}.`, act("Review managed settings", "settings.managed", { keys: ctx.managedBlocking }), { keys: ctx.managedBlocking.join(", ") });

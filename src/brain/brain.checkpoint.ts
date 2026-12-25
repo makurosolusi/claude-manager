@@ -34,6 +34,11 @@ interface KeyState {
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const isStale = (err: unknown) => err instanceof CliError && err.exitCode === BRAIN_STALE_CODE;
+const isGone = (err: unknown, path: string) => (err as NodeJS.ErrnoException).code === "ENOENT" && (err as NodeJS.ErrnoException).path === path;
+/** Removes the failure from `meta` when it is `session`'s (or names none): another session's stays unsaved. */
+const clearFailure = (meta: BrainMeta, session: string) => {
+  if ((meta.failure?.session ?? session) === session) delete meta.failure;
+};
 
 /** Serial, throttled, diff-based brain checkpoints per project key (PLAN/10 §7.4). */
 export class Checkpointer {
@@ -89,6 +94,16 @@ export class Checkpointer {
   /** Drops a forgotten session's coalescing stamps from every key (a pending retry still runs and clears itself). */
   forgetSession(session: string): void {
     for (const s of this.states.values()) for (const tag of s.forcedAt.keys()) if (tag.startsWith(`${session}:`)) s.forcedAt.delete(tag);
+  }
+
+  /** Nothing can save this session's activity any more (chat deleted, transcript gone): no more retries, no failure. */
+  abandon(key: string, session: string): void {
+    this.clearRetry(this.state(key), session);
+    const meta = this.store.readMeta(key);
+    if (!meta.failure) return;
+    const next = { ...meta };
+    clearFailure(next, session);
+    if (!next.failure) this.save(key, meta, next);
   }
 
   /**
@@ -149,12 +164,20 @@ export class Checkpointer {
     if (this.closed) return void this.deps.log?.("info", `brain checkpoint for ${job.key} dropped, the host is stopping: ${cause}`);
     const delay = RETRY_DELAYS_MIN[Math.min(job.attempt, RETRY_DELAYS_MIN.length - 1)]!;
     this.deps.log?.("warn", `brain checkpoint for ${job.key} failed (attempt ${job.attempt + 1}): ${cause}`);
+    if (isGone(err, job.transcriptPath)) {
+      try {
+        this.abandon(job.key, job.session);
+      } catch (metaErr) {
+        this.deps.log?.("error", `brain checkpoint failure for ${job.key} could not be cleared: ${msg(metaErr)}`);
+      }
+      return;
+    }
     this.clearRetry(state, job.session);
     state.retries.set(job.session, this.setTimer(() => this.dispatch(state, { ...job, attempt: job.attempt + 1 }), delay * MS_PER_MIN));
     if (job.attempt < RETRY_DELAYS_MIN.length) return;
     try {
       const meta = this.store.readMeta(job.key);
-      this.store.writeMeta(job.key, { ...meta, failure: { at: meta.failure?.at ?? new Date(this.now()).toISOString(), cause } });
+      this.save(job.key, meta, { ...meta, failure: { at: meta.failure?.at ?? new Date(this.now()).toISOString(), cause, session: job.session } });
     } catch (metaErr) {
       this.deps.log?.("error", `brain checkpoint failure for ${job.key} could not be recorded: ${msg(metaErr)}`);
     }
@@ -185,8 +208,8 @@ export class Checkpointer {
       this.deps.log?.("info", `brain checkpoint for ${key} skipped: empty delta (${job.trigger})`);
       if (delta.nextOffset !== (meta.offsets[session] ?? 0) || meta.failure) {
         const next: BrainMeta = { ...meta, offsets: { ...meta.offsets, [session]: delta.nextOffset } };
-        delete next.failure; // nothing is waiting to be saved
-        this.store.writeMeta(key, next);
+        clearFailure(next, session); // nothing of this session is waiting to be saved
+        this.save(key, meta, next);
       }
       return;
     }
@@ -242,7 +265,17 @@ export class Checkpointer {
     this.store.writeMeta(key, { ...meta, costWeek: this.costWeekWith(meta, costUsd) });
   }
 
-  /** Advances the offset, stamps the checkpoint, adds the cost to this week's total and clears any failure. */
+  private save(key: string, before: BrainMeta, next: BrainMeta): void {
+    this.store.writeMeta(key, next);
+    if (!!before.failure === !!next.failure && before.failure?.session === next.failure?.session) return;
+    try {
+      this.deps.onFailureChange?.(key);
+    } catch (err) {
+      this.deps.log?.("error", `brain failure listener failed for ${key}: ${msg(err)}`);
+    }
+  }
+
+  /** Advances the offset, stamps the checkpoint, adds the cost to this week's total and clears this session's failure. */
   private finish(job: Job, nextOffset: number, costUsd: number): void {
     const meta = this.store.readMeta(job.key);
     const next: BrainMeta = {
@@ -251,8 +284,8 @@ export class Checkpointer {
       lastCheckpointAt: new Date(this.now()).toISOString(),
       costWeek: this.costWeekWith(meta, costUsd),
     };
-    delete next.failure;
-    this.store.writeMeta(job.key, next);
+    clearFailure(next, job.session);
+    this.save(job.key, meta, next);
   }
 
   private emit(e: AppliedEvent): void {

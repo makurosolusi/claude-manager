@@ -10,6 +10,9 @@ const STAYS = new Set([
 ]);
 export const isClosable = (h: Pick<HealthItem, "code" | "severity">): boolean => h.severity !== "error" && !STAYS.has(h.code);
 
+/** `since` names the episode, where the warning has one: the next time it happens it is not the closed one. */
+const nameOf = (chat: string, h: HealthItem): string => `${chat} ${h.code}${h.facts?.since ? ` ${String(h.facts.since)}` : ""}`;
+
 /** The oldest beyond this many are forgotten. */
 const KEPT_MAX = 100;
 const mark = dismissedMark("browser", "cm.health.closed");
@@ -37,18 +40,21 @@ function write(list: string[]): void {
  */
 export function useClosedHealth(chat: string, health: readonly HealthItem[]) {
   const [, redraw] = useState(0);
-  const codes = health.map((h) => h.code).join(" ");
+  const names = health.map((h) => nameOf(chat, h)).join("\n");
   useEffect(() => {
-    const present = new Set(codes.split(" ").map((code) => `${chat} ${code}`));
+    const present = new Set(names.split("\n"));
     const list = read();
     const kept = list.filter((x) => !x.startsWith(`${chat} `) || present.has(x));
     if (kept.length !== list.length) write(kept);
-  }, [chat, codes]);
+  }, [chat, names]);
   const closed = new Set(read());
   return {
-    shows: (h: HealthItem): boolean => !isClosable(h) || !closed.has(`${chat} ${h.code}`),
+    shows: (h: HealthItem): boolean => !isClosable(h) || !closed.has(nameOf(chat, h)),
     close: (code: string): void => {
-      write([...read().filter((x) => x !== `${chat} ${code}`), `${chat} ${code}`]);
+      const item = health.find((h) => h.code === code);
+      if (!item) return;
+      const name = nameOf(chat, item);
+      write([...read().filter((x) => x !== name), name]);
       redraw((n) => n + 1);
     },
   };

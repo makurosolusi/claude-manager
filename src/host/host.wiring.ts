@@ -181,7 +181,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const refreshInstalls = () => readInstalls().then((v) => void (installs = v)).catch((err: unknown) => log(`install manifest unknown: ${msg(err)}`));
   await refreshInstalls();
   const brain = new HostBrain({
-    managers: () => registry?.list() ?? [], emit: (e) => subscribers.emit(e), claudeBin, settings, log, installs: () => installs, ...o.brain,
+    managers: () => registry?.list() ?? [], emit: (e) => subscribers.emit(e), claudeBin, settings, log, installs: () => installs, pushHealth: (m) => pushHealth(m), ...o.brain,
   });
 
   const notify = managerNotifier({ command: settings.notifyCommand, watching: (id) => subscribers.has(id), cwdOf: (id) => registry?.list().find((m) => m.id === id)?.cwd, log });

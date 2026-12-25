@@ -26,6 +26,8 @@ export interface CheckpointDeps {
   /** Defaults to the `basic` tier model of config.json. */
   model?: string;
   log?: (level: "info" | "warn" | "error", message: string) => void;
+  /** The recorded failure of `key` appeared, changed session or went away. */
+  onFailureChange?: (key: string) => void;
 }
 
 export interface EnqueueInput {

@@ -28,6 +28,8 @@ export const CONTEXT_CHECKPOINT_PCT = 80;
 /** Tools whose use means the turn may have changed the plan or the project. */
 const CHANGE_TOOLS = new Set(["Agent", "Task", "Edit", "Write", "NotebookEdit", "Bash", "TaskCreate", "TaskUpdate", "TodoWrite"]);
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** A checkpoint's session is Claude's: after /clear it is not the manager's id. */
+const sessionOf = (m: ManagerRecord) => m.sessionId ?? m.id;
 
 export interface HostBrainDeps {
   /** Live records (the registry's `list`). */
@@ -38,6 +40,8 @@ export interface HostBrainDeps {
   claudeBin: string[];
   settings: ManagersSettings;
   log: (line: string) => void;
+  /** Sends a manager's health to its open pages again. */
+  pushHealth?: (rec: ManagerRecord) => void;
   /** test-only: replaces the summarizer call. */
   summarize?: CheckpointDeps["summarize"];
   /** Install records (manifest); a matching one with `hooks` means SessionStart injects. Refreshed by the host. */
@@ -66,9 +70,11 @@ export class HostBrain {
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private drainTimer: ReturnType<typeof setInterval> | undefined;
   private readonly now: () => number;
+  private readonly startedAt: string;
 
   constructor(private readonly d: HostBrainDeps) {
     this.now = d.now ?? Date.now;
+    this.startedAt = new Date(this.now()).toISOString();
     const single = d.claudeBin.length === 1;
     this.checkpointer = new Checkpointer({
       // ponytail: a multi-word prefix (tests, dev) can't be the summarizer's binary (it takes one path); such
@@ -87,6 +93,9 @@ export class HostBrain {
       },
       clearTimer: (h) => (clearTimeout(h as ReturnType<typeof setTimeout>), this.timers.delete(h as ReturnType<typeof setTimeout>)),
       log: (level, m) => d.log(`brain ${level}: ${m}`),
+      onFailureChange: (key) => {
+        for (const m of d.managers()) if (m.brainKey === key) d.pushHealth?.(m);
+      },
     });
     this.checkpointer.onApplied((e) => {
       const ev: UiEvent = { type: "system", kind: "brain", text: `Brain updated · ${e.applied.length} changes` };
@@ -111,18 +120,21 @@ export class HostBrain {
 
   /**
    * A recorded failure outlives the host whose timers were retrying it: one run per failing project (no burst when several
-   * managers share it), for the chat with unsaved activity, else the last one used. The run itself is queued, not awaited.
+   * managers share it), for the chat whose save failed. A record naming no chat takes the one with unsaved activity, else
+   * the last one used. The run itself is queued, not awaited.
    */
   private retryFailed(): void {
     const projects = new Map<string, ManagerRecord[]>();
-    for (const m of this.d.managers()) if (m.transcriptPath && existsSync(m.transcriptPath)) projects.set(m.brainKey, [...(projects.get(m.brainKey) ?? []), m]);
+    for (const m of this.d.managers()) projects.set(m.brainKey, [...(projects.get(m.brainKey) ?? []), m]);
     for (const [key, recs] of projects) {
-      if (!this.status(recs[0]!).failure) continue;
       try {
-        const { offsets } = store.readMeta(key);
-        const unsaved = (m: ManagerRecord) => Number(statSync(m.transcriptPath!).size > (offsets[m.sessionId ?? m.id] ?? 0));
-        const [pick] = recs.sort((a, b) => unsaved(b) - unsaved(a) || (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
-        this.checkpointer.enqueue({ key, session: pick!.sessionId ?? pick!.id, transcriptPath: pick!.transcriptPath!, trigger: "turn_end", forced: true });
+        const { offsets, failure } = store.readMeta(key);
+        if (!failure) continue;
+        const live = recs.filter((m) => m.transcriptPath && existsSync(m.transcriptPath) && (!failure.session || sessionOf(m) === failure.session));
+        const unsaved = (m: ManagerRecord) => Number(statSync(m.transcriptPath!).size > (offsets[sessionOf(m)] ?? 0));
+        const [pick] = live.sort((a, b) => unsaved(b) - unsaved(a) || (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
+        if (pick) this.checkpointer.enqueue({ key, session: sessionOf(pick), transcriptPath: pick.transcriptPath!, trigger: "turn_end", forced: true });
+        else if (failure.session) this.checkpointer.abandon(key, failure.session);
       } catch (err) {
         this.d.log(`brain ${key}: the failed save could not be taken up again: ${msg(err)}`);
       }
@@ -211,19 +223,37 @@ export class HostBrain {
 
   /** A forgotten manager: drops everything kept per manager id, so these maps shrink back. */
   forget(id: string): void {
-    const sessionId = this.find(id)?.sessionId;
+    const rec = this.find(id);
+    const sessionId = rec?.sessionId;
+    if (rec) {
+      try {
+        this.checkpointer.abandon(rec.brainKey, sessionOf(rec));
+      } catch (err) {
+        this.d.log(`brain ${rec.brainKey}: the forgotten chat's failed save could not be cleared: ${msg(err)}`);
+      }
+    }
     for (const m of [this.contextPct, this.memoryDirs, this.changed]) m.delete(id);
     for (const s of [this.contextFired, this.awaitInit, this.preInjected]) s.delete(id);
     this.checkpointer.forgetSession(id);
     if (sessionId) this.checkpointer.forgetSession(sessionId);
   }
 
-  /** The `checkpoint` verb: a forced run for the manager's project. */
+  /** The `checkpoint` verb: a forced run for the manager's project, the chat whose save failed first. */
   checkpoint(managerId: string): { queued: boolean; reason?: string } {
     const rec = this.find(managerId);
     if (!rec) throw new CliError(`manager ${managerId} not found`, 1, "not_found");
+    this.retryOther(rec);
     if (!rec.transcriptPath) return { queued: false, reason: "no transcript yet" };
-    return this.checkpointer.checkpointNow(rec.brainKey, rec.sessionId ?? rec.id, rec.transcriptPath);
+    return this.checkpointer.checkpointNow(rec.brainKey, sessionOf(rec), rec.transcriptPath);
+  }
+
+  /** "Retry" shows on every chat of the project: it must reach the one whose save failed. */
+  private retryOther(rec: ManagerRecord): void {
+    const session = this.status(rec).failure && store.readMeta(rec.brainKey).failure?.session;
+    if (!session || session === sessionOf(rec)) return;
+    const other = this.d.managers().find((m) => m.brainKey === rec.brainKey && sessionOf(m) === session);
+    if (other?.transcriptPath && existsSync(other.transcriptPath)) this.checkpointer.checkpointNow(rec.brainKey, session, other.transcriptPath);
+    else this.checkpointer.abandon(rec.brainKey, session);
   }
 
   /** Checkpoint state of the manager's project; a broken meta.json comes back as the failure. */
@@ -231,13 +261,14 @@ export class HostBrain {
     try {
       return this.checkpointer.status(rec.brainKey);
     } catch (err) {
-      return { running: false, costWeek: store.defaultMeta().costWeek, failure: { at: new Date(this.now()).toISOString(), cause: msg(err) } };
+      return { running: false, costWeek: store.defaultMeta().costWeek, failure: { at: this.startedAt, cause: msg(err) } }; // a fixed time: a closed warning stays closed
     }
   }
 
   /** What `health()` needs from the brain. */
-  healthFacts(rec: ManagerRecord): { contextPct: number | null; brainFailure: string | null } {
-    return { contextPct: this.contextPct.get(rec.id) ?? null, brainFailure: this.status(rec).failure?.cause ?? null };
+  healthFacts(rec: ManagerRecord): { contextPct: number | null; brainFailure: string | null; brainFailedAt?: string } {
+    const failure = this.status(rec).failure;
+    return { contextPct: this.contextPct.get(rec.id) ?? null, brainFailure: failure?.cause ?? null, brainFailedAt: failure?.at };
   }
 
   /** `--add-dir` for a child: its brain dir (created 0700), so the manager can read brain.md in full. */
