@@ -90,9 +90,22 @@ export abstract class RegistryConnection extends RegistryCondense {
   /** The wiring's answer: the failover still has a send to make for `id`, which later messages wait behind. */
   owesTurn: (id: string) => boolean = () => false;
 
-  /** A connection came back by itself or by a Test: messages held by a pause may go now. */
+  /** The condenser's answer: a connection may work again, so what waited for one is looked at now. */
+  connectionBack: () => void = () => {};
+
+  /** A connection came back (by itself, by a Test or by the owner's change): messages held for one may go now. */
   pumpLine(): void {
     this.line.pump();
+    this.connectionBack();
+  }
+
+  /** Whether a spawn of `id` would find a connection now; true without a list. */
+  connectionUsable(id: string): boolean {
+    const port = this.connections;
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!port || !rec || !port.list().entries.length) return true;
+    const avoid = this.visionAvoidRec(rec);
+    return !!port.pick(this.now(), avoid ? { avoid } : undefined).entry;
   }
 
   /** A chat with no child that a pause leaves without any connection: his messages wait in line until one is usable. */
@@ -258,7 +271,7 @@ export abstract class RegistryConnection extends RegistryCondense {
       this.log(`manager ${id}: moving to the current Claude connection failed: ${msg(err)}`);
       return "none" as const;
     })));
-    this.line.pump(); // messages held by a pause go out once a connection is usable again
+    this.pumpLine(); // messages held for a connection go out once one is usable again
     return { restarted: done.filter((d) => d === "restarted").length, pending: done.filter((d) => d === "pending").length };
   }
 

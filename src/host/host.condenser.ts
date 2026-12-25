@@ -11,6 +11,7 @@ import { COMES_BACK, QUIET_MS } from "./host.condense.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { NO_CONNECTION_CODE } from "./manager.connection.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
+import { KEPT_WAITS } from "./turn.error.classify.ts";
 
 // Decides when a chat's memory is condensed, and looks after a message it was refused for (host.condense.ts writes and keeps the turns).
 
@@ -91,6 +92,8 @@ export class Condenser implements CondenseHooks {
   constructor(private readonly d: CondenserDeps) {
     this.now = d.now ?? Date.now;
     d.reg.useCondenser(this);
+    // Only what is due: a round spaced out after a failure keeps its time.
+    d.reg.connectionBack = () => d.reg.list().forEach((m) => this.look(m.id));
   }
 
   turnEnded(id: string, _ok: boolean): void {
@@ -118,6 +121,8 @@ export class Condenser implements CondenseHooks {
       if ((reg.repairOf(id)?.failed ?? 0) >= REPAIRS_MAX) return this.giveUp(id);
       const done = await this.round(id).catch((err: unknown) => (log(`manager ${id}: looking after its refused message failed: ${msg(err)}`), "failed" as const));
       if (done === "stopped") return this.giveUp(id);
+      // It went: the chat no longer waits.
+      if (done === "done" && this.saysWaiting(id)) reg.noteTurn(id, { ok: true });
       if (done !== "failed") return;
       const failed = (reg.repairOf(id)?.failed ?? 0) + 1;
       reg.noteRepair(id, { failed, at: this.now() + QUIET_MS, condensed: undefined });
@@ -149,6 +154,8 @@ export class Condenser implements CondenseHooks {
       const last = k.failed === REPAIRS_MAX - 1 && k.away !== "wait" && !k.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX;
       return last ? this.condenseLast(id) : this.elsewhere(id);
     }
+    // Asked before anything that costs. The message is due again at every look, so it goes as soon as this says yes.
+    if (!reg.connectionUsable(id)) return await this.waits(id), "busy";
     if (rec!.pid === null && !(await this.wake(id))) return "busy"; // put to sleep meanwhile
     if (!reg.repairOf(id)?.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX) {
       const run = await reg.condense(id, () => !paused(id), true);
@@ -172,8 +179,11 @@ export class Condenser implements CondenseHooks {
       if (noConnection(err)) return null;
       throw err;
     });
-    // Not looked at again at once: each round may condense first, which costs.
-    if (!fresh) return reg.noteRepair(id, { at: this.now() + QUIET_MS }), "busy";
+    if (!fresh) {
+      // Refused although one looks usable: spaced out, as each round may condense first, which costs.
+      if (reg.connectionUsable(id)) reg.noteRepair(id, { at: this.now() + QUIET_MS });
+      return await this.waits(id), "busy";
+    }
     log(`manager ${id}: too long to go on; it goes on in ${fresh.id}`);
     return "done";
   }
@@ -184,9 +194,19 @@ export class Condenser implements CondenseHooks {
       await this.d.reg.resume(id);
       return true;
     } catch (err) {
-      if (noConnection(err)) return false;
+      if (noConnection(err)) return await this.waits(id), false;
       throw err;
     }
+  }
+
+  private saysWaiting(id: string): boolean {
+    return this.d.reg.list().find((m) => m.id === id)?.lastError?.message === KEPT_WAITS;
+  }
+
+  /** The chat says why its message waits, once. */
+  private async waits(id: string): Promise<void> {
+    await Promise.resolve(); // the refused turn may still be being recorded
+    if (!this.saysWaiting(id)) this.tell(id, KEPT_WAITS, "ignore");
   }
 
   /** One condensing, then the message once more; never a new chat from here. */

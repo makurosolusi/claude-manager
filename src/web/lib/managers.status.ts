@@ -1,6 +1,6 @@
 import type { WaitingOn } from "../../host/waiting.on.ts";
 import type { ExitReason, ManagerRecord } from "../../host/host.types.ts";
-import { GOES_ON, WENT_ON_ONCE } from "../../host/turn.error.classify.ts";
+import { GOES_ON, KEPT_WAITS, WENT_ON_ONCE } from "../../host/turn.error.classify.ts";
 import { words } from "../../lang/lang.ts";
 import type { Act } from "./act.ts";
 import type { ToneKey } from "./color.tokens.ts";
@@ -33,7 +33,7 @@ const SAY = words(
     asleep: "Asleep", wakes: "A message wakes it.", stopped: "Stopped",
     transcript: "Transcript missing", crashLoop: "Crash loop", crashed: "Crashed", ended: "Ended",
     retrying: (at: string) => `retrying (sent again at ${at})`, retried: (at: string, outcome: string) => `retried at ${at}, ${outcome}`,
-    ok: "ok", unknown: "result unknown", retryFailed: "retry failed", signInFailed: "Sign-in failed", errorOf: (kind: string) => `Error (${kind})`, goesOn: GOES_ON, wentOnOnce: WENT_ON_ONCE,
+    ok: "ok", unknown: "result unknown", retryFailed: "retry failed", signInFailed: "Sign-in failed", errorOf: (kind: string) => `Error (${kind})`, goesOn: GOES_ON, wentOnOnce: WENT_ON_ONCE, keptWaits: KEPT_WAITS,
     folder: "Folder missing", folderGone: "Its folder no longer exists. Forget it.", terminal: "Running in a terminal", terminalReply: "Reply in that terminal",
     noConnection: "Waiting — no usable connection", addConnection: "Add or fix a connection under Settings › Claude › Connections",
     switching: "Switching connection…", switchingWhy: "The connection failed; the host is moving to the next one and will run the turn again.",
@@ -56,7 +56,7 @@ const SAY = words(
     asleep: "Tidur", wakes: "Pesan akan membangunkannya.", stopped: "Dihentikan",
     transcript: "Transkrip hilang", crashLoop: "Error berulang", crashed: "Berhenti karena error", ended: "Berakhir",
     retrying: (at) => `mencoba lagi (dikirim ulang pukul ${at})`, retried: (at, outcome) => `dicoba lagi pukul ${at}, ${outcome}`,
-    ok: "berhasil", unknown: "hasil belum diketahui", retryFailed: "gagal lagi", signInFailed: "Gagal masuk", errorOf: (kind) => `Error (${kind})`, goesOn: "Sebagian pekerjaan sudah jalan; aplikasi memeriksanya lalu lanjut sendiri, Anda tidak perlu apa-apa", wentOnOnce: "Aplikasi sudah mencoba lanjut sendiri tetapi terputus lagi; periksa hasilnya, lalu kirim ulang",
+    ok: "berhasil", unknown: "hasil belum diketahui", retryFailed: "gagal lagi", signInFailed: "Gagal masuk", errorOf: (kind) => `Error (${kind})`, goesOn: "Sebagian pekerjaan sudah jalan; aplikasi memeriksanya lalu lanjut sendiri, Anda tidak perlu apa-apa", wentOnOnce: "Aplikasi sudah mencoba lanjut sendiri tetapi terputus lagi; periksa hasilnya, lalu kirim ulang", keptWaits: "Belum ada koneksi Claude yang bisa dipakai. Pesan Anda disimpan dan terkirim sendiri begitu ada yang jalan lagi",
     folder: "Folder hilang", folderGone: "Foldernya sudah tidak ada. Lupakan saja.", terminal: "Berjalan di terminal", terminalReply: "Balas di terminal itu",
     noConnection: "Menunggu — tidak ada koneksi yang bisa dipakai", addConnection: "Tambah atau perbaiki koneksi di Pengaturan › Claude › Connections",
     switching: "Mengganti koneksi…", switchingWhy: "Koneksinya gagal; host pindah ke koneksi berikutnya dan menjalankan giliran itu lagi.",
@@ -164,7 +164,10 @@ const retryWords = (r: TurnError["retry"]): string => {
 };
 
 /** The line for a failed last turn: when it failed (first, so it never reads as when to send again), class, message (cause and next step) and the retry's outcome. Never carries a token. */
-export const errorLine = (e: TurnError): string => `${clockOf(e.at)} · ${e.class === "auth" ? SAY().signInFailed : SAY().errorOf(e.class)}: ${e.message.replace(GOES_ON, () => SAY().goesOn).replace(WENT_ON_ONCE, () => SAY().wentOnOnce)}${retryWords(e.retry)}`;
+export const errorLine = (e: TurnError): string =>
+  e.message === KEPT_WAITS
+    ? `${clockOf(e.at)} · ${SAY().keptWaits}` // a wait, not an error
+    : `${clockOf(e.at)} · ${e.class === "auth" ? SAY().signInFailed : SAY().errorOf(e.class)}: ${e.message.replace(GOES_ON, () => SAY().goesOn).replace(WENT_ON_ONCE, () => SAY().wentOnOnce)}${retryWords(e.retry)}`;
 
 /** A failure nothing has to be done about: ignorable, or its automatic retry is running or went through. */
 export const calmError = (e: TurnError): boolean => e.next === "ignore" || e.retry?.outcome === "ok" || e.retry?.outcome === "running";
