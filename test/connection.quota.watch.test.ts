@@ -170,7 +170,7 @@ describe("the central account", () => {
     t.w.upstream = up(82, 40);
     await t.later(0);
     await t.later(5);
-    expect(t.w.sent).toEqual([`Akun Claude pusat hampir penuh: Akun Claude pusat yang dipakai A sudah 82% dari batas 5 jam. Batas itu pulih sekitar jam ${at(RESET)}. Kalau penuh, chat lewat koneksi ini bisa berhenti walau kuota Anda masih ada.`]);
+    expect(t.w.sent).toEqual([`Akun Claude pusat hampir penuh: Akun Claude pusat yang dipakai A sudah 82% dari batas 5 jam. Batas itu pulih sekitar jam ${at(RESET)}. Kalau batasnya tercapai, chat lewat koneksi ini bisa berhenti walau kuota Anda masih ada.`]);
     expect([...t.w.notices.keys()]).toEqual([CODE]);
     t.w.upstream = up(96, 40);
     await t.later(5);
