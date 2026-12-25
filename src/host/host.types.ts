@@ -81,7 +81,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, RequestsVerbs, NeedsVerbs,SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, SoundVerbs, FsVerbs, JobsVerbs, PeopleVerbs, ToolsVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, RequestsVerbs, NeedsVerbs, SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, SoundVerbs, FsVerbs, JobsVerbs, PeopleVerbs, ToolsVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
