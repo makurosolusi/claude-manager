@@ -26,7 +26,7 @@ const FILL: Record<string, string> = {
   "preset show preset": "plan", "preset use preset": "plan", "preset create preset": "plan", "preset edit preset": "Review", "preset delete preset": "Review", "preset name": "Review", "permission mode": "plan", "agent.cap=decision,...|none": "coder.push=deny",
   "tasks close T-n,...": "T-12,T-13", "app read task": "T-12", "commit or check": "a1b2c3d", url: "http://127.0.0.1:8080/", ref: "@e1", profile: "coder", version: "3.20.0", remote: "noc-1", node: "noc-1", local: "3000", "remote-port": "3000", h: "localhost",
   "0-1": "0.5", file: "./ding.mp3", "event|sound": "confirm", "sound|off": "system:Glass", "sounds set event": "confirm", "hire ref": "my-plugin:code-reviewer", "market url": "https://agents.example.com", "market query": "review", "market author/slug": "acme/code-reviewer", "market name": "ghost", "fire name": "ghost", tab: "memory","open page": "claude", "name=value": "view=advanced", "show path": "/settings/notifications", "show text": "Notification sounds", "speak voice": "F2",
-  words: "this month", header: "Cost", "steps as JSON": '[{"op":"look"}]',
+  "short-name": "Dark mode", "short name": "Dark mode", "title in Indonesian": "Mode gelap", words: "this month", header: "Cost", "steps as JSON": '[{"op":"look"}]',
 };
 /** Optional flags an example needs to work as it is (off a terminal, or with something to change). */
 const ESSENTIAL: Record<string, string[]> = {
