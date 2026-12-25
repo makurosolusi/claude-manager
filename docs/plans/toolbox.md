@@ -89,7 +89,27 @@ export interface ToolCall { at: string; agent: string; project: string; session:
 | Page | `src/web/pages/tools.page.tsx`, `src/web/components/tools.*.tsx`, `src/web/lib/tools.*.ts`, `src/web/lib/shell.routes.ts`, `src/web/app.routes.tsx`, `src/web/components/shell.section.tabs.tsx`, `src/web/lib/palette.words.ts`, `src/control/open.links.ts`, `src/features/features.registry.ts`, `docs/dashboard.md`, `changes/tools-page.new.md`, test `web.tools` and the navigation tests |
 
 ## Phase 2: store and runner
-Trial of confinement first (`sandbox-exec` on macOS, also inside an already confined process; `bwrap` on Linux); stop and rethink if it fails. Then `src/toolbox/` (store, runner, confinement, scan), `src/commands/tools.command.ts`, reach in the policy hook, the store path among the protected files. Drafts only, used in the project where they were born.
+### Confinement trial (macOS 15, 2026-12-25): go
+Each attempt ran once without and once with `sandbox-exec` around Bun 1.4.5; without it everything outside the folder succeeded.
+
+| Confined tool tries to | Result |
+|---|---|
+| Read and write its work folder, start a child process | works |
+| Read or write outside, change its own code, list the home folder, the same through a child process | refused |
+| Reach the internet by name or address, reach a port on this computer that answers | refused |
+| Signal a process outside | refused |
+| See names and sizes (not contents) of files outside, by exact path | **possible**: the profile allows `file-read-metadata`; try to narrow it to the parents of the allowed folders |
+| Start inside a process that is already confined | **impossible**: `sandbox_apply: Operation not permitted`, exit 71 |
+
+What follows from it:
+- **The host starts the tool**, not the agent's own shell, so it works the same when Claude Code's own sandbox is on. No host: say so and run nothing.
+- The profile denies by default, and the environment starts empty (`env -i` plus `PATH`, `HOME` and `TMPDIR` inside the work folder).
+- Before its first run on a computer the runner tries the refusals itself (a read, a write, a connection). If one gets through, or the program is missing, that computer counts as "cannot confine".
+- **Linux with `bwrap` is not tried** (none here). The self-check decides there; CI should prove it.
+- Opening another app was refused in a weak way ("Unable to find application"); the self-check must not open one.
+
+### Build
+Then `src/toolbox/` (store, runner, confinement, scan), `src/commands/tools.command.ts`, reach in the policy hook, the store path among the protected files. Drafts only, used in the project where they were born.
 
 A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
 ```ts

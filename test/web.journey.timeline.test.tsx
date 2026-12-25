@@ -390,6 +390,24 @@ describe("view", () => {
     expect(times()).toHaveLength(4);
   });
 
+  test("a card says the status once: in the line that brought it, or on its own when nothing did", () => {
+    const day = Date.parse("2026-03-10T00:00:00Z");
+    const at = (minute: number) => day + (6 * 60 + minute) * 60_000;
+    const ctx = { span: spanOf({ scale: "week", at: day }, day, timeZone()), now: at(60), hidePaths: true };
+    const card = (over: Partial<TimelineRow>) => renderToStaticMarkup(createElement(TimelineDays, { rows: [row(1, { askedAt: at(0), ...over })], ctx }));
+    const times = (html: string, word: string) => html.split(`>${word}<`).length - 1;
+    const open = card({ state: "stuck", pieces: [{ from: at(1), to: null, state: "stuck" }] });
+    expect(times(open, "Stuck")).toBe(1);
+    expect(open).toMatch(new RegExp(`${timeOf(at(1))}</span><span data-state="stuck"[^>]*><svg`));
+    // In Indonesian the state and the closing are the same word.
+    setCurrentLang("id");
+    const done = card({ state: "done", closedAt: at(5), marks: [{ at: at(5), kind: "finished" }], pieces: [{ from: at(1), to: at(5), state: "working" }] });
+    expect(times(done, "Selesai")).toBe(1);
+    setCurrentLang("en");
+    const quiet = card({ state: "waiting", askedAt: day - 40 * 24 * HOUR, pieces: [{ from: day - 40 * 24 * HOUR, to: null, state: "waiting" }] });
+    expect(quiet.match(/data-state="waiting"/g)).toHaveLength(1);
+  });
+
   test("more than 4 lines that matter all show", () => {
     const day = Date.parse("2026-03-10T00:00:00Z");
     const at = (minute: number) => day + (6 * 60 + minute) * 60_000;

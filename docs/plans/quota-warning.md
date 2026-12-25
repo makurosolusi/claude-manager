@@ -7,7 +7,7 @@ Designed by the architect, checked by the manager on 2026-12-25. Nothing was run
 - **Both warnings go out at once**, 80% too: a warning that waits in a news bundle comes too late. Existing quiet hours still apply.
 - **The proxy's reset time is never shown as a promise** (in its default mode only an admin reset brings quota back).
 - **Field names:** take them from the proxy's own answer or code, never guess. Until they are known, everything but `parseUsage` can be built.
-- **Central account (5 h / 7 d):** only if the owner says yes (asked).
+- **Central account (5 h / 7 d):** the owner said yes on 2026-12-25; see below.
 
 ## Recommendation
 Poll `/v1/usage` from the existing 60 s host tick, keep readings in the existing state file, and warn through the existing notice and Telegram paths.
@@ -65,9 +65,13 @@ Telegram (Indonesian, as in `outage.alert.ts`): "Kuota <name> sudah 80% terpakai
 - Another proxy's `/v1/usage` may mean something else; exact field names prevent false warnings.
 - Rollback: revert the commit; old code ignores the new fields.
 
-**Central account 5 h / 7 d (not in the task):** `parseUsage` would also return `central`, using the same watcher with its own `warned`.
+## Central account 5 h / 7 d (built)
+The answer format below was read from the proxy's source. **It was not checked against the running proxy.**
 
-## Open points for you
-1. `connections.types.ts:155` says proxy quota polling is "not done (owner order)", and `troubleshooting.md:70` agrees. His new request seems to replace that; please confirm.
-2. The real field names, and whether `used` includes in-flight tokens.
-3. Assumed, not verified: `/v1/usage` costs no quota and allows one call per minute.
+`GET /v1/usage` → `{ used, limit: number | "unlimited", remaining: number | "unlimited", reset_in_seconds, reset_at, upstream: null | { five_hour, seven_day } }`, each window `null | { utilization (percent 0-100), resets_at }`.
+
+- `used` and `limit` are tokens (input and output); in-flight requests are not counted. The token quota's `reset_at` is not reliable and is ignored.
+- `upstream` or a window that is `null` is unknown, never 0: it changes nothing.
+- A used-up key still answers 200. 401: invalid key. 403: token paused by the admin, asked again after 30 min. 429: blocked for another reason, asked again later, never a mark.
+- Kept per route in the state file (`central[route]`), since all connections on a route share one central account. One warning per route and window at 80% and 95%; both windows at once are one message.
+- Taken back quietly when the window has reset or is more than 5 points under, or when no active connection is left on the route. Never a mark or a failover.
