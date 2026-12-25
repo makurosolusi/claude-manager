@@ -258,7 +258,7 @@ describe("Chat details", () => {
     let listed = 0;
     globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => {
       const path = String(input).split("?")[0]!;
-      if (path === "/api/managers") { listed++; returnPromise.resolve(json({ managers: [server.chat] })); }
+      if (path === "/api/managers") { listed++; return Promise.resolve(json({ managers: [server.chat] })); }
       if (path === "/api/workspace/roots") return Promise.resolve(json({ roots: [{ id: "/work/shop", name: "shop" }] }));
       return base(input, init);
     }) as typeof fetch;
