@@ -20,7 +20,7 @@ test("flattenAgentTree orders depth-first and survives orphans and cycles", () =
 test("formatters", () => {
   expect(fmtTokens(1_234_567)).toBe("1.2M");
   expect(fmtUsd(12.345)).toBe("$12.35");
-  expect(fmtUsd(0.0042)).toBe("$0.0042");
+  expect(fmtUsd(0.0042)).toBe("<$0.01");
   expect(fmtUsd(0)).toBe("$0.00");
   expect(fmtTime(null)).toBe("—");
   expect(fmtTime("not a date")).toBe("—");

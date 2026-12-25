@@ -6,7 +6,7 @@ import { Panel } from "@/components/panel.tsx";
 import { botName, managerPersona } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { clampShare } from "@/components/share.bar.tsx";
-import { fmtPct, fmtUsd, plural } from "@/lib/format.ts";
+import { fmtPct, fmtUsd, fmtUsdExact, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
 /** Solid fill per division colour key; a team without one takes the next of `AUTO_FILL`, so neighbours never blend. */
@@ -30,7 +30,7 @@ function ShareStrip({ items, fills, total }: { items: TeamSpend[]; fills: string
   return (
     <div role="img" aria-label={`Share of spend: ${items.map((t) => `${t.name} ${fmtPct(clampShare(t.cost_usd / total))}`).join(", ")}`}
       className="flex h-3 w-full gap-0.5 overflow-hidden rounded-full bg-muted">
-      {items.map((t, i) => <span key={t.id ?? "outside"} title={`${t.name}: ${fmtUsd(t.cost_usd)}`} className={cn("h-full first:rounded-l-full last:rounded-r-full", fills[i])} style={{ width: `${clampShare(t.cost_usd / total) * 100}%` }} />)}
+      {items.map((t, i) => <span key={t.id ?? "outside"} title={`${t.name}: ${fmtUsdExact(t.cost_usd)}`} className={cn("h-full first:rounded-l-full last:rounded-r-full", fills[i])} style={{ width: `${clampShare(t.cost_usd / total) * 100}%` }} />)}
     </div>
   );
 }
@@ -42,7 +42,7 @@ function AgentChip({ a, team, total }: { a: TeamSpend["agents"][number]; team: T
   const share = team.cost_usd ? a.cost_usd / team.cost_usd : 0;
   return (
     <li>
-      <a href={href} title={`${name}: ${fmtUsd(a.cost_usd)} · ${fmtPct(clampShare(a.cost_usd / total))} of all spend`}
+      <a href={href} title={`${name}: ${fmtUsdExact(a.cost_usd)} · ${fmtPct(clampShare(a.cost_usd / total))} of all spend`}
         className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 text-xs hover:bg-surface-hover max-sm:min-h-11", FOCUS)}>
         <AgentAvatar role={a.name} manager={a.manager} icon={lead?.icon} size={24} decorative />
         <span className="font-medium">{name}</span>

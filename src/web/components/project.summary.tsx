@@ -4,7 +4,7 @@ import { CACHE_EXPLAINER } from "@/components/project.card.tsx";
 import { Spark } from "@/components/project.spark.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { fmtDeltaPct, fmtInt, fmtPct, fmtUsd, plural } from "@/lib/format.ts";
+import { fmtDeltaPct, fmtInt, fmtPct, fmtUsd, fmtUsdExact, plural } from "@/lib/format.ts";
 import { projectName, type ProjectsSummary } from "@/lib/projects.view.ts";
 import { cacheLevel } from "@/lib/status.level.ts";
 
@@ -38,7 +38,7 @@ function Delta({ s, period }: { s: ProjectsSummary; period: string }) {
   // A huge % is noise (a tiny previous period): say what it was instead.
   const amount = flat ? "0.0%" : Math.abs(s.delta) >= HUGE_DELTA_PCT ? `from ${fmtUsd(s.prev)}` : fmtDeltaPct(s.delta);
   return (
-    <span className="inline-flex items-center gap-0.5 tabular-nums" title={`Previous ${period}: ${fmtUsd(s.prev)}`}>
+    <span className="inline-flex items-center gap-0.5 tabular-nums" title={`Previous ${period}: ${fmtUsdExact(s.prev)}`}>
       <Icon aria-hidden className="size-3" /><span className="sr-only">{flat ? "unchanged" : s.delta > 0 ? "up" : "down"} </span>
       {amount} vs prev. {period}
     </span>
