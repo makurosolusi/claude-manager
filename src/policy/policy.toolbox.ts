@@ -20,7 +20,8 @@ export type { ToolPermitFacts, ToolVerdict };
 const SHELLS = ["Bash", "Monitor", "PowerShell"];
 const GATED = ["run", "test", "propose", "review", "need", "approve", "share", "archive", "restore"];
 const OWNER_ONLY = ["approve", "share", "archive", "restore"];
-const ONLY_ROLE: Record<string, string> = { propose: "toolsmith", review: "reviewer" };
+/** The one role that may use a verb. */
+export const ONLY_ROLE: Record<string, string> = { propose: "toolsmith", review: "reviewer" };
 const HELP = ["--help", "-h"];
 
 // ---- the store ----
