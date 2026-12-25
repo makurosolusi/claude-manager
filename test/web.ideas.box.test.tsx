@@ -4,6 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { Idea, IdeaList } from "../src/ideas/ideas.types.ts";
+import { ChatOptionsView } from "../src/web/components/workspace.chips.tsx";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { replyBlock } from "../src/tasks/reply.line.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
@@ -55,7 +56,7 @@ beforeEach(() => {
   put("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/session") return Response.json({ write: true, token: "t" });
     const c: Call = { method: init?.method ?? "GET", path: url, body: init?.body ? JSON.parse(String(init.body)) : {} };
-    if (c.method === "GET") return Response.json(url.startsWith("/api/ideas") ? list : { settings: [] });
+    if (c.method === "GET") return Response.json(url.startsWith("/api/ideas") ? list : { settings: [], divisions: [] });
     calls.push(c);
     if (holding) await new Promise<void>((done) => held.push(done));
     return Response.json(answer(c));
@@ -201,6 +202,72 @@ describe("a short window", () => {
     expect(find((p) => String(p.className).includes("overflow-y-auto")).nodeName).toBe("DIV");
     expect(all().some((node) => String(propsOf(node).className).includes("max-h-[min(20rem,28dvh)]"))).toBe(true);
   }));
+});
+
+const classesOf = (node: Node): string[] => String(propsOf(node).className ?? "").split(" ");
+const parentOf = (node: Node): Node => all().find((p) => p.childNodes.includes(node))!;
+
+describe("a window with no room for all of the foot", () => {
+  const openIdeas = async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    await open({ beside: createElement("div", { role: "group" }, "NOTICE") });
+    await press("Ideas · 1");
+    return find((p) => String(p.className).includes("overflow-y-auto"));
+  };
+
+  test("the idea list is what shrinks, through every box around it; its button and the message box stay whole", () => onShortWindow(async () => {
+    const panel = await openIdeas();
+    expect(classesOf(panel)).toContain("min-h-11");
+    const card = parentOf(panel), strip = parentOf(card), shared = parentOf(strip), wrap = parentOf(shared);
+    for (const node of [card, strip, shared, wrap]) expect(classesOf(node)).toContain("min-h-0");
+    for (const node of [strip, shared]) expect(classesOf(node)).toContain("shrink-1!");
+    expect(classesOf(button("Ideas · 1"))).toContain("shrink-0");
+    expect(classesOf(wrap)).toContain("*:shrink-0");
+    // A wrapped row cannot shrink its items, so an open list turns the shared row into a column.
+    expect(classesOf(shared)).toContain("[&:has(>div>div>[aria-expanded=true])]:flex-col");
+    expect(shared.textContent).toContain("NOTICE");
+  }));
+
+  test("the chat's foot passes the height down to the box", async () => {
+    const foot = await Bun.file(new URL("../src/web/components/workspace.active.foot.tsx", import.meta.url)).text();
+    expect(foot).toContain('<div className="flex min-h-0 flex-col pb-[env(safe-area-inset-bottom)]">');
+    expect(foot).toContain("flex min-h-0 flex-col gap-2 pt-2 pb-6 *:shrink-0");
+    expect(foot).toContain("<div className={FOLD_ROOM}><ComposerFold");
+  });
+});
+
+describe("the one Options button on a short window", () => {
+  const draw = async (value: string) => {
+    box = tinyBox();
+    root = createRoot(box);
+    flushSync(() => root!.render(createElement(ChatOptionsView, {
+      one: true, role: { value, cwd: undefined, confirm: false, onPick() {} }, model: { picked: undefined, name: undefined, busy: false, onPick() {} },
+      mode: { shown: "auto", isDefault: false, running: null, usual: null, onPick() {} },
+    } as never)));
+    await settle();
+    const own = find((p) => String(p["aria-label"]).startsWith("Options: "));
+    const [role, mode] = own.childNodes.filter((c) => c.nodeName === "SPAN");
+    return { name: String(propsOf(own)["aria-label"]), role: classesOf(role!), mode: classesOf(mode!) };
+  };
+
+  test("plain Claude leaves a narrow line to the mode, and the button's name keeps both", () => onShortWindow(async () => {
+    const { name, role, mode } = await draw("claude");
+    expect(role).toContain("@max-[22rem]/box:hidden");
+    expect(mode).toContain("flex-none");
+    expect(name).toStartWith("Options: Plain Claude");
+  }));
+
+  test("another role keeps its name and the mode is shortened", () => onShortWindow(async () => {
+    const { role, mode } = await draw("division:web");
+    expect(role).toContain("@max-[22rem]/box:flex-none");
+    expect(role).not.toContain("@max-[22rem]/box:hidden");
+    expect(mode).toContain("@max-[22rem]/box:flex-initial");
+  }));
+
+  test("a taller window is as before", async () => {
+    const { role } = await draw("claude");
+    expect(role).not.toContain("@max-[22rem]/box:hidden");
+  });
 });
 
 describe("Discuss now", () => {
