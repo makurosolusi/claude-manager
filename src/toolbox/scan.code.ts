@@ -10,7 +10,17 @@ export interface ScanResult { findings: ScanFinding[]; reach: ToolboxReach }
 /** Files that are only data; anything else is read as code. */
 const DATA = /\.(json|md|txt|csv)$/i;
 const MAX_LINE = 2000;
-const URL_HOST = /\b(?:https?|wss?):\/\/([A-Za-z0-9.-]+)/g;
+const URL_HOST = /\b(https?|wss?):\/\/([A-Za-z0-9.-]+)(?::(\d{1,5}))?/g;
+
+/** A `fetch` whose address is not written out right there. */
+const BLIND_FETCH = /\bfetch\b(?!\s*\(\s*["'`](?:https?|wss?):\/\/[A-Za-z0-9.-]+(?::\d{1,5})?["'`\/?#])/;
+/** A host, and its port if any, written out in full: what follows ends it, so `api.${x}` and `host:${port}` are none. */
+const NAMED_HOST = /\b(?:https?|wss?):\/\/[A-Za-z0-9.-]+(?::\d{1,5})?(?=["'`\/?#\s)]|$)/;
+
+/** As the manifest and the proxy write it: no port means 443. */
+function hostOf([, scheme, host, port = scheme!.toLowerCase().endsWith("s") ? "443" : "80"]: RegExpMatchArray): string {
+  return port === "443" ? host!.toLowerCase() : `${host!.toLowerCase()}:${port}`;
+}
 
 function scanLine(line: string, shell: boolean): Hit[] {
   if (line.length > MAX_LINE || /[\u0000-\u0008\u000e-\u001f]/.test(line)) return [{ reason: "cannot be read (very long line or binary)", reach: WIDEST_REACH }];
@@ -23,6 +33,7 @@ export function scanFiles(files: Record<string, string>): ScanResult {
   const findings: ScanFinding[] = [];
   const reaches: ToolboxReach[] = [];
   const hosts = new Set<string>();
+  let anyHost = false;
   for (const [file, text] of Object.entries(files)) {
     if (DATA.test(file)) continue;
     const shell = file.endsWith(".sh") || /^#!.*\b(ba|z|da)?sh\b/.test(text);
@@ -35,10 +46,12 @@ export function scanFiles(files: Record<string, string>): ScanResult {
       for (const hit of scanLine(line, shell)) {
         findings.push({ file, line: at, reason: hit.reason });
         reaches.push(hit.reach);
+        if (hit.reach.network && (!NAMED_HOST.test(line) || (!shell && BLIND_FETCH.test(line)))) anyHost = true;
       }
-      for (const m of line.matchAll(URL_HOST)) hosts.add(m[1]!.toLowerCase());
+      for (const m of line.matchAll(URL_HOST)) hosts.add(hostOf(m));
     }
   }
   const reach = unionReach(...reaches);
-  return { findings, reach: reach.network ? unionReach(reach, { ...reach, hosts: [...hosts] }) : reach };
+  // An empty list means "any": one call to an unknown place makes the named ones meaningless.
+  return { findings, reach: reach.network && !anyHost ? unionReach(reach, { ...reach, hosts: [...hosts] }) : reach };
 }

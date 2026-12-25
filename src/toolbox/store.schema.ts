@@ -1,6 +1,7 @@
 import { describeRefusals, refuses, scrubCode, scrubText, type ScrubFinding } from "../market/market.publish.scrub.ts";
 import { TOOL_GROUPS } from "../tools/tools.types.ts";
 import { ID_RE } from "./store.paths.ts";
+import { parseHost } from "./toolbox.names.ts";
 import type { ManifestInput, ToolboxReach, ToolCase } from "./store.types.ts";
 
 export const ENTRY_NAMES = ["main.ts", "main.js", "main.sh"];
@@ -46,6 +47,8 @@ export function checkManifest(m: ManifestInput): void {
   if (!Array.isArray(m.args) || !m.args.every((a) => isObj(a) && isText(a.name) && isText(a.does))) bad("args");
   if (!Number.isInteger(m.timeoutS) || m.timeoutS < 1 || m.timeoutS > MAX_TIMEOUT_S) bad("timeoutS");
   if (!isReach(m.reach)) bad("reach");
+  // The runner opens named hosts only, so a manifest may not leave them open or vague.
+  if ((m.reach.network && m.reach.hosts.length === 0) || !m.reach.hosts.every((h) => parseHost(h))) bad("reach.hosts");
 }
 
 export function checkCases(cases: ToolCase[]): void {
