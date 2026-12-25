@@ -1,5 +1,5 @@
 import type { McpServer } from "../../server/claude.types.ts";
-import { TOOL_GROUPS,type Reach, type ToolGroup, type ToolRow, type ToolUse } from "../../tools/tools.types.ts";
+import { TOOL_GROUPS, type Reach, type ToolGroup, type ToolRow, type ToolUse } from "../../tools/tools.types.ts";
 import { fmtRelative } from "@/lib/format.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 import { currentLang } from "../../lang/lang.ts";

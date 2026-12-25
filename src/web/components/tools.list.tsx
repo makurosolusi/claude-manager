@@ -28,7 +28,7 @@ function RowUse({ row, use, useFailed, now }: { row: ToolRow } & Pick<Props, "us
         {agents.length > 0 && <span className="relative z-10"><FaceStack label={say.usedBy} bots={agents.map((a) => ({ name: whoName(a.name) }))} /></span>}
       </div>
       <p className="min-h-4 text-xs text-muted-foreground @3xl:text-right">
-        {isSkill(row) ? say.skillUse : use ? useLine(use, row.name, now) :useFailed ? say.useUnknown : <SkeletonBar className="h-3 w-32" />}
+        {isSkill(row) ? say.skillUse : use ? useLine(use, row.name, now) : useFailed ? say.useUnknown : <SkeletonBar className="h-3 w-32" />}
       </p>
     </div>
   );

@@ -16,7 +16,7 @@ export const CM_WORDS = [
 
   t("brain_list", "memory", ["reads"], "Shows the notes saved for this project and the rules for all projects.", "Menampilkan catatan untuk proyek ini dan aturan untuk semua proyek."),
   t("brain_search", "memory", ["reads"], "Searches the saved notes, and also this project's tasks and documents.", "Mencari di catatan tersimpan, juga di tugas dan dokumen proyek ini."),
-  t("brain_recall", "memory", ["reads"], "Reads notes of your other projects on this computer, never of a private one.", "Membaca catatan proyek Anda yang lain di komputer ini, tidak pernah dari proyek pribadi."),
+  t("brain_recall", "memory", ["reads"], "Reads notes of your other projects on this computer, never of a private one.", "Membaca catatan proyek Anda yang lain di komputer ini, tidak pernah dari proyek privat."),
   t("brain_add", "memory", ["changes"], "Saves a new note. A note meant for all projects waits for your approval.", "Menyimpan catatan baru. Catatan untuk semua proyek menunggu persetujuan Anda."),
   t("brain_edit", "memory", ["changes"], "Rewrites a saved note. A change to a note for all projects waits for your approval.", "Menulis ulang catatan. Perubahan pada catatan untuk semua proyek menunggu persetujuan Anda."),
   t("brain_remove", "memory", ["changes", "permanent"], "Removes a note the manager wrote, or puts it away when a newer one replaces it.", "Menghapus catatan yang ditulis manager, atau menyimpannya ke arsip bila ada catatan penggantinya."),

@@ -24,7 +24,7 @@ export const CLAUDE_WORDS = [
 
   t("Agent", "team", ["changes"], "Starts a helper that works on part of the job, using more of your allowance.", "Memulai pembantu untuk mengerjakan sebagian tugas, sehingga kuota Anda terpakai lebih banyak."),
   t("Task", "team", ["changes"], "Starts a helper that works on part of the job (the older form).", "Memulai pembantu untuk mengerjakan sebagian tugas (bentuk lama)."),
-  t("SendMessage", "team", ["changes"], "Sends a message to a helper on the same team, or back to the manager.", "Mengirim pesan ke pembantu dalam tim yang sama, atau kembali ke manager."),
+  t("SendMessage", "team", ["changes", "sends"], "Sends a message to a helper, the manager or another Claude session, even on another machine.", "Mengirim pesan ke pembantu, manager atau sesi Claude lain, juga di mesin lain."),
   t("Workflow", "team", ["changes"], "Runs a planned series of steps with several helpers, which can use a lot of your allowance.", "Menjalankan rangkaian langkah dengan beberapa pembantu, yang bisa memakai banyak kuota Anda."),
   t("TaskStop", "team", ["changes"], "Stops a helper or a job that is running in the background.", "Menghentikan pembantu atau pekerjaan yang berjalan di latar belakang."),
   t("TaskOutput", "team", ["reads"], "Reads the result of a helper or a job running in the background.", "Membaca hasil pembantu atau pekerjaan yang berjalan di latar belakang."),
@@ -33,7 +33,7 @@ export const CLAUDE_WORDS = [
   t("TaskGet", "tasks", ["reads"], "Reads the details of one task on the to-do list.", "Membaca rincian satu tugas di daftar kerja."),
   t("TaskList", "tasks", ["reads"], "Shows the tasks on the to-do list.", "Menampilkan tugas yang ada di daftar kerja."),
   t("TaskUpdate", "tasks", ["changes"], "Changes a task on the to-do list, for example marks it done.", "Mengubah tugas di daftar kerja, misalnya menandainya selesai."),
-  t("TodoWrite", "tasks", ["changes"], "Writes or updates the manager's short checklist for the current job.","Menulis atau memperbarui daftar periksa singkat untuk pekerjaan saat ini."),
+  t("TodoWrite", "tasks", ["changes"], "Writes or updates the manager's short checklist for the current job.", "Menulis atau memperbarui daftar periksa singkat untuk pekerjaan saat ini."),
 
   t("AskUserQuestion", "chat", ["reads", "sends"], "Asks you a question with choices and waits. It may also reach you on Telegram.", "Mengajukan pertanyaan berpilihan dan menunggu. Bisa juga sampai ke Telegram Anda."),
   t("EnterPlanMode", "chat", ["changes"], "Switches to planning first: the manager looks around before changing anything.", "Beralih ke tahap merencanakan: manager memeriksa dulu sebelum mengubah apa pun."),
