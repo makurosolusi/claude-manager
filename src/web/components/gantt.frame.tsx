@@ -10,6 +10,7 @@ import { cn } from "@/lib/cn.ts";
 import { PX_PER_DAY, xOf, type GanttUnit } from "@/lib/gantt.scale.ts";
 import { clampTableWidth, readTableWidth, saveTableWidth, TABLE_DEFAULT_PX, TABLE_MIN_PX, tableKeyWidth } from "@/lib/gantt.table.width.ts";
 import { useStable } from "@/lib/journey.timeline.client.ts";
+import { Z } from "@/lib/layers.ts";
 import type { Span } from "@/lib/journey.timeline.scale.ts";
 import { TIMELINE_WORDS } from "@/lib/journey.timeline.words.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -189,7 +190,7 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
         </div>
         <div role="separator" aria-orientation="vertical" aria-label={t.resize} aria-valuemin={TABLE_MIN_PX} aria-valuenow={width} tabIndex={0} title={t.resizeHint}
           onPointerDown={onPointerDown} onKeyDown={onKeyDown} onDoubleClick={() => resize(TABLE_DEFAULT_PX, true)} style={{ left: width - 4 }}
-          className="absolute inset-y-0 z-30 w-2 cursor-col-resize touch-none outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none" />
+          className={cn("absolute inset-y-0 w-2 cursor-col-resize touch-none outline-hidden after:absolute after:inset-y-0 after:left-[3px] after:w-0.5 after:bg-transparent after:transition-colors hover:after:bg-ring/60 focus-visible:after:bg-ring motion-reduce:after:transition-none", Z.sticky)} />
       </div>
       {pane && (
         // A share of the window: a percentage of the frame means nothing where only a maximum bounds the frame.
