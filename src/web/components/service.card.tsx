@@ -21,7 +21,7 @@ export function ServiceCardView({ status, readOnly, pending, error, confirming, 
   const busy = pending !== null;
   const t = SERVICE_SAY();
   return (
-    <Panel title={t.title}>
+    <Panel title={t.title} className="[&_h2]:text-sm [&_h2]:text-foreground">
       <p className="text-sm text-muted-foreground">{t.subtitle}</p>
       {error && <NoticeBar tone="danger" onClose={onCloseError}>{error}</NoticeBar>}
       <div aria-live="polite" className="flex min-w-0 flex-col gap-2 text-sm">

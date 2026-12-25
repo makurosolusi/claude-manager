@@ -40,7 +40,6 @@ const SAY = words(
     readOnly: "This dashboard is read-only; change feedback on the computer that runs claude-manager.",
     loadFailed: (why: string) => `Couldn't load the feedback settings. ${why}`,
     loading: "Loading…",
-    waitingTitle: "Waiting reports",
     testServer: "Test the server",
   },
   {
@@ -65,7 +64,6 @@ const SAY = words(
     readOnly: "Dashboard ini hanya-baca; ubah feedback di komputer yang menjalankan claude-manager.",
     loadFailed: (why) => `Pengaturan feedback tidak bisa dimuat. ${why}`,
     loading: "Memuat…",
-    waitingTitle: "Laporan yang menunggu",
     testServer: "Tes server",
   },
 );
@@ -235,7 +233,7 @@ export function FeedbackSettings({ write, urlRow }: { write: boolean; urlRow: Re
         : <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>)}
       {v && (
         <>
-          <SettingGroup title={t.waitingTitle}>
+          <SettingGroup>
             <Block id="feedback-queue"><QueueCard view={v} disabled={locked} onChanged={reload} /></Block>
           </SettingGroup>
         </>
