@@ -10,7 +10,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { clashNote } from "../src/since/since.host.ts";
 import { answerTurn } from "../src/tasks/questions.host.ts";
 import { commentNote, createNote, priorityNote, statusNote } from "../src/tasks/tasks.owner.ts";
-import { noticeViews } from "../src/web/lib/notice.view.ts";
+import { noticeViews, titleHelper } from "../src/web/lib/notice.view.ts";
 
 const AGENT = "a1b2c3d4e5f60718";
 const names = [`helper coder (${AGENT})`, "helper tester (b7c8d9e0f1a2b3c4)"];
@@ -90,5 +90,18 @@ describe("noticeViews", () => {
     expect(noticeViews("Restarted")[0]).toMatchObject({ title: "Restarted", plain: true });
     expect(noticeViews("Something odd. And more.")[0]).toMatchObject({ title: "Something odd." });
     expect(noticeViews("Something odd. And more.")[0]!.plain).toBeUndefined();
+  });
+  test("a text with no short first sentence gets a neutral title and keeps every word as its body", () => {
+    const text = `${"word ".repeat(60)}end`;
+    for (const [lang, title] of [["en", "A note from the app"], ["id", "Catatan dari aplikasi"]] as const) {
+      setCurrentLang(lang);
+      expect(noticeViews(`[claude-manager] ${text}`)[0]).toMatchObject({ title, body: text });
+    }
+    expect(noticeViews("Restarted")[0]!.body).toBeUndefined();
+  });
+  test("a title that starts with its one helper names it there", () => {
+    expect(titleHelper(noticeViews(watch("hang: no output 9m"))[0]!)).toMatchObject({ role: "tester" });
+    expect(titleHelper(noticeViews(clash)[0]!)).toBeUndefined();
+    expect(titleHelper(noticeViews(watch("late: bun build", { rid: "shell-abc", type: "shell" }))[0]!)).toBeUndefined();
   });
 });

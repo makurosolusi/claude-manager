@@ -10,22 +10,22 @@ At a glance: what happened, in his language, to which helper, and who handles it
 
 ```
 ┌──────────────────────────────────────────────────────────┐
-│ (⚠) Dua helper mengubah berkas yang sama        baru saja │
+│ (⚠) Dua helper mengubah berkas yang sama                  │
 │     [face] coder  [face] tester   ▢ web.ideas.read.test.ts│
-│     Ditangani manajer                                     │
+│     Ditangani manajer · baru saja              Rincian ⌄  │
 │ ──────────────────────────────────────────────────────── │
-│ (◷) tester sudah bekerja 10 dari 40 menit       baru saja │
+│ (◷) [face] tester sudah bekerja 10 dari 40 menit          │
 │     Satu perintah berjalan lama                           │
-│     Ditangani manajer                          Rincian ⌄  │
+│     Ditangani manajer · baru saja              Rincian ⌄  │
 └──────────────────────────────────────────────────────────┘
 ```
 
 ## Rules
 1. **One notice, one row.** A text that holds several (blank line + `[claude-manager] `, or a `[watch …]` line) is split; rows that came together share one card with a thin divider.
 2. **Title** = one plain sentence in the page's language, at most two lines. No ids, no path, no command, no rule name, no "[watch]".
-3. **Things as things, not text.** A helper is its face and role name; when the page knows the helper it opens its panel. A file is a chip with an icon and its base name, full path in the tooltip, and opens as other files in the chat do. A task is its colour dot and short name when known, else its number. A time span or count is part of the sentence.
+3. **Things as things, not text.** A helper is its face and role name; when the page knows the helper it opens its panel. When the title starts with the one helper's role, that chip is the title's first word and is not repeated below. A file is a chip with an icon and its base name (a long one cut in the middle, the ending kept), full path in the tooltip, and opens as other files in the chat do. A task is its colour dot and short name when known, else its number. A time span or count is part of the sentence.
 4. **Who handles it** is always said in small quiet words: "Ditangani manajer" / "Handled by the manager", or "Untuk Anda" / "For you" only when he must really act.
-5. **Rincian / Details** opens the exact original text, monospace-free prose, with Copy. Nothing is lost or hidden without that button. A row whose title already says everything has no Details button only when the original adds nothing.
+5. **Rincian / Details** opens the exact original text below the footer, monospace-free prose, with Copy at the panel's top right. Nothing above it moves. Nothing is lost or hidden without that button. A row whose title already says everything has no Details button only when the original adds nothing.
 6. **Icon and tone per kind**, in a 28 px round tinted plate; colour is never the only cue:
 
 | Kind | Icon idea | Tone |
@@ -41,14 +41,14 @@ At a glance: what happened, in his language, to which helper, and who handles it
 | taking over | arrow-right-left | neutral |
 | anything unknown | info | neutral |
 
-7. **Unknown text is never guessed.** It keeps its own words, in the new look: first sentence as the title when it is short, the rest under Details; else the whole text as today.
+7. **Unknown text is never guessed.** It keeps its own words, in the new look: first sentence as the title when it is short, the rest under Details; else the title "Catatan dari aplikasi" / "A note from the app" with the whole text below, folded past about four lines, and Copy in the footer.
 8. The badge "Pemberitahuan" and the sender name "claude-manager" go: the icon plate and the sentence say it. For a screen reader the article is still named "Notice from claude-manager".
 9. Order, report, message and approval cards keep their content and actions; they get the same plate, spacing and time/copy placement so all system cards look like one family.
 
 ## Look
-- Same radius, border and spacing tokens as the report card (`answer.parts.tsx`), a quiet surface, no shadow for notices. Title 14 px medium, second line 13 px muted, time 12 px muted right-aligned with tabular numbers.
-- Copy appears on hover or focus with a mouse and is always there on touch; it moves nothing.
-- Works from 320 px: time drops under the title rather than squeezing it. Touch targets 44 px. Light and dark both reach 4.5:1 for text, 3:1 for the plate icon.
+- Same radius, border and spacing tokens as the report card (`answer.parts.tsx`), a quiet surface, no shadow for notices. Title 14 px medium, second line 13 px muted; the footer is 12 px muted, who handles it and the time on the left, Details on the right, with tabular numbers.
+- Copy is always visible in the opened panel; in a footer it appears on hover or focus with a mouse and is always there on touch.
+- Works from 320 px: the title has the full width and the footer stays on one line. Touch targets 44 px, invisible around chips 26 px high. Light and dark both reach 4.5:1 for text, 3:1 for the plate icon.
 - Only the existing entry fade; none with reduced motion.
 
 ## Build
