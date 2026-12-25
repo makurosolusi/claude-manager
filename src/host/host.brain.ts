@@ -1,4 +1,4 @@
-import { existsSync, statSync } from "node:fs";
+import { safeExists, safeStat } from "./fs.safe.ts";
 import { markTick } from "./host.lag.ts";
 import { Checkpointer, type CheckpointDeps, type CheckpointTrigger } from "../brain/brain.checkpoint.ts";
 import { readDelta } from "../brain/brain.delta.ts";
@@ -69,6 +69,7 @@ export class HostBrain {
   private readonly preInjected = new Set<string>();
   private readonly timers = new Set<ReturnType<typeof setTimeout>>();
   private drainTimer: ReturnType<typeof setInterval> | undefined;
+  private retries: Promise<unknown> = Promise.resolve();
   private readonly now: () => number;
   private readonly startedAt: string;
 
@@ -118,30 +119,47 @@ export class HostBrain {
     this.drainTimer = setInterval(() => this.drain(), QUEUE_DRAIN_INTERVAL_MS);
   }
 
-  /**
-   * A recorded failure outlives the host whose timers were retrying it: one run per failing project (no burst when several
-   * managers share it), for the chat whose save failed. A record naming no chat takes the one with unsaved activity, else
-   * the last one used. The run itself is queued, not awaited.
-   */
+  /** Resolves once the failed saves `start()` and Retry are looking at have been queued, cleared or left as they are. */
+  retriesSettled(): Promise<unknown> {
+    return this.retries;
+  }
+
+  private track(work: Promise<void>, what: string): void {
+    this.retries = Promise.all([this.retries, work.catch((err) => this.d.log(`${what}: ${msg(err)}`))]);
+  }
+
   private retryFailed(): void {
     const projects = new Map<string, ManagerRecord[]>();
     for (const m of this.d.managers()) projects.set(m.brainKey, [...(projects.get(m.brainKey) ?? []), m]);
-    for (const [key, recs] of projects) {
-      try {
-        const { offsets, failure } = store.readMeta(key);
-        if (!failure) continue;
-        const live = recs.filter((m) => m.transcriptPath && existsSync(m.transcriptPath) && (!failure.session || sessionOf(m) === failure.session));
-        const unsaved = (m: ManagerRecord) => Number(statSync(m.transcriptPath!).size > (offsets[sessionOf(m)] ?? 0));
-        const [pick] = live.sort((a, b) => unsaved(b) - unsaved(a) || (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
-        // After /clear no chat carries the failed session, but its transcript is still unsaved.
-        const session = failure.session ?? (pick && sessionOf(pick));
-        const path = pick?.transcriptPath ?? failure.transcriptPath;
-        if (session && path && existsSync(path)) this.checkpointer.enqueue({ key, session, transcriptPath: path, trigger: "turn_end", forced: true });
-        else if (failure.session) this.checkpointer.abandon(key, failure.session);
-      } catch (err) {
-        this.d.log(`brain ${key}: the failed save could not be taken up again: ${msg(err)}`);
-      }
+    for (const [key, recs] of projects) this.track(this.retryProject(key, recs), `brain ${key}: the failed save could not be taken up again`);
+  }
+
+  /**
+   * A recorded failure outlives the host whose timers were retrying it: one run per failing project (no burst when several
+   * managers share it), for the chat whose save failed. A record naming no chat takes the one with unsaved activity, else
+   * the last one used. The run itself is queued, not awaited. A transcript that cannot be reached right now is not a
+   * missing one: the failure stays recorded.
+   */
+  private async retryProject(key: string, recs: ManagerRecord[]): Promise<void> {
+    const { offsets, failure } = store.readMeta(key);
+    if (!failure) return;
+    const mine = recs.filter((m) => m.transcriptPath && (!failure.session || sessionOf(m) === failure.session));
+    const seen = await Promise.all(mine.map(async (m) => ({ m, stat: await safeStat(m.transcriptPath!) })));
+    let unreachable = seen.some(({ stat }) => !stat.ok && stat.reason !== "missing");
+    const live = seen.flatMap(({ m, stat }) => (stat.ok ? [{ m, unsaved: Number(stat.value.size > (offsets[sessionOf(m)] ?? 0)) }] : []));
+    const pick = live.sort((a, b) => b.unsaved - a.unsaved || (b.m.lastEventAt ?? "").localeCompare(a.m.lastEventAt ?? ""))[0]?.m;
+    // After /clear no chat carries the failed session, but its transcript is still unsaved.
+    const session = failure.session ?? (pick && sessionOf(pick));
+    let path = pick?.transcriptPath;
+    if (!path && failure.transcriptPath) {
+      const found = await safeExists(failure.transcriptPath);
+      if (!found.ok) unreachable = true;
+      else if (found.value) path = failure.transcriptPath;
     }
+    if (this.closing || !store.readMeta(key).failure) return; // stopped, or healed or forgotten while we looked
+    if (session && path) this.checkpointer.enqueue({ key, session, transcriptPath: path, trigger: "turn_end", forced: true });
+    else if (unreachable) this.d.log(`brain ${key}: the failed save's transcript cannot be reached right now, the failure is kept`);
+    else if (failure.session) this.checkpointer.abandon(key, failure.session);
   }
 
   /**
@@ -245,19 +263,30 @@ export class HostBrain {
   checkpoint(managerId: string): { queued: boolean; reason?: string } {
     const rec = this.find(managerId);
     if (!rec) throw new CliError(`manager ${managerId} not found`, 1, "not_found");
-    this.retryOther(rec);
-    if (!rec.transcriptPath) return { queued: false, reason: "no transcript yet" };
-    return this.checkpointer.checkpointNow(rec.brainKey, sessionOf(rec), rec.transcriptPath);
+    const failure = this.status(rec).failure && store.readMeta(rec.brainKey).failure;
+    const other = failure && failure.session !== sessionOf(rec) ? failure.session : undefined;
+    const own = (): { queued: boolean; reason?: string } =>
+      rec.transcriptPath ? this.checkpointer.checkpointNow(rec.brainKey, sessionOf(rec), rec.transcriptPath) : { queued: false, reason: "no transcript yet" };
+    if (!other) return own();
+    const what = `brain ${rec.brainKey}: Retry`;
+    // The failed chat goes first, so this chat's run waits until that one was looked at.
+    this.track(
+      this.retryOther(rec.brainKey, other, failure!.transcriptPath)
+        .catch((err) => this.d.log(`${what} of session ${other} failed: ${msg(err)}`))
+        .then(() => void (this.closing || own())),
+      `${what} of manager ${rec.id} failed`,
+    );
+    return rec.transcriptPath ? { queued: true } : own();
   }
 
   /** "Retry" shows on every chat of the project: it must reach the one whose save failed. */
-  private retryOther(rec: ManagerRecord): void {
-    const failure = this.status(rec).failure && store.readMeta(rec.brainKey).failure;
-    const session = failure?.session;
-    if (!session || session === sessionOf(rec)) return;
-    const path = this.d.managers().find((m) => m.brainKey === rec.brainKey && sessionOf(m) === session)?.transcriptPath ?? failure.transcriptPath;
-    if (path && existsSync(path)) this.checkpointer.checkpointNow(rec.brainKey, session, path);
-    else this.checkpointer.abandon(rec.brainKey, session);
+  private async retryOther(key: string, session: string, recorded: string | undefined): Promise<void> {
+    const path = this.d.managers().find((m) => m.brainKey === key && sessionOf(m) === session)?.transcriptPath ?? recorded;
+    const found = path ? await safeExists(path) : undefined;
+    if (this.closing || store.readMeta(key).failure?.session !== session) return; // stopped, or healed or forgotten while we looked
+    if (found && !found.ok) this.d.log(`brain ${key}: the transcript of session ${session} cannot be reached right now, the failure is kept`);
+    else if (path && found?.value) this.checkpointer.checkpointNow(key, session, path);
+    else this.checkpointer.abandon(key, session);
   }
 
   /** Checkpoint state of the manager's project; a broken meta.json comes back as the failure. */

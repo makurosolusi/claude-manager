@@ -2,12 +2,14 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { appendFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as store from "../src/brain/brain.store.ts";
+import { resetFsSafe } from "../src/host/fs.safe.ts";
 import { CONTEXT_CHECKPOINT_PCT } from "../src/host/host.brain.ts";
 import { brainFixture, disposers, KEY, message, T0, turnEnd } from "./host.brain.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Before useTempHome: afterEach hooks run in registration order, so disposers run while this test's HOME exists.
 afterEach(async () => {
+  resetFsSafe();
   for (const d of disposers.splice(0).reverse()) await d();
 });
 const home = useTempHome();
@@ -23,6 +25,7 @@ describe("a failed save left by the previous host", () => {
     store.writeMeta(KEY, { ...store.readMeta(KEY), offsets: { [saved.id]: statSync(saved.transcriptPath!).size }, failure: { at: "x", cause: "old" } });
     brain.start();
     expect(calls.summarize).toBe(0); // the start does not wait for the model
+    await brain.retriesSettled();
     await idle();
     await brain.checkpointer.whenIdle("-fine");
     expect(calls.summarize).toBe(1);
@@ -43,6 +46,7 @@ describe("a failed save left by the previous host", () => {
     failed(OTHER);
     expect(brain.healthFacts(newer)).toMatchObject({ brainFailure: "old", brainFailedAt: "2026-11-25T08:00:00Z" });
     brain.start();
+    await brain.retriesSettled();
     await idle();
     expect(store.readMeta(KEY).offsets).toEqual({ [OTHER]: statSync(failing.transcriptPath!).size });
     expect(told).toEqual([[newer.id, null], [OTHER, null]]);
@@ -53,6 +57,7 @@ describe("a failed save left by the previous host", () => {
     recs.push(rec());
     failed(OTHER);
     brain.start();
+    await brain.retriesSettled();
     await idle();
     expect(calls.summarize).toBe(0);
     expect(store.readMeta(KEY).failure).toBeUndefined();
@@ -68,6 +73,7 @@ describe("a failed save left by the previous host", () => {
       expect(JSON.stringify([brain.status(m), store.readBrain(KEY), brain.healthFacts(m)])).not.toContain("before-clear");
       if (run === "start") brain.start();
       else brain.checkpoint(m.id);
+      await brain.retriesSettled();
       await idle();
       expect(store.readMeta(KEY).offsets[OTHER]).toBe(statSync(path).size);
       expect(store.readMeta(KEY).failure).toBeUndefined();
@@ -79,6 +85,7 @@ describe("a failed save left by the previous host", () => {
     recs.push(rec());
     store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "x", cause: "old", session: OTHER, transcriptPath: join(home.home, "gone.jsonl") } });
     brain.start();
+    await brain.retriesSettled();
     await idle();
     expect(calls.summarize).toBe(0);
     expect(store.readMeta(KEY).failure).toBeUndefined();
@@ -91,12 +98,48 @@ describe("a failed save left by the previous host", () => {
     recs.push(mine, failing);
     failed(OTHER);
     brain.checkpoint(mine.id);
+    await brain.retriesSettled();
     await idle();
     expect(store.readMeta(KEY).offsets[OTHER]).toBe(statSync(failing.transcriptPath!).size);
     expect(store.readMeta(KEY).failure).toBeUndefined();
     failed(OTHER);
     brain.forget(OTHER);
     expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
+  test("a transcript that cannot be reached right now keeps the failure, on start and on Retry", async () => {
+    const { brain, recs, idle, calls, logs } = setup();
+    const mine = rec();
+    const failing = rec({ id: OTHER, transcriptPath: transcript("failing.jsonl") });
+    recs.push(mine, failing);
+    resetFsSafe({ source: `process.on("message", (m) => process.send({ id: m.id, ok: false, code: "ETIMEDOUT" }))` });
+    for (const transcriptPath of [undefined, join(home.home, "recorded.jsonl")]) {
+      store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "x", cause: "old", session: OTHER, transcriptPath } });
+      brain.start();
+      await brain.retriesSettled();
+      expect(store.readMeta(KEY).failure?.session).toBe(OTHER);
+    }
+    brain.checkpoint(mine.id);
+    await brain.retriesSettled();
+    await idle();
+    expect(store.readMeta(KEY).failure?.session).toBe(OTHER);
+    expect(store.readMeta(KEY).offsets[OTHER]).toBeUndefined();
+    expect(calls.summarize).toBe(1); // only the clicked chat's own run
+    expect(logs.filter((l) => l.includes("cannot be reached"))).toHaveLength(3);
+  });
+
+  test("no checkpoint starts when the host stops while a transcript is being looked up", async () => {
+    const { brain, recs, idle, calls } = setup();
+    const mine = rec();
+    recs.push(mine, rec({ id: OTHER, transcriptPath: transcript("failing.jsonl") }));
+    failed(OTHER);
+    brain.start();
+    brain.checkpoint(mine.id);
+    brain.beginClose();
+    await brain.retriesSettled();
+    await idle();
+    expect(calls.summarize).toBe(0);
+    expect(store.readMeta(KEY).failure?.session).toBe(OTHER);
   });
 });
 
