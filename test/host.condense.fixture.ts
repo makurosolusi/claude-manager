@@ -5,7 +5,7 @@ import type { ConnEntry } from "../src/claude/connections.types.ts";
 import { goOnInNew } from "../src/host/chat.next.ts";
 import { ConnectionFailover } from "../src/host/connection.failover.ts";
 import { Condenser } from "../src/host/host.condenser.ts";
-import type { HostState, ManagerRecord } from "../src/host/host.types.ts";
+import type { HostState } from "../src/host/host.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { createRelay } from "../src/telegram/telegram.relay.ts";
 import { MD_MARK } from "../src/telegram/telegram.text.ts";
@@ -22,7 +22,7 @@ export const ENDLESS_BIG = `ENDLESS ${"word ".repeat(6_420)}`.trim();
 export const dbs: Database[] = [];
 
 export interface Opts {
-  home: string; compact?: string; workspace?: boolean; paused?: () => boolean; next?: (id: string) => Promise<ManagerRecord>;
+  home: string; compact?: string; workspace?: boolean; paused?: () => boolean;
   /** What the host before this one left (`restart`). */
   state?: HostState; db?: Database; file?: string; at?: number;
   /** The owner's connections, wired to the failover as connection.wiring.ts does; its timers run by `fire`. */
@@ -44,12 +44,15 @@ function host(o: Opts) {
   if (!o.db) dbs.push(db);
   const log: string[] = [];
   const condenser = new Condenser({ reg: s.reg, paused: o.paused ?? (() => false), log: (l) => log.push(l), env: {}, now: () => s.clock.t });
-  s.reg.useDesk({ db, next: o.next ?? ((id) => goOnInNew({ reg: s.reg, db, takeover: () => o.takeover ?? "[claude-manager] You are taking over.", changed: () => undefined, log: (l) => log.push(l) }, id)) });
+  s.reg.useDesk({ db });
+  /** The owner's click: the chat goes on in a new one. */
+  const goOn = (id: string) => goOnInNew({ reg: s.reg, db, takeover: () => o.takeover ?? "[claude-manager] You are taking over.", changed: () => undefined, log: (l) => log.push(l) }, id);
   // How each turn ended reaches the record (connection.turns.ts), and Telegram follows the messages it brought.
   const port = memPort(o.conns ?? []);
   const timers: (() => void)[] = [];
   const manual = { set: (fn: () => void) => (timers.push(fn), fn), clear: (h: unknown) => void (timers.includes(h as () => void) && timers.splice(timers.indexOf(h as () => void), 1)) };
-  const turns = new ConnectionFailover({ registry: s.reg, port, log: (l) => log.push(l), notify: () => undefined, announce: () => undefined, now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
+  const notices: string[] = [];
+  const turns = new ConnectionFailover({ registry: s.reg, port, log: (l) => log.push(l), notify: () => undefined, announce: (e) => void notices.push(e.kind), now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
   if (o.conns) {
     s.reg.useConnections(port);
     turns.useKept({ keeps: (id) => s.reg.keepsRefused(id), send: async (id) => (await s.reg.resume(id), s.reg.resendRefused(id)) });
@@ -74,7 +77,7 @@ function host(o: Opts) {
     if (log.slice(logged).some((l) => l.includes("; condensing its memory"))) await s.until(() => (compacts() > before ? true : undefined), "the condensing");
   };
   const logged = (text: string, n = 1) => s.until(() => (log.filter((l) => l.includes(text)).length >= n ? true : undefined), text);
-  return { ...s, db, log, file, saved, phone, relay, port, failover: turns, fire, quota,lines, compacts, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, "") };
+  return { ...s, goOn, db, log, file, saved, phone, relay, port, notices, failover: turns, fire, quota,lines, compacts, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, "") };
 }
 
 /** A host and what a test does with its chat `id`. */

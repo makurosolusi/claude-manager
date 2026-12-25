@@ -92,13 +92,15 @@ describe("a refusal that cannot be about size", () => {
     expect(s.compacts()).toBe(1);
   }, 15_000);
 
-  test("a new chat refused on its first prompt is not moved, and the hand-over is not written twice", async () => {
+  test("a new chat he starts, refused on its first prompt, does not move on, and the hand-over is not written twice", async () => {
     const takeover = "[claude-manager] You are taking over. QUOTA";
     const s = await chat({ conns: one(), compact: "fail", takeover });
     await s.say("BIG");
     s.quota("tok-aa");
     await send(s, MSG);
-    const next = await s.until(() => s.rec().continuedIn, "the new chat");
+    await s.until(() => (s.fire(), s.log.some((l) => l.includes("is kept and goes with the next one")) ? true : undefined), "the end");
+    await s.until(() => (s.reg.quietChild(s.id) || s.rec().pid === null ? true : undefined), "rest");
+    const { id: next } = await s.goOn(s.id);
     const rec = () => s.reg.list().find((m) => m.id === next)!;
     await s.until(() => (rec().pid === null && rec().resumeAt ? true : undefined), "the parked new chat");
     s.quota("tok-aa", false);
@@ -203,17 +205,15 @@ describe("a refusal that cannot be about size", () => {
     expect(s.log.some((l) => l.includes("resent its last turn on the next connection"))).toBe(true);
   }, 20_000);
 
-  test("helpers stopped by a refusal switch are named to the chat with the message", async () => {
+  test("a helper stopped by a 429 switch is named to the chat", async () => {
     const s = await chat({ conns: two() });
     await send(s, "HELPER");
     await s.until(() => (s.rec().lastTurnOk ? true : undefined), "the turn that left a helper");
-    s.quota("tok-aa");
-    await send(s, MSG);
-    await delivered(s);
-    const sent = s.lines().slice(1);
-    expect(sent.filter((l) => l === MSG)).toHaveLength(2);
-    expect(sent.join("\n")).toContain("coder");
-  }, 15_000);
+    writeFileSync(`${s.file}.limit-tok-aa`, "");
+    await s.reg.send(s.id, "LIMIT report", crypto.randomUUID(), "app");
+    await s.until(() => (s.fire(), s.rec().conn?.id === "b" && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the next connection");
+    expect(s.lines().join("\n")).toContain("- coder:");
+  }, 20_000);
 
   test("an app turn that was never read is not shortened to the line about one above", async () => {
     const s = await chat({});

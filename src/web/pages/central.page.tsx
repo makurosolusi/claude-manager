@@ -140,7 +140,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
         {id
           ? (
             <IdeasRoot.Provider value="">
-              <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} />
+              <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} onNext={onNext} />
             </IdeasRoot.Provider>
           )
           : <CentralWaiting rows={rows} failure={failure} readOnly={readOnly} onRetry={retry} />}

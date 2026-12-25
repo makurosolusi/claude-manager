@@ -19,9 +19,9 @@ afterEach(async () => {
 });
 const home = useTempHome();
 
-/** `asleep`: the chat has no child and is woken first. Else it runs, is too long still, and would go on in a new chat. */
+/** `asleep`: the chat has no child and is woken first. Else it runs and is too long still, though condensed already. */
 function world(asleep: boolean, why = noConnectionError(null, true)) {
-  const state = { usable: false, sent: 0, moved: 0, failed: 0, gaveUp: false, at: 0, told: [] as string[] };
+  const state = { usable: false, sent: 0, failed: 0, gaveUp: false, at: 0, told: [] as string[] };
   const rec = { id: "m1", pid: asleep ? null : (1 as number | null), lastError: undefined as { message: string } | undefined };
   const need = () => {
     if (!state.usable) throw why;
@@ -35,7 +35,8 @@ function world(asleep: boolean, why = noConnectionError(null, true)) {
       if (rec.lastError?.message === KEPT_WAITS) rec.lastError = undefined;
     },
     refusalRoute: () => null,
-    keepsRefused: () => state.sent + state.moved === 0,
+    keepsRefused: () => state.sent === 0,
+    shortenRefused: () => undefined,
     repairOf: () => ({ at: state.at, failed: state.failed, turns: [], gaveUp: state.gaveUp, ...(asleep ? { away: "wait" as const } : { condensed: "spent" as const }) }),
     noteRepair: (_id: string, o: { failed?: number; gaveUp?: boolean; at?: number }) => Object.assign(state, o),
     list: () => [rec],
@@ -51,7 +52,7 @@ function world(asleep: boolean, why = noConnectionError(null, true)) {
       rec.lastError = r.error;
       if (r.error) state.told.push(r.error.message);
     },
-    condenseDesk: () => (asleep ? null : { next: async () => (need(), state.moved++, { id: "m2" }) }),
+    condenseDesk: () => null,
   };
   const log: string[] = [];
   const start = () => new Condenser({ reg: reg as unknown as ManagerRegistry, paused: () => false, log: (l) => log.push(l) });
@@ -65,7 +66,7 @@ async function fiveRounds(w: ReturnType<typeof world>) {
     w.condenser.tooLong("m1");
     await settle();
   }
-  expect(w.state).toMatchObject({ failed: 0, gaveUp: false, sent: 0, moved: 0, at: 0, told: [KEPT_WAITS] });
+  expect(w.state).toMatchObject({ failed: 0, gaveUp: false, sent: 0, at: 0, told: [KEPT_WAITS] });
   w.state.usable = true;
   w.reg.connectionBack();
   await settle();
@@ -81,10 +82,18 @@ describe("no usable connection while a refused message waits", () => {
     });
   }
 
-  test("a new chat that can't be started is no failed round either", async () => {
+  test("a live chat that is still too long waits the same way, and then gets a later try", async () => {
     const w = world(false);
-    await fiveRounds(w);
-    expect(w.state.moved).toBe(1);
+    for (let i = 0; i < 5; i++) {
+      w.condenser.tooLong("m1");
+      await settle();
+    }
+    expect(w.state).toMatchObject({ failed: 0, sent: 0, told: [KEPT_WAITS] });
+    w.state.usable = true;
+    w.reg.connectionBack();
+    await settle();
+    expect([w.state.failed, w.state.sent]).toEqual([1, 0]);
+    expect(w.rec.lastError?.message).toContain("the app waits and sends it again");
   });
 
   test("a round spaced out for another reason keeps its time when a connection returns", async () => {
@@ -103,7 +112,7 @@ describe("no usable connection while a refused message waits", () => {
       w.reg.connectionBack();
       w.reg.connectionBack();
       await settle();
-      expect(w.state.sent + w.state.moved).toBe(1);
+      expect(asleep ? w.state.sent : w.state.failed).toBe(1);
     }
   });
 
@@ -134,19 +143,18 @@ describe("a paused connection and a real chat", () => {
     await s.until(() => (s.rec().lastError?.message === KEPT_WAITS ? true : undefined), "the wait");
     return s;
   };
-  const newChat = (s: Chat) => s.until(() => (s.rec().continuedIn && !s.rec().lastError ? true : undefined), "the new chat");
+  const gone = (s: Chat) => s.until(() => (s.rec().lastTurnOk && !s.reg.keepsRefused(s.id) && s.reg.quietChild(s.id) ? true : undefined), "the message to arrive");
   const sent = (s: Chat) => s.lines().filter((l) => l.endsWith("LONG please")).length;
 
   test("nothing is paid for while it waits, and it goes at once when the connection is back", async () => {
-    const s = await kept();
+    const s = await kept({ compact: "ok" });
     await s.later(1);
     expect([s.compacts(), s.reg.list().length, s.reg.keepsRefused(s.id)]).toEqual([0, 1, true]);
     delete s.port.entries[0]!.paused;
     s.reg.pumpLine();
     s.reg.pumpLine();
-    await newChat(s);
-    expect([s.compacts(), s.reg.list().length]).toEqual([1, 2]);
-    await s.until(() => (sent(s) === 2 ? true : undefined), "the message again");
+    await gone(s);
+    expect([s.compacts(), s.reg.list().length, sent(s)]).toEqual([1, 1, 2]);
   }, 15_000);
 
   test("a live chat whose connection is only marked is condensed and sends again as before", async () => {
@@ -157,38 +165,28 @@ describe("a paused connection and a real chat", () => {
     expect([s.compacts(), s.reg.list().length]).toEqual([1, 1]);
   }, 15_000);
 
-  test("marked and condensing fails: the new chat waits for the reset, without condensing again", async () => {
+  test("marked and condensing fails: the same chat waits, without a new one and without condensing again", async () => {
     const s = await chatIn(opts());
     mark(s);
     await send(s);
-    await s.until(() => (s.rec().lastError?.message === KEPT_WAITS ? true : undefined), "the wait");
+    await s.logged("condensing failed");
     await s.later(1);
     await s.later(1);
-    expect([s.compacts(), s.reg.list().length, s.reg.keptWaiting()]).toEqual([1, 1, true]);
-    s.port.health_.delete("a");
-    s.reg.pumpLine();
-    await newChat(s);
-    expect(s.compacts()).toBe(1);
+    expect([s.compacts(), s.reg.list().length, s.reg.keepsRefused(s.id), s.rec().continuedIn]).toEqual([1, 1, true, undefined]);
   }, 15_000);
 
   test("a real error that came during the wait stays, and the end of the wait does not call a turn good", async () => {
-    const s = await kept();
+    const s = await kept({ compact: "hold" });
     s.reg.noteTurn(s.id, { ok: false, error: { class: "auth", message: "Sign-in failed", at: new Date(s.clock.t).toISOString(), next: "owner", retry: null } });
     await s.later(1);
     expect(s.rec().lastError?.message).toBe("Sign-in failed");
     delete s.port.entries[0]!.paused;
     s.reg.pumpLine();
-    await s.until(() => (s.rec().continuedIn ? true : undefined), "the new chat");
+    await s.until(() => (s.compacts() ? true : undefined), "the condensing");
     await Bun.sleep(50);
     expect([s.rec().lastError?.message, s.rec().lastTurnOk]).toEqual(["Sign-in failed", false]);
-  }, 15_000);
-
-  test("the end of the wait takes its own line off without calling a turn good", async () => {
-    const s = await kept();
-    delete s.port.entries[0]!.paused;
-    s.reg.pumpLine();
-    await newChat(s);
-    expect(s.rec().lastTurnOk).toBe(false);
+    s.open();
+    await gone(s);
   }, 15_000);
 
   test("his Stop while it waits ends the wait: kept for his next message, no new chat", async () => {
@@ -213,19 +211,19 @@ describe("a paused connection and a real chat", () => {
   test("a hand-over to a new chat while it waits leaves no line on the old one", async () => {
     const s = await kept();
     delete s.port.entries[0]!.paused;
-    await s.reg.condenseDesk()!.next(s.id);
+    await s.goOn(s.id);
     await s.later(1);
     expect([s.rec().continuedIn !== undefined, s.rec().lastError]).toEqual([true, undefined]);
   }, 15_000);
 
   unix("a host restart while it waits: it still says so, and goes at the first look after the return", async () => {
-    const old = await kept();
-    const s = await restartIn(old, opts({ conns: [{ ...conns()[0]!, paused: true }] }));
+    const old = await kept({ compact: "ok" });
+    const s = await restartIn(old, opts({ compact: "ok", conns: [{ ...conns()[0]!, paused: true }] }));
     await s.later(1);
     expect([s.rec().lastError?.message, s.reg.keepsRefused(s.id), s.reg.list().length]).toEqual([KEPT_WAITS, true, 1]);
     delete s.port.entries[0]!.paused;
     await s.later(1);
-    await newChat(s);
-    await s.until(() => (sent(s) === 2 ? true : undefined), "the message again");
+    await gone(s);
+    expect([sent(s), s.reg.list().length]).toEqual([2, 1]);
   }, 20_000);
 });

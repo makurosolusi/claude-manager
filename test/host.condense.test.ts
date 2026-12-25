@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { COMPACT_FAILED, mapLine, newMapState } from "../src/host/chat.events.ts";
 import { noOrderLine } from "../src/commands/hook.context.ts";
@@ -13,6 +13,7 @@ import { carryPath, renderCarry, type Carry } from "../src/policy/carry.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
 import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
 import { upsertTask } from "../src/tasks/tasks.store.ts";
+import { tokenEntry } from "./connection.port.fixture.ts";
 import { isForManager } from "../src/web/lib/chat.system.ts";
 import { applySnapshot } from "../src/web/lib/managers.model.ts";
 import { chat as chatIn, dbs, ENDLESS_BIG, ENDLESS_WINDOW, type Opts } from "./host.condense.fixture.ts";
@@ -201,28 +202,57 @@ describe("a chat that is too long", () => {
     expect(s.lines()).toHaveLength(3);
   }, 15_000);
 
-  test("still too long after it: sent again once, never twice, then the chat goes on in a new one with the message", async () => {
+  /** Quiet minutes pass until the host gives the message up. */
+  const toTheEnd = async (s: Awaited<ReturnType<typeof chat>>) => {
+    for (let i = 0; i < 4 && !s.log.some((l) => l.includes("goes with the next one")); i++) {
+      await s.rest();
+      await Bun.sleep(30);
+      await s.later(20);
+    }
+    await s.logged("kept and goes with the next one");
+    await s.rest();
+  };
+
+  test("still too long after it: sent again once, then it waits; no new chat", async () => {
     const s = await chat({ window: ENDLESS_WINDOW });
     await send(s, ENDLESS_BIG);
-    await s.until(() => (s.rec().continuedIn ? true : undefined), "the new chat");
-    await s.until(() => (s.lines().length >= 5 ? true : undefined), "its first turns");
-    const lines = s.lines();
-    expect(lines.slice(0, 3)).toEqual([ENDLESS_BIG, "/compact", ENDLESS_BIG]);
-    expect(lines[3]).toContain("You are taking over");
-    expect(lines[4]).toBe(ENDLESS_BIG);// as a turn of its own, behind what the new chat was told
-    expect(s.rec().note).toBeUndefined();
+    await s.logged("condensing did not help");
+    await s.rest();
+    expect(s.lines()).toEqual([ENDLESS_BIG, "/compact", ENDLESS_BIG]);
+    expect([s.reg.list().length, s.reg.keepsRefused(s.id), s.rec().lastError?.next]).toEqual([1, true, "ignore"]);
   }, 15_000);
 
-  test("a message that fits nowhere moves the chat once, not on and on", async () => {
-    const s = await chat({ window: ENDLESS_WINDOW });
-    await send(s, ENDLESS_BIG);
-    await s.until(() => (s.log.some((l) => l.includes("still too long in the new chat"))? true : undefined), "the end of it");
-    expect(s.reg.list()).toHaveLength(2);
-  }, 15_000);
+  // The real case: 122k of a 200k window, the quota moves the chat to another connection, which says "too long" at once; /compact fails too.
+  test("a false \"too long\" after a quota switch, and /compact fails: no new chat, the message is kept and arrives once a connection works", async () => {
+    const s = await chat({ compact: "fail", window: 200_000, conns: [tokenEntry("a", "tok-aa"), tokenEntry("b", "tok-bb", { baseUrl: "http://other.invalid" })] });
+    await s.say("HEAVY");
+    writeFileSync(`${s.file}.limit-tok-aa`, "");
+    s.quota("tok-bb");
+    await send(s, "LIMIT QUOTA please");
+    await s.until(() => (s.fire(), s.rec().continuedIn || s.log.some((l) => l.includes("refused as too long, condensing failed")) ? true : undefined), "what follows the failed condensing");
+    expect([s.reg.list().length, s.rec().continuedIn, s.compacts()]).toEqual([1, undefined, 1]);
+    const before = s.lines().filter((l) => l === "LIMIT QUOTA please").length;
+    rmSync(`${s.file}.limit-tok-aa`);
+    s.quota("tok-bb", false);
+    await s.until(() => (s.fire(), s.rec().lastTurnOk && !s.reg.keepsRefused(s.id) && s.reg.quietChild(s.id) ? true : undefined), "a good turn");
+    expect([s.reg.list().length, s.lines().filter((l) => l === "LIMIT QUOTA please").length]).toEqual([1, before + 1]);
+  }, 20_000);
 
-  test("he interrupts the condensing: no move, and the message shows as not sent", async () => {
-    let moves = 0;
-    const s = await chat({ compact: "hold", next: () => (moves++, Promise.reject(new Error("must not move"))) });
+  test("after the last try only his click starts a new chat, and the kept message goes along", async () => {
+    const s = await chat({ compact: "fail" });
+    await send(s, "MOVED please");
+    await toTheEnd(s);
+    expect([s.reg.list().length, s.rec().lastError?.next, s.reg.keepsRefused(s.id)]).toEqual([1, "owner", true]);
+    const before = s.lines().length;
+    const next = await s.goOn(s.id);
+    await s.until(() => (s.reg.list().find((m) => m.id === next.id)!.lastTurnOk && s.reg.quietChild(next.id) && !s.reg.keepsRefused(next.id) ? true : undefined), "his message there");
+    const there = s.lines().slice(before);
+    expect([there.length, there[0]!.includes("You are taking over"), there[1]]).toEqual([2, true, "MOVED please"]);
+    expect([s.reg.keepsRefused(s.id), s.rec().note, s.reg.list().length]).toEqual([false, undefined, 2]);
+  }, 20_000);
+
+  test("he interrupts the condensing: no new chat, and the message shows as not sent", async () => {
+    const s = await chat({ compact: "hold" });
     await send(s, "LONG please");
     const { mapState } = s.children[0]!;
     await s.until(() => (mapState.quiet?.on && mapState.turn === mapState.quiet.uuid ? true : undefined), "the condensing");
@@ -230,38 +260,32 @@ describe("a chat that is too long", () => {
     writeFileSync(`${s.file}.cut`, "");
     await s.reg.interrupt(s.id, { by: "owner" });
     await s.logged("kept and goes with the next one");
-    expect(moves).toBe(0);
+    expect(s.reg.list()).toHaveLength(1);
     expect(s.rec().unread).toMatchObject({ his: 1 });
   }, 15_000);
 
-  test("a condensing that fails moves the chat; when that fails too the message is kept, tried later, and never lost", async () => {
-    let moves = 0;
-    const s = await chat({ compact: "fail,fail,ok", next: () => (moves++, Promise.reject(new Error("no room"))) });
+  test("a condensing that fails: the message is kept, sent again in a quiet moment, condensed for once more, and never lost", async () => {
+    const s = await chat({ compact: "fail,ok" });
     await send(s, "LONG please");
-    await s.until(() => (moves === 1 ? true : undefined), "the first move");
     await s.until(() => (s.rec().lastError?.message.includes("is kept") ? true : undefined), "the kept message");
     expect([s.rec().lastError?.next, s.reg.keepsRefused(s.id), s.rec().unread]).toEqual(["ignore", true, undefined]);
     await s.later(5);
-    expect(s.compacts()).toBe(1);
-    await s.later(15);
-    await s.until(() => (moves === 2 ? true : undefined), "the second move");
-    await s.rest();
-    await s.later(20);
+    expect(s.lines()).toEqual(["LONG please", "/compact"]);
+    for (let i = 0; i < 3 && s.compacts() < 2; i++) {
+      await s.rest();
+      await Bun.sleep(30);
+      await s.later(20);
+    }
     await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
-    expect(s.lines()).toEqual(["LONG please", "/compact", "/compact", "/compact", "LONG please"]);
+    expect(s.lines()).toEqual(["LONG please", "/compact", "LONG please", "LONG please", "/compact", "LONG please"]);
+    expect(s.reg.list()).toHaveLength(1);
   }, 15_000);
 
   test("after three failed rounds he is told that it was not sent, and it goes with his next message", async () => {
-    let moves = 0;
-    const s = await chat({ compact: "fail", next: () => (moves++, Promise.reject(new Error("no room"))) });
+    const s = await chat({ compact: "fail" });
     await send(s, "LONG please");
-    for (let i = 1; i <= 3; i++) {
-      await s.until(() => (moves === i ? true : undefined), `move ${i}`);
-      await s.rest();
-      await Bun.sleep(20);
-      await s.later(20);
-    }
-    expect(moves).toBe(3);
+    await toTheEnd(s);
+    expect([s.compacts(), s.reg.list().length]).toEqual([2, 1]);
     expect(s.rec()).toMatchObject({ unread: { his: 1, said: "LONG please" }, lastError: { next: "owner" } });
   }, 15_000);
 
@@ -320,14 +344,13 @@ describe("a chat that is too long", () => {
   }, 15_000);
 
   test("he stops it in the middle: nothing is sent, nothing moves, and the message shows as not sent", async () => {
-    let moves = 0;
-    const s = await chat({ compact: "hold", next: () => (moves++, Promise.reject(new Error("must not move"))) });
+    const s = await chat({ compact: "hold" });
     await send(s, "LONG please");
     await s.until(() => (s.compacts() ? true : undefined), "the condensing");
     await s.reg.stop(s.id);
     await s.logged("kept and goes with the next one");
     await s.later(20);
-    expect([moves, s.lines()]).toEqual([0, ["LONG please", "/compact"]]);
+    expect([s.reg.list().length, s.lines()]).toEqual([1, ["LONG please", "/compact"]]);
     expect(s.rec()).toMatchObject({ pid: null, unread: { his: 1, said: "LONG please" } });
     expect(s.reg.keepsRefused(s.id)).toBe(true);
   }, 15_000);

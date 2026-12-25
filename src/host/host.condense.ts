@@ -18,8 +18,8 @@ export { GO_ON, withoutKeptMark };
 // A chat's memory is kept in shape by the host (docs/plans/full-chat.md, design points 4 and 6): a big chat is condensed while it is
 // quiet, with Claude Code's own `/compact`. That turn is nobody's: it is not his message, it wakes no notification, sound or unread
 // mark, and it never runs beside other work. When anything is unsure, nothing is sent. A chat that is refused as too long is condensed at
-// once and the message is sent again; else the chat goes on in a new one, or the message waits for a later try. Refused messages wait in a
-// small stored queue (host.condense.store.ts), whole and as they were, and leave it only when a turn with them ended.
+// once and the message is sent again; else it waits for another connection or a later try. The host never starts a new chat.
+// Refused messages wait in a small stored queue (host.condense.store.ts), whole and as they were, and leave it only when a turn with them ended.
 
 /** Claude Code's own command. */
 export const CONDENSE = "/compact";

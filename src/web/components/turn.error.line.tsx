@@ -13,8 +13,14 @@ type TurnError = NonNullable<ManagerRecord["lastError"]>;
 const COPIED_MS = 1500;
 
 const SAY = words(
-  { copyLabel: "Copy the error details", copy: "Copy", copied: "Copied", switching: "Switching connection…", connection: (name: string) => ` (connection ${name})`, details: "Details" },
-  { copyLabel: "Salin rincian kesalahan", copy: "Salin", copied: "Tersalin", switching: "Beralih koneksi…", connection: (name) => ` (koneksi ${name})`, details: "Rincian" },
+  {
+    copyLabel: "Copy the error details", copy: "Copy", copied: "Copied", switching: "Switching connection…", connection: (name: string) => ` (connection ${name})`, details: "Details",
+    kept: "Claude could not take your message. It is kept and goes with your next one.", goOn: "Go on in a new chat",
+  },
+  {
+    copyLabel: "Salin rincian kesalahan", copy: "Salin", copied: "Tersalin", switching: "Beralih koneksi…", connection: (name) => ` (koneksi ${name})`, details: "Rincian",
+    kept: "Claude belum bisa menerima pesan Anda. Pesan disimpan dan ikut terkirim bersama pesan berikutnya.", goOn: "Lanjut di chat baru",
+  },
 );
 
 /** Copies the raw error text and flips its label for a moment. */
@@ -34,17 +40,20 @@ function CopyRaw({ text }: { text: string }) {
  * is ignorable or the automatic retry runs or went through), and a Details toggle with the raw, redacted error to copy.
  * It names the connection the turn failed on (`error.conn`), unless its words already do, or none when that was not
  * recorded. `conn`, the chat's connection now, is still passed by workspace.active.tsx and not used: it may be another one.
+ * A message the app gave up sending (class "context", the owner's move) is said to be kept, with `onNext` as its one button.
  */
-export function TurnErrorLine({ error }: { error: TurnError; conn?: string | null }) {
+export function TurnErrorLine({ error, onNext }: { error: TurnError; conn?: string | null; onNext?: () => void }) {
   if (error.retrying) return <p role="status" className="text-sm text-muted-foreground">{SAY().switching}</p>;
   const cut = cutWords(error.message);
   const calm = calmError(error);
   const raw = error.raw ?? (cut ? error.message : undefined);
+  const kept = error.class === "context" && error.next === "owner";
   return (
     <div className="flex flex-col gap-1">
       <p role={calm ? "status" : "alert"} className={calm ? "text-sm text-muted-foreground" : "text-sm text-tone-danger-fg"}>
-        {cut ? <>{cut} · {fmtTime(error.at)}</> : <>{errorLine(error)}{error.conn && !error.message.includes(error.conn) ? SAY().connection(error.conn) : ""}</>}
+        {kept ? SAY().kept : cut ? <>{cut} · {fmtTime(error.at)}</> : <>{errorLine(error)}{error.conn && !error.message.includes(error.conn) ? SAY().connection(error.conn) : ""}</>}
       </p>
+      {kept && onNext && <Button size="sm" variant="outline" className="self-start max-sm:min-h-11" onClick={onNext}>{SAY().goOn}</Button>}
       {raw && (
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground">{SAY().details}</summary>

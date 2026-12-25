@@ -42,10 +42,12 @@ interface Props {
   onSignIn?: (retry: () => void) => void;
   /** Changes when the recents poll sees this chat's session move (its workers by heartbeat); re-reads the session-file workers. */
   filesRev?: string;
+  /** Goes on in a new chat, by his click; offered under a message the app gave up sending. */
+  onNext?: () => void;
 }
 
 /** One live chat: its head, the conversation, the message box with what stands over it, and the Overview or a helper's view beside it. */
-export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, onOpenFile, filesRev = "" }: Props) {
+export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, onOpenFile, filesRev = "", onNext }: Props) {
   const data = useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev });
   const { s, act, meta, smart, hidePaths, readOnly, scroll, dock, board, shellInfos, setOpenShell, setOpenWorker, showWorker, panelWorker, locator, waiting } = data;
   if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
@@ -80,7 +82,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <LiveAnnouncer name={speakerName(speaker)} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome: facts.outcome }} />
         <ActiveHeaderActions dock={dock} live={live} title={facts.central ? null : taskText(headTitle(m, board.board?.journeys) ?? "", hidePaths) || null} />
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
-        {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} /></div>}
+        {m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}
         {s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}
         {(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
           {locator.note && <span>{locator.note}</span>}
