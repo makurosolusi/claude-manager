@@ -1,4 +1,5 @@
-import type { ConnEntry, ConnFailure, ConnHealthNow, ConnList, ConnPick, ConnQuota, ConnQuotaRecord } from "../src/claude/connections.types.ts";
+import { routeOf } from "../src/claude/connection.quota.ts";
+import type { ConnCentralRecord, ConnEntry, ConnFailure, ConnHealthNow, ConnList, ConnPick, ConnQuota, ConnQuotaRecord } from "../src/claude/connections.types.ts";
 import type { ConnectionsPort, Env } from "../src/host/connections.port.ts";
 
 // test-only: an in-memory connection list with the same pick, mark and sticky-current rules as the files (T1).
@@ -10,6 +11,8 @@ export interface MemPort extends ConnectionsPort {
   quotas: { id: string; quota: ConnQuota }[];
   /** The kept usage readings and warnings, by id. */
   kept: Map<string, ConnQuotaRecord>;
+  /** The kept central-account windows, by route. */
+  central: Map<string, ConnCentralRecord>;
   marks: { id: string; failure: ConnFailure }[];
   results: { id: string; ok: boolean }[];
   /** Ids with no real call recorded for their current token (`tested` is false); a token replace adds one, a result removes it. */
@@ -26,12 +29,18 @@ export function memPort(entries: ConnEntry[]): MemPort {
   const fp = (e: ConnEntry) => (e.token ? `fp-${e.token.slice(-2)}` : "login");
   const OK: ConnHealthNow = { status: "ok", until: null, reason: null };
   const p: MemPort = {
-    entries, current: null, health_: new Map(), marks: [], results: [], quotas: [], kept: new Map(), fresh: new Set(), settings: [],
+    entries, current: null, health_: new Map(), marks: [], results: [], quotas: [], kept: new Map(), central: new Map(), fresh: new Set(), settings: [],
+    centralKept: (route) => structuredClone(p.central.get(route) ?? null),
+    setCentral: (route, record) => void p.central.set(route, structuredClone(record)),
     noteQuota: (e, quota) => void p.quotas.push({ id: e.id, quota }),
     // as connections.state.ts, without the readings' pacing
     quotaRead: (e, q, now) => {
+      if (q === "unlimited") {
+        p.kept.delete(e.id);
+        return p.health_.get(e.id)?.quota && p.health_.delete(e.id) ? "back" : null;
+      }
       const prev = p.quotaKept(e);
-      p.kept.set(e.id, { used: q.used, limit: q.limit, inFlight: 0, resetsAt: null, at: now.toISOString(), fp: fp(e), readings: [...(prev?.readings ?? []), { at: now.getTime(), used: q.used }], ...(prev?.warned ? { warned: prev.warned } : {}) });
+      p.kept.set(e.id, { used: q.used, limit: q.limit, inFlight: 0, resetsAt: null, at: now.toISOString(), fp: fp(e), route: routeOf(e), readings: [...(prev?.readings ?? []), { at: now.getTime(), used: q.used }], ...(prev?.warned ? { warned: prev.warned } : {}) });
       const h = p.health_.get(e.id);
       const share = (q.limit - q.used) / q.limit;
       if (!h?.quota || h.fp !== fp(e)) return null;
@@ -42,7 +51,7 @@ export function memPort(entries: ConnEntry[]): MemPort {
     },
     quotaKept: (e) => {
       const q = p.kept.get(e.id);
-      return q && q.fp === fp(e) ? q : null;
+      return q && q.fp === fp(e) && q.route === routeOf(e) ? q : null;
     },
     setQuotaWarned: (e, level) => {
       const q = p.quotaKept(e);

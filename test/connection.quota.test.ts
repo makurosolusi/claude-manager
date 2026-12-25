@@ -1,7 +1,6 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { fetchUsage, parseUsage, runsOutAt } from "../src/claude/connection.quota.ts";
 import { shortTokens } from "../src/claude/connection.tokens.ts";
-import type { ConnUsage } from "../src/claude/connections.types.ts";
 import { tokenEntry } from "./connection.port.fixture.ts";
 
 const KEY = "sk-test-quota-KEY-0001"; // test-only
@@ -14,19 +13,45 @@ function server(res: () => Response) {
   return { calls, fetch };
 }
 const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
-// test-only parser: the real field names are not known yet
-const parse = (body: unknown) => (body as { u?: ConnUsage }).u ?? null;
+const window5 = { utilization: 82, resets_at: "2026-12-25T07:20:00.000Z" };
+/** The proxy's answer as its source gives it. */
+const answer = (o: Record<string, unknown> = {}) => ({
+  used: 1, limit: 10, remaining: 9, reset_in_seconds: 60, reset_at: "2026-12-25T07:00:00.000Z", upstream: null, ...o,
+});
+const unknown = { fiveHour: null, sevenDay: null };
 
 describe("parseUsage", () => {
-  test("knows no field names yet, so every answer is unknown", () => {
-    for (const body of [null, {}, { used: 1, limit: 2 }, [1], "x"]) expect(parseUsage(body, 0)).toBeNull();
+  test("reads the token quota and the central account's windows", () => {
+    expect(parseUsage(answer({ upstream: { five_hour: window5, seven_day: { utilization: 0.9, resets_at: "not a date" } } }))).toEqual({
+      quota: { used: 1, limit: 10 },
+      central: { fiveHour: { pct: 82, resetsAt: window5.resets_at }, sevenDay: { pct: 0.9, resetsAt: null } }, // percent, not a fraction
+    });
+  });
+
+  test("unlimited is no quota; upstream or a window that is null is unknown, never 0", () => {
+    const free = { limit: "unlimited", remaining: "unlimited" };
+    expect(parseUsage(answer(free))).toEqual({ quota: "unlimited", central: unknown });
+    expect(parseUsage(answer({ ...free, upstream: { five_hour: null, seven_day: window5 } }))!.central).toEqual({ fiveHour: null, sevenDay: { pct: 82, resetsAt: window5.resets_at } });
+  });
+
+  test("a utilization a little over 100 reads as 100; further out or not a number is unknown", () => {
+    const five = (utilization: unknown) => parseUsage(answer({ upstream: { five_hour: { utilization }, seven_day: null } }))!.central.fiveHour;
+    expect(five(104)).toEqual({ pct: 100, resetsAt: null });
+    for (const bad of [-1, 111, Number.NaN, Infinity, "82", null, undefined]) expect(five(bad)).toBeNull();
+  });
+
+  test("a wrong type, an absurd number, limit 0 or a missing field leaves the quota unknown", () => {
+    for (const o of [{ used: "1" }, { used: -1 }, { used: 1e300 }, { used: undefined }, { limit: 0 }, { limit: -5 }, { limit: "10" }, { limit: undefined }, { remaining: undefined }, { remaining: -1 }, { limit: "unlimited" }]) {
+      expect([o, parseUsage(answer(o))]).toEqual([o, null]);
+    }
+    for (const body of [null, {}, [1], "x", 5]) expect(parseUsage(body)).toBeNull();
   });
 });
 
 describe("fetchUsage", () => {
   test("the key goes only into x-api-key, to the entry's own host, and redirects are not followed", async () => {
-    const s = server(json({ u: { used: 1, limit: 10 } }));
-    expect(await fetchUsage(entry, { fetch: s.fetch, parse })).toEqual({ usage: { used: 1, limit: 10 } });
+    const s = server(json(answer()));
+    expect(await fetchUsage(entry, { fetch: s.fetch })).toEqual({ usage: { quota: { used: 1, limit: 10 }, central: unknown } });
     const [c] = s.calls;
     expect(c!.url).toBe("https://proxy.example.test/v1/usage");
     expect(c!.init.headers).toEqual({ "x-api-key": KEY });
@@ -40,15 +65,13 @@ describe("fetchUsage", () => {
       json({}, 404),
       json({ other: 1 }),
       () => new Response("<html>"),
-      json({ u: { used: 1, limit: 10 }, pad: "x".repeat(70_000) }),
-      json({ u: { used: 1, limit: 0 } }),
-      json({ u: { used: -1, limit: 10 } }),
-      json({ u: { used: "1", limit: 10 } }),
-      () => new Response('{"u":{"used":1,"limit":1e999}}'),
+      json(answer({ pad: "x".repeat(70_000) })),
+      json(answer({ limit: 0 })),
+      () => new Response('{"used":1,"limit":1e999,"remaining":1}'),
     ];
     for (const res of bad) {
       const s = server(res);
-      expect(await fetchUsage(entry, { fetch: s.fetch, parse })).toBe("unsupported");
+      expect(await fetchUsage(entry, { fetch: s.fetch })).toBe("unsupported");
       expect(s.calls).toHaveLength(1);
     }
   });
@@ -57,10 +80,15 @@ describe("fetchUsage", () => {
     for (const cause of [new Error("socket closed"), new DOMException("timed out", "TimeoutError"), new DOMException("aborted", "AbortError")]) {
       let sent = false;
       const body = () => new ReadableStream<Uint8Array>({
-        pull: (c) => (sent ? c.error(cause) : ((sent = true), c.enqueue(new TextEncoder().encode('{"u":{"used":1,')))),
+        pull: (c) => (sent ? c.error(cause) : ((sent = true), c.enqueue(new TextEncoder().encode('{"used":1,')))),
       });
-      expect(await fetchUsage(entry, { fetch: server(() => new Response(body())).fetch, parse })).toBe("retry");
+      expect(await fetchUsage(entry, { fetch: server(() => new Response(body())).fetch })).toBe("retry");
     }
+  });
+
+  test("401 is an invalid key; 403 is a paused token, told apart so it is asked sooner", async () => {
+    expect(await fetchUsage(entry, { fetch: server(json({}, 401)).fetch })).toBe("unsupported");
+    expect(await fetchUsage(entry, { fetch: server(json({}, 403)).fetch })).toBe("paused");
   });
 
   test("a 5xx, a 429 or no network is asked again, and nothing with the key is logged", async () => {

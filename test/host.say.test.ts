@@ -131,7 +131,9 @@ describe("every code the host can send", () => {
     // Shown on the Managers page only (wave 4). Their facts are known in files of other parts of the host, which send none yet:
     // the daily guide (host.budget.ts), the voice (host.voice.ts), a job's alert (host.timers.ts), a browser (browser.attention.ts), the models (connection.wiring.ts).
     const english = ["OVER_GUIDE", "VOICE_NOTICE_CODE", "`job:${title}`", "noticeCode(session)", "code"];
-    expect(called.sort()).toEqual([...english, '"friend-auto-replies"'].sort());
+    // The quota warnings (connection.quota.watch.ts) are not among them: the host writes them in the owner's language itself.
+    const translated = ["code(e.id)", "centralCode(route)"];
+    expect(called.sort()).toEqual([...english, ...translated, '"friend-auto-replies"'].sort());
     expect(await read("host/host.wiring.ts")).toContain(JSON.stringify(inEnglish<{ text: string }>(WARNING_SAY, "friend-auto-replies", undefined)!.text));
   });
 

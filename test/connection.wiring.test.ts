@@ -244,7 +244,7 @@ describe("quota warnings in the wiring", () => {
       notice: (code, message) => void (notices.set(code, message), raised.push(message)),
       withdraw: (code) => void notices.delete(code),
       telegram: (_title, body) => void tg.push(body),
-      quota: { fetch: (async () => new Response(JSON.stringify({ used, limit: 100 }))) as unknown as typeof fetch, parse: (b) => b as { used: number; limit: number }, now: () => clock },
+      quota: { fetch: (async () => new Response(JSON.stringify({ used, limit: 100, remaining: 100 - used, upstream: null }))) as unknown as typeof fetch, now: () => clock },
     });
     const at = async (pct: number) => {
       used = pct;
