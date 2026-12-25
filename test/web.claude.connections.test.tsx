@@ -49,6 +49,32 @@ describe("connection row", () => {
     expect(row(entry(), { lastActive: true })).toContain("The only active connection can");
   });
 
+  test("a paused row is shaded, dimmed and quiet, with Resume first and filled", () => {
+    const o = { paused: true as const, api: "openai" as const, vision: false, expiresOn: "2026-12-14", expiresInDays: 2, health: { status: "dead" as const, until: null, reason: "billing" as const } };
+    const out = row(entry(o), { manual: true });
+    expect(out).toMatch(/<li[^>]*class="[^"]*bg-muted\/70/);
+    expect(out).toContain("opacity-85");
+    expect(out).toContain("lucide-pause");
+    expect(out).not.toMatch(/text-tone-(info|warning|danger)-fg/);
+    expect(out).toContain("Top up the balance");
+    const first = out.slice(out.indexOf('<div class="flex flex-wrap gap-1.5">')).match(/<button[^>]*>/)![0];
+    expect(first).toContain('aria-label="Resume Proxy A"');
+    expect(first).toContain('data-variant="default"');
+    expect(out.match(/data-variant="default"/g)).toHaveLength(1);
+    expect(out.match(/<button[^>]*opacity-85/)).toBeNull();
+  });
+
+  test("a row that is not paused keeps its look and button order", () => {
+    const out = row(entry({ api: "openai", vision: false, expiresOn: "2026-12-14", expiresInDays: 2, health: { status: "dead", until: null, reason: "billing" } }));
+    expect(out).not.toContain("bg-muted/70");
+    expect(out).not.toContain("opacity-85");
+    expect(out).not.toContain("lucide-pause");
+    expect(out).not.toContain('data-variant="default"');
+    expect(out).toContain("text-tone-warning-fg");
+    expect(out).toContain("text-tone-danger-fg");
+    expect(out.indexOf(">Test</button>")).toBeLessThan(out.indexOf(">Pause</button>"));
+  });
+
   test("an exhausted token entry offers Recheck; a duplicate names its original with Merge and Replace (owner only)", () => {
     const ex = row(entry({ health: { status: "exhausted", until: "2026-12-14T20:55:00Z", reason: "rate_limit" } }));
     expect(ex).toContain(">Recheck</button>");
