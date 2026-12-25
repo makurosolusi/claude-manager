@@ -3,6 +3,7 @@ import { useState, type MouseEvent } from "react";
 import { MoreHorizontal } from "lucide-react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
+import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { inputClass } from "@/components/requests.input.ts";
 import { MENU_ITEM } from "@/components/reminder.snooze.menu.tsx";
@@ -91,9 +92,9 @@ function LaterChoices({ pick, onBack }: { pick: (e: { currentTarget: Element }, 
         <label className="flex flex-col gap-1.5 text-sm font-medium">{t.pickDate}
           <input type="date" autoFocus required value={date} min={day(1)} max={day(365)} onChange={(e) => setDate(e.target.value)} className={inputClass} />
         </label>
-        <div className="flex justify-end gap-2">
-          <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" onClick={() => setDating(false)}>{t.back}</Button>
-          <Button type="submit" size="sm" className="max-sm:h-11" disabled={!picked}>{t.act.later}</Button>
+        <div className={cn("flex justify-end gap-2", TAP_ROW)}>
+          <Button type="button" size="xs" variant="ghost" className={TAP} onClick={() => setDating(false)}>{t.back}</Button>
+          <Button type="submit" size="xs" className={TAP} disabled={!picked}>{t.act.later}</Button>
         </div>
       </form>
     );
@@ -112,7 +113,8 @@ function LaterChoices({ pick, onBack }: { pick: (e: { currentTarget: Element }, 
   );
 }
 
-const SMALL = "shrink-0 max-sm:h-11 max-sm:min-w-11";
+/** 44 px wide on a phone, so neighbours' finger areas never meet. */
+const SMALL = cn("shrink-0 max-sm:min-w-11", TAP);
 /** The second button, only where the list is wide enough to keep the buttons on one line. */
 const SECOND = "hidden @[17rem]:inline-flex";
 

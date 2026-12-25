@@ -67,7 +67,7 @@ describe("Browser widget", () => {
     const name = "detected browser \\(outside claude-manager\\)";
     expect(out).toMatch(new RegExp(`<button[^>]*disabled[^>]*aria-label="Take over ${name}"|<button[^>]*aria-label="Take over ${name}"[^>]*disabled`));
     expect(out).toContain('aria-label="Stop detected browser (outside claude-manager)"');
-    expect(out).toContain("max-sm:min-h-11");
+    expect(out).toContain("max-sm:after:absolute");
   });
   test("a detected browser with a 200-character folder keeps its text rows bounded", () => {
     const long = "d".repeat(200);
@@ -80,7 +80,7 @@ describe("Browser widget", () => {
     expect(out).toContain('<li class="@container/brow min-w-0 p-2"><div class="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">');
     expect(out).toMatch(/style="aspect-ratio:16 \/ 10" class="[^"]*max-h-40 w-32[^"]*self-start[^"]*@max-\[22.5rem\]\/brow:max-h-\[140px\] @max-\[22.5rem\]\/brow:w-full"><div class="relative size-full">/);
     expect(out).toContain(">Browser</span>");
-    expect(out).toMatch(/<div class="mt-1 flex min-w-0 items-center gap-1.5"><button[^>]*data-size="sm"[^>]*disabled[^>]*>Take over<\/button><button[^>]*data-size="icon-sm"[^>]*title="Stop" aria-label="Stop detected browser \(outside claude-manager\)"/);
+    expect(out).toMatch(/<div class="mt-1 flex min-w-0 items-center gap-1.5 [^"]*"><button[^>]*data-size="xs"[^>]*disabled[^>]*>Take over<\/button><button[^>]*data-size="icon-xs"[^>]*title="Stop" aria-label="Stop detected browser \(outside claude-manager\)"/);
     expect(out).toContain("lucide-square");
     expect(out).not.toContain("Seen for");
   });
@@ -158,10 +158,10 @@ describe("Browser widget", () => {
     expect(out).toContain(">Last: Ran a script<");
     expect(out).not.toContain("Open for");
     expect(out).not.toContain("Started by");
-    // Watch is the primary small button; Take over secondary; Stop an icon with its name; 44 px only on touch.
-    expect(out).toMatch(/<a href="#\/browser\?session=o2" aria-label="Watch [^"]+" class="[^"]*bg-primary[^"]*h-8[^"]*pointer-coarse:min-h-11/);
-    expect(out).toMatch(/<button[^>]*data-variant="secondary" data-size="sm"[^>]*aria-label="Take over /);
-    expect(out).toMatch(/<button[^>]*data-variant="ghost" data-size="icon-sm" class="[^"]*hover:text-tone-danger-fg[^"]*pointer-coarse:size-11" title="Stop" aria-label="Stop [^"]+">/);
+    // Watch is the one main button; Take over quiet; Stop an icon with its name; small, with a 44 px area on touch.
+    expect(out).toMatch(/<a href="#\/browser\?session=o2" aria-label="Watch [^"]+" class="[^"]*bg-primary[^"]*h-6[^"]*pointer-coarse:after:absolute/);
+    expect(out).toMatch(/<button[^>]*data-variant="ghost" data-size="xs"[^>]*aria-label="Take over /);
+    expect(out).toMatch(/<button[^>]*data-variant="ghost" data-size="icon-xs" class="[^"]*hover:text-tone-danger-fg[^"]*pointer-coarse:after:absolute[^"]*" title="Stop" aria-label="Stop [^"]+">/);
     expect(out).toContain("lucide-square");
     // Narrow text column: Take over and Stop hide, the "More actions" menu shows with both.
     expect(out).toContain("@max-[13rem]/act:hidden");

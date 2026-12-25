@@ -5,7 +5,9 @@ import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
 import { Row, type RowContext } from "@/components/requests.row.tsx";
+import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
 import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { cardEntries, RequestsPaged } from "@/components/workspace.dock.requests.paged.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -76,14 +78,14 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
           ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} ctx={ctx} />)
           : s.days.map((d) => <Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
         {filtered && matched.length === 0 && !older && (
-          <div className="flex flex-wrap items-center gap-2">
+          <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
             <p role="status" className="text-xs text-muted-foreground">{t.noMatch}</p>
-            <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => chooseFilter(project, "all")}>{t.showAll}</Button>
+            <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => chooseFilter(project, "all")}>{t.showAll}</Button>
           </div>
         )}
         {!paged && older && (
-          <div className="flex flex-wrap items-center gap-2">
-            <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={s.busy} onClick={() => void (filtered ? fillFilter(project, s.filter) : loadOlder(project))}>{s.busy ? t.loading : t.older}</Button>
+          <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
+            <Button type="button" size="xs" variant="outline" className={TAP} disabled={s.busy} onClick={() => void (filtered ? fillFilter(project, s.filter) : loadOlder(project))}>{s.busy ? t.loading : t.older}</Button>
             {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg">{t.failed}</span>}
           </div>
         )}

@@ -6,7 +6,7 @@ import { useWhatsnew, WHATSNEW_PATH } from "@/lib/whatsnew.client.ts";
 import { words } from "../../lang/lang.ts";
 
 const FOCUS = "focus-ring-inset";
-const SAY = words({ news: "What's new", unread: (n: number) => `${n} unread` }, { news: "Yang baru", unread: (n) => `${n} belum dibaca` });
+const SAY = words({ news: "What's new", unread: (n: number) => `${n} unread` }, { news: "What's new", unread: (n) => `${n} belum dibaca` });
 
 /** The unread dot; it clears only with Mark all as seen. */
 export const UnreadDot = ({ className }: { className?: string }) => <span aria-hidden data-unread-dot className={cn("size-2 shrink-0 rounded-full bg-tone-info", className)} />;
