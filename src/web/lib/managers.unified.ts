@@ -138,9 +138,6 @@ export function filterRows(rows: readonly UnifiedRow[], f: Filters): UnifiedRow[
 export const optionsOf = (rows: readonly UnifiedRow[], pick: (r: UnifiedRow) => string | null): string[] =>
   [...new Set(rows.map(pick).filter((v): v is string => !!v))].sort((a, b) => a.localeCompare(b));
 
-/** Today's spend of the running list (unknown costs count as 0). */
-export const costToday = (rows: readonly UnifiedRow[]): number => rows.reduce((n, r) => n + (r.costUsd ?? 0), 0);
-
 /** `cd <cwd> && claude --resume <id>`: continue a terminal session elsewhere once its terminal is closed. */
 export const resumeCommand = (sessionId: string, cwd: string | null): string =>
   `${cwd ? `cd ${JSON.stringify(cwd)} && ` : ""}claude --resume ${sessionId}`;

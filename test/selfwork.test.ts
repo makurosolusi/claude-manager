@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openDb } from "../src/db/db.schema.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { selfWorkBySession } from "../src/db/selfwork.repository.ts";
 import { selfWorkModule, SELF_WORK_MAX_IDS } from "../src/server/selfwork.api.ts";
 import { SelfWorkMeter } from "../src/web/components/selfwork.meter.tsx";
@@ -71,6 +72,7 @@ describe("doingTheWork threshold", () => {
 
 describe("SelfWorkMeter", () => {
   const html = (w?: SelfWork) => renderToStaticMarkup(createElement(SelfWorkMeter, { work: w }));
+  afterEach(() => setCurrentLang("en"));
   test("text and no badge when delegating", () => {
     const h = html(W({ edit: 12, shell: 8, read: 30, dispatch: 4 }));
     expect(h).toContain("Own work: 12 edits · 8 shell · 30 reads · 4 dispatches");
@@ -83,8 +85,21 @@ describe("SelfWorkMeter", () => {
     expect(h).toContain("tone-warning");
   });
   test("singular wording and nothing before data loads", () => {
-    expect(selfWorkText(W({ edit: 1, read: 1, dispatch: 1 }))).toBe("Own work: 1 edit · 0 shell · 1 read · 1 dispatch");
-    expect(selfWorkText(W({ dispatch: 4 }))).toContain("4 dispatches");
+    expect(selfWorkText(W({ edit: 1, read: 1, dispatch: 1 }))).toBe("Own work: 1 edit · 1 read · 1 dispatch");
+    expect(selfWorkText(W({ dispatch: 4 }))).toBe("Own work: 4 dispatches");
     expect(html(undefined)).toBe("");
+  });
+  test("no line at all when every part is 0", () => {
+    expect(selfWorkText(W({ other: 7 }))).toBe("");
+    expect(html(W({}))).toBe("");
+  });
+  test("in Indonesian the line, badge and tooltip are Indonesian and zeros are left out", () => {
+    setCurrentLang("id");
+    expect(selfWorkText(W({ edit: 12, shell: 8, read: 30, dispatch: 4 }))).toBe("Dikerjakan sendiri: 12 suntingan · 8 perintah · 30 bacaan · 4 tugas ke pembantu");
+    expect(selfWorkText(W({ shell: 3 }))).toBe("Dikerjakan sendiri: 3 perintah");
+    const h = html(W({ edit: 20, shell: 5, dispatch: 1 }));
+    expect(h).toContain("Mengerjakannya sendiri");
+    expect(h).toContain("Manager sebaiknya melihat");
+    expect(h).not.toContain("Doing the work itself");
   });
 });

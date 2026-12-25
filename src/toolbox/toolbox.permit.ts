@@ -26,7 +26,7 @@ export interface Permit {
   reach?: ToolboxReach;
   argvHash: string;
   at: string;
-  /** Left while the owner was asked: dropped at the same agent's next shell call if nobody claimed it. */
+  /** Left for a call the policy did not allow outright, so a prompt may still refuse it: dropped at the same agent's next later shell call if nobody claimed it. */
   asked?: true;
 }
 
@@ -38,8 +38,14 @@ export const argvHash = (words: string[]): string => new Bun.CryptoHasher("sha25
 /** An asked permit's file name starts with its caller, so dropping one reads no file. */
 const askedPrefix = (session: string, agentId?: string) => `asked-${argvHash([session, agentId ?? ""]).slice(0, 16)}-`;
 
-/** Removes the asked permits of one agent that nobody claimed: the owner said no, or the command never started. */
-export function dropAsked(session: string, agentId?: string): void {
+/**
+ * Asked permits younger than this stay: the hooks of parallel shell calls run within moments of each other, before any of
+ * them claims. Limit: after a refused prompt, a new call within this time leaves that permit for the call after it.
+ */
+export const ASKED_BATCH_MS = 5000;
+
+/** Removes one agent's asked permits from before this batch that nobody claimed: the owner said no, or the command never started. */
+export function dropAsked(session: string, agentId?: string, now = Date.now()): void {
   refuseLink(toolboxDir());
   const dir = permitsDir();
   refuseLink(dir);
@@ -47,6 +53,8 @@ export function dropAsked(session: string, agentId?: string): void {
   for (const name of unlessGone(() => readdirSync(dir)) ?? []) {
     if (!name.startsWith(prefix) || !name.endsWith(".json")) continue;
     const file = join(dir, name);
+    const info = unlessGone(() => lstatSync(file));
+    if (!info || now - info.mtimeMs <= ASKED_BATCH_MS) continue;
     assertTestWriteSafe(file);
     rmSync(file, { force: true });
   }
@@ -84,7 +92,7 @@ function readPermit(file: string): Permit | null {
   const whole = !!p && p.v === 1 && isText(p.session) && isText(p.managerId) && isText(p.cwd) && isText(p.argvHash)
     && PERMIT_VERBS.includes(p.verb as PermitVerb) && Number.isFinite(Date.parse(p.at ?? ""))
     // A run, test or review carries which tool was judged, or the host would not know what it may start or judge.
-    && (p.verb === "propose" || p.verb === "need" ||(isText(p.id) && Number.isSafeInteger(p.version) && isText(p.sha256) && !!p.reach));
+    && (p.verb === "propose" || p.verb === "need" || (isText(p.id) && Number.isSafeInteger(p.version) && isText(p.sha256) && !!p.reach));
   return whole ? (p as Permit) : null;
 }
 

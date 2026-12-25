@@ -7,7 +7,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { LIST_POLL_MS } from "@/lib/managers.live.ts";
-import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, OVERRIDE_LABEL, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
+import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, overrideLabel, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
 import type { AttentionItem } from "@/lib/managers.attention.ts";
 
 export type HostState = "running" | "reconnecting" | "stopped";
@@ -31,7 +31,7 @@ function BudgetCell({ budget: b, canWrite }: { budget: BudgetCtl; canWrite: bool
       </span>
       <span className="flex flex-wrap items-center gap-x-3">
         <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs text-muted-foreground hover:text-foreground")}>{t.budgetSettings}</a>
-        {isPaused(level) && canWrite && <Button size="sm" variant="outline" disabled={b.busy} onClick={b.onOverride} className="max-sm:min-h-11">{OVERRIDE_LABEL}</Button>}
+        {isPaused(level) && canWrite && <Button size="sm" variant="outline" disabled={b.busy} onClick={b.onOverride} className="max-sm:min-h-11">{overrideLabel()}</Button>}
       </span>
       {b.error && <span role="alert" className="text-xs text-tone-danger-fg">{b.error}</span>}
     </div>
@@ -45,8 +45,10 @@ interface Props {
   canWrite: boolean;
   /** Managers running now (host and terminal); the cell is left out when undefined. */
   running?: number;
-  /** Today's spend of the running managers, shown when there is no budget bar. */
+  /** What all chats cost today, shown when there is no budget bar; undefined = not known yet. */
   costUsd?: number;
+  /** The last read of the cost failed: "—" and why instead of "Loading…". */
+  costFailed?: boolean;
   /** Workers running now across every manager (faces in the "Working now" cell); the host's own state lives in the sidebar. */
   working?: readonly StackBot[];
 }
@@ -63,7 +65,7 @@ function LiveNote({ host }: { host: HostState }) {
 }
 
 /** One card: managers running now, the bots working right now, today's budget and what needs the owner (each item links to it). */
-export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd, working = [] }: Props) {
+export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd, costFailed, working = [] }: Props) {
   const t = SUMMARY_SAY();
   return (
     <section aria-label={t.summary} className={cn("grid gap-px overflow-hidden rounded-lg border bg-border text-card-foreground", running === undefined ? "md:grid-cols-3" : "grid-cols-2 lg:grid-cols-4")}>
@@ -76,7 +78,8 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
       <Cell title={budget ? t.budget : t.costToday} icon={Wallet}>
         {budget ? <BudgetCell budget={budget} canWrite={canWrite} /> : (
           <span className="flex flex-col gap-1">
-            {costUsd !== undefined && <span className="text-sm font-medium tabular-nums">{t.est(fmtUsd(costUsd))}</span>}
+            <span className={cn("text-sm tabular-nums", costUsd === undefined ? "text-muted-foreground" : "font-medium")}>{costUsd !== undefined ? t.est(fmtUsd(costUsd)) : costFailed ? "—" : t.loading}</span>
+            {costUsd === undefined && costFailed && <span className="text-xs text-muted-foreground">{t.costFailed}</span>}
             <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs underline")}>{t.budgetSettings}</a>
           </span>
         )}

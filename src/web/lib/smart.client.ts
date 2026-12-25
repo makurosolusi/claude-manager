@@ -5,6 +5,8 @@ import type { BudgetView, SavedOnly } from "../../server/smart.budget.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { isPaused, todayCost, type BudgetCtl, type TodayCost } from "./budget.model.ts";
 import { call } from "./managers.client.ts";
+import { LIST_POLL_MS } from "./managers.live.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
 
 export type { BudgetView };
@@ -47,6 +49,9 @@ export function useBudget(): BudgetLive {
   const reload = useCallback(() => {
     getBudget().then((v) => { setView(v); setError(undefined); }, (e: unknown) => setError(e instanceof Error ? e : new Error(String(e))));
   }, []);
+  // A failed read is tried again with the pages' normal refresh, so it never stays unanswered.
+  const failed = !!error;
+  useEffect(() => (failed ? startVisiblePoll(reload, LIST_POLL_MS) : undefined), [failed, reload]);
   useEffect(() => {
     reload();
     return socket.on("budget", (f: { state: BudgetView["state"] }) => {

@@ -1,12 +1,14 @@
 // One pass over a shell command: the simple commands it runs, with quotes resolved. Text is never a command: heredoc
-// bodies, comments, quoted words. Hook fast path: no imports.
+// bodies, comments, quoted words. `withScripts` adds what a shell, `find -exec` or `trap` is given to run. Hook fast path: no imports.
 // ponytail: a seat belt, not a sandbox. Variables (`$x`, `%x%`, `$env:x`), aliases, functions, scripts on disk, stdin fed
-// to a shell, here-strings and `Start-Process -ArgumentList` are not followed; policy.three asks when such a call names
-// the binary or the state folder. PowerShell `&`, `.` and `iex` given an expression are unreadable (opaque).
+// to a shell by a pipe, launchers not listed in `LAUNCHERS`, scripts nested deeper than `SCRIPT_DEPTH` and
+// `Start-Process -ArgumentList` are not followed; policy.three asks when such a call names the binary or the state folder. PowerShell `&`, `.` and `iex` given an expression are unreadable (opaque).
 
 /** One simple command: its words, and the files it redirects from or to. `raw` words keep launchers and assignments. */
 export interface Call {
   argv: string[]; raw: string[]; ins: string[]; outs: string[];
+  /** Heredoc bodies and here-strings, as text. `live`: the shell still runs the `$(…)` in it (an unquoted delimiter). */
+  docs?: { text: string; live: boolean }[];
   /** Runs code the parser cannot read (`powershell -EncodedCommand`, `-Command -`): the policy asks. */
   opaque?: true;
   /** The sh subshells the call runs in (`1`, `1.2`): a `cd` inside ends with them. */
@@ -16,13 +18,28 @@ export interface Call {
 export type Dialect = "sh" | "ps" | "cmd";
 
 const MAX_DEPTH = 20;
+/** Scripts in scripts (`find -exec find -exec …`): each level reads its text again. */
+const SCRIPT_DEPTH = 6;
 const OPERATORS = " \t\n;&|()<>";
+/** A redirect to a host and port opens a connection, no file (bash). */
+const NET_PATH = /^\/dev\/(?:tcp|udp)\/[^/]+\/[^/]+$/;
 const ASSIGN_RE = /^[A-Za-z_]\w*\+?=/;
-const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{", "time"]);
+const KEYWORDS = new Set(["if", "then", "else", "elif", "while", "until", "do", "!", "{"]);
+const TIMEOUT_VALUES = ["-s", "-k", "--signal", "--kill-after"];
 /** Programs that run the rest of their words, with the options that take a separate value. */
 const LAUNCHERS: Record<string, string[]> = {
-  sudo: ["-u", "-g"], env: ["-u", "-C"], nohup: [], timeout: ["-s", "-k"], nice: ["-n"], xargs: ["-I", "-n", "-P", "-L", "-d"],
-  command: [], exec: ["-a"], npx: ["-p"], bunx: [], pnpx: [], caffeinate: [], call: [], wsl: ["-d", "--distribution", "-u", "--user", "--cd"],
+  sudo: ["-u", "-g", "--user", "--group"], doas: ["-u", "-C"], env: ["-u", "-C", "--unset", "--chdir"], nohup: [], timeout: TIMEOUT_VALUES, gtimeout: TIMEOUT_VALUES,
+  nice: ["-n", "--adjustment"], xargs: ["-I", "-n", "-P", "-L", "-d"], command: [], builtin: [], exec: ["-a"], npx: ["-p"], bunx: [], pnpx: [], caffeinate: [], call: [],
+  wsl: ["-d", "--distribution", "-u", "--user", "--cd"], stdbuf: ["-i", "-o", "-e"], setsid: [], ionice: ["-c", "-n", "-p"], time: ["-f", "-o"], arch: ["-arch"],
+  busybox: [], chronic: [], unbuffer: [], noglob: [], nocorrect: [],
+};
+/** Launchers that hand their words to a shell, joined, as `eval` does. */
+const JOINERS: Record<string, string[]> = { watch: ["-n", "--interval"], parallel: ["-j", "--jobs"] };
+/** The index of the first word after the options. */
+const operand = (a: string[], values: string[]) => {
+  let n = 1;
+  while (a[n]?.startsWith("-")) n += values.includes(a[n]!) ? 2 : 1;
+  return n;
 };
 const SHELL_RE = /^(?:sh|bash|zsh|dash|ksh)$/;
 /** PowerShell parameters (any unambiguous prefix, `-` or `/`) that take a value, and their aliases. */
@@ -53,12 +70,13 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
     let call: Call = { argv: [], raw: [], ins: [], outs: [] };
     let word: string | null = null;
     let redirect: "ins" | "outs" | "skip" | null = null;
-    const heredocs: string[] = [];
+    const heredocs: { delim: string; live: boolean; docs: NonNullable<Call["docs"]> }[] = [];
     const add = (s: string) => void (word = (word ?? "") + s);
     const endWord = () => {
       if (word === null) return;
       if (redirect === null) call.raw.push(word);
-      else if (redirect !== "skip") call[redirect].push(word);
+      else if (redirect === "skip") (call.docs ??= []).push({ text: word, live: false });
+      else call[NET_PATH.test(word) ? "ins" : redirect].push(word);
       redirect = word = null;
     };
     const endCall = () => {
@@ -96,22 +114,30 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
       }
       i++;
     };
-    const skipHeredocs = () => {
-      for (const delim of heredocs.splice(0)) {
+    const readHeredocs = () => {
+      for (const { delim, live, docs } of heredocs.splice(0)) {
+        const start = i;
+        let end = text.length;
         while (i < text.length) {
           const nl = text.indexOf("\n", i);
           const line = text.slice(i, nl < 0 ? text.length : nl);
+          const at = i;
           i = nl < 0 ? text.length : nl + 1;
-          if (line.trim() === delim) break;
+          if (line.trim() !== delim) continue;
+          end = at;
+          break;
         }
+        docs.push({ text: text.slice(start, end), live });
       }
     };
     const readHeredocDelim = () => {
       i += text[i + 2] === "-" ? 3 : 2;
       while (text[i] === " ") i++;
-      let delim = "";
-      for (; i < text.length && !OPERATORS.includes(text[i]!); i++) if (!"'\"\\".includes(text[i]!)) delim += text[i];
-      if (delim) heredocs.push(delim);
+      const start = i;
+      while (i < text.length && !OPERATORS.includes(text[i]!)) i++;
+      const spelled = text.slice(start, i);
+      const delim = spelled.replace(/['"\\]/g, "");
+      if (delim) heredocs.push({ delim, live: delim === spelled, docs: (call.docs ??= []) });
     };
 
     while (i < text.length) {
@@ -150,7 +176,7 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
       } else if (c === "\n") {
         endCall();
         i++;
-        skipHeredocs();
+        readHeredocs();
       } else if (c === "&" && text[i + 1] === ">") {
         endWord();
         redirect = "outs";
@@ -165,7 +191,7 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
           const fd = /^[<>]&(?:\d+|-)/.exec(text.slice(i, i + 8));
           if (fd) i += fd[0].length;
           else {
-            redirect = c === "<" ? "ins" : "outs";
+            redirect = c === "<" && text[i + 1] !== ">" ? "ins" : "outs"; // `<>` opens for reading and writing
             i += /[>|&]/.test(text[i + 1] ?? "") ? 2 : 1;
           }
         }
@@ -197,6 +223,45 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
 /** The calls of an unwrapped script stay in the subshell of the call that ran it. */
 const inGroup = (calls: Call[], group: string | undefined): Call[] =>
   group ? calls.map((c) => (c.group === group ? c : { ...c, group: c.group ? `${group}.s${c.group}` : group })) : calls;
+
+/** Programs that take code as an argument or on stdin, and the option that gives it as an argument. */
+export const INTERPRETERS = /^(?:bun|deno|node|python[\d.]*|ruby|perl|php)$/;
+export const CODE_FLAG = /^(?:-[a-zA-Z]*[cepErR]|--(?:eval|print)|eval$)/;
+
+/** What reads its program from stdin: a shell, or an interpreter (`python3 -`, `node`), with no script or code of its own. */
+export function runsStdin({ argv: [head = "", ...args], raw }: Call): "shell" | "code" | null {
+  const name = baseName(head);
+  const first = args.find((w) => !w.startsWith("-") && w !== "run");
+  const given = first === undefined || first === "/dev/stdin" || first === "$()"; // `bash <(…)` reads as `$()`
+  if (SHELL_RE.test(name)) return !raw.some((w) => /^-[a-z]*c$/.test(w)) && (given || args.some((w) => /^-[a-z]*s[a-z]*$/.test(w))) ? "shell" : null;
+  if (name === "source" || name === ".") return args.length && given ? "shell" : null;
+  return INTERPRETERS.test(name) && given && !args.some((w) => CODE_FLAG.test(w) || /^(?:-\w*[mvVh]|--(?:version|help))/.test(w)) ? "code" : null;
+}
+
+/** The commands a call is given to run: a heredoc or here-string for a shell, the `$(…)` in any other, `find -exec`, `trap`. */
+function scriptsOf(call: Call): Call[][] {
+  const { argv, docs = [] } = call;
+  const shell = docs.length > 0 && runsStdin(call) === "shell";
+  const out = docs.flatMap((d) => (shell ? [d.text] : d.live ? (d.text.match(/\$\([^)]*|`[^`]*`?/g) ?? []) : [])).map((text) => shellCalls(text));
+  const name = baseName(argv[0] ?? "");
+  if (name === "trap" && argv.length > 2) out.push(shellCalls(argv.find((w, i) => i > 0 && w !== "--") ?? ""));
+  for (let i = 1; name === "find" && i < argv.length; i++) {
+    if (!/^-(?:exec|ok)(?:dir)?$/.test(argv[i]!)) continue;
+    const start = i + 1;
+    while (i < argv.length && argv[i] !== ";" && argv[i] !== "+") i++;
+    out.push(unwrap({ argv: [], raw: argv.slice(start, i), ins: [], outs: [] }, 0, "sh"));
+  }
+  return out;
+}
+
+/** The calls, each followed by those its scripts make (`scriptsOf`), which run in a subshell of their own. */
+export function withScripts(calls: Call[], depth = 0): Call[] {
+  let n = 0;
+  return calls.flatMap((call) => {
+    const scripts = depth < SCRIPT_DEPTH ? scriptsOf(call) : [];
+    return [call, ...scripts.flatMap((inner) => inGroup(withScripts(inner, depth + 1), `${call.group ? `${call.group}.` : ""}h${n++}`))];
+  });
+}
 
 /** `cmd /c …` and `/k …` (also `/r`, glued `/c…`, other switches first, `//c` from Git Bash): the script, or null. */
 function cmdScript(a: string[]): string | null {
@@ -261,11 +326,23 @@ function unwrap(call: Call, depth: number, dialect: Dialect): Call[] {
       const first = noSwitches(a.slice(1));
       return [...unwrap({ ...call, raw: first }, depth + 1, dialect), ...unwrap({ ...call, raw: noSwitches(first.slice(1)) }, depth + 1, dialect)];
     }
+    // The outer call stays, for its redirects.
+    if (Object.hasOwn(JOINERS, name)) return [...shellCalls(a.slice(operand(a, JOINERS[name]!)).join(" "), "sh", depth + 1), { ...call, argv: [name] }];
+    if (name === "script") {
+      const c = a.findIndex((w, n) => n > 0 && /^(?:-[a-zA-Z]*c|--command)$/.test(w));
+      if (c > 0) return [...shellCalls(a[c + 1] ?? "", "sh", depth + 1), { ...call, argv: [name] }];
+      const file = operand(a, []);
+      if (a[file + 1] === undefined) break;
+      call = { ...call, outs: [...call.outs, a[file]!] }; // the typescript it writes
+      a = a.slice(file + 1);
+      continue;
+    }
     const values = Object.hasOwn(LAUNCHERS, name) ? LAUNCHERS[name]! : null;
     if (!values) break;
-    let n = 1;
-    while (a[n]?.startsWith("-")) n += values.includes(a[n]!) ? 2 : 1;
-    if (name === "timeout") n++;
+    const n = operand(a, values) + (values === TIMEOUT_VALUES ? 1 : 0); // the duration
+    const report = name === "time" ? a.slice(0, n).indexOf("-o") : -1;
+    const written = report > 0 ? a[report + 1] : undefined;
+    if (written !== undefined) call = { ...call, outs: [...call.outs, written] };
     a = a.slice(n);
   }
   return [{ ...call, argv: a }];

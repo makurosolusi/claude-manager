@@ -97,6 +97,25 @@ describe("assigning call names", () => {
     expect(a.callName).not.toBe(b.callName);
   });
 
+  test("a donor keeps the name as \"-old\", unique and within 24 characters, with the same animal", () => {
+    const long = "a".repeat(24);
+    const ms = [rec("a", "2026-01-01"), rec("b", "2026-01-02"), rec("c", "2026-01-03"), rec("d", "2026-01-04")];
+    const [a, b, c, d] = ms as [ManagerRecord, ManagerRecord, ManagerRecord, ManagerRecord];
+    backfillCallNames(ms);
+    setCallName(a, ms, "boss");
+    const animal = a.animal;
+    setCallName(b, ms, "boss", a);
+    expect(a).toMatchObject({ callName: "boss-old", animal, callNameSource: "auto" });
+    expect(b).toMatchObject({ callName: "boss", animal });
+    setCallName(c, ms, "boss", b);
+    expect([b.callName, c.callName]).toEqual(["boss-old-2", "boss"]);
+    setCallName(c, ms, long);
+    setCallName(d, ms, long, c);
+    expect(c.callName).toBe(`${"a".repeat(20)}-old`);
+    expect(CALL_NAME_RE.test(c.callName!)).toBe(true);
+    expect(new Set(ms.map((m) => m.callName)).size).toBe(ms.length);
+  });
+
   test("identityLine names the manager by call name and address", () => {
     expect(identityLine({ callName: "kambing", cwd: "/w/shop" }, "office")).toBe("You are kambing (kambing@shop), machine office, project shop.");
     expect(identityLine({ name: "Shopper", cwd: "/w/shop" }, "office")).toBe("You are Shopper, machine office, project shop.");
@@ -121,7 +140,6 @@ describe("on a live registry", () => {
     expect(fresh.callName).toBe("bagong");
     expect(fresh.animal).toBe(named.animal);
     const old = s.reg.status(m.id).manager;
-    expect(old.callName).not.toBe("bagong"); // names stay unique per device
-    expect(old.callName).toBeTruthy();
+    expect([old.callName, old.animal]).toEqual(["bagong-old", named.animal]); // names stay unique per device
   });
 });

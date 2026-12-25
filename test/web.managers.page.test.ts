@@ -176,8 +176,11 @@ describe("managers page", () => {
     expect(asleep).toContain("Resume");
     expect(asleep).not.toContain(">Stop<");
     const gone = menu(rec("a", { status: "exited", exit: { code: 1, signal: null, at: "2026-11-28T10:30:00.000Z", reason: "missing-transcript" } }));
-    expect(gone).toContain("Restore from backup");
+    expect(gone).not.toContain("Restore from backup"); // no vault copy known: the host would refuse it
     expect(gone).toContain("Start fresh with project memory");
+    const lost = rec("a", { status: "exited", exit: { code: 1, signal: null, at: "2026-11-28T10:30:00.000Z", reason: "missing-transcript" } });
+    const health = { a: { code: "session-missing", severity: "error" as const, message: "Transcript missing.", primaryAction: { label: "Restore", verb: "recover", args: { how: "vault" } } } };
+    expect(view({ live: { data: list([lost]), error: undefined, loading: false, connected: true, summaries: {}, health, reload: noop } })).toContain("Restore from backup");
     const missing = view({}, { ...list([]), managers: [{ ...rec("a"), cwdMissing: true }] });
     expect(missing).toContain("Folder missing");
     expect(missing).toContain("Its folder no longer exists. Forget it.");

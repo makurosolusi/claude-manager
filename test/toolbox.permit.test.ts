@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdirSync, readdirSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { argvHash, claimPermit, dropAsked, PERMIT_TTL_MS, type Permit, writePermit } from "../src/toolbox/toolbox.permit.ts";
+import { argvHash, ASKED_BATCH_MS, claimPermit, dropAsked, PERMIT_TTL_MS, type Permit, writePermit } from "../src/toolbox/toolbox.permit.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -51,7 +51,9 @@ test("dropping takes only that caller's asked permits; an unclaimed one can be c
   writePermit(permit({ asked: true, argvHash: "three" }));
   writePermit(permit({ agentId: "a1", asked: true, argvHash: "four" }));
   expect(claim("four")?.asked).toBe(true);
-  dropAsked("s", "a1");
+  dropAsked("s", "a1"); // the same batch of parallel calls: nothing goes
+  expect(readdirSync(dir()).length).toBe(3);
+  dropAsked("s", "a1", Date.now() + ASKED_BATCH_MS + 1000);
   expect([claim("one"), claim("two")?.argvHash, claim("three")?.argvHash]).toEqual([null, "two", "three"]);
 });
 

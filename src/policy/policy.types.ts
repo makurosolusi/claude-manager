@@ -136,6 +136,8 @@ export interface PolicyFs {
   realpath(path: string): string | null;
   /** UTF-8 file content; null when missing. */
   readText(path: string): string | null;
+  /** Names in a folder; null when it is missing or not a folder. Without it a folder counts as unreadable. */
+  listDir?(path: string): string[] | null;
 }
 
 /** Process env values `decide` may consult; passed in so `decide` stays pure. */

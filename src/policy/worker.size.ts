@@ -4,13 +4,15 @@ import { beatDir, beatKey, validBeatId, writeBeatFile } from "./heartbeat.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 
-// A helper stops growing: every call reads its whole chat again. Past WARN_TOKENS it is told once; past STOP_TOKENS only
-// saving the work, a named test run and the report go through. Hook fast path: one read of its own transcript's tail.
+// A helper stops growing: every call reads its whole chat again. Past WARN_TOKENS it is told once to finish its point;
+// past STOP_TOKENS only saving the work, a named test run and the report go through. Hook fast path: one read of its own
+// transcript's tail.
 
 type Env = Record<string, string | undefined>;
 
 export const WARN_TOKENS = 150_000;
 export const STOP_TOKENS = 250_000;
+export const SIZE_NOTE = "Your chat is getting long. Finish the point you are on, test it and commit it, then report; list what is left as open. Start no new point.";
 export const SIZE_REASON = "Commit what is done and report the rest as open";
 export const SIZE_RULE = "worker:size";
 /** How much of a transcript's end is read to find the newest usage; one large tool result must still fit. */
@@ -95,5 +97,5 @@ export function sizeNote(input: HookInput, env: Env, tokens: number | null): str
   const told = `_size-${input.agent_id}`;
   if (existsSync(join(beatDir(key), told))) return null;
   writeBeatFile(key, told, "");
-  return SIZE_REASON;
+  return SIZE_NOTE;
 }

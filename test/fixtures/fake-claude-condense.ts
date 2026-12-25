@@ -1,8 +1,9 @@
 #!/usr/bin/env bun
 // test-only: stand-in for `claude -p` whose turns do what their text says, for the condensing tests (host.condense.ts). The lines have the
 // shape of the real capture in stream-json/compact.jsonl. Every message read is a `user <text>` line in FAKE_LOG.
-//   BIG       the conversation now holds 300,000 tokens
+//   BIG       the conversation now holds 300,000 tokens      HEAVY  122,000 tokens
 //   HELPER    leaves a background Agent running        SHELL  leaves a background shell running
+//             (both until the file FAKE_LOG.done exists)
 //   LONG      refused as "prompt is too long" until a /compact went through       ENDLESS  always refused so
 //   HIDDEN    as LONG, though the tokens it reports stay small
 //   WORKED    changes a file first, then as LONG       HOLD   goes on until FAKE_GATE exists
@@ -10,6 +11,7 @@
 //   FLAKY     the API is overloaded the first time it is not refused
 //   QUOTA     refused while the file FAKE_LOG.quota-<token> exists: a connection that wrongly says "too long"
 //   LIMIT     a real 429, before the message is taken, while the file FAKE_LOG.limit-<token> exists
+// Any message gets a 403 while the file FAKE_LOG.denied-<token> exists: no access to the chat's model there.
 // `/compact` goes by FAKE_COMPACT, one word per try, the last one stays: ok, fail, hold (ok once FAKE_GATE exists), die.
 // With a file FAKE_LOG.cut it fails, as an interrupted one does. FAKE_CONDENSED=1: this child resumes a condensed conversation.
 import { appendFileSync, existsSync } from "node:fs";
@@ -54,14 +56,28 @@ async function compact(uuid: string): Promise<void> {
   end(uuid, { local_command: "compact", usage: { ...usage(0), iterations: [] } });
 }
 
+/** The background work `task` ends once the file FAKE_LOG.done exists. */
+function finishLater(task: string): void {
+  const timer = setInterval(() => {
+    if (!existsSync(`${process.env.FAKE_LOG!}.done`)) return;
+    clearInterval(timer);
+    out({ type: "system", subtype: "task_notification", task_id: task, status: "completed" });
+  }, 10);
+}
+
 async function turn(uuid: string, text: string, content: unknown): Promise<void> {
   if (dropped.has(uuid)) return;
   if (text.includes("SLOW")) await Bun.sleep(100);
   waiting.delete(uuid);
   out({ type: "command_lifecycle", command_uuid: uuid, state: "started" });
-  if (text.includes("LIMIT") && existsSync(`${process.env.FAKE_LOG!}.limit-${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`)) {
-    out({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { id: `msg_${++n}`, role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "API Error: 429" }], usage: usage(0) } });
-    end(uuid, { is_error: true, result: "API Error: 429", usage: { ...usage(0), iterations: [] } });
+  if ((text.includes("LIMIT") || text === "/compact") && existsSync(`${process.env.FAKE_LOG!}.limit-${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`)) {
+    // A compaction that hits a used-up quota says so; a plain 429 does not.
+    const error = text === "/compact" ? "API Error: 429 Token quota exceeded (used: 100, in-flight: 0, limit: 100). Resets in 3600s" : "API Error: 429";
+    out({ type: "assistant", parent_tool_use_id: null, error: "rate_limit", message: { id: `msg_${++n}`, role: "assistant", model: "<synthetic>", content: [{ type: "text", text: error }], usage: usage(0) } });
+    end(uuid, { is_error: true, result: error, usage: { ...usage(0), iterations: [] } });
+  } else if (existsSync(`${process.env.FAKE_LOG!}.denied-${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`)) {
+    out({ type: "assistant", parent_tool_use_id: null, error: "authentication_failed", message: { id: `msg_${++n}`, role: "assistant", model: "<synthetic>", content: [{ type: "text", text: "API Error: 403" }], usage: usage(0) } });
+    end(uuid, { is_error: true, result: "API Error: 403", usage: { ...usage(0), iterations: [] } });
   } else if (text === "/compact") await compact(uuid);
   else if (text === "/reload-plugins") {
     out({ type: "user", isReplay: true, uuid, message: { role: "user", content } });
@@ -69,6 +85,7 @@ async function turn(uuid: string, text: string, content: unknown): Promise<void>
     end(uuid, { num_turns: 0 });
   } else {
     if (text.includes("BIG")) tokens = 300_000;
+    else if (text.includes("HEAVY")) tokens = 122_000;
     // A chat that is refused for its size holds a lot: under the host's own condensing size, over what every model takes.
     else if (!condensed && /LONG|WORKED|ENDLESS|MOVED/.test(text)) tokens = Math.max(tokens, 110_000);
     out({ type: "user", isReplay: true, uuid, message: { role: "user", content } });
@@ -84,6 +101,7 @@ async function turn(uuid: string, text: string, content: unknown): Promise<void>
       out({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "toolu_2", content: "Command running in background with ID: b1" }] } });
       out({ type: "system", subtype: "task_started", task_id: "b1", tool_use_id: "toolu_2", task_type: "local_bash", description: "sleep 9" });
     }
+    if (text.includes("HELPER") || text.includes("SHELL")) finishLater(text.includes("HELPER") ? "a1" : "b1");
     const refused = (text.includes("QUOTA") && existsSync(`${process.env.FAKE_LOG!}.quota-${process.env.ANTHROPIC_AUTH_TOKEN ?? ""}`)) || text.includes("ENDLESS") ||(text.includes("MOVED") && !tookOver) || ((text.includes("LONG") || text.includes("WORKED") || text.includes("HIDDEN")) && !condensed);
     if (refused && text.includes("WORKED")) {
       say([{ type: "tool_use", id: "toolu_3", name: "Edit", input: { file_path: "/x" } }]);

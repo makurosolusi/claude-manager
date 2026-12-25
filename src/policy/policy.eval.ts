@@ -17,8 +17,9 @@ import { fullSuiteDeny } from "./policy.fullsuite.ts";
 import { applySleep, CAP_NOUN, parseSleep, sleepView } from "./policy.sleep.ts";
 import { isVaultPath, readsVaultAfterCd } from "./policy.vault.ts";
 import { forgesOwnerRule, ownerRuleDeny } from "./policy.brain.ts";
-import { isToolStore, judgeToolbox, shellWritesStore, storeDeny } from "./policy.toolbox.ts";
-import { fetchesWeb } from "./policy.toolbox.verbs.ts";
+import { judgeToolbox } from "./policy.toolbox.ts";
+import { isAppConfig, isToolStore, shellWritesStore, storeDeny } from "./policy.toolbox.store.ts";
+import { fetchesWeb } from "./policy.toolbox.online.ts";
 import { answersApproval, changesProtection, deletesFolder, isBrainStore, isProtectionFile, PROTECTION_OPS, pushes, touchesSecret } from "./policy.three.ts";
 import type { Capability, Decision, HookInput, OnUnreadable, PolicyEnv, PolicyFs, PolicyResult, PolicySnapshot } from "./policy.types.ts";
 export { nodePolicyFs };
@@ -43,8 +44,8 @@ const TOOLSMITH_NEVER: readonly Capability[] = ["web", "push", "secrets"];
 const RANK: Record<Decision, number> = { allow: 0, default: 1, ask: 2, deny: 3 };
 const VERB: Record<Decision, string> = { allow: "may use", ask: "must ask the owner for", deny: "may not use", default: "" };
 
-/** The main session: no `agent_id` (a subagent or teammate always carries one). */
-export const isMainSession = (input: HookInput) => input.agent_id === undefined || input.agent_id === null;
+/** The main session: no `agent_id`, or an empty one (a subagent or teammate always carries one). */
+export const isMainSession = (input: HookInput) => input.agent_id === undefined || input.agent_id === null || input.agent_id === "";
 
 /** The row whose owner cells apply: the agent's own when it has one, else main (main session) or unknown. */
 export function selectRow(input: HookInput, snap: PolicySnapshot): string {
@@ -88,7 +89,7 @@ function editsProtection(fs: PolicyFs, paths: string[], cwd: string | undefined,
 
 const pathsOf = (ti: Record<string, unknown>) => PATH_FIELDS.map((k) => ti[k]).filter((p): p is string => typeof p === "string");
 
-/** An Edit or Write to a store no agent writes: the owner's rules (`isBrainStore`), the toolbox (`isToolStore`). */
+/** An Edit or Write to a store no agent writes: the owner's rules (`isBrainStore`), the toolbox (`isToolStore`), the app's settings (`isAppConfig`). */
 const editsStore = (input: HookInput, tool: string, fs: PolicyFs, is: typeof isBrainStore): boolean =>
   Object.hasOwn(TOOL_CAP, tool) && TOOL_CAP[tool] === "edit" && isRecord(input.tool_input) && editsProtection(fs, pathsOf(input.tool_input), absDir(input.cwd), is);
 
@@ -188,7 +189,8 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   }
   const storeFs = onceRealpath(fs);
   if (editsStore(input, tool, storeFs, isBrainStore) || forgesOwnerRule(input, absDir(input.cwd))) return ownerRuleDeny(row); // agents and workers alike, every protection level (T-1152)
-  if (editsStore(input, tool, storeFs, isToolStore) || shellWritesStore(input, absDir(input.cwd))) return storeDeny(row); // the same for the toolbox (T-1434)
+  const kept = editsStore(input, tool, storeFs, isToolStore) ? "store" : editsStore(input, tool, storeFs, isAppConfig) ? "config" : shellWritesStore(input, absDir(input.cwd));
+  if (kept) return storeDeny(row, kept); // the same for the toolbox and the app's config.json (T-1434)
   const conn = connectionGuard(input, row, main, fs, env); // the owner's token list: every protection level, nothing lifts it
   if (conn) return conn;
   const full = fullSuiteDeny(input, row, fs, env); // the owner's rule: the full suite runs only in CI or on their order (test --full)
@@ -196,14 +198,14 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const scope = briefScopeDeny(input, row); // the owner's rule: a testing brief names its scope (tests stay on the changed feature)
   if (scope) return scope;
   if (!main && writesByShell(input)) return workerWriteDeny(row); // after the specific guards, so their rule names win
-  const toolbox = judgeToolbox(input, main, fs); // who may start which tool, every protection level
+  const toolbox = judgeToolbox(input, main, fs, env); // who may start which tool, every protection level
   if (toolbox && "deny" in toolbox) return { decision: "deny", row, cap: null, rule: toolbox.rule, reason: toolbox.deny };
   let caps: Capability[];
   try {
     caps = touches(input, snap, fs);
-    if (row === "toolsmith") {
-      const never = fetchesWeb(input) ? "web" : TOOLSMITH_NEVER.find((c) => caps.includes(c));
-      if (never) return { decision: "deny", row, cap: never, rule: `role:${row}.${never}`, reason: `claude-manager: the toolsmith never uses ${never}: it only writes small tools from what is in the project. Go on without it, or report the need to your manager.` };
+    if (row === "toolsmith" || (!main && input.agent_type === "toolsmith")) { // the row is missing while the role is disabled or nothing is compiled
+      const never = TOOLSMITH_NEVER.find((c) => caps.includes(c)) ?? (fetchesWeb(input) ? "web" : null);
+      if (never) return { decision: "deny", row, cap: never, rule: `role:toolsmith.${never}`, reason: `claude-manager: the toolsmith never uses ${never}: it only writes small tools from what is in the project. Go on without it, or report the need to your manager.` };
     }
     if (toolbox) caps.push(...toolbox.caps); // the tool's declared reach on top of the caller's own shell
   } catch (err) {

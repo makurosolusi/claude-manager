@@ -4,10 +4,11 @@ import { TITLE_RANK } from "../server/chat.title.ts";
 import { answerSending, answerUnderway, moveOpenWork, openWorkOf, type OpenWork } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { withoutKeptMark } from "./host.condense.ts";
+import { stillWorks } from "./host.condenser.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
-// `recover { how: "next" }` (P10): a chat whose memory is nearly full goes on in a new one. The hand-over is the app's takeover turn
+// `recover { how: "next" }` (P10): the owner moves a chat on to a new one, by his click only. The hand-over is the app's takeover turn
 // (project brain, last messages), the one turn it costs. Open requests, questions and unread messages move in one write, before that
 // turn; when anything fails, or the host dies before it, everything is put back and the new chat is removed.
 
@@ -39,9 +40,10 @@ export function openWorkNote(w: OpenWork): string {
 /** Why this chat can't go on elsewhere right now, in words for the owner; null = it can. */
 function notNow({ reg, db }: NextDeps, rec: ManagerRecord): string | null {
   if (rec.mode !== "chat" || rec.unattended) return "Only a chat can go on in a new chat.";
-  const running = reg.workNow(rec.id).shells.length > 0 || reg.workerList(rec.id).some((w) => w.status === "running" || w.status === "stopping");
   // A chat without a process does nothing; one with a process must be done with everything, or it would be done twice.
-  if (running || reg.approvalsOf(rec.id).length || (rec.pid !== null && !reg.quietChild(rec.id)) || rec.resumeAt) return "It is still working. Go on in a new chat when it is done.";
+  // One parked until a connection answers can be left: nothing of it runs meanwhile.
+  const due = rec.resumeAt && rec.exit?.reason !== "connection";
+  if (stillWorks(reg, rec.id) || reg.approvalsOf(rec.id).length || (rec.pid !== null && !reg.quietChild(rec.id)) || due) return "It is still working. Go on in a new chat when it is done.";
   if (answerUnderway(db, rec.id)) return ANSWER_UNDERWAY;
   return rec.noteImages?.length ? "A message with pictures still waits for it. Resume this chat first." : null;
 }
@@ -72,11 +74,11 @@ async function retire({ reg, log }: NextDeps, id: string): Promise<void> {
 /**
  * At start, before anything is sent: a hand-over the last host died in. The new chat was told (it works, or has a conversation): it is
  * finished. It was not: requests and questions go back, and the new chat goes.
- * From here on the registry can also move a chat that got too long by itself, and has the task store at hand for it (host.condense.ts).
+ * From here on the registry has the task store at hand for condensing (host.condense.ts).
  */
 export async function settleHandOvers(d: NextDeps): Promise<void> {
   const { reg, db, log } = d;
-  reg.useDesk({ db, next: (id) => goOnInNew(d, id) });
+  reg.useDesk({ db });
   for (const fresh of reg.list().filter((m) => m.takesOver)) {
     try {
       const old = reg.list().find((m) => m.id === fresh.takesOver);

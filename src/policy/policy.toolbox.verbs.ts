@@ -2,11 +2,11 @@ import { join } from "node:path";
 import { ID_RE, toolDir } from "../toolbox/store.paths.ts";
 import type { ToolboxReach } from "../toolbox/store.types.ts";
 import type { PermitVerb } from "../toolbox/toolbox.permit.ts";
-import { baseName, shellCalls } from "./policy.shell.ts";
-import type { Capability, HookInput, PolicyFs } from "./policy.types.ts";
+import type { Capability, PolicyFs } from "./policy.types.ts";
 
-// The toolbox verbs that judge or ask for a tool (`review`, `need`), and what they share with run and test.
-// Hook fast path: light imports only.
+// The toolbox verbs that judge or ask for a tool (`review`, `need`), and what they share with run and test. Limits: a
+// refused permit may be used by another agent with exactly the same words and folder within its short life; a brief or a
+// lesson can still steer a reviewer. Hook fast path: light imports only.
 
 export interface ToolPermitFacts { verb: PermitVerb; words: string[]; id?: string; version?: number; sha256?: string; reach?: ToolboxReach }
 export type ToolVerdict = { deny: string; rule: string } | { caps: Capability[]; permit?: ToolPermitFacts };
@@ -77,15 +77,4 @@ export function judgeReview(words: string[], fs: PolicyFs): ToolVerdict {
 export function judgeNeed(words: string[]): ToolVerdict {
   if (words.length !== 2 || !words[1]) return refuse("usage", "use `claude-manager tools need \"<words>\"`.");
   return { caps: [], permit: { verb: "need", words } };
-}
-
-/** Programs whose only job is to talk to a server. Seen in the command's words only: a script that does it is not seen. */
-const FETCHERS = /^(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
-
-/** True when a shell command starts a network client, which carries no `web` cap of its own. */
-export function fetchesWeb(input: HookInput): boolean {
-  const { command } = record(input.tool_input);
-  const tool = String(input.tool_name);
-  if (!["Bash", "Monitor", "PowerShell"].includes(tool) || typeof command !== "string") return false;
-  return shellCalls(command, tool === "PowerShell" ? "ps" : "sh").some((c) => FETCHERS.test(baseName(c.argv[0] ?? "")));
 }

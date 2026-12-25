@@ -1,15 +1,18 @@
 import { agentMayPublish, type Config } from "../config/config.store.ts";
 import type { Caller } from "../control/control.caller.ts";
+import { PRESET_ROLES, type Role } from "../roles/roles.presets.ts";
+import { allRoles } from "../roles/roles.registry.ts";
 import { effectivePolicy } from "./policy.effective.ts";
 import { CAPABILITIES, GUARDED_CAPS, UNKNOWN_ROW } from "./policy.presets.ts";
 import { conflict, migratePolicy } from "./policy.service.ts";
+import { ONLY_ROLE } from "./policy.toolbox.ts";
 import type { Capability, Decision, PolicyConfig } from "./policy.types.ts";
 import { modeOf } from "./preset.builtin.ts";
 import { userDefaultMode } from "./preset.settings.ts";
 import { assertAgentSleep } from "./sleep.authority.ts";
 
-// The one check on giving agents more rights, run by `applyPolicy` and `applyConfig` for every route (CLI,
-// API, MCP, presets, undo, roles).
+// The one check on giving agents more rights, or on changing the two agents that judge shared tools, run by `applyPolicy`
+// and `applyConfig` for every route (CLI, API, MCP, presets, undo, roles, hires).
 // Limit: the dashboard's HTTP API has no caller, so a same-user process that fetches the page's token and calls it directly
 // passes as the owner, as one that fakes a terminal or edits config.json does. Nothing here can tell them apart; with
 // protection on, the hook asks about such calls (`changesProtection`).
@@ -54,6 +57,24 @@ async function loosened(before: Config, next: Config): Promise<string[]> {
   return [...fresh];
 }
 
+/** What of a role is not its definition: which model runs it and how it looks in the app. */
+const NOT_DEFINITION = ["tier", "model", "effort", "icon", "source", "disabled"];
+
+/**
+ * The parts of the reviewer's and toolsmith's definitions that `next` changes to anything but the built-in. The install
+ * records whatever it renders as ours (policy.toolbox.roles.ts), so this is where a change to who judges tools is caught.
+ */
+function judgesChanged(before: Config, next: Config): string[] {
+  const partsOf = (roles: Role[], name: string) => ({ ...roles.find((r) => r.name === name) }) as Record<string, unknown>;
+  const [had, has] = [allRoles(before), allRoles(next)];
+  return Object.values(ONLY_ROLE).sort().flatMap((name) => {
+    const [was, now, builtIn] = [partsOf(had, name), partsOf(has, name), partsOf(PRESET_ROLES, name)];
+    return [...new Set([...Object.keys(was), ...Object.keys(now)])]
+      .filter((k) => !NOT_DEFINITION.includes(k) && !Bun.deepEquals(now[k], was[k]) && !Bun.deepEquals(now[k], builtIn[k]))
+      .map((k) => `${name} ${k}`);
+  });
+}
+
 /** 409 for an agent: `what` is the owner's alone. */
 export function ownerOnly(caller: Caller | undefined, what: string): void {
   if (caller?.agent) conflict(`Only the owner can do this: ${what}. Ask them.`);
@@ -87,9 +108,11 @@ function sleepChanged(before: Config, next: Config): boolean {
 export async function assertOwnerLoosens(before: Config, next: Config, caller: Caller | undefined, now = new Date()): Promise<void> {
   if (!caller) return;
   if (caller.agent && sleepChanged(before, next)) assertAgentSleep(before, next, caller, now);
-  const what = (await loosened(before, next)).join(", ");
+  const [rights, judges] = [await loosened(before, next), judgesChanged(before, next)];
+  const what = [...rights, ...judges].join(", ");
   if (!what || (!caller.agent && caller.confirmed === what)) return;
-  if (caller.agent) conflict(`Only the owner allows this: ${what}. Ask them to set it on the Protection page.`);
+  const page = [...(rights.length ? ["the Protection page"] : []), ...(judges.length ? ["the Team page"] : [])].join(" and ");
+  if (caller.agent) conflict(`Only the owner allows this: ${what}. Ask them to set it on ${page}.`);
   caller.needs = what;
-  conflict(`Not changed. This needs your yes in a terminal: ${what}. Run it in one, or set it on the Protection page.`);
+  conflict(`Not changed. This needs your yes in a terminal: ${what}. Run it in one, or set it on ${page}.`);
 }

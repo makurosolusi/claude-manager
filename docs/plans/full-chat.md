@@ -20,6 +20,7 @@ STATUS: DONE: design revised to the rule; his part is now "nothing". This replac
   1. condense and resend his message once;
   2. if that fails, move the chat itself with the existing hand-over (`src/host/chat.next.ts:84`), which puts everything back on failure;
   3. if that fails too, keep his message and retry at the next quiet moment.
+  Changed since (T-1492): step 2 is gone. The app never starts a chat by itself; after the last try it offers "Go on in a new chat" as one button.
 - **Failed idle condensing or missing items:** retried or repaired silently, logged for us, never shown to him.
 
 **Task changes**
