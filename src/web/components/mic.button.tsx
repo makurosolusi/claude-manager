@@ -53,7 +53,8 @@ export function TalkButton({ talk: { mic, noting, talking }, tip: idleTip }: { t
   return (
     <Tooltip side="top" content={tip}>
       <button type="button" data-focus-skip="" data-talk={recording ? "on" : mic.state === "sending" ? "sending" : "idle"} aria-label={label} title={label} aria-pressed={recording} aria-busy={busy || undefined} disabled={busy || ((talking || noting) && !recording)} onClick={mic.toggle}
-        className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg" : ""}`}>
+        // In a narrow message box the time goes under the stop icon, so recording takes no more width than the mic.
+        className={`${VOICE_BTN} gap-1 ${recording ? "bg-tone-danger-bg px-2 text-tone-danger-fg @max-[22rem]/box:flex-col @max-[22rem]/box:gap-0 @max-[22rem]/box:px-0" : ""}`}>
         {mic.state === "sending" ? <LoaderCircle aria-hidden className="size-4 animate-spin motion-reduce:animate-none" />
           : recording ? <Square aria-hidden className="size-3 fill-current" /> : <Mic aria-hidden className="size-4" />}
         {recording && <span className="text-xs tabular-nums" aria-live="off">{fmtClock(mic.elapsed)}</span>}
