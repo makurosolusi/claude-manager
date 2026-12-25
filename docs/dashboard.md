@@ -59,6 +59,18 @@ Research and plans are files in the project (`docs/research/` and `docs/plans/`)
 
 Beside **Board** and **List**, **Timeline** shows every top-level task in the same Gantt chart as **My requests** (table, sideways calendar in hours, days, weeks or months, steps under their task, today line; a list day by day on a narrow screen); pressing a task or a step opens it with its history. It belongs to the tab **All**, and in all projects it groups the tasks by project. The address keeps the view, so a link shows the same stretch.
 
+## What a manager is doing now
+
+Open the **Work board** from a chat (**Open Work board** in **More**, or `?board=1` in the chat link) to see what runs (the manager, workers, background commands, with time against the expected time), its tasks, what is still owed (unverified claims, unpushed commits, skipped checks, questions waiting on you) and the last closing card. When a turn ends, a card under the last reply says **Done**, **Done, N questions for you** or **Still open: N**. **Team › Managers › Work overview** (`#/managers/work`) lists every manager on this machine and on your remotes. `GET /api/managers/:id/board` returns the board.
+
+## Background commands
+
+Every background command in a chat (the chip above the composer, and its row on the Work board) is a button. It opens a drawer with the full command (copy button), folder, who started it and why, its task, start time, expected time and where that number came from, a progress bar when the command prints `[progress] 7/40`, and the live end of its output. The chip shows the progress and time left, or elapsed against expected, turns amber when the command is late and red when it is very late. **Stop command** (with a confirm) ends that command only, not the chat; it is for the owner, and a read-only dashboard hides it.
+
+## Restarting the engine
+
+`claude-manager host restart` (or **Restart engine** in the dashboard's System card) takes a few seconds. Running chats, their workers and background commands keep going: the new engine takes them over where the old one stopped. A terminal chat gets up to 60 s to go quiet, then it is cut and resumed with a note. The System card shows "Restarting…", then the result, and work lost above 0 is always shown. `install` and `update` restart the engine the same way, and the dashboard service too, unless terminals are open in the dashboard: then the dashboard restarts by itself once they are closed and nothing else is in use (a voice conversation, a recording, an upload, text being typed).
+
 ## Colours
 
 Colours carry meaning. Opus is blue, sonnet is orange, haiku is teal and fable is plum. Each role has its own colour and icon: preset roles are solid badges, while custom roles (person icon) and external agents such as `general-purpose`, `Explore` or `fork` (bot icon) are outlined. The Kind column in By role says which is which (preset, custom or external). Status, cache hit rate, context level and stop reason have colours too.
@@ -80,7 +92,7 @@ The tables share one toolkit:
 
 The range picker sets the time window for each page: `24h`, `7d`, `30d` (default), `90d` or `all`. The picker sits in the top bar and shows only on pages that filter by time: Usage, Projects, Sessions, Roles, Protection and Activity (What happened only). The range stays in the URL as you move between pages, and changing it resets the page number.
 
-Navigation is a sidebar in three groups: Work (Workspace, Browser, Inbox), Manage (Team, Schedule, Knowledge) and Insight (Activity, Usage, Devices), with Settings pinned at the foot. Items with several pages show them as tabs in a strip above the page: Team (Managers, Agents, Divisions, Tools, plus a Hire button for the Market), Schedule (Reminders, Jobs), Knowledge (Notes, Memory), Usage (Overview, Projects, Sessions) and Devices (Machine, Remotes). The Remotes tab appears only when you have a remote; Inbox is one page and always there. The Inbox badge counts conversations that need you, the Team badge what waits for you there and the Schedule badge reminders that are due. Opening the dashboard (`#/`) lands on Workspace, and every old page address still works. From the terminal, `claude-manager open team|inbox|schedule|knowledge|activity|usage|devices|hire` opens the matching page, and `open contacts|messages|telegram|feedback` a part of the Inbox. It is 240 px wide on large screens and collapses to a 56 px icon rail with the toggle at its foot (the choice is stored in your browser); between 1024 and 1279 px it is always the rail. Below 1024 px a menu button opens the same links in a drawer; its badge mirrors the Needs-you count. The top bar also holds a breadcrumb, with a link to the parent on detail pages. The sidebar foot shows host and sync status and the theme switch. When the manager host is down or sync has stalled, a chip appears in the top bar.
+Navigation is a sidebar in three groups: Work (Workspace, Central, Tasks, My requests, Browser, Inbox), Manage (Team, Schedule, Knowledge) and Insight (Activity, Usage, Devices), with Settings pinned at the foot. Items with several pages show them as tabs in a strip above the page: Team (Managers, Agents, Divisions, Tools, plus a Hire button for the Market), Schedule (Reminders, Jobs), Knowledge (Notes, Memory), Usage (Overview, Projects, Sessions) and Devices (Machine, Remotes). The Remotes tab appears only when you have a remote; Inbox is one page and always there. The Inbox badge counts conversations that need you, the Team badge what waits for you there and the Schedule badge reminders that are due. Opening the dashboard (`#/`) lands on Workspace, and every old page address still works. From the terminal, `claude-manager open team|inbox|schedule|knowledge|activity|usage|devices|hire` opens the matching page, and `open contacts|messages|telegram|feedback` a part of the Inbox. It is 240 px wide on large screens and collapses to a 56 px icon rail with the toggle at its foot (the choice is stored in your browser); between 1024 and 1279 px it is always the rail. Below 1024 px a menu button opens the same links in a drawer; its badge mirrors the Needs-you count. The top bar also holds a breadcrumb, with a link to the parent on detail pages. The sidebar foot shows host and sync status and the theme switch. When the manager host is down or sync has stalled, a chip appears in the top bar.
 
 Page state lives in the URL hash, so a reload or a shared link keeps the same view: range, search, filters, group, sort, page and page size. Default values are left out of the URL.
 
@@ -130,9 +142,9 @@ The panel beside the chat at `#/workspace` has five tabs: Files, Editor, Changes
 
 ## Screenshots
 
-| Home | Home on a phone |
+| Workspace | On a phone |
 |---|---|
-| ![Home with the box to tell a manager, what needs you and one card per manager](../README_ASSETS/home.png) | <img src="../README_ASSETS/home-mobile.png" alt="Home on a phone-sized screen" width="280"> |
+| ![Workspace with a manager chat and what needs you](../README_ASSETS/home.png) | <img src="../README_ASSETS/home-mobile.png" alt="The dashboard on a phone-sized screen" width="280"> |
 | **Manager, Team tab** | **Agents** |
 | ![Manager page with its team of workers next to the chat](../README_ASSETS/manager-team.png) | ![Agents page with a card per agent and one tab per owner](../README_ASSETS/agents.png) |
 | **Protection presets** | **Logs** |
