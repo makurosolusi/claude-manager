@@ -1,6 +1,6 @@
 # Tools: an audit page and a shared toolbox (T-1434)
 
-Designed by the architect, decided by the manager on 2026-12-25. Nothing here was run yet.
+Designed by the architect, decided by the manager on 2026-12-25. Phase 1 and the store are on main; the runner is being fixed after its security review.
 
 ## What the owner asked
 He cannot see or audit the tools his agents have. He wants a page that groups them by function and shows new ones, and tools that agents can make, update and retire for every project without waiting for a release, looked after by a built-in agent. Nothing hidden: what a tool does, who normally uses it, its whole history. A tool becomes a product default only after a deep review by this project's manager.
@@ -15,7 +15,9 @@ He cannot see or audit the tools his agents have. He wants a page that groups th
   - Network access counts as "send out". Changing project files counts as "delete", because the system cannot tell them apart.
   - A new version asks again only when it reaches further than what he approved; until then the approved version stays live.
   - Where a computer cannot confine a script (Windows, Linux without `bwrap`), every tool counts as risky and needs his yes. This follows from his rule; he is not asked again.
-- **Reach is never the author's word alone:** the union of the declaration, a scan of the code and the reviewer's own list, and the runner grants only that set.
+- **Reach is what the operating system enforces.** The runner grants exactly what the version declares, and the owner is asked by that. The scan and the reviewer look for more than is declared; then the tool goes back to its author, not to the owner. (Changed 2026-12-25: asking by the scan's guess would trouble him over harmless tools that merely start another program.)
+- **A tool with network names its sites** (2026-12-25, after the security review). It reaches those and nothing else: no other site, no other device on the home network, no server on this computer. "Any site" is not offered; a tool that needs another site is a new version, and that asks again.
+- **A yes covers what he was shown.** Running without confinement needs a yes that said so, for that exact content, drafts included.
 - **Delete is an archive** that can be undone. Every change is a new version; going back is one click.
 
 ## Phase 1: the audit page
@@ -108,14 +110,30 @@ What follows from it:
 - **Linux with `bwrap` is not tried** (none here). The self-check decides there; CI should prove it.
 - Opening another app was refused in a weak way ("Unable to find application"); the self-check must not open one.
 
-### Build
-Then `src/toolbox/` (store, runner, confinement, scan), `src/commands/tools.command.ts`, reach in the policy hook, the store path among the protected files. Drafts only, used in the project where they were born.
+### After the security review (2026-12-25)
+The first runner let a tool read typing in other terminals, reach servers on this computer through `::ffff:127.0.0.1`, leave a process behind, and read the environment of other programs. Changes:
+- **Network only through our own proxy.** The host opens one per run on a random port with a one-run password (`HTTP_PROXY`, `HTTPS_PROXY`). The sandbox allows a connection to that port and nothing else, no DNS either. The proxy accepts the declared hosts only (exact name, port 443 unless `host:port` is declared), looks the name up itself, refuses private, loopback, link-local and own addresses, and connects to the address it checked.
+- `/dev`: only `null`, `zero`, `random`, `urandom`, `tty`, `fd`.
+- **Nothing survives a run.** After the process group is killed the host looks for processes that still carry this run's profile and kills each one by pid. Never `kill(-1)`: it would end the owner's programs if the check were wrong.
+- The work and project folders themselves cannot be replaced or moved, nor a folder that holds a locked name. The target of a locked link is locked too. Names match the way the file system folds letters.
+- A sandbox that never started is "refused", never "ran". The self-check also tries a secret name, a locked name, a terminal and the proxy.
+- **Known limit:** on macOS any process of this user can read the arguments and environment of others, and no profile stops it. A tool without network can only show it to the agent that called it, which could read it with its own shell; the host masks secret-looking values in the output. A tool with network could send it to its declared site, so the approval says so. A separate user account would close it but needs an administrator's setup; not done.
+- Linux: a tool with network is refused until this is tried there.
+
+### Build: commands, host, guard
+- **Commands:** `tools list|show|runs` are free. `tools run|test|propose` go to the host with a **one-use permit** the hook writes after it allowed exactly that command (`toolbox/.permits/<uuid>.json`: who, verb, version, hash, reach, hash of the arguments; valid 1 h, claimed by an atomic rename). The command line cannot prove who called it; the hook can. A crashed hook writes none, so nothing runs.
+- **The guard** (`src/policy/policy.toolbox.ts`) accepts one plain command of bare words and simple quotes; any other form of a gated verb is refused with "run it as a command of its own". It adds the tool's reach to the caller's: change = edit and delete, network = web, secrets = secrets. Only `toolsmith` proposes, only `reviewer` judges; approve, share, archive and restore are never an agent's.
+- **The host** (`src/toolbox/toolbox.host.ts`) runs from a private copy whose hash it just checked; 4 runs at once, 2 per chat, 600 s, 24 KB per stream, secrets masked, output marked as data. A closed connection ends the run. Each run leaves a start and an end line in `toolbox/runs.jsonl`, and the page shows them.
+- **The store is never written by an agent**, at every protection level. `/api/tools` joins the owner-only routes.
+- A "no" from the owner holds for the same content under a new version number.
+- A tool that needs a secret is refused until phase 3.
+- Order: runner fixed and reviewed again, the permit file, host with commands and guard in parallel, then the page. Drafts only, used in the project where they were born.
 
 A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
 ```ts
 // tool.json
 { v: 1, id, version, purpose: { en, id }, group, usedBy: string[], args, timeoutS,
-  reach: { project: "none" | "read" | "change", network: boolean, hosts: string[], secrets: string[] } }
+  reach: { project: "none" | "read" | "change", network: boolean, hosts: string[] /* at least one when network */, secrets: string[] } }
 // history.jsonl, append-only: created tested reviewed approved shared rolled-back archived restored candidate
 { at, id, version, event, by: { agentType, managerId, device }, project, why, sha256, reach, ok? }
 ```
@@ -130,10 +148,10 @@ Do not block it now: unique ids, content hashes, no absolute paths, a device id 
 | Threat | Answer |
 |---|---|
 | A web page talks a worker into planting a tool | Needs are words only; only `toolsmith` may propose and only `reviewer` may judge, by `agent_type` in the hook |
-| The author plays down the reach | The runner blocks it; scan and reviewer only widen |
+| The author plays down the reach | The runner blocks everything not declared; scan and reviewer send it back |
 | A tool does more than its agent may | Its reach is added to the caller's capabilities; the strictest cell wins |
 | Code changed after the review | Verdict and approval are tied to the SHA-256; `run` refuses a mismatch |
 | A secret or client data inside | The market scrub refuses secrets, home paths and emails; the reviewer checks for client names |
 | A tool's output carries orders | Capped and labelled as data; reduced, not removed |
 
-Not enforceable, said on the page: another script of the same user account could forge a record; only network on or off is enforced, not single hosts, so the approval says "can send anything it can read".
+Not enforceable, said on the page: another script of the same user account could forge a record or a permit. A tool with network can send anything it can read to its named sites, and that includes what other programs of this user show in their environment; the approval says so.

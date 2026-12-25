@@ -204,9 +204,10 @@ export const TOPICS: Record<string, Topic> = {
     text: [
       "It runs on this machine only, unless the owner binds another address and pairs a device.",
       "`claude-manager open --app` shows it as an app, without browser bars; Settings › General › Install app puts it in the Dock or taskbar.",
+      "The owner's browser may be closed or asleep while work goes on; voice, video and recording in it stop then. Before you call silence, a cut recording or a slow page a fault, read the app_read tool, op windows.list, input {\"since\":\"24h\"}. It says when, never why. It also names single windows: the laptop's can be closed while another stays open.",
     ],
-    commands: ["open", "dashboard", "service install", "service status", "devices pair"],
-    aliases: ["web", "ui", "service", "phone", "dasbor", "open", "buka", "page"],
+    commands: ["open", "dashboard", "service install", "service status", "devices pair", "app read"],
+    aliases: ["web", "ui", "service", "phone", "dasbor", "open", "buka", "page", "window", "disconnected", "jendela", "terputus"],
   },
   usage: {
     summary: "Tokens and cost: run the command, answer with its numbers",

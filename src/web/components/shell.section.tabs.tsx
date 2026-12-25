@@ -1,5 +1,6 @@
 import { NeedsBadge } from "@/components/needs.badge.tsx";
 import { DueBadge } from "@/components/reminders.badge.tsx";
+import { ToolsTabNote, TOOLS_PATH } from "@/components/tools.tab.note.tsx";
 import { cn } from "@/lib/cn.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
@@ -38,6 +39,7 @@ export function SectionTabs({ path, range, tick }: { path: string; range: Range;
             className={cn(LINK, "rounded-t-md", here ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
             {t.label}
             {i === 0 && <TabBadge item={item} tick={tick} />}
+            {t.path === TOOLS_PATH && <ToolsTabNote tick={tick} />}
           </a>
         );
       })}

@@ -5,7 +5,7 @@ import { join } from "node:path";
 const ROOT = join(import.meta.dir, "..");
 /** First words after the product name that are prose, not a command. ponytail: a word list; add one when a message trips it. */
 const PROSE = /^(?:is|isn|does|did|by|closed|exited|restart|was|has|will|can|settings|asks|installs|host is|host did|host closed|host pid|host must|host exited|host restart|host \(|host\b.*\$\{path|process|maps|keep|on|and|as|at|for|call|command|did|from|wrote|verifies|internals|leftovers|dashboards|here|managers|permissions|mod|brain:|brain v1)\b/;
-const VARS: Record<string, string> = { scope: "user", tier: "<tier>", row: "<row>", r: "<row>", cap: "<capability>", id: "<id>", name: "<name>" };
+const VARS: Record<string, string> = { scope: "user", tier: "<tier>", row: "<row>", r: "<row>", cap: "<capability>", id: "<id>", name: "<name>", short: ' --label "<short name>"', "LANGUAGE_NAMES[reads]": "Indonesian" };
 
 const vars = (s: string) => s.replace(/\$\{([^}]*)\}|\{([a-z]\w*\.\w+|tier)\}/g, (_, a: string | undefined, b: string | undefined) => {
   const name = (a ?? b)!.split(".").at(-1)!;

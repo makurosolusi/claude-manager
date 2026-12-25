@@ -61,6 +61,7 @@ import { jobsModule } from "./jobs.api.ts";
 import { tasksModule } from "./tasks.api.ts";
 import { needsModule } from "./needs.api.ts";
 import { sinceModule } from "./since.api.ts";
+import { windowsModule } from "./windows.api.ts";
 import { habitsModule } from "./habits.api.ts";
 import { tokenSaverModule } from "./token.saver.api.ts";
 import { notesModule } from "./notes.api.ts";
@@ -97,6 +98,7 @@ import { previewModule } from "./workspace.preview.api.ts";
 import { shellsModule } from "./workspace.shells.api.ts";
 import { sidebarModule } from "./workspace.sidebar.api.ts";
 import { whatsnewModule } from "./whatsnew.api.ts";
+import { toolsModule } from "./tools.api.ts";
 import { chatsModule } from "./workspace.chats.api.ts";
 import { worktreeModule } from "./workspace.worktree.api.ts";
 import { cleanModule } from "./workspace.clean.api.ts";
@@ -149,6 +151,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   needsModule, // /api/needs[/answer|undo|snooze|finish] (own prefix, no overlap)
   sinceModule, // /api/since[/now|/seen|/summary] (own prefix, no overlap)
+  windowsModule, // /api/windows (exact path, read-only)
   tokenSaverModule, // /api/habits/saver[/undo] (exact paths); before the habits module, whose prefix would match first
   habitsModule, // /api/habits[/rules|/act]
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)
@@ -201,6 +204,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   updateRunModule, // /api/update/run (exact path; POST starts the update, this computer or its ssh tunnel only)
   rebindModule, // /api/dashboard/rebind and /api/dashboard/rebind/confirm (exact paths)
   whatsnewModule, // /api/whatsnew, /api/whatsnew/seen and /api/whatsnew/media/:name (own prefix, no overlap)
+  toolsModule, // /api/tools{,/use,/recent,/seen} (own prefix, no overlap)
   workspaceModule, // /api/workspace/{roots,upload,history} (exact paths, no overlap)
   filesModule, // /api/workspace/files/* (own prefix, no overlap)
   filesServeModule, // /api/files/{serve,exists} (exact paths; serve also answers HEAD)

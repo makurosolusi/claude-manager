@@ -53,7 +53,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 test("nav has 12 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
     ["Work", [["Workspace"], ["Central"], ["Tasks"], ["My requests"], ["Browser"], ["Inbox"]]],
-    ["Manage", [["Team", "Managers", "Agents", "Divisions"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
+    ["Manage", [["Team", "Managers", "Agents", "Divisions", "Tools"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(12);
@@ -129,7 +129,7 @@ test("an Indonesian owner reads the tabs, the strip link and the crumbs in Indon
   setCurrentLang("id");
   try {
     const items = NAV_GROUPS.flatMap((g) => g.items);
-    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Manager", "Agent", "Divisi", "Pengingat", "Tugas terjadwal", "Catatan", "Ingatan","Ringkasan", "Proyek", "Sesi", "Komputer", "Jarak jauh"]);
+    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Manager", "Agent", "Divisi", "Alat", "Pengingat", "Tugas terjadwal", "Catatan", "Ingatan","Ringkasan", "Proyek", "Sesi", "Komputer", "Jarak jauh"]);
     expect(items.find((i) => i.path === "/machine")!.action!.label).toBe("Hubungkan perangkat");
     expect(crumbs("/jobs/j1")).toEqual([{ label: "Tugas terjadwal", path: "/jobs" }, { label: "j1" }]);
     expect(crumbs("/faces")).toEqual([{ label: "Wajah bot" }]);

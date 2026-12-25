@@ -1,0 +1,99 @@
+import { useState } from "react";
+import { ChevronRight } from "lucide-react";
+import { FaceStack } from "@/components/face.stack.tsx";
+import { GroupIcon, NewMark, ReachChips } from "@/components/tools.chips.tsx";
+import { SkeletonBar } from "@/components/ui/skeleton.tsx";
+import type { ToolRow } from "../../tools/tools.types.ts";
+import { cn } from "@/lib/cn.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { isSkill, purposeOf, sectionOf, toolSections, toolTitle, useLine, whoName, type ToolSection, type UseMap } from "@/lib/tools.view.ts";
+import { TOOLS_SAY } from "@/lib/tools.words.ts";
+
+interface Props {
+  rows: ToolRow[];
+  use: UseMap;
+  /** Use did not load: rows say so in place of a number. */
+  useFailed: boolean;
+  now: number;
+  hrefOf: (name: string) => string;
+}
+
+/** Who really used it and how often. The room is reserved while use loads, so nothing moves when it arrives. */
+function RowUse({ row, use, useFailed, now }: { row: ToolRow } & Pick<Props, "use" | "useFailed" | "now">) {
+  const say = TOOLS_SAY();
+  const agents = use?.get(row.name)?.byAgent ?? [];
+  return (
+    <div className="flex min-h-14 flex-col justify-center gap-1 @3xl:items-end">
+      <div className="flex h-6 items-center">
+        {agents.length > 0 && <span className="relative z-10"><FaceStack label={say.usedBy} bots={agents.map((a) => ({ name: whoName(a.name) }))} /></span>}
+      </div>
+      <p className="min-h-4 text-xs text-muted-foreground @3xl:text-right">
+        {isSkill(row) ? say.skillUse : use ? useLine(use, row.name, now) : useFailed ? say.useUnknown : <SkeletonBar className="h-3 w-32" />}
+      </p>
+    </div>
+  );
+}
+
+function Row({ row, hrefOf, ...use }: { row: ToolRow } & Omit<Props, "rows">) {
+  const say = TOOLS_SAY();
+  return (
+    <li className="relative grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-2 px-3 py-3 hover:bg-muted/40 @3xl:grid-cols-[auto_minmax(0,1fr)_13rem_14rem] @3xl:items-center">
+      <GroupIcon group={sectionOf(row)} />
+      <div className="flex min-w-0 flex-col gap-0.5">
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          {/* The link's ::after covers the row, so the whole row opens the tool; the faces sit above it. */}
+          <a href={hrefOf(row.name)} aria-haspopup="dialog"
+            className="min-w-0 rounded-sm text-xs font-semibold break-words text-muted-foreground outline-hidden after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-solid focus-visible:after:outline-ring">
+            {toolTitle(row.name)}
+          </a>
+          {row.isNew && <NewMark />}
+          {row.server && <span className="text-xs text-muted-foreground">{say.fromServer(row.server)}</span>}
+        </p>
+        {/* A skill's own description can run long; the panel shows all of it. */}
+        <p className={cn("text-sm text-pretty text-foreground", isSkill(row) && "line-clamp-3")}>{purposeOf(row)}</p>
+      </div>
+      <ReachChips reach={row.reach} className="col-start-2 @3xl:col-start-auto" />
+      <div className="col-start-2 @3xl:col-start-auto">
+        <RowUse row={row} {...use} />
+      </div>
+    </li>
+  );
+}
+
+function Section({ section, open, onToggle, ...rest }: { section: ToolSection; open: boolean; onToggle: () => void } & Omit<Props, "rows">) {
+  const say = TOOLS_SAY();
+  const [title, what] = section.id === "undescribed" ? [say.notDescribedTitle, say.notDescribedWhat] : say.groups[section.id];
+  const id = `tools-${section.id}`;
+  return (
+    <section aria-labelledby={`${id}-h`} className="overflow-clip rounded-lg border bg-card">
+      <h2 id={`${id}-h`} className="text-sm font-semibold">
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle}
+          className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left outline-hidden hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring">
+          <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
+          <span className="flex min-w-0 flex-1 flex-col">
+            <span>{title} <span className="ml-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground tabular-nums">{fmtInt(section.rows.length)}</span></span>
+            <span className="text-xs font-normal text-muted-foreground">{what}</span>
+          </span>
+        </button>
+      </h2>
+      <ul id={id} hidden={!open} className="divide-y border-t">
+        {section.rows.map((r) => <Row key={r.name} row={r} {...rest} />)}
+      </ul>
+    </section>
+  );
+}
+
+/** The tools by what they are for; every section starts open and can be folded. */
+export function ToolsList({ rows, ...rest }: Props) {
+  const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => setClosed((c) => {
+    const next = new Set(c);
+    if (!next.delete(id)) next.add(id);
+    return next;
+  });
+  return (
+    <div className="@container flex min-w-0 flex-col gap-3">
+      {toolSections(rows).map((s) => <Section key={s.id} section={s} open={!closed.has(s.id)} onToggle={() => toggle(s.id)} {...rest} />)}
+    </div>
+  );
+}

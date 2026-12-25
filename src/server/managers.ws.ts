@@ -11,6 +11,8 @@ import { onBump, versions } from "./topics.ts";
 import { SHELL_FRAMES, TERM_FRAMES, WS_CLOSE, type BrowserFrame, type ClientFrame, type ShellFrame, type TermFrame } from "./managers.types.ts";
 import { createShellFrames } from "./workspace.shells.api.ts";
 import { isTunnelOrigin, isTunnelRequest, LOCAL_HOSTS, type WriteSession } from "./write.guard.ts";
+import { PING_MS, windowKind } from "../windows/windows.rules.ts";
+import { createWindowRecorder, type RecorderDeps } from "../windows/windows.store.ts";
 
 export { MAX_BUFFERED_BYTES, RESUBSCRIBE_MAX_MS, RESUBSCRIBE_MIN_MS } from "./managers.hub.ts";
 export type { WsData } from "./managers.term.ts";
@@ -33,6 +35,7 @@ export interface HubOptions extends FeedOptions, Omit<TermOptions, "resubscribeM
   /** Project id (from /api/workspace/roots) to its real folder, for `fsub`; throws for an unknown id. */
   resolveRoot?: (id: string) => string;
   browser?: BrokerOptions; // broker timings and wiring (tests inject the fake agent-browser)
+  windows?: RecorderDeps & { pingMs?: number }; // the record of connected windows (tests inject a clock)
 }
 
 const fail = (status: number, error: string) => Response.json({ error }, { status });
@@ -83,6 +86,13 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     }
   }, opts.revokeCheckMs ?? REVOKE_CHECK_MS);
 
+  const windows = createWindowRecorder(opts.windows);
+  // A closed laptop says nothing: the pong to this ping is the sign of life, no timer in the page.
+  const windowTimer = setInterval(() => {
+    windows.flush();
+    for (const ws of sockets) if (ws.data.hello && ws.data.window) ws.ping();
+  }, opts.windows?.pingMs ?? PING_MS);
+
   let burst: ReturnType<typeof setTimeout> | null = null;
   const offBump = onBump(() => {
     burst ??= setTimeout(() => {
@@ -106,7 +116,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
     const { loopback } = requestInfo(req);
     if (!loopback && !device) return fail(HTTP.unauthorized, "pair this device first");
     const by = loopback ? "loopback" : device!.id;
-    const data: WsData = { deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
+    const window = windowKind(req.headers.get("user-agent"), hostOf(req), device?.name);
+    const data: WsData = { window, deviceId: device?.id ?? null, by, keyboard: keyboardIdOf(by), hello: false, subs: new Set(), tsubs: new Set(), holders: new Map(), helloTimer: null };
     return server.upgrade(req, { data }) ? undefined : fail(HTTP.badRequest, "expected a WebSocket upgrade");
   }
 
@@ -121,10 +132,12 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
         if (frame?.type !== "hello" || !tokenOk(frame.token, session.token)) return ws.close(WS_CLOSE.badHello, "invalid hello");
         ws.data.hello = true;
         clearTimeout(ws.data.helloTimer!);
+        windows.heard(ws.data.window, true);
         if (!(session.readOnly || session.token === null)) feeds.watchVoice(ws);
         send(ws, { type: "ready", you: ws.data.keyboard });
         return send(ws, { type: "changed", ...versions() });
       }
+      windows.heard(ws.data.window);
       if (!frame) return send(ws, { type: "error", error: "frames must be JSON objects with a type" });
       if (frame.type === "ping") return send(ws, { type: "pong" });
       if (frame.type === "hello") return;
@@ -140,6 +153,9 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       if (feed.type === "sub" || feed.type === "subscribe") return ws.data.subs.has(feed.id) ? undefined : feeds.join(feed.id, ws);
       if (feed.type === "unsub" || feed.type === "unsubscribe") return feeds.leave(feed.id, ws);
       send(ws, { type: "error", error: `unknown frame type "${(feed as { type: string }).type}"` });
+    },
+    pong(ws) {
+      if (ws.data.hello) windows.heard(ws.data.window);
     },
     close(ws) {
       sockets.delete(ws);
@@ -163,6 +179,8 @@ export function createManagersHub(session: WriteSession, port: number, opts: Hub
       offBump();
       if (burst) clearTimeout(burst);
       clearInterval(revokeTimer);
+      clearInterval(windowTimer);
+      windows.flush();
       feeds.stop();
       terms.stop();
       shellFrames.stop();

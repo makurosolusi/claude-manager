@@ -67,7 +67,7 @@ export const FEATURES: Feature[] = [
     line: () => "Hire agents: `claude-manager market search <query>`." },
   { id: "divisions", words: ["divisi", "division", "pindah divisi", "switch division", "tim"], commands: ["divisions"], pages: ["/divisions"],
     line: () => "Divisions: `claude-manager divisions list`; switch with the manager_switch_division tool." },
-  { id: "agents", words: ["agen", "agent", "role", "peran", "seo", "coder", "reviewer"], commands: ["agents", "roles", "hire", "fire"], pages: ["/agents", "/faces"],
+  { id: "agents", words: ["agen", "agent", "role", "peran", "seo", "coder", "reviewer", "tools", "alat"], commands: ["agents", "roles", "hire", "fire"], pages: ["/agents", "/faces", "/tools"],
     line: () => "Agents: `claude-manager agents list`; SEO is the Agent tool, subagent_type seo." },
   { id: "update", words: ["update", "perbarui", "versi", "version", "rilis", "release", "deploy", "doctor", "periksa", "service", "layanan", "apa yang baru", "whats new"], commands: ["doctor", "update", "service", "whatsnew"], pages: ["/whatsnew"],
     line: () => "Health, version: `claude-manager doctor`. Update, release (releaser agent) only on the owner's order." },
