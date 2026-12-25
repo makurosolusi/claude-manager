@@ -4,7 +4,7 @@ import type { RequestDecision, RequestRow, RequestState } from "../../tasks/requ
 import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
-import { DAY_MS, type Sentence } from "./requests.smart.ts";
+import { DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
 import { dayOf } from "./requests.store.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -212,17 +212,19 @@ export function askedText(at: number, now: number): string {
 export function sentenceText(row: RequestRow, kind: Sentence): string {
   const t = REQUEST_WORDS();
   const say = t.sentence;
-  const step = row.next?.what ?? null;
+  // A step named like its request says nothing the row's name does not.
+  const fresh = (what: string | null | undefined): string | null => (what && ![row.title, row.label].some((name) => name && repeats(what, name)) ? what : null);
+  const step = fresh(row.next?.what);
   const by = (what: string) => (row.decision ? `${what}, ${t.by[row.decision.by]}` : what);
   switch (kind) {
     case "waiting": return say.waiting(step);
-    case "stuck": return say.stuck(step ?? (row.last?.say?.key === "stuck" ? (row.last.say.what ?? null) : null));
+    case "stuck": return say.stuck(step ?? (row.last?.say?.key === "stuck" ? fresh(row.last.say.what) : null));
     case "working": {
       const s = row.last?.say?.key === "started" ? row.last.say : null;
       const name = s?.who ?? "Helper";
-      return say.working(s ? (t.who[name as keyof typeof t.who] ?? name) : null, s?.what ?? null);
+      return say.working(s ? (t.who[name as keyof typeof t.who] ?? name) : null, fresh(s?.what));
     }
-    case "still": return say.still(row.last ? sayText(row.last, true) : null);
+    case "still": return say.still(row.last && fresh(row.last.say?.what ?? row.last.text) ? sayText(row.last, true) : null);
     case "checking": return say.checking(row.unverified);
     case "turn": return say.turn;
     case "paused": return say.paused;

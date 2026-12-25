@@ -102,7 +102,7 @@ describe("the filtered view", () => {
     load();
     const out = view();
     expect(out).toContain('role="group" aria-label="Filter requests"');
-    expect(text(out)).toStartWith("Needs you 1 Working 1 To check 1 More Up next 2 Put off 1 Done 40 Smart By date 4 still open from earlier days");
+    expect(text(out)).toStartWith("Needs you 1 Working 1 To check 1 More Up next 2 Put off 1 Done 40 Order Smart By date Smart By date 4 still open from earlier days");
     expect(text(out)).not.toContain("Left lying");
     expect(out).toMatch(/<div aria-hidden="true" class="[^"]*h-1 /);
   });

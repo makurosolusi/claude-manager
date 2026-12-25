@@ -1,7 +1,7 @@
 // The shared head and section headings of a smart list (docs/plans/smart-request-cards.md): a share bar, at most a few names with
 // counts that filter, the rest under "More", and a heading with its count. It knows nothing of requests or tasks.
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
+import { Check, ChevronRight } from "lucide-react";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -14,9 +14,17 @@ export interface SmartPart<K extends string> { key: K; label: string; count: num
 
 const CHIP = cn(TAP, "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs");
 const chip = (on: boolean) => cn(CHIP, on ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS);
+/** The head's touch areas reach over the bar above and the gap below, so the list starts close under it. */
+const NO_ROOM = "max-sm:py-0 pointer-coarse:py-0";
 
-/** Zero counts are left out, unless that one is pressed. Pressing the pressed one asks for all (null). */
-export function SmartHead<K extends string>({ label, shown, more, moreLabel, active, onPick, end }: {
+/** One of a few ways to show the list, the current one always marked. */
+export interface SmartChoice<V extends string> { label: string; value: V; options: readonly { value: V; label: string }[]; onPick: (value: V) => void }
+
+/**
+ * Zero counts are left out, unless that one is pressed. Pressing the pressed one asks for all (null). `choice` is a switch at the end of
+ * the line from 40rem and a group under "More" below that; the one not in use is `display: none`, so it is read once.
+ */
+export function SmartHead<K extends string, V extends string = string>({ label, shown, more, moreLabel, active, onPick, choice }: {
   label: string;
   /** The names always in view, each with the tone of its part of the bar. */
   shown: readonly (SmartPart<K> & { tone: ToneKey })[];
@@ -24,8 +32,7 @@ export function SmartHead<K extends string>({ label, shown, more, moreLabel, act
   moreLabel: string;
   active: K | null;
   onPick: (key: K | null) => void;
-  /** Sits at the end of the names' line; takes its own line only when there is no room. */
-  end?: ReactNode;
+  choice?: SmartChoice<V>;
 }) {
   const there = <P extends SmartPart<K>>(parts: readonly P[]) => parts.filter((p) => p.count > 0 || p.key === active);
   const rest = there(more);
@@ -36,20 +43,36 @@ export function SmartHead<K extends string>({ label, shown, more, moreLabel, act
     </button>
   );
   return (
-    <div className="flex min-w-0 flex-col gap-1.5">
+    <div className="@container flex min-w-0 flex-col gap-1.5">
       <div aria-hidden className="flex h-1 min-w-0 gap-px overflow-hidden rounded-full bg-muted">
         {shown.filter((p) => p.count > 0).map((p) => <span key={p.key} className={TONE_CLASSES[p.tone].dot} style={{ flexGrow: p.count }} />)}
       </div>
-      <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", TAP_ROW)}>
-        <div role="group" aria-label={label} className={cn("flex min-w-0 flex-wrap gap-1.5", TAP_ROW)}>
+      <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", TAP_ROW, NO_ROOM)}>
+        <div role="group" aria-label={label} className={cn("flex min-w-0 flex-wrap gap-1.5", TAP_ROW, NO_ROOM)}>
           {there(shown).map(button)}
-          {rest.length > 0 && (
-            <Popover label={moreLabel} trigger={(p) => <button type="button" {...p} className={chip(!!picked)}>{picked ? `${moreLabel}: ${picked.label}` : moreLabel}</button>}>
-              <div role="group" aria-label={moreLabel} className="flex flex-col items-start gap-1.5 p-1">{rest.map(button)}</div>
+          {(rest.length > 0 || choice) && (
+            <Popover label={moreLabel} trigger={(p) => <button type="button" {...p} className={cn(chip(!!picked), rest.length === 0 && "@[40rem]:hidden")}>{picked ? `${moreLabel}: ${picked.label}` : moreLabel}</button>}>
+              {rest.length > 0 && <div role="group" aria-label={moreLabel} className="flex flex-col items-start gap-1.5 p-1">{rest.map(button)}</div>}
+              {choice && (
+                <div role="menu" aria-label={choice.label} className={cn("flex flex-col py-1 @[40rem]:hidden", rest.length > 0 && "border-t")}>
+                  <span aria-hidden className="px-2 py-1 text-xs font-semibold text-muted-foreground">{choice.label}</span>
+                  {choice.options.map((o) => (
+                    <button key={o.value} type="button" role="menuitemradio" aria-checked={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn("flex min-h-8 cursor-pointer items-center gap-2 px-2 text-left text-xs hover:bg-surface-hover max-sm:min-h-11 pointer-coarse:min-h-11", FOCUS)}>
+                      <Check aria-hidden className={cn("size-3.5 shrink-0", o.value !== choice.value && "invisible")} />{o.label}
+                    </button>
+                  ))}
+                </div>
+              )}
             </Popover>
           )}
         </div>
-        {end && <div className="ml-auto flex">{end}</div>}
+        {choice && (
+          <div role="group" aria-label={choice.label} className="ml-auto hidden gap-1 @[40rem]:flex">
+            {choice.options.map((o) => (
+              <button key={o.value} type="button" aria-pressed={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md border px-2 text-xs", o.value === choice.value ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{o.label}</button>
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

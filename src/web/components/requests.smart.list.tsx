@@ -1,5 +1,5 @@
 // "My requests" in the smart order (docs/plans/smart-request-cards.md): one flat list with a heading where the section changes, so a row
-// that moves to another section stays the same row, with its focus and open details. The card pages it; elsewhere it shows whole.
+// that moves to another section stays the same row, with its focus and open details. It shows in pages: short ones in the card.
 import { useId, useRef } from "react";
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
 import { TAP } from "@/components/card.actions.tsx";
@@ -66,7 +66,10 @@ async function readOn(project: string, want: number): Promise<number> {
   return count();
 }
 
-export function SmartList({ project, s, ctx, paged }: { project: string; s: RequestsState; ctx: RowContext; paged: boolean }) {
+/** Rows on one page outside the card. */
+export const SMART_PAGE_ROWS = 20;
+
+export function SmartList({ project, s, ctx, paged, card }: { project: string; s: RequestsState; ctx: RowContext; paged: boolean; card: boolean }) {
   const t = REQUEST_WORDS();
   const heldId = useId();
   const entries = smartEntries(s, ctx.now);
@@ -77,7 +80,8 @@ export function SmartList({ project, s, ctx, paged }: { project: string; s: Requ
   const keys = useStill(entries.map(idOf), () => box.current);
   const ordered = inKeyOrder(entries, keys, idOf);
   const unfolded = ordered.filter((e) => !isFolded(s, e));
-  const { visible, pager } = usePager(unfolded, paged ? SHOW_MORE_WIDGET : Math.max(1, unfolded.length));
+  const size = card ? SHOW_MORE_WIDGET : SMART_PAGE_ROWS;
+  const { visible, pager } = usePager(unfolded, size);
   const go = useReadingPager(pager, smartHasMore(s), (want) => (requestsState(project).busy ? undefined : readOn(project, want)));
   const countOf = (list: string) => entries.filter((e) => e.list === list && e.row).length;
   const titleOf = (e: SmartEntry) => (e.section === "finished" ? `${t.sections.finished} · ${dayName(e.list.slice("finished:".length), ctx.now)}` : t.sections[e.section]);
@@ -91,10 +95,10 @@ export function SmartList({ project, s, ctx, paged }: { project: string; s: Requ
   const heldHeading = (
     <SmartHeading title={t.sections.held} count={held} fold={{ open: s.heldOpen, controls: heldId, onToggle: () => patchRequests(project, { heldOpen: !s.heldOpen }) }} />
   );
-  // The folded heading stands where its rows would; a paged list keeps it at the foot, on every page.
-  const foldAt = !paged && foldable && !s.heldOpen ? visible.findIndex((e) => e.section === "finished") : -1;
+  // The folded heading stands where its rows would; the card, and a list of several pages, keep it at the foot of every page.
+  const foldAt = !card && unfolded.length <= size && foldable && !s.heldOpen ? visible.findIndex((e) => e.section === "finished") : -1;
   return (
-    <CardPageSize value={paged ? SHOW_MORE_WIDGET : undefined}>
+    <CardPageSize value={card ? SHOW_MORE_WIDGET : undefined}>
       <div ref={box} className="flex min-w-0 flex-col gap-2">
         <ul id={heldId} className="flex min-w-0 flex-col">
           {visible.flatMap((e, i) => {
@@ -108,7 +112,7 @@ export function SmartList({ project, s, ctx, paged }: { project: string; s: Requ
                 </li>
               ),
               e.row && <Row key={e.row.key} row={e.row} list="smart" ctx={ctx} />,
-              e.talks && <li key={`talks:${e.list}`} className="min-w-0"><Talks talks={e.talks} ctx={ctx} size={paged ? SHOW_MORE_WIDGET : undefined} /></li>,
+              e.talks && <li key={`talks:${e.list}`} className="min-w-0"><Talks talks={e.talks} ctx={ctx} size={card ? SHOW_MORE_WIDGET : undefined} /></li>,
             ];
           })}
         </ul>

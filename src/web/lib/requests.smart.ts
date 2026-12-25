@@ -68,6 +68,18 @@ export function stillOf(r: Pick<RequestRow, "state" | "movedAt" | "askedAt" | "c
   return { kind: "still", ms, since: r.movedAt, tone };
 }
 
+/** From this length a text that only starts another one is taken as its cut; shorter, it is a word of its own. */
+const CUT_MIN_CHARS = 20;
+
+/** Whether `what` only says `title` again: the same after trim and case, or one is the cut start of the other. */
+export function repeats(what: string, title: string): boolean {
+  const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const [a, b] = [plain(what), plain(title)];
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const start = short.replace(/(…|\.\.\.)$/, "").trimEnd();
+  return short === long || (long.startsWith(start) && start !== "" && (start !== short || short.length >= CUT_MIN_CHARS));
+}
+
 /** Which one sentence the row says. It reads the request's state only, so it never disagrees with the row's place. */
 export function sentenceOf(r: Row, now: number): Sentence {
   if (r.state === "paused") return "paused";

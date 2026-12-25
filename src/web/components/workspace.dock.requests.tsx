@@ -14,9 +14,7 @@ import { cardEntries, RequestsPaged } from "@/components/workspace.dock.requests
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useNow } from "@/lib/now.ts";
 import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
-import { FOCUS } from "@/components/workspace.header.tsx";
-import { SELECTED } from "@/lib/selected.style.ts";
-import { loadOlder, openFromEarlier, patchRequests, readPageOne, setRequestsMode, useRequestsMode, useRequestsState, type RequestsMode } from "@/lib/requests.store.ts";
+import { loadOlder, openFromEarlier, patchRequests, readPageOne, setRequestsMode, useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { Journey } from "../../board/journey.types.ts";
@@ -56,13 +54,10 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   const matched = filtered ? shownRows(s, s.filter) : [];
   const older = filtered ? hasOlder(s, s.filter) : !!s.next;
   const counts = filterCounts(s, now);
-  // The card pages its rows; with none to page it keeps the plain line and "Show older".
-  const paged = !!scroll && (smart ? smartEntries(s, now) : cardEntries(s)).length > 0;
+  // The smart list pages everywhere, by date only in the card; with no row to page it keeps the plain line and "Show older".
+  const paged = smart ? smartEntries(s, now).length > 0 : !!scroll && cardEntries(s).length > 0;
   const part = (key: SmartPick) => ({ key, label: t.pick[key], count: counts[key] });
   const listKey = `${project} ${s.filter}`;
-  const order = (next: RequestsMode, label: string) => (
-    <button type="button" aria-pressed={mode === next} onClick={() => setRequestsMode(next)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md border px-2 text-xs", mode === next ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{label}</button>
-  );
   if (s.days.length === 0) {
     if (s.loaded) return <NothingNow>{t.empty}</NothingNow>;
     if (!s.failed) return <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>;
@@ -75,7 +70,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
         <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
           shown={[{ ...part("needs"), tone: "warning" }, { ...part("lying"), tone: "danger" }, { ...part("running"), tone: "info" }, { ...part("check"), tone: "success" }]}
           more={[part("next"), part("held"), part("done"), part("cancelled")]}
-          end={<div role="group" aria-label={t.order} className={cn("flex min-w-0 flex-wrap gap-1", TAP_ROW)}>{order("smart", t.smart)}{order("date", t.byDate)}</div>} />
+          choice={{ label: t.order, value: mode, options: [{ value: "smart", label: t.smart }, { value: "date", label: t.byDate }], onPick: setRequestsMode }} />
       )}
       <div className="@container flex min-w-0 flex-col gap-2">
         {!smart && !paged && earlier.length > 0 && (
@@ -90,7 +85,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
           // Keyed by its number: a second one gets its own full time.
           <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: t.undo, onClick: notice.undo }}>{notice.text}</Toast>
         )}
-        {smart ? <SmartList key={listKey} project={project} s={s} ctx={ctx} paged={paged} />
+        {smart ? <SmartList key={listKey} project={project} s={s} ctx={ctx} paged={paged} card={!!scroll} />
           : paged ? <RequestsPaged key={listKey} project={project} s={s} ctx={ctx} />
           : filtered
           ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} ctx={ctx} />)
