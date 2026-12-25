@@ -75,18 +75,7 @@ function KindChips({ kind, counts, onChange }: { kind: NoteKind | null; counts?:
 
 /** The search field. It keeps what is typed and passes it on after a short pause; `/` moves here, Esc clears it. */
 function SearchBox({ q, surface, onChange }: { q: string; surface: ListSurface; onChange: Change }) {
-  const [text, setText] = useState(q);
   const box = useRef<HTMLInputElement>(null);
-  const sent = useRef(q);
-  const change = useRef(onChange);
-  change.current = onChange;
-  // Changed elsewhere (Clear all, Back, a link): show that. What this field sent itself must not undo newer typing.
-  useEffect(() => { if (q !== sent.current) { sent.current = q; setText(q); } }, [q]);
-  useEffect(() => {
-    if (text === sent.current) return;
-    const t = setTimeout(() => { sent.current = text; change.current({ q: text }); }, text ? SEARCH_DELAY_MS : 0);
-    return () => clearTimeout(t);
-  }, [text]);
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== "/" || e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || isTyping(e.target) || document.querySelector("dialog[open]")) return;
@@ -100,7 +89,7 @@ function SearchBox({ q, surface, onChange }: { q: string; surface: ListSurface; 
     return () => document.removeEventListener("keydown", onKey);
   }, [surface]);
   return (
-    <SearchField ref={box} value={text} onChange={setText} label={SAY().searchLabel} placeholder={SAY().searchHint} className="flex-1" />
+    <SearchField ref={box} shortcut debounce={SEARCH_DELAY_MS} value={q} onChange={(v) => onChange({ q: v })} label={SAY().searchLabel} placeholder={SAY().searchHint} className="flex-1" />
   );
 }
 

@@ -79,6 +79,16 @@ describe("SearchField", () => {
     expect(out).toContain("<button");
     expect(html(<SearchField label="S" value="" onChange={none} />)).not.toContain("<button");
   });
+  test("a field the page reaches with / shows the key until something is typed, and takes an id", () => {
+    const empty = html(<SearchField id="memory-search" shortcut label="S" value="" onChange={none} />);
+    expect(empty).toContain('id="memory-search"');
+    expect(empty).toContain('aria-keyshortcuts="/"');
+    expect(empty).toMatch(/<kbd[^>]*max-sm:hidden[^>]*>\/<\/kbd>/);
+    expect(html(<SearchField shortcut debounce={250} label="S" value="abc" onChange={none} />)).not.toContain("<kbd");
+    const plain = html(<SearchField label="S" value="" onChange={none} />);
+    expect(plain).not.toContain("<kbd");
+    expect(plain).not.toContain("aria-keyshortcuts");
+  });
   test("Esc clears a filled field and stops there; an empty field leaves Esc alone", () => {
     const got: string[] = [];
     const a = key("Escape");

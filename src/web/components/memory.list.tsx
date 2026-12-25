@@ -1,4 +1,5 @@
-import { FolderX, GitBranch, Globe, Search, X } from "lucide-react";
+import { FolderX, GitBranch, Globe } from "lucide-react";
+import { SearchField } from "@/components/search.field.tsx";
 import type { BrainListRow } from "../../brain/brain.types.ts";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -25,17 +26,9 @@ export interface ListControls {
 export function MemoryListControls({ c, hidden }: { c: ListControls; hidden: number }) {
   return (
     <div className="flex flex-col gap-2">
-      <div role="search" className="relative">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <input id={SEARCH_ID} type="search" value={c.q} placeholder="Search projects and notes" aria-label="Search projects and notes" aria-keyshortcuts="/"
-          onChange={(e) => c.setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") { c.setQ(""); e.currentTarget.blur(); } }}
-          className={cn(FIELD, "w-full pr-16 pl-8 placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:hidden")} />
-        {c.q ? (
-          <button type="button" aria-label="Clear search" onClick={() => c.setQ("")}
-            className="absolute top-1/2 right-0 inline-flex size-11 -translate-y-1/2 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:size-8">
-            <X aria-hidden className="size-4" />
-          </button>
-        ) : <kbd aria-hidden className="absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden">/</kbd>}
+      {/* Esc also leaves the field, so ↑↓ move between projects again. */}
+      <div role="search" onKeyDownCapture={(e) => { if (e.key === "Escape") (e.target as HTMLElement).blur(); }}>
+        <SearchField id={SEARCH_ID} shortcut label="Search projects and notes" value={c.q} onChange={c.setQ} />
       </div>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
         <label className="flex items-center gap-1.5">

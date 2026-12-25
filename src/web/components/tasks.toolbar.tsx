@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
-import { ChartGantt, LayoutGrid, List, Plus, Search, SlidersHorizontal } from "lucide-react";
+import { ChartGantt, LayoutGrid, List, Plus, SlidersHorizontal } from "lucide-react";
+import { SearchField } from "@/components/search.field.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { Select } from "@/components/ui/select.tsx";
@@ -64,11 +65,7 @@ export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, al
           ))}
         </div>
       </ScrollFade>
-      {!timeline && <label className="flex h-9 min-w-40 flex-1 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:min-h-11">
-        <Search aria-hidden className="size-3.5 text-muted-foreground" />
-        <input ref={searchRef} type="search" aria-label={say.search} aria-keyshortcuts="/" placeholder={say.search} value={q} onChange={(e) => setQ(e.target.value)} className="min-w-0 flex-1 bg-transparent outline-hidden" />
-        <kbd aria-hidden className="rounded border px-1 text-xs text-muted-foreground max-sm:hidden">/</kbd>
-      </label>}
+      {!timeline && <SearchField ref={searchRef} shortcut label={say.search} value={q} onChange={setQ} className="min-w-40 flex-1" />}
       {!(timeline && allProjects) && <details className="relative">
         <summary className="inline-flex h-9 cursor-pointer list-none items-center gap-1.5 rounded-md border px-3 text-sm hover:bg-accent focus-ring max-sm:min-h-11">
           <SlidersHorizontal aria-hidden className="size-4" />{say.filters}{n > 0 && <span className="tabular-nums">({n})</span>}
