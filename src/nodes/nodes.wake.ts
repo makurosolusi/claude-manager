@@ -5,7 +5,7 @@ import type { UiEvent } from "../host/chat.events.ts";
 import type { HostEvent } from "../host/host.types.ts";
 import { parsePeer } from "../managers/peer.message.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
-import { countTurn, getThread, resetTurns, setLaptopManager } from "./nodes.threads.ts";
+import { countTurn, getThread, moveThreads, resetTurns, setLaptopManager } from "./nodes.threads.ts";
 import { dropPending, due, holdUntil, markFailed, markSent, offer, replyWakeText, reportWakeText, type WakeBatch } from "./nodes.wake.gate.ts";
 import { type OutboxItem, TITLE_MAX, WAKE_GAP_MS, WAKE_KINDS } from "./nodes.types.ts";
 import { TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
@@ -42,6 +42,8 @@ export interface WakeDeps {
   defaultTarget: () => string | null;
   /** Whether the host still has this manager. */
   known: (id: string) => boolean;
+  /** The chat that goes on for a handed-over manager (`goesOnAs`); the id itself otherwise. */
+  goesOn: (id: string) => string;
   now: () => number;
   log: (line: string) => void;
 }
@@ -77,18 +79,25 @@ export function startWake(d: WakeDeps): WakeRunner {
   /** `managerId\ntaskId` of Agent workers that started and have not ended. */
   const agents = new Set<string>();
 
+  /** The default target, never a replaced chat. */
+  function fallbackTarget(): string | null {
+    const id = d.defaultTarget();
+    return id && d.goesOn(id);
+  }
+
   function onIngest(node: string, items: OutboxItem[]): void {
     for (const it of items) {
       if (!WAKE_KINDS.includes(it.kind)) continue;
       try {
         const now = d.now();
         const thread = it.thread ?? it.id;
+        moveThreads(d.db, d.goesOn);
         // only an ask, or a thread the laptop already answers, is worth a turn; the rest is read in the dashboard
         if (it.kind !== "ask" && !getThread(d.db, node, thread)?.laptopManagerId) continue;
         const title = maskText(it.title, { prose: true }).text.slice(0, TITLE_MAX);
         if (!countTurn(d.db, node, { thread, title, nodeManagerId: it.managerId, nodeLabel: it.label }, now).allowed) continue;
         const answering = getThread(d.db, node, thread)?.laptopManagerId;
-        const target = (answering && d.known(answering) ? answering : null) ?? d.defaultTarget();
+        const target = (answering && d.known(answering) ? answering : null) ?? fallbackTarget();
         if (!target) { d.log(`nodes wake: no manager to wake for a report from ${node}`); continue; }
         // The woken manager now answers this thread (also when its manager was deleted), so the owner's next message to it resets the counter.
         if (target !== answering) setLaptopManager(d.db, node, thread, target);
@@ -118,6 +127,7 @@ export function startWake(d: WakeDeps): WakeRunner {
   function onHostEvent(e: HostEvent): void {
     if (disposed || e.type !== "ev" || !ownerStep(e.managerId, e.ev as UiEvent)) return;
     try {
+      moveThreads(d.db, d.goesOn);
       resetTurns(d.db, { laptopManagerId: e.managerId });
     } catch (err) {
       d.log(`nodes wake: turn reset for manager ${e.managerId} failed: ${msg(err)}`);
@@ -135,8 +145,9 @@ export function startWake(d: WakeDeps): WakeRunner {
   async function deliver(b: WakeBatch): Promise<void> {
     const ids = b.items.map((i) => i.id);
     // A reply offered without a manager (`nodes inbound` with no --manager) goes to the default one; the row keeps its key.
-    const target = b.target || d.defaultTarget();
+    const target = b.target ? d.goesOn(b.target) : fallbackTarget();
     if (!target) return hold(b, "no manager to wake");
+    moveThreads(d.db, d.goesOn);
     let got: Awaited<ReturnType<PeerInject>>;
     try {
       got = await d.inject(target, textOf(b));
@@ -149,7 +160,7 @@ export function startWake(d: WakeDeps): WakeRunner {
     held.delete(`${b.peer}\n${b.target}`);
     if (got === "missing") {
       dropPending(d.db, b.peer, ids);
-      const fallback = d.defaultTarget();
+      const fallback = fallbackTarget();
       if (fallback && fallback !== target) for (const i of b.items) offer(d.db, b.peer, fallback, i, d.now());
       d.log(`nodes wake: manager ${target} is gone; ${ids.length} wake item(s) for ${b.peer} ${fallback && fallback !== target ? `moved to manager ${fallback}` : "dropped (still in the digest)"}`);
       return;

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { defaultPeerTarget, peerInjector, type PeerRegistry } from "../src/host/peer.inject.ts";
+import { defaultPeerTarget, goesOnAs, peerInjector, type PeerRegistry } from "../src/host/peer.inject.ts";
 import type { ManagerRecord } from "../src/host/manager.record.ts";
 
 const rec = (id: string, o: Partial<ManagerRecord> = {}): ManagerRecord =>
@@ -64,4 +64,9 @@ test("the default target is the most recently active attended chat manager", () 
 test("Central, when one exists, is the default target before the most recently active manager", () => {
   const list = [rec("new", { lastEventAt: "2026-12-15T00:00:00Z" }), rec("central", { lastEventAt: "2026-12-01T00:00:00Z", central: true })];
   expect(defaultPeerTarget(list)).toBe("central");
+});
+
+test("a wake follows a handed-over chat to the last one that still exists, and a loop ends", () => {
+  const chain = [rec("a", { continuedIn: "b" }), rec("b", { continuedIn: "c" }), rec("c", { continuedIn: "gone" }), rec("x", { continuedIn: "y" }), rec("y", { continuedIn: "x" })];
+  expect(["a", "c", "x", "unknown"].map((id) => goesOnAs(chain, id))).toEqual(["c", "c", "y", "unknown"]);
 });

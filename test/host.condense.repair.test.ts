@@ -90,6 +90,10 @@ describe("a refused message is never forgotten, cut or doubled", () => {
     const again = await s.until(() => s.events.flatMap((e) => (e.type === "ev" && e.managerId === next && (e.ev as { type: string }).type === "user" ? [e.ev as { text: string; images?: unknown[] }] : []))[1], "his message there");
     expect([again.text.length, again.text.endsWith(LONG_ONE)]).toEqual([LONG_ONE.length, true]);
     expect(again.images).toHaveLength(1);
+    await s.until(() => (s.rec().pid === null ? true : undefined), "the old chat asleep");
+    expect(s.rec().exit?.reason).toBe("reaped");
+    const there = s.events.filter((e) => e.type === "ev" && e.managerId === next && (e.ev as { text?: string }).text?.endsWith(LONG_ONE));
+    expect(there).toHaveLength(1);
   }, 15_000);
 
   test("one the host gave up on goes whole with his next message, once", async () => {

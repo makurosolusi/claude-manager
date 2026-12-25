@@ -14,6 +14,18 @@ export interface PeerRegistry {
   workerControl(id: string): { note(text: string): Promise<void> };
 }
 
+/**
+ * The chat that goes on for `id`: `continuedIn` followed to the last record that still exists, a loop cut short. `id` itself when it
+ * was never handed over or is unknown. For wakes from elsewhere only: a message that names a chat on this machine still reaches it.
+ */
+export function goesOnAs(list: ManagerRecord[], id: string): string {
+  const byId = new Map(list.map((m) => [m.id, m]));
+  const seen = new Set([id]);
+  let at = id;
+  for (let next = byId.get(at)?.continuedIn; next && byId.has(next) && !seen.has(next); next = byId.get(at)?.continuedIn) seen.add((at = next));
+  return at;
+}
+
 /** The injector for nodes.wake.ts: "turn" sent now, "note" queued for the next turn, "held" paused, "missing" no such manager. */
 export function peerInjector(reg: PeerRegistry, paused: (id: string) => boolean): PeerInject {
   return async (managerId, text) => {

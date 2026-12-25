@@ -86,6 +86,7 @@ export function sleepNotifier(d: SleepNoticeDeps): (e: SleepEvent) => Promise<st
     const told: string[] = [];
     for (const m of all) {
       if (m.pid === null || `${MANAGER_PREFIX}${m.id}` === e.by || !coversManager(w, m.cwd, d.log)) continue;
+      if (all.some((n) => n.id === m.continuedIn)) continue; // the chat it goes on in is told; a turn here would do the work twice
       if (d.paused?.(m.id)) {
         d.log(`manager ${m.id}: budget-paused, not told of sleep ${e.action}`);
         continue;

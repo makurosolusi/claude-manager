@@ -106,6 +106,8 @@ describe("a refusal that cannot be about size", () => {
     expect(s.reg.list()).toHaveLength(2);
     expect(count(s, takeover)).toBe(1);
     expect(count(s, ANSWER_ABOVE)).toBe(1);
+    await s.until(() => (s.rec().pid === null ? true : undefined), "the old chat asleep");
+    expect(s.rec().exit?.reason).toBe("reaped");
   }, 15_000);
 
   test("a short message refused every time ends with it kept and shown as not sent, and his next one takes it along", async () => {

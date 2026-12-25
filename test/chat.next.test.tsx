@@ -104,6 +104,34 @@ describe("going on", () => {
   });
 });
 
+describe("only one of the two goes on", () => {
+  const word = (id: string, text: string) => reg.send(id, text, crypto.randomUUID(), "owner");
+
+  test("the old chat is put to sleep and the new one works; a message of his still wakes the old one", async () => {
+    expect(now(old.id).pid).not.toBeNull();
+    const fresh = await next();
+    expect([now(old.id).pid, now(old.id).status, now(fresh.id).pid === null]).toEqual([null, "suspended", false]);
+    await word(old.id, "are you still there?");
+    expect(now(old.id).pid).not.toBeNull();
+    expect(sent.at(-1)).toEqual({ id: old.id, text: "are you still there?" });
+  });
+
+  test("a message of his that came in during the hand-over is worked on, not cut", async () => {
+    let said: Promise<unknown> | undefined;
+    await next(old.id, () => { said = word(old.id, "keep going"); });
+    await said;
+    expect([now(old.id).pid === null, reg.workNow(old.id).working]).toEqual([false, true]);
+  });
+
+  test("a sleep that fails is logged, and the hand-over stands", async () => {
+    const logs: string[] = [];
+    reg.stopWhenQuiet = async () => { throw new Error("no signal"); };
+    const fresh = await goOnInNew({ ...deps(), log: (l) => logs.push(l) }, old.id);
+    expect(now(old.id).continuedIn).toBe(fresh.id);
+    expect(logs.some((l) => l.includes(old.id) && l.includes("no signal"))).toBe(true);
+  });
+});
+
 describe("what comes in while it happens", () => {
   /** Runs `then` in the gap between the last look at the old chat and the move. */
   const inGap = (then: () => void) => { const own = reg.setPermissionMode.bind(reg); reg.setPermissionMode = async (...a) => { const r = await own(...a); then(); return r; }; };
@@ -140,7 +168,7 @@ describe("what comes in while it happens", () => {
 
 describe("the host dies in the middle", () => {
   /** What is on disk at the moment the new chat is about to be told, as the next host finds it. */
-  async function crashed(began = false) {
+  async function crashed(began = false, live = false) {
     const [t, q] = [request("Build the export page"), question()];
     await reg.lendMode(old.id, "test", true, () => ({ row: 0, running: false, task: null }));
     let state: HostState | undefined;
@@ -152,6 +180,7 @@ describe("the host dies in the middle", () => {
     if (began) state!.managers.find((m) => m.id === fresh.id)!.transcriptPath = "/t.jsonl";
     reg = registry(state!);
     expect(getTask(db, t.id)!.managerId).toBe(fresh.id); // the move was done
+    if (live) await reg.resume(old.id); // as a child handed over by the last host is
     await settleHandOvers(deps());
     return { t, q, fresh };
   }
@@ -170,6 +199,11 @@ describe("the host dies in the middle", () => {
     expect([getTask(db, t.id)!.managerId, now(old.id).continuedIn, now(old.id).modeTask]).toEqual([fresh.id, fresh.id, undefined]);
     expect(now(fresh.id).takesOver).toBeUndefined();
     expect((await next()).id).toBe(fresh.id);
+  });
+
+  test("an old chat still running when its hand-over is finished at start is put to sleep", async () => {
+    await crashed(true, true);
+    expect(now(old.id).pid).toBeNull();
   });
 });
 
@@ -204,12 +238,12 @@ describe("not now, or it fails: everything stays where it was", () => {
 
 test("nothing open, nothing said about it", () => expect(openWorkNote({ requests: [], questions: [], unfiled: 0 })).toBe(""));
 
-const { GoesOnFrom, handOver, LeftToast } = nextChat;
+const { GoesOnFrom, GoesOnLine, handOver, LeftToast } = nextChat;
 
 describe("the page", () => {
   const m = { id: "m1", title: "Export page" } as ManagerRecord;
   test("a full chat says nothing: no strip, no advice", () => {
-    expect(Object.keys(nextChat).sort()).toEqual(["GoesOnFrom", "LeftToast", "handOver"]);
+    expect(Object.keys(nextChat).sort()).toEqual(["GoesOnFrom", "GoesOnIn", "GoesOnLine", "LeftToast", "handOver"]);
   });
   test("its menu offers a new chat beside Rename and Archive, only where the page gives it", () => {
     const menu = renderToStaticMarkup(<ChatMenuItems chat={{ onRename: () => {}, onNext: () => {}, onArchive: () => {} }} />);
@@ -229,6 +263,15 @@ describe("the page", () => {
     expect(renderToStaticMarkup(<LeftToast chat="m2" />)).toContain("still in the list: ");
     await expect(handOver(m, { ...deps(), goOn: async () => { throw new Error("no"); }, archive: async () => void steps.push("never") })).rejects.toThrow("no");
     expect(steps).not.toContain("never");
+  });
+  test("the old chat says where it goes on, only while that chat is listed", () => {
+    const listed = [{ id: "m2", sessionId: "s2", title: "Export page" }] as ManagerRecord[];
+    const line = renderToStaticMarkup(<GoesOnLine to="m2" managers={listed} />);
+    expect(line).toContain("Goes on in");
+    expect(line).toContain('href="#/sessions/s2"');
+    expect(line).toContain("Export page</a>");
+    expect(renderToStaticMarkup(<GoesOnLine to="gone" managers={listed} />)).toBe("");
+    expect(renderToStaticMarkup(<GoesOnLine to={undefined} managers={listed} />)).toBe("");
   });
   test("the new chat says where it came from", () => {
     expect(renderToStaticMarkup(<GoesOnFrom from={{ session: "s1", title: "Export page" }} />)).toContain('href="#/sessions/s1"');
