@@ -179,9 +179,11 @@ test("a hung CLI call is killed by the runner timeout and the session is free ag
   const { bin } = slowBinary(30); // test-only: sleeps far longer than any timeout here
   const sent: Frame[] = [];
   const nav = createNav({ send: (_ws, f) => void sent.push(f as Frame), run: () => realRunner(async () => bin, 200), gate: () => null, setLoading: () => {}, timeoutMs: 10_000 });
-  await nav({} as TermWs, { id: "b-abcdef12-1", action: "reload" });
+  // The runner spawns only for a session on file (1a2a4e88), so there has to be one.
+  const { id } = await openSession({ url: `${site.url}/account`, profile: "admin", task: "check the account page" }, caller("abcdef123456"), rig.deps);
+  await nav({} as TermWs, { id, action: "reload" });
   expect(sent[0]).toMatchObject({ ok: false, error: expect.stringContaining("timed out") });
-  const second = nav({} as TermWs, { id: "b-abcdef12-1", action: "back" });
+  const second = nav({} as TermWs, { id, action: "back" });
   await second;
   expect(sent[1]).toMatchObject({ ok: false, error: expect.stringContaining("timed out") }); // ran, was not refused as busy
 });
