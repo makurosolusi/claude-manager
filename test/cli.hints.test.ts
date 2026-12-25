@@ -14,27 +14,48 @@ const HINT = /(?:^[ \t]*|["'`>(]|\b(?:run|Run|with|with:|Run:|Usage:|see:|pair:|
 /** Quoted messages that start with the product name ("`claude-manager host is not running`") are prose, not hints. */
 // ponytail: a word list, not a parser; add a word when a new message trips it
 const PROSE = new Set(["is", "isn", "does", "did", "by", "closed", "exited", "restart", "was", "has", "will", "can", "settings", "asks", "installs"]);
+/**
+ * A message in any language whose subject is the product: the quote opens on its name and plain words follow up to a mark
+ * that ends a sentence. A quoted command ends at its quote instead, has a flag or a placeholder, or stands alone ("x ...").
+ */
+const SENTENCE = /^["'`>(]claude-manager(?: [\p{L}\d][\p{L}\d-]*(?:'\p{L}+)?,?){2,}[.?!…](?=\s|["'`<)]|$)/u;
 
 type Hint = { file: string; cmd: string; sub?: string; text: string };
 
-async function hints(): Promise<Hint[]> {
+const usageOf = (cmd: string): string | undefined => commands.find((c) => c.name === cmd)?.usage ?? FAST_PATHS[cmd];
+
+function hintsIn(file: string, text: string): Hint[] {
   const out: Hint[] = [];
-  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(SRC)) {
-    const text = await Bun.file(join(SRC, file)).text();
-    for (const m of text.matchAll(HINT)) {
-      if (PROSE.has(m[1]!)) continue;
-      out.push({ file, cmd: m[1]!, sub: m[2] && !PROSE.has(m[2]) ? m[2] : undefined, text: m[0].trim() });
-    }
+  for (const m of text.matchAll(HINT)) {
+    if (PROSE.has(m[1]!)) continue;
+    // Only for a word that is no command: a real command's subcommand is checked in a sentence too.
+    if (usageOf(m[1]!) === undefined && SENTENCE.test(text.slice(m.index))) continue;
+    out.push({ file, cmd: m[1]!, sub: m[2] && !PROSE.has(m[2]) ? m[2] : undefined, text: m[0].trim() });
   }
   return out;
 }
 
-const usageOf = (cmd: string): string | undefined => commands.find((c) => c.name === cmd)?.usage ?? FAST_PATHS[cmd];
+async function hints(): Promise<Hint[]> {
+  const out: Hint[] = [];
+  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(SRC)) out.push(...hintsIn(file, await Bun.file(join(SRC, file)).text()));
+  return out;
+}
 
 test("the scan finds the hints it is meant to check", async () => {
   const found = await hints();
   expect(found.length).toBeGreaterThan(50);
   expect(found.some((h) => h.cmd === "sleep" && h.sub === "off")).toBe(true);
+});
+
+test("a sentence about the product is no hint; an unknown command still is, however it is written", () => {
+  const cmds = (text: string) => hintsIn("x.ts", text).map((h) => h.cmd);
+  for (const text of ['ask: "claude-manager perlu mengingatkan Anda tentang apa?"', "gone: `claude-manager tidak merespons. ${at}`"]) expect(cmds(text)).toEqual([]);
+  for (const text of [
+    '"claude-manager frobnicate"', "`claude-manager frobnicate now`", "'claude-manager frobnicate now'. Then wait.", '"claude-manager frobnicate --all."',
+    '"claude-manager frobnicate <id> now."', '"claude-manager frobnicate ..."', '"claude-manager frobnicate."', '"Run claude-manager frobnicate right now."',
+    "  claude-manager frobnicate the thing.",
+  ]) expect(cmds(text)).toEqual(["frobnicate"]);
+  expect(hintsIn("x.ts", '"claude-manager sleep offf now."')[0]).toMatchObject({ cmd: "sleep", sub: "offf" });
 });
 
 test("every hinted command exists, and every hinted subcommand appears in that command's usage", async () => {
