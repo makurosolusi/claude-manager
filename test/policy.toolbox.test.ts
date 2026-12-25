@@ -12,6 +12,7 @@ import { fetchesWeb } from "../src/policy/policy.toolbox.online.ts";
 import type { HookInput, PolicySnapshot, Protect } from "../src/policy/policy.types.ts";
 import type { ToolboxReach } from "../src/toolbox/store.types.ts";
 import { useTempHome } from "./test.home.ts";
+import { bestOfRounds, speedLimit } from "./perf.limit.ts";
 
 const ctx = useTempHome();
 const state = () => process.env.CLAUDE_MANAGER_HOME!;
@@ -668,14 +669,25 @@ describe("no agent writes the store", () => {
     }
   });
 
-  test("long input stays fast", () => {
-    const long = ["rm ", "find . -exec ", "bash <<E\n", "cat <<E\n", "trap '"].flatMap((head) => [".claude-manager/", "/.c/ ", "$(", "`", "find . -exec ", ".claude-manager\" ", "{a,b}", "<<E\n"].map((s) => head + s.repeat(100_000 / s.length)));
-    for (const command of long) {
-      const from = performance.now();
-      stored(command);
-      expect([command.slice(0, 40), performance.now() - from < 500]).toEqual([command.slice(0, 40), true]);
+  // A command over the quick limit must still grow linearly (4x the input: ~4x the time, quadratic: 16x), so a slow
+  // runner passes and a super-linear rule does not.
+  test("long input stays fast", async () => {
+    const shapes = ["rm ", "find . -exec ", "bash <<E\n", "cat <<E\n", "trap '"].flatMap((head) => [".claude-manager/", "/.c/ ", "$(", "`", "find . -exec ", ".claude-manager\" ", "{a,b}", "<<E\n"].map((s) => [head, s] as const));
+    const quick = speedLimit(500);
+    const best = (limit: number, head: string, s: string, size: number) => {
+      const command = head + s.repeat(size / s.length);
+      return bestOfRounds(limit, () => {
+        const from = performance.now();
+        stored(command);
+        return performance.now() - from;
+      });
+    };
+    for (const [head, s] of shapes) {
+      const took = await best(quick, head, s, 100_000);
+      const limit = took <= quick ? quick : Math.min(4 * quick, 8 * (await best(0, head, s, 25_000)));
+      expect([head + s, took <= limit]).toEqual([head + s, true]);
     }
-  });
+  }, 60_000);
 
   test("finding 5: the reads stay allowed", () => {
     const allowed = [

@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
-import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
+import { handleLifecycle, isManagerSession, PRESERVE_INSTRUCTIONS, QUEUE_LINE_MAX_BYTES, SESSION_CONTEXT_MAX_CHARS, type LifecycleEvent } from "../src/commands/hook.lifecycle.ts";
+import { AGENT_CLI, agentCli } from "../src/policy/policy.cli.command.ts";
 import { INJECT_MAX_CHARS } from "../src/brain/brain.inject.ts";
 import { brainQueueFile } from "../src/brain/brain.paths.ts";
 import { readBrain, readMeta, writeBrain, writeMeta } from "../src/brain/brain.store.ts";
@@ -148,7 +149,10 @@ describe("session-start", () => {
     const long = (c: string) => Array.from({ length: 15 }, (_, i) => `${c}${i} ${"x".repeat(240)}`);
     seed(cwd, { goal: long("g"), state: long("s"), tasks: long("t") });
     const out = JSON.parse(run("session-start", input(cwd, { source: "startup" }))).hookSpecificOutput.additionalContext as string;
-    expect(out.length).toBeLessThanOrEqual(INJECT_MAX_CHARS);
+    // Off PATH (CI, some users) every command is written as an absolute path, so the budget is counted with the bare name
+    // (as features.map.ts does); the text really sent stays under the platform's cap.
+    expect(out.replaceAll(`${agentCli()} `, `${AGENT_CLI} `).length).toBeLessThanOrEqual(INJECT_MAX_CHARS);
+    expect(out.length).toBeLessThanOrEqual(SESSION_CONTEXT_MAX_CHARS);
     expect(out).toMatch(/\d+ more notes in the archive: `.*brain search <words>`/);
   });
 });
