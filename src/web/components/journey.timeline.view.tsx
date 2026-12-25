@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { TimelineBar, TimelineKind, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
+import { GanttArrows } from "@/components/gantt.arrows.tsx";
 import { GanttFrame, type GanttFrameProps } from "@/components/gantt.frame.tsx";
 import { drawn, STATE_ICON } from "@/components/gantt.history.tsx";
 import { GanttTask } from "@/components/gantt.row.tsx";
@@ -134,7 +135,12 @@ export interface GanttLinesProps {
 export function GanttLines({ rows, isOpen, selected, onAskFor, ...shared }: GanttLinesProps) {
   // Only request lines carry Ask, so the bar handed back is the row itself.
   const ask = useStable((bar: TimelineBar) => onAskFor?.(bar as TimelineRow)?.());
-  return rows.map((row) => <GanttTask key={row.id} {...shared} row={row} open={isOpen(row.id)} selected={selected ?? undefined} onAsk={onAskFor?.(row) ? ask : undefined} />);
+  return (
+    <div className="relative">
+      <GanttArrows bars={rows.flatMap((r) => [r, ...r.steps])} now={shared.now} from={shared.from} unit={shared.unit} />
+      {rows.map((row) => <GanttTask key={row.id} {...shared} row={row} open={isOpen(row.id)} selected={selected ?? undefined} onAsk={onAskFor?.(row) ? ask : undefined} />)}
+    </div>
+  );
 }
 
 /** The docked pane for the picked line: a request with its details, a step with its history only. */

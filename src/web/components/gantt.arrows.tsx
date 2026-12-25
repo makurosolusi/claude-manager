@@ -1,0 +1,65 @@
+// The "waits for" lines of one group of Gantt lines: an elbow from the end of the awaited bar to the start of the waiting one.
+// The svg is the first child beside the rows it joins, so every row (bar and sticky table) paints over it.
+import { useLayoutEffect, useRef, useState } from "react";
+import type { TimelineBar } from "../../tasks/timeline.types.ts";
+import { cn } from "@/lib/cn.ts";
+import { shapeOf } from "@/lib/gantt.bar.ts";
+import { xOf, type GanttUnit } from "@/lib/gantt.scale.ts";
+
+/** How far a line runs out of a bar, and into one, before it turns. */
+const STUB_PX = 6;
+/** From a row's middle to its edge: where a line that has to run back does so. */
+const HALF_ROW_PX = 18;
+
+interface ArrowsProps {
+  /** Every line that may be drawn; one without a row on the chart gets nothing. */
+  bars: readonly TimelineBar[];
+  now: number;
+  /** The first moment of the calendar. */
+  from: number;
+  unit: GanttUnit;
+}
+
+/** `quiet`: nothing is waiting any more, as the awaited task is done or the waiting one is closed. */
+export interface Arrow { key: string; line: string; head: string; quiet: boolean }
+
+/** `middles`: how far down each drawn row's middle is. Each pair is looked at once, so a loop of waits is just two lines. */
+export function arrowsOf({ bars, now, from, unit }: ArrowsProps, middles: ReadonlyMap<number, number>): Arrow[] {
+  const byId = new Map(bars.map((b) => [b.id, b]));
+  return bars.flatMap((bar) => (bar.waitsFor ?? []).flatMap((id) => {
+    const before = byId.get(id);
+    const y1 = middles.get(id);
+    const y2 = middles.get(bar.id);
+    if (!before || y1 === undefined || y2 === undefined) return [];
+    const shape = shapeOf(bar, now);
+    const x1 = xOf(shapeOf(before, now).end, from, unit);
+    const x2 = xOf(shape.recorded && shape.workFrom !== null ? shape.workFrom : shape.askedAt, from, unit);
+    const out = x1 + STUB_PX;
+    const turn = x2 - x1 >= 2 * STUB_PX
+      ? `H ${out} V ${y2}`
+      : `H ${out} V ${y2 > y1 ? y2 - HALF_ROW_PX : y2 + HALF_ROW_PX} H ${x2 - STUB_PX} V ${y2}`;
+    return [{ key: `${id}-${bar.id}`, line: `M ${x1} ${y1} ${turn} H ${x2}`, head: `M ${x2} ${y2} l -5 -3 v 6 z`, quiet: before.status === "done" || bar.closedAt !== null }];
+  }));
+}
+
+export function GanttArrows(props: ArrowsProps) {
+  const linked = props.bars.some((b) => b.waitsFor?.length);
+  const svg = useRef<SVGSVGElement>(null);
+  const [measured, setMeasured] = useState("[]");
+  // After every draw: rows open, close, load and are filtered, and note lines stand between them.
+  useLayoutEffect(() => {
+    const rows = (svg.current?.parentNode as HTMLElement | null | undefined)?.querySelectorAll<HTMLElement>("[data-gantt-row]");
+    if (rows) setMeasured(JSON.stringify([...rows].map((r) => [Number(r.getAttribute("data-gantt-row")), r.offsetTop + r.offsetHeight / 2])));
+  });
+  if (!linked) return null;
+  return (
+    <svg ref={svg} data-gantt-arrows aria-hidden className="pointer-events-none absolute top-0 left-(--gantt-w) h-full w-(--gantt-cal)">
+      {arrowsOf(props, new Map(JSON.parse(measured) as [number, number][])).map((a) => (
+        <g key={a.key} data-arrow={a.key} data-quiet={a.quiet || undefined} className={cn(a.quiet ? "text-muted-foreground/45" : "text-foreground/75")}>
+          <path d={a.line} fill="none" stroke="currentColor" strokeWidth={a.quiet ? 1 : 1.5} />
+          <path d={a.head} fill="currentColor" />
+        </g>
+      ))}
+    </svg>
+  );
+}

@@ -8,7 +8,7 @@ import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { dayStart, daysIn, type Span } from "@/lib/journey.timeline.scale.ts";
-import { barStateWord, longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timeOf } from "@/lib/journey.timeline.words.ts";
+import { barStateWord, longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timeOf, waitsText } from "@/lib/journey.timeline.words.ts";
 import { timeZone } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -56,6 +56,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
   const fold = all ? t.fewerChanges : t.moreChanges(left);
   const name = taskText(row.title, ctx.hidePaths);
   const onAsk = ctx.onAskFor?.(row);
+  const waits = waitsText(row);
   return (
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
       <div className="flex min-w-0 items-start">
@@ -67,6 +68,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
         <button type="button" aria-expanded={ctx.onOpen ? undefined : open} onClick={() => (ctx.onOpen ? ctx.onOpen(row) : setOpen(!open))} className={cn("flex min-h-11 min-w-0 flex-1 cursor-pointer flex-col items-start gap-0.5 rounded-md px-1 py-1.5 text-left hover:bg-surface-hover", FOCUS)}>
           <span className="line-clamp-2 max-w-full text-sm font-medium break-words">{name}</span>
           <StateLine bar={row} />
+          {waits && <span className="text-xs text-muted-foreground">{waits}</span>}
           {note && <span className="text-xs text-muted-foreground">{note}</span>}
           {(all ? lines : brief).map((c) => {
             const Icon = c.icon && STATE_ICON[c.icon];
@@ -84,7 +86,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
       {open && (
         <div className="flex min-w-0 flex-col gap-1 px-1 pb-1.5">
           <ul className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
-            {row.steps.map((s) => <li key={s.id} className="break-words">{taskText(s.title, ctx.hidePaths)} · {barStateWord(s)} · {shortDay(s.askedAt)} {timeOf(s.askedAt)}</li>)}
+            {row.steps.map((s) => <li key={s.id} className="break-words">{taskText(s.title, ctx.hidePaths)} · {barStateWord(s)} · {shortDay(s.askedAt)} {timeOf(s.askedAt)}{s.waitingOn && ` · ${waitsText(s)}`}</li>)}
             {row.moreSteps > 0 && <li>{t.moreSteps(row.moreSteps)}</li>}
             {!row.steps.length && !row.moreSteps && <li>{t.noSteps}</li>}
           </ul>

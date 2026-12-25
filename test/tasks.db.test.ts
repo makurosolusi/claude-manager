@@ -25,7 +25,7 @@ describe("openTasksDb", () => {
     const b = openTasksDb(path);
     expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(TASKS_SCHEMA_VERSION);
     const tables = b.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE type='table' AND name LIKE 'task%' ORDER BY name").all().map((r) => r.name);
-    expect(tables).toEqual(["task_brain", "task_cursors", "task_docs", "task_history", "task_holds", "task_inbox", "task_runs", "task_turns", "tasks"]);
+    expect(tables).toEqual(["task_brain", "task_cursors", "task_docs", "task_history", "task_holds", "task_inbox", "task_links", "task_runs", "task_turns", "tasks"]);
     expect(b.query("SELECT COUNT(*) AS n FROM tasks").get()).toEqual({ n: 1 });
     const runCols = b.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all().map((c) => c.name);
     expect(runCols).toContain("evidence");
@@ -109,6 +109,21 @@ describe("openTasksDb", () => {
     expect(c.query("SELECT text FROM owner_questions").all()).toEqual([{ text: "Release now?" }]);
     expect(c.query("SELECT key, until FROM needs_snooze").all()).toEqual([{ key: "question:1", until: 9 }]);
     c.close();
+  });
+
+  test("an old db gains task_links with its data untouched and stays openable by an older binary", () => {
+    const path = dbPath();
+    const a = openTasksDb(path);
+    insertTask(a);
+    a.run("DROP TABLE task_links");
+    const before = a.query("SELECT * FROM tasks").all();
+    a.close();
+    const b = openTasksDb(path);
+    expect(b.query("SELECT * FROM tasks").all()).toEqual(before);
+    expect(b.query("SELECT COUNT(*) AS n FROM task_links").get()).toEqual({ n: 0 });
+    // An older binary refuses only a higher user_version than its own, which is 2.
+    expect(b.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(2);
+    b.close();
   });
 
   test("refuses a schema newer than this binary's", () => {
