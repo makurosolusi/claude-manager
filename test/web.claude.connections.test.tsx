@@ -91,13 +91,18 @@ describe("connection row", () => {
   test("quota: a row line once read, and an empty one says so instead of the claimed time", () => {
     const quota = { usedPct: 82, left: 720_000, limit: 4_000_000, at: "2026-12-25T07:05:00.000Z" };
     const health = { status: "exhausted" as const, until: "2026-12-25T08:00:00.000Z", reason: "rate_limit" as const, quota: true as const };
-    expect(quotaText(entry({ quota }))).toBe(`Quota: 82% used, 720k left (${clock(quota.at)})`);
+    const now = Date.parse(quota.at);
+    const later = now + 3 * 86_400_000;
+    expect(quotaText(entry({ quota }), now)).toBe(`Quota: 82% used, 720k left (${clock(quota.at)})`);
+    // an idle connection is not asked again: an older reading says its day
+    const day = (locale?: string) => new Date(quota.at).toLocaleDateString(locale, { day: "numeric", month: "short" });
+    expect(quotaText(entry({ quota }), later)).toBe(`Quota: 82% used, 720k left (${day()}, ${clock(quota.at)})`);
     expect(quotaText(entry())).toBeNull();
     expect(stateChip(entry({ quota, health }), false).text).toBe("Quota used up");
     expect(stateChip(entry({ health }), false).text).toBe(`Exhausted until ${clock(health.until)}`);
     setCurrentLang("id");
     try {
-      expect(quotaText(entry({ quota }))).toContain("Kuota: 82% terpakai, sisa 720 rb");
+      expect(quotaText(entry({ quota }), later)).toBe(`Kuota: 82% terpakai, sisa 720 rb (${day("id-ID")}, ${clock(quota.at)})`);
       expect(stateChip(entry({ quota, health }), false).text).toBe("Kuota habis");
     } finally {
       setCurrentLang("en");

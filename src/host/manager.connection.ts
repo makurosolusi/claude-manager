@@ -43,6 +43,11 @@ export function noConnectionMessage(waitUntil: string | null, paused = false): s
     : "no Claude connection is usable (all rejected); replace a token in Settings › Claude › Connections";
 }
 
+/** The code of a `noConnectionError`: what waits for a connection (host.condenser.ts) knows it by this, not by its words. */
+export const NO_CONNECTION_CODE = "no-connection";
+export const noConnectionError = (waitUntil: string | null, paused = false): CliError =>
+  new CliError(noConnectionMessage(waitUntil, paused), 1, "conflict", NO_CONNECTION_CODE);
+
 export abstract class RegistryConnection extends RegistryCondense {
   /** Unset = the base env as is (tests without connections). The host wires the owner's list in (`useConnections`). */
   protected connections: ConnectionsPort | null = null;
@@ -135,7 +140,7 @@ export abstract class RegistryConnection extends RegistryCondense {
     const owner = this.ownerTries.has(rec.id);
     const avoid = this.visionAvoidRec(rec);
     const pick = port.pick(this.now(), { ...(owner ? { tryExhausted: true } : {}), ...(avoid ? { avoid } : {}) });
-    if (!pick.entry) throw new CliError(noConnectionMessage(pick.waitUntil, port.list().entries.some((x) => x.paused)), 1, "conflict");
+    if (!pick.entry) throw noConnectionError(pick.waitUntil, port.list().entries.some((x) => x.paused));
     const e = pick.entry;
     if (owner && port.health(e, this.now()).status === "exhausted") this.log(`manager ${rec.id}: every connection is marked exhausted; trying ${e.name} for the owner's message`);
     stamp({ id: e.id, name: e.name, fp: port.fp(e), source: outside() ?? (e.kind === "login" ? "login" : "list"), ...(apiOf(e) === "openai" ? { api: "openai" as const } : {}), ...(routed(e) ? { routed: true } : {}) });

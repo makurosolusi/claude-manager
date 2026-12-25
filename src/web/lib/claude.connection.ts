@@ -135,9 +135,16 @@ const QUOTA_SAY = words(
   { out: "Quota used up", line: (pct: number, left: string, at: string) => `Quota: ${pct}% used, ${left} left (${at})` },
   { out: "Kuota habis", line: (pct: number, left: string, at: string) => `Kuota: ${pct}% terpakai, sisa ${left} (${at})` },
 );
+/** "14:05", with the day ahead when it is not from today: an idle connection is not asked again, so its number ages. */
+function readAt(iso: string, now: number): string {
+  const d = new Date(iso), today = new Date(now);
+  if (d.toDateString() === today.toDateString()) return clock(iso);
+  const year = d.getFullYear() === today.getFullYear() ? {} : { year: "numeric" as const };
+  return `${d.toLocaleDateString(currentLang() === "id" ? "id-ID" : undefined, { day: "numeric", month: "short", ...year })}, ${clock(iso)}`;
+}
 /** "Quota: 82% used, 720k left (14:05)"; null without a usage reading. */
-export const quotaText = (e: ConnEntryView): string | null =>
-  e.quota === "unknown" ? null : QUOTA_SAY().line(e.quota.usedPct, shortTokens(e.quota.left, currentLang()), clock(e.quota.at));
+export const quotaText = (e: ConnEntryView, now = Date.now()): string | null =>
+  e.quota === "unknown" ? null : QUOTA_SAY().line(e.quota.usedPct, shortTokens(e.quota.left, currentLang()), readAt(e.quota.at, now));
 
 /** The one state chip of an entry: No balance left or Rejected (dead), Exhausted until HH:MM, Active (next spawn uses it) or OK. */
 export function stateChip(e: ConnEntryView, active: boolean): { tone: StateTone; text: string } {
