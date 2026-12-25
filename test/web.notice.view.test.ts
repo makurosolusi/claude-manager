@@ -16,14 +16,14 @@ const AGENT = "a1b2c3d4e5f60718";
 const names = [`helper coder (${AGENT})`, "helper tester (b7c8d9e0f1a2b3c4)"];
 const FILE = "/Users/x/Projects/shop/test/web.ideas.read.test.ts";
 const clash = clashNote({ file: FILE, taskIds: [] }, names);
-const watch = (detail: string, over: Partial<WatchLine> = {}) => watchText({ rid: "a1b2c3d4", type: "tester", elapsedMin: 10, expectedMin: 40, detail, suggest: "check the link or the command", ...over });
+const watch = (detail: string, over: Partial<WatchLine> = {}) => watchText({ rid: "r-a1b2c3d4", type: "tester", elapsedMin: 10, expectedMin: 40, detail, suggest: "check the link or the command", ...over });
 const task = { id: 7, title: "Add login", body: "with email", priority: 2, status: "todo" } as never;
 const job = jobWakeText({ id: "j1", type: "loop", agent: "coder", brief: "tidy", caps: { maxRuns: 3 } } as never, { id: "r1", n: 1 } as never);
 
 /** [sample, English title, Indonesian title] */
 const CASES: readonly [string, string, string][] = [
-  [clash, "Two helpers are changing the same file", "Dua helper mengubah berkas yang sama"],
-  [clashNote({ file: FILE, taskIds: [] }, [...names, "helper x (c1)"]), "Several helpers are changing the same file", "Beberapa helper mengubah berkas yang sama"],
+  [clash, "Two helpers are changing the same file", "Dua pembantu mengubah berkas yang sama"],
+  [clashNote({ file: FILE, taskIds: [] }, [...names, "helper x (c1)"]), "Several helpers are changing the same file", "Beberapa pembantu mengubah berkas yang sama"],
   [watch('long-cmd "bun test" 6m'), "tester has worked 10 of 40 minutes", "tester sudah bekerja 10 dari 40 menit"],
   [watch("hang: no output 9m"), "tester has shown nothing for 9 minutes", "tester tidak menghasilkan apa pun selama 9 menit"],
   [watch('polling "gh run view" ×6/10m'), "tester keeps checking the same thing over and over", "tester terus memeriksa hal yang sama berulang-ulang"],
@@ -41,7 +41,7 @@ const CASES: readonly [string, string, string][] = [
   [commentNote(task, "looks off"), "You commented on a task", "Anda mengomentari tugas"],
   [priorityNote(task), "You changed the priority of a task", "Anda mengubah prioritas tugas"],
   [statusNote(task, "doing" as never), "You moved a task", "Anda memindahkan tugas"],
-  [sleepNoticeText({ action: "on", until: 0 } as never, "owner"), "You turned sleep mode on", "Anda menyalakan mode tidur"],
+  [sleepNoticeText({ action: "on", until: Date.now() } as never, "owner"), "You turned sleep mode on", "Anda menyalakan mode tidur"],
   [sleepNoticeText({ action: "off" } as never, "owner"), "You turned sleep mode off", "Anda mematikan mode tidur"],
   [answerTurn([{ id: 1, text: "Which colour?", answer: "Blue" } as never]), "You answered a question", "Anda menjawab pertanyaan"],
   [job, "A scheduled job started", "Pekerjaan terjadwal dimulai"],

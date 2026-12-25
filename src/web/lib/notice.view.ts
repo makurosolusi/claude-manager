@@ -1,4 +1,5 @@
 import { words } from "../../lang/lang.ts";
+import { RID_PREFIX } from "../../verify/verify.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { restartNoteWords, restartWords } from "./host.words.ts";
 
@@ -54,8 +55,8 @@ type Say = typeof EN;
 
 export const NOTICE_SAY = words(EN, {
   forManager: "Ditangani manajer",
-  clashTwo: "Dua helper mengubah berkas yang sama", clashMany: "Beberapa helper mengubah berkas yang sama",
-  aHelper: "Sebuah helper", theChat: "Chat ini",
+  clashTwo: "Dua pembantu mengubah berkas yang sama", clashMany: "Beberapa pembantu mengubah berkas yang sama",
+  aHelper: "Sebuah pembantu", theChat: "Chat ini",
   worked: (who, at, of) => (of === null ? `${who} sudah bekerja ${at} menit` : `${who} sudah bekerja ${at} dari ${of} menit`),
   longCmd: (_who, n) => `Satu perintah sudah berjalan ${n} menit`,
   hang: (who, n) => `${who} tidak menghasilkan apa pun selama ${n} menit`,
@@ -94,7 +95,7 @@ function watch(m: RegExpExecArray, t: Say): Found | null {
   // A background command's line: the host writes its type as "worker" (safeType), so its id tells it apart.
   const shell = rid.startsWith(SHELL_RID);
   const who = type === MANAGER_TYPE ? t.theChat : type === "worker" ? t.aHelper : type;
-  const base = { kind: "watch" as const, tone: "warning" as ToneKey, ...(type === MANAGER_TYPE || shell ? {} : { helpers: [{ role: type, id: rid }] }) };
+  const base = { kind: "watch" as const, tone: "warning" as ToneKey, ...(type === MANAGER_TYPE || shell ? {} : { helpers: [{ role: type, id: rid.replace(RID_PREFIX, "") }] }) };
   const say = (title: string, extra: Partial<Found> = {}): Found => ({ ...base, title, ...extra });
   let d: RegExpExecArray | null;
   if ((d = /^long-cmd .* (\d+)m$/.exec(detail))) return say(t.worked(who, elapsed, expected), { line: t.longCmd(who, d[1]!), ...(expected !== null && elapsed <= expected ? { tone: "neutral" } : {}) });
@@ -158,7 +159,11 @@ function unknown(text: string): Found {
   const shown = restartWords(restartNoteWords(text)).trim();
   const first = /^[^\n]*?[.!?](?=\s|$)|^[^\n]*/.exec(shown)![0];
   const title = first.length <= SENTENCE_MAX && !NOT_A_TITLE_RE.test(first) ? first : "";
-  return { kind: "unknown", tone: "neutral", title, ...(title === shown ? { plain: true } : {}) };
+  const restart = /^(?:Host r|R)estarted\b/.test(text);
+  return {
+    kind: restart ? "restarted" : "unknown", tone: restart && /crash/.test(text) ? "warning" : "neutral", title,
+    ...(title === shown ? { plain: true } : {}),
+  };
 }
 
 function viewOf(raw: string): NoticeView {
