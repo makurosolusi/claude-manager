@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { createContext, useContext, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -38,6 +38,14 @@ export function useReadingPager(pager: { page: number; size: number; total: numb
     }
     void reading.then((length) => { if (mark === backs.current && at * size < length) onPage(at); });
   };
+}
+
+/** Set by a card around what opens inside it: lists there page at this size. Elsewhere unset, and they show whole. */
+export const CardPageSize = createContext<number | undefined>(undefined);
+
+/** `usePager` at the card's page size; outside a card one page holds everything, so no pager shows. */
+export function useCardPager<T>(items: readonly T[]) {
+  return usePager(items, useContext(CardPageSize) ?? Math.max(1, items.length));
 }
 
 export interface PagerProps {

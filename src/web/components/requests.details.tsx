@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import type { TimelineState } from "../../tasks/timeline.types.ts";
+import { Pager, useCardPager } from "@/components/pager.tsx";
 import type { Notice } from "@/components/requests.actions.tsx";
 import { RequestTitle } from "@/components/requests.title.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -19,6 +20,7 @@ export const bare = (j: Journey): Journey => ({ ...j, title: "", asked: "", aske
 
 /** His messages with their time; a single one that is the title word for word shows its time only. */
 export function Asked({ messages, title, hidePaths }: { messages: RequestDetail["messages"]; title: string; hidePaths: boolean | undefined }) {
+  const { visible, pager } = useCardPager(messages);
   if (messages.length === 0) return null;
   const t = REQUEST_WORDS();
   const same = messages.length === 1 && plain(messages[0]!.text) === plain(title);
@@ -26,13 +28,14 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
     <section aria-label={t.asked} className="flex flex-col gap-1.5 px-3 pt-3">
       <h4 className="text-xs font-medium text-muted-foreground">{t.asked}</h4>
       <ul className="flex flex-col gap-1.5">
-        {messages.map((m, i) => (
+        {visible.map((m, i) => (
           <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
             {!same && <>{taskText(m.text, hidePaths)} </>}
             <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{new Date(m.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
           </li>
         ))}
       </ul>
+      <Pager {...pager} label={t.asked} />
     </section>
   );
 }
@@ -40,17 +43,19 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
 /** What he and the manager decided, oldest first. */
 export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail["decisions"]> }) {
   const t = REQUEST_WORDS();
+  const { visible, pager } = useCardPager(decisions);
   return (
     <section aria-label={t.decisions} className="flex flex-col gap-1.5 px-3 pt-3">
       <h4 className="text-xs font-medium text-muted-foreground">{t.decisions}</h4>
       <ul className="flex flex-col gap-1.5">
-        {decisions.map((d, i) => (
+        {visible.map((d, i) => (
           <li key={`${d.at}:${i}`} className="min-w-0 text-sm break-words">
             {decisionText(d)}{" "}
             <time dateTime={new Date(d.at).toISOString()} className="text-xs text-muted-foreground">{new Date(d.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
           </li>
         ))}
       </ul>
+      <Pager {...pager} label={t.decisions} />
     </section>
   );
 }

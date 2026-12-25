@@ -1,5 +1,5 @@
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
-import { Pager, usePager, useReadingPager } from "@/components/pager.tsx";
+import { CardPageSize, Pager, usePager, useReadingPager } from "@/components/pager.tsx";
 import { dayName, Talks } from "@/components/requests.day.tsx";
 import { Row, type RowContext } from "@/components/requests.row.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
@@ -58,7 +58,7 @@ export function RequestsPaged({ project, s, ctx }: { project: string; s: Request
   }
   const earlier = openFromEarlier(s).length;
   return (
-    <>
+    <CardPageSize value={SHOW_MORE_WIDGET}>
       {sections.map((lines) => {
         const { list } = lines[0]!;
         const talks = lines.find((e) => e.talks)?.talks;
@@ -73,6 +73,6 @@ export function RequestsPaged({ project, s, ctx }: { project: string; s: Request
       <Pager {...pager} onPage={go} more={hasMore(s)} label={t.list} />
       {s.busy && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
       {s.moreFail && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed}</p>}
-    </>
+    </CardPageSize>
   );
 }
