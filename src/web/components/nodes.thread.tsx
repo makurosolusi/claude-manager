@@ -4,8 +4,9 @@ import { Badge } from "@/components/ui/badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { fmtRelative } from "@/lib/format.ts";
+import { THREAD_SAY } from "@/lib/nodes.words.ts";
 import { fetchNodeThread, isLongBody, prependOlder, refreshNewest, THREAD_CLAMP_LINES, type ThreadMessage, type ThreadPager } from "@/lib/nodes.thread.ts";
 import { kindTone } from "@/components/remote.reports.tsx";
 
@@ -22,7 +23,7 @@ export function ThreadBody({ body }: { body: string }) {
       {long && (
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           className="mt-1 inline-flex min-h-11 items-center rounded px-1 text-xs text-primary outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-6">
-          {open ? "Show less" : `Show more (over ${THREAD_CLAMP_LINES} lines)`}
+          {open ? THREAD_SAY().less : THREAD_SAY().more(THREAD_CLAMP_LINES)}
         </button>
       )}
     </div>
@@ -30,14 +31,15 @@ export function ThreadBody({ body }: { body: string }) {
 }
 
 /** One message: a report (kind badge, bold title, body) on the left, or a message from this laptop on the right. */
-export function ThreadItem({ m, now, peer = "this laptop" }: { m: ThreadMessage; now: number; peer?: string }) {
+export function ThreadItem({ m, now, peer }: { m: ThreadMessage; now: number; peer?: string }) {
+  const t = THREAD_SAY();
   const mine = m.dir === "out";
   const iso = new Date(m.at).toISOString();
   return (
     <li className={cn("flex flex-col gap-1 rounded-md border px-3 py-2 sm:max-w-[85%]", mine ? "self-end bg-surface-hover" : "self-start")}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        {mine ? <span>{m.byOwner ? "You" : `${m.from} (${peer})`}</span> : (
-          <><Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(m.kind)].badge)}>{m.kind}</Badge><span className="truncate">from {m.from}</span></>
+        {mine ? <span>{m.byOwner ? t.you : `${m.from} (${peer ?? t.thisLaptop})`}</span> : (
+          <><Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(m.kind)].badge)}>{m.kind}</Badge><span className="truncate">{t.from(m.from)}</span></>
         )}
         <time dateTime={iso} className="ml-auto">{fmtRelative(iso, now)}</time>
       </div>
@@ -69,7 +71,7 @@ export function NodeThreadView({ name, unread, now, pager, peer }: { name: strin
       setNext((old) => (old === null || page.next === null ? page.next : old));
       setProblem(null);
     } catch (e) {
-      if (id === alive.current) setProblem(couldnt("load the conversation", e instanceof Error ? e.message : String(e)));
+      if (id === alive.current) setProblem(COULDNT()(THREAD_SAY().load, e instanceof Error ? e.message : String(e)));
     }
   }, [name]);
   // A new report (the unread count moves) reads the newest page again.
@@ -83,19 +85,20 @@ export function NodeThreadView({ name, unread, now, pager, peer }: { name: strin
       setMessages((old) => prependOlder(old ?? [], page.messages));
       setNext(page.next);
     } catch (e) {
-      setProblem(couldnt("load earlier messages", e instanceof Error ? e.message : String(e)));
+      setProblem(COULDNT()(THREAD_SAY().loadOlder, e instanceof Error ? e.message : String(e)));
     } finally {
       setLoadingOlder(false);
     }
   };
 
+  const t = THREAD_SAY();
   return (
-    <section aria-label={`Conversation with ${name}`} className="flex flex-col gap-2">
-      <h4 className="text-[13px] font-medium text-muted-foreground">Conversation</h4>
+    <section aria-label={t.withName(name)} className="flex flex-col gap-2">
+      <h4 className="text-[13px] font-medium text-muted-foreground">{t.conversation}</h4>
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
-      {!messages && !problem && <p role="status" className="text-sm text-muted-foreground">Loading the conversation…</p>}
-      {messages && messages.length === 0 && !problem && <p className="text-sm text-muted-foreground">No conversations yet. Reports are listed above.</p>}
-      {next !== null && <Button size="xs" variant="outline" className="self-center" disabled={loadingOlder} onClick={() => void older()}>{loadingOlder ? "Loading…" : "Show earlier messages"}</Button>}
+      {!messages && !problem && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
+      {messages && messages.length === 0 && !problem && <p className="text-sm text-muted-foreground">{t.none}</p>}
+      {next !== null && <Button size="xs" variant="outline" className="self-center" disabled={loadingOlder} onClick={() => void older()}>{loadingOlder ? t.loadingOlder : t.earlier}</Button>}
       {messages && messages.length > 0 && <ul className="flex flex-col gap-2">{messages.map((m) => <ThreadItem key={`${m.dir}:${m.id}`} m={m} now={now} peer={peer} />)}</ul>}
     </section>
   );
