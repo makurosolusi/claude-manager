@@ -15,7 +15,7 @@ describe("failureOf: real errors only", () => {
     expect(failureOf(r401 as never)).toEqual({ failure: { kind: "rejected" }, cause: "401" });
     expect(failureOf({ type: "retry", attempt: 1, max: 1, delayMs: 0, error: "x", status: 403 })?.cause).toBe("403");
     expect(failureOf({ type: "message", msgId: "", text: "", toolUses: [], error: "billing_error" })).toEqual({ failure: { kind: "billing" }, cause: "billing" });
-    expect(failureOf(r429 as never, "2026-12-12T11:00:00.000Z")).toEqual({ failure: { kind: "rate_limit", resetsAt: "2026-12-12T11:00:00.000Z", retryDelayMs: 30_000 }, cause: "429" });
+    expect(failureOf(r429 as never, "2026-12-12T11:00:00.000Z")).toEqual({ failure: { kind: "rate_limit", resetsAt: "2026-12-12T11:00:00.000Z", retryDelayMs: 90_000 }, cause: "429" });
     for (const status of [500, 502, 529]) expect(failureOf({ type: "retry", attempt: 1, max: 10, delayMs: 1000, error: "overloaded_error", status })).toBeNull();
     expect(failureOf({ type: "message", msgId: "", text: "rate limit reached, token expired", toolUses: [] })).toBeNull(); // no text guessing
   });
@@ -88,9 +88,9 @@ describe("session failover", () => {
   test("429 with a rate_limit reset: exhausted until that time", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 1);
-    s.ev("m0", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T13:00:00.000Z" });
+    s.ev("m0", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T13:00:00.000Z", rejected: true });
     s.ev("m0", r429);
-    expect(port.marks[0]!.failure).toEqual({ kind: "rate_limit", resetsAt: "2026-12-12T13:00:00.000Z", retryDelayMs: 30_000 });
+    expect(port.marks[0]!.failure).toEqual({ kind: "rate_limit", resetsAt: "2026-12-12T13:00:00.000Z", retryDelayMs: 90_000 });
     expect(port.health(port.entries[0]!, new Date(T0)).until).toBe("2026-12-12T13:00:00.000Z");
     expect(s.turns.get("m0")?.error?.message).toBe("Kuota A habis, sementara pakai koneksi B.");
   });
@@ -98,7 +98,7 @@ describe("session failover", () => {
   test("all exhausted: the chat waits for the earliest reset, one loud notice, then resumes", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
     const s = scene(port, 2);
-    s.ev("m0", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T10:30:00.000Z" });
+    s.ev("m0", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T10:30:00.000Z", rejected: true });
     s.ev("m0", r429);
     s.ev("m1", r429);
     await s.flush();
@@ -217,7 +217,7 @@ describe("session failover", () => {
   test("all exhausted, then the reset passes: the waiting chats resume and the move back is recorded", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
     const s = scene(port, 1);
-    s.ev("m0", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T10:10:00.000Z" });
+    s.ev("m0", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T10:10:00.000Z", rejected: true });
     s.ev("m0", r429);
     await s.flush();
     await s.advance(10 * 60_000);
@@ -276,10 +276,10 @@ describe("session failover", () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 2);
     Object.assign(s.recs[1]!, { conn: { id: "b", name: "B", fp: port.fp(port.entries[1]!), source: "list", at: "x" } });
-    s.ev("m1", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T13:00:00.000Z" }); // on B
+    s.ev("m1", { type: "rate_limit", window: "five_hour", resetsAt: "2026-12-12T13:00:00.000Z", rejected: true }); // on B
     s.ev("m0", r429); // A: no reading of its own
-    expect(port.marks[0]).toEqual({ id: "a", failure: { kind: "rate_limit", retryDelayMs: 30_000 } });
+    expect(port.marks[0]).toEqual({ id: "a", failure: { kind: "rate_limit", retryDelayMs: 90_000 } });
     s.ev("m1", r429);
-    expect(port.marks[1]).toEqual({ id: "b", failure: { kind: "rate_limit", resetsAt: "2026-12-12T13:00:00.000Z", retryDelayMs: 30_000 } });
+    expect(port.marks[1]).toEqual({ id: "b", failure: { kind: "rate_limit", resetsAt: "2026-12-12T13:00:00.000Z", retryDelayMs: 90_000 } });
   });
 });

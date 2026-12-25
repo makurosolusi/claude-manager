@@ -10,7 +10,8 @@ import type { ConnectionsPort } from "./connections.port.ts";
 // billing error, and a network-type failure on it is not recorded at all (it says nothing about the token).
 //
 // While a chat waits for a connection, an exhausted entry is also checked on RECHECK_BACKOFF_MS before its reset time:
-// that time is a prediction, and the owner may have his quota back earlier. What one check costs: a refused one (still at
+// that time is a prediction, and the owner may have his quota back earlier. Not for a mark from a quota reading: a tiny
+// call still fits there, so only the reset time or the owner's Test ends it. What one check costs: a refused one (still at
 // its limit) uses nothing; one that goes through is a one-word turn without tools, a few thousand input tokens, capped at
 // TEST_BUDGET_USD (connection.check.ts), and it is the last one, as the chat then goes on.
 
@@ -78,7 +79,7 @@ export class ConnectionRecheck {
     for (const e of this.d.port.list().entries) {
       if (due.includes(e.id)) continue; // a login entry too: its mark is rechecked the same way
       const h = this.d.port.health(e, now);
-      if (parked && h.status === "exhausted") backoff(this.early, e.id);
+      if (parked && h.status === "exhausted" && !h.quota) backoff(this.early, e.id);
       else this.early.delete(e.id);
       if (isDead(h)) {
         backoff(this.dead, e.id);
@@ -139,7 +140,9 @@ export class ConnectionRecheck {
 
   /** False when the probe was refused by the Test cooldown (retry later); every other outcome is recorded or logged. */
   private async one(entry: ConnEntry): Promise<boolean> {
-    const wasDead = isDead(this.d.port.health(entry, new Date(this.now())));
+    const health = () => this.d.port.health(entry, new Date(this.now()));
+    if (health().quota) return true; // a tiny call still fits in a used-up quota: it proves nothing until the reset
+    const wasDead = isDead(health());
     let r: ConnTestResult;
     try {
       r = await this.d.probe(entry, this.stop.signal);
@@ -150,6 +153,7 @@ export class ConnectionRecheck {
       return true;
     }
     if (this.stop.signal.aborted) return true; // the host stopped while it ran: never write after that
+    if (health().quota) return true; // marked by a quota reading while it ran
     const at = new Date(this.now());
     const cls = r.errorClass ?? "unknown";
     const mark = wasDead ? "rejected" : "exhausted";

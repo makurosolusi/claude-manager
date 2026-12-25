@@ -65,6 +65,8 @@ export interface ConnHealth {
   /** ISO time an "exhausted" entry may be tried again. */
   until?: string;
   reason?: ConnReason;
+  /** The mark comes from a quota reading: only the owner's own check, or `until`, ends it. */
+  quota?: true;
   /** Consecutive rate-limit marks without a reset time; picks the backoff step. */
   strikes: number;
   at: string;
@@ -86,15 +88,18 @@ export interface ConnResult {
  * `<appDir>/claude-connection.state.json`; written by the host only. `current` is the sticky connection: new spawns use it
  * while it is usable, so a session never flaps back to the top entry on its own.
  */
-export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult> }
+export interface ConnStateFile { version: 1; current?: string; entries: Record<string, ConnHealth>; results?: Record<string, ConnResult>; quotas?: Record<string, ConnQuota & { fp: Fingerprint }> }
+
+/** The latest quota numbers a refusal carried, per connection; `resetsAt` null when it gave none. */
+export interface ConnQuota { used: number; inFlight: number; limit: number; resetsAt: string | null; at: string }
 
 /** The health an entry has now: stored health whose fp matches the token and whose `until` has not passed, else ok. */
-export interface ConnHealthNow { status: ConnStatus; until: string | null; reason: ConnReason | null }
+export interface ConnHealthNow { status: ConnStatus; until: string | null; reason: ConnReason | null; quota?: true }
 
 /** A real failure the host saw on a child using an entry. */
 export type ConnFailure =
   | { kind: "rejected" | "billing" | "server" }
-  | { kind: "rate_limit"; resetsAt?: string; retryDelayMs?: number };
+  | { kind: "rate_limit"; resetsAt?: string; retryDelayMs?: number; quota?: true };
 
 /** Where a running child's connection came from; settings:<scope> = a settings.json env override (failover cannot work). */
 export type ConnSource = "list" | "env" | "settings:user" | "settings:project" | "settings:local" | "login";
@@ -206,6 +211,10 @@ export interface ConnSwitchEvent {
   /** Workers that moved with their managers: their ids, or a count when ids are not known. */
   workers: number | string[];
   kind: ConnSwitchKind;
+  /** A 429 without quota evidence: the connection only limits requests for the moment. */
+  busy?: true;
+  /** A 429 whose numbers showed the quota used up: the share used, 0-100. */
+  usedPct?: number;
 }
 
 /** GET /api/claude/connections/history?limit= answer, newest first. */

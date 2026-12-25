@@ -5,7 +5,7 @@ import { CliError } from "../cli.error.ts";
 import { writeSecretFile } from "./connection.file.ts";
 import { entryFp } from "./connection.fingerprint.ts";
 import { readList } from "./connection.store.ts";
-import type { ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnResult, ConnStateFile } from "./connections.types.ts";
+import type { ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnQuota, ConnResult, ConnStateFile } from "./connections.types.ts";
 
 // Health of each connection, `<appDir>/claude-connection.state.json`, marked only from real errors and written only by
 // the host (the one decider). A record applies only while its fingerprint equals the entry's current token: replacing a
@@ -37,7 +37,8 @@ export function readState(): ConnStateFile {
   }
   if (o?.version !== 1 || typeof o.entries !== "object" || o.entries === null) return empty();
   const results = typeof o.results === "object" && o.results !== null ? { results: o.results } : {};
-  return { version: 1, ...(typeof o.current === "string" && o.current ? { current: o.current } : {}), entries: o.entries, ...results };
+  const quotas = typeof o.quotas === "object" && o.quotas !== null ? { quotas: o.quotas } : {};
+  return { version: 1, ...(typeof o.current === "string" && o.current ? { current: o.current } : {}), entries: o.entries, ...results, ...quotas };
 }
 
 const writeState = (state: ConnStateFile) => writeSecretFile(statePath(), `${JSON.stringify(state, null, 2)}\n`);
@@ -59,7 +60,7 @@ export function healthNow(e: ConnEntry, state: ConnStateFile, now = new Date()):
   const h = state.entries[e.id];
   if (!h || h.fp !== entryFp(e) || h.status === "ok") return OK;
   if (h.status === "exhausted" && (!h.until || Date.parse(h.until) <= now.getTime())) return OK;
-  return { status: h.status, until: h.until ?? null, reason: h.reason ?? null };
+  return { status: h.status, until: h.until ?? null, reason: h.reason ?? null, ...(h.quota ? { quota: true } : {}) };
 }
 
 /**
@@ -76,12 +77,14 @@ export function nextHealth(e: ConnEntry, prev: ConnHealth | undefined, failure: 
     return { fp, status: "dead", reason: failure.kind, strikes: same?.strikes ?? 0, at };
   }
   if (same?.status === "dead") return null;
-  if (same?.status === "exhausted" && same.until && Date.parse(same.until) > now.getTime()) return null;
+  const quota = failure.kind === "rate_limit" && failure.quota;
+  // A quota reading replaces a shorter guess on an entry already marked.
+  if (same?.status === "exhausted" && same.until && Date.parse(same.until) > now.getTime() && !(quota && !same.quota)) return null;
   const strikes = (same?.strikes ?? 0) + 1;
   const limit: { resetsAt?: string; retryDelayMs?: number } = failure.kind === "rate_limit" ? failure : {};
   const reset = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN;
   const untilMs = reset > now.getTime() ? reset : now.getTime() + Math.max(limit.retryDelayMs ?? 0, BACKOFF_MS[Math.min(strikes, BACKOFF_MS.length) - 1]!);
-  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: failure.kind, strikes, at };
+  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: failure.kind, strikes, at, ...(quota ? { quota } : {}) };
 }
 
 /** Host only: marks `e` after a real failure. Returns the new record, or null when it was already marked. */
@@ -111,6 +114,15 @@ function clearMarks(state: ConnStateFile, e: ConnEntry): boolean {
 export function markOk(e: ConnEntry): void {
   const state = readState();
   if (clearMarks(state, e)) writeState(state);
+}
+
+/** Host only: keeps the latest quota numbers of `e`'s current token. */
+export function noteQuota(e: ConnEntry, quota: ConnQuota): void {
+  const fp = entryFp(e);
+  if (fp === null) return;
+  const state = readState();
+  state.quotas = { ...state.quotas, [e.id]: { ...quota, fp } };
+  writeState(state);
 }
 
 /** The result record of `e` for its current token, or null (none yet, or recorded for an older token). */

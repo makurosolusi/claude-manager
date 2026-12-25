@@ -75,11 +75,11 @@ describe("a rejected mark recovers by itself", () => {
   test("a 429 gets a short retry on the same connection before any mark; a 5xx never marks", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a), tokenEntry("b", TOKENS.b)]);
     const s = scene(port, 1);
-    s.ev("m0", { ...r429, attempt: 1 }); // Claude Code retries it on A with its backoff
+    s.ev("m0", { ...r429, attempt: 1, delayMs: 1000 }); // Claude Code retries it on A with its backoff
     s.ev("m0", { type: "retry", attempt: 1, max: 10, delayMs: 1000, error: "overloaded_error", status: 529 });
     await s.flush();
     expect([port.marks, s.calls, s.announced]).toEqual([[], [], []]);
-    s.ev("m0", r429); // the retry hit the limit again
+    s.ev("m0", r429); // the next retry is over the longest stay
     await s.flush();
     expect(port.marks.map((m) => [m.id, m.failure.kind])).toEqual([["a", "rate_limit"]]);
     expect(port.current).toBe("b");

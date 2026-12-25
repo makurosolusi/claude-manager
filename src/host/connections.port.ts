@@ -1,12 +1,12 @@
 import type {
-  ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ExpiryWarning, Fingerprint, SettingsEnvFinding,
+  ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnList, ConnPick, ConnQuota, ExpiryWarning, Fingerprint, SettingsEnvFinding,
 } from "../claude/connections.types.ts";
 import { cloudRouted, stripInherited } from "../claude/connection.env.ts";
 import { entryFp } from "../claude/connection.fingerprint.ts";
 import { readList } from "../claude/connection.store.ts";
 import { expiryWarnings, pickConnection, type PickOptions } from "../claude/connections.pick.ts";
 import { settingsEnvFindings } from "../claude/connections.settings.ts";
-import { healthNow, markFailure, readState, recordResult, resultNow, setCurrent } from "../claude/connections.state.ts";
+import { healthNow, markFailure, noteQuota, readState, recordResult, resultNow, setCurrent } from "../claude/connections.state.ts";
 import { routeEnv } from "../gateway/gateway.env.ts";
 
 // What the host needs from the owner's connection list (src/claude/connection*.ts, T1). The registry and the failover
@@ -23,6 +23,8 @@ export interface ConnectionsPort {
   pick(now: Date, o?: PickOptions): ConnPick;
   /** Records a real failure of `entry`; idempotent per (id, fp): null when it was already marked (nothing to announce). */
   mark(entry: ConnEntry, failure: ConnFailure, now: Date): ConnHealth | null;
+  /** Keeps the latest quota numbers a refusal on `entry` carried. */
+  noteQuota(entry: ConnEntry, quota: ConnQuota): void;
   /** Records a real call's outcome on `entry` (the honest "connected" state the Connections card shows). */
   result(entry: ConnEntry, outcome: { ok: true } | { ok: false; errorClass: ConnErrorClass }, now: Date): void;
   /** A real call's outcome is recorded for `entry`'s current token (an entry with nothing to record counts as tested). */
@@ -52,6 +54,7 @@ export function fileConnections(): ConnectionsPort {
     pick: (now, o) => pickConnection(readList(), readState(), now, o),
     mark: (entry, failure, now) => markFailure(byId(entry.id) ?? entry, failure, now),
     setCurrent,
+    noteQuota: (entry, quota) => noteQuota(byId(entry.id) ?? entry, quota),
     tested: (entry) => {
       const e = byId(entry.id) ?? entry;
       return entryFp(e) === null || resultNow(e, readState()) !== null;

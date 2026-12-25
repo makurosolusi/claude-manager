@@ -1,4 +1,4 @@
-import type { ConnEntry, ConnFailure, ConnHealthNow, ConnList, ConnPick } from "../src/claude/connections.types.ts";
+import type { ConnEntry, ConnFailure, ConnHealthNow, ConnList, ConnPick, ConnQuota } from "../src/claude/connections.types.ts";
 import type { ConnectionsPort, Env } from "../src/host/connections.port.ts";
 
 // test-only: an in-memory connection list with the same pick, mark and sticky-current rules as the files (T1).
@@ -6,7 +6,8 @@ import type { ConnectionsPort, Env } from "../src/host/connections.port.ts";
 export interface MemPort extends ConnectionsPort {
   entries: ConnEntry[];
   current: string | null;
-  health_: Map<string, { fp: string; status: "exhausted" | "dead"; until?: string; reason?: "billing" }>;
+  health_: Map<string, { fp: string; status: "exhausted" | "dead"; until?: string; reason?: "billing"; quota?: true }>;
+  quotas: { id: string; quota: ConnQuota }[];
   marks: { id: string; failure: ConnFailure }[];
   results: { id: string; ok: boolean }[];
   /** Ids with no real call recorded for their current token (`tested` is false); a token replace adds one, a result removes it. */
@@ -23,13 +24,14 @@ export function memPort(entries: ConnEntry[]): MemPort {
   const fp = (e: ConnEntry) => (e.token ? `fp-${e.token.slice(-2)}` : "login");
   const OK: ConnHealthNow = { status: "ok", until: null, reason: null };
   const p: MemPort = {
-    entries, current: null, health_: new Map(), marks: [], results: [], fresh: new Set(), settings: [],
+    entries, current: null, health_: new Map(), marks: [], results: [], quotas: [], fresh: new Set(), settings: [],
+    noteQuota: (e, quota) => void p.quotas.push({ id: e.id, quota }),
     replaceToken: (id, token) => { p.entries = p.entries.map((e) => (e.id === id ? { ...e, token } : e)); p.fresh.add(id); },
     list: (): ConnList => ({ version: 2, mode: "auto", setAt: "x", source: "ui", entries: p.entries }),
     health: (e, now) => {
       const h = p.health_.get(e.id);
       if (!h || h.fp !== fp(e) || (h.status === "exhausted" && Date.parse(h.until!) <= now.getTime())) return OK;
-      return { status: h.status, until: h.until ?? null, reason: h.reason ?? (h.status === "dead" ? "rejected" : "rate_limit") };
+      return { status: h.status, until: h.until ?? null, reason: h.reason ?? (h.status === "dead" ? "rejected" : "rate_limit"), ...(h.quota ? { quota: true } : {}) };
     },
     pick: (now, o): ConnPick => {
       const skipped = (e: ConnEntry) => (!!o?.skipSame && fp(e) === fp(o.skipSame) && e.baseUrl === o.skipSame.baseUrl) || !!o?.avoid?.includes(e.id);
@@ -47,7 +49,7 @@ export function memPort(entries: ConnEntry[]): MemPort {
       p.marks.push({ id: e.id, failure });
       const limit: { resetsAt?: string; retryDelayMs?: number } | null = failure.kind === "rate_limit" ? failure : failure.kind === "server" ? {} : null;
       const until = limit ? limit.resetsAt ?? new Date(now.getTime() + (limit.retryDelayMs ?? 300_000)).toISOString() : undefined;
-      p.health_.set(e.id, { fp: fp(e), status: limit ? "exhausted" : "dead", ...(until ? { until } : {}), ...(failure.kind === "billing" ? { reason: "billing" as const } : {}) });
+      p.health_.set(e.id, { fp: fp(e), status: limit ? "exhausted" : "dead", ...(until ? { until } : {}), ...(failure.kind === "billing" ? { reason: "billing" as const } : {}), ...(failure.kind === "rate_limit" && failure.quota ? { quota: true as const } : {}) });
       return { fp: fp(e), status: limit ? "exhausted" : "dead", strikes: 1, at: now.toISOString(), ...(until ? { until } : {}) };
     },
     result: (e, outcome) => {

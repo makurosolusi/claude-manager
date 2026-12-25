@@ -7,7 +7,7 @@ import type { ResumeTimers } from "./crash.resume.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { recentFailure } from "../gateway/gateway.failures.ts";
 import { routed } from "../gateway/gateway.server.ts";
-import { NO_UUID_REASON, RETRY_PENDING_REASON, sideEffectTools, TRANSIENT, turnErrorOf, type TurnFailureInput } from "./turn.error.classify.ts";
+import { GOES_ON, NO_UUID_REASON,RETRY_PENDING_REASON, sideEffectTools, TRANSIENT, turnErrorOf, type TurnFailureInput } from "./turn.error.classify.ts";
 
 // How each chat turn ended, for the honest status: `lastTurnOk` / `lastError` on the manager record, and the latest real
 // call result of the connection it ran on (the Connections card's "connected"). Used by connection.failover.ts.
@@ -30,6 +30,16 @@ export const GATEWAY_FACT_MS = 2 * 60_000;
 
 /** A resend pending or in flight: the turn uuid it writes (null while it waits), when, and the failure it retries. */
 interface Retry { uuid: string | null; at: string; error: TurnError; cause: string }
+
+/** A turn a brief rate limit refused: sent again on the same connection after `delayMs`; `giveUp` when it can't be. */
+export interface Again {
+  delayMs: number;
+  /** The first one since the manager's last good turn: a turn with work done gets the go-on note only then. */
+  first: boolean;
+  cause: string;
+  /** `worked`: side-effect tools ran in the turn, so it is never sent again. */
+  giveUp: (worked: boolean) => void;
+}
 
 export interface TurnResultsDeps {
   registry: Pick<FailoverRegistry, "noteTurn" | "resendTurn" | "lastTurnUuid" | "list" | "childStderr">;
@@ -60,12 +70,18 @@ export class TurnResults {
   private readonly started = new Map<string, number>();
   private readonly retries = new Map<string, Retry>();
   private readonly timers = new Map<string, unknown>();
+  private readonly limited = new Map<string, Again>();
 
   constructor(private readonly d: TurnResultsDeps) {}
 
   /** A connection failure in `id`'s running turn (it wins over what the result says). */
   seen(id: string, f: Omit<TurnError, "at">): void {
     this.fails.set(id, f);
+  }
+
+  /** `id`'s running turn hit a brief rate limit: when it fails, it is sent again. */
+  again(id: string, a: Again): void {
+    this.limited.set(id, a);
   }
 
   /**
@@ -95,6 +111,8 @@ export class TurnResults {
     this.fails.delete(id);
     this.events.delete(id);
     this.effects.delete(id);
+    const held = this.limited.get(id);
+    this.limited.delete(id);
     const pending = this.retries.get(id);
     const mine = !!pending?.uuid && ev.userMessageUuid === pending.uuid; // only the resend's own result, by its exact uuid
     if (pending?.uuid && !mine) this.unknown(id, "another turn ended first"); // an older Claude Code echoes no uuid: never stuck
@@ -106,6 +124,7 @@ export class TurnResults {
       if (mine) this.d.log(`manager ${id}: the automatic retry of the failed turn went through`);
       return true;
     }
+    if (held) return (this.holdOn(id, ev.userMessageUuid, held, tools), false);
     if (fail) return (this.error(id, fail), false);
     const noResend = !ev.userMessageUuid ? NO_UUID_REASON : this.retries.has(id) ? RETRY_PENDING_REASON : undefined;
     const input = { result: { subtype: ev.subtype, text: ev.error?.text ?? "", errors: ev.error?.errors ?? [], terminalReason: ev.terminalReason }, events, exit: null, stderr: this.stderr(id), garbled: ev.garbled ?? 0, retried: mine, tools, noResend, ...(ev.cut ? { cut: ev.cut } : {}), ...this.gatewayOf(id, entry, since) };
@@ -124,6 +143,15 @@ export class TurnResults {
     // and the chat is not left stuck on a failing connection. A retry already pending for another turn decides first.
     else if (TRANSIENT.has(error.class) && noResend !== RETRY_PENDING_REASON) this.d.onTransient?.(id, error.class, mine);
     return false;
+  }
+
+  /** A refused turn stays on its connection: sent again, or with work already done, the go-on note instead. */
+  private holdOn(id: string, uuid: string | null, a: Again, tools: string[]): void {
+    const error: TurnError = { class: "rate_limit", message: a.cause, next: "retried", retry: null, at: this.iso(), ...this.connOf(id) };
+    if (tools.length) return a.first ? this.error(id, { ...error, message: `${a.cause}. ${GOES_ON}`, next: "ignore" }) : a.giveUp(true);
+    if (!uuid || this.retries.has(id)) return a.giveUp(false);
+    this.error(id, { ...error, message: `${a.cause}; the host sends the turn again in ${Math.round(a.delayMs / 1000)} s`, retrying: true });
+    this.schedule(id, uuid, error, a.cause, a.delayMs);
   }
 
   /**
@@ -193,11 +221,11 @@ export class TurnResults {
     }
   }
 
-  /** The one resend after `TURN_RETRY_DELAY_MS`, unless another turn was sent meanwhile (`uuid` is the failed one). One per manager. */
-  private schedule(id: string, uuid: string, error: TurnError, cause: string): void {
+  /** The one resend after `delayMs`, unless another turn was sent meanwhile (`uuid` is the failed one). One per manager. */
+  private schedule(id: string, uuid: string, error: TurnError, cause: string, delayMs = this.d.retryDelayMs ?? TURN_RETRY_DELAY_MS): void {
     if (this.retries.has(id)) return this.d.log(`manager ${id}: a retry is already pending; not scheduling another`);
     this.retries.set(id, { uuid: null, at: this.iso(), error, cause });
-    this.timers.set(id, this.d.timers.set(() => void this.resend(id, uuid), this.d.retryDelayMs ?? TURN_RETRY_DELAY_MS));
+    this.timers.set(id, this.d.timers.set(() => void this.resend(id, uuid), delayMs));
   }
 
   private async resend(id: string, failed: string): Promise<void> {

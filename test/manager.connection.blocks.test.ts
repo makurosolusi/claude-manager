@@ -141,7 +141,7 @@ describe("the heal notice", () => {
   test("after an announced all-out, the first heal is told once", async () => {
     const port = memPort([tokenEntry("a", TOKENS.a)]);
     const s = scene(port, 2, { probe: async () => answer(true) });
-    s.ev("m0", { type: "retry", attempt: 2, max: 10, delayMs: 30_000, error: "rate_limit", status: 429 });
+    s.ev("m0", { type: "retry", attempt: 2, max: 10, delayMs: 90_000, error: "rate_limit", status: 429 });
     await s.flush();
     expect(s.announced.map((e) => e.kind)).toContain("all-exhausted");
     port.health_.clear(); // the reset passed
