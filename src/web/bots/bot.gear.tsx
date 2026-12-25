@@ -52,6 +52,10 @@ function presetGear(accessory: string, mini: boolean): ReactNode {
       <Ln d="M32 16v-3" w={2} /><path d="M32 13C24 8 24 1 32 1C40 1 40 8 32 13z" {...STICKER} />
       <Detail mini={mini}><circle cx={32} cy={6} r={1.8} fill={INK} /></Detail>
     </>;
+    case "wrench": return <>
+      <Ln d="M32 16V9" w={3} /><path d="M29 0c-6 2-6 9 0 11h6c6-2 6-9 0-11v5h-6z" {...STICKER} />
+      <Detail mini={mini}><circle cx={32} cy={8} r={1.4} fill={INK} /></Detail>
+    </>;
     default: return extraGear(accessory, mini);
   }
 }

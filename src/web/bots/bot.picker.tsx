@@ -32,7 +32,7 @@ export function BotSwatches({ name, value, onChange, own }: { name: string; valu
   );
 }
 
-/** Face chooser: a grid of the 31 bots plus colour swatches, both radio groups (arrow keys move, Space picks). */
+/** Face chooser: a grid of the 32 bots plus colour swatches, both radio groups (arrow keys move, Space picks). */
 export function BotPicker({ name, value, onChange, legend = "Face" }: {
   name: string; value: { id: BotId; color: BotColor } | null; onChange: (v: { id: BotId; color: BotColor }) => void; legend?: ReactNode;
 }) {
