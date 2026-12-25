@@ -93,6 +93,13 @@ describe("guide", () => {
     await expect(run(["guide", "nonsense"])).rejects.toThrow(/no guide for "nonsense"[^]*Try: /);
   });
 
+  test("no guide text shows an unfilled ${...} placeholder", () => {
+    const pages = [...Object.keys(TOPICS), ...commands.map((c) => c.name)].map((w) => [w, renderPage(pageOf([w], "claude-manager", commands))] as const);
+    for (const [name, text] of [["overview", renderOverview(STATE, commands)], ["skill", renderSkill(commands, "/opt/cm")], ...pages] as const) {
+      expect([name, text.includes("${")]).toEqual([name, false]);
+    }
+  });
+
   test("wrong usage prints the correct line", async () => {
     await expect(run(["grant", "unknown", "git"])).rejects.toThrow(/Try: .*grant unknown git --reason "[^"]{10,}" --risk low --reversible yes/);
     await expect(run(["grants"])).rejects.toThrow(/unknown command "grants"[^]*Try: .*grant coder git --reason/);
