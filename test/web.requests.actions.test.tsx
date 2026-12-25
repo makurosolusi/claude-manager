@@ -3,14 +3,14 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
 import type { TaskHistory } from "../src/tasks/tasks.types.ts";
-import { actionsFor, nextNotice, once,runAct, type Notice } from "../src/web/components/requests.actions.tsx";
+import { nextNotice, once, runAct, validActs, type Notice } from "../src/web/components/requests.actions.tsx";
 import { Decisions } from "../src/web/components/requests.details.tsx";
 import { historyText } from "../src/web/components/tasks.drawer.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { atNine, atNineOn, decide } from "../src/web/lib/requests.act.ts";
-import { dayOf, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 
 const NOW = Date.now();
@@ -46,7 +46,7 @@ function serve({ status = 200, finishing = 0, listed = null as RequestRow | null
 const realFetch = globalThis.fetch;
 const realLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
 // Pointing at a request reads the page's address.
-beforeEach(() => { globalThis.location = { hash: "#/" } as Location; });
+beforeEach(() => { globalThis.location = { hash: "#/" } as Location; setRequestsMode("date"); });
 // The pick is the app's one: its chip would show in a later test file's message box.
 afterEach(() => { setFocusPick(null); resetRequests(); resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch;
   if (realLocation) Object.defineProperty(globalThis, "location", realLocation); else delete (globalThis as { location?: Location }).location;
@@ -60,26 +60,23 @@ const click = async (act: Parameters<typeof runAct>[1], until?: number, onAsk?: 
 const settle = () => new Promise((r) => setTimeout(r, 10));
 
 describe("which buttons", () => {
-  test("two that fit the state, only what the server takes in the rest", () => {
-    expect(actionsFor(row())).toEqual({ main: ["first", "later"], more: ["continue", "later", "keep", "drop"] });
-    expect(actionsFor(row({ state: "next", status: "todo" })).main).toEqual(["first", "later"]);
-    expect(actionsFor(row({ state: "checking", status: "review" })).main).toEqual(["reopen"]);
-    expect(actionsFor(row({ state: "done", status: "done" }))).toEqual({ main: ["reopen"], more: [] });
-    expect(actionsFor(row({ state: "later", status: "backlog" })).main).toEqual(["continue"]);
-    expect(actionsFor(row({ state: "kept", status: "backlog" }))).toEqual({ main: ["continue"], more: ["first", "later", "drop"] });
-    expect(actionsFor(row({ state: "cancelled", status: "cancelled" }))).toEqual({ main: ["continue"], more: [] });
-    expect(actionsFor(row({ status: null }))).toEqual({ main: [], more: [] });
+  test("only what the server takes", () => {
+    expect(validActs(row())).toEqual(["first", "continue", "keep", "drop", "later"]);
+    expect(validActs(row({ state: "checking", status: "review" }))).toContain("reopen");
+    expect(validActs(row({ state: "done", status: "done" }))).toEqual(["reopen"]);
+    expect(validActs(row({ state: "kept", status: "backlog" }))).toEqual(["first", "continue", "drop", "later"]);
+    expect(validActs(row({ state: "cancelled", status: "cancelled" }))).toEqual(["continue"]);
+    expect(validActs(row({ status: null }))).toEqual([]);
   });
-  test("a narrow list keeps one line: the second button hides and the menu holds it, also when it is the only extra", () => {
-    expect(actionsFor(row({ state: "waiting", status: "review" })).more).toContain("keep");
-    expect(actionsFor(row({ state: "waiting", status: "todo" }))).toMatchObject({ main: ["later", "keep"], more: expect.arrayContaining(["keep"]) });
-    load(row());
-    const html = view();
-    const button = (name: string) => new RegExp(`<button[^>]*aria-label="${name}: Add login"[^>]*>|<button[^>]*class="[^"]*"[^>]*aria-label="${name}: Add login"`).exec(html)![0];
-    expect(button("Put off")).toContain("@[17rem]:inline-flex");
-    expect(button("Do first")).not.toContain("@[17rem]");
-    expect(html).not.toContain("flex-wrap items-center justify-end");
-    expect(/aria-label="More"[\s\S]*?<\/div>/.exec(html)![0]).toContain("Put off");
+  test("one main button where there is an obvious move, none for work under way", () => {
+    const main = (over: Partial<RequestRow>) => {
+      load(row(over));
+      return [...view().matchAll(/data-variant="outline"[^>]*aria-label="([^":]+): Add login"/g)].map((m) => m[1]);
+    };
+    expect(main({})).toEqual([]);
+    expect(main({ state: "checking", status: "review" })).toEqual(["Done"]);
+    expect(main({ state: "stuck" })).toEqual(["Continue"]);
+    expect(main({ state: "waiting" })).toEqual(["Answer"]);
   });
   test("a dropped request reads Dropped, apart from Undo", () => {
     load(row({ state: "cancelled", status: "cancelled" }));
@@ -90,11 +87,11 @@ describe("which buttons", () => {
   test("named for the request, beside the row's toggle and never inside it; none when read-only", () => {
     load(row());
     const html = view();
-    for (const name of ['aria-label="Do first: Add login"', 'aria-label="Put off: Add login"', 'aria-label="More actions: Add login"', 'aria-label="Ask about Add login"']) expect(html).toContain(name);
-    const toggle = /<button type="button" aria-expanded="false" aria-controls="[^"]*" class="[^"]*min-h-11[\s\S]*?<\/button>/.exec(html)![0];
+    for (const name of ['aria-label="More actions: Add login"', 'aria-label="Ask about Add login"']) expect(html).toContain(name);
+    const toggle = /<button type="button" aria-expanded="false" aria-controls="[^"]*"[\s\S]*?<\/button>/.exec(html)![0];
     expect(toggle.match(/<button/g)).toHaveLength(1);
-    expect(toggle).not.toContain("Put off");
-    expect(view(true)).not.toContain("Put off");
+    expect(toggle).not.toContain("More actions");
+    expect(view(true)).not.toContain("More actions");
   });
   test("a put-off row says until when and who; Indonesian keeps Drop and Undo apart", () => {
     load(row({ state: "later", status: "backlog", decision: { act: "later", by: "owner", at: NOW, until: new Date(2027, 0, 2, 9).getTime() } }));
@@ -105,7 +102,6 @@ describe("which buttons", () => {
     expect(html).toContain("Ditunda sampai 2 Jan");
     expect(html).toContain("oleh Anda");
     expect(html).toContain('aria-label="Lanjutkan: Add login"');
-    expect(html).toContain("Hentikan");
   });
 });
 

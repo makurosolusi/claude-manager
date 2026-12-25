@@ -46,7 +46,7 @@ describe("what a closed request came to", () => {
     load(row({ result: "merged" }));
     setCurrentLang("id");
     const html = renderToStaticMarkup(createElement(RequestsView, { project: "/p", hidePaths: true, readOnly: true, onAsk: () => {} }));
-    expect(html).toMatch(/<span class="line-clamp-1[^"]*">Hasil: Sudah masuk ke aplikasi<\/span>/);
+    expect(html).toMatch(/<span class="line-clamp-2[^"]*">Sudah masuk ke aplikasi<\/span>/);
   });
 });
 

@@ -4,7 +4,7 @@ import { createRoot, type Root } from "react-dom/client";
 import type { RequestDetail, RequestRow } from "../src/tasks/requests.types.ts";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { dayOf, patchRequests, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, patchRequests, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1500: an opened request in the card pages his messages, the decisions and the steps.
@@ -39,6 +39,7 @@ afterEach(() => {
 
 async function open(card: boolean) {
   globalThis.fetch = (async (url: string) => Response.json(url.startsWith("/api/session") ? { token: "tok" } : detail)) as unknown as typeof fetch; // test-only token
+  setRequestsMode("date"); // the row is opened under its day
   takePage("/p", { days: [{ day: today, rows: [row], talks: [] }], next: null }, today);
   patchRequests("/p", { openRow: `${today}:T:1`, opened: { [today]: true } });
   const box = tinyBox();

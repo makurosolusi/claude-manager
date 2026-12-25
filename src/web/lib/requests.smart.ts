@@ -1,0 +1,99 @@
+// The rules of "My requests" (docs/plans/smart-request-cards.md): where a row stands, in what order, how long it has lain, what it
+// says and the one obvious move. Pure; the words and the drawing are elsewhere.
+import type { RequestRow } from "../../tasks/requests.types.ts";
+
+export const DAY_MS = 86_400_000;
+/** From these ages an open row nobody works on is shown as a warning, then as a danger. */
+export const STILL_WARNING_MS = DAY_MS;
+export const STILL_DANGER_MS = 3 * DAY_MS;
+
+export const SECTIONS = ["needs", "lying", "running", "check", "next", "held", "finished"] as const;
+export type Section = (typeof SECTIONS)[number];
+export type StillTone = "neutral" | "warning" | "danger";
+export type Sentence = "waiting" | "stuck" | "working" | "still" | "checking" | "turn" | "paused" | "later" | "kept" | "done" | "cancelled";
+export type MainAction = "answer" | "continue" | "accept";
+
+/** A host that sends no `movedAt` counts a row as moved when it was last written. */
+export const movedOf = (r: Pick<RequestRow, "movedAt" | "updatedAt">): number => r.movedAt ?? r.updatedAt;
+
+type Row = Pick<RequestRow, "state" | "movedAt" | "updatedAt">;
+
+/** Nobody works on it, it is not held or closed, and nothing moved for a day. */
+const lies = (r: Row, now: number): boolean =>
+  (r.state === "next" || r.state === "received" || r.state === "paused") && now - movedOf(r) >= STILL_WARNING_MS;
+
+export function sectionOf(r: Row, now: number): Section {
+  if (r.state === "waiting") return "needs";
+  if (r.state === "stuck" || lies(r, now)) return "lying";
+  if (r.state === "working") return "running";
+  if (r.state === "checking") return "check";
+  if (r.state === "later" || r.state === "kept") return "held";
+  if (r.state === "done" || r.state === "cancelled") return "finished";
+  return "next";
+}
+
+/** No priority sent: after every row that has one. */
+const NO_PRIORITY = Number.MAX_SAFE_INTEGER;
+const until = (r: RequestRow) => r.decision?.until ?? Number.MAX_SAFE_INTEGER;
+const longestStill = (a: RequestRow, b: RequestRow) => movedOf(a) - movedOf(b);
+
+const WITHIN: Record<Section, (a: RequestRow, b: RequestRow) => number> = {
+  needs: longestStill,
+  lying: (a, b) => Number(b.state === "stuck") - Number(a.state === "stuck") || longestStill(a, b),
+  running: (a, b) => movedOf(b) - movedOf(a),
+  check: (a, b) => movedOf(b) - movedOf(a),
+  next: (a, b) => (a.priority ?? NO_PRIORITY) - (b.priority ?? NO_PRIORITY) || a.askedAt - b.askedAt,
+  held: (a, b) => Number(a.state === "kept") - Number(b.state === "kept") || until(a) - until(b),
+  finished: (a, b) => (b.closedAt ?? b.updatedAt) - (a.closedAt ?? a.updatedAt),
+};
+
+/** Sections in their order, each in its own. */
+export function smartOrder(rows: readonly RequestRow[], now: number): RequestRow[] {
+  const rank = (r: RequestRow) => SECTIONS.indexOf(sectionOf(r, now));
+  return [...rows].sort((a, b) => rank(a) - rank(b) || WITHIN[sectionOf(a, now)](a, b));
+}
+
+/**
+ * The fixed slot: how long an open row has not moved, or how long a closed one took. Undefined when an older host sends no
+ * `movedAt`, and on a closed row without its time.
+ */
+export type Still = { kind: "still"; ms: number; since: number; tone: StillTone } | { kind: "took"; ms: number; since: number };
+
+export function stillOf(r: Pick<RequestRow, "state" | "movedAt" | "askedAt" | "closedAt">, now: number): Still | undefined {
+  if (r.state === "done" || r.state === "cancelled") return r.closedAt === null ? undefined : { kind: "took", ms: r.closedAt - r.askedAt, since: r.closedAt };
+  if (r.movedAt === undefined) return undefined;
+  const ms = Math.max(0, now - r.movedAt);
+  const calm = r.state === "working" || r.state === "later" || r.state === "kept";
+  const tone = calm || ms < STILL_WARNING_MS ? "neutral" : ms < STILL_DANGER_MS ? "warning" : "danger";
+  return { kind: "still", ms, since: r.movedAt, tone };
+}
+
+/** From this length a text that only starts another one is taken as its cut; shorter, it is a word of its own. */
+const CUT_MIN_CHARS = 20;
+
+/** Whether `what` only says `title` again: the same after trim and case, or one is the cut start of the other. */
+export function repeats(what: string, title: string): boolean {
+  const plain = (text: string) => text.replace(/\s+/g, " ").trim().toLowerCase();
+  const [a, b] = [plain(what), plain(title)];
+  const [short, long] = a.length <= b.length ? [a, b] : [b, a];
+  const start = short.replace(/(…|\.\.\.)$/, "").trimEnd();
+  return short === long || (long.startsWith(start) && start !== "" && (start !== short || short.length >= CUT_MIN_CHARS));
+}
+
+/** Which one sentence the row says. It reads the request's state only, so it never disagrees with the row's place. */
+export function sentenceOf(r: Row, now: number): Sentence {
+  if (r.state === "paused") return "paused";
+  if (lies(r, now)) return "still";
+  if (r.state === "next" || r.state === "received") return "turn";
+  return r.state;
+}
+
+/** The one obvious move; null for work under way, waiting its turn and closed rows, and for a message not filed yet. */
+export function mainAction(r: Pick<RequestRow, "id" | "state" | "status" | "movedAt" | "updatedAt">, now: number): MainAction | null {
+  if (r.id === null || !r.status) return null;
+  if (r.state === "waiting") return "answer";
+  // The host takes "accept" from review only.
+  if (r.state === "checking") return r.status === "review" ? "accept" : null;
+  const resumable = r.state === "stuck" || r.state === "paused" || r.state === "later" || r.state === "kept" || lies(r, now);
+  return resumable && r.status !== "done" ? "continue" : null;
+}
