@@ -1,0 +1,1 @@
+**Your agents say which tool they miss.** When a second agent or project asks for the same one, their manager hears of it and can have it made. Tools nobody uses for a long time are archived by themselves, and you can restore them. [Open Tools](#/tools)

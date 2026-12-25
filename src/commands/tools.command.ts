@@ -22,6 +22,7 @@ const USAGE = `Usage:
   claude-manager tools propose <dir> --why "<text>"          store a new version from an absolute folder (toolsmith only)
   claude-manager tools review <id> --version <n> --sha <sha256> --ok|--back --why "<text>"
                                                              judge a stored version (reviewer only; sha256 from \`tools show\`)
+  claude-manager tools need "<words>"                        say which tool you miss: one line, no code
 
 Run one as a plain command of its own. A tool may run for 10 minutes: raise the shell's timeout for long ones.
 
@@ -114,6 +115,11 @@ async function dispatch(argv: string[]): Promise<number> {
   if (sub === "review") {
     const done = await send<{ id: string; version: number; ok: boolean }>({ verb: "tools.review", args: { argv, cwd } });
     console.log(`Saved: ${done.id} v${done.version} ${done.ok ? "passed the review" : "was sent back; it needs changed content in a new version"}.`);
+    return 0;
+  }
+  if (sub === "need") {
+    const { told } = await send<{ seen: number; told: boolean }>({ verb: "tools.need", args: { argv, cwd } });
+    console.log(`Noted.${told ? " Others asked for it too, so your manager is told." : ""} Go on without it.`);
     return 0;
   }
   if (sub === "archive" || sub === "restore") throw refusal(`\`tools ${sub}\` is not a command: only the owner decides that, on the Tools page.`);

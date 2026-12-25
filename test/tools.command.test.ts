@@ -94,6 +94,18 @@ test("the list of runs tells a refusal from a run that was stopped", () => {
   expect(runsText()).toContain("started, then stopped: why b");
 });
 
+test("a need goes to the host as typed and is answered in a sentence", async () => {
+  let argv: string[] = [];
+  let told = false;
+  await host({ "tools.need": (args) => ((argv = args.argv), { seen: 2, told }) });
+  expect(await toolsCommand.run(["need", "count the lines"])).toBe(0);
+  expect(argv).toEqual(["need", "count the lines"]);
+  expect(said()).toBe("Noted. Go on without it.");
+  told = true;
+  await toolsCommand.run(["need", "count the lines"]);
+  expect(said()).toContain("your manager is told");
+});
+
 test("an old host and no host each have their own sentence", async () => {
   expect(await toolsCommand.run(["run", "t1", "--"])).toBe(125);
   expect(said()).toContain("host is not running, and only it starts tools. Nothing ran.");

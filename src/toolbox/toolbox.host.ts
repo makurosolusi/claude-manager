@@ -12,11 +12,12 @@ import { execRun, execTest, Stopped, type Exec } from "./toolbox.host.exec.ts";
 import { archiveOrRestore, requireOwner } from "./toolbox.host.owner.ts";
 import { checkNotSentBack, review } from "./toolbox.host.review.ts";
 import type { ToolProposeArgs, ToolRefusal, ToolsVerbs } from "./toolbox.host.types.ts";
+import { need } from "./toolbox.need.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
 import { appendRun, codeOf, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
 
-// The host's side of `claude-manager tools run|test|propose|review`: it starts a tool for nobody without a permit.
+// The host's side of `claude-manager tools run|test|propose|review|need`: it starts a tool for nobody without a permit.
 // `tools.owner` is not a command; it needs the dashboard key.
 
 const MAX_RUNS = 4;
@@ -205,6 +206,11 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
     return review(args.argv, args.cwd);
   });
 
+  const needVerb: Handler<"tools.need"> = (args) => orRefused(() => {
+    if (stopping) throw new Refused("the claude-manager host is stopping.");
+    return need(args.argv, args.cwd, log);
+  });
+
   const ownerVerb: Handler<"tools.owner"> = (args) => orRefused(async () => {
     await requireOwner(args);
     if (stopping) throw new Refused("the claude-manager host is stopping.");
@@ -212,7 +218,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
   });
 
   return {
-    handlers: { "tools.run": runVerb, "tools.test": testVerb, "tools.propose": proposeVerb, "tools.review": reviewVerb, "tools.owner": ownerVerb },
+    handlers: { "tools.run": runVerb, "tools.test": testVerb, "tools.propose": proposeVerb, "tools.review": reviewVerb, "tools.need": needVerb, "tools.owner": ownerVerb },
     /** Ends every run (their processes are killed) and refuses new ones. */
     dispose(): void {
       stopping = true;
