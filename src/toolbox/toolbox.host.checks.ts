@@ -10,7 +10,7 @@ import { accessOf, auditSnapshot } from "../tools/tools.access.ts";
 import { declaredReach, isArchived, mayRun } from "./rules.state.ts";
 import { readHistory } from "./store.history.ts";
 import { loadVersion } from "./store.read.ts";
-import type { Actor, LoadedVersion, ToolboxReach } from "./store.types.ts";
+import type { Actor, HistoryEvent, LoadedVersion, ToolboxReach } from "./store.types.ts";
 import { historyProblem, settleHistory } from "./toolbox.history.state.ts";
 import { claimPermit, argvHash, type Permit, type PermitVerb } from "./toolbox.permit.ts";
 
@@ -20,7 +20,8 @@ export class Refused extends Error {
   override name = "Refused";
 }
 
-export const OWNER_VERBS = ["approve", "share", "archive", "restore", "review"];
+/** Never taken from a command. */
+export const OWNER_VERBS = ["approve", "share", "archive", "restore"];
 
 const NO_PERMIT = "no permit for this command: run it as one plain command of its own; if it was, start a new session.";
 
@@ -30,9 +31,11 @@ export function toolProject(cwd: string): string {
   return `${basename(root)}-${new Bun.CryptoHasher("sha256").update(root).digest("hex").slice(0, 8)}`;
 }
 
+export const deviceId = (): string => new Bun.CryptoHasher("sha256").update(hostname()).digest("hex").slice(0, 12);
+
 /** Who did it, from the permit alone. No `agentId` is the main agent, whatever `agentType` says. */
 export function actorOf(p: Permit): Actor {
-  const device = new Bun.CryptoHasher("sha256").update(hostname()).digest("hex").slice(0, 12);
+  const device = deviceId();
   return p.agentId
     ? { agentType: p.agentType || "unknown", managerId: p.managerId, agentId: p.agentId, device }
     : { agentType: p.agentType || "manager", managerId: p.managerId, session: p.session, device };
@@ -43,7 +46,7 @@ export function claim(verb: PermitVerb, argv: unknown, cwd: unknown): { permit: 
   if (!Array.isArray(argv) || !argv.every((w): w is string => typeof w === "string") || typeof cwd !== "string" || !cwd) {
     throw new Refused("the command could not be read.");
   }
-  if (OWNER_VERBS.includes(argv[0]!)) throw new Refused(`\`tools ${argv[0]}\` is not available to anybody yet.`);
+  if (OWNER_VERBS.includes(argv[0]!)) throw new Refused(`\`tools ${argv[0]}\` is not a command: only the owner decides that.`);
   if (argv[0] !== verb) throw new Refused("the command does not match what was asked.");
   const permit = claimPermit(argvHash(argv), cwd);
   if (!permit || permit.verb !== verb) throw new Refused(NO_PERMIT);
@@ -65,29 +68,43 @@ const sameList = (a: string[], b: string[]) => a.length === b.length && a.every(
 const sameReach = (a: ToolboxReach, b: ToolboxReach) =>
   a.project === b.project && a.network === b.network && sameList(a.hosts ?? [], b.hosts) && sameList(a.secrets ?? [], b.secrets);
 
-/** The history must be the host's own and whole. */
-export function checkHistory(id: string) {
+/** Whether the stored version is what the hook judged: hash and reach of the permit, the files and the history agree. */
+export function isStored(permit: Permit, loaded: LoadedVersion, events: HistoryEvent[]): boolean {
+  const reach = declaredReach(events, loaded.manifest.version);
+  return loaded.sha256 === permit.sha256 && sameReach(permit.reach!, reach) && sameReach(loaded.manifest.reach, reach);
+}
+
+/** The history must be the host's own and whole, and the tool in use unless `archivedToo`. */
+export function checkHistory(id: string, { archivedToo = false } = {}) {
   settleHistory(id);
   const problem = historyProblem(id);
   if (problem) throw new Refused(problem);
   const { events, broken } = readHistory(id);
   if (broken.length) throw new Refused(`tool ${id} has a damaged history line (${broken.map((b) => b.line).join(", ")}), so it is not used.`);
-  if (isArchived(events)) throw new Refused(`tool ${id} is archived.`);
+  if (!archivedToo && isArchived(events)) throw new Refused(`tool ${id} is archived.`);
   return events;
 }
 
-/** A worker gets no more than its role: changing the project needs Edit or Write, the network needs WebFetch. */
-async function checkRole(permit: Permit, reach: ToolboxReach): Promise<void> {
-  if (!permit.agentId) return;
+/** They make and judge tools, so they may test one that uses the web, without seeing what it brought back. */
+const BLIND_TESTERS = ["toolsmith", "reviewer"];
+
+/**
+ * A worker gets no more than its role: changing the project needs Edit or Write, the network needs WebFetch.
+ * True when it may go on but must not see any output.
+ */
+async function checkRole(permit: Permit, reach: ToolboxReach): Promise<boolean> {
+  if (!permit.agentId) return false;
   const change = permit.verb === "run" && reach.project === "change";
-  if (!change && !reach.network) return;
+  if (!change && !reach.network) return false;
   const config = await loadConfig();
   const role = resolveRoles(config).find((r) => r.name === permit.agentType);
   if (!role) throw new Refused(`your role is not known, so it may not ${change ? "change files" : "use the web"} through a tool.`);
   const snap = auditSnapshot(config);
   const may = (tool: string) => accessOf(snap, role, tool) !== "no";
   if (change && !may("Edit") && !may("Write")) throw new Refused("your role may not change files.");
-  if (reach.network && !may("WebFetch")) throw new Refused("your role may not use the web.");
+  if (!reach.network || may("WebFetch")) return false;
+  if (permit.verb !== "test" || !BLIND_TESTERS.includes(role.name)) throw new Refused("your role may not use the web.");
+  return true;
 }
 
 export interface Start {
@@ -99,6 +116,8 @@ export interface Start {
   /** The caller's own working copy, given to the tool. */
   projectRoot: string;
   project: string;
+  /** Nothing the tool writes, nor any text made from it, may reach the caller, a log or a record. */
+  hidden: boolean;
 }
 
 /** The permit's version, checked against the call and the store. Never picks a version itself. */
@@ -114,24 +133,29 @@ export async function checkStart(permit: Permit, words: string[]): Promise<Start
     throw new Refused(`${(err as Error).message}.`);
   }
   const reach = declaredReach(events, version);
-  if (loaded.sha256 !== permit.sha256 || !sameReach(permit.reach!, reach) || !sameReach(loaded.manifest.reach, reach)) {
+  if (!isStored(permit, loaded, events)) {
     throw new Refused(`tool ${id} v${version} is not what was checked when the command was allowed.`);
   }
   if (reach.secrets.length) throw new Refused(`tool ${id} needs a secret, which tools cannot be given yet.`);
   const project = toolProject(permit.cwd);
-  // The runner itself refuses a computer that cannot confine.
-  if (!mayRun(events, version, project, true)) throw new Refused(`tool ${id} v${version} is a draft of another project, or the owner said no to it.`);
+  const checkMayRun = (now: HistoryEvent[]) => {
+    // The runner itself refuses a computer that cannot confine.
+    if (!mayRun(now, version, project, true)) throw new Refused(`tool ${id} v${version} is a draft of another project, or the owner said no to it.`);
+  };
+  checkMayRun(events);
   const projectRoot = projectRootOf(realPath(permit.cwd));
-  if (reach.project !== "none" && inAppDir(projectRoot)) {
-    throw new Refused(`tool ${id} works on the project, so it cannot start inside claude-manager's own data folder.`);
+  if (reach.project !== "none" && touchesAppDir(projectRoot)) {
+    throw new Refused(`tool ${id} works on the project, so it cannot start inside claude-manager's own data folder, nor in a folder that holds it.`);
   }
-  await checkRole(permit, reach);
-  return { id, version, args, loaded, reach, project, projectRoot };
+  const hidden = await checkRole(permit, reach);
+  checkMayRun(checkHistory(id)); // the owner may have archived it or said no during the await
+  return { id, version, args, loaded, reach, project, projectRoot, hidden };
 }
 
-/** Whether a resolved folder is the app's data folder or lies inside it. Case is ignored: macOS file systems do. */
-function inAppDir(folder: string): boolean {
-  const app = realPath(appDir()).toLowerCase();
-  const path = folder.toLowerCase();
-  return path === app || path.startsWith(app + sep);
+/** Whether a resolved folder is, holds or lies inside the app's data folder. Case is ignored: macOS file systems do. */
+function touchesAppDir(folder: string): boolean {
+  const slashed = (path: string) => (path.endsWith(sep) ? path : path + sep).toLowerCase();
+  const app = slashed(realPath(appDir()));
+  const path = slashed(folder);
+  return path.startsWith(app) || app.startsWith(path);
 }

@@ -116,7 +116,7 @@ export interface TelegramHostDeps {
   secrets?: () => Promise<string[]>;
   /** Where secrets are saved now, shown in Settings › Telegram. Default: the real check, unless `services` is faked (tests). */
   secretStore?: VerbContext["secretStore"];
-  /** test-only: the dashboard key, instead of writing a fresh one to `dashboard.key`. */
+  /** This boot's dashboard key, made by the host; without it a fresh one is written to `dashboard.key`. */
   dashboardKey?: string;
   /** test-only: the longest wait for the link-change warning; the milestone poll interval (telegram.milestone.ts). */
   changeNoticeMs?: number; milestonePollMs?: number;

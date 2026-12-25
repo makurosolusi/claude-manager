@@ -4,7 +4,7 @@ import { hostCall, HostCallError, HostDownError } from "../host/host.client.ts";
 import { MAX_LINE_BYTES } from "../host/host.socket.io.ts";
 import type { HostCall } from "../host/host.types.ts";
 import { readToolFolder } from "../toolbox/toolbox.folder.ts";
-import type { ToolRefusal, ToolRunReply, ToolTestReply } from "../toolbox/toolbox.host.types.ts";
+import { OUTPUT_HIDDEN, type ToolCaseReply, type ToolRefusal, type ToolRunReply, type ToolTestReply } from "../toolbox/toolbox.host.types.ts";
 import type { Command } from "./command.types.ts";
 import { asData, listText, runsText, showText, survivorsText } from "./tools.view.ts";
 
@@ -20,6 +20,9 @@ const USAGE = `Usage:
   claude-manager tools run <id> [--version <n>] -- [args...]  run a tool, confined (its own arguments after --)
   claude-manager tools test <id> [--version <n>]             run its test cases on an empty scratch project
   claude-manager tools propose <dir> --why "<text>"          store a new version from an absolute folder (toolsmith only)
+  claude-manager tools review <id> --version <n> --sha <sha256> --ok|--back --why "<text>"
+                                                             judge a stored version (reviewer only; sha256 from \`tools show\`)
+  claude-manager tools need "<words>"                        say which tool you miss: one line, no code
 
 Run one as a plain command of its own. A tool may run for 10 minutes: raise the shell's timeout for long ones.
 
@@ -65,14 +68,18 @@ function printRun(r: ToolRunReply): number {
   return r.exitCode;
 }
 
+const exitText = (c: ToolCaseReply) =>
+  c.exitCode === undefined ? `exit code ${c.exitExpected ? "as expected" : "not the expected one"}` : `exit ${c.exitCode}`;
+
 function printTest(r: ToolTestReply): number {
   const lines = r.cases.flatMap((c) => [
-    `case ${c.n}: ${c.ok ? "ok" : `FAILED (exit ${c.exitCode}${c.timedOut ? ", timed out" : ""})`}`,
+    `case ${c.n}: ${c.ok ? "ok" : `FAILED (${exitText(c)}${c.timedOut ? ", timed out" : ""})`}`,
     ...(c.stdout ? [c.stdout] : []),
     ...(c.stderr ? [`--- stderr ---\n${c.stderr}`] : []),
   ]);
   console.log(asData(`test of tool ${r.id} v${r.version}`, lines.join("\n")));
   console.log(r.ok ? "All cases passed." : "Some cases failed.");
+  if (r.hidden) console.log(OUTPUT_HIDDEN);
   if (r.survivors) console.log(survivorsText(r.survivors));
   return r.ok ? 0 : 1;
 }
@@ -105,7 +112,18 @@ async function dispatch(argv: string[]): Promise<number> {
   if (sub === "run") return printRun(await send<ToolRunReply>({ verb: "tools.run", args: { argv, cwd } }));
   if (sub === "test") return printTest(await send<ToolTestReply>({ verb: "tools.test", args: { argv, cwd } }));
   if (sub === "propose") return propose(argv, cwd);
-  if (sub && ["approve", "share", "archive", "restore", "review"].includes(sub)) throw refusal(`\`tools ${sub}\` is not available to anybody yet.`);
+  if (sub === "review") {
+    const done = await send<{ id: string; version: number; ok: boolean }>({ verb: "tools.review", args: { argv, cwd } });
+    console.log(`Saved: ${done.id} v${done.version} ${done.ok ? "passed the review" : "was sent back; it needs changed content in a new version"}.`);
+    return 0;
+  }
+  if (sub === "need") {
+    const { told } = await send<{ seen: number; told: boolean }>({ verb: "tools.need", args: { argv, cwd } });
+    console.log(`Noted.${told ? " Others asked for it too, so your manager is told." : ""} Go on without it.`);
+    return 0;
+  }
+  if (sub === "archive" || sub === "restore") throw refusal(`\`tools ${sub}\` is not a command: only the owner decides that, on the Tools page.`);
+  if (sub === "approve" || sub === "share") throw refusal(`\`tools ${sub}\` is not available to anybody yet.`);
   if (sub === "list" && rest.every((a) => a === "--json")) console.log(listText(rest.length > 0));
   else if (sub === "runs" && rest.length <= 1) console.log(runsText(rest[0]));
   else if (sub === "show" && rest[0]) {

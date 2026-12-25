@@ -81,6 +81,7 @@ import { startSince } from "../since/since.host.ts";
 import { startHabits } from "../habits/habits.host.ts";
 import { configuredLanguage } from "../telegram/telegram.lang.ts";
 import { startQuestions, type Questions } from "../tasks/questions.host.ts";
+import { bootDashboardKey } from "../telegram/telegram.dashkey.ts";
 import { awaitTelegramStop, originOrNull, startTelegram, turnOriginFor, type TelegramHost, type TelegramHostDeps } from "../telegram/telegram.host.ts";
 import { markTick } from "./host.lag.ts";
 import { recordingSteps, startRepliesFor, startVoiceFor, type StartVoiceFor } from "./host.voice.ts";
@@ -414,8 +415,10 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     log, ...hostChat(reg, paused), claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, model: () => loadConfigSync().tiers.basic,
     firstUse: () => notice("friend-auto-replies", "Messages from friends and your other computers now reach your managers. A manager can only answer them; work needs your yes. Stop all messages in Settings › Messages, or mute or block one friend in Inbox › People."),
   });
+  // Made here, not by Telegram: the owner's toolbox verbs need it also when Telegram cannot start.
+  const dashboardKey = bootDashboardKey(log, o.telegram?.dashboardKey);
   tg = startTelegram({ reg, projects: folders.folders, sleeping, handlers: () => ({ ...dispatch, ...tasks.handlers, ...asked.handlers }), watching: (id) => subscribers.has(id), log, voice: (i) => voice?.offerItem(i), makeAudio: async (text, lang) => (voice ? voice.makeAudio(text, lang) : { why: "the voice is still starting" }), voiceWords: (id, text) => replies?.ownerText(id, text, "telegram").line ?? null,
-    osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)), ...o.telegram });
+    osNotify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "telegram", title }).then((r) => !r.ok && log(`notify telegram: ${r.error}`)), ...o.telegram, dashboardKey });
   // The manager voice (on every machine, nodes too): late-bound to Telegram, which started first; a clip for the dashboard tabs is a broadcast event.
   voice = startVoiceFor({ list: () => reg.list(), telegram: () => tg, sleeping, recording: notes.isRecording, claudeBin: claudeBin[0] ?? DEFAULT_CLAUDE_BIN, notice, withdraw, log, toBrowser: (c) => subscribers.emit({ type: "voice", ...c }), ...o.voice });
   replies = startRepliesFor({ voice: () => voice, list: () => reg.list(), sleeping, recording: notes.isRecording, emit: (e) => subscribers.emit(e), log, ...(o.voice?.token ? { token: o.voice.token } : {}) });
@@ -442,7 +445,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const needsTick = () => (markTick("needs"), void loanTick(), budget?.refresh(), void asked.tick(), void itemAsks.tick(), void list.tick(),void away.tick());
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
-  const toolbox = toolboxHost({ log });
+  const toolbox = toolboxHost({ log, dashboardKey });
   return {
     handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },

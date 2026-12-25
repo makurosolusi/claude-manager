@@ -226,7 +226,7 @@ describe("telegram history: verbs", () => {
   test("note: queued as an urgent `other` item with a note: dedupe; empty, too long and not linked are answered", async () => {
     const v = verbs();
     expect(await v.call("telegram.note", { key: KEY, text: "call me" })).toEqual({ status: "queued" });
-    expect(v.pushed).toEqual([{ kind: "other", urgent: true, text: "call me", dedupe: expect.stringMatching(/^note:[0-9a-f-]{36}$/) }]);
+    expect(v.pushed).toEqual([{ kind: "other", urgent: true, text: "call me", dedupe: expect.stringMatching(/^note:[0-9a-f-]{36}$/), why: "order" }]);
     await expect(v.call("telegram.note", { key: KEY, text: "  " })).rejects.toThrow(/empty/);
     await expect(v.call("telegram.note", { key: KEY, text: "x".repeat(SEND_TEXT_MAX + 1) })).rejects.toThrow(/limit is 3500/);
     expect(await verbs({ linked: false }).call("telegram.note", { key: KEY, text: "hi" })).toEqual({ status: "not-linked" });

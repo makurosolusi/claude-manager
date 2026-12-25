@@ -27,7 +27,7 @@ function problem(e: Partial<HistoryEvent> | null, id: string): string | null {
   if (!Number.isSafeInteger(e.version) || e.version! < 1) return "bad version";
   if (typeof e.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(e.sha256)) return "bad sha256";
   const by = e.by;
-  if (!by || typeof by.agentType !== "string" || typeof by.managerId !== "string" || typeof by.device !== "string") return "bad \"by\"";
+  if (!by || typeof by.agentType !== "string" || typeof by.managerId !== "string" || typeof by.device !== "string" || !["undefined", "string"].includes(typeof by.name)) return "bad \"by\"";
   if (typeof e.at !== "string" || typeof e.project !== "string" || typeof e.why !== "string") return "bad at, project or why";
   if (!isReach(e.reach)) return "bad reach";
   if (e.unconfined !== undefined && (e.unconfined !== true || e.event !== "approved")) return "bad \"unconfined\"";

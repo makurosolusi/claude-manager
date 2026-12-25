@@ -1,4 +1,5 @@
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { ToolboxArchive } from "@/components/tools.archive.tsx";
 import { NewMark, ReachChips } from "@/components/tools.chips.tsx";
 import { Block, ExactName, WhoUsed } from "@/components/tools.detail.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -9,7 +10,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { purposeOf, useLine, whoName, type UseMap } from "@/lib/tools.view.ts";
-import { BOX_SAY } from "@/lib/tools.toolbox.words.ts";
+import { BOX_SAY, withReason } from "@/lib/tools.toolbox.words.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 
 export interface ToolboxViewProps {
@@ -20,6 +21,8 @@ export interface ToolboxViewProps {
   detail: ToolboxDetail | undefined;
   detailFailed: boolean;
   onRetry: () => void;
+  /** He archived the tool or brought it back: read it again, here and in the list. */
+  onActed: () => void;
   hideProjects: boolean;
   now: number;
 }
@@ -82,7 +85,23 @@ function Tests({ version }: { version: ToolboxVersion }) {
   );
 }
 
-function Version({ v, now }: { v: ToolboxVersion; now: number }) {
+/** What the independent review said of this version. `works` is false where a pass gives nothing more to say. */
+function Verdict({ review, works, now }: { review: ToolboxVersion["review"]; works: boolean; now: number }) {
+  const say = BOX_SAY();
+  if (!review) return <span className="text-muted-foreground">{say.review.none}</span>;
+  return (
+    <>
+      <span>
+        <span className={cn("font-medium", TONE_CLASSES[review.ok ? "success" : "warning"].text)}>{review.ok ? say.review.passed : say.review.back}</span>
+        <span className="text-xs text-muted-foreground"> · {botName(whoName(review.who))} · {fmtTime(review.at, now)}</span>
+      </span>
+      {review.why && <span>{review.why}</span>}
+      {!review.ok ? <span className="text-muted-foreground">{say.backNote}</span> : works && <span className="text-muted-foreground">{say.passedNote}</span>}
+    </>
+  );
+}
+
+function Version({ v, live, now }: { v: ToolboxVersion; live: number | null; now: number }) {
   const say = BOX_SAY();
   return (
     <li className="overflow-clip rounded-lg border">
@@ -90,7 +109,10 @@ function Version({ v, now }: { v: ToolboxVersion; now: number }) {
         <span className="font-medium">{say.version(v.version)}{v.state && ` · ${say.states[v.state]}`}</span>
         {v.at && <span className="text-xs text-muted-foreground">{fmtTime(v.at, now)} · {botName(whoName(v.madeBy))}</span>}
         {v.why && <span>{v.why}</span>}
-        {v.problem && <span className={TONE_CLASSES.danger.text}>{say.problems[v.problem]}</span>}
+        {/* A verdict on content that is no longer what was judged would mislead. */}
+        {v.problem
+          ? <span className={TONE_CLASSES.danger.text}>{say.problems[v.problem]}</span>
+          : <Verdict review={v.review} works={v.state !== "archived" && v.version !== live} now={now} />}
       </div>
       <div className="border-t">
         <Fold title={say.code(v.version)}>
@@ -110,6 +132,21 @@ function Version({ v, now }: { v: ToolboxVersion; now: number }) {
   );
 }
 
+/** The history records the owner as "owner" and the app itself as "host"; anyone else is an agent. */
+function doer(who: string): string {
+  if (who === "owner") return BOX_SAY().you;
+  return who === "host" ? BOX_SAY().theApp : botName(whoName(who));
+}
+
+/** A reason the app itself stored, in the page's language; any other reason stays as written. */
+function reason({ event, who, why }: ToolboxDetail["history"][number]): string {
+  const say = BOX_SAY();
+  if (event === "tested" && why === "ran its test cases") return say.ranTests;
+  if (who === "owner" && (event === "archived" || event === "restored") && why === "decided on the Tools page") return say.clicked;
+  const days = who === "host" && event === "archived" ? /^not used for (\d+) days$/.exec(why)?.[1] : undefined;
+  return days ? say.unused(Number(days)) : why;
+}
+
 function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjects: boolean; now: number }) {
   const say = BOX_SAY();
   if (!detail.history.length) return <Muted>{say.noHistory}</Muted>;
@@ -119,9 +156,9 @@ function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hidePro
         <li key={n} className="flex flex-col gap-0.5 px-3 py-2 text-sm break-words">
           <span className="font-medium">{(e.ok === false && say.notPassed[e.event]) || say.events[e.event]} · {say.version(e.version)}</span>
           <span className="text-xs text-muted-foreground">
-            {[fmtTime(e.at, now), botName(whoName(e.who)), hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
+            {[fmtTime(e.at, now), doer(e.who), hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
           </span>
-          {e.why && <span>{e.why}</span>}
+          {e.why && <span>{reason(e)}</span>}
         </li>
       ))}
     </ol>
@@ -131,7 +168,7 @@ function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hidePro
 function outcome(r: ToolboxRun): { text: string; tone: keyof typeof TONE_CLASSES } {
   const say = BOX_SAY();
   if (r.interrupted) return { text: say.interrupted, tone: "warning" };
-  if (r.refused) return { text: (r.ran ? say.stopped : say.refused)(r.refused), tone: "warning" };
+  if (r.refused) return { text: withReason(r.ran ? say.stopped : say.refused, r.refused), tone: "warning" };
   if (r.timedOut) return { text: say.timedOut, tone: "danger" };
   if (r.ok === undefined) return { text: say.noEnd, tone: "neutral" };
   return r.ok ? { text: say.ok, tone: "success" } : { text: say.notOk, tone: "danger" };
@@ -163,7 +200,7 @@ function Runs({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjec
   );
 }
 
-/** Everything about one tool the agents made. It only shows: nothing here changes a tool. */
+/** Everything about one tool the agents made. Archiving and bringing back is all the owner changes here. */
 export function ToolboxView(p: ToolboxViewProps) {
   const say = BOX_SAY(), tools = TOOLS_SAY();
   const { row, use, detail, now, hideProjects } = p;
@@ -203,11 +240,13 @@ export function ToolboxView(p: ToolboxViewProps) {
       {wait || detail && <>
         <Block title={say.tests}>{newest ? <Tests version={newest} /> : <Muted>{say.noTests}</Muted>}</Block>
         <Block title={say.versions}>
-          {detail.versions.length ? <ul className="flex flex-col gap-2">{detail.versions.map((v) => <Version key={v.version} v={v} now={now} />)}</ul> : <Muted>{say.noFiles}</Muted>}
+          {detail.versions.length ? <ul className="flex flex-col gap-2">{detail.versions.map((v) => <Version key={v.version} v={v} live={row.toolbox.live} now={now} />)}</ul> : <Muted>{say.noFiles}</Muted>}
         </Block>
         <Block title={say.history}><History detail={detail} hideProjects={hideProjects} now={now} /></Block>
         <Block title={say.runs}><Runs detail={detail} hideProjects={hideProjects} now={now} /></Block>
       </>}
+      {/* A tool with a problem does not run anyway, and the app refuses to write to a record it cannot trust. */}
+      {!row.toolbox.problem && <ToolboxArchive id={row.name} facts={row.toolbox} onActed={p.onActed} />}
     </div>
   );
 }

@@ -108,7 +108,7 @@ describe("refusals", () => {
     makeTool("sec", { cwd, reach: reachOf({ secrets: ["API"] }) });
     permit(words("sec"), cwd);
     await refused(run(words("sec")), "needs a secret");
-    for (const verb of ["approve", "share", "archive", "restore", "review"]) await refused(run([verb, "t1"]), "not available to anybody");
+    for (const verb of ["approve", "share", "archive", "restore"]) await refused(run([verb, "t1"]), "only the owner decides");
   });
 
   test("a worker gets no more than its role", async () => {

@@ -29,7 +29,7 @@ export function writeDashboardKey(path = dashboardKeyPath()): string {
   return key;
 }
 
-/** The key the running host wrote; null when there is none (the host is down or never started Telegram). */
+/** The key a host wrote last; null when there is none (no host ran yet, or it could not write one). */
 export async function readDashboardKey(path = dashboardKeyPath()): Promise<string | null> {
   const f = Bun.file(path);
   if (!(await f.exists())) return null;
@@ -51,7 +51,7 @@ export function requireDashboardKey(dashKey: string, args: { key?: unknown } | u
   if (!keyMatches(dashKey, args?.key)) throw new CliError("only the dashboard can do this (Settings > Telegram)", DASHBOARD_ONLY_STATUS, "invalid", "dashboard-only");
 }
 
-/** This boot's dashboard key: `given` (tests) or a fresh one in `dashboard.key`; when that write fails, one nobody holds. */
+/** This boot's dashboard key: `given` (one the host already made, or a test's) or a fresh one in `dashboard.key`; when that write fails, one nobody holds. */
 export function bootDashboardKey(log: (line: string) => void, given?: string): string {
   if (given) return given;
   try {

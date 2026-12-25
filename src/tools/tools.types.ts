@@ -52,12 +52,16 @@ export interface ToolboxFacts {
 }
 
 export interface ToolboxFile { path: string; text: string; cut: boolean }
+/** What another agent judged about exactly this content; `ok` false is "sent back", which stands. */
+export interface ToolboxReview { ok: boolean; who: string; at: string; why: string }
 export interface ToolboxVersion {
   version: number;
   at: string;
   madeBy: string;
   why: string;
   state: VersionState | null;
+  /** Absent when nobody but its author judged it. */
+  review?: ToolboxReview;
   problem?: ToolboxProblem;
   files: ToolboxFile[];
   /** Some files, or all of an old version's, are not in this reply. */
@@ -81,11 +85,17 @@ export interface ToolboxRun {
   ran?: true;
   /** The app stopped before the tool ended. */
   interrupted?: true;
-  /** How many of its processes could not be ended. */
-  survivors?: number;
+  /** How many of its processes could not be ended; `true` for some, number not told. */
+  survivors?: number | true;
 }
 /** `GET /api/tools/toolbox?id=`: everything about one tool the agents made; newest first. */
 export interface ToolboxDetail { id: string; versions: ToolboxVersion[]; history: ToolboxEvent[]; runs: ToolboxRun[]; runsFailed: boolean }
+
+export const TOOLBOX_ACTIONS = ["archive", "restore"] as const;
+export type ToolboxAction = (typeof TOOLBOX_ACTIONS)[number];
+/** The owner's own act on a tool, and its answer: done, or a sentence saying why not. */
+export interface ToolboxAct { action: ToolboxAction; id: string }
+export type ToolboxActReply = { ok: true } | { refused: string };
 
 /** One row of `GET /api/tools/use`: real use, from the recorded calls. `name` is the row's `toolKey`. */
 export interface ToolUse {

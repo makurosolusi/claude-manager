@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { appendRun, makeRunDir, maskArgs, readRuns, RUNS_MAX_BYTES, runsDir, runsLog, sweepRuns, WORK_TTL_MS, type RunLine } from "../src/toolbox/toolbox.runs.ts";
+import { appendRun, makeRunDir, maskArgs, readRuns, RUNS_MAX_BYTES, runsDir, runsLog, savedMarks, saveMark, sweepRuns, WORK_TTL_MS, type RunLine } from "../src/toolbox/toolbox.runs.ts";
 import { useTempHome } from "./test.home.ts";
 
 const ctx = useTempHome();
@@ -20,6 +20,17 @@ test("over the size limit the older half goes, the newest stays", () => {
   const ids = readRuns().map((r) => Number(r.runId));
   expect(ids.at(-1)).toBe(count - 1);
   expect(ids[0]).toBeGreaterThan(0);
+});
+
+test("a mark that cannot be read now is logged and left out, a damaged one is empty", () => {
+  const [good, locked, damaged] = ["good", "locked", "damaged"].map((n) => makeRunDir(n)) as [string, string, string];
+  saveMark(good, "m-good");
+  saveMark(locked, "m-locked");
+  chmodSync(join(locked, readdirSync(locked)[0]!), 0o000);
+  mkdirSync(join(damaged, readdirSync(good)[0]!));
+  const log: string[] = [];
+  expect([...savedMarks((l) => void log.push(l))].sort()).toEqual([["damaged", ""], ["good", "m-good"]]);
+  expect(log).toHaveLength(2);
 });
 
 test("the sweep removes code at once and folders after a day, and follows no link", () => {

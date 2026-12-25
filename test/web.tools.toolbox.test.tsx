@@ -5,9 +5,11 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { ToolboxDetail, ToolboxFacts, ToolRow, ToolUse } from "../src/tools/tools.types.ts";
+import { ToolboxArchive } from "../src/web/components/tools.archive.tsx";
 import { ToolsList } from "../src/web/components/tools.list.tsx";
 import { ToolboxView, type ToolboxViewProps } from "../src/web/components/tools.toolbox.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
 import { ToolsPage } from "../src/web/pages/tools.page.tsx";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -33,7 +35,7 @@ const DETAIL: ToolboxDetail = {
 };
 
 const view = (over: Partial<ToolboxViewProps> = {}) => renderToStaticMarkup(createElement(ToolboxView, {
-  row: row(), use: USE, useFailed: false, detail: DETAIL, detailFailed: false, onRetry: () => {}, hideProjects: false, now: NOW, ...over,
+  row: row(), use: USE, useFailed: false, detail: DETAIL, detailFailed: false, onRetry: () => {}, onActed: () => {}, hideProjects: false, now: NOW, ...over,
 }));
 
 afterEach(() => setCurrentLang("en"));
@@ -47,7 +49,7 @@ describe("a tool the agents made", () => {
   test("the detail says maker, project, reach, tests, history, runs and folds the code closed", () => {
     const html = view();
     for (const part of ["Says words", "Tilly", "shop", "It reads and changes the project", "these sites only: example.com.", "Given hi: ends with code 0", "seen twice",
-      "Test failed", "Worked", "Refused: not allowed here", "Code of version 2", "console.log(1)", "Cut off here", "only in the project where it was made"]) expect(html).toContain(part);
+      "Test failed", "Worked", "Refused. The app&#x27;s own note: &quot;not allowed here&quot;", "Code of version 2", "console.log(1)", "Cut off here", "only in the project where it was made"]) expect(html).toContain(part);
     expect(html).not.toContain("<details open");
     expect(html).toMatch(/<pre tabindex="0"[^>]*overflow-auto/i);
     for (const word of [/manifest/i, /\bsha/i, /\bevent\b/i]) expect(html.replace(/<[^>]+>/g, " ")).not.toMatch(word);
@@ -71,11 +73,66 @@ describe("a tool the agents made", () => {
       base,
     ] };
     const en = view({ detail });
-    for (const part of ["The app stopped before it ended", "Started, then stopped: too much output", "2 processes could not be ended", "Running or no result recorded"]) expect(en).toContain(part);
+    for (const part of ["The app stopped before it ended", "Started, then stopped. The app&#x27;s own note: &quot;too much output&quot;", "2 processes could not be ended", "Running or no result recorded"]) expect(en).toContain(part);
     expect(en).not.toContain("Refused");
     setCurrentLang("id");
     const id = view({ detail });
     for (const part of ["Aplikasi berhenti sebelum alat ini selesai", "lalu dihentikan", "2 prosesnya tidak bisa dihentikan", "Sedang berjalan atau hasilnya tidak tercatat"]) expect(id).toContain(part);
+  });
+
+  test("some processes left without a number, in both languages", () => {
+    const detail = { ...DETAIL, runs: [{ at: AT, agent: "coder", project: "shop", version: 2, test: true, ok: true, survivors: true as const }] };
+    expect(view({ detail })).toContain("Some of its processes could not be ended");
+    setCurrentLang("id");
+    expect(view({ detail })).toContain("Sebagian prosesnya tidak bisa dihentikan");
+  });
+
+  test("each version shows its verdict, or that there is none", () => {
+    const [v] = DETAIL.versions;
+    const review = (ok: boolean) => ({ ok, who: "reviewer", at: AT, why: "read the code" });
+    const detail = { ...DETAIL, history: [], versions: [
+      { ...v!, version: 3, state: "reviewed" as const, review: review(true) },
+      { ...v!, version: 2, review: review(false) },
+      { ...v!, version: 1 },
+    ] };
+    for (const [lang, parts] of [
+      ["en", ["Passed the review", "It works in the project where it was made.", "Sent back", "It needs changed content", "Not reviewed yet"]],
+      ["id", ["Lolos tinjauan", "Bisa dipakai di proyek tempat alat ini dibuat.", "Diminta diperbaiki", "Isinya perlu diubah dulu", "Belum ditinjau"]],
+    ] as const) {
+      setCurrentLang(lang);
+      const html = view({ detail });
+      for (const part of parts) expect(html).toContain(part);
+    }
+  });
+
+  const entry = (event: "archived" | "restored" | "tested" | "created", who: string, why: string) => ({ at: AT, version: 2, event, who, project: "shop", why });
+
+  test("the history names the owner and the app in the page's language, and no agent with a similar role", () => {
+    const detail = { ...DETAIL, versions: [], runs: [], history: [entry("archived", "owner", "a"), entry("archived", "host", "b"), entry("created", "hostess", "c")] };
+    for (const [lang, you, app] of [["en", "You", "The app"], ["id", "Anda", "Aplikasi"]] as const) {
+      setCurrentLang(lang);
+      const html = view({ detail });
+      for (const name of [you, app]) expect(html).toContain(`· ${name} · shop<`);
+      expect(html).not.toMatch(/· (owner|host) ·/);
+      expect(html).not.toContain(`· ${app} · shop</span><span>c<`);
+    }
+  });
+
+  test("reasons the app wrote are in the page's language; an agent's reason stays as written", () => {
+    const history = [
+      entry("archived", "owner", "decided on the Tools page"), entry("restored", "owner", "decided on the Tools page"),
+      entry("archived", "host", "not used for 30 days"), entry("tested", "coder", "ran its test cases"),
+      entry("created", "coder", "decided on the Tools page"), entry("created", "coder", "not used for 90 days"),
+    ];
+    for (const [lang, clicked, unused, tested] of [
+      ["en", "Clicked on the Tools page", "Not used for 30 days", "Ran its test cases"],
+      ["id", "Diklik di halaman Alat", "Tidak dipakai 30 hari", "Contoh ujinya dijalankan"],
+    ] as const) {
+      setCurrentLang(lang);
+      const html = view({ detail: { ...DETAIL, versions: [], runs: [], history } });
+      expect(html.split(`>${clicked}<`)).toHaveLength(3);
+      for (const part of [unused, tested, "decided on the Tools page", "not used for 90 days"]) expect(html).toContain(`>${part}<`);
+    }
   });
 
   test("a tool that touches nothing says so", () => {
@@ -86,6 +143,112 @@ describe("a tool the agents made", () => {
     setCurrentLang("id");
     const html = view();
     for (const part of ["Buatan agen Anda", "Mengucapkan kata", "Sudah diuji", "Uji gagal", "Berhasil", "Kode versi 2", "Dibuat oleh"]) expect(html).toContain(part);
+  });
+
+  /** Draws the archive block alone; `click` presses its button the way a browser numbers clicks (2 is a double click's second). */
+  async function archiveBlock(answer: (body: unknown) => Response, check: (ui: { html: () => string; click: (label: string, detail?: number) => Promise<void>; sent: unknown[]; acted: () => number }) => Promise<void>) {
+    const realFetch = globalThis.fetch;
+    const restore = installTinyDom();
+    const sent: unknown[] = [];
+    let acted = 0;
+    globalThis.fetch = (async (url: unknown, init?: RequestInit) => {
+      if (String(url) === "/api/session") return Response.json({ token: "t", write: true });
+      sent.push(JSON.parse(String(init?.body)));
+      return answer(sent.at(-1));
+    }) as typeof fetch;
+    resetStore();
+    resetSession();
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      flushSync(() => root.render(createElement(ToolboxArchive, { id: "say-it", facts: facts(), onActed: () => void acted++ })));
+      await Bun.sleep(20);
+      await check({
+        html: () => markupOf(box),
+        sent,
+        acted: () => acted,
+        click: async (label, detail = 1) => {
+          type Node = { textContent: string; childNodes: Node[] };
+          const find = (n: Node): ((e: object) => void) | undefined => {
+            const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onClick?: (e: object) => void } | undefined;
+            if (props?.onClick && n.textContent === label) return props.onClick;
+            for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
+            return undefined;
+          };
+          const onClick = find(box as unknown as Node);
+          if (!onClick) throw new Error(`no button says "${label}"`);
+          onClick({ detail });
+          await Bun.sleep(20);
+        },
+      });
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20);
+      globalThis.fetch = realFetch;
+      resetStore();
+      resetSession();
+      restore();
+    }
+  }
+
+  test("archive, undo, then restore: one click each, and a double click does one act", async () => {
+    for (const [lang, archive, undo, restoreLabel, gone, back] of [
+      ["en", "Archive", "Undo", "Restore", "This tool is archived.", "This tool is back."],
+      ["id", "Arsipkan", "Batalkan", "Kembalikan", "Alat ini diarsipkan.", "Alat ini sudah kembali."],
+    ] as const) {
+      setCurrentLang(lang);
+      await archiveBlock(() => Response.json({ ok: true }), async (ui) => {
+        await ui.click(archive);
+        await ui.click(undo, 2);
+        expect(ui.sent).toEqual([{ action: "archive", id: "say-it" }]);
+        expect(ui.html()).toContain(gone);
+        await ui.click(undo);
+        expect(ui.sent.at(-1)).toEqual({ action: "restore", id: "say-it" });
+        expect(ui.html()).toContain(back);
+        expect(ui.html()).toContain(archive);
+        expect(ui.html()).not.toContain(restoreLabel);
+        expect(ui.acted()).toBe(2);
+      });
+    }
+    setCurrentLang("en");
+    expect(view({ row: row({ state: "archived" }) })).toContain(">Restore</button>");
+  });
+
+  test("a refusal, a failure and a stopped app each say so, in both languages", async () => {
+    for (const [lang, archive, refused, failed, down, start] of [
+      ["en", "Archive", "It was not archived. The app&#x27;s own note", "Archiving did not work. Try again.", "background service is stopped", "Start it"],
+      ["id", "Arsipkan", "Alat ini belum diarsipkan. Catatan aplikasi sendiri", "Belum berhasil diarsipkan. Coba lagi.", "layanan latar aplikasi sedang berhenti", "Jalankan"],
+    ] as const) {
+      setCurrentLang(lang);
+      for (const [reply, parts] of [
+        [() => Response.json({ refused: "tool say-it has no version." }), [refused.replace("&#x27;", "'"), "tool say-it has no version."]],
+        [() => Response.json({ error: "boom" }, { status: 500 }), [failed]],
+        [() => Response.json({ error: "no host", action: "start-host" }, { status: 503 }), [down, start]],
+      ] as const) {
+        await archiveBlock(reply, async (ui) => {
+          await ui.click(archive);
+          for (const part of parts) expect(ui.html()).toContain(part);
+          expect(ui.html()).toContain(archive); // still not archived: the same button tries again
+          expect(ui.acted()).toBe(1);
+        });
+      }
+    }
+  });
+
+  test("with the app stopped it says the act did not happen, not that something could not load", async () => {
+    for (const [lang, archive, undo, said] of [
+      ["en", "Archive", "Undo", "It was not brought back, because the app&#x27;s background service is stopped."],
+      ["id", "Arsipkan", "Batalkan", "Alat ini belum dikembalikan karena layanan latar aplikasi sedang berhenti."],
+    ] as const) {
+      setCurrentLang(lang);
+      let calls = 0;
+      await archiveBlock(() => (calls++ ? Response.json({ error: "no host", action: "start-host" }, { status: 503 }) : Response.json({ ok: true })), async (ui) => {
+        await ui.click(archive);
+        await ui.click(undo);
+        expect(ui.html()).toContain(said.replace("&#x27;", "'"));
+        expect(ui.html()).not.toMatch(/cannot load|belum bisa dimuat/);
+      });
+    }
   });
 
   test("the filter with no such tool shows one quiet line, in both languages", async () => {

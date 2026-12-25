@@ -1,7 +1,11 @@
 import { beforeEach, describe, expect, spyOn, test } from "bun:test";
 import * as fs from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { isReviewed } from "../src/toolbox/rules.state.ts";
+import { readHistory } from "../src/toolbox/store.history.ts";
+import { loadVersion } from "../src/toolbox/store.read.ts";
 import { historyProblem, historyStatePath, settleHistory } from "../src/toolbox/toolbox.history.state.ts";
+import { toolProject } from "../src/toolbox/toolbox.host.checks.ts";
 import { toolboxHost } from "../src/toolbox/toolbox.host.ts";
 import { useTempHome } from "./test.home.ts";
 import { makeTool, manifestOf, permit, projectDir, recordEvent } from "./toolbox.fixture.ts";
@@ -75,6 +79,74 @@ describe("an interrupted write", () => {
     expect(fs.readFileSync(historyFile(), "utf8")).toBe(whole);
     expect(historyProblem("t1")).toBeNull();
   });
+});
+
+/** Records `event` as the host's verbs do, in a process that is killed hard before or after the line is written. */
+async function killedWhile(event: "archived" | "reviewed", when: "before" | "after"): Promise<void> {
+  const { sha256, manifest } = loadVersion("t1", 1);
+  const by = { agentType: event === "reviewed" ? "reviewer" : "owner", managerId: "m1", agentId: "rev", device: "d" };
+  const line = { id: "t1", version: 1, event, by, project: toolProject(cwd), why: "a test", sha256, reach: manifest.reach, ok: true };
+  const src = (name: string) => JSON.stringify(resolve(import.meta.dir, "../src/toolbox", name));
+  const script = join(ctx.home, "child.ts");
+  fs.writeFileSync(script, [
+    `import { appendEvent } from ${src("store.history.ts")};`,
+    `import { recordHistory } from ${src("toolbox.history.state.ts")};`,
+    `const die = () => process.kill(process.pid, "SIGKILL");`,
+    `recordHistory("t1", (announce) => {`,
+    `  appendEvent(${JSON.stringify(line)}, (next) => { announce(next); ${when === "before" ? "die();" : ""} });`,
+    `  die();`,
+    `});`,
+  ].join("\n"));
+  const env = { PATH: process.env.PATH ?? "", HOME: ctx.home, CLAUDE_MANAGER_HOME: ctx.app, TMPDIR: process.env.TMPDIR ?? "/tmp" };
+  const child = Bun.spawn([process.execPath, script], { cwd, env, stdout: "ignore", stderr: "inherit" });
+  await child.exited;
+  expect(child.signalCode).toBe("SIGKILL");
+  expect(stateNow()).toEqual({ was: expect.any(String), next: expect.any(String) }); // announced, not finished
+  expect(readHistory("t1").events.some((e) => e.event === event)).toBe(when === "after");
+}
+
+describe("a host killed in the middle of a write leaves a tool that is trusted and works", () => {
+  const key = "key-for-tests"; // test-only
+  const verbs = () => toolboxHost({ log: () => {}, dashboardKey: key, run: async () => ({ kind: "ran", exitCode: 0, stdout: "", stderr: "", truncated: false, timedOut: false, ms: 1, survivors: [] }) }).handlers;
+  const open = { onClose: () => {} };
+  const run = () => {
+    permit(["run", "t1", "--"], cwd);
+    return verbs()["tools.run"]({ argv: ["run", "t1", "--"], cwd }, open);
+  };
+  const owner = (action: "archive" | "restore") => verbs()["tools.owner"]({ action, id: "t1", by: "Ana", key }, open);
+  const review = () => {
+    const argv = ["review", "t1", "--version", "1", "--sha", loadVersion("t1", 1).sha256, "--ok", "--why", "read it all"];
+    permit(argv, cwd, { agentId: "rev2", agentType: "reviewer" });
+    return verbs()["tools.review"]({ argv, cwd }, open);
+  };
+
+  for (const when of ["before", "after"] as const) {
+    test(`an archive, killed ${when} its line was written`, async () => {
+      makeTool("t1", { cwd });
+      await killedWhile("archived", when);
+      expect(historyProblem("t1")).toBeNull();
+      if (when === "before") {
+        expect(await run()).toMatchObject({ exitCode: 0 });
+        expect(await owner("archive")).toEqual({ ok: true });
+      }
+      expect(await run()).toEqual({ refused: expect.stringContaining("is archived") });
+      expect(await owner("restore")).toEqual({ ok: true });
+      expect(await run()).toMatchObject({ exitCode: 0 });
+      expect(stateNow()).toBeString();
+    });
+
+    test(`a review, killed ${when} its line was written`, async () => {
+      makeTool("t1", { cwd });
+      recordEvent("t1", "tested", cwd);
+      await killedWhile("reviewed", when);
+      expect(historyProblem("t1")).toBeNull();
+      expect(isReviewed(readHistory("t1").events, 1)).toBe(when === "after");
+      expect(await review()).toEqual({ id: "t1", version: 1, ok: true });
+      expect(isReviewed(readHistory("t1").events, 1)).toBe(true);
+      expect(await run()).toMatchObject({ exitCode: 0 });
+      expect(stateNow()).toBeString();
+    });
+  }
 });
 
 /** The state a crash leaves between the announcement and the write. */

@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { appendEvent, readHistory } from "../src/toolbox/store.history.ts";
+import { recordHistory } from "../src/toolbox/toolbox.history.state.ts";
 import { checkStart, claim } from "../src/toolbox/toolbox.host.checks.ts";
+import { toolboxHost } from "../src/toolbox/toolbox.host.ts";
 import { useTempHome } from "./test.home.ts";
 import { makeTool, permit, projectDir, reachOf } from "./toolbox.fixture.ts";
 
@@ -16,7 +19,30 @@ function start(cwd: string, project: "none" | "read" | "change") {
   return checkStart(claimed, words);
 }
 
-const REFUSED = "cannot start inside claude-manager's own data folder";
+test("a tool the owner archives or says no to while the caller's role is read does not start", async () => {
+  const cwd = projectDir(ctx.home);
+  let started = 0;
+  const host = toolboxHost({ log: () => {}, run: async () => {
+    started++;
+    return { kind: "ran", exitCode: 0, stdout: "", stderr: "", truncated: false, timedOut: false, ms: 1, survivors: [] };
+  } });
+  const run = (id: string) => {
+    const argv = ["run", id, "--"];
+    permit(argv, cwd, { agentId: "w1", agentType: "coder" });
+    return host.handlers["tools.run"]({ argv, cwd }, { onClose: () => {} });
+  };
+  for (const [id, event, why] of [["t1", "archived", "is archived"], ["t2", "approved", "the owner said no to it"]] as const) {
+    makeTool(id, { cwd, reach: reachOf({ project: "change" }) });
+    expect(await run(id)).toMatchObject({ exitCode: 0 });
+    const reply = run(id); // now at the first await: the role is being read
+    const { version, project, sha256, reach } = readHistory(id).events[0]!;
+    recordHistory(id, (announce) => appendEvent({ id, version, event, by: { agentType: "owner", managerId: "", device: "d" }, project, why: "a test", sha256, reach, ok: false }, announce));
+    expect(await reply).toEqual({ refused: expect.stringContaining(why) });
+  }
+  expect(started).toBe(2);
+});
+
+const REFUSED ="cannot start inside claude-manager's own data folder";
 
 describe("a tool that works on the project and the app's data folder", () => {
   for (const reach of ["read", "change"] as const) {
@@ -34,6 +60,10 @@ describe("a tool that works on the project and the app's data folder", () => {
     const link = join(ctx.home, "innocent");
     symlinkSync(join(ctx.app, "central"), link);
     await expect(start(link, "change")).rejects.toThrow(REFUSED);
+  });
+
+  test("refused in a project that holds the folder", async () => {
+    await expect(start(projectDir(ctx.home, "."), "read")).rejects.toThrow("nor in a folder that holds it");
   });
 
   test("a neighbour whose name only starts the same is an ordinary project", async () => {

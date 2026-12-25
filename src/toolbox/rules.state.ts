@@ -1,5 +1,6 @@
 import { goesBeyond, needsOwnerYes } from "./rules.approval.ts";
 import { NO_REACH, unionReach } from "./scan.reach.ts";
+import { SHARING_OPEN } from "./sharing.gate.ts";
 import type { Actor, EventName, HistoryEvent, ToolboxReach } from "./store.types.ts";
 
 // Pure: everything comes from the history and the arguments. Who may record which event is the hook's job.
@@ -44,17 +45,37 @@ export function seenMoreThanDeclared(events: HistoryEvent[], version: number): b
   return eventsOf(events, version).some((e) => goesBeyond(e.reach, declared));
 }
 
-export function isArchived(events: HistoryEvent[]): boolean {
-  return events.filter((e) => e.event === "archived" || e.event === "restored").at(-1)?.event === "archived";
+/** The archiving that still stands, if any. */
+function archiving(events: HistoryEvent[]): HistoryEvent | undefined {
+  const last = events.findLast((e) => e.event === "archived" || e.event === "restored");
+  return last?.event === "archived" ? last : undefined;
 }
 
-/** Tested, and passed by someone who did not write it. */
-function isReviewed(events: HistoryEvent[], version: number): boolean {
-  const own = eventsOf(events, version);
-  const author = created(events, version)?.by;
-  if (!author || !passed(own, "tested")) return false;
-  return passed(own.filter((e) => e.event !== "reviewed" || !sameActor(e.by, author)), "reviewed");
+export const isArchived = (events: HistoryEvent[]): boolean => !!archiving(events);
+
+/** Who the host is in a history: it archives what nobody uses. */
+export const HOST_ACTOR = "host";
+
+/** Put away by the host for lack of use, not by the owner. */
+export const archivedByHost = (events: HistoryEvent[]): boolean => archiving(events)?.by.agentType === HOST_ACTOR;
+
+export const testPassed = (events: HistoryEvent[], version: number) => passed(eventsOf(events, version), "tested");
+
+/** Somebody other than its author sent this content back. That stands for good: no later verdict lifts it. */
+export function isSentBack(events: HistoryEvent[], version: number): boolean {
+  const author = created(events, version)?.by.agentId;
+  return eventsOf(events, version).some((e) => e.event === "reviewed" && e.ok === false && (!author || e.by.agentId !== author));
 }
+
+/** A worker who did not write it passed it at some time, whatever came after. */
+export function oncePassed(events: HistoryEvent[], version: number): boolean {
+  const author = created(events, version)?.by;
+  return !!author && eventsOf(events, version).some((e) => e.event === "reviewed" && e.ok !== false && !!e.by.agentId && !sameActor(e.by, author));
+}
+
+/** Tested, passed by a worker who did not write it, and sent back by nobody else. */
+export const isReviewed = (events: HistoryEvent[], version: number): boolean =>
+  testPassed(events, version) && !isSentBack(events, version) && oncePassed(events, version);
 
 /** The owner's standing yeses to this content: those after his last no. */
 function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
@@ -63,7 +84,7 @@ function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
 }
 
 /** His last word on this content was no: nothing else may stand in for a yes until he says yes to it. */
-const saidNo = (events: HistoryEvent[], version: number) =>
+export const saidNo = (events: HistoryEvent[], version: number) =>
   eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
 
 const saidYesUnconfined = (events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
@@ -106,10 +127,10 @@ export function versionState(events: HistoryEvent[], version: number, canConfine
 
 /**
  * A version that is not live runs only in the project it was born in, and only confined unless the owner said yes to
- * running it without limits.
+ * running it without limits. While sharing is closed that holds for the live version too.
  */
-export function mayRun(events: HistoryEvent[], version: number, project: string, canConfine: boolean): boolean {
+export function mayRun(events: HistoryEvent[], version: number, project: string, canConfine: boolean, sharing = SHARING_OPEN): boolean {
   if (isArchived(events) || saidNo(events, version)) return false;
-  if (liveVersion(events, canConfine) === version) return true;
+  if (sharing && liveVersion(events, canConfine) === version) return true;
   return created(events, version)?.project === project && (canConfine || saidYesUnconfined(events, version));
 }

@@ -52,6 +52,10 @@ test("a refusal exits 125 and says nothing ran; an owner's verb never leaves the
   expect(said()).toContain("tool t1 is archived. Nothing ran.");
   expect(await toolsCommand.run(["approve", "t1"])).toBe(125);
   expect(said()).toContain("not available to anybody yet. Nothing ran.");
+  for (const verb of ["archive", "restore"]) {
+    expect(await toolsCommand.run([verb, "t1"])).toBe(REFUSED_EXIT);
+    expect(said()).toContain(`\`tools ${verb}\` is not a command: only the owner decides that, on the Tools page. Nothing ran.`);
+  }
 });
 
 test("a refusal after the start never says nothing ran", async () => {
@@ -88,6 +92,18 @@ test("the list of runs tells a refusal from a run that was stopped", () => {
   }
   expect(runsText()).toContain("refused: why a");
   expect(runsText()).toContain("started, then stopped: why b");
+});
+
+test("a need goes to the host as typed and is answered in a sentence", async () => {
+  let argv: string[] = [];
+  let told = false;
+  await host({ "tools.need": (args) => ((argv = args.argv), { seen: 2, told }) });
+  expect(await toolsCommand.run(["need", "count the lines"])).toBe(0);
+  expect(argv).toEqual(["need", "count the lines"]);
+  expect(said()).toBe("Noted. Go on without it.");
+  told = true;
+  await toolsCommand.run(["need", "count the lines"]);
+  expect(said()).toContain("your manager is told");
 });
 
 test("an old host and no host each have their own sentence", async () => {
