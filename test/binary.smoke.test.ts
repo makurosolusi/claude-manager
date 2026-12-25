@@ -178,7 +178,7 @@ describe("compiled dashboard", () => {
       const html = await page.text();
       expect(html).toContain('<div id="root">');
       const css = html.match(/href="([^"]+\.css)"/)?.[1];
-      expect(css).toBeDefined();
+      expect(css).toStartWith("/assets/app/");
       // The build splits chunks, so the page's script may import a shared one: each must be served too.
       const scripts = [html.match(/<script[^>]+src="([^"]+\.js)"/)![1]!];
       for (const src of scripts) {
@@ -187,6 +187,14 @@ describe("compiled dashboard", () => {
         const imports = new Bun.Transpiler({ loader: "js" }).scanImports(await r.text()).filter((i) => i.kind === "import-statement");
         for (const i of imports) if (!scripts.includes(i.path)) scripts.push(i.path);
       }
+
+      // The embedded compressed copies go out as they are.
+      for (const encoding of ["br", "gzip"]) {
+        const r = await fetch(new URL(scripts[0]!, `${url}/`), { headers: { "accept-encoding": encoding }, decompress: false });
+        expect([r.status, r.headers.get("content-encoding"), r.headers.get("cache-control")]).toEqual([200, encoding, expect.stringContaining("immutable")]);
+        await r.arrayBuffer();
+      }
+      expect((await fetch(`${url}/assets/app/chunk-00000000.js`)).status).toBe(404);
 
       const sheet = await fetch(new URL(css as string, `${url}/`));
       expect(sheet.status).toBe(200);

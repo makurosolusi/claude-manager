@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileCapsStore } from "../src/host/connection.caps.ts";
@@ -262,6 +262,34 @@ describe("quota warnings in the wiring", () => {
     await at(5);
     expect([raised.length, tg.length, notices.size]).toEqual([2, 2, 0]);
     w.dispose();
+  });
+});
+
+describe("a kept message that waits for a connection", () => {
+  test("has an exhausted entry checked before its reset time, on the parked chats' spacing", async () => {
+    const port = memPort([tokenEntry("a", TOKENS.a)]);
+    const start = Date.parse("2026-12-25T03:00:00Z");
+    port.health_.set("a", { fp: "fp-AA", status: "exhausted", until: new Date(start + 24 * 3_600_000).toISOString() });
+    const reg = { useConnections: () => undefined, list: () => [], keptWaiting: () => true, pumpLine: () => undefined };
+    let calls = 0;
+    const w = wireConnections(reg as never, {
+      notify: () => undefined, log: () => undefined, port, reminded: { read: () => ({}), write: () => undefined }, env: {},
+      probe: async () => (calls++, { ok: false, message: "", fp: null, latencyMs: 1, errorClass: "rate_limit" as const }),
+      watchStore: { read: () => ({}), write: () => undefined }, reapply: async () => undefined,
+      watch: { refresh: async () => ({ added: [], latestChanged: [], ran: false }), latest: () => ({}), tiers: async () => ({ tiers: { think: "a", work: "w", basic: "b" }, auto: {} }) },
+    });
+    const at = async (seconds: number) => {
+      setSystemTime(new Date(start + seconds * 1000));
+      w.expiryTick();
+      await Bun.sleep(10);
+      return calls;
+    };
+    try {
+      expect([await at(0), await at(30), await at(60), await at(90)]).toEqual([0, 0, 1, 1]);
+    } finally {
+      setSystemTime();
+      w.dispose();
+    }
   });
 });
 

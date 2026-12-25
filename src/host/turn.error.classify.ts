@@ -18,6 +18,8 @@ export const RETRY_PENDING_REASON = "an automatic retry is already pending for t
 export const GOES_ON = "Some work was already done; the app checks it and goes on by itself, nothing to do";
 /** The same, when the turn after that note broke off too: one note until a good turn. */
 export const WENT_ON_ONCE = "It broke off again after the app went on by itself; check its work, then send it again";
+/** A kept message no connection can take now (host.condenser.ts): the chat page says it in the owner's language. */
+export const KEPT_WAITS = "No Claude connection can be used right now. Your message is kept and goes by itself once one works";
 /** Failures that say nothing about the request itself, so going on is safe. */
 const BROKEN: ReadonlySet<TurnErrorClass> = new Set([...TRANSIENT, "tool", "unknown"]);
 /** Stderr lines kept for a failure nothing else explains, and the cap of the raw text. */

@@ -14,7 +14,7 @@ import { startTasks } from "../src/tasks/tasks.host.ts";
 import { REVIEW_CHECK_MS } from "../src/tasks/tasks.sync.ts";
 import { getTask, listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
-import { fakeReg, MID } from "./tasks.fixture.ts";
+import { callLine, fakeReg, MID, resultLine } from "./tasks.fixture.ts";
 
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
@@ -283,6 +283,24 @@ describe("what the host hears of tasks", () => {
     expect(h.call("tasks.create", { cwd: "/tmp/proj", managerId: MID, title: "one", by }).task.id).toBe(1);
     expect(h.logs).toHaveLength(3);
     expect(h.logs[0]).toContain("u1");
+  });
+});
+
+describe("waits-for relations from the manager's tasks", () => {
+  test("addBlockedBy and addBlocks are recorded once; self-links and unknown numbers are not", async () => {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    const path = join(d, "transcript.jsonl");
+    const make = (n: number) => `${callLine(`c${n}`, "TaskCreate", { subject: `part number ${n}` })}\n${resultLine(`c${n}`, `Task #${n} created successfully: part number ${n}`)}\n`;
+    writeFileSync(path, make(1) + make(2) + make(3)
+      + `${callLine("u1", "TaskUpdate", { taskId: "2", addBlockedBy: ["1", "2", "9"], addBlocks: ["3"] })}\n`
+      + `${callLine("u2", "TaskUpdate", { taskId: "3", addBlockedBy: ["2"] })}\n`);
+    const logs: string[] = [];
+    const t = startTasks({ reg: fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: path }]), log: (l) => logs.push(l), budgetPaused: () => false, dbPath: join(d, "tasks.db"), everyMs: 3_600_000 });
+    t.dispose();
+    await t.tick();
+    expect(t.db!.query("SELECT task_id, waits_for FROM task_links ORDER BY task_id").all()).toEqual([{ task_id: 2, waits_for: 1 }, { task_id: 3, waits_for: 2 }]);
+    expect(logs.join("\n")).toContain("updated 1 task number(s) the mirror does not know");
   });
 });
 
