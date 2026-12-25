@@ -186,8 +186,8 @@ export interface ConnBackupView { id: string; at: string; names: string[]; finge
 /** POST /api/claude/connections/test answer (and `connection test`). */
 export interface ConnTestResult { ok: boolean; message: string; fp: Fingerprint | null; latencyMs: number; errorClass: ConnErrorClass | null }
 
-/** Why a failover event happened: the HTTP class of the real error, an expiry date, or the owner's pick. */
-export type ConnSwitchCause = "401" | "403" | "billing" | "429" | "5xx" | "timeout" | "expiry" | "owner";
+/** Why a failover event happened: the HTTP class of the real error, an expiry date, a refusal of the request itself ("too long" that is not), or the owner's pick. */
+export type ConnSwitchCause = "401" | "403" | "billing" | "429" | "5xx" | "timeout" | "expiry" | "owner" | "refused";
 /** What a failover history line records. */
 export type ConnSwitchKind = "switch" | "dead" | "all-exhausted" | "back-to-primary" | "owner-pick";
 /** One side of a switch: name and masked fingerprint, never a value. */

@@ -48,6 +48,13 @@ describe("all connections out: one alert", () => {
     expect(net.sent.notify[0]).toContain("internet connection");
   });
 
+  test("a refused request says so, in both languages, and names no quota or network", () => {
+    const { alerts, sent } = rig();
+    alerts.onEvent(out("refused"));
+    expect(sent.notify).toEqual(["A refused the request and no other Claude connection is free; chats wait and send it again by themselves."]);
+    expect(sent.telegram).toEqual([["A menolak permintaan dan belum ada koneksi Claude lain yang bisa dipakai.", "Chat menunggu dan mengirimnya lagi sendiri."]]);
+  });
+
   test("an empty balance: whose, when Claude is back, one notice for the whole outage", () => {
     const { alerts, sent } = rig(undefined, undefined, new Date(2026, 11, 16, 17, 40).getTime());
     const announce = outageAnnouncer(alerts, { notify: (t) => sent.notify.push(t), log: () => undefined, history: () => undefined, report: () => (sent.report.push(["raw"]), true) });

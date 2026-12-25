@@ -16,7 +16,7 @@ export const FAILOVER_JITTER_MS = 3_000;
 export const FAILOVER_PROBE_GAP_MS = 60_000;
 
 /** One chat stopped for a connection: who it was on and why that one failed (the resume note names them). */
-export interface ParkJob { id: string; from: string; why: "rate-limited" | "rejected" | "out of balance" | "failing" }
+export interface ParkJob { id: string; from: string; why: "rate-limited" | "rejected" | "out of balance" | "failing"; refused?: true }
 
 /** What parking needs from the failover: the registry, the list, its clock and timers, and the resume of released chats. */
 export interface ParkingDeps {
