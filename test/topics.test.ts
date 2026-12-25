@@ -85,12 +85,15 @@ describe("the socket's changed frame", () => {
       hub.websocket.open!(passed.ws);
       hub.websocket.open!(silent.ws);
       hub.websocket.message!(passed.ws, JSON.stringify({ type: "hello" }));
-      expect(passed.got.map((f) => f.type)).toEqual(["ready", "changed"]);
+      // The hub also sends browser frames where a browser runs, so only `changed` is counted.
+      const changed = () => passed.got.filter((f) => f.type === "changed");
+      expect(passed.got[0]!.type).toBe("ready");
+      expect(changed()).toHaveLength(1);
       for (let i = 0; i < 5; i++) bump("usage");
       await settle();
-      expect(passed.got).toHaveLength(3);
-      expect(Object.keys(passed.got[2]!).sort()).toEqual(["boot", "type", "v"]);
-      expect(passed.got[2]!.v).toEqual(versions().v);
+      expect(changed()).toHaveLength(2);
+      expect(Object.keys(changed()[1]!).sort()).toEqual(["boot", "type", "v"]);
+      expect(changed()[1]!.v).toEqual(versions().v);
       expect(silent.got).toEqual([]);
     } finally {
       hub.websocket.close!(passed.ws, 1000, "");
