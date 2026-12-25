@@ -1,6 +1,6 @@
 # Reply to any message in the chat (T-1368)
 
-Status: approved design, 2026-12-25. Six tasks in three stages; every stage is installed and shown on its own. Stage 1 task 1 (stable ids, complete history) is built together with the fix for waiting messages that vanish (T-1370).
+Status: approved design, 2026-12-25. Seven tasks in four stages; every stage is installed and shown on its own. Stage 1 task 1 (stable ids, complete history) is built together with the fix for waiting messages that vanish (T-1370).
 
 
 Paths are relative to the repository root.
@@ -123,6 +123,38 @@ Files: `src/search/search.said.ts` (also read his queued messages), `src/search/
 
 ## Telegram: later
 Its history view already resolves replies (`src/telegram/telegram.history.ts:148`). The dashboard chat cannot link them, because `tg_messages` has no transcript uuid. The inbound router knows the uuid (`telegram.inbound.ts:159`), so his Telegram messages could be linked with one added column. The manager's outgoing ones need their message id carried to the sender, which is separate work.
+
+## Stage 4: reply to one task of a report (T-1421, owner order 2026-12-25)
+He presses Reply on one task's part of an answer. His words then belong to that task everywhere: on the page, in the task's history and for the manager. He does nothing but press and write.
+
+**Block.** `ReplyRef.task?: number`, `Reply.task: number | null`. The header gets ` about T-1361` before the bracket closes:
+```
+[Replying to part of your message of 2026-12-25 14:03 (msg_01Ab…) about T-1361]
+> quoted text
+```
+A block without it reads as before. `HEADER`, `LEADING`, `ANYWHERE` and every reader accept both.
+
+**Button.**
+- An answer about two or more tasks: one Reply button at the end of each part that names a task (report sections and notes alike). It sets `part` to that part's text and `task` to its request. The message's own button stays and carries no task.
+- An answer about one task: only the message's own button, which now carries that task.
+- Always visible on touch (44 px), on hover or focus with a mouse, and it moves nothing. Its name: "Reply to <task name>: <first words>".
+- The strip over the message box and the quote in the sent message show the task's colour dot and name; when the task is unknown to the page, `T-n`.
+- The jump goes to that part, not to the top of the report (`part` already finds the row; scroll to the section with that `data-topic`).
+- While one task is filtered (`only`), a reply about it and its answer both stay.
+
+**Record (host).** In `tasks.capture`, before the skip rules, for the owner's web and Telegram messages:
+- the block names a request of the same project → one history comment on it with his words (block stripped, capped, once per message uuid), `why: "owner replied to this task"`. This includes "ok" and questions.
+- another project, an unknown number or no request → nothing is written; the message is captured as today.
+- it never changes the task's status. A closed task keeps the comment and stays closed.
+- taking the message back removes the comment, as it removes the inbox row.
+
+**Filing.** The inbox row keeps the block. `nudgeNote` and `tasks.inbox` say `about T-n`. When nobody files it, the host files it: a plain question → question; an open task → merged into it, never a new task; a closed one → as today. A merge into the task that already holds the comment adds no second one.
+
+**Manager.** One prompt line: a reply `about T-n` is about that request; merge it there and start the answer with `[T-n]`. The answer then shows under the same name with the existing marks.
+
+**Not in this stage.** Telegram replies to one part of a report (Telegram has no parts); reopening a closed task by itself.
+
+Tests: block round trip with and without a task; an old block unchanged; a task number inside the quote is not the task; host rows for each bullet above, retry and take-back included; page: buttons for 0, 1 and 2+ tasks, the strip, the drawn quote, reload, failed send, the filter.
 
 ## Checks for every task
 - `bun test <the files named above>`
