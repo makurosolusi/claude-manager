@@ -12,5 +12,6 @@ export function goesBeyond(next: ToolboxReach, approved: ToolboxReach): boolean 
     // No host named means any host.
     || (next.network && next.hosts.length === 0 && approved.hosts.length > 0)
     || next.secrets.some((s) => !approved.secrets.includes(s))
-    || next.hosts.some((h) => !approved.hosts.includes(h));
+    // An approval for any host already covers every named one.
+    || (!(approved.network && approved.hosts.length === 0) && next.hosts.some((h) => !approved.hosts.includes(h)));
 }

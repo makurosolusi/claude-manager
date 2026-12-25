@@ -30,12 +30,19 @@ export const declaredReach = (events: HistoryEvent[], version: number): ToolboxR
   created(events, version)?.reach ?? NO_REACH;
 
 /** For display: the declaration plus everything a scan or a reviewer recorded since. */
-export const seenReach = (events: HistoryEvent[], version: number): ToolboxReach =>
-  unionReach(...eventsOf(events, version).map((e) => e.reach));
+export function seenReach(events: HistoryEvent[], version: number): ToolboxReach {
+  const all = eventsOf(events, version).map((e) => e.reach);
+  const union = unionReach(...all);
+  // Network with no host named means any host: a list from another record must not narrow it.
+  return all.some((r) => r.network && r.hosts.length === 0) ? { ...union, hosts: [] } : union;
+}
 
 /** The code seems to want more than it declares, so a reviewer can send it back. */
-export const seenMoreThanDeclared = (events: HistoryEvent[], version: number): boolean =>
-  goesBeyond(seenReach(events, version), declaredReach(events, version));
+export function seenMoreThanDeclared(events: HistoryEvent[], version: number): boolean {
+  const declared = declaredReach(events, version);
+  // Record by record: a union would lose "any host".
+  return eventsOf(events, version).some((e) => goesBeyond(e.reach, declared));
+}
 
 export function isArchived(events: HistoryEvent[]): boolean {
   return events.filter((e) => e.event === "archived" || e.event === "restored").at(-1)?.event === "archived";
@@ -59,7 +66,7 @@ function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
 const saidNo = (events: HistoryEvent[], version: number) =>
   eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
 
-const saidYesUnconfined =(events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
+const saidYesUnconfined = (events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
 
 /** A yes covers what the owner was shown (the approval's own reach), never what was recorded later. */
 const covers = (yes: HistoryEvent[], reach: ToolboxReach) => yes.some((e) => !goesBeyond(reach, e.reach));
