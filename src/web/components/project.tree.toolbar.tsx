@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import { ChevronsDownUp, ChevronsUpDown, EyeOff, Hourglass, LayoutGrid, List, ListTree, type LucideIcon } from "lucide-react";
+import { ArrowDownUp, ChevronsDownUp, ChevronsUpDown, EyeOff, Hourglass, LayoutGrid, List, ListTree, type LucideIcon } from "lucide-react";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import type { ProjectsMode } from "@/lib/projects.table.ts";
@@ -45,14 +46,9 @@ export function ProjectsModeBar({ mode, onMode, sort, onSort, tempCount, hiddenC
           </button>
         ))}
       </div>
-      <label className="flex items-center gap-2 text-sm text-muted-foreground">
-        Sort
-        <select value={SORT_CHOICES.some((c) => c.id === sort) ? sort : ""} onChange={(e) => { const c = SORT_CHOICES.find((x) => x.id === e.target.value); if (c) onSort(c.id, c.dir); }}
-          className={cn("h-10 rounded-md border border-input bg-transparent px-2 text-sm text-foreground max-sm:min-h-11 sm:h-8 dark:bg-input/30", FOCUS)}>
-          {!SORT_CHOICES.some((c) => c.id === sort) && <option value="" disabled>Column</option>}
-          {SORT_CHOICES.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
-        </select>
-      </label>
+      <ChoiceMenu label="Sort" showLabel icon={ArrowDownUp} value={SORT_CHOICES.some((c) => c.id === sort) ? sort : "column"}
+        options={[...(SORT_CHOICES.some((c) => c.id === sort) ? [] : [{ value: "column", label: "Column" }]), ...SORT_CHOICES.map((c) => ({ value: c.id as string, label: c.label }))]}
+        onChange={(v) => { const c = SORT_CHOICES.find((x) => x.id === v); if (c) onSort(c.id, c.dir); }} />
       {tempCount > 0 && !mode.hidden && (
         <button type="button" aria-pressed={mode.temp} onClick={() => onMode({ temp: !mode.temp })} className={cn(BTN, "text-muted-foreground hover:bg-accent hover:text-foreground")}>
           <Hourglass aria-hidden className="size-4" />

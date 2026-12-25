@@ -1,5 +1,6 @@
 import { FolderX, GitBranch, Globe, Search, X } from "lucide-react";
 import type { BrainListRow } from "../../brain/brain.types.ts";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -38,12 +39,8 @@ export function MemoryListControls({ c, hidden }: { c: ListControls; hidden: num
         ) : <kbd aria-hidden className="absolute top-1/2 right-2 -translate-y-1/2 rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-md:hidden">/</kbd>}
       </div>
       <div className="flex items-center gap-2 text-xs text-muted-foreground">
-        <label className="flex items-center gap-1.5">
-          Sort
-          <select value={c.sort} onChange={(e) => c.setSort(e.target.value as MemorySort)} className={cn(FIELD, "px-1.5 text-xs text-foreground md:h-7")}>
-            {(Object.keys(SORT_LABEL) as MemorySort[]).map((s) => <option key={s} value={s}>{SORT_LABEL[s]}</option>)}
-          </select>
-        </label>
+        <ChoiceMenu label="Sort" showLabel value={c.sort} onChange={c.setSort}
+          options={(Object.keys(SORT_LABEL) as MemorySort[]).map((s) => ({ value: s, label: SORT_LABEL[s] }))} />
         <label className="ml-auto flex min-h-11 cursor-pointer items-center gap-1.5 md:min-h-7">
           <input type="checkbox" checked={c.hideEmpty} onChange={(e) => c.setHideEmpty(e.target.checked)} className="size-4 accent-foreground" />
           Hide empty and archived

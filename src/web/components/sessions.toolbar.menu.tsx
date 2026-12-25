@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Archive, ArrowDownUp, Download, Ellipsis, Link2, X } from "lucide-react";
+import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
-import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -14,16 +14,7 @@ const COPIED_MS = 2000;
 /** Sort menu: one select of named orders ("Most expensive"); `value` is "key:dir". */
 export function SortSelect({ value, options, onChange }: { value: string; options: readonly { value: string; label: string }[]; onChange: (v: string) => void }) {
   const known = options.some((o) => o.value === value);
-  return (
-    <label className="flex items-center gap-2 text-sm text-muted-foreground">
-      <ArrowDownUp aria-hidden className="size-4" />
-      <span className="sr-only">Sort</span>
-      <Select label="Sort" value={value} onChange={(e) => onChange(e.target.value)}>
-        {!known && <option value={value}>Custom order</option>}
-        {options.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-      </Select>
-    </label>
-  );
+  return <ChoiceMenu label="Sort" icon={ArrowDownUp} value={value} onChange={onChange} options={known ? options : [{ value, label: "Custom order" }, ...options]} />;
 }
 
 /** The archived view as a filter chip: "Archived 14" switches it on; on, the chip shows an × to switch it off. Hidden when nothing is archived. */
