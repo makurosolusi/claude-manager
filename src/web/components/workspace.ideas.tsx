@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent } from "react";
-import { ChevronDown, ChevronRight, Lightbulb } from "lucide-react";
-import { FOCUS } from "@/components/workspace.header.tsx";
+import { ChevronDown, ChevronRight, Ellipsis, Lightbulb } from "lucide-react";
+import { Lightbox } from "@/components/chat.lightbox.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
+import { closeMenu, FOCUS, MENU_ITEM } from "@/components/workspace.header.tsx";
+import { IdeaEditor, pictureUrl, readEdit, writeEdit, type Editing } from "@/components/workspace.ideas.edit.tsx";
+import { BTN, FIELD } from "@/components/workspace.ideas.styles.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { takeEscape } from "@/lib/escape.ts";
 import { deleteIdea, patchIdea, refreshIdeas, useIdeaList } from "@/lib/ideas.client.ts";
 import { keepOver, type IdeaBox } from "@/lib/ideas.use.ts";
+import { ago, stamp } from "@/lib/notes.view.ts";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { useRoots } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
-import type { Idea, IdeaList } from "../../ideas/ideas.types.ts";
+import { ideaTitle, saysMore } from "../../ideas/ideas.title.ts";
+import type { Idea, IdeaList, IdeaPictureInput } from "../../ideas/ideas.types.ts";
 
 // The strip over the message box: the ideas he has not sent, and what he can do with each.
 
@@ -16,7 +22,7 @@ const SAY = words(
   {
     later: "Save for later", laterTip: "Keep this as an idea (Ctrl/Cmd+S)", strip: "Ideas", search: "Search", discuss: "Discuss now", edit: "Edit", up: "Up", down: "Down",
     move: "Move to project", noProject: "No project", del: "Delete", discussed: "Discussed", deleted: "Deleted", back: "Back to the list", restore: "Restore",
-    save: "Save", cancel: "Cancel", from: "From your ideas", putBack: "Put back", swapped: "Your text was saved to Ideas", undo: "Undo", both: "Both versions kept",
+    more: (n: number) => `+${n} more`, actions: "More actions", from: "From your ideas", putBack: "Put back", swapped: "Your text was saved to Ideas", undo: "Undo", both: "Both versions kept",
     gone: "Idea deleted.", picture: "Picture", pictures: (n: number) => `${n} ${n === 1 ? "picture" : "pictures"}`,
     masked: "Privacy mode hides a path in this idea. Turn it off to edit or discuss it.",
     failed: (why: string) => `That did not work, and nothing of yours was removed. ${why}`,
@@ -24,31 +30,17 @@ const SAY = words(
   {
     later: "Simpan dulu", laterTip: "Simpan sebagai ide (Ctrl/Cmd+S)", strip: "Ide", search: "Cari", discuss: "Bahas sekarang", edit: "Ubah", up: "Naik", down: "Turun",
     move: "Pindah ke proyek", noProject: "Tanpa proyek", del: "Hapus", discussed: "Sudah dibahas", deleted: "Terhapus", back: "Kembali ke daftar", restore: "Kembalikan",
-    save: "Simpan", cancel: "Batal", from: "Dari Ide", putBack: "Kembalikan", swapped: "Teks tadi disimpan ke Ide", undo: "Batalkan", both: "Kedua versi disimpan",
+    more: (n) => `+${n} lagi`, actions: "Aksi lain", from: "Dari Ide", putBack: "Kembalikan", swapped: "Teks tadi disimpan ke Ide", undo: "Batalkan", both: "Kedua versi disimpan",
     gone: "Ide dihapus.", picture: "Gambar", pictures: (n) => `${n} gambar`,
     masked: "Mode privasi menyembunyikan path di ide ini. Matikan dulu untuk mengubah atau membahasnya.",
     failed: (why) => `Tidak berhasil, dan tidak ada milik Anda yang dihapus. ${why}`,
   },
 );
 
-const BTN = `inline-flex min-h-8 items-center justify-center rounded-md px-2 text-xs font-medium text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:pointer-events-none disabled:opacity-50 max-sm:min-h-11 max-sm:min-w-11 ${FOCUS}`;
-const FIELD = `w-full rounded-md border bg-background px-2 text-base sm:text-sm ${FOCUS}`;
-
 export function SaveLater({ disabled, onSave, className }: { disabled: boolean; onSave: () => void; className: string }) {
   const t = SAY();
   return <button type="button" title={t.laterTip} disabled={disabled} onClick={onSave} className={className}>{t.later}</button>;
 }
-
-/** An edit not saved yet stays in the browser, so closing the list or the page does not lose it. */
-const EDIT = "cm.idea.edit.";
-interface Editing { text: string; rev: number }
-const readEdit = (id: string): Editing | null => { try { return JSON.parse(localStorage.getItem(EDIT + id) ?? "null") as Editing | null; } catch { return null; /* storage unavailable */ } };
-const writeEdit = (id: string, e: Editing | null) => {
-  try {
-    if (e) localStorage.setItem(EDIT + id, JSON.stringify(e));
-    else localStorage.removeItem(EDIT + id);
-  } catch { /* storage unavailable: the edit lives only while the row is on screen */ }
-};
 
 /** Ideas whose edit is being saved: a second Save would meet its own first one as a conflict and keep both. */
 const saving = new Set<string>();
@@ -56,30 +48,38 @@ const saving = new Set<string>();
 type Act = (work: () => Promise<unknown>) => void;
 interface RowProps { idea: Idea; box: IdeaBox; act: Act; readOnly: boolean; onDeleted: (id: string) => void; onBoth: () => void; up?: () => void; down?: () => void }
 
-function MoveSelect({ idea, act }: { idea: Idea; act: Act }) {
+/** The title of an idea; one that is only pictures is named by them. */
+function titleOf(idea: Idea): string {
+  const t = SAY();
+  return ideaTitle(idea.text) || (idea.pictures.length === 1 ? t.picture : idea.pictures.length ? t.pictures(idea.pictures.length) : t.strip);
+}
+
+function MoveItems({ idea, act }: { idea: Idea; act: Act }) {
   const { roots } = useRoots();
   const t = SAY();
   const others = [...(roots ?? []).filter((r) => r.id !== idea.project).map((r) => [r.id, r.name]), ...(idea.project ? [["", t.noProject]] : [])];
   if (!others.length) return null;
   return (
-    <select aria-label={t.move} value="-" onChange={(e) => { const root = others[Number(e.target.value)]![0]!; act(() => patchIdea(idea.id, { root })); }} className={`${BTN} max-w-40 bg-transparent`}>
-      <option value="-" disabled>{t.move}</option>
-      {others.map(([id, name], i) => <option key={id} value={i}>{name}</option>)}
-    </select>
+    <div role="group" aria-label={t.move} className="border-t py-1">
+      <p aria-hidden className="px-3 py-1 text-xs text-muted-foreground">{t.move}</p>
+      {others.map(([id, name]) => <button key={id} type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, () => act(() => patchIdea(idea.id, { root: id! })))}>{name}</button>)}
+    </div>
   );
 }
 
 function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps) {
   const t = SAY();
-  const [edit, setEdit] = useState(() => readEdit(idea.id));
+  const [edit, setEdit] = useState<Editing | null>(() => readEdit(idea.id));
   const change = (e: Editing | null) => { setEdit(e); writeEdit(idea.id, e); };
+  const [whole, setWhole] = useState(false);
+  const [picture, setPicture] = useState<number | null>(null);
   const open = !idea.discussedAt && !idea.deletedAt;
-  const saveEdit = (e: Editing) => {
+  const saveEdit = (rev: number, text: string, pictures: IdeaPictureInput[]) => {
     if (saving.has(idea.id)) return;
     saving.add(idea.id);
     act(async () => {
       try {
-        const kept = await keepOver(`edit:${idea.id}`, idea.project, idea.id, e.rev, e.text, idea.pictures.map(({ sha, name, thumb }) => ({ sha, name, thumb })));
+        const kept = await keepOver(`edit:${idea.id}`, idea.project, idea.id, rev, text, pictures);
         change(null);
         if (kept.both) onBoth();
       } finally {
@@ -89,23 +89,39 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
   };
   if (edit && open) {
     return (
-      <li className="flex flex-col gap-1 border-t py-2">
-        <textarea aria-label={t.edit} autoFocus rows={4} value={edit.text} onChange={(e) => change({ ...edit, text: e.target.value })} className={`${FIELD} py-1.5`} />
-        <div className="flex justify-end gap-1">
-          <button type="button" className={BTN} onClick={() => change(null)}>{t.cancel}</button>
-          <button type="button" className={BTN} disabled={!edit.text.trim() && !idea.pictures.length} onClick={() => saveEdit(edit)}>{t.save}</button>
-        </div>
+      <li className="border-t py-2">
+        <IdeaEditor idea={idea} start={edit} onCancel={() => change(null)} onSave={saveEdit} />
       </li>
     );
   }
+  const title = titleOf(idea);
+  const saved = new Date(idea.createdAt).toISOString();
+  const label = (i: number) => idea.pictures[i]!.name ?? `${t.picture} ${i + 1}`;
+  const thumb = (i: number) => (
+    <button key={i} type="button" aria-label={label(i)} onClick={() => setPicture(i)} className={`size-11 shrink-0 overflow-hidden rounded border ${FOCUS}`}>
+      <img src={idea.pictures[i]!.thumb ?? pictureUrl(idea.pictures[i]!.sha)} alt="" className="size-full object-cover" />
+    </button>
+  );
+  const item = (name: string, run: (() => void) | undefined) => (
+    <button type="button" role="menuitem" disabled={!run} className={`${MENU_ITEM} disabled:pointer-events-none disabled:opacity-50`} onClick={(e) => closeMenu(e, run!)}>{name}</button>
+  );
+  const remove = () => act(async () => { await deleteIdea(idea.id); onDeleted(idea.id); });
   return (
     <li className="border-t py-2">
-      <p className="line-clamp-3 px-2 text-sm break-words whitespace-pre-wrap">{idea.text}</p>
-      {idea.pictures.length > 0 && (
-        <p className="flex flex-wrap items-center gap-1 px-2 pt-1 text-xs text-muted-foreground">
-          {idea.pictures.map((p, i) => (p.thumb ? <img key={i} src={p.thumb} alt={p.name ?? t.picture} className="size-10 rounded border object-cover" /> : null))}
-          {t.pictures(idea.pictures.length)}
-        </p>
+      <div className="flex items-start gap-2 px-2">
+        {idea.pictures.length > 0 && thumb(0)}
+        <div className="min-w-0 flex-1">
+          <button type="button" aria-expanded={whole} title={title} onClick={() => setWhole(!whole)} className={`block w-full truncate rounded text-left text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{title}</button>
+          <p className="text-xs text-muted-foreground">
+            <time dateTime={saved} title={stamp(saved)}>{ago(saved, Date.now())}</time>{idea.pictures.length > 0 && ` · ${t.pictures(idea.pictures.length)}`}
+          </p>
+          {(whole || saysMore(idea.text, title)) && <p className={`${whole ? "" : "line-clamp-2"} text-sm break-words whitespace-pre-wrap text-muted-foreground`}>{idea.text}</p>}
+          {whole && idea.pictures.length > 1 && <div className="flex flex-wrap gap-1 pt-1">{idea.pictures.map((_, i) => thumb(i))}</div>}
+        </div>
+      </div>
+      {picture !== null && (
+        <Lightbox start={picture} onClose={() => setPicture(null)}
+          images={idea.pictures.map((p, i) => ({ key: p.sha, id: String(i), mime: p.mime, label: label(i), size: p.bytes, src: pictureUrl(p.sha) }))} />
       )}
       {idea.masked && !idea.deletedAt && <p className="px-2 pt-1 text-xs text-muted-foreground">{t.masked}</p>}
       {!readOnly && (
@@ -115,17 +131,17 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
           ) : (
             <>
               <button type="button" className={`${BTN} text-primary`} disabled={box.busy || !!idea.masked} onClick={() => box.discuss(idea.id)}>{t.discuss}</button>
-              {idea.discussedAt ? (
-                <button type="button" className={BTN} onClick={() => act(() => patchIdea(idea.id, { discussed: false }))}>{t.back}</button>
-              ) : (
-                <>
-                  <button type="button" className={BTN} disabled={!!idea.masked} onClick={() => change({ text: idea.text, rev: idea.rev })}>{t.edit}</button>
-                  <button type="button" className={BTN} disabled={!up} onClick={up}>{t.up}</button>
-                  <button type="button" className={BTN} disabled={!down} onClick={down}>{t.down}</button>
-                  <MoveSelect idea={idea} act={act} />
-                </>
-              )}
-              <button type="button" className={BTN} onClick={() => act(async () => { await deleteIdea(idea.id); onDeleted(idea.id); })}>{t.del}</button>
+              {idea.discussedAt
+                ? <button type="button" className={BTN} onClick={() => act(() => patchIdea(idea.id, { discussed: false }))}>{t.back}</button>
+                : <button type="button" className={BTN} disabled={!!idea.masked} onClick={() => change({ text: idea.text, rev: idea.rev })}>{t.edit}</button>}
+              <Popover align="end" label={t.actions} trigger={(p) => (
+                <button type="button" aria-haspopup="menu" aria-label={t.actions} title={t.actions} {...p} className={`${BTN} ml-auto min-w-8`}><Ellipsis aria-hidden className="size-4" /></button>
+              )}>
+                <div role="menu" aria-label={t.actions} className="py-1">
+                  {!idea.discussedAt && <>{item(t.up, up)}{item(t.down, down)}<MoveItems idea={idea} act={act} /></>}
+                  {item(t.del, remove)}
+                </div>
+              </Popover>
             </>
           )}
         </div>
@@ -188,6 +204,7 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   const fromList: IdeaBox = { ...box, discuss: (id, undo) => { setDiscussing(true); box.discuss(id, undo); } };
   const act: Act = (work) => { setError(null); setBoth(false); box.dismiss(); work().catch((e: unknown) => setError((e as Error).message)); };
   const count = list ? list.open.length + list.discussed.length + list.deleted.length : 0;
+  const top = list?.open[0];
   const failed = error ?? (box.note?.kind === "failed" ? box.note.why : null);
   const kept = both || box.note?.kind === "both";
   const swapped = box.note?.kind === "swapped" ? box.note.previous : null;
@@ -201,11 +218,17 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
     toggle.current?.focus();
   };
   return (
-    <div className="mb-1.5 flex min-h-0 shrink-1! flex-col gap-1">
+    <div className="mb-1.5 flex min-h-0 max-w-full min-w-0 shrink-1! flex-col gap-1">
       {count > 0 && list && (
         <div className="flex min-h-0 flex-col rounded-xl border bg-card" onKeyDown={onEsc}>
-          <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full shrink-0 justify-start gap-2`}>
-            <Lightbulb aria-hidden className="size-3.5" />{t.strip} · {list.open.length}
+          <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full min-w-0 shrink-0 justify-start gap-2`}>
+            <Lightbulb aria-hidden className="size-3.5 shrink-0" />
+            {open || !top ? `${t.strip} · ${list.open.length}` : (
+              <>
+                <span className="sr-only">{`${t.strip}: `}</span><span className="min-w-0 truncate">{titleOf(top)}</span>
+                {list.open.length > 1 && <span className="shrink-0 opacity-75">{` ${t.more(list.open.length - 1)}`}</span>}
+              </>
+            )}
           </button>
           {open && <IdeasPanel list={list} box={fromList} act={act} readOnly={readOnly} onDeleted={(id) => setDeleted({ id, text: t.gone })} onBoth={() => setBoth(true)} />}
         </div>

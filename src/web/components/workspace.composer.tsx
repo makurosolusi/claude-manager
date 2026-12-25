@@ -34,6 +34,7 @@ import { Z } from "@/lib/layers.ts";
 import { initialDraftText, useChatDraft } from "@/lib/chat.draft.use.ts";
 import { useIdeaBox } from "@/lib/ideas.use.ts";
 import { IdeasStrip, SaveLater } from "@/components/workspace.ideas.tsx";
+import { overOwnDrop } from "@/components/workspace.ideas.edit.tsx";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { onFreeEscape } from "@/lib/escape.ts";
 
@@ -80,21 +81,23 @@ const isTouch = () => typeof matchMedia === "function" && matchMedia("(pointer: 
 const hasFiles = (e: DragEvent) => [...(e.dataTransfer?.types ?? [])].includes("Files");
 
 /** Page-wide drag and drop of files: `over` is true while files are dragged anywhere over the window. */
-function useDropFiles(onFiles: (files: File[]) => void): boolean {
+function useDropFiles(onFiles: (files: File[]) => void): { over: boolean; aside: boolean } {
   const [over, setOver] = useState(false);
+  /** The drag is over a form that takes its own files (an idea's edit): the cover stays out of sight there. */
+  const [aside, setAside] = useState(false);
   const cb = useRef(onFiles);
   cb.current = onFiles;
   useEffect(() => {
     let depth = 0;
     const enter = (e: DragEvent) => { if (hasFiles(e)) { depth++; setOver(true); } };
     const leave = (e: DragEvent) => { if (hasFiles(e) && --depth <= 0) { depth = 0; setOver(false); } };
-    const dragover = (e: DragEvent) => { if (hasFiles(e)) e.preventDefault(); };
+    const dragover = (e: DragEvent) => { if (hasFiles(e)) { e.preventDefault(); setAside(overOwnDrop(e)); } };
     const drop = (e: DragEvent) => {
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth = 0;
       setOver(false);
-      cb.current([...(e.dataTransfer?.files ?? [])]);
+      if (!overOwnDrop(e)) cb.current([...(e.dataTransfer?.files ?? [])]);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragleave", leave);
@@ -107,7 +110,7 @@ function useDropFiles(onFiles: (files: File[]) => void): boolean {
       window.removeEventListener("drop", drop);
     };
   }, []);
-  return over;
+  return { over, aside };
 }
 
 /** The three signs that open a list in the box, as the + menu names them. */
@@ -200,7 +203,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const ref = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
   const marks = usePictureMarks({ box: ref, text, setText, dictating: live !== "", attach });
-  const over = useDropFiles(marks.add);
+  const dragged = useDropFiles(marks.add);
   const mentions = useMentions();
   const drag = useMentionDrop(mentions.add);
   const clear = () => { setText(""); onNewChat(); };
@@ -333,8 +336,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
 
   return (
     <div className="group/wrap @container/box relative flex min-h-0 flex-col *:shrink-0">
-      {over && (
-        <div role="presentation" className={`fixed inset-0 ${Z.toast} flex items-center justify-center bg-background/80 backdrop-blur-sm`}>
+      {dragged.over && (
+        <div role="presentation" className={`${dragged.aside ? "opacity-0" : ""} fixed inset-0 ${Z.toast} flex items-center justify-center bg-background/80 backdrop-blur-sm`}>
           <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">{t.drop}</p>
         </div>
       )}

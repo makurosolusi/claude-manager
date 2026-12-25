@@ -94,6 +94,8 @@ const find = (what: (p: Props, n: Node) => boolean): Node => {
 const button = (name: string) => find((p, n) => n.nodeName === "BUTTON" && (p["aria-label"] === name || n.textContent === name));
 const press = async (name: string) => { flushSync(() => propsOf(button(name)).onClick({ currentTarget: { closest: () => null } })); await settle(); };
 const area = () => find((p) => p.id === "workspace-composer");
+/** The closed strip of a list whose top idea is `idea-one1`: it says that idea's title. */
+const CLOSED = "Ideas: Text of idea-one1";
 const value = (): string => propsOf(area()).value;
 const type = async (text: string) => { flushSync(() => propsOf(area()).onChange({ target: { value: text } })); await settle(); };
 const ctrlS = async () => {
@@ -198,7 +200,7 @@ describe("a short window", () => {
   test("the open idea list takes less of it",() => onShortWindow(async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open();
-    await press("Ideas · 1");
+    await press(CLOSED);
     expect(find((p) => String(p.className).includes("overflow-y-auto")).nodeName).toBe("DIV");
     expect(all().some((node) => String(propsOf(node).className).includes("max-h-[min(20rem,28dvh)]"))).toBe(true);
   }));
@@ -211,7 +213,7 @@ describe("a window with no room for all of the foot", () => {
   const openIdeas = async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open({ beside: createElement("div", { role: "group" }, "NOTICE") });
-    await press("Ideas · 1");
+    await press(CLOSED);
     return find((p) => String(p.className).includes("overflow-y-auto"));
   };
 
@@ -271,11 +273,11 @@ describe("the one Options button on a short window", () => {
 });
 
 describe("Discuss now", () => {
-  const listOpen = () => propsOf(button("Ideas · 1"))["aria-expanded"];
+  const listOpen = () => propsOf(find((p, n) => p["aria-expanded"] !== undefined && n.textContent.startsWith("Ideas")))["aria-expanded"];
   const pressIt = async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open();
-    await press("Ideas · 1");
+    await press(CLOSED);
     await press("Discuss now");
     await settle();
   };
@@ -334,7 +336,7 @@ describe("an answer that comes late", () => {
   test("he switched chat during Discuss now: nothing is linked or replaced", async () => {
     list = { open: [idea("idea-old1", { project: "" })], discussed: [], deleted: [] };
     const { key } = await open();
-    await press("Ideas · 1");
+    await press("Ideas: Text of idea-old1");
     holding = true;
     await press("Discuss now");
     await close();
@@ -421,7 +423,7 @@ describe("the list", () => {
   const openList = async () => {
     list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
     await open();
-    await press("Ideas · 1");
+    await press(CLOSED);
   };
 
   test("a second press on Save while the edit is saving does nothing", async () => {
@@ -440,7 +442,7 @@ describe("the list", () => {
     const holder = find((p) => typeof p.onKeyDown === "function" && p.id !== "workspace-composer" && !p.role);
     flushSync(() => propsOf(holder).onKeyDown({ key: "Escape", nativeEvent: { key: "Escape", defaultPrevented: false, preventDefault: () => { prevented = true; } }, stopPropagation: () => { stopped = true; } }));
     await settle();
-    expect(propsOf(button("Ideas · 1"))["aria-expanded"]).toBe(false);
+    expect(propsOf(button(CLOSED))["aria-expanded"]).toBe(false);
     expect([prevented, stopped]).toEqual([true, true]);
   });
 });
