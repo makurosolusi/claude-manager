@@ -227,17 +227,41 @@ describe("SystemMessage", () => {
     expect(out).toContain('aria-label="Notice from claude-manager"');
     expect(out.match(/data-kind=/g)).toHaveLength(2);
     expect(out).toContain(">Two helpers are changing the same file</p>");
-    expect(out).toContain(">tester has worked 10 of 40 minutes</p>");
+    // One helper is named once: its chip is the first word of the title, and there is no chip row under it.
+    expect(out).toMatch(/<p class="text-sm font-medium break-words"><span class="inline-flex[^"]*">(?:(?!<\/p>).)*>tester<\/span><\/span> has worked 10 of 40 minutes<\/p>/);
+    expect(out.match(/>tester<\/span>/g)).toHaveLength(2);
     expect(out).toContain(">web.ideas.read.test.ts</span>");
-    expect(out).toContain("Handled by the manager");
-    expect(out.match(/<details(?![^>]* open="")/g)).toHaveLength(2);
+    expect(out.match(/Handled by the manager<\/span><span[^>]*> · <time/g)).toHaveLength(2);
+    // Each row has one closed panel, holding the original and its copy button.
+    const toggles = [...out.matchAll(/<button type="button" aria-expanded="false" aria-controls="([^"]+)"/g)].map((m) => m[1]!);
+    expect(toggles).toHaveLength(2);
+    for (const id of toggles) expect(out).toContain(`<div id="${id}" hidden=""`);
+    expect(out.match(/aria-label="Copy notice"/g)).toHaveLength(2);
     expect(out.replaceAll("&quot;", '"')).toContain(line);
     expect(out).not.toContain(">Notice<");
+  });
+  test("a long file name keeps its ending; the full path stays in the tooltip", () => {
+    const file = "/shop/test/web.ideas.read.with.a.really.long.file.name.for.the.trial.test.tsx";
+    const out = html(clashNote({ file, taskIds: [] }, ["helper coder (a1b2c3d4e5f60718)", "helper tester (b7c8d9e0f1a2b3c4)"]));
+    expect(out).toMatch(/>web\.ideas\.[^<]*…[^<]*\.test\.tsx<\/span>/);
+    expect(out).toContain(`title="${file}"`);
+  });
+  test("a long unknown text gets a neutral title, folds, and has copy without Details", () => {
+    const long = `${"the export kept what it had and ".repeat(10)}stopped.`;
+    const out = html(`[claude-manager] ${long}`);
+    expect(out).toContain(">A note from the app</p>");
+    expect(out).toContain("stopped.");
+    expect(out).toContain("Show more");
+    expect(out).not.toContain("aria-controls");
+    expect(out.match(/aria-label="Copy notice"/g)).toHaveLength(1);
+    const bare = html("[claude-manager] Something odd happened.");
+    expect(bare).not.toContain("Copy notice");
+    expect(bare).not.toContain("aria-controls");
   });
   test("a known helper opens its panel; hostile text stays text", () => {
     const line = watchText({ rid: "r-a1b2c3d4", type: "tester", elapsedMin: 1, expectedMin: 2, detail: "hang: no output 9m", suggest: "x" });
     const workers = [{ taskId: "t1", agentId: "a1b2c3d4e5", type: "tester" }] as never;
-    expect(html(line, { role: "notice", ctx: { workers, onOpenWorker: () => {} } })).toMatch(/<button[^>]*aria-label="Open tester"/);
+    expect(html(line, { role: "notice", ctx: { workers, onOpenWorker: () => {} } })).toMatch(/<button[^>]*title="Open tester"/);
     expect(html(line, { role: "notice" })).not.toContain("Open tester");
     expect(html("[claude-manager] <img src=x onerror=alert(1)>")).not.toContain("<img");
   });
