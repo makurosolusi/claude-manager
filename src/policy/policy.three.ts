@@ -77,7 +77,7 @@ export function fileOperands({ argv: [head = "", ...args], ins, outs }: Call): s
 export const touchesSecret = (call: Call): boolean => fileOperands(call).some(isSecretPath) || readsVault(call);
 
 /** Under the state dir: the mode, the cells, what lifts them. Claude Code's own settings and everything but BRAIN_STORE_RE are free. */
-const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner
+const STATE = ["config.json", "policy.compiled.json", "host", "orders", "sleep", "nodes", "telegram", "toolbox"]; // sleep: the window's reports and counters; nodes: role.json (the unattended flag) and the reports db; telegram: the paired owner; toolbox: shared tools and their permits
 /** Which sites may use the camera and microphone, its lock and temp file, and the folder itself (moved or replaced whole); the rest of `browser/` is free. */
 const SITE_PERMISSIONS_RE = /^browser(?:[\\/]permissions\.json(?:\.[^\\/]*)?)?$/i;
 /** What the owner's rules rest on: the notes for every project, the scan of his messages, and his messages themselves; with their temp and WAL files. */
@@ -136,7 +136,7 @@ export const PROTECTION_OPS: readonly unknown[] = ["policy.delegation", "preset.
  * The dashboard's API, on any host: a write to it passes as the owner's click. Every write route is listed (owner.call.test.ts).
  * Limits: an address built at run time, or a program that isn't listed, is not seen.
  */
-const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|habits|ideas|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|update|voice|whatsnew|workspace)(?![\w-])/;
+const API_RE = /\/api\/(?:agent-file|agents|approvals|authority|autopilot|brain|browser|budget|central|claude|config|dashboard|delegation|devices|divisions|files|market|grants|habits|ideas|jobs|machine|managers|needs|nodes|notes|peers|people-chat|policy|privacy|projects|recordings|reminders|remotes|service|sessions|since|smart|sounds|speech|statusline|storage|tasks|tiers|tools|update|voice|whatsnew|workspace)(?![\w-])/;
 const CURL_WRITE_RE = /^(?:-[a-zA-Z#]*[XdTFK]|--(?:request|data|upload-file|form|json|method|post|body|config))/;
 const HTTP_PROGRAM_RE = /^(?:https?|xh|xhs|bun|deno|node|python[\d.]*|ruby|perl|php|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
 const METHOD_RE = /\b(?:post|put|patch|delete)/i;

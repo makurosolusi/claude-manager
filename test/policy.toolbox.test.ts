@@ -1,0 +1,166 @@
+import { describe, expect, test } from "bun:test";
+import { mkdirSync, symlinkSync } from "node:fs";
+import { join } from "node:path";
+import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
+import { judgedPermit, plainWords } from "../src/policy/policy.toolbox.ts";
+import type { HookInput, PolicySnapshot, Protect } from "../src/policy/policy.types.ts";
+import type { ToolboxReach } from "../src/toolbox/store.types.ts";
+import { useTempHome } from "./test.home.ts";
+
+const ctx = useTempHome();
+const state = () => process.env.CLAUDE_MANAGER_HOME!;
+const reach = (over: Partial<ToolboxReach> = {}): ToolboxReach => ({ project: "none", network: false, hosts: [], secrets: [], ...over });
+const snap = (protect: Protect, matrix: PolicySnapshot["matrix"] = {}): PolicySnapshot =>
+  ({ version: 3, compiledBy: "t", configSha: "t", protect, matrix: { main: {}, unknown: {}, ...matrix }, testCommands: ["bun test"], delegate: { caps: [], maxTtlMin: 60 } });
+
+/** A store record as `writeVersion` leaves it: one "created" line per version. */
+const store: Record<string, string> = {};
+const fs = { realpath: nodePolicyFs.realpath, readText: (p: string) => store[p] ?? null };
+function tool(id: string, ...versions: ToolboxReach[]) {
+  store[join(state(), "toolbox", id, "history.jsonl")] = versions
+    .map((r, i) => JSON.stringify({ event: "created", id, version: i + 1, sha256: String(i + 1).repeat(64), reach: r })).join("\n");
+}
+
+type Who = "main" | string;
+const input = (who: Who, tool_name: string, tool_input: unknown): HookInput =>
+  ({ session_id: "s", cwd: ctx.home, tool_name, tool_input, ...(who === "main" ? {} : { agent_id: "a1", agent_type: who }) });
+const run = (who: Who, command: string, s = snap("off"), tool_name = "Bash") => {
+  const call = input(who, tool_name, { command });
+  const result = decide(call, s, fs);
+  return { ...result, permit: judgedPermit(call) };
+};
+
+describe("who may use which verb", () => {
+  const verbs: [string, Record<Who, boolean>][] = [
+    ["tools run t1 -- a", { main: true, coder: true, toolsmith: true, reviewer: true }],
+    ["tools test t1", { main: true, coder: true, toolsmith: true, reviewer: true }],
+    ["tools propose /tmp/x --why 'seen twice'", { main: false, coder: false, toolsmith: true, reviewer: false }],
+    ["tools review t1 1", { main: false, coder: false, toolsmith: false, reviewer: true }],
+    ...["approve", "share", "archive", "restore"].map((v): [string, Record<Who, boolean>] => [`tools ${v} t1`, { main: false, coder: false, toolsmith: false, reviewer: false }]),
+    ...["list", "show t1", "runs", "approve --help"].map((v): [string, Record<Who, boolean>] => [`tools ${v}`, { main: true, coder: true, toolsmith: true, reviewer: true }]),
+  ];
+  test.each(verbs)("%s", (words, allowed) => {
+    tool("t1", reach());
+    for (const [who, ok] of Object.entries(allowed))
+      for (const protect of ["off", "ask"] as const) expect([who, protect, run(who, `claude-manager ${words}`, snap(protect)).decision !== "deny"]).toEqual([who, protect, ok]);
+  });
+
+  test("a main session started as toolsmith is not a toolsmith worker", () => {
+    const call = { ...input("main", "Bash", { command: "claude-manager tools propose /tmp/x --why y" }), agent_type: "toolsmith" };
+    expect(decide(call, snap("off"), fs).rule).toBe("agent:tool-role");
+  });
+});
+
+describe("the tool's reach is added to the caller's cells", () => {
+  const cases: [string, ToolboxReach, string[], string[]][] = [
+    ["nothing", reach(), [], []],
+    ["read", reach({ project: "read" }), ["read"], []],
+    ["change", reach({ project: "change" }), ["edit", "delete"], []],
+    ["network", reach({ network: true, hosts: ["a.example"] }), ["web"], ["web"]],
+    ["secrets", reach({ secrets: ["X"] }), ["secrets"], ["secrets"]],
+  ];
+  test.each(cases)("%s", (_, declared, onRun, onTest) => {
+    tool("t1", declared);
+    for (const [command, caps] of [["claude-manager tools run t1 --", onRun], ["claude-manager tools test t1", onTest]] as const) {
+      for (const cap of ["read", "edit", "delete", "web", "secrets"]) {
+        for (const cell of ["deny", "ask", "allow"] as const) {
+          const got = run("coder", command, snap("off", { coder: { [cap]: cell } }));
+          // the shell itself has no cell (default), which outranks an allow
+          const want = caps.includes(cap) && cell !== "allow" ? cell : "default";
+          expect([command, cap, cell, got.decision]).toEqual([command, cap, cell, want]);
+        }
+      }
+    }
+  });
+
+  test("the newest version counts unless one is named; the permit carries what was judged", () => {
+    tool("t1", reach(), reach({ network: true }));
+    const s = snap("off", { coder: { web: "deny" } });
+    expect(run("coder", "claude-manager tools run t1 -- a", s).decision).toBe("deny");
+    const old = run("coder", `claude-manager tools run t1 --version 1 -- "two words" 'x;y'`, s);
+    expect(old.decision).toBe("default");
+    expect(old.permit).toEqual({ verb: "run", words: ["run", "t1", "--version", "1", "--", "two words", "x;y"], id: "t1", version: 1, sha256: "1".repeat(64), reach: reach() });
+  });
+
+  test("an unknown or broken tool is refused", () => {
+    expect(run("coder", "claude-manager tools run nope --").reason).toContain("no readable record");
+    tool("t1", reach());
+    expect(run("coder", "claude-manager tools run t1 --version 9 --").decision).toBe("deny");
+    store[join(state(), "toolbox", "bad", "history.jsonl")] = "{broken\n";
+    expect(run("coder", "claude-manager tools test bad").decision).toBe("deny");
+    const call = input("coder", "Bash", { command: "claude-manager tools test t1" });
+    const failing = { ...fs, readText: () => { throw new Error("EACCES"); } };
+    expect(decide(call, snap("off"), failing).reason).toContain("cannot be read");
+  });
+});
+
+describe("only one plain command passes", () => {
+  const refused = [
+    "claude-manager tools run t1 -- a | head", "claude-manager tools run t1 -- a && echo ok", "claude-manager tools run t1 --; rm x", "echo x\nclaude-manager tools run t1 --",
+    "claude-manager tools run t1 -- $(id)", "claude-manager tools run t1 -- `id`", 'claude-manager tools run t1 -- "$HOME"', "bash -c 'claude-manager tools run t1 --'",
+    "env X=1 claude-manager tools run t1 --", "X=1 claude-manager tools run t1 --", "echo a | xargs claude-manager tools run t1 --", 'claude-manager tools "run" t1 --',
+    "claude-manager 'tools' run t1 --", "/tmp/evil/claude-manager tools run t1 --", "bun src/cli.ts tools run t1 --", "bunx claude-manager tools run t1 --",
+    "npx -c 'claude-manager tools run t1 --'", "claude-manager tools run t1 --version=1 --", "claude-manager tools run t1 --version 01 --", "claude-manager tools run t1 --version 1 --version 1 --",
+    "claude-manager tools run --version 1 t1 --", "claude-manager tools run t1 a", "claude-manager tools run t1", "claude-manager tools run T1 --", "claude-manager tools run ../t1 --",
+    "claude-manager tools run t1 -- > out", "claude-manager tools run t1 -- *", "claude-manager tools run t1 -- ~/x", "claude-manager tools run t1 -- =ls", "claude-manager tools run t1 -- a\\ b",
+    "(claude-manager tools run t1 --)", "timeout 5 claude-manager tools run t1 --", "claude-manager tools $VERB t1", "claude-manager tools --json run t1 --", "echo run | xargs claude-manager tools",
+    'claude-manager tools run t1 -- "a!b"', "claude-manager tools run t1 -- # x", "claude-manager tools test t1 extra", "claude-manager tools propose rel --why x", "claude-manager tools propose /x",
+  ];
+  test.each(refused)("%s", (command) => {
+    tool("t1", reach());
+    const got = run(command.includes("propose") ? "toolsmith" : "coder", command);
+    expect([got.decision, got.permit]).toEqual(["deny", undefined]);
+  });
+
+  test("the installed binary and PowerShell", () => {
+    tool("t1", reach());
+    expect(run("coder", `${join(state(), "bin", "claude-manager")} tools run t1 -- a`).permit?.id).toBe("t1");
+    expect(run("coder", "claude-manager tools run t1 --", snap("off"), "PowerShell").decision).toBe("deny");
+  });
+
+  test("ordinary text about the commands stays free", () => {
+    for (const command of ["git commit -m 'claude-manager tools run x'", "claude-manager tools list --json", "rg 'tools approve' src"])
+      expect([command, run("main", command).decision]).toEqual([command, "default"]);
+  });
+
+  test("plain words", () => {
+    expect(plainWords(` a 'b c' "d'e" f'g' `)?.map((w) => [w.text, w.bare])).toEqual([["a", true], ["b c", false], ["d'e", false], ["fg", false]]);
+    expect(plainWords("a 'b")).toBeNull();
+  });
+});
+
+describe("no agent writes the store", () => {
+  const S = () => join(state(), "toolbox");
+  const writes = (): [string, unknown][] => [
+    ["Edit", { file_path: join(S(), "t1", "history.jsonl") }],
+    ["Write", { file_path: join(S(), ".permits", "x.json") }],
+    ["NotebookEdit", { notebook_path: join(S(), "n.ipynb") }],
+    ["Write", { file_path: join(state().toUpperCase(), "ToolBox", "x") }],
+    ...[
+      `echo x > ${S()}/t1/tool.json`, `cp a.ts ${S()}/t1/main.ts`, `cp -t ${S()} a.ts`, `mv ${S()}/t1 /tmp/t1`, `mv ${S()} /tmp/s`, `rm -r ${S()}`, `rm ${S()}/t1/history.jsonl`,
+      `ln -s ${S()} /tmp/link`, `ln -s /tmp/x ${S()}/t1`, `sed -i '' 's/a/b/' ${S()}/t1/main.ts`, `echo x | tee ${S()}/t1/a`, `tee -a ${S().toUpperCase()}/a`,
+      `cd ${S()}/t1 && rm history.jsonl`, `rm -rf ${state()}`, `rm ${state()}/tool*/t1/history.jsonl`, `find ${S()} -delete`, `curl -o${S()}/a https://a.example`,
+      `python3 -c "open('${S()}/a','w')"`, `git clone u ${S()}/x`, `dd if=a of=${S()}/a`,
+    ].map((command): [string, unknown] => ["Bash", { command }]),
+  ];
+  test.each(["off", "ask", "manager"] as const)("protection %s", (protect) => {
+    for (const who of ["main", "coder"]) {
+      for (const [name, ti] of writes()) {
+        const got = decide(input(who, name, ti), snap(protect), nodePolicyFs);
+        expect([who, name, JSON.stringify(ti), got.decision]).toEqual([who, name, JSON.stringify(ti), "deny"]);
+      }
+    }
+  });
+
+  test("a link that leads into the store is followed for Edit", () => {
+    mkdirSync(state(), { recursive: true });
+    symlinkSync(state(), join(ctx.home, "state-link"));
+    expect(decide(input("main", "Write", { file_path: join(ctx.home, "state-link", "toolbox", "a") }), snap("off"), nodePolicyFs).rule).toBe("agent:tool-store");
+  });
+
+  test("reading stays free", () => {
+    for (const command of [`cat ${S()}/t1/main.ts`, `ls ${S()}`, `grep -r x ${S()}`, `cd ${S()}/t1 && sort history.jsonl`, `cp ${S()}/t1/main.ts /tmp/claude/a`, "rm toolbox.md"])
+      expect([command, decide(input("main", "Bash", { command }), snap("off"), nodePolicyFs).decision]).toEqual([command, "default"]);
+    expect(decide(input("main", "Read", { file_path: join(S(), "t1", "main.ts") }), snap("off"), nodePolicyFs).decision).toBe("default");
+  });
+});
