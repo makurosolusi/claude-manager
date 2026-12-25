@@ -70,7 +70,7 @@ export function NotesPanel({ noteId, setNoteId, close }: { noteId: string | null
               <Button size="sm" onClick={create} aria-keyshortcuts="N" title={t.newKey}><Plus aria-hidden />{t.newNote}</Button>
               <RecordButton target={{ project }} onStarted={setNoteId} />
             </div>
-            <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={(id, line) => { setHit(line ? { id, line } : undefined); setNoteId(id); }} onNew={create} actions={quick.actions} surface="panel" />
+            <NotesList {...list} roots={roots} filter={filter} onFilter={(patch) => setFilter((f) => ({ ...f, ...patch }))} selectedId={null} now={now} onOpen={(id, line) => { setHit(line ? { id, line } : undefined); setNoteId(id); }} actions={quick.actions} surface="panel" />
             {quick.toast}
           </>
         )}

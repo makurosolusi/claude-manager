@@ -70,9 +70,9 @@ describe("active filters", () => {
 });
 
 describe("an empty list says why", () => {
-  const say = (o: Partial<NoteFilter>, onNew?: () => void) => emptyNotes(F(o), roots as NoteFilterBarProps["roots"], nameOf, { onClear: noop, onNew });
-  test("no notes at all: New note, when the page can write", () => {
-    expect(say({}, noop)).toMatchObject({ title: "No notes yet", action: { label: "New note" } });
+  const say = (o: Partial<NoteFilter>) => emptyNotes(F(o), roots as NoteFilterBarProps["roots"], nameOf, { onClear: noop });
+  test("no notes at all: only words, New note stays at the top of the list", () => {
+    expect(say({})).toMatchObject({ title: "No notes yet" });
     expect(say({}).action).toBeUndefined();
   });
   test("the Voice filter explains where voice notes come from", () => {

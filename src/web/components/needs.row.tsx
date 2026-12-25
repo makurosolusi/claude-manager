@@ -36,6 +36,10 @@ const TONIGHT_HOUR = 19;
 /** From this many letters the title and the note of a folded row are cut: about three lines of the narrow column. */
 const FOLD_TITLE = 120;
 const FOLD_DETAIL = 140;
+/** A row with room (by its own width, so a narrow dock and a phone keep one column): words on the left, the actions beside them, the rest under both. */
+const COLUMNS = "flex min-w-0 flex-1 flex-col gap-1.5 @2xl:grid @2xl:grid-cols-[minmax(0,1fr)_fit-content(50%)] @2xl:gap-x-3 @2xl:gap-y-0.5 @2xl:[&>*]:col-span-2";
+const FIRST_COLUMN = "@2xl:col-[1]!";
+const ACTIONS_COLUMN = "min-w-0 empty:hidden @2xl:col-[2]! @2xl:row-[1/span_2] @2xl:self-center";
 /** A long option or command wraps inside its button. */
 const WRAP = cn("h-auto min-h-6 max-w-full py-1 text-left whitespace-normal [overflow-wrap:anywhere]", TAP);
 
@@ -168,18 +172,20 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const body = (
     <div className="flex min-w-0 items-start gap-2">
       <LiveDot tone={item.tone} label={item.tone === "danger" ? t.problem : t.needs} pulse={false} className="mt-1.5" />
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <p className={cn("text-sm font-medium [overflow-wrap:anywhere]", cut)}>{link ? <a href={link.href} onClick={leave} className={cn("inline-block rounded-sm hover:underline focus-ring", TAP)}>{title}</a> : title}</p>
-        <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground">
-          {animal && <span aria-hidden="true" className="mr-1 inline-flex align-text-bottom"><ManagerAvatar animal={animal} size={14} /></span>}{meta}
-        </p>
+      <div className={COLUMNS}>
+        <div className={cn("flex min-w-0 flex-col gap-1.5 @2xl:flex-row @2xl:flex-wrap @2xl:items-baseline @2xl:gap-x-2 @2xl:gap-y-0", FIRST_COLUMN)}>
+          <p className={cn("min-w-0 text-sm font-medium [overflow-wrap:anywhere]", cut)}>{link ? <a href={link.href} onClick={leave} className={cn("inline-block rounded-sm hover:underline focus-ring", TAP)}>{title}</a> : title}</p>
+          <p className="-mt-1 text-xs [overflow-wrap:anywhere] text-muted-foreground @2xl:mt-0">
+            {animal && <span aria-hidden="true" className="mr-1 inline-flex align-text-bottom"><ManagerAvatar animal={animal} size={14} /></span>}{meta}
+          </p>
+        </div>
         {row.what && <pre className="max-h-40 overflow-auto rounded-md bg-muted/50 px-2 py-1.5 font-mono text-xs [overflow-wrap:anywhere] whitespace-pre-wrap">{row.what}</pre>}
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
-        {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", cut)}>{detail}</p>}
+        {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", FIRST_COLUMN, cut)}>{detail}</p>}
         {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
         {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
         {!row.buttons.length && own}
-        {!readOnly && <CardActions main={main.length > 0 && main} ask={asking.button} more={more} moreLabel={t.moreOf(title)} moreRef={moreButton} />}
+        {!readOnly && <div className={ACTIONS_COLUMN}><CardActions main={main.length > 0 && main} ask={asking.button} more={more} moreLabel={t.moreOf(title)} moreRef={moreButton} /></div>}
         {!readOnly && row.back !== undefined && back !== null && (
           <SendBackForm size="xs" note={back} onNote={setBack} busy={busy} onSend={(note) => actions.act(item, { kind: "back", task: row.back!, note })}
             onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} onCancel={() => { setKept(""); refocus.current = true; setBack(null); }} />
@@ -196,5 +202,5 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
       </div>
     </div>
   );
-  return <li className="min-w-0 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>{readOnly ? body : <SwipeRow acts={swipe}>{body}</SwipeRow>}</li>;
+  return <li className="@container min-w-0 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>{readOnly ? body : <SwipeRow acts={swipe}>{body}</SwipeRow>}</li>;
 }

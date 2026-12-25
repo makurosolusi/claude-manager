@@ -50,8 +50,6 @@ interface Props {
   now: number;
   /** `at`: the spoken line the search found (`lineOf`), when the row shows one. */
   onOpen: (id: string, at?: string) => void;
-  /** Starts a note from the empty list. */
-  onNew?: () => void;
   /** Pin, Copy link and Trash on each row: on hover or focus, behind one button on touch screens. */
   actions?: NoteQuickActions;
   surface?: ListSurface;
@@ -162,7 +160,7 @@ function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps 
 }
 
 /** The notes that pass the filters: the filter area, then the groups (built from the whole list, so their counts are true), with the first rows and Show more. */
-export function NotesList({ items, total, loading, error, facets, authors = [], roots = [], filter, onFilter, selectedId, now, onOpen, onNew, actions, surface = "page" }: Props) {
+export function NotesList({ items, total, loading, error, facets, authors = [], roots = [], filter, onFilter, selectedId, now, onOpen, actions, surface = "page" }: Props) {
   const nameOf = useManagerNames();
   const grouping = useNoteGrouping();
   const { by } = grouping;
@@ -189,7 +187,7 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
           {Array.from({ length: SKELETON_ROWS }, (_, i) => <div key={i} className="flex gap-2.5 px-2 py-2"><Skeleton label={t.loading} className="size-7" /><div className="flex flex-1 flex-col gap-1.5"><Skeleton label={t.loading} className="h-4 w-2/3" /><Skeleton label={t.loading} className="h-3" /></div></div>)}
         </div>
       )}
-      {empty && <EmptyState size="compact" icon={NotebookPen} {...emptyNotes(filter, roots, nameOf, { onClear: () => onFilter(NO_FILTER), onNew })} />}
+      {empty && <EmptyState size="compact" icon={NotebookPen} {...emptyNotes(filter, roots, nameOf, { onClear: () => onFilter(NO_FILTER) })} />}
       <nav aria-label={t.list}{...listProps} className={cn("flex min-h-0 flex-col", surface === "page" ? "md:overflow-y-auto" : "overflow-y-auto")}>
         {groups.map((g) => (
           <NoteGroupSection key={g.key} title={g.title} count={g.items.length} more={more(g.key)} open={g.open} surface={surface} onToggle={() => grouping.toggle(g.key)}>

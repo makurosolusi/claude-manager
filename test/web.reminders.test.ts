@@ -217,9 +217,11 @@ describe("rendering", () => {
     expect(html(createElement(DueBanner, { count: 0, canWrite: true, busy: false, onSnooze: () => {}, onDone: () => {} }))).toBe("");
     const bar = html(createElement(BulkBar, { count: 2, canWrite: true, busy: false, onComplete: () => {}, onSnooze: () => {}, onDelete: () => {}, onClear: () => {} }));
     for (const s of ["2 selected", "Complete", "Snooze", "Delete"]) expect(bar).toContain(s);
-    const empty = html(createElement(RemindersEmpty, { canWrite: true, onExample: () => {}, onAdd: () => {} }));
+    const empty = html(createElement(RemindersEmpty, { canWrite: true, onExample: () => {} }));
     expect(empty).toContain(NO_REMINDERS);
     expect(empty).toContain("tomorrow 9am");
+    expect(empty).not.toContain("Add with all options");
+    expect(html(createElement(QuickAdd, { onAdded: () => {}, onMore: () => {} }))).toContain('aria-label="All options"');
     expect(html(createElement(AllDone, { filtered: false }))).toContain("All done");
     const sheet = html(createElement(ReminderSheet, { open: true, onDone: () => {}, onClose: () => {} }));
     for (const s of ["Later today", "Tomorrow 9:00", "Next week", "Next session", "Pick…", "Global", "A project"]) expect(sheet).toContain(s);

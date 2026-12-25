@@ -9,7 +9,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   { all: "All", mine: "Mine", managers: "From managers", open: "Open", done: "Done", filter: "Filter reminders", search: "Search reminders", box: "Search", author: "Author", scope: "Scope", allScopes: "All scopes", global: "Global", status: "Status", clear: "Clear" },
-  { all: "Semua", mine: "Milik saya", managers: "Dari manager", open: "Terbuka", done: "Selesai", filter: "Saring pengingat", search: "Cari pengingat", box: "Cari", author: "Penulis", scope: "Cakupan", allScopes: "Semua cakupan", global: "Global", status: "Status", clear: "Kosongkan" },
+  { all: "Semua", mine: "Milik saya", managers: "Dari manager", open: "Terbuka", done: "Selesai", filter: "Filter pengingat", search: "Cari pengingat", box: "Cari", author: "Penulis", scope: "Cakupan", allScopes: "Semua cakupan", global: "Global", status: "Status", clear: "Kosongkan" },
 );
 const who = (): { value: Who; label: string }[] => [{ value: "all", label: SAY().all }, { value: "mine", label: SAY().mine }, { value: "managers", label: SAY().managers }];
 

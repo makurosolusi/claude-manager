@@ -31,19 +31,19 @@ const SAY = words(
     by: (who: string) => `By ${who}`, find: "Find notes", active: "Active filters", remove: (label: string) => `Remove filter: ${label}`,
     noVoice: "No voice notes yet", noVoiceLine: "Notes you speak with the mic in a note appear here.", showAll: "Show all notes",
     noRec: "No recordings yet", noRecLine: "Press Record to keep a conversation with its text and a summary.",
-    noNotes: "No notes yet", noNotesLine: "Jot down ideas, meeting notes and decisions; your managers can write here too.", newNote: "New note",
+    noNotes: "No notes yet", noNotesLine: "Jot down ideas, meeting notes and decisions; your managers can write here too.",
     noMatch: "No notes match", noMatchLine: (all: string) => `Nothing fits ${all}.`,
   },
   {
     one: { recording: "Rekaman", voice: "Catatan suara", text: "Catatan teks" },
     all: "Semua", kindOfNote: "Jenis catatan", searchHint: "Catatan dan rekaman", searchLabel: "Cari catatan dan rekaman",
     groupBy: { date: "Tanggal", kind: "Jenis", tag: "Tag", project: "Proyek" },
-    findTag: "Cari tag", tag: "Tag", noTagMatch: "Tidak ada tag yang cocok.", filterGroup: "Saring dan kelompokkan catatan", filter: "Saring", filterOn: (n) => `Saring, ${fmtInt(n)} aktif`,
+    findTag: "Cari tag", tag: "Tag", noTagMatch: "Tidak ada tag yang cocok.", filterGroup: "Filter dan kelompokkan catatan", filter: "Filter", filterOn: (n) => `Filter, ${fmtInt(n)} aktif`,
     project: "Proyek", allProjects: "Semua proyek", global: "Umum", writtenBy: "Ditulis oleh", groupByTitle: "Kelompokkan menurut", clearAll: "Kosongkan semua", done: "Selesai",
-    by: (who) => `Oleh ${who}`, find: "Cari catatan", active: "Saringan aktif", remove: (label) => `Hapus saringan: ${label}`,
+    by: (who) => `Oleh ${who}`, find: "Cari catatan", active: "Filter aktif", remove: (label) => `Hapus filter: ${label}`,
     noVoice: "Belum ada catatan suara", noVoiceLine: "Catatan yang Anda ucapkan lewat mikrofon di catatan muncul di sini.", showAll: "Tampilkan semua catatan",
     noRec: "Belum ada rekaman", noRecLine: "Tekan Rekam untuk menyimpan percakapan beserta teks dan ringkasannya.",
-    noNotes: "Belum ada catatan", noNotesLine: "Tulis ide, catatan rapat, dan keputusan; manager Anda juga bisa menulis di sini.", newNote: "Catatan baru",
+    noNotes: "Belum ada catatan", noNotesLine: "Tulis ide, catatan rapat, dan keputusan; manager Anda juga bisa menulis di sini.",
     noMatch: "Tidak ada catatan yang cocok", noMatchLine: (all) => `Tidak ada yang cocok dengan ${all}.`,
   },
 );
@@ -225,13 +225,13 @@ export function NoteFilterBar(p: NoteFilterBarProps) {
 }
 
 /** What an empty list says: why it is empty with these filters, and the way on. */
-export function emptyNotes(f: NoteFilter, roots: readonly WorkspaceRoot[], nameOf: ManagerNameOf, on: { onClear: () => void; onNew?: () => void }): Omit<EmptyStateProps, "size"> {
+export function emptyNotes(f: NoteFilter, roots: readonly WorkspaceRoot[], nameOf: ManagerNameOf, on: { onClear: () => void }): Omit<EmptyStateProps, "size"> {
   const others = [...activeFilters(f, roots, nameOf).map((a) => a.label), ...(f.q.trim() ? [`“${f.q.trim()}”`] : [])];
   const t = SAY();
   if (!others.length) {
     if (f.kind === "voice") return { icon: Mic, title: t.noVoice, line: t.noVoiceLine, secondary: { label: t.showAll, onClick: on.onClear } };
     if (f.kind === "recording") return { icon: AudioLines, title: t.noRec, line: t.noRecLine, secondary: { label: t.showAll, onClick: on.onClear } };
-    return { title: t.noNotes, line: t.noNotesLine, action: on.onNew ? { label: t.newNote, onClick: on.onNew } : undefined };
+    return { title: t.noNotes, line: t.noNotesLine };
   }
   const all = [...(f.kind ? [kindLabel(f.kind)] : []), ...others];
   return { icon: Search, title: t.noMatch, line: t.noMatchLine(all.join(" + ")), secondary: { label: t.clearAll, onClick: on.onClear } };

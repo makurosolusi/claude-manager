@@ -1,5 +1,4 @@
 import { useMemo, useState } from "react";
-import { Plus } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { BulkBar, DueBanner } from "@/components/reminder.bars.tsx";
@@ -27,7 +26,7 @@ import type { ManagersList } from "../../server/managers.types.ts";
 
 const SAY = words(
   {
-    title: "Reminders", what: "Things to come back to, for you and your managers. Due ones show here and at your next session.", add: "Add reminder", retry: "Retry", loading: "Loading reminders…",
+    title: "Reminders", what: "Things to come back to, for you and your managers. Due ones show here and at your next session.", retry: "Retry", loading: "Loading reminders…",
     couldntLoad: (why: string) => couldnt("load reminders", why), copy: (id: string) => `copy reminder ${id}`, noClipboard: "this browser blocks the clipboard here", copied: "Copied to the clipboard",
     loadMoreWhat: "load more reminders", showing: (n: number, of: number) => `Showing ${n} of ${of} reminders`, showMore: "Show more", loadMore: "Load more",
     move: "move", select: "select", range: "Shift-click range", edit: "edit", complete: "complete", fresh: "new reminder",
@@ -35,7 +34,7 @@ const SAY = words(
     delOne: (text: string) => `"${text}" leaves the list. Its history stays.`, delMany: "They leave the list. Their history stays.",
   },
   {
-    title: "Reminders", what: "Hal yang perlu ditindaklanjuti, untuk Anda dan manager Anda. Yang sudah jatuh tempo tampil di sini dan di sesi Anda berikutnya.", add: "Tambah pengingat", retry: "Coba lagi", loading: "Memuat pengingat…",
+    title: "Reminders", what: "Hal yang perlu ditindaklanjuti, untuk Anda dan manager Anda. Yang sudah jatuh tempo tampil di sini dan di sesi Anda berikutnya.", retry: "Coba lagi", loading: "Memuat pengingat…",
     couldntLoad: (why) => COULDNT("id")("memuat pengingat", why), copy: (id) => `menyalin pengingat ${id}`, noClipboard: "browser ini memblokir clipboard di sini", copied: "Disalin ke clipboard",
     loadMoreWhat: "memuat pengingat lainnya", showing: (n, of) => `Menampilkan ${fmtInt(n)} dari ${fmtInt(of)} pengingat`, showMore: "Tampilkan lagi", loadMore: "Muat lagi",
     move: "pindah", select: "pilih", range: "Shift-klik untuk rentang", edit: "ubah", complete: "selesaikan", fresh: "pengingat baru",
@@ -136,8 +135,7 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
   const t = SAY();
   return (
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-24">
-      <PageHeader icon={NAV_ICON.reminders} title={t.title} description={t.what}
-        actions={canWrite && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />{t.add}</Button>} />
+      <PageHeader icon={NAV_ICON.reminders} title={t.title} description={t.what} />
       <DueBanner count={dueNow.length} canWrite={canWrite} busy={act.busy} onDone={() => void act.complete(dueNow)} onSnooze={(at, label) => void act.snooze(dueNow, at, label)} />
       {canWrite && <QuickAdd key={seed.n} initial={seed.text} project={quickProject} onAdded={refresh} onMore={(text) => setSheet({ initial: { text } })} />}
       {failed ? (
@@ -148,7 +146,7 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
       ) : !openRows || !done.data ? (
         <p className="px-2 text-sm text-muted-foreground" role="status">{t.loading}</p>
       ) : nothingAtAll ? (
-        <RemindersEmpty canWrite={canWrite} onExample={(text) => setSeed((s) => ({ text, n: s.n + 1 }))} onAdd={() => setSheet({})} />
+        <RemindersEmpty canWrite={canWrite} onExample={(text) => setSeed((s) => ({ text, n: s.n + 1 }))} />
       ) : (
         <>
           <ReminderFilters query={query} projects={projectsOf(source)} counts={{ open: open.data?.counts.open, done: open.data?.counts.done }} onChange={setQuery} />

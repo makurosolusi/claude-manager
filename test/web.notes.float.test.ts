@@ -158,10 +158,10 @@ describe("the Notes panel list (T-563)", () => {
     expect(out).toMatch(/<h3 class="sticky[^"]*top-0 bg-popover/);
     expect(out).not.toContain("max-md:top-12");
   });
-  test("an empty list is an empty state with New note", () => {
-    const out = render([], { onNew: noop });
+  test("an empty list says so, with no second New note button", () => {
+    const out = render([]);
     expect(out).toContain('aria-label="No notes yet"');
-    expect(out).toMatch(/<button[^>]*>New note<\/button>/);
+    expect(out).not.toContain("New note</button>");
   });
   test("N starts a note only without modifiers", () => {
     const k = (key: string, o: Partial<KeyboardEvent> = {}) => ({ key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, ...o });
