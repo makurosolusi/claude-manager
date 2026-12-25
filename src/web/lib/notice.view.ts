@@ -10,9 +10,10 @@ export type NoticeKind = "clash" | "watch" | "reminder" | "connection" | "restar
 export interface NoticeHelper { role: string; /** A task id, or the first characters of an agent id. */ id?: string }
 export interface NoticeView {
   kind: NoticeKind;
-  /** "" when the text has no short first sentence: it is then drawn whole. */
   title: string;
   line?: string;
+  /** The whole text, where it has no short first sentence: drawn under a neutral title. */
+  body?: string;
   helpers?: NoticeHelper[];
   files?: string[];
   tasks?: number[];
@@ -50,6 +51,7 @@ const EN = {
   until: (t: string) => `Until ${t}`, answered: "You answered a question",
   job: "A scheduled job started", usage: "A lot was used in the last hour", usageLine: (usd: string) => `About $${usd}`,
   takeover: "This chat took over from the last one.",
+  note: "A note from the app",
 };
 type Say = typeof EN;
 
@@ -78,6 +80,7 @@ export const NOTICE_SAY = words(EN, {
   until: (t) => `Sampai ${t}`, answered: "Anda menjawab pertanyaan",
   job: "Pekerjaan terjadwal dimulai", usage: "Pemakaian tinggi dalam satu jam terakhir", usageLine: (usd) => `Sekitar $${usd}`,
   takeover: "Chat ini mengambil alih dari chat sebelumnya.",
+  note: "Catatan dari aplikasi",
 });
 
 type Found = Omit<NoticeView, "raw" | "forYou">;
@@ -158,13 +161,17 @@ const NOT_A_TITLE_RE = /[0-9a-f]{12}|`|\S\/\S+\/|(?:^|\s)\/\S/i;
 function unknown(text: string): Found {
   const shown = restartWords(restartNoteWords(text)).trim();
   const first = /^[^\n]*?[.!?](?=\s|$)|^[^\n]*/.exec(shown)![0];
-  const title = first.length <= SENTENCE_MAX && !NOT_A_TITLE_RE.test(first) ? first : "";
+  const short = first.length <= SENTENCE_MAX && !NOT_A_TITLE_RE.test(first);
   const restart = /^(?:Host r|R)estarted\b/.test(text);
   return {
-    kind: restart ? "restarted" : "unknown", tone: restart && /crash/.test(text) ? "warning" : "neutral", title,
-    ...(title === shown ? { plain: true } : {}),
+    kind: restart ? "restarted" : "unknown", tone: restart && /crash/.test(text) ? "warning" : "neutral",
+    ...(short ? { title: first, ...(first === shown ? { plain: true } : {}) } : { title: NOTICE_SAY().note, body: shown }),
   };
 }
+
+/** The one helper a title starts by naming: it is then drawn inside the title, not named a second time below. */
+export const titleHelper = ({ title, helpers }: NoticeView): NoticeHelper | undefined =>
+  helpers?.length === 1 && title.startsWith(`${helpers[0]!.role} `) ? helpers[0] : undefined;
 
 function viewOf(raw: string): NoticeView {
   const text = raw.replace(MARK_RE, "");

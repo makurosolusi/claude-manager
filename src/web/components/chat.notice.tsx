@@ -1,4 +1,4 @@
-import { useContext, useState, type ReactNode } from "react";
+import { useContext, useId, useState, type ReactNode } from "react";
 import { ArrowRightLeft, Bell, CalendarClock, ChevronDown, Gauge, GitCompare, Info, MessageSquare, Moon, Plug, RefreshCw, RotateCw, SquareCheck, Timer, TriangleAlert, type LucideIcon } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { Topic } from "../../board/board.types.ts";
@@ -10,9 +10,9 @@ import { CopyText, Prose } from "@/components/workspace.message.tsx";
 import { Face } from "@/components/workspace.team.tsx";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { restartNoteWords, restartWords } from "@/lib/host.words.ts";
 import { normalizeInlineLists } from "@/lib/markdown.lists.ts";
-import { NOTICE_SAY, noticeViews, type NoticeHelper, type NoticeKind, type NoticeView } from "@/lib/notice.view.ts";
+import { NOTICE_SAY, noticeViews, titleHelper, type NoticeHelper, type NoticeKind, type NoticeView } from "@/lib/notice.view.ts";
+import { middleEllipsis } from "@/lib/workspace.mention.ts";
 
 /** What a notice may use of the page: the chat's helpers and requests, so they are shown as things. */
 export interface NoticeCtx {
@@ -31,16 +31,24 @@ const ICONS: Record<NoticeKind | NonNullable<NoticeView["icon"]>, LucideIcon> = 
   clash: GitCompare, watch: Timer, reminder: Bell, connection: Plug, restarted: RefreshCw, owner: SquareCheck, job: CalendarClock,
   usage: Gauge, takeover: ArrowRightLeft, unknown: Info, loop: RotateCw, moon: Moon, check: SquareCheck, message: MessageSquare, crash: TriangleAlert,
 };
-const CHIP = "inline-flex min-h-6 max-w-full min-w-0 items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 text-xs";
-const CHIP_BUTTON = `${CHIP} outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11`;
-const QUIET_BUTTON = "min-h-6 w-fit rounded-sm text-xs font-medium text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+const CHIP = "inline-flex h-6.5 max-w-full min-w-0 items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 text-xs";
+const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+// On touch the 44 px area is invisible and reaches mostly upwards, over text: 4 px down, so it never meets the next target.
+const CHIP_BUTTON = `${CHIP} relative ${FOCUS} hover:bg-accent max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-top-[15px] max-sm:after:-bottom-[5px] max-sm:after:content-['']`;
+const QUIET_BUTTON = `min-h-6 w-fit rounded-sm text-xs font-medium text-muted-foreground ${FOCUS} hover:text-foreground max-sm:min-h-11`;
+/** As high as its text, so the footer keeps one baseline; the area around it takes the tap, mostly downwards. */
+const DETAILS_BUTTON = `relative inline-flex shrink-0 items-center gap-1 rounded-sm font-medium ${FOCUS} hover:text-foreground after:absolute after:-inset-x-2 after:-inset-y-1 after:content-[''] max-sm:after:-bottom-6`;
+const FILE_NAME_MAX = 28;
+/** An unknown text past this many characters or lines starts folded to about four lines. */
+const NOTE_MAX_CHARS = 240;
+const NOTE_MAX_LINES = 4;
 
 /** A long text folded to a few lines behind Show more. */
-export function Folded({ long, children }: { long: boolean; children: ReactNode }) {
+export function Folded({ long, height = "max-h-28", children }: { long: boolean; height?: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <div className={long && !open ? "max-h-28 overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]" : undefined}>{children}</div>
+      <div className={long && !open ? `${height} overflow-hidden [mask-image:linear-gradient(to_bottom,black_60%,transparent)]` : undefined}>{children}</div>
       {long && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className={QUIET_BUTTON}>{open ? SAY().less : SAY().more}</button>}
     </>
   );
@@ -49,20 +57,23 @@ export function Folded({ long, children }: { long: boolean; children: ReactNode 
 /** A body over this many characters or lines starts folded. */
 export const isLong = (text: string): boolean => text.length > 600 || text.split("\n").length > 10;
 
-function Helper({ helper, ctx }: { helper: NoticeHelper; ctx?: NoticeCtx }) {
+/** `inline`: the chip is the first word of a title, so it is named by the role alone and the sentence reads whole. */
+function Helper({ helper, ctx, inline }: { helper: NoticeHelper; ctx?: NoticeCtx; inline?: boolean }) {
   const known = helper.id ? ctx?.workers?.find((w) => w.taskId === helper.id || w.agentId?.startsWith(helper.id!)) : undefined;
   const inner = <><Face role={known?.type ?? helper.role} size={18} /><span className="min-w-0 truncate">{helper.role}</span></>;
-  if (!known || !ctx?.onOpenWorker) return <span className={CHIP}>{inner}</span>;
-  return <button type="button" onClick={() => ctx.onOpenWorker!(known.taskId)} aria-label={SAY().open(helper.role)} className={CHIP_BUTTON}>{inner}</button>;
+  const place = inline ? " -my-[3px] align-middle" : "";
+  if (!known || !ctx?.onOpenWorker) return <span className={`${CHIP}${place}`}>{inner}</span>;
+  const name = SAY().open(helper.role);
+  return <button type="button" onClick={() => ctx.onOpenWorker!(known.taskId)} {...(inline ? { title: name } : { "aria-label": name })} className={`${CHIP_BUTTON}${place}`}>{inner}</button>;
 }
 
 function FileChip({ path, hidePaths }: { path: string; hidePaths?: boolean }) {
   const { onOpenFile } = useContext(PathContext);
   const name = path.split("/").filter(Boolean).at(-1) ?? path;
-  const inner = <><FileIcon name={name} /><span className="min-w-0 truncate">{name}</span></>;
+  const inner = <><FileIcon name={name} /><span className="min-w-0 truncate">{middleEllipsis(name, FILE_NAME_MAX)}</span></>;
   const title = hidePaths ? name : path;
   if (!onOpenFile) return <span title={title} className={CHIP}>{inner}</span>;
-  return <button type="button" title={title} onClick={() => onOpenFile(path)} className={CHIP_BUTTON}>{inner}</button>;
+  return <button type="button" title={title} aria-label={name} onClick={() => onOpenFile(path)} className={CHIP_BUTTON}>{inner}</button>;
 }
 
 function TaskChip({ id, ctx }: { id: number; ctx?: NoticeCtx }) {
@@ -73,38 +84,53 @@ function TaskChip({ id, ctx }: { id: number; ctx?: NoticeCtx }) {
 function Row({ view, at, ctx }: { view: NoticeView; at: string | null; ctx?: NoticeCtx }) {
   const t = SAY();
   const Icon = ICONS[view.icon ?? view.kind];
-  const body = view.title ? null : restartWords(restartNoteWords(view.raw.replace(/^\[claude-manager\] /, "")));
-  const things = view.helpers?.length || view.files?.length || view.tasks?.length;
+  const [open, setOpen] = useState(false);
+  const panel = useId();
+  const named = titleHelper(view);
+  const helpers = named ? [] : (view.helpers ?? []);
+  const things = helpers.length || view.files?.length || view.tasks?.length;
+  const details = !view.body && !view.plain;
   return (
     <div data-kind={view.kind} className="group/reply flex min-w-0 gap-2.5 py-2.5 first:pt-0 last:pb-0">
       <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full border ${TONE_CLASSES[view.tone].badge}`}><Icon className="size-4" /></span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <div className="flex min-w-0 flex-wrap items-start gap-x-2">
-          {view.title
-            ? <p title={view.title} className="line-clamp-2 min-w-0 flex-1 basis-48 pt-0.5 text-sm font-medium break-words">{view.title}</p>
-            : <div className="min-w-0 flex-1 basis-48 text-sm"><Folded long={isLong(body!)}><Prose text={normalizeInlineLists(body!)} /></Folded></div>}
-          <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-            <RelativeTime iso={at} />
-            <CopyText text={view.raw} label={t.copy} />
-          </span>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="flex min-w-0 flex-col gap-1 pt-1">
+          {named
+            ? <p className="text-sm font-medium break-words"><Helper helper={named} ctx={ctx} inline />{view.title.slice(named.role.length)}</p>
+            : <p title={view.title} className="line-clamp-2 text-sm font-medium break-words">{view.title}</p>}
+          {view.line && <p className="line-clamp-3 text-[13px] break-words text-muted-foreground">{view.line}</p>}
+          {view.body && (
+            <div className="min-w-0 text-muted-foreground [&_.flex-col]:text-[13px] [&_.flex-col]:leading-5">
+              <Folded long={view.body.length > NOTE_MAX_CHARS || view.body.split("\n").length > NOTE_MAX_LINES} height="max-h-20"><Prose quiet text={normalizeInlineLists(view.body)} /></Folded>
+            </div>
+          )}
         </div>
-        {view.line && <p className="line-clamp-3 text-[13px] break-words text-muted-foreground">{view.line}</p>}
         {!!things && (
-          <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-            {view.helpers?.map((h, i) => <Helper key={i} helper={h} ctx={ctx} />)}
+          <div className="flex min-w-0 flex-wrap items-center gap-1.5 max-sm:gap-y-[18px]">
+            {helpers.map((h, i) => <Helper key={i} helper={h} ctx={ctx} />)}
             {view.files?.map((f) => <FileChip key={f} path={f} hidePaths={ctx?.hidePaths} />)}
             {view.tasks?.map((id) => <TaskChip key={id} id={id} ctx={ctx} />)}
           </div>
         )}
-        <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-3">
-          <p className="pt-1 text-xs text-muted-foreground">{view.forYou ? t.forYou : NOTICE_SAY().forManager}</p>
-          {view.title && !view.plain && (
-            <details className="group/details ml-auto min-w-0 text-right open:basis-full">
-              <summary className={`${QUIET_BUTTON} ml-auto inline-flex cursor-pointer list-none items-center gap-1 [&::-webkit-details-marker]:hidden`}>{t.details}<ChevronDown aria-hidden className="size-3.5 group-open/details:rotate-180" /></summary>
-              <p className="mt-1 max-h-60 overflow-auto rounded-md bg-muted/50 p-2 text-left text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{view.raw}</p>
-            </details>
+        <div className="flex min-w-0 items-baseline justify-between gap-2 text-xs leading-4 text-muted-foreground">
+          <p className="flex min-w-0 items-baseline">
+            <span className="truncate">{view.forYou ? t.forYou : NOTICE_SAY().forManager}</span>
+            {at && <span className="shrink-0 whitespace-pre"> · <RelativeTime iso={at} /></span>}
+          </p>
+          {details && (
+            <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)} className={DETAILS_BUTTON}>
+              {t.details}<ChevronDown aria-hidden className={`size-3.5 self-center ${open ? "rotate-180" : ""}`} />
+            </button>
           )}
+          {view.body && <span className="-my-2 flex shrink-0 self-center max-sm:-my-3.5"><CopyText text={view.raw} label={t.copy} /></span>}
         </div>
+        {details && (
+          // `data-last`: the copy button stays visible here, with no hover needed.
+          <div id={panel} hidden={!open} data-last className="group/reply flex min-w-0 items-start gap-1 rounded-md bg-muted/50 p-2">
+            <p className="max-h-60 min-w-0 flex-1 overflow-auto text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{view.raw}</p>
+            <CopyText text={view.raw} label={t.copy} />
+          </div>
+        )}
       </div>
     </div>
   );
@@ -113,7 +139,7 @@ function Row({ view, at, ctx }: { view: NoticeView; at: string | null; ctx?: Not
 /** The app's notices of one text, one row each, in plain words; the original waits under Details. */
 export function NoticeCard({ text, at, ctx }: { text: string; at: string | null; ctx?: NoticeCtx }) {
   return (
-    <article aria-label={SAY().region} className="flex min-w-0 flex-col divide-y rounded-xl border bg-card px-3.5 py-3 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
+    <article aria-label={SAY().region} className="flex min-w-0 flex-col divide-y rounded-xl border bg-card px-3.5 py-3 max-[22.5rem]:px-2.5 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
       {noticeViews(text).map((view, i) => <Row key={i} view={view} at={at} ctx={ctx} />)}
     </article>
   );
