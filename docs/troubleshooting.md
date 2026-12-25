@@ -52,7 +52,7 @@ To go back to the keychain: run `security unlock-keychain ~/Library/Keychains/lo
 
 ## A chat says a connection was rejected, or all connections are exhausted
 
-Where to look: Settings, Claude, Connections (`#/settings/claude`). Each entry shows its state and, under Failover history, why and when claude-manager switched.
+Where to look: Settings, Claude Code, Connections (`#/settings/claude-code`). Each entry shows its state and, under Failover history, why and when claude-manager switched.
 
 | Symptom | Cause | Fix |
 |---|---|---|

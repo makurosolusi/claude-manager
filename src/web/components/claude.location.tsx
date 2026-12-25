@@ -5,33 +5,55 @@ import { Input } from "@/components/ui/input.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { claudeError } from "@/lib/claude.api.ts";
+import { words } from "../../lang/lang.ts";
 
 // "Claude Code location": where the dashboard found Claude Code, and the owner's custom path when it is not found.
 // The full card sits on the Claude page; the compact form sits inside the "not installed" and "not running" cards.
 
 const PATH = "/api/claude/binary";
 export const NOT_FOUND_TEXT = "Claude Code not found. Install it, or set its location.";
-const SOURCE_TEXT: Record<NonNullable<ClaudeBinView["source"]>, string> = { config: "your custom path", env: "CLAUDE_MANAGER_CLAUDE_BIN", newest: "the newest version here", path: "PATH", known: "its install folder" };
+
+type Source = NonNullable<ClaudeBinView["source"]>;
+const SAY = words(
+  {
+    notFound: NOT_FOUND_TEXT, badCustom: (path: string) => `The custom path ${path} has no program. Fix it, or reset to find Claude Code automatically.`,
+    detected: "Detected", detectedAt: (path: string) => `Detected at ${path}`, version: "version", from: "from",
+    source: { config: "your custom path", env: "CLAUDE_MANAGER_CLAUDE_BIN", newest: "the newest version here", path: "PATH", known: "its install folder" } as Record<Source, string>,
+    label: "Claude Code location", checking: "Checking…", use: "Use this path", printsBefore: "In Terminal,", printsAfter: "prints it.",
+    custom: "Use a custom path…", reset: "Reset to automatic", find: "Find again", unread: "Could not read Claude Code's location:",
+    readOnly: "This dashboard is read-only. Set it with: claude-manager config set claudePath <path>", elsewhere: "Set it on the computer that runs claude-manager.",
+  },
+  {
+    notFound: "Claude Code tidak ditemukan. Pasang, atau isi lokasinya.", badCustom: (path) => `Lokasi ${path} tidak berisi program. Perbaiki, atau kembalikan agar Claude Code dicari otomatis.`,
+    detected: "Ditemukan", detectedAt: (path) => `Ditemukan di ${path}`, version: "versi", from: "dari",
+    source: { config: "lokasi pilihan Anda", env: "CLAUDE_MANAGER_CLAUDE_BIN", newest: "versi terbaru di sini", path: "PATH", known: "folder pemasangannya" },
+    label: "Lokasi Claude Code", checking: "Memeriksa…", use: "Pakai lokasi ini", printsBefore: "Di Terminal,", printsAfter: "menampilkannya.",
+    custom: "Pakai lokasi lain…", reset: "Kembalikan ke otomatis", find: "Cari lagi", unread: "Lokasi Claude Code tidak bisa dibaca:",
+    readOnly: "Dasbor ini hanya-baca. Atur dengan: claude-manager config set claudePath <path>", elsewhere: "Atur di komputer yang menjalankan claude-manager.",
+  },
+);
 
 /** One line about where Claude Code is, for the card and the tests. */
 export function locationText(v: ClaudeBinView): string {
-  if (!v.found) return v.custom ? `The custom path ${v.path ?? ""} has no program. Fix it, or reset to find Claude Code automatically.` : NOT_FOUND_TEXT;
-  const where = v.path ? `Detected at ${v.path}` : "Detected";
-  return `${where}${v.version ? ` · version ${v.version}` : ""} (from ${v.source ? SOURCE_TEXT[v.source] : "PATH"})${v.problem ? `. ${v.problem}` : ""}`;
+  const t = SAY();
+  if (!v.found) return v.custom ? t.badCustom(v.path ?? "") : t.notFound;
+  const where = v.path ? t.detectedAt(v.path) : t.detected;
+  return `${where}${v.version ? ` · ${t.version} ${v.version}` : ""} (${t.from} ${v.source ? t.source[v.source] : "PATH"})${v.problem ? `. ${v.problem}` : ""}`;
 }
 
 /** The path field with Save; the server runs `<path> --version` before it saves. */
 function PathForm({ busy, error, onSave, autoFocus }: { busy: boolean; error: string | null; onSave: (path: string) => void; autoFocus?: boolean }) {
   const [path, setPath] = useState("");
   const id = useId();
+  const t = SAY();
   return (
     <form className="flex w-full flex-col gap-1.5 text-left" onSubmit={(e) => { e.preventDefault(); if (path.trim()) onSave(path.trim()); }}>
-      <label htmlFor={id} className="text-xs font-medium">Claude Code location</label>
+      <label htmlFor={id} className="text-xs font-medium">{t.label}</label>
       <div className="flex flex-wrap gap-2">
         <Input id={id} value={path} onChange={(e) => setPath(e.target.value)} placeholder="/Users/you/.local/bin/claude" spellCheck={false} autoFocus={autoFocus} className="min-w-0 flex-[1_1_16rem] font-mono text-sm" aria-invalid={error ? true : undefined} />
-        <Button type="submit" disabled={busy || !path.trim()}>{busy ? "Checking…" : "Use this path"}</Button>
+        <Button type="submit" disabled={busy || !path.trim()}>{busy ? t.checking : t.use}</Button>
       </div>
-      <p className="text-xs text-muted-foreground">In Terminal, <code className="font-mono">command -v claude</code> prints it.</p>
+      <p className="text-xs text-muted-foreground">{t.printsBefore} <code className="font-mono">command -v claude</code> {t.printsAfter}</p>
       {error && <p role="alert" className="text-xs break-words text-tone-danger-fg">{error}</p>}
     </form>
   );
@@ -63,19 +85,20 @@ export function ClaudeLocation({ readOnly, compact = false, onFound }: { readOnl
       setBusy(false);
     }
   };
-  if (!v) return state.error ? <p className="text-xs text-tone-danger-fg">Could not read Claude Code's location: {state.error.message}</p> : null;
+  const t = SAY();
+  if (!v) return state.error ? <p className="text-xs text-tone-danger-fg">{t.unread} {state.error.message}</p> : null;
   if (compact && v.found) return null;
   const canSet = !readOnly && v.local;
   return (
     <div className="flex w-full flex-col gap-2 text-sm">
       <p className={v.found ? "break-words" : "font-medium break-words"}>{locationText(v)}</p>
       <div className="flex flex-wrap gap-2">
-        {!compact && canSet && !editing && v.found && <Button size="sm" variant="outline" onClick={() => setEditing(true)}>Use a custom path…</Button>}
-        {canSet && v.custom && <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(null)}>Reset to automatic</Button>}
-        {(compact || !v.found) && <Button size="sm" variant="outline" disabled={state.loading} onClick={() => setTick((t) => t + 1)}>Find again</Button>}
+        {!compact && canSet && !editing && v.found && <Button size="sm" variant="outline" onClick={() => setEditing(true)}>{t.custom}</Button>}
+        {canSet && v.custom && <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(null)}>{t.reset}</Button>}
+        {(compact || !v.found) && <Button size="sm" variant="outline" disabled={state.loading} onClick={() => setTick((n) => n + 1)}>{t.find}</Button>}
       </div>
       {canSet && (editing || compact || !v.found) && <PathForm busy={busy} error={error} onSave={(p) => void save(p)} autoFocus={editing} />}
-      {!canSet && !v.found && <p className="text-xs text-muted-foreground">{readOnly ? "This dashboard is read-only. Set it with: claude-manager config set claudePath <path>" : "Set it on the computer that runs claude-manager."}</p>}
+      {!canSet && !v.found && <p className="text-xs text-muted-foreground">{readOnly ? t.readOnly : t.elsewhere}</p>}
     </div>
   );
 }

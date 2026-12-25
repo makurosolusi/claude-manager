@@ -1,8 +1,8 @@
 // Calls to /api/ideas and the one list per project that every message box of that project shows.
 import { useEffect, useSyncExternalStore } from "react";
 import { IDEAS_API, type Idea, type IdeaAnswer, type IdeaCreate, type IdeaList, type IdeaPatch, type IdeaTake } from "../../ideas/ideas.types.ts";
-import { getUrl } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
+import { apiJson } from "./workspace.files.ts";
 
 const lists = new Map<string, IdeaList>();
 const watchers = new Set<() => void>();
@@ -14,7 +14,7 @@ export async function refreshIdeas(root: string): Promise<void> {
   const n = (asked.get(root) ?? 0) + 1;
   asked.set(root, n);
   try {
-    const list = await getUrl<IdeaList>(`${IDEAS_API}?root=${encodeURIComponent(root)}`, IDEAS_API);
+    const list = await apiJson<IdeaList>("GET", `${IDEAS_API}?root=${encodeURIComponent(root)}`);
     if (asked.get(root) !== n) return;
     lists.set(root, list);
     for (const w of watchers) w();
