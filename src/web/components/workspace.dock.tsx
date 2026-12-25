@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Board } from "../../board/board.types.ts";
 import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
@@ -100,7 +100,7 @@ function useCards(data: DockData, off: (id: DockCardId) => boolean, docked: bool
     telegram: useTelegramCard(!off("telegram")),
     learning: useLearningCard(!off("learning")),
   };
-  return { cards, prefs, calm: needs.calm, remind: coming.remind };
+  return { cards, prefs, calm: needs.calm };
 }
 
 /** The one message when nobody answers: how old everything below is. The page tries again by itself. */
@@ -142,7 +142,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }, [video.asked, hidden, collapsed, show]);
   const available = order.filter((id) => (id !== "files" || !!data.files) && (id !== "video" || !!video.site));
   const visible = available.filter((id) => !hidden.includes(id));
-  const { cards, prefs, calm, remind } = useCards(data, (id) => !visible.includes(id), docked);
+  const { cards, prefs, calm } = useCards(data, (id) => !visible.includes(id), docked);
   const place = (id: DockCardId) => placeOf(cards[id].facts, id !== "needs" || kept.includes(id));
   const facts = visible.map((id) => cards[id].facts);
   const loading = facts.some((f) => f.loading);
@@ -182,11 +182,8 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {said}
       {quiet && !said && <p role="status" className="px-1 text-sm text-muted-foreground">{t.quiet}</p>}
       {shown.map((id) => (
-        <Fragment key={id}>
-          <DockCard id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} collapsed={closed(id)} onToggle={toggle}
-            onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
-          {id === "coming" && place(id) === "line" && closed(id) && !gone && !loading && remind}
-        </Fragment>
+        <DockCard key={id} id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} action={cards[id].action} collapsed={closed(id)} onToggle={toggle}
+          onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
       ))}
       {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
       {visible.length === 0 && <p className="text-xs text-muted-foreground">{t.allHidden}</p>}

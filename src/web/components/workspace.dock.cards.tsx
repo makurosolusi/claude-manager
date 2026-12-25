@@ -53,10 +53,24 @@ export interface CardView {
   meta?: string;
   /** Beside the title, open or closed (the faces of Working now). */
   head?: ReactNode;
+  /** A button in the card's header, open or closed. */
+  action?: CardAction;
   body: ReactNode;
   /** Shown whether the card is on screen or not: the toast of its last action. */
   toast?: ReactNode;
 }
+
+/** A header button that opens its card and puts the focus on `focus` (a selector in the body). */
+export interface CardAction { label: string; icon: ReactNode; focus: string }
+
+/** Opens a card (never closes it) and focuses what matches `selector` inside, at once: a phone opens its keyboard only within the tap. */
+export function openAndFocus(card: Pick<HTMLDetailsElement, "open" | "querySelector">, selector: string): void {
+  card.open = true;
+  card.querySelector<HTMLElement>(selector)?.focus();
+}
+
+/** The summary's right padding, by the number of header buttons over it. */
+const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", "pr-[4.5rem] max-sm:pr-[6.75rem]", "pr-[6.75rem] max-sm:pr-[9.75rem]"];
 
 /** DOM id of a dock card (the status line scrolls to and focuses `now`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
@@ -82,8 +96,8 @@ function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
 }
 
 /** One collapsible dock card: a `<details>` whose title row shows a one-line summary while closed; the open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, head, collapsed, onToggle, onExpand, reorder, children }: {
-  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+export function DockCard({ id, title, count, meta, head, action, collapsed, onToggle, onExpand, reorder, children }: {
+  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; action?: CardAction; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
   /** Enlarges the card into the expanded layer (the header's Expand button). */ onExpand?: () => void;
   children: ReactNode;
@@ -93,17 +107,24 @@ export function DockCard({ id, title, count, meta, head, collapsed, onToggle, on
     // details hides everything but its summary. The summary keeps room for them.
     <div data-widget={id} className={cn("relative", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
     <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
-      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pr-11 pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 max-sm:pr-14 [&::-webkit-details-marker]:hidden", reorder && onExpand && "pr-[4.5rem] max-sm:pr-24", FOCUS)}>
+      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", HEADER_ROOM[[action, reorder, onExpand].filter(Boolean).length], FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
-        <span className="shrink-0 text-sm font-medium">{title}</span>
+        <span title={title} className="min-w-0 truncate text-sm font-medium">{title}</span>
         <CountMark count={count} />
         {head}
         {meta && <span title={meta} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{meta}</span>}
       </summary>
       <div className="flex flex-col gap-2 border-t p-3">{children}</div>
     </details>
-    {(onExpand || reorder) && (
+    {(action || onExpand || reorder) && (
       <div className="absolute top-1.5 right-2 flex items-center gap-1.5 max-sm:top-0">
+        {action && (
+          <button type="button" aria-label={action.label} title={action.label}
+            onClick={() => { const card = document.getElementById(dockCardDomId(id)); if (card instanceof HTMLDetailsElement) openAndFocus(card, action.focus); }}
+            className={cn("inline-flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-accent max-sm:size-11", FOCUS)}>
+            {action.icon}
+          </button>
+        )}
         {reorder && <ReorderHandle title={title} r={reorder} />}
         {onExpand && <ExpandButton id={id} title={title} onClick={onExpand} />}
       </div>

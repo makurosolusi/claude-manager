@@ -85,6 +85,6 @@ describe("H15-H18: for a screen reader", () => {
     expect(html).toContain('role="dialog" aria-modal="true" aria-label="Projects and chats"');
   });
   test("a moved widget is said with its new place", () => {
-    expect(movedText("coming", ["work", "coming", "files"], ["work", "coming", "files"])).toBe("Coming up moved to position 2 of 3");
+    expect(movedText("coming", ["work", "coming", "files"], ["work", "coming", "files"])).toBe("Reminders moved to position 2 of 3");
   });
 });
