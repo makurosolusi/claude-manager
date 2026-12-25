@@ -96,7 +96,7 @@ describe("the chat keeps its place while a turn runs", () => {
     expect(html).toContain("[&:nth-last-child(-n+12)]:[content-visibility:visible]");
   });
 
-  test("an idle finished chat has no slot;a helper still working keeps one", () => {
+  test("an idle finished chat has no slot; a helper still working keeps one", () => {
     const view = play([asked, { type: "message", msgId: "m1", text: "Done.", toolUses: [] }]);
     expect(slotOf(draw(view, { running: false }))).toBeUndefined();
     const helper = { taskId: "t1", type: "coder", status: "running", startedAt: "2026-12-05T10:00:00.000Z", description: "x", toolUseId: "tu1" } as WorkerView;
