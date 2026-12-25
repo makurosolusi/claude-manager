@@ -6,6 +6,7 @@ import { FaceStack } from "@/components/face.stack.tsx";
 import { costText, ReasonLine } from "@/components/managers.cells.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
 import { RowMenu } from "@/components/managers.row.menu.tsx";
+import { LIST_SAY } from "@/components/managers.page.words.ts";
 import { teamOf } from "@/components/managers.persona.ts";
 import { ManagerCell, SourceBadge, StatusDot, TeamChip, TerminalMenu } from "@/components/managers.unified.cells.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -47,7 +48,7 @@ export const liveWorkers = (list: readonly WorkerView[] | undefined): WorkerView
 /** Faces of the workers running for a row (each with its activity), the count when only that is known, "—" when none. */
 export function WorkersCell({ r, workers }: { r: UnifiedRow; workers?: readonly WorkerView[] }) {
   const live = liveWorkers(workers as WorkerView[] | undefined);
-  if (live.length) return <FaceStack bots={live.map((w) => ({ name: w.type, presence: w.status === "running" ? "working" as const : "waiting" as const, act: w.status === "paused" ? "paused" as const : undefined }))} label={`Working for ${r.name}`} size={24} />;
+  if (live.length) return <FaceStack bots={live.map((w) => ({ name: w.type, presence: w.status === "running" ? "working" as const : "waiting" as const, act: w.status === "paused" ? "paused" as const : undefined }))} label={LIST_SAY().workingFor(r.name)} size={24} />;
   return <span className="text-muted-foreground">{r.workers ? r.workersText : "—"}</span>;
 }
 
@@ -70,10 +71,11 @@ function Menu({ r, p, className }: { r: UnifiedRow; p: ManagerListProps; classNa
 
 /** Hover and focus actions: peek, and Open chat for a dashboard manager. */
 function Quick({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
+  const t = LIST_SAY();
   return (
     <span className="flex items-center justify-end gap-0.5 opacity-100 md:opacity-0 md:group-hover:opacity-100 md:group-focus-within:opacity-100">
-      {r.m && <a href={hashHref(r.href)} aria-label={`Open chat with ${r.name}`} title="Open chat" className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "max-sm:size-11")}><MessageSquare aria-hidden /></a>}
-      {p.onPeek && <Button size="icon-sm" variant="ghost" data-peek aria-label={`Peek at ${r.name}`} title="Peek" className="max-sm:size-11" onClick={() => p.onPeek!(r)}><PanelRightOpen aria-hidden /></Button>}
+      {r.m && <a href={hashHref(r.href)} aria-label={t.openChatWith(r.name)} title={t.openChat} className={cn(buttonVariants({ size: "icon-sm", variant: "ghost" }), "max-sm:size-11")}><MessageSquare aria-hidden /></a>}
+      {p.onPeek && <Button size="icon-sm" variant="ghost" data-peek aria-label={t.peekAt(r.name)} title={t.peek} className="max-sm:size-11" onClick={() => p.onPeek!(r)}><PanelRightOpen aria-hidden /></Button>}
     </span>
   );
 }
@@ -104,21 +106,22 @@ function Card({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
         <span className="flex flex-wrap items-center gap-1.5"><TeamChip name={r.division} team={teamOf(r.agent, p.teams)} /><SourceBadge source={r.source} /><WorkersCell r={r} workers={r.m ? p.workersOf?.[r.m.id] : undefined} /></span>
         <span className="text-xs text-muted-foreground tabular-nums">{costText(r.costUsd)} · <RelativeTime iso={r.lastActivity} /></span>
       </div>
-      <span className="flex shrink-0 flex-col items-center">{p.onPeek && <Button size="icon-sm" variant="ghost" aria-label={`Peek at ${r.name}`} className="size-11" onClick={() => p.onPeek!(r)}><PanelRightOpen aria-hidden /></Button>}<Menu r={r} p={p} /></span>
+      <span className="flex shrink-0 flex-col items-center">{p.onPeek && <Button size="icon-sm" variant="ghost" aria-label={LIST_SAY().peekAt(r.name)} className="size-11" onClick={() => p.onPeek!(r)}><PanelRightOpen aria-hidden /></Button>}<Menu r={r} p={p} /></span>
     </li>
   );
 }
 
 /** Desktop table (md+) and phone cards of the same rows; a row (or its name) opens the manager. */
 export function ManagerList(p: ManagerListProps) {
+  const t = LIST_SAY();
   return (
     <>
       <div className="hidden overflow-x-auto rounded-lg border bg-card md:block">
         <Table aria-label={p.caption}>
           <TableHeader>
             <TableRow>
-              <TableHead>Manager</TableHead><TableHead>Division</TableHead><TableHead>Status</TableHead><TableHead>Helpers</TableHead>
-              <TableHead>Cost</TableHead><TableHead>Last activity</TableHead><TableHead>Source</TableHead><TableHead className="text-right"><span className="sr-only">Actions</span></TableHead>
+              <TableHead>{t.manager}</TableHead><TableHead>{t.division}</TableHead><TableHead>{t.status}</TableHead><TableHead>{t.helpers}</TableHead>
+              <TableHead>{t.cost}</TableHead><TableHead>{t.lastActivity}</TableHead><TableHead>{t.source}</TableHead><TableHead className="text-right"><span className="sr-only">{t.actions}</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>{p.rows.map((r) => <Row key={r.key} r={r} p={p} />)}</TableBody>
