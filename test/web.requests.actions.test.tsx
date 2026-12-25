@@ -8,6 +8,7 @@ import { Decisions } from "../src/web/components/requests.details.tsx";
 import { historyText } from "../src/web/components/tasks.drawer.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { atNine, atNineOn, decide } from "../src/web/lib/requests.act.ts";
 import { dayOf, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -46,7 +47,8 @@ const realFetch = globalThis.fetch;
 const realLocation = globalThis.location;
 // Pointing at a request reads the page's address.
 beforeEach(() => { globalThis.location = { hash: "#/" } as Location; });
-afterEach(() => { resetRequests(); resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch; globalThis.location = realLocation; });
+// The pick is the app's one: its chip would show in a later test file's message box.
+afterEach(() => { setFocusPick(null); resetRequests(); resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch; globalThis.location = realLocation; });
 
 const click = async (act: Parameters<typeof runAct>[1], until?: number, onAsk?: () => void) => {
   const notices: Notice[] = [];
