@@ -7,7 +7,7 @@ const toJs = (source: string): string => {
   try { return tsxCode.transformSync(source); } catch { return tsCode.transformSync(source); }
 };
 /** What stands before a string nobody sees: a class, an id, a comparison, a log line, a value of the code. */
-const NOT_SHOWN = /(?:\b(?:className|id|key|href|htmlFor|name|type|role|kind|value|rel|method)|"(?:data-[\w-]+|aria-(?:controls|labelledby|describedby|keyshortcuts))"): $|(?:\bcn|console\.\w+|\bError|querySelector|querySelectorAll|closest|includes|from|import)\s?\($|[=!]==? $|\[$|\bcase $|\.displayName = $|\bthis\.name = $|[A-Z]_PREFIX = $/;
+const NOT_SHOWN = /(?:\b(?:className|id|key|href|htmlFor|name|type|role|kind|value|rel|method)|"(?:data-[\w-]+|aria-(?:controls|labelledby|describedby|keyshortcuts))"): $|(?:\bcn|\blazyPage|console\.\w+|\bError|querySelector|querySelectorAll|closest|includes|from|import)\s?\($|[=!]==? $|\[$|\bcase $|\.displayName = $|\bthis\.name = $|[A-Z]_PREFIX = $/;
 /** Values that look like words: an HTTP method as the first argument of a call, a header's name as a key, a media query, a list of DOM tag names. */
 const isCode = (text: string, before: string, after: string): boolean =>
   (/^(?:GET|PUT|POST|PATCH|DELETE)$/.test(text) && before.endsWith("(") && after === ",") ||
