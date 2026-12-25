@@ -55,7 +55,11 @@ function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
   return all.slice(all.findLastIndex((e) => e.ok === false) + 1);
 }
 
-const saidYesUnconfined = (events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
+/** His last word on this content was no: nothing else may stand in for a yes until he says yes to it. */
+const saidNo = (events: HistoryEvent[], version: number) =>
+  eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
+
+const saidYesUnconfined =(events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
 
 /** A yes covers what the owner was shown (the approval's own reach), never what was recorded later. */
 const covers = (yes: HistoryEvent[], reach: ToolboxReach) => yes.some((e) => !goesBeyond(reach, e.reach));
@@ -68,6 +72,7 @@ const isApproved = (events: HistoryEvent[], version: number, canConfine: boolean
  * the computer can confine: without it nothing is enforced, so each content needs its own yes to run without limits.
  */
 export function awaitsOwnerYes(events: HistoryEvent[], version: number, canConfine: boolean): boolean {
+  if (saidNo(events, version)) return true;
   const reach = declaredReach(events, version);
   if (!needsOwnerYes(reach, canConfine) || isApproved(events, version, canConfine)) return false;
   if (!canConfine) return true;
@@ -97,7 +102,7 @@ export function versionState(events: HistoryEvent[], version: number, canConfine
  * running it without limits.
  */
 export function mayRun(events: HistoryEvent[], version: number, project: string, canConfine: boolean): boolean {
-  if (isArchived(events)) return false;
+  if (isArchived(events) || saidNo(events, version)) return false;
   if (liveVersion(events, canConfine) === version) return true;
   return created(events, version)?.project === project && (canConfine || saidYesUnconfined(events, version));
 }

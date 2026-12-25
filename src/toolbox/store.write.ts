@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync,readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import { assertEventClean, readHistory, writeEvent } from "./store.history.ts";

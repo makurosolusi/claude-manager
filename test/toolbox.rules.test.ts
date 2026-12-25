@@ -98,6 +98,19 @@ describe("toolbox rules", () => {
     expect(goesBeyond({ ...net, hosts: [] }, { ...net, hosts: [] })).toBe(false);
   });
 
+  test("the owner's no blocks that version, whatever else would cover it", () => {
+    const v1 = [...shipped(1, net), ev("approved", 1, { reach: net })];
+    for (const reach of [net, NO_REACH]) {
+      const events = [...v1, ...shipped(2, reach), ev("approved", 2, { reach, ok: false })];
+      expect([awaitsOwnerYes(events, 2, true), versionState(events, 2, true)]).toEqual([true, "reviewed"]);
+      expect([mayRun(events, 2, "born", true), mayRun(events, 2, "other", true)]).toEqual([false, false]);
+      // v1 stays live and runnable.
+      expect([awaitsOwnerYes(events, 1, true), liveVersion(events, true), mayRun(events, 1, "other", true)]).toEqual([false, 1, true]);
+      const lifted = [...events, ev("approved", 2, { reach })];
+      expect([awaitsOwnerYes(lifted, 2, true), liveVersion(lifted, true), mayRun(lifted, 2, "born", true)]).toEqual([false, 2, true]);
+    }
+  });
+
   test("rollback inside the approved set asks nothing", () => {
     const events = [...shipped(1), ...shipped(2), ev("rolled-back", 1)];
     expect(liveVersion(events, true)).toBe(1);
