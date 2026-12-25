@@ -4,13 +4,9 @@ import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { fmtBytes, pctOf } from "@/lib/machine.ts";
+import { MACHINE_SAY } from "@/lib/machine.words.ts";
 
-const PRESSURE: Record<Pressure, { label: string; tone: ToneKey }> = {
-  normal: { label: "Normal", tone: "success" },
-  warning: { label: "Warning", tone: "warning" },
-  critical: { label: "Critical", tone: "danger" },
-  unknown: { label: "Unknown", tone: "neutral" },
-};
+const PRESSURE: Record<Pressure, ToneKey> = { normal: "success", warning: "warning", critical: "danger", unknown: "neutral" };
 const ROOT_LABEL = { home: "home", claude: "Claude", "claude-manager": "claude-manager", temp: "temp" } as const;
 /** From this used share a volume bar turns warning, then danger. */
 const WARN_USED_PCT = 85;
@@ -35,9 +31,9 @@ function DiskRow({ d }: { d: DiskFree }) {
     <li className="flex flex-col gap-1">
       <div className="flex flex-wrap justify-between gap-x-3 text-xs">
         <span><span className="font-mono">{d.mount}</span> <span className="text-muted-foreground">({d.roots.map((r) => ROOT_LABEL[r]).join(", ")})</span></span>
-        <span className="tabular-nums text-muted-foreground">{fmtBytes(d.freeBytes)} free of {fmtBytes(d.totalBytes)}</span>
+        <span className="tabular-nums text-muted-foreground">{MACHINE_SAY().free(fmtBytes(d.freeBytes), fmtBytes(d.totalBytes))}</span>
       </div>
-      <Bar pct={used} label={`Disk used ${d.mount}`} tone={tone} />
+      <Bar pct={used} label={MACHINE_SAY().diskUsed(d.mount)} tone={tone} />
     </li>
   );
 }
@@ -47,22 +43,23 @@ export function SystemPanel({ sys }: { sys: SystemView }) {
   const { mem } = sys;
   const avail = mem.availableBytes; // null = the OS reading failed: show "—", never a made-up 0 B or a full bar
   const used = avail === null ? null : pctOf(mem.totalBytes - avail, mem.totalBytes);
-  const p = PRESSURE[mem.pressure];
+  const tone = PRESSURE[mem.pressure];
+  const t = MACHINE_SAY();
   return (
-    <Panel title="Now" action={<ToneBadge tone={p.tone} icon={UI_ICON.time}>{`Memory pressure: ${p.label}`}</ToneBadge>}>
+    <Panel title={t.now} action={<ToneBadge tone={tone} icon={UI_ICON.time}>{t.pressureLine(t.pressure[mem.pressure])}</ToneBadge>}>
       <div className="flex flex-col gap-1">
         <div className="flex flex-wrap justify-between gap-x-3 text-xs">
           <span>RAM</span>
-          <span className="tabular-nums text-muted-foreground">{avail === null ? "—" : fmtBytes(avail)} available of {fmtBytes(mem.totalBytes)}</span>
+          <span className="tabular-nums text-muted-foreground">{t.available(avail === null ? "—" : fmtBytes(avail), fmtBytes(mem.totalBytes))}</span>
         </div>
-        {used !== null && <Bar pct={used} label="RAM used" tone={FILL[mem.pressure === "unknown" ? "neutral" : p.tone]} />}
+        {used !== null && <Bar pct={used} label={t.ramUsed} tone={FILL[tone]} />}
       </div>
       <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-xs sm:grid-cols-2">
-        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Swap</dt><dd className="tabular-nums">{mem.swapUsedBytes === null || mem.swapTotalBytes === null ? "—" : `${fmtBytes(mem.swapUsedBytes)} of ${fmtBytes(mem.swapTotalBytes)}`}</dd></div>
-        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Load 1/5/15 · {sys.cpus} cores</dt><dd className="tabular-nums">{sys.load.map((l) => l.toFixed(2)).join(" / ")}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">Swap</dt><dd className="tabular-nums">{mem.swapUsedBytes === null || mem.swapTotalBytes === null ? "—" : t.swapOf(fmtBytes(mem.swapUsedBytes), fmtBytes(mem.swapTotalBytes))}</dd></div>
+        <div className="flex justify-between gap-3"><dt className="text-muted-foreground">{t.load(sys.cpus)}</dt><dd className="tabular-nums">{sys.load.map((l) => l.toFixed(2)).join(" / ")}</dd></div>
       </dl>
-      <ul className="flex flex-col gap-3" aria-label="Free disk space">{sys.disks.map((d) => <DiskRow key={d.mount} d={d} />)}</ul>
-      {sys.errors.length > 0 && <p className="text-xs text-muted-foreground">Some readings are missing: {sys.errors.join("; ")}</p>}
+      <ul className="flex flex-col gap-3" aria-label={t.freeSpace}>{sys.disks.map((d) => <DiskRow key={d.mount} d={d} />)}</ul>
+      {sys.errors.length > 0 && <p className="text-xs text-muted-foreground">{t.missing(sys.errors.join("; "))}</p>}
     </Panel>
   );
 }

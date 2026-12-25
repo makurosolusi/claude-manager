@@ -3,13 +3,17 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { CleanupPreview, ProcRow, SystemView, TrashView, UsageView } from "../src/server/machine.types.ts";
 import { CleanupDialog, keepNote } from "../src/web/components/machine.cleanup.dialog.tsx";
-import { byManager, PROCS_UNSUPPORTED, ProcessesPanel, sortProcs } from "../src/web/components/machine.processes.tsx";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { MACHINE_SAY } from "../src/web/lib/machine.words.ts";
+import { byManager, ProcessesPanel, sortProcs } from "../src/web/components/machine.processes.tsx";
 import { SystemPanel } from "../src/web/components/machine.system.tsx";
 import { TrashPanel, trashConfirm } from "../src/web/components/machine.trash.tsx";
 import { UsagePanel } from "../src/web/components/machine.usage.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import { runPlan } from "../src/web/lib/machine.flow.ts";
-import { cleanupSummary, EXPIRED_TEXT, daysLeft, fmtBytes, groupProcs, killSummary, pctOf, previewBody, restoreSummary, stopAllLabel, stopAllText, stopText, TRASH_NOTE } from "../src/web/lib/machine.ts";
+import { cleanupSummary, daysLeft, fmtBytes, groupProcs, killSummary, pctOf, previewBody, restoreSummary, stopAllLabel, stopAllText, stopText } from "../src/web/lib/machine.ts";
+
+const { expired: EXPIRED_TEXT, trashNote: TRASH_NOTE, winLine: PROCS_UNSUPPORTED } = MACHINE_SAY("en");
 
 // test-only fixtures
 const html = (el: ReturnType<typeof createElement>) => renderToStaticMarkup(el);
@@ -170,6 +174,23 @@ describe("machine processes", () => {
   });
 });
 
+describe("machine in Indonesian", () => {
+  test("processes, stop texts and results speak Indonesian; a phone row keeps the full action", () => {
+    setCurrentLang("id");
+    try {
+      const out = html(createElement(ProcessesPanel, { procs: [proc({ cls: "interactive", killable: false })], readOnly: false, busy: false, onStop: noop, onStopAll: noop, onStopProcess: noop }));
+      expect(out).toContain("Dilindungi: session terminal Anda");
+      expect(out).toContain("Hentikan process");
+      expect(out).toContain("jalan 2 jam");
+      expect(out).toContain("max-sm:block");
+      expect(out).not.toContain("Protected");
+      expect(stopText(proc())).toStartWith("Hentikan claude-manager mcp (pid 100, 40 MB, jalan 2 jam)?");
+      expect(killSummary([{ pid: 1, outcome: "stopped", message: "" }]).text).toBe("1 process dihentikan.");
+      expect(trashConfirm(4096)).toContain("tidak bisa dibatalkan");
+    } finally { setCurrentLang("en"); }
+  });
+});
+
 describe("machine disk use", () => {
   const panel = (view: UsageView, readOnly = false, busy = false) => html(createElement(UsagePanel, { view, readOnly, busy, now: NOW, onScan: noop, onClean: noop }));
 
@@ -269,7 +290,7 @@ describe("machine trash", () => {
   test("a batch without a manifest says why it needs attention, has no counts, and still offers Restore (by walking it)", () => {
     const why = "Needs attention: no readable manifest. Restore puts back what is under files/; it is never purged automatically.";
     const out = panel({ ...view(), batches: [{ ...view().batches[0]!, restorable: false, count: 0, bytes: 0, attention: why }] });
-    expect(out).toContain("needs attention");
+    expect(out).toContain("needs you");
     expect(out).toContain(why);
     expect(out).not.toContain("deleted in");
     expect(out).toContain(">Restore<");

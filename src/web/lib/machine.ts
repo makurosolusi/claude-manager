@@ -3,6 +3,7 @@ import { KILLABLE, type CleanupId, type CleanupPreview, type CleanupResult, type
 import type { MachineResponse } from "../../server/machine.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { fmtDuration } from "./format.ts";
+import { MACHINE_SAY } from "./machine.words.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 
 const MB_PER_GB = 1024;
@@ -69,68 +70,59 @@ export function groupProcs(procs: readonly ProcRow[]): ProcGroups {
   return g;
 }
 
-const DETACHED_NOTE = "Not started by claude-manager. If it's a scheduled job of yours, don't stop it.";
-const KILL_TAIL = "It gets SIGTERM, then SIGKILL after 3 s. Unsaved work in it is lost. This can't be undone.";
 const totalMb = (rows: readonly ProcRow[]) => rows.reduce((s, p) => s + p.rssMb, 0);
 
 /** Confirm text for stopping one leftover process. */
 export function stopText(p: ProcRow): string {
-  const head = `Stop ${p.label} (pid ${p.pid}, ${fmtMb(p.rssMb)}, up ${fmtDuration(p.ageSec * MS_PER_SEC)})? ${KILL_TAIL}`;
-  return p.cls === "claude-detached" ? `${head} ${DETACHED_NOTE}` : head;
+  const t = MACHINE_SAY();
+  const head = `${t.stopOne(p.label, p.pid, fmtMb(p.rssMb), fmtDuration(p.ageSec * MS_PER_SEC))} ${t.killTail}`;
+  return p.cls === "claude-detached" ? `${head} ${t.detached}` : head;
 }
 
 /** Label of the "Stop all" button. */
-export const stopAllLabel = (rows: readonly ProcRow[]): string => `Stop all leftovers (${rows.length} · ${fmtMb(totalMb(rows))})`;
+export const stopAllLabel = (rows: readonly ProcRow[]): string => MACHINE_SAY().stopAll(rows.length, fmtMb(totalMb(rows)));
 
 /** Confirm text for stopping every leftover. */
-export const stopAllText = (rows: readonly ProcRow[]): string =>
-  `Stop ${rows.length} leftover process${rows.length === 1 ? "" : "es"} (${fmtMb(totalMb(rows))})? ${KILL_TAIL}${rows.some((p) => p.cls === "claude-detached") ? ` ${DETACHED_NOTE}` : ""}`;
+export const stopAllText = (rows: readonly ProcRow[]): string => {
+  const t = MACHINE_SAY();
+  return `${t.stopAllAsk(rows.length, fmtMb(totalMb(rows)))} ${t.killTail}${rows.some((p) => p.cls === "claude-detached") ? ` ${t.detached}` : ""}`;
+};
 
 /** One-line outcome of a kill batch: stopped, already gone and refused are counted apart; `ok` is false when any pid was refused. */
 export function killSummary(results: readonly KillResult[]): { ok: boolean; text: string } {
   const refused = results.filter((r) => r.outcome === "refused");
   const gone = results.filter((r) => r.outcome === "gone").length;
-  const stopped = results.length - refused.length - gone;
-  const parts = [`Stopped ${stopped} process${stopped === 1 ? "" : "es"}.`];
-  if (gone) parts.push(`${gone} ${gone === 1 ? "was" : "were"} already gone.`);
-  if (refused.length) parts.push(`Refused: ${refused.map((r) => `pid ${r.pid} (${r.message})`).join("; ")}`);
+  const t = MACHINE_SAY();
+  const parts = [t.stopped(results.length - refused.length - gone)];
+  if (gone) parts.push(t.gone(gone));
+  if (refused.length) parts.push(t.refused(refused.map((r) => `pid ${r.pid} (${r.message})`).join("; ")));
   return { ok: refused.length === 0, text: parts.join(" ") };
 }
 
-/** Said in the cleanup dialog and after a run: a cleanup frees no space until the trash empties. */
-export const TRASH_NOTE = "Moved to trash. Space is freed when the trash empties in 7 days, or now with Empty trash.";
-export const NOTHING_TEXT = "Nothing to clean up with this setting.";
-export const EXPIRED_TEXT = "That preview expired, so it was checked again. Review the new numbers, then confirm.";
+const reasons = (skipped: readonly { count: number; reason: string }[]) => skipped.map((s) => `${s.count} ${s.reason}`).join("; ");
 
 /** What a cleanup run reports: how much moved, what was skipped, whether it stopped early, and when space is freed. */
-export const cleanupSummary = (r: CleanupResult): string =>
-  `Cleaned up ${r.moved} item${r.moved === 1 ? "" : "s"} (${fmtBytes(r.bytes)}). ${TRASH_NOTE}${r.skipped.length ? ` Skipped: ${r.skipped.map((s) => `${s.count} ${s.reason}`).join("; ")}.` : ""}${r.partialReason ? ` Partial run: ${r.partialReason}.` : ""}`;
+export const cleanupSummary = (r: CleanupResult): string => {
+  const t = MACHINE_SAY();
+  return `${t.cleaned(r.moved, fmtBytes(r.bytes))} ${t.trashNote}${r.skipped.length ? t.skipped(reasons(r.skipped)) : ""}${r.partialReason ? t.partialRun(r.partialReason) : ""}`;
+};
 
 /** Restored vs kept; when something stayed behind, says why with the server's reasons (e.g. "path taken"). */
 export function restoreSummary(r: RestoreResult): string {
   const { restored, kept, skipped } = r;
-  const items = (n: number) => `${n} item${n === 1 ? "" : "s"}`;
-  if (restored === 0 && kept === 0) return "Nothing to restore.";
-  if (kept === 0) return `Restored ${items(restored)}.`;
-  const why = `kept in the trash (${skipped.map((s) => `${s.count} ${s.reason}`).join("; ")})`;
-  return restored === 0 ? `Nothing restored: ${items(kept)} ${why}.` : `Restored ${items(restored)}; ${items(kept)} ${why}.`;
+  const t = MACHINE_SAY();
+  if (restored === 0 && kept === 0) return t.nothingToRestore;
+  if (kept === 0) return t.restored(t.itemCount(restored));
+  const why = t.keptWhy(reasons(skipped));
+  return restored === 0 ? t.nothingRestored(t.itemCount(kept), why) : t.restoredKept(t.itemCount(restored), t.itemCount(kept), why);
 }
-
-/** Plain names for catalogue ids, for the trash rows. */
-export const ITEM_LABEL: Record<CleanupId, string> = {
-  transcripts: "Transcripts", "file-history": "File history", "shell-snapshots": "Shell snapshots", "debug-logs": "Debug logs", "legacy-dirs": "Legacy folders",
-  plans: "Plans", "paste-cache": "Paste cache", "session-env": "Session metadata", "plugin-orphans": "Superseded plugin versions",
-  "vault-forgotten": "Session vault", "cm-leftovers": "Crashed writes and corrupt state",
-};
 
 /** Readable text for a failed machine write (the server's message, or the thrown one). */
 export const machineError = (err: unknown): string => (err instanceof ApiWriteError ? err.serverMessage : err instanceof Error ? err.message : String(err));
 
 /** "Older than" choices; `r` means Claude Code's own cleanupPeriodDays (the server default). */
-export const OLDER_THAN = [
-  { v: "7", label: "7 days" }, { v: "14", label: "14 days" }, { v: "30", label: "30 days" }, { v: "90", label: "90 days" },
-  { v: "r", label: "Claude Code's cleanupPeriodDays" },
-] as const;
+export const OLDER_THAN = ["7", "14", "30", "90", "r"] as const;
+export const olderLabel = (v: (typeof OLDER_THAN)[number]): string => (v === "r" ? MACHINE_SAY().ccPeriod : MACHINE_SAY().days(Number(v)));
 
 /** Preview request body: `r` omits `olderThanDays` so the server uses R. */
 export const previewBody = (item: CleanupId, older: string) => (older === "r" ? { item } : { item, olderThanDays: Number(older) });
