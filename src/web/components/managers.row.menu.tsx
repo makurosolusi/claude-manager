@@ -1,7 +1,7 @@
 import { Fragment } from "react";
 import { Ellipsis } from "lucide-react";
 import { useHandoffMenu } from "@/components/handoff.menu.tsx";
-import type { ManagerRow } from "../../server/managers.types.ts";
+import type { HealthItem, ManagerRow } from "../../server/managers.types.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
 import { ManagerModelPicker } from "@/components/manager.model.picker.tsx";
 import type { Ask } from "@/components/managers.dialogs.tsx";
@@ -20,6 +20,8 @@ const DANGER = "text-tone-danger-fg";
 interface Props {
   m: ManagerRow;
   status: RowStatus;
+  /** The row's health warning: a down row's lead action follows it. */
+  warn?: HealthItem;
   /** Workers running now; a stop that would cut them short asks first. */
   workers: number;
   ctl: RowCtl;
@@ -29,8 +31,8 @@ interface Props {
 }
 
 /** The "More actions" menu of one row; which items show depends on the state (`actionsFor`). Destructive items sit in their own section. */
-export function RowMenu({ m, status, workers, ctl, ask, className }: Props) {
-  const a = actionsFor(m, status);
+export function RowMenu({ m, status, warn, workers, ctl, ask, className }: Props) {
+  const a = actionsFor(m, status, warn);
   const busy = ctl.busyId === m.id;
   const handoff = useHandoffMenu(m, busy, () => ctl.mode(m), m.id);
   const run: Record<ActionId, () => void> = {

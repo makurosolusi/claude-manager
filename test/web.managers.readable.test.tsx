@@ -63,9 +63,8 @@ describe("one wording for a manager that stopped on an error", () => {
 
   test("says the same as an exited one, in the danger tone, never just Stopped", () => {
     setCurrentLang("id");
-    for (const reason of ["crash-loop", "missing-transcript"]) {
-      expect(suspended(reason)).toMatchObject({ label: "Berhenti karena error", tone: "danger" });
-    }
+    expect(suspended("missing-transcript")).toMatchObject({ label: "Berhenti karena error", tone: "danger" });
+    expect(suspended("crash-loop")).toMatchObject({ label: "Error berulang", tone: "danger" });
     expect(suspended("owner")).toMatchObject({ label: "Dihentikan", tone: "neutral" });
   });
 
@@ -98,9 +97,10 @@ describe("live sessions table leaves room for the session title", () => {
   const s = { id: "abc", title: "Fix checkout", project_cwd: "/Users/dev/code/shop", model: "claude-opus-4-5", context_used: 10, context_window: 100, cost_usd: 1, last_ts: "2026-11-28T10:05:00.000Z" } as never;
   const cell = (id: string, hidden?: string[]) => renderToStaticMarkup(<>{liveColumns(Date.parse("2026-11-28T10:06:00Z"), hidden).find((c) => c.id === id)!.cell(s)}</>);
 
-  test("below 2xl model and last active move under the title, so at 1280 the title keeps its room", () => {
+  test("below 2xl the model moves under the title; last active keeps its sortable column from sm up", () => {
     const cols = liveColumns(0);
-    expect(cols.filter((c) => c.id === "model" || c.id === "last").map((c) => c.hideBelow)).toEqual(["2xl", "2xl"]);
+    expect(cols.filter((c) => c.id === "model" || c.id === "last").map((c) => c.hideBelow)).toEqual(["2xl", "sm"]);
+    expect(cell("session").split("<time")).toHaveLength(2); // the phone line only, not a second time under the title
     expect(cell("session")).toContain("2xl:hidden");
     expect(cell("session")).toContain('title="claude-opus-4-5"');
   });

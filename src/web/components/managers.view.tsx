@@ -55,6 +55,8 @@ export interface ManagersViewState {
   budget?: BudgetCtl;
   /** What all chats cost today, from the database; undefined until known. */
   spentToday?: number;
+  /** The last read of the spend failed. */
+  spendFailed?: boolean;
   /** Today's spend per manager. */
   spent?: BudgetState["perManager"];
   /** Secondary header controls (the Autopilot settings popover), left of New manager. */
@@ -105,7 +107,7 @@ export function ManagersView(p: ManagersViewState) {
         {p.readOnly && <ReadOnlyHint />}
         {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
         {/* Spend comes from the database, so the budget shows even while the host is down. */}
-        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} costUsd={p.spentToday} {...(live.data && !hostDown ? { running: running.length } : {})} />}
+        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} costUsd={p.spentToday} costFailed={p.spendFailed}{...(live.data && !hostDown ? { running: running.length } : {})} />}
         {!live.connected && !live.error && <ReconnectBanner />}
         {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
         {hostDown && p.idle && !byOwner && (

@@ -29,11 +29,13 @@ export const SUMMARY_SAY = words(
   {
     summary: "Summary", budget: "Budget", today: (spent: string) => `Today est. ${spent}`, budgetUsed: "Budget used today", budgetSettings: "Budget settings",
     live: (seconds: number) => `Live · every ${seconds} s`, paused: "Live updates paused", running: "Running managers", costToday: "Cost today", est: (usd: string) => `est. ${usd}`, loading: "Loading…",
+    costFailed: "Couldn't read today's cost; trying again.",
     working: "Working now", noBots: "No bots working", attention: "Needs you", nothing: "Nothing needs you",
   },
   {
     summary: "Ringkasan", budget: "Anggaran", today: (spent) => `Perkiraan hari ini ${spent}`, budgetUsed: "Anggaran terpakai hari ini", budgetSettings: "Pengaturan anggaran",
     live: (seconds) => `Langsung · tiap ${seconds} dtk`, paused: "Pembaruan langsung terhenti", running: "Manager yang berjalan", costToday: "Biaya hari ini", est: (usd) => `perkiraan ${usd}`, loading: "Memuat…",
+    costFailed: "Biaya hari ini belum bisa dibaca; dicoba lagi.",
     working: "Sedang bekerja", noBots: "Tidak ada bot yang bekerja", attention: "Menunggu Anda", nothing: "Tidak ada yang menunggu Anda",
   },
 );

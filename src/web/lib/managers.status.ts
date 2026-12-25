@@ -122,6 +122,14 @@ const countdown = (resumeAt: string | undefined, now: number): string | null => 
 
 const row = (key: StatusKey, label: string, tone: ToneKey, reason?: string): RowStatus => ({ key, label, tone, ...(reason ? { reason } : {}) });
 
+/** A manager that stopped on an error, the same before and after a restart; `tail` adds what follows the reason. */
+function crashRow(m: Source, why: ExitReason, tail: (base: string) => string): RowStatus {
+  const t = SAY();
+  const loop = why === "crash-loop";
+  const base = why === "missing-transcript" ? t.transcript : crashWords(m.exit?.detail);
+  return row(loop ? "crash-loop" : "crashed", loop ? t.crashLoop : t.crashed, "danger", tail(base));
+}
+
 function suspended(m: Source, now: number): RowStatus {
   const t = SAY();
   const why = m.exit?.reason;
@@ -137,20 +145,14 @@ function suspended(m: Source, now: number): RowStatus {
     return row("sleeping", t.sleeping, "neutral", since(t.stoppedIdle(n)));
   }
   if (why === "host-stop") return row("sleeping", t.asleep, "neutral", t.wakes); // it was quiet when the engine went down: nobody stopped it
-  if (why === "crash-loop" || why === "missing-transcript") {
-    const base = why === "missing-transcript" ? t.transcript : crashWords(m.exit?.detail);
-    return { ...row(why === "crash-loop" ? "crash-loop" : "crashed", t.crashed, "danger", since(base)), healthFirst: true };
-  }
+  if (why && CRASHES.includes(why)) return { ...crashRow(m, why, since), healthFirst: true };
   return row("stopped", t.stopped, "neutral", since(why === "host-restart" ? cutOff() : why === "owner" ? t.byYou : undefined));
 }
 
 function exited(m: Source, now: number): RowStatus {
   const t = SAY();
   const why = m.exit?.reason;
-  if (why && CRASHES.includes(why)) {
-    const base = why === "missing-transcript" ? t.transcript : crashWords(m.exit?.detail);
-    return row(why === "crash-loop" ? "crash-loop" : "crashed", why === "crash-loop" ? t.crashLoop : t.crashed, "danger", [base, countdown(m.resumeAt, now)].filter(Boolean).join(" · "));
-  }
+  if (why && CRASHES.includes(why)) return crashRow(m, why, (base) => [base, countdown(m.resumeAt, now)].filter(Boolean).join(" · "));
   return row("ended", t.ended, "neutral", why ? endedReason(why) ?? m.exit?.detail : undefined);
 }
 

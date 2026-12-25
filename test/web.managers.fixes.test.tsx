@@ -1,9 +1,17 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { SummaryStrip } from "../src/web/components/managers.summary.tsx";
+import { managerFace } from "../src/web/components/managers.persona.ts";
+import { useBudget } from "../src/web/lib/smart.client.ts";
+import { LIST_POLL_MS } from "../src/web/lib/managers.live.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { HealthItem } from "../src/server/managers.types.ts";
-import { NewManagerFields } from "../src/web/components/managers.new.form.tsx";
+import { NewManagerDialog } from "../src/web/components/managers.new.dialog.tsx";
 import { FIELDS_SAY } from "../src/web/components/managers.new.words.ts";
 import { ManagerList } from "../src/web/components/managers.list.tsx";
 import { ManagerPeek }from "../src/web/components/managers.peek.tsx";
@@ -41,13 +49,28 @@ describe("menu button and new manager form", () => {
     expect(html).toContain('aria-label="Buka menu"');
   });
 
-  test("without a division to pick, the dialog passes none, so the agent hint does not mention one", async () => {
-    // The dialog loads its choices over the network, so the condition is checked in its source.
-    const source = await Bun.file(new URL("../src/web/components/managers.new.dialog.tsx", import.meta.url)).text();
-    expect(source).toContain("division={div.value !== undefined ? <DivisionSelect");
-    const values = { choice: "/a", other: "", agent: "manager", prompt: "" };
-    expect(renderToStaticMarkup(<NewManagerFields values={values} projects={[]} onChange={noop} />)).not.toContain(FIELDS_SAY().agentHint("manager"));
-    expect(renderToStaticMarkup(<NewManagerFields values={values} projects={[]} onChange={noop} division="x" />)).toContain(FIELDS_SAY().agentHint("manager"));
+  test("without a division to pick, the dialog's agent hint does not mention one", async () => {
+    const restore = installTinyDom();
+    const realFetch = globalThis.fetch;
+    // What the dialog and its selects ask of an element beyond the tiny page.
+    const element = Object.getPrototypeOf(tinyBox()) as { showModal?: () => void; options?: unknown[] };
+    Object.assign(element, { showModal: () => {}, options: [] });
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL) => Response.json(String(input).includes("divisions") ? { divisions: [] } : { items: [] })) as typeof fetch;
+      flushSync(() => root.render(<NewManagerDialog open onClose={noop} managers={[]} since="7d" range="7d" onStarted={noop} />));
+      await Bun.sleep(50);
+      expect(box.textContent).toContain("Agent");
+      expect(box.textContent).not.toContain(FIELDS_SAY().agentHint("manager"));
+    } finally {
+      flushSync(() => root.unmount());
+      delete element.showModal;
+      delete element.options;
+      globalThis.fetch = realFetch;
+      await Bun.sleep(20); // React's last scheduled pass still reads `window`.
+      restore();
+    }
   });
 });
 
@@ -82,6 +105,55 @@ describe("saved managers table", () => {
     expect(table).toContain('title="Frontend"');
     expect(table).toContain("[&amp;_.truncate]:whitespace-normal");
     expect(table).not.toContain("max-w-[20rem]");
+  });
+});
+
+describe("a division manager's line", () => {
+  test("is worded in the owner's language", () => {
+    expect(managerFace("frontend-manager", "shop", [], "Frontend").line).toBe("Frontend manager · shop");
+    setCurrentLang("id");
+    expect(managerFace("frontend-manager", "shop", [], "Frontend").line).toBe("Manager Frontend · shop");
+  });
+});
+
+describe("today's cost that could not be read", () => {
+  test("shows a dash and why, never Loading or $0", () => {
+    const html = renderToStaticMarkup(<SummaryStrip host="running" attention={[]} canWrite costFailed />);
+    expect(html).toContain(">—</span>");
+    expect(html).toContain("trying again");
+    expect(html).not.toContain("Loading");
+    expect(html).not.toContain("$0");
+  });
+
+  test("is read again with the page's refresh until it answers", async () => {
+    const restore = installTinyDom();
+    const old = { fetch: globalThis.fetch, setTimeout: globalThis.setTimeout };
+    const polls: (() => void)[] = [];
+    let reads = 0;
+    let seen: ReturnType<typeof useBudget> | undefined;
+    const Probe = () => { seen = useBudget(); return null; };
+    const root = createRoot(tinyBox());
+    try {
+      globalThis.fetch = (async (input: RequestInfo | URL) => {
+        if (!String(input).includes("/api/budget")) return Response.json({});
+        return ++reads === 1 ? Response.json({ error: "busy" }, { status: 500 }) : Response.json({ state: { spentTodayUsd: 2 }, settings: { enabled: false } });
+      }) as typeof fetch;
+      globalThis.setTimeout = ((fn: () => void, ms?: number) => (ms === LIST_POLL_MS ? polls.push(fn) : old.setTimeout(fn, ms))) as typeof setTimeout;
+      flushSync(() => root.render(<Probe />));
+      await Bun.sleep(30);
+      expect(seen!.error).toBeDefined();
+      expect(polls).toHaveLength(1);
+      polls[0]!();
+      await Bun.sleep(30);
+      expect(seen!.view?.state.spentTodayUsd).toBe(2);
+      expect(seen!.error).toBeUndefined();
+    } finally {
+      flushSync(() => root.unmount());
+      closeManagersSocket();
+      Object.assign(globalThis, old);
+      await Bun.sleep(20);
+      restore();
+    }
   });
 });
 

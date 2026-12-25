@@ -65,7 +65,7 @@ function Reason({ r, p }: { r: UnifiedRow; p: ManagerListProps }) {
 /** The ⋯ menu: host rows get the full host menu (Open, Resume, Stop, …), terminal rows Open, Continue and copy commands. Read-only: none. */
 function Menu({ r, p, className }: { r: UnifiedRow; p: ManagerListProps; className?: string }) {
   if (!p.canWrite) return null;
-  if (r.m) return <RowMenu m={r.m} status={r.status} workers={r.workers ?? 0} ctl={p.ctl} ask={p.ask} className={className} />;
+  if (r.m) return <RowMenu m={r.m} status={r.status} warn={p.health[r.m.id]} workers={r.workers ?? 0} ctl={p.ctl} ask={p.ask} className={className} />;
   return r.o ? <TerminalMenu o={r.o} name={r.name} busy={p.busyId === r.o.sessionId} onContinue={p.onContinue} className={className} /> : null;
 }
 

@@ -111,10 +111,36 @@ describe("actions per state", () => {
       expect(actionsFor(m(), st("suspended", e))).toEqual({ primary: "resume", others: ["open", "rename", "default", "model", "mode"], danger: ["forget"] });
     }
   });
-  test("crashed: Resume, or Restore from backup when the transcript is missing", () => {
-    expect(actionsFor(m(), st("exited", exit("crash")))).toEqual({ primary: "resume", others: ["fresh", "open"], danger: ["forget"] });
+  test("stopped on an error, before and after a restart: Resume and everything a stopped one has, plus Start fresh", () => {
+    for (const status of ["exited", "suspended"] as const) {
+      expect(actionsFor(m(), st(status, exit("crash")))).toEqual({ primary: "resume", others: ["open", "rename", "default", "model", "mode", "fresh"], danger: ["forget"] });
+      expect(actionsFor(m({ pinned: true }), st(status, exit("startup-failed"))).others).toContain("undefault");
+    }
+  });
+  test("a lost transcript follows the health action: Restore only with a vault copy, else Start fresh", () => {
     const gone = exit("missing-transcript");
-    expect(actionsFor(m({ exit: gone }), st("exited", gone)).primary).toBe("restore");
+    const lost = (how: string) => ({ primaryAction: { label: "", verb: "recover", args: { how } } });
+    for (const status of ["exited", "suspended"] as const) {
+      const row = st(status, gone);
+      expect(actionsFor(m({ exit: gone }), row, lost("vault"))).toMatchObject({ primary: "restore" });
+      for (const warn of [lost("brain"), undefined]) {
+        const a = actionsFor(m({ exit: gone }), row, warn);
+        expect(a.primary).toBe("fresh");
+        expect(a.others).not.toContain("fresh");
+      }
+    }
+    expect(actionsFor(m(), st("suspended", exit("owner")), lost("brain")).primary).toBe("fresh");
+  });
+  test("a manager that stopped on an error says so after a restart too, with and without a health warning", () => {
+    const warn = { code: "x", severity: "error" as const, message: "Startup failed.", primaryAction: { label: "Retry", verb: "recover", args: { how: "resume" } } };
+    for (const reason of ["crash", "crash-unsafe", "startup-failed", "crash-loop", "missing-transcript"] as const) {
+      const after = st("suspended", exit(reason));
+      const before = st("exited", exit(reason));
+      expect([after.key, after.label, after.tone]).toEqual([before.key, before.label, "danger"]);
+      expect(reasonOf(after)?.text).toBe(`${before.reason} · since ${clock(ago(0))}`);
+      expect(reasonOf(after, warn)).toMatchObject({ text: "Startup failed.", tone: "danger", action: { verb: "recover" } });
+    }
+    expect(st("suspended", exit("crash-loop")).label).toBe("Crash loop");
   });
   test("ended: Resume, Open, Forget", () => {
     expect(actionsFor(m(), st("exited", exit("owner")))).toEqual({ primary: "resume", others: ["open"], danger: ["forget"] });
