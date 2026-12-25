@@ -48,10 +48,10 @@ afterEach(() => {
 });
 
 /** Draws the list into a box that stays alive, for tests that press something. */
-function mount(): HTMLElement {
+function mount(scroll?: boolean): HTMLElement {
   const box = tinyBox();
   root = createRoot(box);
-  flushSync(() => root!.render(createElement(RequestsView, { project: "/p", hidePaths: true, readOnly: false })));
+  flushSync(() => root!.render(createElement(RequestsView, { project: "/p", hidePaths: true, readOnly: false, scroll })));
   return box;
 }
 const session = () => Response.json({ token: "tok", write: true });
@@ -124,20 +124,21 @@ describe("the filtered view", () => {
     load();
     expect(requestsState("/p").filter).toBe("working");
   });
-  test("another chip starts the list at its top; a refresh keeps the place", async () => {
+  test("another chip starts the card's list at page 1; a refresh keeps the page", async () => {
     globalThis.fetch = (async () => session()) as unknown as typeof fetch;
-    load();
-    const box = mount();
+    const twelve = () => takePage("/p", { days: [day(0, Array.from({ length: 12 }, (_, i) => row(i + 1, "working")))], closed: { done: 0, cancelled: 0 }, next: null }, today);
+    twelve();
+    const box = mount(true);
     await settle();
-    const list = (box.firstChild as HTMLElement).lastChild as HTMLElement;
-    list.scrollTop = 80;
-    flushSync(load);
+    flushSync(() => press(box, "Next page"));
+    expect(box.textContent).toContain("6–10 of 12");
+    flushSync(twelve);
     await settle();
-    expect(list.scrollTop).toBe(80);
-    flushSync(() => press(box, "Working1"));
+    expect(box.textContent).toContain("6–10 of 12");
+    flushSync(() => press(box, "Working12"));
     await settle();
     expect(requestsState("/p").filter).toBe("working");
-    expect(list.scrollTop).toBe(0);
+    expect(box.textContent).toContain("1–5 of 12");
   });
   test("when nothing matches: one line and Show all, the chosen chip stays", () => {
     load();

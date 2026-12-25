@@ -22,14 +22,15 @@ export interface PagerProps {
   /** From 0. */ page: number; size: number; total: number; onPage: (page: number) => void;
   /** What the list is, for a screen reader. */ label: string;
   /** Inside a menu: the buttons are entries its arrow keys reach. */ menu?: boolean;
+  /** The list goes on beyond `total` (not read yet): "of 40+", and Next on the last page asks for one past it. */ more?: boolean;
   className?: string;
 }
 
 /** "1–4 of 13" with previous and next under a short list; nothing when one page holds it all. A button at its end stays focusable. */
-export function Pager({ page, size, total, onPage, label, menu, className }: PagerProps) {
-  if (total <= size) return null;
+export function Pager({ page, size, total, onPage, label, menu, more, className }: PagerProps) {
+  if (total <= size && !more) return null;
   const t = SAY();
-  const last = Math.ceil(total / size) - 1;
+  const last = Math.ceil(total / size) - 1 + (more ? 1 : 0);
   const step = (to: number, name: string, Icon: typeof ChevronLeft) => {
     const off = to < 0 || to > last;
     return (
@@ -40,7 +41,7 @@ export function Pager({ page, size, total, onPage, label, menu, className }: Pag
   };
   return (
     <div role="group" aria-label={t.pages(label)} className={cn("flex items-center justify-between gap-2 text-xs text-muted-foreground", className)}>
-      <span role="status" className="tabular-nums">{t.range(page * size + 1, Math.min(total, (page + 1) * size), total)}</span>
+      <span role="status" className="tabular-nums">{t.range(page * size + 1, Math.min(total, (page + 1) * size), total)}{more && "+"}</span>
       <span className="flex gap-1">{step(page - 1, t.back, ChevronLeft)}{step(page + 1, t.next, ChevronRight)}</span>
     </div>
   );

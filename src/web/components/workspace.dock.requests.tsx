@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useId, useState } from "react";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
 import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
@@ -7,8 +7,8 @@ import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
 import { Row, type RowContext } from "@/components/requests.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardEntries, RequestsPaged } from "@/components/workspace.dock.requests.paged.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { cn } from "@/lib/cn.ts";
 import { useNow } from "@/lib/now.ts";
 import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, shownRows } from "@/lib/requests.filter.ts";
 import { loadOlder, openFromEarlier, patchRequests, readPageOne, useRequestsState } from "@/lib/requests.store.ts";
@@ -29,7 +29,7 @@ export interface RequestsViewProps {
   askFor?: RowContext["askFor"];
 }
 
-/** Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` keeps it at card height. */
+/** Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages. */
 export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor, scroll }: RequestsViewProps & { scroll?: boolean }) {
   const s = useRequestsState(project);
   const now = useNow();
@@ -40,11 +40,6 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   const [notice, setNotice] = useState<ReturnType<typeof nextNotice> | null>(null);
   const closeNotice = useCallback(() => setNotice(null), []);
   const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
-  const scroller = useRef<HTMLDivElement>(null);
-  // Another filter is another list: it starts at its top.
-  useEffect(() => {
-    if (scroller.current) scroller.current.scrollTop = 0;
-  }, [s.filter]);
   const write = !readOnly && !noWrite;
   const ctx: RowContext = { hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
   const filtered = s.filter !== "all";
@@ -52,6 +47,8 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   const matched = filtered ? shownRows(s, s.filter) : [];
   const older = filtered ? hasOlder(s, s.filter) : !!s.next;
   const counts = filterCounts(s);
+  // The card pages its rows; with none to page it keeps the plain line and "Show older".
+  const paged = !!scroll && cardEntries(s).length > 0;
   if (s.days.length === 0) {
     if (s.loaded) return <NothingNow>{t.empty}</NothingNow>;
     if (!s.failed) return <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>;
@@ -61,8 +58,8 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && <FilterChips counts={counts} filter={s.filter} onPick={(f) => chooseFilter(project, f)} />}
-      <div ref={scroller} className={cn("@container flex min-w-0 flex-col gap-2", scroll && "max-h-112 overflow-y-auto")}>
-        {earlier.length > 0 && (
+      <div className="@container flex min-w-0 flex-col gap-2">
+        {!paged && earlier.length > 0 && (
           <div className="min-w-0 text-xs font-medium">
             <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}>{t.earlier(earlier.length)}</Fold>
             <ul id={earlierId} hidden={!s.earlierOpen} className="flex flex-col font-normal">
@@ -74,7 +71,8 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
           // Keyed by its number: a second one gets its own full time.
           <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: t.undo, onClick: notice.undo }}>{notice.text}</Toast>
         )}
-        {filtered
+        {paged ? <RequestsPaged key={`${project} ${s.filter}`} project={project} s={s} ctx={ctx} />
+          : filtered
           ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} ctx={ctx} />)
           : s.days.map((d) => <Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
         {filtered && matched.length === 0 && !older && (
@@ -83,7 +81,7 @@ export function RequestsView({ project = "", hidePaths, readOnly, onAsk, askFor,
             <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => chooseFilter(project, "all")}>{t.showAll}</Button>
           </div>
         )}
-        {older && (
+        {!paged && older && (
           <div className="flex flex-wrap items-center gap-2">
             <Button type="button" size="xs" variant="outline" className="max-sm:h-11" disabled={s.busy} onClick={() => void (filtered ? fillFilter(project, s.filter) : loadOlder(project))}>{s.busy ? t.loading : t.older}</Button>
             {s.moreFail && <span role="alert" className="text-xs text-tone-danger-fg">{t.failed}</span>}

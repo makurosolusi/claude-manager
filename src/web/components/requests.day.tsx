@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { ChevronRight } from "lucide-react";
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
+import { Pager, usePager } from "@/components/pager.tsx";
 import { Row, type RowContext } from "@/components/requests.row.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -55,6 +56,26 @@ export function MatchDay({ day, rows, ctx }: { day: string; rows: readonly Reque
   );
 }
 
+/** A day's questions and talks, folded. `size`: that many a page (the card); else all. */
+export function Talks({ talks, ctx, size }: { talks: RequestDay["talks"]; ctx: RowContext; size?: number }) {
+  const t = REQUEST_WORDS();
+  const { visible, pager } = usePager(talks, size ?? Math.max(1, talks.length));
+  return (
+    <details className="border-t text-xs text-muted-foreground">
+      <summary className={cn("flex min-h-8 cursor-pointer items-center rounded-md px-1 max-sm:min-h-11", FOCUS)}>{t.talks(talks.length)}</summary>
+      <ul className="flex flex-col gap-1.5 px-1 pb-2">
+        {visible.map((q) => (
+          <li key={q.id} className="break-words">
+            <span className="text-foreground">{taskText(q.text, ctx.hidePaths)}</span>{" "}
+            <time dateTime={new Date(q.at).toISOString()}>{new Date(q.at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" })}</time>
+          </li>
+        ))}
+      </ul>
+      <Pager {...pager} label={t.talks(talks.length)} className="px-1 pb-1" />
+    </details>
+  );
+}
+
 export function Day({ day, open, onToggle, ctx }: { day: RequestDay; open: boolean; onToggle: () => void; ctx: RowContext }) {
   const id = useId();
   const t = REQUEST_WORDS();
@@ -70,19 +91,7 @@ export function Day({ day, open, onToggle, ctx }: { day: RequestDay; open: boole
         {open && (
           <>
             <ul className="flex flex-col">{day.rows.map((r) => <Row key={r.key} row={r} list={day.day} ctx={ctx} />)}</ul>
-            {day.talks.length > 0 && (
-              <details className="border-t text-xs text-muted-foreground">
-                <summary className={cn("flex min-h-8 cursor-pointer items-center rounded-md px-1 max-sm:min-h-11", FOCUS)}>{t.talks(day.talks.length)}</summary>
-                <ul className="flex flex-col gap-1.5 px-1 pb-2">
-                  {day.talks.map((q) => (
-                    <li key={q.id} className="break-words">
-                      <span className="text-foreground">{taskText(q.text, ctx.hidePaths)}</span>{" "}
-                      <time dateTime={new Date(q.at).toISOString()}>{new Date(q.at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" })}</time>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
+            {day.talks.length > 0 && <Talks talks={day.talks} ctx={ctx} />}
           </>
         )}
       </div>
