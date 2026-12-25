@@ -108,7 +108,7 @@ describe("no usable connection while a refused message waits", () => {
   });
 
   test("the last condensing before giving up waits for a connection too", async () => {
-    const w = world(true);
+    const w = world(false); // a live child
     let condensed = 0;
     Object.assign(w.reg, { repairOf: () => ({ at: 0, failed: 2, turns: [], away: "gone" as const }), condensedToday: () => 0, condense: async () => (condensed++, null) });
     w.condenser.tooLong("m1");
