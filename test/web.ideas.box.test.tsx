@@ -133,17 +133,69 @@ describe("the box hook-up", () => {
     await press(CLOSED);
     await press("Edit");
     const form = find((p) => p["data-own-drop"] === "");
-    const field = form.childNodes.find((c) => c.nodeName === "TEXTAREA")!;
+    const field = all(form).find((n) => n.nodeName === "TEXTAREA")!;
     Object.assign(field, { value: "text of idea-one1", selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {} });
     // Every paste handler from the edit's text field outwards, as the browser's bubbling would reach them.
     const path = (n: Node): Node[] | null => (n === field ? [n] : n.childNodes.reduce<Node[] | null>((hit, c) => hit ?? path(c)?.concat(n) ?? null, null));
-    const event = { clipboardData: { files: [new File(["x"], "shot.png", { type: "image/png" })], getData: () => "" }, preventDefault() {} };
-    for (const n of path(box as unknown as Node)!) flushSync(() => propsOf(n).onPaste?.(event));
+    const event = { target: field, clipboardData: { files: [new File(["x"], "shot.png", { type: "image/png" })], getData: () => "" }, preventDefault() {} };
+    for (const n of path(box as unknown as Node)!) flushSync(() => propsOf(n).onPaste?.({ ...event, currentTarget: n }));
     await settle();
     expect(uploads).toBe(1);
     expect(boxAdds).toEqual([]);
     expect(value()).toBe("untouched");
     delete (globalThis as unknown as Record<string, unknown>).XMLHttpRequest;
+  });
+
+  test("Esc closes the list only from inside it: not from a viewer (a portal), not after the menu took it", async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    await open();
+    await press(CLOSED);
+    const card = find((p) => !!p.onKeyDown && String(p.className).includes("rounded-xl"));
+    const inside = find((p) => p.type === "search");
+    const esc = (target: unknown, defaultPrevented = false) => {
+      flushSync(() => propsOf(card).onKeyDown({ target, currentTarget: card, stopPropagation() {}, nativeEvent: { key: "Escape", defaultPrevented, preventDefault() {} } }));
+    };
+    const isOpen = () => all().some((n) => propsOf(n).type === "search");
+    esc(tinyBox());
+    expect(isOpen()).toBe(true);
+    esc(inside, true);
+    expect(isOpen()).toBe(true);
+    esc(inside);
+    expect(isOpen()).toBe(false);
+  });
+
+  test("a file dropped on the edit form goes to it alone; dropped elsewhere it goes to the message box", async () => {
+    list = { open: [idea("idea-one1", { project: "" })], discussed: [], deleted: [] };
+    let uploads = 0;
+    put("XMLHttpRequest", class { upload = {}; open() {} setRequestHeader() {} send() { uploads++; } });
+    const drops: ((e: unknown) => void)[] = [];
+    const win = window as unknown as { addEventListener: (type: string, fn: (e: unknown) => void) => void };
+    const listen = win.addEventListener;
+    win.addEventListener = (type, fn) => { if (type === "drop") drops.push(fn); };
+    const doc = document as unknown as { elementsFromPoint?: () => object[] };
+    try {
+      const boxAdds: unknown[] = [];
+      await open({ attach: { add: (files: unknown) => { boxAdds.push(files); return []; } } });
+      await press(CLOSED);
+      await press("Edit");
+      const form = find((p) => p["data-own-drop"] === "");
+      const field = all(form).find((n) => n.nodeName === "TEXTAREA")!;
+      Object.assign(field, { value: "text of idea-one1", selectionStart: 0, selectionEnd: 0, focus() {}, setSelectionRange() {}, closest: () => form });
+      const drop = async (over: object) => {
+        doc.elementsFromPoint = () => [over];
+        const event = { clientX: 1, clientY: 1, dataTransfer: { types: ["Files"], files: [new File(["x"], "shot.png", { type: "image/png" })] }, preventDefault() {} };
+        for (const fn of drops) flushSync(() => fn(event));
+        await settle();
+      };
+      await drop(field);
+      expect([uploads, boxAdds.length]).toEqual([1, 0]);
+      await drop({ closest: () => null });
+      expect([uploads, boxAdds.length]).toEqual([1, 1]);
+    } finally {
+      win.addEventListener = listen;
+      delete doc.elementsFromPoint;
+      delete (globalThis as unknown as Record<string, unknown>).XMLHttpRequest;
+    }
   });
 
   test("Ctrl+S saves the text and empties the box", async () => {
@@ -463,7 +515,7 @@ describe("the list", () => {
     await openList();
     let prevented = false, stopped = false;
     const holder = find((p) => typeof p.onKeyDown === "function" && p.id !== "workspace-composer" && !p.role);
-    flushSync(() => propsOf(holder).onKeyDown({ key: "Escape", nativeEvent: { key: "Escape", defaultPrevented: false, preventDefault: () => { prevented = true; } }, stopPropagation: () => { stopped = true; } }));
+    flushSync(() => propsOf(holder).onKeyDown({ target: holder, currentTarget: holder, key: "Escape", nativeEvent: { key: "Escape", defaultPrevented: false, preventDefault: () => { prevented = true; } }, stopPropagation: () => { stopped = true; } }));
     await settle();
     expect(propsOf(button(CLOSED))["aria-expanded"]).toBe(false);
     expect([prevented, stopped]).toEqual([true, true]);

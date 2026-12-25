@@ -61,10 +61,13 @@ beforeEach(() => {
   put("fetch", async (url: string, init?: RequestInit) => {
     if (url === "/api/session") return Response.json({ write: true, token: "t" });
     const c: Call = { method: init?.method ?? "GET", path: url, body: init?.body ? JSON.parse(String(init.body)) : {} };
+    if (url.endsWith("/pictures/purged")) return new Response(null, { status: 404 });
     if (c.method === "GET") return Response.json({ open: [], discussed: [], deleted: [], settings: [], roots: [] });
     calls.push(c);
-    const a = answer(c);
-    return typeof a === "number" ? Response.json({ error: `refused ${a}` }, { status: a }) : Response.json(a);
+    const a = await answer(c);
+    if (typeof a === "number") return Response.json({ error: `refused ${a}` }, { status: a });
+    const refused = a as { error?: string };
+    return Response.json(a, { status: refused.error ? 404 : 200 });
   });
 });
 
@@ -104,7 +107,7 @@ const paste = async (...files: File[]) => {
   let prevented = false;
   // What a browser gives a textarea and the tiny page does not: its text on the first draw, and a cursor at the end.
   Object.assign(area(), { value: value(), selectionStart: value().length, selectionEnd: value().length });
-  flushSync(() => propsOf(form()).onPaste({ clipboardData: { files, getData: () => "" }, preventDefault: () => { prevented = true; } }));
+  flushSync(() => propsOf(form()).onPaste({ target: area(), currentTarget: form(), clipboardData: { files, getData: () => "" }, preventDefault: () => { prevented = true; } }));
   await settle();
   return prevented;
 };
@@ -221,9 +224,75 @@ describe("editing an idea's pictures", () => {
 
   test("Ctrl+Enter saves", async () => {
     await edit();
-    flushSync(() => propsOf(form()).onKeyDown({ key: "Enter", ctrlKey: true, metaKey: false, nativeEvent: {}, preventDefault() {} }));
+    flushSync(() => propsOf(form()).onKeyDown({ target: area(), currentTarget: form(), key: "Enter", ctrlKey: true, metaKey: false, nativeEvent: {}, preventDefault() {} }));
     await Promise.all(works);
     expect(calls[0]!.method).toBe("PATCH");
+  });
+
+  test("keys and pastes from a viewer opened over the form (a portal) are not the form's", async () => {
+    await edit();
+    const outside = tinyBox();
+    flushSync(() => propsOf(form()).onKeyDown({ target: outside, currentTarget: form(), key: "Enter", ctrlKey: true, metaKey: false, nativeEvent: {}, preventDefault() {} }));
+    flushSync(() => propsOf(form()).onPaste({ target: outside, currentTarget: form(), clipboardData: { files: [png()], getData: () => "" }, preventDefault() {} }));
+    await settle();
+    expect(calls).toEqual([]);
+    expect(uploads).toBe(0);
+  });
+
+  test.each(["never", "failed"] as const)("a picture whose upload is %s when the list closes comes back as one to add again", async (state) => {
+    upload = state;
+    await edit();
+    await paste(png());
+    const before = value();
+    flushSync(() => root!.unmount());
+    await show();
+    expect(box.textContent).toContain("shot.png");
+    expect(box.textContent).toContain("Image expired, paste it again");
+    expect(value()).toBe(before);
+    expect(off()).toBe(true);
+  });
+
+  test("a kept stored picture that is gone for good is shown as missing and left out, so the rest saves", async () => {
+    saved.set("cm.idea.edit.idea-0001", JSON.stringify({ text: "[Image 1] and [Image 2] differ", rev: 4, images: [{ id: "sha:purged" }, { id: "sha:bbb" }] }));
+    await show();
+    expect(box.textContent).toContain("Image expired, paste it again");
+    await save();
+    expect(calls[0]!.body).toMatchObject({ text: "and [Image 1] differ", pictures: [{ sha: "bbb" }] });
+    expect(calls[0]!.body.pictures).toHaveLength(1);
+  });
+
+  test("nothing can be changed while saving", async () => {
+    answer = () => new Promise(() => {});
+    await edit({ id: "idea-hang" }); // never answered: a row's save in flight is remembered for the whole run
+    await press("Save");
+    expect(propsOf(find((_, n) => n.nodeName === "FIELDSET")).disabled).toBe(true);
+    await paste(png());
+    expect(uploads).toBe(0);
+  });
+
+  test.each(["Save", "Cancel"])("after %s the focus is on the row's Edit button", async (name) => {
+    const proto = Object.getPrototypeOf(tinyBox()) as { focus: () => void };
+    const focused: string[] = [];
+    proto.focus = function (this: Node) { focused.push(this.textContent); };
+    try {
+      await edit();
+      await press(name);
+      await Promise.all(works);
+      await settle();
+      expect(focused.at(-1)).toBe("Edit");
+    } finally {
+      proto.focus = () => {};
+    }
+  });
+
+  test("an upload the server no longer has is marked to add again, not reported raw", async () => {
+    answer = () => ({ error: "attachment staged-1 not found" });
+    await edit();
+    await paste(png());
+    await save();
+    await settle();
+    expect(box.textContent).toContain("Image expired, paste it again");
+    expect(value()).toBe("[Image 1] and [Image 2] differ [Image 3] ");
   });
 
   test("a drag over the form is the form's, elsewhere it is not", async () => {

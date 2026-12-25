@@ -3,7 +3,7 @@ import { ChevronDown, ChevronRight, Ellipsis, Lightbulb } from "lucide-react";
 import { Lightbox } from "@/components/chat.lightbox.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { closeMenu, FOCUS, MENU_ITEM } from "@/components/workspace.header.tsx";
-import { IdeaEditor, pictureUrl, readEdit, writeEdit, type Editing } from "@/components/workspace.ideas.edit.tsx";
+import { fromPortal, IdeaEditor, pictureUrl,readEdit, writeEdit, type Editing } from "@/components/workspace.ideas.edit.tsx";
 import { BTN, FIELD } from "@/components/workspace.ideas.styles.ts";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { takeEscape } from "@/lib/escape.ts";
@@ -74,23 +74,37 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
   const [whole, setWhole] = useState(false);
   const [picture, setPicture] = useState<number | null>(null);
   const open = !idea.discussedAt && !idea.deletedAt;
-  const saveEdit = (rev: number, text: string, pictures: IdeaPictureInput[]) => {
-    if (saving.has(idea.id)) return;
+  /** The form closed by Save or Cancel: focus goes back to Edit, not to the page, where the next Esc stops a running turn. */
+  const closed = useRef(false);
+  const editButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (edit || !closed.current) return;
+    closed.current = false;
+    editButton.current?.focus();
+  }, [edit]);
+  const leave = () => { closed.current = true; change(null); };
+  const saveEdit = (rev: number, text: string, pictures: IdeaPictureInput[]) => new Promise<string | undefined>((end) => {
+    if (saving.has(idea.id)) return end(undefined);
     saving.add(idea.id);
     act(async () => {
+      let swept: string | undefined;
       try {
         const kept = await keepOver(`edit:${idea.id}`, idea.project, idea.id, rev, text, pictures);
-        change(null);
+        leave();
         if (kept.both) onBoth();
+      } catch (e) {
+        swept = /attachment (\S+) not found/.exec((e as Error).message)?.[1];
+        if (!swept) throw e;
       } finally {
         saving.delete(idea.id);
+        end(swept);
       }
     });
-  };
+  });
   if (edit && open) {
     return (
       <li className="border-t py-2">
-        <IdeaEditor idea={idea} start={edit} onCancel={() => change(null)} onSave={saveEdit} />
+        <IdeaEditor idea={idea} start={edit} onCancel={leave} onSave={saveEdit} />
       </li>
     );
   }
@@ -133,7 +147,7 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
               <button type="button" className={`${BTN} text-primary`} disabled={box.busy || !!idea.masked} onClick={() => box.discuss(idea.id)}>{t.discuss}</button>
               {idea.discussedAt
                 ? <button type="button" className={BTN} onClick={() => act(() => patchIdea(idea.id, { discussed: false }))}>{t.back}</button>
-                : <button type="button" className={BTN} disabled={!!idea.masked} onClick={() => change({ text: idea.text, rev: idea.rev })}>{t.edit}</button>}
+                : <button ref={editButton} type="button" className={BTN} disabled={!!idea.masked} onClick={() => change({ text: idea.text, rev: idea.rev })}>{t.edit}</button>}
               <Popover align="end" label={t.actions} trigger={(p) => (
                 <button type="button" aria-haspopup="menu" aria-label={t.actions} title={t.actions} {...p} className={`${BTN} ml-auto min-w-8`}><Ellipsis aria-hidden className="size-4" /></button>
               )}>
@@ -212,7 +226,7 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   const line = "flex flex-wrap items-center gap-x-1 px-2 text-xs text-muted-foreground";
   /** Esc with the list open closes it and goes no further: it must not reach the chat, where it stops the running turn. */
   const onEsc = (e: KeyboardEvent) => {
-    if (!open || !takeEscape(e.nativeEvent)) return;
+    if (!open || fromPortal(e) || !takeEscape(e.nativeEvent)) return;
     e.stopPropagation();
     setOpen(false);
     toggle.current?.focus();

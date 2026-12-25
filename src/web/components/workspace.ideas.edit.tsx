@@ -3,8 +3,9 @@ import { ImagePlus } from "lucide-react";
 import { AttachmentChips } from "@/components/workspace.attach.chips.tsx";
 import { BTN, FIELD } from "@/components/workspace.ideas.styles.ts";
 import { DRAFT_IMAGE_TTL_MS, type DraftImage } from "@/lib/chat.draft.ts";
+import { withoutPicture } from "../../attachments/picture.marks.ts";
 import { usePictureMarks } from "@/lib/picture.marks.use.ts";
-import { draftOf, isImage, stagedImage, useAttachments } from "@/lib/workspace.attach.ts";
+import { isImage,stagedImage, useAttachments } from "@/lib/workspace.attach.ts";
 import { words } from "../../lang/lang.ts";
 import { IDEAS_API, type Idea, type IdeaPictureInput } from "../../ideas/ideas.types.ts";
 
@@ -56,11 +57,25 @@ function toKeep(idea: Idea, image: DraftImage): IdeaPictureInput {
   return p ? { sha, name: p.name, thumb: p.thumb } : { sha, name: image.name, thumb: image.thumb };
 }
 
+/** True for an event React bubbles here from a portal (a picture viewer, the Draw editor): it did not happen on this element. */
+export const fromPortal = (e: { target: EventTarget; currentTarget: EventTarget }): boolean => !(e.currentTarget as Node).contains(e.target as Node);
+
 /** True when the drag is over an edit form: its files are that form's, not the message box's. */
 export const overOwnDrop = (e: { clientX: number; clientY: number }): boolean =>
   document.elementsFromPoint?.(e.clientX, e.clientY).some((el) => el.closest("[data-own-drop]")) ?? false;
 
-interface Props { idea: Idea; start: Editing; onCancel: () => void; onSave: (rev: number, text: string, pictures: IdeaPictureInput[]) => void }
+/** A stored picture the idea no longer holds may have been purged; naming one would refuse the whole save. */
+async function purged(idea: Idea, images: readonly DraftImage[]): Promise<string[]> {
+  const loose = images.filter((im) => im.id.startsWith(STORED) && !idea.pictures.some((p) => STORED + p.sha === im.id));
+  const gone = await Promise.all(loose.map((im) => fetch(pictureUrl(im.id.slice(STORED.length))).then(
+    (r) => (r.status === 404 ? im.id : null),
+    (e: unknown) => { console.warn(`ideas: picture ${im.id} of idea ${idea.id} not checked: ${(e as Error).message}`); return null; },
+  )));
+  return gone.filter((id) => id !== null);
+}
+
+/** `onSave` answers with the id of an upload the server no longer has, when that is why nothing was saved. */
+interface Props { idea: Idea; start: Editing; onCancel: () => void; onSave: (rev: number, text: string, pictures: IdeaPictureInput[]) => Promise<string | undefined> }
 
 export function IdeaEditor({ idea, start, onCancel, onSave }: Props) {
   const t = SAY();
@@ -70,8 +85,15 @@ export function IdeaEditor({ idea, start, onCancel, onSave }: Props) {
   const form = useRef<HTMLDivElement>(null);
   const area = useRef<HTMLTextAreaElement>(null);
   const file = useRef<HTMLInputElement>(null);
+  const [saving, setSaving] = useState(false);
+  const busy = useRef(false);
+  /** Stored pictures found purged: shown to be added again, but left out of a save instead of holding it up. */
+  const missing = useRef<string[]>([]);
+  /** Marks the lost uploads of this opening of the form apart from those kept by an earlier one. */
+  const [opening] = useState(() => Math.random().toString(36).slice(2));
   /** Only pictures: anything else is said, and never reaches the upload that would put it in the project. */
   const add = (files: readonly File[]) => {
+    if (busy.current) return []; // what is added during a save would be lost with the form
     const others = files.filter((f) => !isImage(f));
     setRefused(others.length ? t.only(others.map((f) => f.name).join(", ")) : null);
     return attach.add(files.filter(isImage));
@@ -79,17 +101,30 @@ export function IdeaEditor({ idea, start, onCancel, onSave }: Props) {
   const marks = usePictureMarks({ box: area, text, setText, dictating: false, attach: { items: attach.items, remove: attach.remove, add } });
 
   const [ready, setReady] = useState(false);
-  useEffect(() => { attach.restore(startImages(idea, start)); setReady(true); }, []);
-  const kept = draftOf(text, attach.items);
+  useEffect(() => {
+    const images = startImages(idea, start);
+    const show = (gone: string[]) => {
+      missing.current = gone;
+      attach.restore(images.map((im) => (gone.includes(im.id) ? { id: im.id, name: im.name, expired: true } : im)));
+      setReady(true);
+    };
+    if (images.every((im) => !im.id.startsWith(STORED) || idea.pictures.some((p) => STORED + p.sha === im.id))) show([]);
+    else void purged(idea, images).then(show);
+  }, []);
+  // Every picture is kept, in place: one still uploading or failed comes back as one to add again, its mark with it.
+  const pictures = attach.items.map((a): DraftImage => {
+    const done = a.status === "done" && a.id ? a : a.original?.id ? { ...a.original, name: a.name } : null; // the latter: its drawn copy is still going up
+    return done ? stagedImage(done) : { id: a.expiredId ?? `lost:${opening}-${a.key}`, name: a.name, thumb: a.thumb, expired: true };
+  });
   useEffect(() => {
     if (!ready) return;
     const before = readEdit(idea.id)?.images;
-    const images = kept.images.map(({ id, name, thumb, expired }) => {
-      if (id.startsWith(STORED)) return { id }; // its name and preview come from the idea again
-      return { id, name, thumb, ...(expired ? { expired } : {}), at: before?.find((b) => b.id === id)?.at ?? Date.now() };
+    const images = pictures.map((im) => {
+      if (im.id.startsWith(STORED)) return { id: im.id }; // its name and preview come from the idea again
+      return { ...im, at: before?.find((b) => b.id === im.id)?.at ?? Date.now() };
     });
-    writeEdit(idea.id, { text: kept.text, rev: start.rev, images });
-  }, [ready, JSON.stringify(kept)]);
+    writeEdit(idea.id, { text, rev: start.rev, images });
+  }, [ready, text, JSON.stringify(pictures)]);
 
   const drop = useRef<(e: DragEvent) => void>(() => {});
   drop.current = (e) => {
@@ -104,18 +139,39 @@ export function IdeaEditor({ idea, start, onCancel, onSave }: Props) {
     return () => window.removeEventListener("drop", onDrop);
   }, []);
 
-  const why = attach.failed ? t.failed : attach.uploading ? t.uploading : null;
+  const skipped = (id: string | undefined) => !!id && missing.current.includes(id);
+  const why = attach.items.some((a) => a.status === "error" && !skipped(a.expiredId)) ? t.failed : attach.uploading ? t.uploading : null;
   const done = attach.items.filter((a) => a.status === "done" && a.id);
-  const off = !ready || why !== null || (!text.trim() && !done.length);
-  const save = () => { if (!off) onSave(start.rev, text, done.map((a) => toKeep(idea, stagedImage(a)))); };
+  const off = saving || !ready || why !== null || (!text.trim() && !done.length);
+  const hold = (on: boolean) => { busy.current = on; setSaving(on); };
+  const save = () => {
+    if (off) return;
+    // A missing picture takes its mark along, so the numbers in the text still match what is saved.
+    let said = text, n = 0, count = attach.items.length;
+    for (const a of attach.items) {
+      if (skipped(a.expiredId)) said = withoutPicture(said, n + 1, count--, true);
+      else n++;
+    }
+    hold(true);
+    void onSave(start.rev, said, done.map((a) => toKeep(idea, stagedImage(a)))).then((swept) => {
+      if (swept) {
+        // Those uploaded no later than the one refused are as old, so they are gone too.
+        const images = readEdit(idea.id)?.images ?? [];
+        const at = images.find((im) => im.id === swept)?.at ?? 0;
+        attach.expire([swept, ...images.filter((im) => (im.at ?? Infinity) <= at).map((im) => im.id)]);
+      }
+      hold(false);
+    });
+  };
   const onKey = (e: KeyboardEvent) => {
-    if (e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
+    if (fromPortal(e) || e.key !== "Enter" || !(e.metaKey || e.ctrlKey) || e.nativeEvent.isComposing) return;
     e.preventDefault();
     save();
   };
 
   return (
-    <div ref={form} data-own-drop="" className="flex flex-col gap-1" onPaste={marks.onPaste} onKeyDown={onKey}>
+    <div ref={form} data-own-drop="" onPaste={(e) => { if (!fromPortal(e)) marks.onPaste(e); }} onKeyDown={onKey}>
+    <fieldset disabled={saving} className="flex min-w-0 flex-col gap-1">
       <AttachmentChips items={attach.items} onRemove={marks.remove} onInsert={marks.insert} onDraw={attach.redraw} onUndoDraw={attach.undoDraw} />
       <textarea ref={area} aria-label={t.edit} autoFocus rows={4} value={text} onChange={(e) => setText(e.target.value)}
         onFocus={marks.onFocus} onCompositionStart={marks.onCompositionStart} onCompositionEnd={marks.onCompositionEnd} className={`${FIELD} py-1.5`} />
@@ -126,6 +182,7 @@ export function IdeaEditor({ idea, start, onCancel, onSave }: Props) {
         <button type="button" className={`${BTN} ml-auto`} onClick={onCancel}>{t.cancel}</button>
         <button type="button" className={BTN} disabled={off} onClick={save}>{t.save}</button>
       </div>
+    </fieldset>
     </div>
   );
 }
