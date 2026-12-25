@@ -5,6 +5,7 @@ import { resolveRoles } from "../roles/roles.registry.ts";
 import type { MetaProvider } from "./dashboard.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
 import type { DashboardMeta, SyncMeta } from "./dashboard.types.ts";
+import { versions } from "./topics.ts";
 
 type ConfigMeta = Pick<DashboardMeta, "tiers" | "roles" | "lang">;
 
@@ -31,6 +32,8 @@ export function liveMeta(state: SyncMeta, load: () => Config = loadConfigSync): 
     const now = Date.now();
     const busy = state.busy && { ...state.busy, age_ms: now - Date.parse(state.busy.since) };
     const synced_age_ms = state.synced_at ? now - Date.parse(state.synced_at) : undefined;
-    return { ...state, ...(busy ? { busy } : {}), ...(synced_age_ms === undefined ? {} : { synced_age_ms }), error, ...last, privacy: isPrivacy() };
+    // `topics`: the same counters as the socket's `changed` frame, for a page whose socket is down.
+    const meta = { ...state, ...(busy ? { busy } : {}), ...(synced_age_ms === undefined ? {} : { synced_age_ms }), error, ...last, privacy: isPrivacy(), topics: versions() };
+    return meta;
   };
 }
