@@ -70,6 +70,14 @@ describe("sleepNotifier", () => {
     expect(await h.notify(ev("on"))).toEqual(["a", "s"]);
   });
 
+  test("a chat that goes on in a listed chat is not told; once that chat is gone it is", async () => {
+    const replaced = { ...rec("a", proj), continuedIn: "b" };
+    const both = harness({ projectDir: proj }, [replaced, rec("b", proj)]);
+    expect(await both.notify(ev("on"))).toEqual(["b"]);
+    const alone = harness({ projectDir: proj }, [replaced]);
+    expect(await alone.notify(ev("on"))).toEqual(["a"]);
+  });
+
   test("one notice per change: the same event again is dropped, a later change goes out", async () => {
     const h = harness({ projectDir: proj, scope: "all" }, [rec("a", proj)]);
     const on = ev("on");
