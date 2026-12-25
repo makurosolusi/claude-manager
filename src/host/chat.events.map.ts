@@ -3,6 +3,7 @@ import { eventImageOf, imagesOfContent, type EventImage } from "../attachments/a
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { parsePeer, peerText } from "../managers/peer.message.ts";
 import { heldBack, takeMarks } from "../managers/topic.mark.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 import { GATE_FEEDBACK_PREFIX } from "../verify/verify.types.ts";
 import { contextWindow } from "../server/context.window.ts";
 import { mapCommandUser } from "./chat.events.tasks.ts";
@@ -152,9 +153,12 @@ export function mapUser(m: Json, st: MapState): UiEvent | null {
     const noted = st.sent?.[uuid] ?? [];
     const images: EventImage[] = [...noted, ...found.slice(noted.length).map(eventImageOf)];
     if (st.sent?.[uuid]) delete st.sent[uuid];
-    const parts = st.parts?.[uuid];
+    let parts = st.parts?.[uuid];
     if (parts) delete st.parts![uuid];
-    return { type: "user", uuid, text: textOf(content), ...(images.length ? { images } : {}), ...(parts ? { parts } : {}) };
+    // The ref line is for the manager only. It ends the text, so only the length the parts hold for it changes.
+    const said = textOf(content), text = stripRef(said);
+    if (parts && parts.len === said.length) parts = { ...parts, len: text.length };
+    return { type: "user", uuid, text, ...(images.length ? { images } : {}), ...(parts ? { parts } : {}) };
   }
   const tr = Array.isArray(content) ? content.find((b) => b?.type === "tool_result") : undefined;
   if (tr) {

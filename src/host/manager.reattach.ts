@@ -8,6 +8,7 @@ import { PTY_DRAIN_MAX_MS } from "./host.busy.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import type { TurnParts } from "../managers/turn.parts.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 import type { WriterLocks } from "./host.writer.ts";
 import { mcpConfigPath } from "./manager.spawn.ts";
 import type { LiveChild } from "./manager.types.ts";
@@ -40,7 +41,7 @@ export function requeueNote(note: string | undefined, texts: string[]): string {
 
 /** The owner's own words in a written turn, without what the app put before them; null for a turn that is the app's. */
 export function ownWords(text: string, parts: TurnParts | undefined): string | null {
-  const said = text.slice(parts?.at ?? parts?.brief?.[1] ?? 0).trim();
+  const said = stripRef(text.slice(parts?.at ?? parts?.brief?.[1] ?? 0)).trim();
   return said && (parts?.his || !said.startsWith(APP_MARK)) ? said : null;
 }
 
