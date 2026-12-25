@@ -165,7 +165,7 @@ export function shellCalls(text: string, dialect: Dialect = "sh", depth = 0): Ca
           const fd = /^[<>]&(?:\d+|-)/.exec(text.slice(i, i + 8));
           if (fd) i += fd[0].length;
           else {
-            redirect = c === "<" ? "ins" : "outs";
+            redirect = c === "<" && text[i + 1] !== ">" ? "ins" : "outs"; // `<>` opens for reading and writing
             i += /[>|&]/.test(text[i + 1] ?? "") ? 2 : 1;
           }
         }

@@ -150,6 +150,8 @@ describe("shellCalls", () => {
 
   test("redirect targets are files, heredoc and here-string text is not", () => {
     expect(shellCalls("a <in >out 2>err <<<word &>all")[0]).toMatchObject({ ins: ["in"], outs: ["out", "err", "all"] });
+    // `<>` opens for writing too.
+    expect(shellCalls("printf x 1<> a; exec 3<>b; c <>d")).toMatchObject([{ argv: ["printf", "x"], ins: [], outs: ["a"] }, { ins: [], outs: ["b"] }, { ins: [], outs: ["d"] }]);
   });
 
   test("hostile input stays fast", () => {
