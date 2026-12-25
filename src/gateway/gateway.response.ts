@@ -164,21 +164,22 @@ function mapped(status: number, upstream: UpstreamError | null): { status: numbe
  * The Anthropic error for an upstream failure: `status` is the upstream HTTP status, or `NETWORK_FAILURE` when the
  * call never got an answer. `retryAfter` is the upstream `retry-after` header, copied on a 429 only.
  * The message is fixed text; upstream error text is never forwarded. `sizeRefusal` says the answer is "prompt is too
- * long", so learning and logging follow the same decision.
+ * long"; `learnable` that it is certain enough to store: a quota naming only tokens may be a used-up allowance.
  */
 export function anthropicError(
   status: number,
   upstream: UpstreamError | null,
   retryAfter?: string | null,
   size?: SizeEvidence,
-): { status: number; body: AnthropicErrorBody; headers: Record<string, string>; sizeRefusal: boolean } {
+): { status: number; body: AnthropicErrorBody; headers: Record<string, string>; sizeRefusal: boolean; learnable: boolean } {
   const headers: Record<string, string> = { "content-type": "application/json" };
   if (contextExceeded(status, upstream, size)) {
-    return { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: PROMPT_TOO_LONG } }, headers, sizeRefusal: true };
+    const learnable = status !== 429 || QUOTA_SIZE_TEXT.test(upstream?.message ?? "");
+    return { status: 400, body: { type: "error", error: { type: "invalid_request_error", message: PROMPT_TOO_LONG } }, headers, sizeRefusal: true, learnable };
   }
   const m = mapped(status, upstream);
   const message =
     status === NETWORK_FAILURE ? "OpenAI-type upstream could not be reached" : `OpenAI-type upstream answered ${status}`;
   if (m.status === 429 && retryAfter) headers["retry-after"] = retryAfter;
-  return { status: m.status, body: { type: "error", error: { type: m.type, message } }, headers, sizeRefusal: false };
+  return { status: m.status, body: { type: "error", error: { type: m.type, message } }, headers, sizeRefusal: false, learnable: false };
 }

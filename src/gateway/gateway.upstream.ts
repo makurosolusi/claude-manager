@@ -4,7 +4,7 @@ import { fetchModelIds, mapModel, modelsPrefixes, suggestModels } from "./gatewa
 import { toOpenAI, withoutImages } from "./gateway.request.ts";
 import { noteFailure } from "./gateway.failures.ts";
 import { countTokens } from "./gateway.local.ts";
-import { failPoint, learnFail, learnOk, limitKey, readLimits, realTokens, tooBig,writeLimits, type LimitsState } from "./gateway.limits.ts";
+import { failPoint, learnFail, learnOk, limitKey, readLimits, realTokens, tooBig, writeLimits, type LimitsState } from "./gateway.limits.ts";
 import { anthropicError, contextExceeded, fromOpenAI, NETWORK_FAILURE, promptTooLong, type UpstreamError } from "./gateway.response.ts";
 import { translateStream } from "./gateway.stream.ts";
 import type { AnthropicRequest, OpenAIChatRequest, OpenAIChatResponse } from "./gateway.types.ts";
@@ -121,7 +121,7 @@ export async function forward(e: ConnEntry, body: AnthropicRequest, o: { fetch: 
     const a = anthropicError(status, upstream, retryAfter, size);
     noteFailure({ entryId: e.id, at: Date.now(), kind: status === NETWORK_FAILURE ? "network" : "status", status: status === NETWORK_FAILURE ? null : status, type: a.body.error.type });
     if (limitK && a.sizeRefusal) {
-      learn((s) => learnFail(s, limitK, est, Date.now()));
+      if (a.learnable) learn((s) => learnFail(s, limitK, est, Date.now()));
       logRefusal(status, size.tokens);
     }
     return new Response(JSON.stringify(a.body), { status: a.status, headers: a.headers });

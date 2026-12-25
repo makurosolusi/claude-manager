@@ -24,6 +24,8 @@ export interface LimitsState { version: 1; limits: Record<string, LimitRecord> }
 
 /** Weight of the newest sample in the ratio average. */
 const EMA = 0.3;
+/** Only requests this big (estimated) sample the ratio: a small one is mostly fixed overhead and would inflate it. */
+const RATIO_MIN_EST = 10_000;
 /** Claude Code compacts at about 92% of its window; 85% of the fail point keeps compaction clear of it. */
 const WINDOW_SHARE = 0.85;
 /** A window is never set below this: a too-low value would compact constantly. */
@@ -68,8 +70,10 @@ export function failPoint(r: LimitRecord | undefined): { tokens: number; at: num
 export function learnOk(s: LimitsState, key: string, est: number, promptTokens: number, now: number): boolean {
   if (!num(promptTokens) || !num(est)) return false;
   const r = s.limits[key] ?? fresh(now);
-  const sample = promptTokens / est;
-  r.ratio = r.ratio === null ? sample : r.ratio * (1 - EMA) + sample * EMA;
+  if (est >= RATIO_MIN_EST) {
+    const sample = promptTokens / est;
+    r.ratio = r.ratio === null ? sample : r.ratio * (1 - EMA) + sample * EMA;
+  }
   r.okTokens = Math.max(r.okTokens ?? 0, promptTokens);
   if (!failPoint(r)) {
     r.failTokens = null;
@@ -86,7 +90,9 @@ export function learnFail(s: LimitsState, key: string, est: number, now: number)
   const r = s.limits[key] ?? fresh(now);
   const tokens = realTokens(r, est);
   if (tokens <= (r.okTokens ?? 0)) return false; // the provider has accepted this much: not a size limit
-  r.failTokens = Math.min(failPoint(r)?.tokens ?? tokens, tokens);
+  const last = failPoint(r);
+  // An older point has had its re-test: the new refusal replaces it instead of renewing its lower size.
+  r.failTokens = last && now - last.at < REFUSE_TTL_MS ? Math.min(last.tokens, tokens) : tokens;
   r.failAt = now;
   r.at = now;
   s.limits[key] = r;

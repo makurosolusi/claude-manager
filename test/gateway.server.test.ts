@@ -450,12 +450,50 @@ describe("learned size limit", () => {
     expect(readLimits().limits[key]!.failTokens).toBeNull();
   });
 
-  test("a real oversized refusal is learned, refused early and logged without upstream text", async () => {
+  test("tiny successes do not inflate the size a token quota is judged by", async () => {
+    let next = () => accept(82_000);
+    const w = world(() => next());
+    expect((await w.call(sized(82_000))).status).toBe(200);
+    next = () => accept(30); // about three times the estimate, as small requests with their fixed overhead are
+    expect((await w.call(sized(5))).status).toBe(200);
+    next = quota;
+    expect((await w.call(sized(70_000))).status).toBe(429);
+  });
+
+  test("a token-only quota on a huge request asks for compaction but is never learned", async () => {
     const lines: string[] = [];
     const warn = console.warn;
     console.warn = (line: string) => void lines.push(line);
     try {
       const w = world(() => quota());
+      expect((await w.call(sized(120_000))).status).toBe(400);
+      expect((await w.call(sized(120_000))).status).toBe(400);
+      expect(w.seen.length).toBe(2);
+      expect(routeEnv({}, w.list.entries[0]!).CLAUDE_CODE_AUTO_COMPACT_WINDOW).toBeUndefined();
+    } finally {
+      console.warn = warn;
+    }
+    expect(lines.length).toBe(2);
+    expect(lines[0]).toEndWith("known limit none");
+  });
+
+  test("a 413 at or below an accepted size is answered as too long but not learned", async () => {
+    let next = () => accept(82_000);
+    const w = world(() => next());
+    expect((await w.call(sized(82_000))).status).toBe(200);
+    next = () => new Response("", { status: 413 });
+    const r = await w.call(sized(40_000));
+    expect(r.status).toBe(400);
+    expect(JSON.stringify(await r.json())).toContain("prompt is too long");
+    expect(readLimits().limits[keyOf(w.list.entries[0]!)]!.failTokens).toBeNull();
+  });
+
+  test("a real oversized refusal is learned, refused early and logged without upstream text", async () => {
+    const lines: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => void lines.push(line);
+    try {
+      const w = world(() => Response.json({ error: { code: "insufficient_quota", message: "Request too large for this key" } }, { status: 429 }));
       expect((await w.call(sized(120_000))).status).toBe(400);
       expect((await w.call(sized(120_000))).status).toBe(400);
       expect(w.seen.length).toBe(1);

@@ -137,9 +137,17 @@ describe("anthropicError", () => {
   test("a token quota on a request bigger than any accepted one and at least 100k is a size refusal", () => {
     for (const okTokens of [null, 82_000]) {
       const e = anthropicError(429, keyTokens, null, { tokens: 100_000, okTokens });
-      expect(e).toMatchObject({ status: 400, sizeRefusal: true });
+      expect(e).toMatchObject({ status: 400, sizeRefusal: true, learnable: false });
       expect(e.body.error.message).toStartWith("prompt is too long");
     }
+  });
+
+  test.each([
+    [413, null],
+    [400, { code: "context_length_exceeded" }],
+    [429, { code: "insufficient_quota", message: "Token count over the per-request size limit" }],
+  ])("an explicit size refusal %p %o is learnable", (status, upstream) => {
+    expect(anthropicError(status, upstream)).toMatchObject({ sizeRefusal: true, learnable: true });
   });
 
   test("429 without retry-after sends no header", () => {
