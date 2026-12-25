@@ -8,6 +8,7 @@ import * as taskDrawer from "../src/web/components/tasks.drawer.tsx";
 import * as allTimeline from "../src/web/components/journey.timeline.projects.tsx";
 import * as projectTimeline from "../src/web/components/journey.timeline.view.tsx";
 import * as analytics from "../src/web/components/tasks.analytics.tsx";
+import * as toolbar from "../src/web/components/tasks.toolbar.tsx";
 import type { TimelineRow } from "../src/tasks/timeline.types.ts";
 import { TasksView } from "../src/web/components/tasks.view.tsx";
 import * as client from "../src/web/lib/tasks.client.ts";
@@ -151,8 +152,12 @@ test("Timeline: a pressed step opens the drawer with that step's history", async
   const step = bar({ id: 9, title: "A small step", state: "stuck" });
   spy = spyOn(client, "useTasks").mockImplementation(() => ({ items, counts: emptyCounts(), next: null, columnNext: {}, remotes: [], loading: false, error: null, reload() {}, loadMore() {}, loadMoreColumn() {} }));
   const inbox = spyOn(client, "useInbox").mockImplementation(() => ({ items: [], error: null, reload() {} }));
-  const chart = spyOn(allTimeline, "JourneyProjects").mockImplementation(({ onOpen }) => createElement("button", { onClick: () => onOpen!(step, { root: "/work/shop", name: "shop" }) }, "step"));
+  const chart = spyOn(allTimeline, "JourneyProjects").mockImplementation(({ onOpen, onBar }) => createElement("p", null,
+    createElement("button", { onClick: () => onOpen!(step, { root: "/work/shop", name: "shop" }) }, "step"),
+    createElement("button", { onClick: () => onBar!({ ...step, state: "done" }) }, "read")));
   const drawer = spyOn(taskDrawer, "TaskDrawer").mockImplementation(({ life }) => createElement("aside", null, life));
+  // The tiny page cannot draw the toolbar's selects, which only show off the timeline.
+  const tools = spyOn(toolbar, "TasksToolbar").mockImplementation(() => createElement("div"));
   const box = tinyBox();
   const root = createRoot(box);
   const show = (query: string) => flushSync(() => root.render(createElement(TasksView, { params: new URLSearchParams(query), root: undefined, recents, readOnly: false, global: true, roots: [] })));
@@ -164,10 +169,18 @@ test("Timeline: a pressed step opens the drawer with that step's history", async
     expect(box.textContent).toContain("Stuck");
     show("view=tasks&mode=timeline&task=T-4");
     expect(box.textContent).not.toContain("Stuck");
+    const aside = (n: Node): Node | undefined => (n.nodeName === "ASIDE" ? n : [...n.childNodes].map(aside).find(Boolean));
+    show("view=tasks&mode=timeline&task=T-9");
+    flushSync(() => press(box, "read"));
+    expect(aside(box)!.textContent).toContain("Done");
+    expect(aside(box)!.textContent).not.toContain("Stuck");
+    // Off the timeline there are no live rows to follow, so no history from an earlier look is drawn. Docs is the tab the tiny page can draw.
+    show("view=tasks&tab=docs&task=T-9");
+    expect(aside(box)!.textContent).toBe("");
   } finally {
     root.unmount();
     await Bun.sleep(20);
-    for (const mocked of [inbox, chart, drawer]) mocked.mockRestore();
+    for (const mocked of [inbox, chart, drawer, tools]) mocked.mockRestore();
     restore();
     globalThis.fetch = realFetch;
   }

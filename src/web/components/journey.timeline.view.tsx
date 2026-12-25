@@ -1,6 +1,6 @@
 // The timeline of one project: a Gantt of every request or task, so the owner sees how the work went and where it got stuck.
 // On a narrow box it is a list per day.
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { TimelineBar, TimelineKind, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
 import { GanttFrame, type GanttFrameProps } from "@/components/gantt.frame.tsx";
@@ -36,6 +36,9 @@ export interface JourneyTimelineProps {
   onAskFor?: (row: TimelineRow) => (() => void) | undefined;
   /** Given: pressing a request or a step calls it, and there is no pane. */
   onOpen?: (bar: TimelineBar) => void;
+  /** The request or step the caller has open: `onBar` is told it as each read has it. */
+  openId?: number | null;
+  onBar?: (bar: TimelineBar) => void;
   /** False: the caller draws the `RangeBar` itself. */
   bar?: false;
   /** False: the caller draws the legend and says what is not recorded, once for several timelines. */
@@ -120,6 +123,11 @@ export function paneOf(rows: readonly TimelineRow[], selected: number | null, re
   return { bar: own ? row : row.steps.find((s) => s.id === selected)!, onClose, children: own ? render?.(row) : undefined };
 }
 
+export function useOpenBar(rows: readonly TimelineRow[], { openId, onBar }: Pick<JourneyTimelineProps, "openId" | "onBar">): void {
+  const bar = openId == null ? undefined : rows.flatMap((r) => [r, ...r.steps]).find((b) => b.id === openId);
+  useEffect(() => { if (bar) onBar?.(bar); }, [bar]);
+}
+
 export function JourneyTimeline(props: JourneyTimelineProps) {
   const { project, kind, range, onRange } = props;
   const [box, narrow] = useNarrow();
@@ -137,7 +145,7 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
 
 type RowsProps = JourneyTimelineProps & { narrow: boolean; filter: RequestFilter; onFilter: (filter: RequestFilter) => void };
 
-function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, notes, narrow, filter, onFilter }: RowsProps) {
+function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, notes, narrow, filter, onFilter }: RowsProps) {
   const t = TIMELINE_WORDS();
   const words = REQUEST_WORDS();
   const now = chartNow();
@@ -150,6 +158,7 @@ function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFo
   const [selected, setSelected] = useState<number | null>(null);
   const open = useStable((bar: TimelineBar) => (onOpen ? onOpen(bar) : setSelected((id) => (id === bar.id ? null : bar.id))));
   const { page, latest, unfiltered } = read;
+  useOpenBar([...(page?.rows ?? []), ...unfiltered], { openId, onBar });
   if (!latest) return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
 
   const counts = countsOf(latest, unfiltered);

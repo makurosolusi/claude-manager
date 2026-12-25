@@ -5,6 +5,7 @@ import { GanttFrame } from "../src/web/components/gantt.frame.tsx";
 import { StateHistory } from "../src/web/components/gantt.history.tsx";
 import { GanttGroupRow, GanttTask, type GanttTaskProps } from "../src/web/components/gantt.row.tsx";
 import { PX_PER_DAY, windowOf } from "../src/web/lib/gantt.scale.ts";
+import { TABLE_DEFAULT_PX } from "../src/web/lib/gantt.table.width.ts";
 import { barText } from "../src/web/lib/journey.timeline.words.ts";
 import { timeZone } from "../src/web/lib/requests.store.ts";
 import type { TimelineRow } from "../src/tasks/timeline.types.ts";
@@ -103,6 +104,17 @@ describe("row", () => {
 
   test("the spoken bar says percent and who", () => {
     expect(barText("A", row())).toStartWith("A. Working. 66% done. By coder. ");
+  });
+
+  test("who shows at the table's default width, and leaves before status does", () => {
+    const at = (cell: string) => Number(new RegExp(`data-cell="${cell}"[^>]*class="[^"]*@min-\\[(\\d+)rem\\]`).exec(draw())![1]) * 16;
+    // The container is the table without its 1 px border.
+    expect(at("who")).toBeLessThanOrEqual(TABLE_DEFAULT_PX - 1);
+    expect(at("who")).toBeGreaterThan(at("status"));
+  });
+
+  test("a row focused by the arrow keys stops below the sticky dates", () => {
+    expect(draw()).toMatch(/data-gantt-name="true"[^>]*class="[^"]*\bscroll-mt-16\b/);
   });
 
   test("500 rows render", () => {

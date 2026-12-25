@@ -76,7 +76,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}
       </div>
       {timeline && project && (
-        <div className="flex w-full min-w-0 flex-1 flex-col">
+        <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
           {project === ALL_PROJECTS
             ? <JourneyProjects {...shared} renderDetails={(row, place) => details(row, place.root)} onAskFor={askOn} projectHref={projectHref && ((place) => projectHref(place, range))} />
             : <JourneyTimeline {...shared} project={project} renderDetails={(row) => details(row, project)} onAskFor={(row) => askOn(row)} />}

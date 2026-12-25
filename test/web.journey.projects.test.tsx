@@ -113,6 +113,40 @@ describe.each([900, 390])("all projects at %i px", (px) => {
   });
 });
 
+/** The reads of the project list and of one timeline, over a project whose history began at `knownFrom`. */
+function history(knownFrom: number): string[] {
+  const froms: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    if (url === "/api/session") return Response.json({ token: "tok" });
+    const asked = new URL(url, "http://x");
+    if (!asked.pathname.endsWith("/projects")) return Response.json({ place: { root: "/p1", name: "p" }, rows: [], next: null, knownFrom });
+    froms.push(asked.searchParams.get("from")!);
+    return Response.json({ projects: [project(1)] });
+  }) as unknown as typeof fetch;
+  return froms;
+}
+
+test("the wide chart says since when each open project's history exists", async () => {
+  width = 900;
+  history(Date.parse("2026-03-10T12:00:00Z"));
+  const box = await mount();
+  expect(box.textContent).toContain("History exists since 10 Mar.");
+});
+
+test("with every project closed, scrolling to the left edge still reads older dates", async () => {
+  width = 900;
+  const froms = history(Date.now());
+  const box = await mount();
+  press(box, "Close all");
+  await settle();
+  const before = froms.length;
+  const props = (n: Node) => Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onScroll?: () => void } | undefined;
+  props(all(box as unknown as Node, (n) => !!props(n)?.onScroll)[0]!)!.onScroll!();
+  await settle();
+  expect(froms.length).toBeGreaterThan(before);
+  expect(Number(froms.at(-1))).toBeLessThan(Number(froms[0]));
+});
+
 test("Open all and Close all reach every project and every request's steps", async () => {
   width = 900;
   const step = { id: 9, title: "A small step", state: "working", status: "todo", askedAt: 1, closedAt: null, pieces: [], marks: [], managerId: null };

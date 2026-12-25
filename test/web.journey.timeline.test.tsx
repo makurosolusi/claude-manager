@@ -258,8 +258,10 @@ describe("view", () => {
 
   test("a narrow list says the state now, and a closing the history lacks, once", async () => {
     width = 390;
-    const closed: Partial<TimelineRow> = { state: "done", status: "done", closedAt: NOW - HOUR, pieces: [piece(2, 1, "working")] };
-    serve(page({ rows: [row(1, closed), row(2, { ...closed, marks: [{ at: NOW - HOUR, kind: "finished" }] })] }));
+    // All of it on one day, whatever the time of the run: rows that cross midnight are listed under two days.
+    const noon = dayStart(NOW, timeZone(), -1) + 12 * HOUR;
+    const closed: Partial<TimelineRow> = { state: "done", status: "done", askedAt: noon - HOUR, closedAt: noon + HOUR, pieces: [{ from: noon - HOUR, to: noon, state: "working" }] };
+    serve(page({ rows: [row(1, closed), row(2, { ...closed, marks: [{ at: noon + HOUR, kind: "finished" }] })] }));
     const box = await mount();
     expect(byAttr(box, "data-state", (v) => v === "done")).toHaveLength(2);
     expect(box.textContent.split("Finished").length - 1).toBe(2);
@@ -276,6 +278,33 @@ describe("view", () => {
     expect(byAttr(box, "aria-label", (v) => v === "Colours and icons")[0]!.textContent).toBe("Not recordedWorking");
     expect(box.textContent).toContain(`History exists since ${date}.`);
     expect(byAttr(box, "data-today").length).toBe(1);
+  });
+
+  test("the moment told after scrolling uses what is current when scrolling has settled, not at the scroll", async () => {
+    serve(page());
+    const told: string[] = [];
+    const show = (name: string) => flushSync(() => root!.render(createElement(JourneyTimeline, { project: "/p", kind: "requests", range: { scale: "day", at: null }, onRange: () => told.push(name), hidePaths: true })));
+    const box = await mount({ onRange: () => told.push("before") });
+    const scroller = all(box as unknown as Node, (n) => !!(Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onScroll?: () => void } | undefined)?.onScroll)[0]!;
+    (propsOf(scroller) as { onScroll: () => void }).onScroll();
+    show("after");
+    await Bun.sleep(600);
+    expect(told).toEqual(["after"]);
+  });
+
+  test("the open line is told as it is read, on every poll", async () => {
+    let tick!: () => void;
+    const spy = spyOn(visible, "startVisiblePoll").mockImplementation((fn: () => unknown) => { tick = () => void fn(); return () => {}; });
+    try {
+      serve(page({ rows: [stepped()] }), page({ rows: [row(1, { steps: [row(9, { state: "done", closedAt: NOW })] })] }));
+      const seen: [number, string][] = [];
+      await mount({ openId: 9, onBar: (bar) => seen.push([bar.id, bar.state]) });
+      tick();
+      await settle();
+      expect(seen).toEqual([[9, "stuck"], [9, "done"]]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("Up and Down move between rows, Right and Left open and close the steps, which show only then", async () => {

@@ -6,14 +6,14 @@ import type { ProjectPlace } from "../../tasks/requests.types.ts";
 import { GanttFrame } from "@/components/gantt.frame.tsx";
 import { STATE_ICON } from "@/components/gantt.history.tsx";
 import { GanttGroupRow } from "@/components/gantt.row.tsx";
-import { chartNow, GanttLines, JourneyTimeline, Legend, paneOf, RangeBar, TimelineFailed, type GanttLinesProps, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
+import { chartNow, GanttLines, JourneyTimeline, Legend, paneOf, RangeBar, TimelineFailed, useOpenBar,type GanttLinesProps, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { countsOf, matchesRow, oldestOf, readTimelineProjects, TIMELINE_POLL_MS, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
 import { includesNow, spanOf, type Span } from "@/lib/journey.timeline.scale.ts";
-import { TIMELINE_WORDS } from "@/lib/journey.timeline.words.ts";
+import { shortDay, TIMELINE_WORDS } from "@/lib/journey.timeline.words.ts";
 import { FILTERS, type RequestFilter } from "@/lib/requests.filter.ts";
 import { timeZone } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -22,7 +22,7 @@ import { useDockRead } from "@/lib/workspace.dock.read.ts";
 /** Projects that are open before the owner has opened or closed any. */
 const OPEN_AT_START = 5;
 
-export interface JourneyProjectsProps extends Pick<JourneyTimelineProps, "kind" | "range" | "onRange" | "hidePaths"> {
+export interface JourneyProjectsProps extends Pick<JourneyTimelineProps, "kind" | "range" | "onRange" | "hidePaths" | "openId" | "onBar"> {
   renderDetails?: (row: TimelineRow, place: ProjectPlace) => ReactNode;
   /** Undefined for a row: no Ask on it. */
   onAskFor?: (row: TimelineRow, place: ProjectPlace) => (() => void) | undefined;
@@ -83,7 +83,7 @@ type ListProps = JourneyProjectsProps & { list: readonly TimelineProject[]; proj
 interface Report { rows: readonly TimelineRow[]; counts: Record<RequestFilter, number>; oldest: number }
 
 function Chart({ list, projects, view, now, older, ...props }: ListProps & { view: Span; now: number; older: (oldest: number) => void }) {
-  const { kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, projectHref } = props;
+  const { kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref } = props;
   const t = TIMELINE_WORDS();
   const [filter, setFilter] = useState<RequestFilter>("all");
   const [reports, setReports] = useState<ReadonlyMap<string, Report>>(new Map());
@@ -100,6 +100,8 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
   const all = [...reports.values()];
   const counts = Object.fromEntries(FILTERS.map((f) => [f, all.reduce((n, r) => n + r.counts[f], 0)])) as Record<RequestFilter, number>;
   const rows = all.flatMap((r) => r.rows);
+  // With no project open nothing says where history begins: then the calendar grows as far as he scrolls.
+  const oldest = () => (list.some((p) => projects.isOpen(p.place.root)) ? all.reduce((n, r) => Math.min(n, r.oldest), Infinity) : 0);
   const place = selected === null ? undefined : placeOf(selected);
   const details = place && renderDetails && ((row: TimelineRow) => renderDetails(row, place));
   return (
@@ -111,7 +113,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
         </div>
       )}
       <GanttFrame className="min-h-96 flex-1" label={t.list} unit={range.scale} onUnit={(scale) => onRange({ scale, at: range.at })}
-        view={view} at={range.at} onAt={(at) => onRange({ scale: range.scale, at })} onNearStart={() => older(all.reduce((n, r) => Math.min(n, r.oldest), Infinity))}
+        view={view} at={range.at} onAt={(at) => onRange({ scale: range.scale, at })} onNearStart={() => older(oldest())}
         now={now} hidePaths={hidePaths}
         onOpenAll={() => { projects.setAll(true); steps.setAll(true); }} onCloseAll={() => { projects.setAll(false); steps.setAll(false); }}
         footer={!list.length && <p className="text-sm text-muted-foreground">{t.empty}</p>}
@@ -129,7 +131,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
                 </>} />
               {shown && (
                 <GroupLines root={root} kind={kind} view={view} filter={filter} onReport={report} isOpen={steps.isOpen} selected={selected} now={now} from={view.from} unit={range.scale} hidePaths={hidePaths}
-                  onOpen={onOpen || renderDetails ? open : undefined} onToggle={steps.toggle}
+                  onOpen={onOpen || renderDetails ? open : undefined} onToggle={steps.toggle} openId={openId} onBar={onBar}
                   onAskFor={onAskFor && ((row) => onAskFor(row, project.place))} />
               )}
             </div>
@@ -140,7 +142,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
   );
 }
 
-type GroupProps = Omit<GanttLinesProps, "rows"> & {
+type GroupProps = Omit<GanttLinesProps, "rows"> & Pick<JourneyTimelineProps, "openId" | "onBar"> & {
   root: string;
   kind: TimelineKind;
   view: Span;
@@ -151,7 +153,7 @@ type GroupProps = Omit<GanttLinesProps, "rows"> & {
 /** A line of words or a button under a group, kept beside the table. */
 const Under = ({ children }: { children: ReactNode }) => <div className="sticky left-0 flex w-(--gantt-w) flex-col border-b p-1">{children}</div>;
 
-function GroupLines({ root, kind, view, filter, onReport, ...lines }: GroupProps) {
+function GroupLines({ root, kind, view, filter, onReport, openId, onBar, ...lines }: GroupProps) {
   const t = TIMELINE_WORDS();
   const words = REQUEST_WORDS();
   const picked = filter === "done" || filter === "cancelled" ? filter : undefined;
@@ -162,6 +164,7 @@ function GroupLines({ root, kind, view, filter, onReport, ...lines }: GroupProps
     if (latest) onReport(root, { rows, counts: countsOf(latest, unfiltered), oldest: oldestOf(latest, [...unfiltered, ...rows]) });
   }, [page, latest, unfiltered, filter]);
   useEffect(() => () => onReport(root, null), []);
+  useOpenBar([...(page?.rows ?? []), ...unfiltered], { openId, onBar });
   const nothingMore = !!latest && filter !== "all" && !picked && unfiltered.filter((r) => r.closedAt === null).length >= countsOf(latest, unfiltered).open;
   return (
     <>
@@ -171,6 +174,7 @@ function GroupLines({ root, kind, view, filter, onReport, ...lines }: GroupProps
       {page && !rows.length && <Under><p className="text-xs text-muted-foreground">{filter !== "all" || countsOf(latest!, unfiltered).all > 0 ? words.noMatch : t.empty}</p></Under>}
       {read.moreFail && <Under><TimelineFailed message={read.moreFail.message} retry={() => void read.more()} /></Under>}
       {page?.next && !nothingMore && !read.moreFail && <Under><Button type="button" size="xs" variant="outline" className="self-start" disabled={read.loading} onClick={() => void read.more()}>{read.loading ? words.loading : t.more}</Button></Under>}
+      {latest != null && latest.knownFrom !== null && <Under><p className="text-xs text-muted-foreground">{t.since(shortDay(latest.knownFrom))}</p></Under>}
     </>
   );
 }
@@ -184,7 +188,7 @@ function Sections({ list, projects, ...props }: ListProps) {
   });
 }
 
-function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, projectHref }: JourneyProjectsProps & { project: TimelineProject; open: boolean; onToggle: () => void }) {
+function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref }:JourneyProjectsProps & { project: TimelineProject; open: boolean; onToggle: () => void }) {
   const t = TIMELINE_WORDS();
   const id = useId();
   const { place, asked, finished, open: stillOpen } = project;
@@ -207,7 +211,7 @@ function Section({ project, open, onToggle, kind, range, onRange, hidePaths, ren
           <JourneyTimeline project={place.root} kind={kind} range={range} onRange={onRange} hidePaths={hidePaths} bar={false} notes={false}
             renderDetails={renderDetails && ((row) => renderDetails(row, place))}
             onAskFor={onAskFor && ((row) => onAskFor(row, place))}
-            onOpen={onOpen && ((bar) => onOpen(bar, place))} />
+            onOpen={onOpen && ((bar) => onOpen(bar, place))} openId={openId} onBar={onBar} />
         )}
       </div>
     </section>

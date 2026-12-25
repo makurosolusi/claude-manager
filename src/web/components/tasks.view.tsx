@@ -133,9 +133,11 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   const askFor = ({ managerId, chatOpen }: TimelineRow) => (managerId && chatOpen
     ? () => { if (!(tasksPlace(params) === "panel" && params.get("chat") === managerId)) location.hash = workspaceHref(undefined, managerId); }
     : undefined);
-  // The pressed bar is kept: the drawer draws its history over time.
+  // The open task's bar, as the chart last read it: the drawer draws its history over time.
   const [opened, setOpened] = useState<TimelineBar>();
-  const shared = { kind: "tasks", range, onRange, hidePaths, onAskFor: askFor, onOpen: (bar: TimelineBar) => { setOpened(bar); location.hash = taskHref(bar.id); } } as const;
+  // Off the timeline nothing reads it again, so an earlier look must not be drawn later.
+  if (!timeline && opened) setOpened(undefined);
+  const shared = { kind: "tasks", range, onRange, hidePaths, onAskFor: askFor, openId: taskId, onBar: setOpened, onOpen: (bar: TimelineBar) => { setOpened(bar); location.hash = taskHref(bar.id); } } as const;
   const projectHref = (place: { root: string }) => {
     const known = projectRoot(place.root, roots);
     return known && workspaceHref(known.id, undefined, { ...paramsOf({ ...DEFAULT_FILTERS, mode: "timeline" }), ...rangeParams(range) });
