@@ -76,7 +76,7 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
         onEdit={(p) => setEditing({ kind: "edit", id: p.id, draft: draftOf(p, p.name) })}
         onDuplicate={(p) => setEditing({ kind: "duplicate", id: p.id, draft: draftOf(p, freeName(t.copyName(p.name), names)) })}
         onDelete={(p) => void onChange(remove(p.id, p.name, p.id === data.active))} />
-      {writable && data.why && <p className="text-xs text-muted-foreground">{whyText(data, policy.config)}</p>}
+      {writable && data.why && <p className="text-xs text-muted-foreground">{whyText(data.why, policy)}</p>}
       {data.projects.length > 0 && (
         <div className="text-sm">
           <p className="font-medium">{t.projects}</p>

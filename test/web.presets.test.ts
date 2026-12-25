@@ -20,8 +20,8 @@ const data = (over: Partial<PresetsResponse> = {}): PresetsResponse => ({
   notes: [], blocked: {}, projects: [], can_apply: true, why: null, can_undo: false, etag: "e", ...over,
 });
 const policy = { protect: "off", config: null, rows: [], can_apply: true, sleep: null, etag: "e" } as PolicyResponse;
-const section = (over: Partial<PresetsResponse> = {}, writable = true) =>
-  html(createElement(PresetSection, { data: data(over), policy, writable, busy: false, error: null, onChange: async () => true }));
+const section = (over: Partial<PresetsResponse> = {}, writable = true, from: Partial<PolicyResponse> = {}) =>
+  html(createElement(PresetSection, { data: data(over), policy: { ...policy, ...from }, writable, busy: false, error: null, onChange: async () => true }));
 
 describe("preset cards", () => {
   test("a radio group with one tab stop, the active one marked in text, 44 px", () => {
@@ -47,12 +47,22 @@ describe("preset cards", () => {
     for (const s of ["Your settings", "They stay until you pick a preset", "Auto isn't available here", "Not available: Turned off by your organization.", 'aria-disabled="true"', "~/shop/.claude/settings.json", "Sessions there start in Plan."]) expect(out).toContain(s);
   });
   test("read-only and a source run offer no change; only the source run says why", () => {
-    for (const out of [section({}, false), section({ can_apply: false, why: "Needs the installed binary" })]) {
+    const source = section({ can_apply: false, why: "Needs the installed binary" }, true, { can_apply: false });
+    for (const out of [section({}, false), source]) {
       expect(out).not.toMatch(/>(?:Edit|Delete|Duplicate|Create your own preset)</);
       expect(out.match(/aria-disabled="true"/g)).toHaveLength(6);
     }
     expect(section({}, false)).not.toContain("installed binary");
-    expect(section({ can_apply: false, why: "Needs the installed binary" })).toContain("Needs the installed binary");
+    expect(source).toContain("Needs the installed binary");
+  });
+  test("an installed binary names the true reason: one project only, or not set up", () => {
+    const blocked = { can_apply: false, why: "server words" };
+    const oneProject = section(blocked, true, { config: { scope: "project" } as PolicyResponse["config"] });
+    expect(oneProject).toContain("installed in one project only");
+    expect(oneProject).not.toContain("installed binary");
+    const notSetUp = section(blocked);
+    expect(notSetUp).toContain("claude-manager is not set up yet");
+    expect(notSetUp).not.toContain("installed binary");
   });
   test("freeName never collides and stays short", () => {
     expect(freeName("Plan copy", [])).toBe("Plan copy");

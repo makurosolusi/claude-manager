@@ -151,13 +151,13 @@ export function nameProblemText(name: string, others: readonly string[]): string
   return /\p{Cc}|\//u.test(n) ? t.badName : t.takenName(n);
 }
 
-/** Why presets can't be applied: the server says whether (`data.why`), its own fields say which, in presets.api.ts' order. */
-export function whyText(data: Pick<PresetsResponse, "why" | "can_apply">, config: PolicyResponse["config"]): string | null {
-  if (!data.why) return null;
+/** Why presets can't be applied: the server says whether (`why`), the policy's fields say which, in presets.api.ts' order. The presets' `can_apply` is false for every reason; only the policy's means the installed binary. */
+export function whyText(why: PresetsResponse["why"], { can_apply, config }: Pick<PolicyResponse, "can_apply" | "config">): string | null {
+  if (!why) return null;
   const t = SAY();
-  if (!data.can_apply) return t.needsBinary;
+  if (!can_apply) return t.needsBinary;
   if (config?.scope === "project") return t.oneProject;
-  return config ? data.why : t.notSetUp;
+  return config ? why : t.notSetUp;
 }
 
 /** The label of the mode in effect; unset is said in words, a set one is Claude Code's own name. */
