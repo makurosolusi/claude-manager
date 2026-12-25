@@ -87,7 +87,7 @@ describe("each card counts the rows of its list", () => {
     const rem = (id: string, due: string): Reminder => ({ id, text: id, due, scope: "global", author: "owner", status: "open", createdAt: ISO, updatedAt: ISO });
     const c = comingOf([rem("r1", ISO), rem("r2", ISO)], [], () => undefined, NOW);
     const count = comingCount(c);
-    expect(count?.n).toBe(rows(html(ComingView, { c, now: NOW, busy: false, onDone: noop, onSnooze: noop, onMoveAll: noop }), "Reminders &amp; jobs"));
+    expect(count?.n).toBe(rows(html(ComingView, { c, now: NOW, busy: false, onDone: noop, onSnooze: noop, onMoveAll: noop }), "Reminders"));
     expect(comingMeta(c, NOW, count)).toBe("due");
     const later = comingOf([rem("r3", new Date(NOW + 3_600_000).toISOString())], [], () => undefined, NOW);
     expect(comingCount(later)).toBeUndefined();

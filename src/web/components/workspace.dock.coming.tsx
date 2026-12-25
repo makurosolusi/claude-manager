@@ -33,7 +33,7 @@ const SAY = words(
   {
     one: "thing due or running", many: "things due or running", due: "due", running: "running", nothing: "Empty", markDone: (text: string) => `Mark done: ${text}`,
     done: "Done", snoozeOf: (text: string) => `Snooze: ${text}`, snooze: "Snooze", tookLong: "Took too long", failed: "Failed", live: "Live:", runAgainOf: (text: string) => `Run again: ${text}`,
-    runAgain: "Run again", overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Reminders & jobs",
+    runAgain: "Run again", overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Reminders",
     empty: "No reminders and no scheduled jobs.", start: "start the job", takeBack: "take it back", undo: "Undo", stale: "reminders and jobs",
     nextList: "Next up", reminders: "Reminders", overdueAll: (n: number) => `${n} overdue · Move all to tomorrow`, loading: "Loading…", noReminders: "No open reminders. Ask your manager to remind you, or add one.",
     openReminders: "Open Reminders", jobs: "Scheduled jobs", noJobs: "No jobs yet. A job runs an agent on a schedule, on its own.", openSchedule: "Open Schedule",
@@ -41,7 +41,7 @@ const SAY = words(
   {
     one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Kosong", markDone: (text) => `Tandai selesai: ${text}`,
     done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
-    runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Pengingat & jadwal",
+    runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Pengingat",
     empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", takeBack: "membatalkannya", undo: "Batalkan", stale: "pengingat dan jadwal",
     nextList: "Segera", reminders: "Pengingat", overdueAll: (n) => `${fmtInt(n)} terlambat · Pindahkan semua ke besok`, loading: "Memuat…", noReminders: "Tidak ada pengingat. Minta manager mengingatkan Anda, atau tambahkan sendiri.",
     openReminders: "Buka Pengingat", jobs: "Jadwal otomatis", noJobs: "Belum ada jadwal otomatis. Jadwal menjalankan agent sendiri pada waktunya.", openSchedule: "Buka Jadwal",
@@ -246,7 +246,7 @@ const Problems = ({ s }: { s: ComingState }) => (
 export const remindAction = (onAdded: Added | undefined): CardView["action"] =>
   onAdded && { label: remindName(), icon: <Plus aria-hidden className="size-3.5" />, focus: REMIND_FIELD };
 
-/** The Reminders & jobs card: what is due or running, the next things to come, and "Remind me…". */
+/** The Reminders card: what is due or running, the next things to come, and "Remind me…". */
 export function useComingCard(on: boolean): CardView {
   const s = useComing(on);
   const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);

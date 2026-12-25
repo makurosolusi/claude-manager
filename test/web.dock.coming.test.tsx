@@ -32,7 +32,7 @@ const view = (c: ReturnType<typeof of>, onRun: ((j: JobView) => void) | undefine
 /** Visible text only. */
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
-describe("Reminders & jobs", () => {
+describe("Reminders", () => {
   test("a due reminder takes two lines, with Done and Snooze, and no word about a scope", () => {
     const out = view(of([rem("r1", at(8), "Pay the server")]));
     expect(text(out)).toMatch(/^Pay the server Overdue · 2h Done Snooze/);
@@ -110,8 +110,11 @@ describe("Remind me… in one line (W7)", () => {
     expect(line("bayar server")).toBeNull();
   });
   const card = (onAdded: (() => void) | undefined, collapsed: boolean) => renderToStaticMarkup(createElement(DockCard, {
-    id: "coming", title: "Reminders & jobs", action: remindAction(onAdded), collapsed, onToggle: noop, children: createElement(RemindLine, { onAdded: noop }),
+    id: "coming", title: "Reminders", action: remindAction(onAdded), collapsed, onToggle: noop, children: createElement(RemindLine, { onAdded: noop }),
   }));
+  test("the card's title stays on one line, cut with the full name on hover", () => {
+    expect(card(noop, true)).toContain('<span title="Reminders" class="min-w-0 truncate text-sm font-medium">Reminders</span>');
+  });
   test("the card's header has the button, open or closed, outside the line that toggles; none on a page that may not write", () => {
     for (const collapsed of [true, false]) {
       const out = card(noop, collapsed);
