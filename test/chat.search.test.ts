@@ -1,4 +1,4 @@
-import type { Database } from "bun:sqlite";
+import { Database } from "bun:sqlite";
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -8,11 +8,13 @@ import { MESSAGE_TURN_HEAD } from "../src/peers/peers.turn.text.ts";
 import { ChatIndex, chatsDbPath } from "../src/search/search.index.ts";
 import { lastSentence, LINE_MAX, lineOf } from "../src/search/search.line.ts";
 import { ChatReader } from "../src/search/search.reader.ts";
+import type { MinePage } from "../src/search/search.said.ts";
 import { startChatSearch } from "../src/search/search.service.ts";
 import type { ChatLast, ChatSearchPage } from "../src/search/search.types.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
-import { searchModule } from "../src/server/search.api.ts";
+import { MINE_PAGE, searchModule } from "../src/server/search.api.ts";
+import { replyBlock } from "../src/tasks/reply.line.ts";
 import { TOKEN_HEADER } from "../src/server/write.guard.ts";
 import { TELEGRAM_LABEL } from "../src/telegram/telegram.label.ts";
 import { useTempHome } from "./test.home.ts";
@@ -84,6 +86,36 @@ describe("what is searched", () => {
     const ix = await built();
     expect(texts(ix, "gajah")).toEqual(["rapikan gajah"]);
     expect(texts(ix, "machine")).toEqual([]);
+  });
+
+  /** A message that arrived while Claude was working: an attachment, no user line. */
+  const queued = (prompt: string, extra: object = {}): Line => ({ type: "attachment", uuid: crypto.randomUUID(), timestamp: at(), attachment: { type: "queued_command", commandMode: "prompt", prompt, ...extra } });
+
+  test("his message sent while Claude was working is in once, under the id it was sent with", async () => {
+    const sent = crypto.randomUUID();
+    const path = chat(uuid(1), [user("mulai rusa"), queued("tambah rusa di tengah", { source_uuid: sent })]);
+    const ix = await built();
+    appendFileSync(path, `${JSON.stringify({ sessionId: uuid(1), cwd: "/w/toko", ...answer("beres") })}\n`);
+    await built(ix);
+    const hits = ix.find("tengah", 5);
+    expect(hits.map((h) => [h.message, h.near, h.role])).toEqual([[sent, sent, "user"]]);
+  });
+
+  test("a queued line of a peer or of the app is not", async () => {
+    chat(uuid(1), [
+      user("mulai"),
+      queued("kancilpeer", { origin: { kind: "peer" } }),
+      queued('<agent-message from="a1">\nkancillapor\n</agent-message>'),
+      queued("<task-notification><result>kancilpekerja</result></task-notification>", { commandMode: "task-notification" }),
+      queued("[claude-manager] Reminder R-1: kancilcatatan"),
+      queued(`${MESSAGE_TURN_HEAD}T1 from Budi: kancilrahasia`),
+    ]);
+    expect(texts(await built(), "kancil")).toEqual([]);
+  });
+
+  test("a line that only names a queued command changes nothing", async () => {
+    chat(uuid(1), [user("pagi"), { type: "progress", data: { type: "queued_command" } }, answer("jawaban tapir")]);
+    expect(texts(await built(), "tapir")).toEqual(["jawaban tapir"]);
   });
 
   test("a message turn that is read in two steps stays out", async () => {
@@ -221,6 +253,22 @@ describe("following the chats", () => {
     expect(statSync(chatsDbPath()).mode & 0o777).toBe(0o600);
   });
 
+  test("an index of version 2 is thrown away and read again", async () => {
+    chat(uuid(1), [user("temukan lembu")]);
+    const old = await built();
+    old.close();
+    const db = new Database(chatsDbPath());
+    db.run("PRAGMA user_version = 2");
+    db.close();
+    const said: string[] = [];
+    const ix = ChatIndex.open(undefined, (l) => said.push(l));
+    expect(said).toEqual([expect.stringContaining("version 2")]);
+    expect(ix.complete).toBe(false);
+    expect(texts(ix, "lembu")).toEqual([]);
+    await built(ix);
+    expect(texts(ix, "lembu")).toEqual(["temukan lembu"]);
+  });
+
   test("a line longer than the limit is passed over, the next one is read", async () => {
     const big = user("raksasa");
     chat(uuid(1), [{ ...big, message: { role: "user", content: [{ type: "text", text: "raksasa" }, { type: "image", source: { type: "base64", media_type: "image/png", data: "A".repeat(40 * 1024 * 1024) } }] } }, user("sesudahnya koala")]);
@@ -297,12 +345,60 @@ describe("GET /api/search", () => {
     expect(JSON.stringify(body)).not.toContain('"/w/toko"');
   });
 
+  const mine = async (more = "", id = uuid(1)) => (await ask<MinePage>(`/api/search/mine?session=${id}${more}`)).body;
+
+  test("mine: only his messages of that chat, newest first, without the app's lines", async () => {
+    const source = { id: "msg_01", mine: false, at: null, text: "kutipan jerapah" };
+    chat(uuid(1), [
+      user("satu"),
+      answer("jawaban"),
+      user(`${replyBlock(source)}dua`),
+      user('tiga\n\n[Owner is pointing at: button "Simpan" on /x (ref a1)]'),
+      user("empat\n\n[msg 0a1b2c]"),
+    ]);
+    chat(uuid(2), [user("milik chat lain")]);
+    await ready();
+    const page = await mine();
+    expect(page.messages.map((m) => m.line)).toEqual(["empat", "tiga", "dua", "satu"]);
+    expect(page).toMatchObject({ before: null, state: "ready" });
+    expect(page.messages[0]!.at > page.messages[1]!.at).toBe(true);
+    expect((await mine("", uuid(2))).messages.map((m) => m.line)).toEqual(["milik chat lain"]);
+    expect((await mine("&q=jerapah")).messages).toEqual([]);
+  });
+
+  test("mine: older pages have no gaps or repeats, and `q` looks through the whole chat", async () => {
+    const total = MINE_PAGE * 2 + 3;
+    chat(uuid(1), Array.from({ length: total }, (_, i) => user(i === 0 ? "paling awal Jerapah" : `pesan ${i}`)));
+    await ready();
+    const seen: string[] = [];
+    let before: number | null = null;
+    do {
+      const page: MinePage = await mine(before === null ? "" : `&before=${before}`);
+      seen.push(...page.messages.map((m) => m.line));
+      before = page.before;
+    } while (before !== null);
+    expect(seen).toEqual([...Array.from({ length: total - 1 }, (_, i) => `pesan ${total - 1 - i}`), "paling awal Jerapah"]);
+    expect((await mine("&q=jerapah%20awal")).messages.map((m) => m.line)).toEqual(["paling awal Jerapah"]);
+  });
+
+  test("mine: privacy mode masks paths, and the filter does not find what is hidden", async () => {
+    chat(uuid(1), [user("buka /opt/rahasia/berkas.txt lalu cek serigala")]);
+    await ready();
+    setPrivacy(true);
+    const page = await mine("&q=serigala");
+    expect(page.messages).toHaveLength(1);
+    expect(JSON.stringify(page)).not.toContain("/opt/rahasia");
+    expect((await mine("&q=rahasia")).messages).toEqual([]);
+  });
+
   test("the owner's page only: no token, an agent and a read-only dashboard are refused, as for a transcript", async () => {
-    for (const path of ["/api/search?q=unta", `/api/search/last?session=${uuid(1)}`]) {
+    for (const path of ["/api/search?q=unta", `/api/search/last?session=${uuid(1)}`, `/api/search/mine?session=${uuid(1)}`]) {
       expect((await ask(path, {})).status).toBe(403);
       expect((await ask(path, undefined, true)).status).toBe(403);
       expect((await ask(path, undefined, false, true)).status).toBe(403);
     }
-    expect((await ask("/api/search/last?session=../x")).status).toBe(400);
+    for (const bad of ["last?session=../x", "mine?session=../x", "mine", `mine?session=${uuid(1)}&before=0`, `mine?session=${uuid(1)}&before=x`, `mine?session=${uuid(1)}&before=`]) {
+      expect((await ask(`/api/search/${bad}`)).status).toBe(400);
+    }
   });
 });

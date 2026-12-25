@@ -289,7 +289,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const starts = olderStarts.has(m.id);
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const to = answersTo(m, fates);
-        const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts,extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
         return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {

@@ -18,8 +18,8 @@ const BUSY_MS = 50;
 /** A tool call asks from its own process, where no page waits. */
 const ASK_BUSY_MS = 1000;
 const CACHE_KB = 16 * 1024;
-/** 2: a deleted chat leaves the file completely (`leaving`, `parts.left`); an index from before may hold words of one. */
-const VERSION = 2;
+/** 3: the owner's messages sent while Claude was working are in. 2: a deleted chat leaves the file completely (`leaving`, `parts.left`). */
+const VERSION = 3;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS chats (
@@ -348,6 +348,26 @@ export class ChatIndex {
     if (start.length <= PREFIX_MAX) return `"${w}"*`;
     const all = this.db.query<{ w: string }, [string, string, number]>("SELECT w FROM words WHERE w >= ? AND w < ? ORDER BY length(w) LIMIT ?").all(start, `${start}\u{10FFFF}`, EXPAND);
     return `(${[w, ...all.map((r) => r.w)].map((x) => `"${x}"`).join(" OR ")})`;
+  }
+
+  /**
+   * The owner's messages in one chat older than the row `before`, newest first: the first `limit` that `show` gives a line for.
+   * Read one by one, so a filter looks through the whole chat, not only one page of it.
+   */
+  mine(session: string, before: number | null, limit: number, show: (text: string) => string | null): { id: number; message: string; line: string }[] {
+    const read = this.db.prepare<{ id: number; message: string; text: string }, [string, number]>(
+      "SELECT id, message, text FROM said WHERE chat = (SELECT n FROM chats WHERE session = ? AND gone = 0) AND role = 'user' AND id < ? ORDER BY id DESC");
+    const out: { id: number; message: string; line: string }[] = [];
+    try {
+      for (const r of read.iterate(session, before ?? Number.MAX_SAFE_INTEGER)) {
+        const line = show(r.text);
+        if (line !== null) out.push({ id: r.id, message: r.message, line });
+        if (out.length === limit) break;
+      }
+    } finally {
+      read.finalize();
+    }
+    return out;
   }
 
   /** The last thing said in a chat. */

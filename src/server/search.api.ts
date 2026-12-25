@@ -6,8 +6,10 @@ import type { ManagerRecord } from "../host/manager.record.ts";
 import { projectLabel } from "../host/session.name.ts";
 import { isSafeSessionId } from "../managers/transcript.read.ts";
 import { timeOf, type Found } from "../search/search.index.ts";
-import { lastSentence, lineOf } from "../search/search.line.ts";
+import { fold, lastSentence, lineOf } from "../search/search.line.ts";
+import type { MinePage } from "../search/search.said.ts";
 import { askChats } from "../search/search.service.ts";
+import { stripPointing } from "../tasks/pointing.line.ts";
 import { SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_MAX_CHARS, searchWords, type ChatHit, type ChatLast, type ChatSearchPage } from "../search/search.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { sayingTitles } from "./chat.title.facts.ts";
@@ -18,10 +20,12 @@ import { errorResponse, fail } from "./workspace.http.ts";
 import { checkRead } from "./write.guard.ts";
 
 // GET /api/search: what was said in the chats, of every project or of one (`root`). GET /api/search/last: the last sentence of one chat.
-// The transcripts' own rule: the owner's page and his paired devices, never an agent. Plain text only; privacy mode masks it.
+// GET /api/search/mine: the owner's own messages of one chat. The transcripts' own rule: the owner's page and his paired devices, never an agent. Plain text only; privacy mode masks it.
 
 const BASE = "/api/search";
 const LAST = `${BASE}/last`;
+const MINE = `${BASE}/mine`;
+export const MINE_PAGE = 50;
 const BAD_REQUEST = 400;
 const NOT_ALLOWED = 405;
 /** Messages looked at per result asked for: a chat shows at most PER_CHAT of its own. */
@@ -112,14 +116,38 @@ function last(url: URL): Response {
   return Response.json(body);
 }
 
+/** `q` narrows to messages holding each of its parts, looked for in the words as shown (masked), so it reveals nothing hidden. */
+function mine(url: URL): Response {
+  const id = url.searchParams.get("session") ?? "";
+  if (!isSafeSessionId(id)) return fail(BAD_REQUEST, "invalid session id");
+  const asked = url.searchParams.get("before");
+  const before = asked === null ? null : Number(asked);
+  if (before !== null && (!Number.isSafeInteger(before) || before < 1)) return fail(BAD_REQUEST, "before: use the value of the page before");
+  const terms = (url.searchParams.get("q") ?? "").slice(0, SEARCH_MAX_CHARS).split(/\s+/).filter(Boolean).map(fold);
+  const show = (text: string): string | null => {
+    const shown = maskPaths(stripPointing(text));
+    const folded = fold(shown);
+    return shown && terms.every((t) => folded.includes(t)) ? shown : null;
+  };
+  const got = askChats((ix) => ({ rows: ix.mine(id, before, MINE_PAGE + 1, show), complete: ix.complete }));
+  const rows = got?.rows ?? [];
+  const page: MinePage = {
+    messages: rows.slice(0, MINE_PAGE).map((r) => ({ id: r.message, at: timeOf(r), line: lineOf(r.line, terms).line })),
+    before: rows.length > MINE_PAGE ? rows[MINE_PAGE - 1]!.id : null,
+    state: got?.complete ? "ready" : "reading",
+  };
+  return Response.json(page);
+}
+
 export const searchModule: ApiModule = {
-  matches: (p) => clean(p) === BASE || clean(p) === LAST,
+  matches: (p) => [BASE, LAST, MINE].includes(clean(p)),
   isWrite: () => false,
   async read(db, url, req, session) {
     const refused = refuseAgent(req) ?? checkRead(req, session);
     if (refused) return refused;
     try {
-      return clean(url.pathname) === LAST ? last(url) : await search(db, url);
+      const path = clean(url.pathname);
+      return path === LAST ? last(url) : path === MINE ? mine(url) : await search(db, url);
     } catch (err) {
       return errorResponse(err, `GET ${clean(url.pathname)}`);
     }
