@@ -70,7 +70,14 @@ export function macosConfinement(spec: ConfineSpec, command: string[]): { profil
   for (const path of named("LOCK", spec.lock ?? [])) lines.push(`(deny file-write* (subpath ${path}))`);
   for (const path of named("KEEP", spec.keep ?? [])) lines.push(`(deny file-write-unlink (literal ${path}))`);
   // The run's own proxy and nothing else: no other address, no DNS, no local socket.
-  if (spec.grant.network && spec.proxyPort) lines.push(`(allow network-outbound (remote ip4 "localhost:${Number(spec.proxyPort)}"))`);
+  if (spec.grant.network && spec.proxyPort) {
+    lines.push(
+      `(allow network-outbound (remote ip4 "localhost:${Number(spec.proxyPort)}"))`,
+      // The system's curl and openssl do not start without their settings and the public certificates.
+      '(allow file-read-metadata (literal "/private") (literal "/private/etc"))',
+      '(allow file-read* (subpath "/private/etc/ssl"))',
+    );
+  }
   const profile = lines.join("\n");
   return { profile, argv: [SANDBOX_EXEC, ...params.flatMap(([k, v]) => ["-D", `${k}=${v}`]), "-p", profile, ...command] };
 }

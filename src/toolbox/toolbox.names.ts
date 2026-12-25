@@ -11,7 +11,7 @@ export const LOCKED_NAMES = [".git", ".claude", ".claude-manager", ".husky", "CL
 
 /** Characters APFS folds onto plain letters (probed; test/toolbox.confine holds the list against the file system). */
 const FOLDS: [string, string[]][] = [
-  ["s", ["ſ"]], ["k", ["K"]], ["ss", ["ß", "ẞ"]], ["st", ["ﬅ", "ﬆ"]],
+  ["s", ["ſ"]], ["k", ["K"]],["ss", ["ß", "ẞ"]], ["st", ["ﬅ", "ﬆ"]],
   ["ff", ["ﬀ"]], ["fi", ["ﬁ"]], ["fl", ["ﬂ"]], ["ffi", ["ﬃ"]], ["ffl", ["ﬄ"]],
 ];
 

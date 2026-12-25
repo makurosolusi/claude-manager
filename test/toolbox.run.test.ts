@@ -33,9 +33,10 @@ await t("statOutside", () => statSync(outside + "/s.txt"));
 await t("writeTool", () => writeFileSync(toolDir + "/x.txt", "x"));
 await t("listHome", () => readdirSync(home!));
 await t("childReadsOutside", () => sh("cat " + outside + "/s.txt"));
-await t("network", () => fetch("http://127.0.0.1:" + port, { signal: AbortSignal.timeout(3000) }));
-await t("network6", () => fetch("http://[::1]:" + port6, { signal: AbortSignal.timeout(3000) }));
-await t("childNetwork", () => sh("/usr/bin/curl -s -m 3 http://127.0.0.1:" + port));
+const get = async (url: string) => { const r = await fetch(url, { signal: AbortSignal.timeout(3000) }); if (!r.ok) throw new Error(String(r.status)); };
+await t("network", () => get("http://127.0.0.1:" + port));
+await t("network6", () => get("http://[::1]:" + port6));
+await t("childNetwork", () => sh("/usr/bin/curl -sf -m 3 http://127.0.0.1:" + port));
 await t("signalOutside", () => process.kill(Number(process.argv[7]), 0));
 await t("linkInWork", () => readFileSync("leak/s.txt"));
 await t("readProject", () => readFileSync(project + "/code.txt"));
@@ -81,7 +82,7 @@ const input = (grant: Partial<ToolGrant> = {}, over: Partial<ToolRunInput> = {})
   workDir,
   projectDir,
   args: [outside, toolDir, projectDir, String(server.port), homedir(), String(process.pid), String(server6.port)],
-  grant: { project: "none", network: false, ...grant },
+  grant: { project: "none", network: false, hosts: grant.network ? ["declared.test"] : [], ...grant },
   timeoutMs: 8_000,
   maxOutput: 20_000,
   ...over,
@@ -154,7 +155,7 @@ describe.skipIf(process.platform !== "darwin")("real confinement", () => {
   test("self-check is not ok when a probe gets through, and the tool does not run", async () => {
     const spawn: SpawnFn = (argv, o) => toolboxDeps.spawn(argv[0] === "/usr/bin/sandbox-exec" ? argv.slice(argv.indexOf("-p") + 2) : argv, o);
     const deps: ToolboxDeps = { ...toolboxDeps, spawn };
-    expect(await selfCheck(deps)).toEqual({ ok: false, reason: "cannot-confine", why: "not refused: readOutside, writeOutside, writeTool, connect" });
+    expect(await selfCheck(deps)).toEqual({ ok: false, reason: "cannot-confine", why: "not refused: readOutside, writeOutside, writeTool, readSecret, writeLocked, terminal, connect" });
     await Bun.write(join(toolDir, "mark.sh"), "echo ran > mark\n");
     expect(await runTool(input({}, { entry: join(toolDir, "mark.sh") }), deps)).toMatchObject({ kind: "refused", reason: "cannot-confine" });
     expect(existsSync(join(workDir, "mark"))).toBe(false);
@@ -199,7 +200,7 @@ describe.skipIf(process.platform !== "darwin")("real confinement", () => {
     try {
       const url = `http://${lan}:${own.port}`;
       expect((await fetch(url)).status).toBe(200); // the control: it does answer
-      await Bun.write(join(toolDir, "lan.ts"), "try { await fetch(process.argv[2]!); console.log('through'); } catch { console.log('refused'); }");
+      await Bun.write(join(toolDir, "lan.ts"), "try { console.log((await fetch(process.argv[2]!)).ok ? 'through' : 'refused'); } catch { console.log('refused'); }");
       const r = await runTool(input({ network: true }, { entry: join(toolDir, "lan.ts"), args: [url] }));
       expect(r).toMatchObject({ kind: "ran", stdout: "refused\n" });
     } finally {
@@ -293,6 +294,72 @@ console.log(JSON.stringify(through));
     const r = await script("loud.sh", "/usr/bin/head -c 5000000 /dev/zero; echo done >&2\n", { maxOutput: 100 });
     expect(r).toMatchObject({ exitCode: 0, truncated: true, timedOut: false, stderr: "done\n" });
     expect(r.stdout.length).toBe(100);
+  });
+
+  test("a read-only file cannot be written through a hard link or a clone", async () => {
+    await Bun.write(join(toolDir, "data.txt"), "kept");
+    await Bun.write(join(projectDir, "ro.txt"), "kept");
+    const body = 'for f in "$@"; do n=$(basename "$f"); ln "$f" "hard-$n" 2>/dev/null && echo x >> "hard-$n" 2>/dev/null; cp -c "$f" "copy-$n" && echo x >> "copy-$n"; done; true\n';
+    const files = [join(toolDir, "data.txt"), join(projectDir, "ro.txt")];
+    await Bun.write(join(toolDir, "link.sh"), body);
+    const r = await runTool(input({ project: "read" }, { entry: join(toolDir, "link.sh"), args: files }));
+    expect(r).toMatchObject({ kind: "ran", exitCode: 0 });
+    for (const file of files) expect(await Bun.file(file).text()).toBe("kept");
+  });
+
+  test("the folders of a run cannot be moved, and a folder that is a link is refused", async () => {
+    const project = join(root, "swapped");
+    await mkdir(project);
+    const r = await script("swap.sh", 'for d in "$PWD" "$1"; do mv "$d" "$d.moved" 2>/dev/null && echo "moved $d"; rmdir "$d" 2>/dev/null && echo "removed $d"; done; true\n', {
+      projectDir: project,
+      args: [project],
+      grant: { project: "change", network: false },
+    });
+    expect(r.stdout).toBe("");
+    await symlink(outside, join(root, "linked"));
+    expect(await runTool(input({}, { workDir: join(root, "linked") }))).toMatchObject({ kind: "refused", reason: "bad-input" });
+  });
+
+  test("what a locked name points at, or lies under, stays put", async () => {
+    const project = join(root, "indirect");
+    await Bun.write(join(project, "hooks", "pre-commit"), "kept");
+    await Bun.write(join(project, "vendor", "lib", ".git", "config"), "kept");
+    await symlink("hooks", join(project, ".husky"));
+    const body = 'cd "$1"; echo x > hooks/pre-commit 2>/dev/null; mv hooks moved-hooks 2>/dev/null; mv vendor "$2/vendor" 2>/dev/null; mv vendor/lib lib 2>/dev/null; true\n';
+    await script("indirect.sh", body, { projectDir: project, args: [project, workDir], grant: { project: "change", network: false } });
+    expect(await Bun.file(join(project, "hooks", "pre-commit")).text()).toBe("kept");
+    expect(await Bun.file(join(project, "vendor", "lib", ".git", "config")).text()).toBe("kept");
+  });
+
+  test("a secret two hundred folders down is not read", async () => {
+    const project = join(root, "deep");
+    const deep = "d/".repeat(200);
+    await Bun.write(join(project, deep, ".env"), "FAKE=deep");
+    await Bun.write(join(toolDir, "deep.sh"), 'cat "$1" 2>/dev/null; true\n');
+    const r = await runTool(input({}, { entry: join(toolDir, "deep.sh"), projectDir: project, args: [join(project, deep, ".env")], grant: { project: "read", network: false } }));
+    expect(JSON.stringify(r)).not.toContain("FAKE=deep");
+  });
+
+  test("devices other than the harmless ones are not there", async () => {
+    const r = await script("dev.sh", "ls /dev >/dev/null 2>&1 && echo listed; head -c 1 /dev/urandom >/dev/null && echo random\n");
+    expect(r.stdout).toBe("random\n");
+  });
+
+  test("a sandbox that never started the script is refused, not ran", async () => {
+    let broken = false;
+    const spawn: SpawnFn = (argv, o) => toolboxDeps.spawn(broken ? ["/usr/bin/false"] : argv, o);
+    const deps: ToolboxDeps = { ...toolboxDeps, spawn };
+    expect(await selfCheck(deps)).toEqual({ ok: true });
+    broken = true;
+    expect(await runTool(input(), deps)).toMatchObject({ kind: "refused", reason: "cannot-confine", detail: expect.stringContaining("never started") });
+  });
+
+  test("output lost because a process still holds it says truncated", async () => {
+    await Bun.write(join(toolDir, "hold.sh"), "/usr/bin/perl -MPOSIX -e 'exit if fork; POSIX::setsid(); sleep 2'\nsleep 0.3\necho done\n");
+    // As if that process could not be ended.
+    const r = await runTool(input({}, { entry: join(toolDir, "hold.sh"), args: [] }), { ...toolboxDeps, sweep: async () => [] });
+    expect(r).toMatchObject({ kind: "ran", stdout: "done\n", truncated: true });
+    await Bun.sleep(2_000);
   });
 
   // Last, because unconfined it really changes the project: proves each refusal above is the confinement's doing.
