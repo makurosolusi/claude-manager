@@ -150,7 +150,7 @@ A toolbox tool is a versioned folder in `~/.claude-manager/toolbox`:
 ```
 
 ## Phase 3: sharing
-`toolsmith`, propose and review gate, the approval card, needs, up to three fitting tools offered to a worker at its start, unused tools archived, near-duplicates flagged.
+Detailed plan: [toolbox-phase3.md](toolbox-phase3.md). Wave 1 (toolsmith, review, needs, offer, archive) is built with sharing closed; wave 2 (sharing and the owner's yes) waits for the independent live test.
 
 ## Phase 4: product defaults and linked devices
 Do not block it now: unique ids, content hashes, no absolute paths, a device id in the history. A received tool passes the gate again.
