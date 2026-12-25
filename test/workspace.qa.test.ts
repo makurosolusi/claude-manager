@@ -69,7 +69,7 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
     const failed: HealthItem = { code: "startup-failed", severity: "error", message: "auth failed", primaryAction: { label: "Retry", verb: "recover", args: {} } };
     const over = (startup: boolean) => renderToStaticMarkup(createElement(ActiveStrips, {
       ...standStill({ health: [failed], chat: manager, startup, budget: false, sending: false, words: false, unsent: false, hostDown: false }),
-      readOnly: false, act: { busy: null, error: null, actions: {} } as never, onStand: () => {}, comingUp: false, why: null,
+      chat: SESSION, readOnly: false, act: { busy: null, error: null, actions: {} } as never, onStand: () => {}, comingUp: false, why: null,
       modeNote: null, wentOn: null, usage: null, modeError: null, onDismissModeError: () => {},
     }));
     expect(over(!!facts.startup)).toBe("");

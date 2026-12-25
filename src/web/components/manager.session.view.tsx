@@ -18,6 +18,7 @@ import { panelId, SessionTabs, tabId, useSessionTab } from "@/components/manager
 import { TeamPanel } from "@/components/manager.team.tsx";
 import { TimelinePanel } from "@/components/manager.timeline.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useClosedHealth } from "@/lib/health.closed.ts";
 import type { SessionSmart } from "@/lib/smart.client.ts";
 import { Z } from "@/lib/layers.ts";
 
@@ -67,6 +68,7 @@ export function ManagerSessionView(p: SessionViewProps) {
   const tabs = useSessionTab();
   const { tab, wide } = tabs;
   const [fill, setFill] = useState<Fill>();
+  const closed = useClosedHealth(m.id, p.health);
   const chat = useRef<HTMLDivElement>(null);
   const terminal = m.mode === "terminal";
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
@@ -107,7 +109,7 @@ export function ManagerSessionView(p: SessionViewProps) {
           {/* Strips live in this column: one arriving mid-click never moves the tabs or the panel beside it (backlog d). */}
           {p.reconnecting && <ReconnectingBanner />}
           {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
-          <HealthStrip health={p.health} readOnly={p.readOnly} busy={p.busy === "recover" || p.busy === "checkpoint"} handlers={a} />
+          <HealthStrip health={p.health.filter(closed.shows)} readOnly={p.readOnly} busy={p.busy === "recover" || p.busy === "checkpoint"} handlers={a} onClose={closed.close} />
           {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
           {p.switchBlock && !p.readOnly && <SwitchAnyway block={p.switchBlock} busy={p.busy === "mode"} onForce={(mode) => a.mode(mode, true)} />}
           <div ref={chat} data-region="chat" {...(wide ? {} : { role: "tabpanel", id: panelId("chat"), "aria-labelledby": tabId("chat") })} className={chatHidden ? "hidden" : "flex min-h-0 flex-1 flex-col"}>

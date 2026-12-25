@@ -75,7 +75,7 @@ function Page({ first, health, working }: { first: Chat; health: HealthItem[]; w
   const still = useStandStill(m as never, { s: { health: m.exit ? health : [] }, act, attach, draft, unsent, setUnsent, host: "up", settled: true } as never, facts as never);
   return (
     <div>
-      <ActiveStrips {...still} readOnly={false} act={act} modeNote={null} wentOn={null} usage={null} modeError={null} onDismissModeError={() => {}} />
+      <ActiveStrips {...still} chat="m1" readOnly={false} act={act} modeNote={null} wentOn={null} usage={null} modeError={null} onDismissModeError={() => {}} />
       <WorkspaceComposer allowQuestion onDraft={draft.type} draftKey="chat:m1" outside={still.box} working={working} onStop={() => { stops++; }} onNewChat={() => {}} meta={EMPTY_META} attach={attach} placeholder="Reply"
         onSend={(t, images, question, dictated, landed) => out.send(t, images, false, question, dictated, landed, uuidFor(unsent, t))} blockedReason={m.status === "exited" ? "This chat is stopped." : undefined} />
     </div>

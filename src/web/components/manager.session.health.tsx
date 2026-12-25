@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert } from "lucide-react";
+import { CircleAlert, CircleCheck, Info, LoaderCircle, TriangleAlert, X } from "lucide-react";
 import type { HealthItem } from "../../server/managers.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
@@ -8,6 +8,7 @@ import { runHealthAction, type HealthHandlers } from "@/lib/health.action.ts";
 import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
 import { CLAUDE_NEWEST_UNDO_VERB, CLAUDE_RECHECK_VERB, checkedText, recheckClaude, undoNewestClaude } from "@/lib/claude.version.client.ts";
 import { sayWarning } from "@/lib/host.say.ts";
+import { isClosable } from "@/lib/health.closed.ts";
 import { isLoopbackHost } from "@/components/devices.pair.tsx";
 import { words } from "../../lang/lang.ts";
 
@@ -72,6 +73,8 @@ interface Props {
   readOnly: boolean;
   busy: boolean;
   handlers: HealthHandlers;
+  /** He closes a warning that does not stop the chat; the caller keeps what is closed (health.closed.ts). */
+  onClose?: (code: string) => void;
 }
 
 /** A Claude Code warning's binary, "Last checked" and Re-check: the host reads the version again and the pushed health follows. */
@@ -87,7 +90,7 @@ function ClaudeCheck({ item, readOnly, recheck, onRecheck }: { item: HealthItem;
 }
 
 /** Health warnings under the header (spec §7.5), each with its one primary action. */
-export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
+export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props) {
   const [update, setUpdate] = useState<UpdateState>(null);
   const [recheck, setRecheck] = useState(false);
   const onRecheck = () => {
@@ -130,12 +133,17 @@ export function HealthStrip({ health, readOnly, busy, handlers }: Props) {
         return (
           <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge)}>
             <s.icon aria-hidden className="size-4 shrink-0" />
-            <span className={MESSAGE}>{text}</span>
+            <span className={MESSAGE} title={h.code === "brain-failing" && h.facts?.why ? String(h.facts.why) : undefined}>{text}</span>
             {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onRecheck} className="max-sm:min-h-11">{recheck ? t.checking : action}</Button>
               : h.primaryAction.verb === CLAUDE_NEWEST_UNDO_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onUndoNewest} className="max-sm:min-h-11">{action}</Button>
               : <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />}
+            {onClose && isClosable(h) && (
+              <Button size="sm" variant="ghost" aria-label={t.dismiss} title={t.dismiss} onClick={() => onClose(h.code)} className="size-8 p-0 max-sm:size-11">
+                <X aria-hidden />
+              </Button>
+            )}
             <ClaudeCheck item={h} readOnly={readOnly} recheck={recheck} onRecheck={onRecheck} />
           </li>
         );

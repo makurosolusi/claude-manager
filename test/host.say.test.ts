@@ -74,6 +74,7 @@ const WARNINGS: Warning[] = [
     ...health(rec(), ctx({ transcriptExists: false, vaultCopy })), ...health(rec(), ctx({ transcriptMtimeMs: OLD, vaultCopy })), ...health(rec(exit("missing-transcript")), ctx({ vaultCopy })),
   ]),
   ...health(rec(), ctx({ resumeBroken: true, brainFailure: "budget exceeded", managedBlocking: ["hooks", "permissions"] })),
+  ...["429 rate limit", "401 unauthorized"].flatMap((e) => health(rec(), ctx({ brainFailure: `brain summarizer failed: ${e}` }))),
   ...[1, 3].flatMap((his) => health(rec({ note: "n", unread: { his, said: "halo" } } as Partial<ManagerRecord>), ctx())),
   ...(["crash-loop", "crash-unsafe", "crash", "startup-failed", "host-restart", "bg-session"] as const).flatMap((r) => health(rec(exit(r)), ctx())),
   ...health(rec(exit("startup-failed", "spawn failed")), ctx()),

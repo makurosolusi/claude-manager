@@ -103,10 +103,17 @@ describe("health", () => {
     expect(CONTEXT_CHECKPOINT_PCT).toBe(80);
     expect(health(rec(), ctx({ contextPct: 99 }))).toEqual([]);
   });
-  test("brain failing offers Retry with the cause", () => {
-    const [w] = health(rec(), ctx({ brainFailure: "budget exceeded" }));
-    expect(w?.message).toBe("Brain checkpoints are failing: budget exceeded");
+  test("brain failing says it in plain words, keeps the cause as a fact, and offers Retry", () => {
+    const [w] = health(rec(), ctx({ brainFailure: "brain summarizer failed: timed out after 120000 ms" }));
+    expect(w?.message).toBe("Project memory isn't saved yet. It is tried again by itself.");
+    expect(w?.facts).toEqual({ why: "brain summarizer failed: timed out after 120000 ms", kind: "timeout" });
     expect(w?.primaryAction.label).toBe("Retry");
+  });
+  test("brain failing names a limit or a sign-in, only for the model run's own error", () => {
+    const say = (brainFailure: string) => health(rec(), ctx({ brainFailure }))[0]?.message;
+    expect(say("brain summarizer failed: API Error: 429 rate limit")).toContain("usage limit");
+    expect(say("brain summarizer failed: 401 authentication_error")).toContain("sign in");
+    expect(say("brain checkpoint -p: write failed: EACCES: permission denied")).not.toContain("sign in");
   });
   test("claude version below minimum", () => {
     const [w] = health(rec(), ctx({ claudeVersion: "2.0.9" }));
