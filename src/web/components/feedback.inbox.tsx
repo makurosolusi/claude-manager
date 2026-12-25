@@ -39,9 +39,9 @@ export function fixOf(row: FeedbackRow): { label: string; note: string } | null 
   const task = row.asked?.task;
   const sha = task?.commits[0];
   if (!task || task.status !== "done" || !sha) return null;
-  const t = FEEDBACK_INBOX_SAY();
   const short = sha.slice(0, SHORT_SHA);
-  return { label: t.fixedIn(task.id, short), note: t.fixNote(task.id, short) };
+  // The note is stored with the report, so it stays English whatever the screen's language is.
+  return { label: FEEDBACK_INBOX_SAY().fixedIn(task.id, short), note: FEEDBACK_INBOX_SAY("en").fixNote(task.id, short) };
 }
 
 /** Body, repeats and comments of one report. Every text was written by others, so it is shown as plain text only. */
