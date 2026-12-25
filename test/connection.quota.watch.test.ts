@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { ConnEntry, ConnUsage } from "../src/claude/connections.types.ts";
+import type { ConnEntry } from "../src/claude/connections.types.ts";
 import { quotaWatch, type QuotaWatchDeps } from "../src/host/connection.quota.watch.ts";
 import { memPort, tokenEntry } from "./connection.port.fixture.ts";
 
@@ -11,21 +11,22 @@ function world(entries: ConnEntry[] = [tokenEntry("a", KEY)]) {
   const port = memPort(entries);
   const w = {
     port, clock: Date.parse("2026-12-25T03:00:00Z"), used: 0, status: 200, telegramAnswer: "sent", running: new Set(["a"]),
-    calls: 0, sent: [] as string[], notices: new Map<string, string>(), backs: [] as string[], logs: [] as string[],
+    calls: 0, limit: LIMIT as number | "unlimited", upstream: null as null | { five_hour: unknown; seven_day: unknown }, sent: [] as string[], notices: new Map<string, string>(), backs: [] as string[], logs: [] as string[],
     /** Runs while the call is on its way. */
     during: undefined as (() => void) | undefined,
   };
   const fetch = (async () => {
     w.calls++;
     w.during?.();
-    return new Response(JSON.stringify({ used: w.used, limit: LIMIT }), { status: w.status });
+    const remaining = w.limit === "unlimited" ? "unlimited" : Math.max(0, w.limit - w.used);
+    return new Response(JSON.stringify({ used: w.used, limit: w.limit, remaining, upstream: w.upstream }), { status: w.status });
   }) as unknown as typeof globalThis.fetch;
   const deps: QuotaWatchDeps = {
     port, running: () => w.running, onBack: (e) => void w.backs.push(e.id), log: (l) => void w.logs.push(l), language: () => "id",
     notice: (code, message) => void (w.notices.has(code) || w.notices.set(code, message)),
     withdraw: (code) => void w.notices.delete(code),
     telegram: (title, body) => (w.sent.push(`${title}: ${body}`), w.telegramAnswer),
-    fetch, parse: (b) => b as ConnUsage, now: () => w.clock,
+    fetch, now: () => w.clock,
   };
   let watch = quotaWatch(deps);
   return {
@@ -148,6 +149,168 @@ describe("warnings", () => {
     t.w.running = new Set(["b"]);
     await t.later(0, 85);
     expect([t.w.calls, t.w.sent.length, t.w.notices.size]).toEqual([1, 1, 1]);
+  });
+});
+
+describe("the central account", () => {
+  const RESET = "2026-12-25T07:20:00.000Z";
+  const WEEK = "2026-12-28T02:00:00.000Z";
+  const up = (five: number | null, seven: number | null = null, fiveReset: string | null = RESET) => ({
+    five_hour: five === null ? null : { utilization: five, resets_at: fiveReset },
+    seven_day: seven === null ? null : { utilization: seven, resets_at: WEEK },
+  });
+  const at = (iso: string) => `${String(new Date(iso).getHours()).padStart(2, "0")}:${String(new Date(iso).getMinutes()).padStart(2, "0")}`;
+  const CODE = "central:http://proxy.invalid";
+
+  test("told once at 80% and once at 95%, also without a token quota, and it marks nothing", async () => {
+    const t = world();
+    t.w.limit = "unlimited";
+    t.w.upstream = up(82, 40);
+    await t.later(0);
+    await t.later(5);
+    expect(t.w.sent).toEqual([`Akun Claude pusat hampir penuh: Akun Claude pusat yang dipakai A sudah 82% dari batas 5 jam. Batas itu pulih sekitar jam ${at(RESET)}. Kalau penuh, chat lewat koneksi ini bisa berhenti walau kuota Anda masih ada.`]);
+    expect([...t.w.notices.keys()]).toEqual([CODE]);
+    t.w.upstream = up(96, 40);
+    await t.later(5);
+    await t.later(5);
+    expect(t.w.sent).toHaveLength(2);
+    expect(t.w.sent[1]).toContain("96%");
+    expect([t.w.port.marks.length, t.w.backs.length, t.w.port.kept.size]).toEqual([0, 0, 0]);
+  });
+
+  test("both windows at once are one message, the 7 day one with its day", async () => {
+    const t = world();
+    t.w.upstream = up(81, 96);
+    await t.later(0);
+    expect(t.w.sent).toHaveLength(1);
+    expect(t.w.sent[0]).toContain("81% dari batas 5 jam dan 96% dari batas 7 hari");
+    const day = new Date(WEEK).toLocaleDateString("id-ID", { weekday: "long", day: "numeric", month: "short" });
+    expect(t.w.sent[0]).toContain(`Batas 7 hari pulih sekitar ${day} jam ${at(WEEK)}.`);
+    expect(t.w.notices.size).toBe(1);
+  });
+
+  test("a percentage is not a fraction, and a passed or missing reset time is not said", async () => {
+    const t = world();
+    t.w.upstream = up(0.9);
+    await t.later(0);
+    expect(t.w.sent).toEqual([]);
+    t.w.upstream = up(85, null, "2026-12-25T01:00:00.000Z");
+    await t.later(5);
+    expect(t.w.sent).toHaveLength(1);
+    expect(t.w.sent[0]).not.toContain("pulih");
+  });
+
+  test("two tokens on one route are warned once; the same token on another route apart", async () => {
+    const t = world([tokenEntry("a", KEY), tokenEntry("b", "sk-test-watch-KEY-0002", { baseUrl: "http://proxy.invalid/v1" }), tokenEntry("c", KEY, { baseUrl: "http://other.invalid" })]);
+    t.w.running = new Set(["a", "b"]);
+    t.w.upstream = up(85);
+    await t.later(0);
+    await t.later(5);
+    expect([t.w.sent.length, t.w.notices.size]).toEqual([1, 1]);
+    expect(t.w.sent[0]).toContain("dipakai A dan B");
+    t.w.running = new Set(["c"]);
+    await t.later(5);
+    expect([t.w.sent.length, t.w.notices.size]).toEqual([2, 2]);
+  });
+
+  test("unknown keeps what was warned; a restart raises the notice again without a second message", async () => {
+    const t = world();
+    t.w.upstream = up(85);
+    await t.later(0);
+    for (const upstream of [null, up(null)]) {
+      t.w.upstream = upstream;
+      await t.later(5);
+    }
+    expect(t.w.port.central.get("http://proxy.invalid")!.fiveHour).toMatchObject({ pct: 85, warned: 80 });
+    t.restart();
+    t.w.upstream = up(86);
+    await t.later(5);
+    expect([t.w.sent.length, t.w.notices.get(CODE)!.includes("85%") || t.w.notices.get(CODE)!.includes("86%")]).toEqual([1, true]);
+  });
+
+  test("taken back more than 5 points under, then warned again on the next fill", async () => {
+    const t = world();
+    t.w.upstream = up(85);
+    await t.later(0);
+    t.w.upstream = up(76);
+    await t.later(1);
+    expect(t.w.notices.size).toBe(1);
+    t.w.upstream = up(50);
+    await t.later(5);
+    expect(t.w.notices.size).toBe(0);
+    t.w.upstream = up(81);
+    await t.later(5);
+    expect(t.w.sent).toHaveLength(2);
+  });
+
+  test("taken back once the window has reset, also with no new reading; the new window warns anew", async () => {
+    const t = world();
+    t.w.upstream = up(85);
+    await t.later(0);
+    t.w.running = new Set();
+    await t.later(5 * 60);
+    expect([t.w.notices.size, t.w.sent.length]).toEqual([0, 1]);
+    t.w.running = new Set(["a"]);
+    t.w.upstream = up(90, null, "2026-12-25T13:00:00.000Z");
+    await t.later(5);
+    expect([t.w.notices.size, t.w.sent.length]).toEqual([1, 2]);
+  });
+
+  test("pausing or removing the last connection of the route withdraws it", async () => {
+    for (const entries of [[tokenEntry("a", KEY, { paused: true })], []]) {
+      const t = world();
+      t.w.upstream = up(85);
+      await t.later(0);
+      t.w.port.entries = entries;
+      await t.later(1);
+      expect(t.w.notices.size).toBe(0);
+    }
+  });
+
+  test("a Telegram that refuses is tried again after ten minutes", async () => {
+    const t = world();
+    t.w.upstream = up(85);
+    t.w.telegramAnswer = "refused";
+    await t.later(0);
+    await t.later(5);
+    expect(t.w.sent).toHaveLength(1);
+    t.w.telegramAnswer = "sent";
+    await t.later(5);
+    await t.later(5);
+    expect(t.w.sent).toHaveLength(2);
+  });
+
+  test("403 is asked again after 30 minutes, 401 after six hours, 429 at the next turn and never marks", async () => {
+    for (const [status, calls] of [[403, 2], [401, 1], [429, 2]] as const) {
+      const t = world();
+      t.w.status = status;
+      await t.later(0, 100);
+      await t.later(29);
+      const early = t.w.calls;
+      if (status === 403) expect(early).toBe(1);
+      await t.later(1);
+      expect([status, t.w.calls >= calls, t.w.port.marks.length, t.w.sent.length]).toEqual([status, true, 0, 0]);
+      if (status === 401) expect(t.w.calls).toBe(1);
+    }
+  });
+});
+
+describe("the same token on another base URL", () => {
+  test("starts its own quota: the old readings and warning do not carry over", async () => {
+    const t = world();
+    await t.later(0, 85);
+    t.w.port.entries = [tokenEntry("a", KEY, { baseUrl: "http://other.invalid" })];
+    expect(t.w.port.quotaKept(t.w.port.entries[0]!)).toBeNull();
+    await t.later(1, 85);
+    expect([t.w.sent.length, t.w.notices.size]).toEqual([2, 1]);
+  });
+
+  test("unlimited takes the quota warning back", async () => {
+    const t = world();
+    await t.later(0, 85);
+    t.w.limit = "unlimited";
+    await t.later(5);
+    expect([t.w.notices.size, t.w.port.kept.size]).toEqual([0, 0]);
   });
 });
 

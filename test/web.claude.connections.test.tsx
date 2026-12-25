@@ -5,7 +5,7 @@ import type { ConnEntryView, ConnectionsView, ConnSwitchEvent } from "../src/cla
 import { ConnectionBanners } from "../src/web/components/claude.connection.tsx";
 import { ConnectionRow, priceText, type ConnRowFacts, type RowDrag } from "../src/web/components/claude.connections.row.tsx";
 import { applyDetect, ConnectionFormDialog, retype, wireOf } from "../src/web/components/claude.connections.form.tsx";
-import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, quotaText, urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
+import { bodyOf, clock, testText, expiryText, hostOf, inputsOf, lastCallText, nudge, reorder, stateChip, quotaText, centralText,urlProblem, usedByText } from "../src/web/lib/claude.connection.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { movedText, switchText } from "../src/web/lib/claude.connection.history.ts";
 
@@ -104,6 +104,18 @@ describe("connection row", () => {
     try {
       expect(quotaText(entry({ quota }), later)).toBe(`Kuota: 82% terpakai, sisa 720 rb (${day("id-ID")}, ${clock(quota.at)})`);
       expect(stateChip(entry({ quota, health }), false).text).toBe("Kuota habis");
+    } finally {
+      setCurrentLang("en");
+    }
+  });
+
+  test("central account: a quiet line only when known", () => {
+    expect(centralText(entry())).toBeNull();
+    expect(row(entry())).not.toContain("Central account");
+    expect(row(entry({ central: { fiveHour: 82, sevenDay: 40 } }))).toContain("Central account: 5 h 82%, 7 d 40%");
+    setCurrentLang("id");
+    try {
+      expect(centralText(entry({ central: { sevenDay: 40 } }))).toBe("Akun pusat: 7 hari 40%");
     } finally {
       setCurrentLang("en");
     }

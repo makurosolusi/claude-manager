@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { fingerprint } from "../src/claude/connection.fingerprint.ts";
-import { BACKOFF_MS, getCurrent, healthNow, markFailure, markOk, nextHealth, noteQuota, quotaKept, quotaRead, readState, recordResult, resultNow, setCurrent, setQuotaWarned, statePath } from "../src/claude/connections.state.ts";
+import { BACKOFF_MS, centralKept, setCentral, getCurrent,healthNow, markFailure, markOk, nextHealth, noteQuota, quotaKept, quotaRead, readState, recordResult, resultNow, setCurrent, setQuotaWarned, statePath } from "../src/claude/connections.state.ts";
 import { writeList } from "../src/claude/connection.store.ts";
 import type { ConnEntry } from "../src/claude/connections.types.ts";
 import { useTempHome } from "./test.home.ts";
@@ -31,6 +31,28 @@ describe("usage readings", () => {
     expect(quotaRead(entry(), used(90), min(2))).toBe("back");
     expect(healthNow(entry(), readState(), min(3)).status).toBe("ok");
     expect(resultNow(entry(), readState())).toBeNull(); // no "last real call" was made up
+  });
+
+  test("the same token on another base URL is another quota: no readings, warning or quota mark carry over", () => {
+    saved();
+    quotaRead(entry(), used(85), min(0));
+    setQuotaWarned(entry(), 80);
+    quotaMark();
+    const moved = { ...entry(), baseUrl: "https://other.example.test" };
+    expect(quotaKept(moved)).toBeNull();
+    expect(healthNow(moved, readState(), min(1)).status).toBe("ok");
+    expect(healthNow({ ...entry(), baseUrl: "https://proxy.example.test/v1" }, readState(), min(1)).status).toBe("exhausted");
+  });
+
+  test("the central account's windows survive a re-read of the state file; unlimited forgets the token quota", () => {
+    saved();
+    const record = { fiveHour: { pct: 85, resetsAt: null, at: NOW.toISOString(), warned: 80 as const } };
+    setCentral("https://proxy.example.test", record);
+    quotaRead(entry(), used(85), min(0));
+    quotaMark();
+    expect(quotaRead(entry(), "unlimited", min(1))).toBe("back");
+    expect(quotaKept(entry())).toBeNull();
+    expect(centralKept("https://proxy.example.test")).toEqual(record);
   });
 
   test("readings are kept every 5 minutes for 3 hours and dropped when the count falls; a 429 keeps them and the warning", () => {

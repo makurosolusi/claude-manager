@@ -4,8 +4,9 @@ import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { writeSecretFile } from "./connection.file.ts";
 import { entryFp } from "./connection.fingerprint.ts";
+import { routeOf } from "./connection.quota.ts";
 import { readList } from "./connection.store.ts";
-import type { ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnQuota, ConnQuotaRecord, ConnResult, ConnStateFile, ConnUsage, ConnWarnLevel } from "./connections.types.ts";
+import type { ConnCentralRecord, ConnEntry, ConnErrorClass, ConnFailure, ConnHealth, ConnHealthNow, ConnQuota,ConnQuotaRecord, ConnResult, ConnStateFile, ConnUsage, ConnWarnLevel } from "./connections.types.ts";
 
 // Health of each connection, `<appDir>/claude-connection.state.json`, marked only from real errors and written only by
 // the host (the one decider). A record applies only while its fingerprint equals the entry's current token: replacing a
@@ -38,8 +39,12 @@ export function readState(): ConnStateFile {
   if (o?.version !== 1 || typeof o.entries !== "object" || o.entries === null) return empty();
   const results = typeof o.results === "object" && o.results !== null ? { results: o.results } : {};
   const quotas = typeof o.quotas === "object" && o.quotas !== null ? { quotas: o.quotas } : {};
-  return { version: 1, ...(typeof o.current === "string" && o.current ? { current: o.current } : {}), entries: o.entries, ...results, ...quotas };
+  const central = typeof o.central === "object" && o.central !== null ? { central: o.central } : {};
+  return { version: 1, ...(typeof o.current === "string" && o.current ? { current: o.current } : {}), entries: o.entries, ...results, ...quotas, ...central };
 }
+
+/** A quota mark or record kept for another base URL says nothing about this one (one without a route is from before). */
+const sameRoute = (kept: { route?: string }, e: ConnEntry): boolean => kept.route === undefined || kept.route === routeOf(e);
 
 const writeState = (state: ConnStateFile) => writeSecretFile(statePath(), `${JSON.stringify(state, null, 2)}\n`);
 
@@ -58,7 +63,7 @@ export function setCurrent(id: string | null): void {
 /** The health `e` has at `now`: its record when the fingerprint matches and an exhausted `until` has not passed, else ok. */
 export function healthNow(e: ConnEntry, state: ConnStateFile, now = new Date()): ConnHealthNow {
   const h = state.entries[e.id];
-  if (!h || h.fp !== entryFp(e) || h.status === "ok") return OK;
+  if (!h || h.fp !== entryFp(e) || !sameRoute(h, e) || h.status === "ok") return OK;
   if (h.status === "exhausted" && (!h.until || Date.parse(h.until) <= now.getTime())) return OK;
   return { status: h.status, until: h.until ?? null, reason: h.reason ?? null, ...(h.quota ? { quota: true } : {}) };
 }
@@ -70,7 +75,7 @@ export function healthNow(e: ConnEntry, state: ConnStateFile, now = new Date()):
 export function nextHealth(e: ConnEntry, prev: ConnHealth | undefined, failure: ConnFailure, now = new Date()): ConnHealth | null {
   const fp = entryFp(e);
   if (fp === null) return null;
-  const same = prev?.fp === fp ? prev : undefined;
+  const same = prev?.fp === fp && sameRoute(prev, e) ? prev : undefined;
   const at = now.toISOString();
   if (failure.kind === "rejected" || failure.kind === "billing") {
     if (same?.status === "dead") return null;
@@ -84,7 +89,7 @@ export function nextHealth(e: ConnEntry, prev: ConnHealth | undefined, failure: 
   const limit: { resetsAt?: string; retryDelayMs?: number } = failure.kind === "rate_limit" ? failure : {};
   const reset = limit.resetsAt ? Date.parse(limit.resetsAt) : NaN;
   const untilMs = reset > now.getTime() ? reset : now.getTime() + Math.max(limit.retryDelayMs ?? 0, BACKOFF_MS[Math.min(strikes, BACKOFF_MS.length) - 1]!);
-  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: failure.kind, strikes, at, ...(quota ? { quota } : {}) };
+  return { fp, status: "exhausted", until: new Date(untilMs).toISOString(), reason: failure.kind, strikes, at, ...(quota ? { quota, route: routeOf(e) } : {}) };
 }
 
 /** Host only: marks `e` after a real failure. Returns the new record, or null when it was already marked. */
@@ -123,16 +128,26 @@ export function noteQuota(e: ConnEntry, quota: ConnQuota): void {
   const fp = entryFp(e);
   if (fp === null) return;
   const state = readState();
-  const prev = state.quotas?.[e.id];
-  const { readings, warned } = prev?.fp === fp ? prev : {};
-  state.quotas = { ...state.quotas, [e.id]: { ...quota, fp, ...(readings ? { readings } : {}), ...(warned ? { warned } : {}) } };
+  const { readings, warned } = quotaNow(e, state) ?? {};
+  state.quotas = { ...state.quotas, [e.id]: { ...quota, fp, route: routeOf(e), ...(readings ? { readings } : {}), ...(warned ? { warned } : {}) } };
   writeState(state);
 }
 
-/** The kept quota of `e`'s current token, or null. */
+/** The kept quota of `e`'s current token on its current route, or null. */
 export function quotaNow(e: ConnEntry, state: ConnStateFile): ConnQuotaRecord | null {
   const q = state.quotas?.[e.id];
-  return q && q.fp === entryFp(e) ? q : null;
+  return q && q.fp === entryFp(e) && sameRoute(q, e) ? q : null;
+}
+
+/** The kept central-account windows of a route, or null. */
+export const centralKept = (route: string): ConnCentralRecord | null => readState().central?.[route] ?? null;
+
+/** Host only: keeps the central-account windows of a route. No write when unchanged. */
+export function setCentral(route: string, record: ConnCentralRecord): void {
+  const state = readState();
+  if (JSON.stringify(state.central?.[route]) === JSON.stringify(record)) return;
+  state.central = { ...state.central, [route]: record };
+  writeState(state);
 }
 
 export const quotaKept = (e: ConnEntry): ConnQuotaRecord | null => quotaNow(e, readState());
@@ -158,28 +173,37 @@ export const QUOTA_LEASE_MS = 15 * 60_000;
 
 /**
  * Host only: keeps a usage reading of `e` and makes its quota mark follow what is really left, not the claimed reset:
- * "back" when a live mark ended, "held" when one is held, null otherwise.
+ * "back" when a live mark ended, "held" when one is held, null otherwise. "unlimited" forgets the kept numbers and ends
+ * the mark: there is no quota.
  */
-export function quotaRead(e: ConnEntry, q: ConnUsage, now = new Date()): "back" | "held" | null {
+export function quotaRead(e: ConnEntry, q: ConnUsage | "unlimited", now = new Date()): "back" | "held" | null {
   const fp = entryFp(e);
   if (fp === null) return null;
   const state = readState();
   const prev = quotaNow(e, state);
   const at = now.getTime();
+  const mark = state.entries[e.id];
+  const marked = mark?.quota && mark.fp === fp && sameRoute(mark, e) && mark.status === "exhausted" && mark.until ? mark : null;
+  if (q === "unlimited") {
+    const live = !!marked && Date.parse(marked.until!) > at && clearMarks(state, e, true, now);
+    if (!live && !state.quotas?.[e.id]) return null;
+    delete state.quotas?.[e.id];
+    writeState(state);
+    return live ? "back" : null;
+  }
   // A lower count is a reset or a raise: what came before says nothing about the speed now.
   const dropped = !!prev && q.used < prev.used;
   const readings = dropped ? [] : (prev?.readings ?? []).filter((r) => at - r.at <= READING_KEEP_MS);
   const last = readings.at(-1);
   if (!last || at - last.at >= READING_EVERY_MS) readings.push({ at, used: q.used });
-  state.quotas = { ...state.quotas, [e.id]: { used: q.used, limit: q.limit, inFlight: 0, resetsAt: null, at: now.toISOString(), fp, readings, ...(prev?.warned ? { warned: prev.warned } : {}) } };
-  const mark = state.entries[e.id];
+  state.quotas = { ...state.quotas, [e.id]: { used: q.used, limit: q.limit, inFlight: 0, resetsAt: null, at: now.toISOString(), fp, route: routeOf(e), readings, ...(prev?.warned ? { warned: prev.warned } : {}) } };
   const share = (q.limit - q.used) / q.limit;
   let outcome: "back" | "held" | null = null;
-  if (mark?.quota && mark.fp === fp && mark.status === "exhausted" && mark.until) {
-    const until = Date.parse(mark.until);
+  if (marked) {
+    const until = Date.parse(marked.until!);
     if (share >= QUOTA_BACK_SHARE) outcome = until > at && clearMarks(state, e, true, now) ? "back" : null;
     else if (share < QUOTA_HELD_SHARE) {
-      mark.until = new Date(Math.max(until, at + QUOTA_LEASE_MS)).toISOString();
+      marked.until = new Date(Math.max(until, at + QUOTA_LEASE_MS)).toISOString();
       outcome = "held";
     }
   }

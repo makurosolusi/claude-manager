@@ -1,4 +1,4 @@
-import type { ConnEntry, ConnQuotaReading, ConnUsage } from "./connections.types.ts";
+import type { ConnCentralReading, ConnEntry, ConnProxyUsage, ConnQuotaReading, ConnUsage, ConnWindowKey, ConnWindowReading } from "./connections.types.ts";
 
 // A proxy's own count of a token's quota, `GET {base}/v1/usage`. The token goes only into the x-api-key header, to the
 // entry's own host; no body, header or error text of the call is ever logged.
@@ -9,33 +9,70 @@ const USAGE_MAX_BYTES = 64_000;
 const FORECAST_READINGS = 3;
 const FORECAST_SPAN_MS = 30 * 60_000;
 const FORECAST_AHEAD_MS = 24 * 3_600_000;
+/** More tokens than any quota has: a bigger number is not a count. */
+const MAX_TOKENS = 1e15;
+/** A window may be reported a little over full; further out is not a percentage. */
+const MAX_UTILIZATION = 110;
 
-export type ParseUsage = (body: unknown, now: number) => ConnUsage | null;
+/** One account on one route: the base URL without a trailing slash or `/v1`. */
+export const routeOf = (e: ConnEntry): string => (e.baseUrl ?? "").replace(/\/+$/, "").replace(/\/v1$/, "");
+
+export const CENTRAL_WINDOWS: readonly ConnWindowKey[] = ["fiveHour", "sevenDay"];
+const WINDOW_MS: Record<ConnWindowKey, number> = { fiveHour: 5 * 3_600_000, sevenDay: 7 * 24 * 3_600_000 };
+
+/** A central-account reading taken at `at` still says something: its window has not reset since (or cannot be that old). */
+export const windowLive = (key: ConnWindowKey, w: ConnWindowReading & { at: string }, now: number): boolean =>
+  w.resetsAt ? Date.parse(w.resetsAt) > now : now - Date.parse(w.at) < WINDOW_MS[key];
+
+type Obj = Record<string, unknown>;
+const obj = (v: unknown): Obj | null => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Obj) : null);
+const within = (v: unknown, max: number): v is number => typeof v === "number" && v >= 0 && v <= max;
+
+function tokenQuota({ used, limit, remaining }: Obj): ConnUsage | "unlimited" | null {
+  if (!within(used, MAX_TOKENS)) return null;
+  if (limit === "unlimited") return remaining === "unlimited" ? "unlimited" : null;
+  return within(limit, MAX_TOKENS) && limit > 0 && within(remaining, MAX_TOKENS) ? { used, limit } : null;
+}
+
+function centralWindow(v: unknown): ConnWindowReading | null {
+  const { utilization, resets_at } = obj(v) ?? {};
+  if (!within(utilization, MAX_UTILIZATION)) return null;
+  return { pct: Math.min(100, utilization), resetsAt: typeof resets_at === "string" && Number.isFinite(Date.parse(resets_at)) ? resets_at : null };
+}
 
 /**
- * The only place that knows the proxy's field names. They are not known yet (docs/plans/quota-warning.md), so every
- * answer reads as unknown: nothing is shown or warned. So changes/ does not announce the warning yet; whoever writes the
- * parser adds its `.new.md` fragment (quota line in Connections, told at 80% and 95%).
+ * The only place that knows the proxy's field names. `used`, `limit` and `remaining` are tokens (input and output, without
+ * requests still running, so `used` is a lower bound); `limit` and `remaining` may be "unlimited". `upstream` is the
+ * central Claude account behind the proxy, its `utilization` in percent. The token quota's own reset time is not reliable
+ * and is not read. Whatever does not fit reads as unknown (never as 0); null when nothing at all does.
  */
-export const parseUsage: ParseUsage = () => null;
+export function parseUsage(body: unknown): ConnProxyUsage | null {
+  const o = obj(body);
+  if (!o) return null;
+  const quota = tokenQuota(o);
+  const upstream = obj(o.upstream);
+  const central: ConnCentralReading = { fiveHour: centralWindow(upstream?.five_hour), sevenDay: centralWindow(upstream?.seven_day) };
+  return quota || central.fiveHour || central.sevenDay ? { quota, central } : null;
+}
 
-/** "unsupported": this address has no usage to tell. "retry": it did not answer now. */
-export type UsageAnswer = { usage: ConnUsage } | "unsupported" | "retry";
+/**
+ * "unsupported": this address has no usage to tell (or the key is invalid). "paused": the admin paused the token (403) and
+ * can lift that. "retry": it did not answer now.
+ */
+export type UsageAnswer = { usage: ConnProxyUsage } | "unsupported" | "paused" | "retry";
 
-const usable = (u: ConnUsage): boolean => Number.isFinite(u.used) && Number.isFinite(u.limit) && u.limit > 0 && u.used >= 0;
-
-export async function fetchUsage(e: ConnEntry, o: { fetch?: typeof fetch; parse?: ParseUsage; now?: number } = {}): Promise<UsageAnswer> {
+export async function fetchUsage(e: ConnEntry, o: { fetch?: typeof fetch } = {}): Promise<UsageAnswer> {
   if (!e.token || !e.baseUrl) return "unsupported";
-  const root = e.baseUrl.replace(/\/+$/, "").replace(/\/v1$/, "");
   let res: Response;
   try {
-    res = await (o.fetch ?? fetch)(`${root}/v1/usage`, { headers: { "x-api-key": e.token }, redirect: "manual", signal: AbortSignal.timeout(USAGE_TIMEOUT_MS) });
+    res = await (o.fetch ?? fetch)(`${routeOf(e)}/v1/usage`, { headers: { "x-api-key": e.token }, redirect: "manual", signal: AbortSignal.timeout(USAGE_TIMEOUT_MS) });
   } catch {
     return "retry"; // the error text may carry the request; it is not kept or logged
   }
-  // A used-up key may be answered 429: that is no sign the address lacks a usage page.
+  // 429 here means the user is blocked for another reason: a used-up key still answers 200.
   if (res.status !== 200) {
     await res.body?.cancel().catch(() => undefined);
+    if (res.status === 403) return "paused";
     return res.status >= 500 || res.status === 429 ? "retry" : "unsupported";
   }
   let text: string | null;
@@ -46,10 +83,10 @@ export async function fetchUsage(e: ConnEntry, o: { fetch?: typeof fetch; parse?
   }
   if (text === null) return "unsupported";
   try {
-    const usage = (o.parse ?? parseUsage)(JSON.parse(text), o.now ?? Date.now());
-    return usage && usable(usage) ? { usage } : "unsupported";
+    const usage = parseUsage(JSON.parse(text));
+    return usage ? { usage } : "unsupported";
   } catch {
-    return "unsupported"; // not JSON, or a body the parser cannot take apart
+    return "unsupported"; // not JSON
   }
 }
 

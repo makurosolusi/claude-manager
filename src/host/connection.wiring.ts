@@ -141,8 +141,8 @@ export function wireConnections(reg: ManagerRegistry, o: {
   watchStore?: WatchStore; watch?: WatchDeps; reapply?: () => Promise<unknown>;
   /** Drops a `notice` again (host.wiring.ts; nothing on a node). */
   withdraw?: (code: string) => void;
-  /** test-only: the quota watch's call, answer parser and clock. */
-  quota?: Pick<QuotaWatchDeps, "fetch" | "parse" | "now">;
+  /** test-only: the quota watch's call and clock. */
+  quota?: Pick<QuotaWatchDeps, "fetch" | "now">;
 }): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();
@@ -212,6 +212,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
       guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
       later("the exhausted recheck", recheck.tick());
       later("the quota watch", quota.tick());
+      guarded("sending a refused back message again", undefined, () => alerts.retry());
       guarded("leaving paused connections", undefined, () => failover.paused()); // a chat whose shells ended without a turn
       const modelsSend = (line: string, code: string) => {
         o.notice?.(code, line, { label: "Open Models", verb: MODELS_PAGE_VERB, args: {} });
