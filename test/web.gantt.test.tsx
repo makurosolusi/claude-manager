@@ -207,6 +207,49 @@ describe("edge arrows", () => {
   });
 });
 
+describe("full screen", () => {
+  async function mount(supported: boolean) {
+    const restore = installTinyDom();
+    const page = Object.assign(document, { fullscreenEnabled: supported, fullscreenElement: null as Element | null,exitFullscreen: async () => change(null) });
+    let changed = () => {};
+    const change = (element: Element | null) =>{ page.fullscreenElement = element; flushSync(() => changed()); };
+    page.addEventListener = ((type: string, run: () => void) => { if (type === "fullscreenchange") changed = run; }) as typeof document.addEventListener;
+    Object.assign(document.documentElement, { requestFullscreen: async () => change(document.documentElement) });
+    const box = tinyBox();
+    const root = createRoot(box);
+    flushSync(() => root.render(createElement(GanttFrame, {
+      label: "Timeline", unit: "day", onUnit: () => {}, view: windowOf("day", null, NOW, timeZone()), at: null, now: NOW, hidePaths: true,
+      onOpenAll: () => {}, onCloseAll: () => {}, children: null,
+    })));
+    await Bun.sleep(20);
+    const done = async () => { root.unmount(); await Bun.sleep(20); restore(); };
+    return { box, change, done, page };
+  }
+  type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null };
+  const find = (n: Node, label: string): Node | undefined =>
+    n.getAttribute?.("aria-label") === label ? n : n.childNodes.map((c) => find(c, label)).find(Boolean);
+  const click = (node: Node) => (Object.entries(node).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onClick: () => void }).onClick();
+  const chart = (box: HTMLElement) => find(box as unknown as Node, "Timeline")!.getAttribute!("class")!;
+
+  test("the button lays the chart over the full-screen page, and leaving by Escape puts it back", async () => {
+    const m = await mount(true);
+    click(find(m.box as unknown as Node, "Full screen")!);
+    await Bun.sleep(20);
+    expect(m.page.fullscreenElement).toBe(document.documentElement);
+    expect(chart(m.box)).toContain("fixed inset-0");
+    expect(find(m.box as unknown as Node, "Exit full screen")).toBeDefined();
+    m.change(null); // the browser's own Escape
+    expect(chart(m.box)).not.toContain("fixed");
+    await m.done();
+  });
+
+  test("no button where the browser lacks full screen", async () => {
+    const m = await mount(false);
+    expect(find(m.box as unknown as Node, "Full screen")).toBeUndefined();
+    await m.done();
+  });
+});
+
 test("history lists the states and marks in words", () => {
   const html = renderToStaticMarkup(createElement(StateHistory, { now: NOW, bar: row({ marks: [{ at: NOW - DAY, kind: "decision" }] }) }));
   expect(html).toContain("Waiting for you");

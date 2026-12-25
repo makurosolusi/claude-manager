@@ -1,6 +1,6 @@
 // The Gantt's frame: toolbar, one scroll box (sticky headings and table), the divider of the table and the docked pane.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Maximize2, Minimize2, X } from "lucide-react";
 import type { TimelineBar } from "../../tasks/timeline.types.ts";
 import { GanttBackdrop, GanttHeader } from "@/components/gantt.header.tsx";
 import { StateHistory } from "@/components/gantt.history.tsx";
@@ -31,6 +31,39 @@ const BAR_AT = 0.2;
 /** How long after scrolling stops the moment at the centre is told. */
 const SETTLE_MS = 500;
 
+const warn = (what: string) => (err: Error) => console.warn(`timeline: ${what} full screen failed: ${err.message}`);
+
+/**
+ * Full screen of the whole page, with the chart laid over it: drawers, menus and notices live on the page's body, and would
+ * stay hidden if the chart alone filled the screen. The browser's own Escape leaves it.
+ */
+function useFullScreen(): { can: boolean; full: boolean; toggle: () => void } {
+  const [can, setCan] = useState(false);
+  const [full, setFull] = useState(false);
+  const mine = useRef(false);
+  useEffect(() => {
+    setCan(!!document.fullscreenEnabled);
+    const changed = () => {
+      if (!document.fullscreenElement) mine.current = false;
+      setFull(mine.current);
+    };
+    document.addEventListener("fullscreenchange", changed);
+    return () => {
+      document.removeEventListener("fullscreenchange", changed);
+      if (mine.current && document.fullscreenElement) document.exitFullscreen().catch(warn("leaving"));
+    };
+  }, []);
+  const toggle = () => {
+    if (mine.current) return void document.exitFullscreen().catch(warn("leaving"));
+    mine.current = true;
+    document.documentElement.requestFullscreen().catch((err: Error) => {
+      mine.current = false;
+      warn("entering")(err);
+    });
+  };
+  return { can, full, toggle };
+}
+
 export interface GanttFrameProps {
   /** What the chart is called to a screen reader. */
   label: string;
@@ -59,6 +92,7 @@ export interface GanttFrameProps {
 
 export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, now, hidePaths, onOpenAll, onCloseAll, children, footer, pane, className }: GanttFrameProps) {
   const t = TIMELINE_WORDS();
+  const screenful = useFullScreen();
   const scroller = useRef<HTMLDivElement>(null);
   const [box, setBox] = useState(0);
   const [asked, setAsked] = useState(TABLE_DEFAULT_PX);
@@ -184,7 +218,7 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
   const tool = "max-sm:min-h-11 max-sm:min-w-11";
   return (
     // Bounded by the window too: on pages that scroll as a whole nothing above bounds the chart.
-    <section aria-label={label} className={cn("flex max-h-[calc(100dvh-6rem)] min-h-0 min-w-0 flex-col rounded-md border bg-background", className)}>
+    <section aria-label={label} className={cn("flex max-h-[calc(100dvh-6rem)] min-h-0 min-w-0 flex-col rounded-md border bg-background", className, screenful.full && cn("fixed inset-0 max-h-none rounded-none border-0", Z.nav))}>
       <div className="flex min-w-0 flex-wrap items-center gap-1 border-b p-1">
         <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
           {UNITS.map((u) => (
@@ -197,6 +231,11 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
         <Button type="button" size="xs" variant="outline" className={tool} onClick={today}>{REQUEST_WORDS().today}</Button>
         <Button type="button" size="xs" variant="ghost" className={cn("ml-auto", tool)} onClick={onOpenAll}>{t.openAll}</Button>
         <Button type="button" size="xs" variant="ghost" className={tool} onClick={onCloseAll}>{t.closeAll}</Button>
+        {screenful.can && (
+          <Button type="button" size="xs" variant="outline" className={tool} aria-label={screenful.full ? t.exitFullScreen : t.fullScreen} title={screenful.full ? t.exitFullScreen : t.fullScreen} onClick={screenful.toggle}>
+            {screenful.full ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
+          </Button>
+        )}
       </div>
       <div className="relative flex min-h-0 min-w-0 flex-1">
         <div ref={scroller} onScroll={onScroll} className="min-h-0 min-w-0 flex-1 overflow-auto">
