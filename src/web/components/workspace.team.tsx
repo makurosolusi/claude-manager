@@ -113,9 +113,12 @@ export interface TeamProps {
   onJump?: (toolUseId: string) => void;
   /** Replaces the default 420 px popover width (the dock gives it the card's width). */
   className?: string;
-  /** In a dock card: the bots and helpers show this many a page. Without it, all of them. */
+  /** In a dock card: the bots show this many a page, the helpers `HELPERS_PAGE`. Without it, all of them. */
   pageSize?: number;
 }
+
+/** Helpers a page in a card: a helper row is about 200 px tall at 250 px wide, so five would be taller than a screen. */
+const HELPERS_PAGE = 3;
 
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
 export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, className = "w-[min(420px,calc(100vw-1rem))]", pageSize }: TeamProps) {
@@ -143,7 +146,7 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
       {workers && workers.length > 0 && (
         <details className="border-t">
           <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{t.helpers(workers.length)}</summary>
-          <LiveWorkers managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} pageSize={pageSize} />
+          <LiveWorkers managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} pageSize={pageSize && HELPERS_PAGE} />
         </details>
       )}
     </section>

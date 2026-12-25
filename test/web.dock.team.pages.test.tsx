@@ -33,9 +33,9 @@ function mount(node: React.ReactNode) {
   return { box, shown };
 }
 
-test("in the card 12 helpers show five rows a page; the counts and Stop all cover all 12", () => {
+test("in the card 12 helpers show three rows a page; the counts and Stop all cover all 12", () => {
   const p = mount(<TeamFaces {...props} workers={workers} readOnly={false} />);
-  expect(p.shown("help")).toEqual([1, 2, 3, 4, 5]);
+  expect(p.shown("help")).toEqual([1, 2, 3]);
   expect(p.box.textContent).toContain("Helpers in this chat (12)");
   expect(p.box.textContent).toContain("12 running helpers");
   // The tiny DOM has no dialog methods.

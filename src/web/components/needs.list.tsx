@@ -82,7 +82,7 @@ export function NeedsFoot({ needs, actions, readOnly }: { needs: NeedsState; act
         </div>
       ))}
       <Pager {...lines.pager} label={t.closed} className="w-full" />
-      {later > 0 &&<button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{t.later(later)}</button>}
+      {later > 0 && <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} className={`${LINE} rounded-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{t.later(later)}</button>}
       {open && later > 0 && <LaterList later={later} items={laterItems} actions={actions} readOnly={readOnly} />}
     </div>
   );
