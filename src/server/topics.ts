@@ -22,8 +22,24 @@ const PREFIXES: readonly (readonly [string, Topic])[] = [
   ["/api/tasks", "tasks"],
 ];
 
-/** Presence heartbeats an idle page keeps sending: they change nothing a page reads, so they must not make it read. */
-const QUIET_WRITES: ReadonlySet<string> = new Set(["/api/voice/seen", "/api/update/hold"]);
+/**
+ * Writes that repeat in normal use and change nothing a `useApi` page reads, so they must not make it read.
+ * Speech use they record shows on the usage card with the next sync.
+ */
+const QUIET_WRITES: ReadonlySet<string> = new Set([
+  "/api/voice/seen", "/api/voice/stop", "/api/voice/test", "/api/voice/preview",
+  "/api/speech/transcribe", "/api/speech/check", "/api/speech/preview", "/api/speech/try/listen", "/api/speech/try/speak",
+  "/api/speech/try/realtime", "/api/speech/try/realtime/check",
+  "/api/browser/video/act", "/api/browser/video/stream", "/api/browser/video/stream/answer", "/api/browser/video/stats",
+  "/api/people-chat/files", "/api/peers/post", "/api/peers/open", "/api/peers/refresh",
+  "/api/since/seen", "/api/files/reveal", "/api/update/hold",
+]);
+/** The same, for paths that carry an id. */
+const QUIET_PATTERNS: readonly RegExp[] = [
+  /^\/api\/recordings(\/\w{8,32}\/(parts|state|retry))?$/,
+  /^\/api\/notes\/\w{8,32}$/,
+  /^\/api\/people-chat\/[^/]+\/(send|read)$/,
+];
 
 export function topicOf(path: string): Topic {
   return PREFIXES.find(([p]) => path === p || path.startsWith(`${p}/`))?.[1] ?? "other";
@@ -42,7 +58,7 @@ export function bump(t: Topic): void {
 /** After a write that succeeded. A path without a topic of its own may have changed anything. */
 export function bumpWrite(path: string): void {
   const clean = path.replace(/\/+$/, "");
-  if (QUIET_WRITES.has(clean)) return;
+  if (QUIET_WRITES.has(clean) || QUIET_PATTERNS.some((re) => re.test(clean))) return;
   const own = topicOf(clean);
   for (const t of own === "other" ? TOPICS : [own, "other" as const]) bump(t);
 }

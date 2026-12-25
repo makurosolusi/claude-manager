@@ -159,7 +159,7 @@ bump(t: Topic): void
 versions(): { boot: string; v: Record<Topic, number> }
 // ServerFrame (managers.types.ts:159) gains { type: "changed"; boot; v }
 ```
-- Bump in `recordSync` and after a successful `mod.write` (`dashboard.api.ts:140`), so `api.routes.ts` is untouched. A write bumps its own topic and "other"; a write to a path without a topic bumps all; presence heartbeats bump nothing.
+- Bump in `recordSync` and after a successful `mod.write` (`dashboard.api.ts:140`), so `api.routes.ts` is untouched. A write bumps its own topic and "other"; a write to a path without a topic bumps all; writes that repeat in normal use and change nothing a page reads (presence, speech, recording parts, note autosave, video, chat) bump nothing.
 - A sync with a change bumps all but "config". The tick also checks `config.json` (bumps all) and `host/state.json` (all but "config") for writes by other processes.
 - Tests: frame after `ready`; one frame per burst; failed write bumps nothing. Undo: revert; old clients ignore the frame (check in `managers.socket.ts`).
 

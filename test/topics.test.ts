@@ -50,6 +50,13 @@ test("a write bumps its own topic and other; an unknown path may have changed an
   expect(await bumped(() => bumpWrite("/api/update/hold"))).toEqual([]);
 });
 
+test("repeating writes bump nothing; settings writes beside them still do", async () => {
+  const quiet = ["/api/speech/transcribe", "/api/voice/stop", "/api/recordings", "/api/recordings/abcdef0123/parts", "/api/notes/abcdef0123", "/api/people-chat/dev1/read", "/api/browser/video/stats", "/api/since/seen"];
+  for (const p of quiet) expect([p, await bumped(() => bumpWrite(p))]).toEqual([p, []]);
+  const loud = ["/api/voice/settings", "/api/voice/key", "/api/speech/order", "/api/speech/choice", "/api/people-chat/settings", "/api/peers/name", "/api/browser/video", "/api/browser/sessions/b-1/navigate", "/api/notes/abcdef0123/promote"];
+  for (const p of loud) expect([p, await bumped(() => bumpWrite(p))]).toEqual([p, [...TOPICS]]);
+});
+
 test("a successful write through the API bumps, a refused one bumps nothing", async () => {
   const put = (token: string) =>
     handleRequest(

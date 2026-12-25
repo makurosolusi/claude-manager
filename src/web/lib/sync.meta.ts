@@ -76,7 +76,7 @@ export function startSync(
   const poll = async () => {
     const mine = ++asked;
     try {
-      const meta = await getJson<DashboardMeta & { topics?: Versions }>(META_PATH, {}, ctrl.signal);
+      const meta = await getJson<DashboardMeta>(META_PATH, {}, ctrl.signal);
       if (mine < applied) return; // a later request already answered
       applied = mine;
       const before = tracker.version;

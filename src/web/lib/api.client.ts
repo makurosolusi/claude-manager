@@ -65,7 +65,7 @@ export function isUnchanged(url: string): boolean {
   if (!server || !then || then.boot !== server.boot) return false;
   const topic = topicOf(url.split("?", 1)[0]!);
   // "other" has no list of sources, so any change counts for it.
-  return topic === "other" ? !topicsDiffer(then, server) :then.v[topic] === server.v[topic];
+  return topic === "other" ? !topicsDiffer(then, server) : then.v[topic] === server.v[topic];
 }
 
 /** GETs a dashboard API path and parses JSON; non-2xx responses throw with the server's `{error}` message. */
@@ -160,7 +160,7 @@ export function skipsRead(last: { key: string; tick: number } | undefined, key: 
   return held?.data !== undefined && !held.error && !held.restored && isUnchanged(url);
 }
 
-/** Fetches `path` whenever it, `query`, or `tick` changes(stale-while-revalidate): a refresh of the same resource (identity ignores the sliding `since`) keeps the old data silently; a new query on the same endpoint keeps it flagged `stale` until the new data lands; another endpoint drops it. The data is shared (api.store.ts), so a resource read before shows at once. A `null` path skips the fetch. */
+/** Fetches `path` whenever it, `query`, or `tick` changes (stale-while-revalidate): a refresh of the same resource (identity ignores the sliding `since`) keeps the old data silently; a new query on the same endpoint keeps it flagged `stale` until the new data lands; another endpoint drops it. The data is shared (api.store.ts), so a resource read before shows at once. A `null` path skips the fetch. */
 export function useApi<T>(path: string | null, query: Query = {}, tick = 0): ApiState<T> {
   const url = path === null ? "" : withQuery(path, query);
   const key = identityOf(url);
