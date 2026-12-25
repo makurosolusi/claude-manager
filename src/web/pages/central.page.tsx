@@ -145,7 +145,8 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
           )
           : <CentralWaiting rows={rows} failure={failure} readOnly={readOnly} onRetry={retry} />}
       </div>
-      {id && detailsOf === id && <LazyChatDetails id={id} onClose={() => setDetailsOf(null)} />}
+      {/* A Central taken off the list has no chat to stand here: the Workspace does, and coming back starts a new one. */}
+      {id && detailsOf === id && <LazyChatDetails id={id} onClose={() => setDetailsOf(null)} onForgot={() => { location.hash = workspaceHref(root?.id); }} />}
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
     </WorkspaceFrame>
   );
