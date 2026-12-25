@@ -1,1 +1,1 @@
-**The Managers page says things plainly.** A manager's side panel now gives the same reason and restore button as the list, and a stopped background service, the page trail and the menu use clear words. [Open Managers](#/managers)
+**The Managers page says things plainly.** A manager's side panel now gives the same reason and restore button as the list, and a stopped background service, the page trail and the menu use clear words. Live sessions and Work overview read fully in your language, and the saved managers table fits a smaller window. [Open Managers](#/managers)

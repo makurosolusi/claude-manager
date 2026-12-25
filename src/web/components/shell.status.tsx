@@ -10,7 +10,7 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    host: { checking: "Background service checking", up: "Background service running", down: "Background service down", stopped: "Background service stopped", error: "Background service error" },
+    host: { checking: "Checking background service", up: "Background service running", down: "Background service down", stopped: "Background service stopped", error: "Background service error" },
     short: { checking: "Checking", up: "Running", down: "Down", stopped: "Stopped", error: "Error" },
     sync: { failed: "Sync failed", stalled: "Sync stalled" }, syncShort: { failed: "Failed", stalled: "Stalled" }, open: "Open managers",
   },

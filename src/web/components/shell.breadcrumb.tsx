@@ -24,7 +24,7 @@ export function Breadcrumb({ path, range, version }: { path: string; range: Rang
         {items.map((c, i) => {
           const last = i === items.length - 1;
           return (
-            <li key={c.path ?? c.label}className={cn("flex min-w-0 items-center gap-1.5", !last && "max-sm:hidden")}>
+            <li key={c.path ?? c.label} className={cn("flex min-w-0 items-center gap-1.5", !last && "max-sm:hidden")}>
               {c.path && !last ? (
                 <a href={hashHref(c.path, { range: rangeParam(range) })} className="rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{c.label}</a>
               ) : (
