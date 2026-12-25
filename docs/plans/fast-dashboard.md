@@ -56,6 +56,8 @@ Files: `test/app.assets.proof.test.ts` (new; F7 replaces it).
 
 Test: `bun test test/app.assets.proof.test.ts`. If (a) fails: use `src/web/main.tsx` as entry and write the HTML ourselves.
 
+Result (25 Dec, macOS, Bun 1.4.2, not the pinned 1.4.5): (a)-(d) hold. The script is one 4.5 MB chunk (gzip 1.47 MB, br 1.11 MB) until F8 splits the pages; CSS is 277 KB (gzip 39 KB); `minChunkSize: 16384` changes nothing yet. Largest scripts: react-dom 208 KB, tailwind-merge 30 KB, `settings.registry.ts` 23 KB.
+
 ### F1 Shared store (installable alone)
 Files: `src/web/lib/api.store.ts` (new), `src/web/lib/api.client.ts`, `test/api.store.test.ts` (new).
 ```ts
