@@ -1,4 +1,5 @@
 import { useLayoutEffect } from "react";
+import { CLAUDE_TABS } from "./claude.params.ts";
 import { hashHref, type ParamValue } from "./hash.route.ts";
 
 /** `#/settings` opens the General section; `#/settings/<id>` opens another. */
@@ -11,26 +12,31 @@ export const REFOCUS_EVENT = "settings:refocus";
 export const settingsHref = (section?: string, params: Record<string, ParamValue> = {}): string =>
   hashHref(section ? `${SETTINGS_PATH}/${section}` : SETTINGS_PATH, params);
 
-const withParams = (section: string, params: URLSearchParams, drop?: string): string => {
+const moved = (path: string, params: URLSearchParams, drop?: string): string => {
   const p = new URLSearchParams(params);
   if (drop) p.delete(drop);
-  return `#${SETTINGS_PATH}/${section}${p.size ? `?${p}` : ""}`;
+  return `#${path}${p.size ? `?${p}` : ""}`;
 };
+const toSection = (section: string, params: URLSearchParams, drop?: string): string => moved(`${SETTINGS_PATH}/${section}`, params, drop);
 
 /**
- * Where an old address lives in Settings now, params kept; null when `path` is not an old settings address.
+ * Where an old address lives now (mostly in Settings), params kept; null when `path` is not an old address.
  * `#/policy/activity|decisions` go to Logs instead: app.routes.tsx matches them before this.
  */
 export function settingsRedirect(path: string, params: URLSearchParams): string | null {
-  if (path === "/policy" || path.startsWith("/policy/")) return withParams("protection", params);
-  if (path === "/managers/budget") return withParams("budget", params);
-  if (path === "/settings/access" || path === "/settings/service") return withParams("system", params);
-  if (path === "/claude")return withParams("claude-code", params);
-  if (path === "/market" && params.get("tab") === "markets") return withParams("market", params, "tab");
+  if (path === "/policy" || path.startsWith("/policy/")) return toSection("protection", params);
+  if (path === "/managers/budget") return toSection("budget", params);
+  if (path === "/settings/access" || path === "/settings/service") return toSection("system", params);
+  if (path === "/claude" || path === "/settings/claude") return toSection("claude-code", params);
+  const claudeTab = CLAUDE_TABS.find((t) => path === `/claude/${t.id}`)?.id;
+  if (claudeTab) return toSection("claude-code", new URLSearchParams([...params, ["tab", claudeTab]]));
+  if (path === "/market" && params.get("tab") === "markets") return toSection("market", params, "tab");
+  if (path === "/brain") return moved("/memory", params);
+  if (path === "/chat") return moved("/workspace", params);
   return null;
 }
 
-/** Replaces an old address with its Settings one, so Back skips the old entry. */
+/** Replaces an old address with its new one, so Back skips the old entry. */
 export function SettingsRedirect({ to }: { to: string }) {
   useLayoutEffect(() => { location.replace(to); }, [to]); // before paint: useHashRoute picks the new address up in the same draw
   return null;

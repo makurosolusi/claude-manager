@@ -80,6 +80,15 @@ describe("toolbox store", () => {
     expect(listVersions("count-lines")).toEqual([]);
   });
 
+  test("a tool with network names its hosts: plain names, optional port", () => {
+    const m = input().manifest;
+    const write = (hosts: string[], network = true) => writeVersion(input({ manifest: { ...m, reach: { ...m.reach, network, hosts } } }));
+    for (const hosts of [[], ["*"], ["*.example.com"], ["127.0.0.1"], ["[::1]"], ["a.example.com", "10.0.0.1:80"], ["example.com:0"], ["https://example.com"]])
+      expect(() => write(hosts)).toThrow("reach.hosts");
+    expect(listVersions("count-lines")).toEqual([]);
+    expect(write(["example.com", "api.example.com:8443"]).version).toBe(1);
+  });
+
   test("the scrub refuses a secret and names the file, not the value", () => {
     const fake = `ghp_${"a1B2".repeat(9)}`;
     let message = "";
