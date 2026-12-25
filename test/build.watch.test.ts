@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
 import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
@@ -182,6 +182,118 @@ describe("BuildWatch", () => {
     expect(watch.state.banner).toBe(false);
     box.now += IDLE_MS;
     expect(watch.trySafe()).toBe(true);
+  });
+});
+
+describe("BuildWatch: a page's code did not load", () => {
+  /** The same tab after its reload: the same storage and server, a new watcher that has read its build. */
+  async function reloaded(env: BuildEnv) {
+    const watch = new BuildWatch(env);
+    await watch.check();
+    return watch;
+  }
+
+  test("server up at a safe moment: one reload, no new-version claim, and none again for the same build", async () => {
+    const { box, env, watch } = fake();
+    await watch.check();
+    box.hidden = true;
+    await watch.missing();
+    expect(box.reloads).toBe(1);
+    expect(watch.state).toEqual({ loaded: "3.28.1+a", next: null, banner: false });
+    const after = await reloaded(env);
+    await after.missing();
+    expect(after.trySafe()).toBe(false);
+    expect(box.reloads).toBe(1);
+  });
+
+  test("server down: no reload and no banner", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.hidden = true;
+    box.fail = true;
+    await watch.missing();
+    expect(watch.trySafe()).toBe(false);
+    expect(watch.state.banner).toBe(false);
+    expect(box.reloads).toBe(0);
+  });
+
+  test("typing or a busy voice makes the reload wait", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.editing = true;
+    watch.activity(true);
+    box.now += IDLE_MS;
+    await watch.missing();
+    expect(box.reloads).toBe(0);
+    box.editing = false;
+    box.voice = true;
+    expect(watch.trySafe()).toBe(false);
+    box.voice = false;
+    box.now += IDLE_MS;
+    expect(watch.trySafe()).toBe(true);
+    expect(box.reloads).toBe(1);
+  });
+
+  test("with a new build pending, one reload serves both causes and coming back does not reload again", async () => {
+    const { box, env, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    await watch.check();
+    await watch.missing();
+    expect(watch.state).toEqual({ loaded: "3.28.1+a", next: "3.28.1+b", banner: true });
+    box.now += IDLE_MS;
+    expect(watch.trySafe()).toBe(true);
+    const after = await reloaded(env);
+    box.hidden = true;
+    await after.missing(); // the same build's page fails again: its one missing-page reload was the one above
+    await after.check();
+    expect(box.reloads).toBe(1);
+  });
+
+  test("a new build first seen by a missing page shows the banner and reloads once", async () => {
+    const { box, mem, watch } = fake();
+    await watch.check();
+    box.build = "3.28.1+b";
+    await watch.missing();
+    expect(watch.state.banner).toBe(true);
+    box.hidden = true;
+    expect(watch.trySafe()).toBe(true);
+    expect(mem.get(RELOADED_KEY)).toBe("3.28.1+b");
+    expect(box.reloads).toBe(1);
+  });
+
+  test("retry reloads when the server answers, else returns false", async () => {
+    const { box, watch } = fake();
+    box.fail = true;
+    expect(await watch.retry()).toBe(false);
+    expect(box.reloads).toBe(0);
+    box.fail = false;
+    expect(await watch.retry()).toBe(true);
+    expect(box.reloads).toBe(1);
+  });
+
+  const blocked = (): never => { throw new Error("storage is blocked"); };
+  test.each([
+    ["no storage", null],
+    ["storage that throws", { getItem: blocked, setItem: blocked, removeItem: blocked }],
+    ["storage that only reads", { getItem: () => null, setItem: blocked, removeItem: blocked }],
+  ] as const)("%s: no automatic reload, nothing throws, the owner's Reload still works", async (_name, storage) => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { box, watch } = fake({ storage });
+      box.hidden = true;
+      expect(takeScroll(storage, "#/a")).toBeNull();
+      await watch.check();
+      await watch.missing();
+      box.build = "3.28.1+b";
+      await watch.check();
+      expect(watch.trySafe()).toBe(false);
+      expect(box.reloads).toBe(0);
+      watch.reloadNow();
+      expect(box.reloads).toBe(1);
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 

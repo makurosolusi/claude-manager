@@ -141,7 +141,7 @@ Files: `src/web/lib/lazy.page.tsx` (new), `src/web/app.routes.tsx`, `src/web/lib
 lazyPage<P>(name: string, load: () => Promise<ComponentType<P>>): ComponentType<P> & { preload(): Promise<void> }
 ```
 - Keeps `el.type.name`, which these tests check, and renders synchronously once loaded. The landing page stays static. Other pages preload at low priority after first paint.
-- A missing chunk in an old tab reloads once through the `build.watch.ts` guard.
+- A missing chunk in an old tab reloads once per server build, at the safe moment `build.watch.ts` defines, with its own mark beside the new-version one. No automatic reload when sessionStorage can't keep the mark.
 - `memory.page.tsx` is only imported, not edited.
 - Built: first load 1,017 KB gzip / 778 KB br (from 1,505 / 1,144). Open: the rest of the entry is the Workspace and the shell's own parts.
 - Risk: a brief blank on a very early click. Undo: static imports again.

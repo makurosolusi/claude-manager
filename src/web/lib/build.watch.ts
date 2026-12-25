@@ -22,8 +22,8 @@ export const SAFE_CHECK_MS = 5_000;
 export const RELOADED_KEY = "cm.build.reloadedFor";
 /** sessionStorage: the hash route and scroll position to come back to after the reload. */
 export const SCROLL_KEY = "cm.build.scroll";
-/** Marks the pending reload for a page whose code did not load, so it gets its own one automatic reload per build. */
-const MISSING = "#missing";
+/** sessionStorage: the server's build this tab already reloaded on because a page's code did not load. */
+export const MISSING_KEY = "cm.build.missingFor";
 const PROBE_KEY = "cm.build.probe";
 const SCROLL_RETRIES_MS = [0, 300, 1000];
 const ACTIVITY = ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const;
@@ -52,6 +52,8 @@ export class BuildWatch {
   state: BuildState = { loaded: null, next: null, banner: false };
   private lastActivity: number;
   private lastKey = -Infinity;
+  /** The server's build when a page's code did not load: a reload is wanted, whether or not that build is new. */
+  private missingFor: string | null = null;
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly env: BuildEnv) { this.lastActivity = env.now(); }
@@ -98,7 +100,9 @@ export class BuildWatch {
   async missing(): Promise<void> {
     const key = await this.serverBuild();
     if (key === null) return;
-    this.set({ next: key + MISSING, banner: true });
+    const { loaded, next } = this.state;
+    if (loaded !== null && key !== loaded && key !== next) this.set({ next: key, banner: true }); // the banner claims a new version only then
+    this.missingFor = key;
     this.trySafe();
   }
 
@@ -109,12 +113,15 @@ export class BuildWatch {
     return true;
   }
 
-  /** Without storage that keeps the mark, a reload for a missing page could repeat for ever. */
-  private canRemember(): boolean {
+  /** A cause this tab has not reloaded for yet. Without storage that keeps the mark a reload could repeat for ever: none then. */
+  private due(): boolean {
+    const { storage } = this.env;
+    const { next } = this.state;
+    if (!storage) return false;
     try {
-      this.env.storage?.setItem(PROBE_KEY, "1");
-      this.env.storage?.removeItem(PROBE_KEY);
-      return this.env.storage !== null;
+      storage.setItem(PROBE_KEY, "1");
+      storage.removeItem(PROBE_KEY);
+      return (next !== null && storage.getItem(RELOADED_KEY) !== next) || (this.missingFor !== null && storage.getItem(MISSING_KEY) !== this.missingFor);
     } catch (err) {
       console.warn(`build: storage can't remember a reload: ${(err as Error).message}`);
       return false;
@@ -131,11 +138,9 @@ export class BuildWatch {
     return this.env.hidden() || (!typing && now - this.lastActivity >= IDLE_MS);
   }
 
-  /** Reloads for a pending build when it is safe and this tab has not reloaded for that build already; returns whether it did. */
+  /** Reloads for a pending build or missing page when it is safe and this tab has not reloaded for it already; returns whether it did. */
   trySafe(): boolean {
-    const next = this.state.next;
-    if (!next || this.env.storage?.getItem(RELOADED_KEY) === next || !this.safe()) return false;
-    if (next.endsWith(MISSING) && !this.canRemember()) return false;
+    if ((this.state.next === null && this.missingFor === null) || !this.safe() || !this.due()) return false;
     this.reloadNow();
     return true;
   }
@@ -144,6 +149,7 @@ export class BuildWatch {
   reloadNow(): void {
     try {
       if (this.state.next) this.env.storage?.setItem(RELOADED_KEY, this.state.next);
+      if (this.missingFor) this.env.storage?.setItem(MISSING_KEY, this.missingFor);
       this.env.storage?.setItem(SCROLL_KEY, JSON.stringify({ hash: this.env.hash(), y: this.env.scrollY() }));
     } catch (err) {
       console.warn(`build: remembering the reload failed: ${(err as Error).message}`); // storage full or blocked: reload anyway
@@ -157,14 +163,14 @@ export class BuildWatch {
 
 /** The scroll position saved before a reload for this same hash route, consumed once; null when there is none. */
 export function takeScroll(storage: BuildEnv["storage"], hash: string): number | null {
-  const raw = storage?.getItem(SCROLL_KEY);
-  if (!raw) return null;
-  storage?.removeItem(SCROLL_KEY);
   try {
+    const raw = storage?.getItem(SCROLL_KEY);
+    if (!raw) return null;
+    storage?.removeItem(SCROLL_KEY);
     const saved = JSON.parse(raw) as { hash?: unknown; y?: unknown };
     return saved.hash === hash && typeof saved.y === "number" ? saved.y : null;
   } catch {
-    return null; // a damaged entry is simply dropped
+    return null; // a damaged entry or blocked storage: the scroll position is simply dropped
   }
 }
 
