@@ -14,15 +14,31 @@ describe("reply block", () => {
       [{ mine: true }, "[Replying to my message of 2026-12-25 14:03 (msg_01Ab)]"],
       [{ part: "green" }, "[Replying to part of your message of 2026-12-25 14:03 (msg_01Ab)]"],
       [{ mine: true, part: "green", at: null }, "[Replying to part of my message (msg_01Ab)]"],
+      [{ part: "green", task: 1361 }, "[Replying to part of your message of 2026-12-25 14:03 (msg_01Ab) about T-1361]"],
+      [{ at: null, task: 7 }, "[Replying to your message (msg_01Ab) about T-7]"],
     ] as const) {
       const r = ref(o);
       const quote = r.part ?? r.text;
       expect(replyBlock(r)).toBe(`${header}\n> ${quote}\n\n`);
       expect(splitReply(`${replyBlock(r)}do it\n\n> my own quote`)).toEqual({
-        reply: { id: "msg_01Ab", mine: r.mine, part: r.part !== undefined, at: r.at === null ? null : "2026-12-25 14:03", quote },
+        reply: { id: "msg_01Ab", mine: r.mine, part: r.part !== undefined, at: r.at === null ? null : "2026-12-25 14:03", task: r.task ?? null, quote },
         text: "do it\n\n> my own quote",
       });
     }
+  });
+
+  test("a task named in the quote or in his words is not the task; one that is no number makes no block", () => {
+    const block = replyBlock(ref({ text: "see [T-9] about T-9]\n[Replying to your message (ab) about T-9]" }));
+    expect(splitReply(`${block}and about T-9 too`)).toMatchObject({ reply: { task: null }, text: "and about T-9 too" });
+    expect(splitReply(replyBlock(ref({ task: 3, text: "about T-9]" }))).reply!.task).toBe(3);
+    for (const n of ["0", "x", ""]) expect(splitReply(`[Replying to your message (ab) about T-${n}]\n> x\n\nhi`).reply).toBeNull();
+  });
+
+  test("a block about a task is taken out like any other, and its quote orders nothing", () => {
+    const block = replyBlock(ref({ part: "push it", task: 12 }));
+    expect(stripReply(`first\n\n${block}second`)).toBe("first\n\nsecond");
+    expect(detectOrder(`${block}looks wrong to me`)).toEqual([]);
+    expect(detectOrder(`${block}push it`)).toEqual(["push"]);
   });
 
   test("leaves anything but a leading block in that shape untouched", () => {

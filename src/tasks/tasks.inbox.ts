@@ -2,9 +2,11 @@ import type { Database } from "bun:sqlite";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
-import { stripReply } from "./reply.line.ts";
+import { stripPointing } from "./pointing.line.ts";
+import { splitReply, stripReply } from "./reply.line.ts";
 import { holdOf } from "./tasks.decide.ts";
 import { bestContained } from "./tasks.link.ts";
+import { repliedTask, replyOn, withdrawReply } from "./tasks.reply.ts";
 import { addHistory, applyStep, getTask, listTasks, runsOf, setLabel, setOrigin, shownProjects, updateFields, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import type { MessageTask } from "./tasks.verbs.types.ts";
@@ -50,15 +52,20 @@ export interface CaptureArgs { managerId: string; project: string; cwd: string; 
 /** `tasks.capture`: stores an owner message unless a skip rule or the message uuid (already captured) says no. */
 export function capture(db: Database, a: CaptureArgs, now: number): { captured: boolean; id?: number } {
   if (skipsInbox(a.text, a.question)) return { captured: false };
+  const about = repliedTask(db, a.project, a.text);
+  if (about && replyOn(db, about.id, a.uuid) === "withdrawn") return { captured: false }; // told again after he took it back
   const row = db.query<{ id: number }, [string, string, string, string, string, string, number]>(`INSERT INTO task_inbox (manager_id, project, cwd, channel, msg_uuid, text, at)
     VALUES (?,?,?,?,?,?,?) ON CONFLICT(msg_uuid) DO NOTHING RETURNING id`)
     .get(a.managerId, a.project, a.cwd, a.channel, a.uuid, a.text.trim().slice(0, INBOX_TEXT_MAX), now);
   return row ? { captured: true, id: row.id } : { captured: false };
 }
 
-/** Drops the row of a message its owner took back, unless somebody filed it already. True when it went. */
-export const uncapture = (db: Database, managerId: string, uuid: string): boolean =>
-  db.run("DELETE FROM task_inbox WHERE msg_uuid = ? AND manager_id = ? AND state = 'open'", [uuid, managerId]).changes > 0;
+/** Drops the row of a message its owner took back, unless somebody filed it already, and says so on the task it replied to. True when the row went. */
+export function uncapture(db: Database, managerId: string, uuid: string, now = Date.now()): boolean {
+  const gone = db.run("DELETE FROM task_inbox WHERE msg_uuid = ? AND manager_id = ? AND state = 'open'", [uuid, managerId]).changes > 0;
+  withdrawReply(db, uuid, now);
+  return gone;
+}
 
 /** Inbox rows, oldest first; `state` defaults to open. */
 export function listInbox(db: Database, a: { managerId?: string; project?: string; state?: InboxState; limit?: number; visible?: boolean }): InboxItem[] {
@@ -187,6 +194,12 @@ function openRows(db: Database, ids: unknown, action: FileArgs["action"]): Inbox
   return rows.sort((a, b) => a.id - b.id);
 }
 
+/** His words on the task they are merged into; a reply about it stands there already (`noteReply`). */
+function mergedComment(db: Database, id: number, rows: readonly InboxItem[], by: string, now: number): void {
+  const fresh = rows.filter((r) => replyOn(db, id, r.msgUuid) === null);
+  if (fresh.length) addHistory(db, id, { kind: "comment", new: fresh.map((r) => r.text).join("\n\n").slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, by, now);
+}
+
 /** `tasks.file`: files open rows as a new task (409 + the task when it repeats an open one), a merge, a question, or a drop. */
 export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: Task | null; label?: string; kept?: true } {
   if (typeof a.by !== "string" || !a.by) throw new CliError("by must be set");
@@ -209,7 +222,7 @@ export function fileRows(d: FileDeps, a: FileArgs): { state: InboxState; task: T
     if (into.project !== first.project) throw new CliError(`${taskRef(into.id)} belongs to another project; merge only within the request's project`);
     if (!OPEN_STATUSES.includes(into.status)) throw conflict(`${taskRef(into.id)} is ${into.status}; file a new task instead`, TARGET_CLOSED);
     d.db.transaction(() => {
-      addHistory(d.db, into.id, { kind: "comment", new: text.slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, a.by, now);
+      mergedComment(d.db, into.id, rows, a.by, now);
       if (label) setLabel(d.db, into.id, label);
       close("merged", into.id);
     }).immediate();
@@ -257,7 +270,7 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
     if (title) renameRequest(d.db, { id: target.id, title, by: a.by }, now);
     if (label) setLabel(d.db, target.id, label);
     const moved = rows.filter((r) => r.taskId !== target.id);
-    if (moved.length) addHistory(d.db, target.id, { kind: "comment", new: moved.map((r) => r.text).join("\n\n").slice(0, TASK_COMMENT_MAX), why: "owner request merged" }, a.by, now);
+    mergedComment(d.db, target.id, moved, a.by, now);
     for (const r of rows) {
       d.db.run("UPDATE task_inbox SET state = ?, task_id = ?, filed_at = ?, filed_by = ? WHERE id = ?", [r.taskId === target.id ? "filed" : "merged", target.id, now, a.by, r.id]);
     }
@@ -278,10 +291,16 @@ function refile(d: FileDeps, rows: InboxItem[], a: FileArgs): { state: InboxStat
   return { state: merge ? "merged" : "filed", task, ...(named ? { label: named } : {}), ...(kept ? { kept } : {}) };
 }
 
+/** A row on one line; a reply to one task's part is "about T-n" and his own words, so the quote does not use up the room. */
+function inboxLine(text: string): string {
+  const task = splitReply(text).reply?.task;
+  return (task ? `about ${taskRef(task)}: ${stripPointing(text)}` : text).replace(/\s+/g, " ").slice(0, 160);
+}
+
 /** The note a manager gets about its unfiled requests. */
 export const nudgeNote = (rows: readonly InboxItem[]): string =>
   `[claude-manager] ${rows.length} owner request(s) are not filed yet. File each one (new task, merge into an open task, or question):\n` +
-  rows.map((r) => `#${r.id}: ${r.text.replace(/\s+/g, " ").slice(0, 160)}`).join("\n");
+  rows.map((r) => `#${r.id}: ${inboxLine(r.text)}`).join("\n");
 
 /** After a failed note to a manager, wait this long before the next try; the last step repeats. */
 export const NUDGE_BACKOFF_MS: readonly number[] = [10_000, 60_000, 5 * 60_000];

@@ -4,6 +4,7 @@ import { redactSecrets } from "../policy/secret.redact.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { stripPointing } from "./pointing.line.ts";
 import { cutWords, fileRows } from "./tasks.inbox.ts";
+import { repliedTask } from "./tasks.reply.ts";
 import { addHistory, setOrigin, upsertTask } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
 import { OPEN_STATUSES, REQUEST_TITLE_MAX, TASK_COMMENT_MAX } from "./tasks.types.ts";
@@ -79,7 +80,8 @@ function fileableBefore(d: AutofileDeps, managerId: string, live: ReadonlySet<st
 function file(d: AutofileDeps, r: Row): void {
   const fileDeps = { db: d.db, now: d.now, ...(d.originOf ? { originOf: d.originOf } : {}) };
   if (!own(r.text) || isPlainQuestion(r.text)) return void fileRows(fileDeps, { ids: [r.id], action: "question", by: HOST_FILER });
-  const into = duplicateOf(d.db, r.project, r.text);
+  const about = repliedTask(d.db, r.project, r.text);
+  const into = about && OPEN_STATUSES.includes(about.status) ? about.id : duplicateOf(d.db, r.project, r.text);
   if (into !== null) return void fileRows(fileDeps, { ids: [r.id], action: "merge", into, by: HOST_FILER });
   d.db.transaction(() => {
     if (!d.db.query("SELECT 1 FROM task_inbox WHERE id = ? AND state = 'open'").get(r.id)) return;

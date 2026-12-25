@@ -13,10 +13,12 @@ export interface ReplyRef {
   text: string;
   /** The selected words, when he replies to a part only. */
   part?: string;
+  /** Number of the request his answer is about: the one the part, or the whole message, reports on. */
+  task?: number;
 }
 
 /** A block as read back from a sent message; `at` is the owner's local time as written ("2026-12-25 14:03"). */
-export interface Reply { id: string; mine: boolean; part: boolean; at: string | null; quote: string }
+export interface Reply { id: string; mine: boolean; part: boolean; at: string | null; task: number | null; quote: string }
 
 const WHOLE_MAX = 280;
 const PART_MAX = 1000;
@@ -24,7 +26,7 @@ const QUOTE_LINES_MAX = 6;
 
 const ID = "[A-Za-z0-9_-]{1,80}";
 const ID_ONLY = new RegExp(`^${ID}$`);
-const HEADER = `\\[Replying to (part of )?(your|my) message(?: of (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}))? \\((${ID})\\)\\]`;
+const HEADER = `\\[Replying to (part of )?(your|my) message(?: of (\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}))? \\((${ID})\\)(?: about T-([1-9]\\d{0,8}))?\\]`;
 const LEADING = new RegExp(`^\\s*${HEADER}((?:\\n> [^\\n]*)+)(?:\\s*$|\\n\\n)`);
 const ANYWHERE = new RegExp(`^${HEADER}(?:\\n>[^\\n]*)*$`, "gm");
 const HEADER_LIKE = /^[\s>]*\[Replying to (?:part of )?(?:your|my) message\b/i;
@@ -55,7 +57,7 @@ export function splitReply(text: string): { reply: Reply | null; text: string } 
   const bare = stripRef(text);
   const m = LEADING.exec(bare);
   if (!m) return { reply: null, text: bare };
-  const reply = { id: m[4]!, mine: m[2] === "my", part: !!m[1], at: m[3] ?? null, quote: m[5]!.slice(1).replace(/^> /gm, "") };
+  const reply = { id: m[4]!, mine: m[2] === "my", part: !!m[1], at: m[3] ?? null, task: m[5] ? Number(m[5]) : null, quote: m[6]!.slice(1).replace(/^> /gm, "") };
   return { reply, text: bare.slice(m[0].length) };
 }
 
@@ -82,7 +84,7 @@ function when(at: string | null): string {
 /** The block to put directly in front of his words: it ends with the blank line. */
 export function replyBlock(r: ReplyRef): string {
   if (!ID_ONLY.test(r.id)) throw new Error(`replyBlock: message id ${JSON.stringify(r.id.slice(0, 80))} cannot be written into a reply`);
-  const header = `[Replying to ${r.part === undefined ? "" : "part of "}${r.mine ? "my" : "your"} message${when(r.at)} (${r.id})]`;
+  const header = `[Replying to ${r.part === undefined ? "" : "part of "}${r.mine ? "my" : "your"} message${when(r.at)} (${r.id})${r.task === undefined ? "" : ` about T-${r.task}`}]`;
   const lines = quoted(r.part ?? r.text, r.part === undefined ? WHOLE_MAX : PART_MAX);
   return `${header}\n${lines.map((l) => `> ${l}`).join("\n")}\n\n`;
 }

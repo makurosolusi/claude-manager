@@ -24,6 +24,7 @@ import { indexDocs } from "./tasks.docs.ts";
 import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
 import { usualSamples } from "./tasks.usual.ts";
 import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, renameVerb, tasksByMessage } from "./tasks.inbox.ts";
+import { noteReply } from "./tasks.reply.ts";
 import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
 import type { TypedArgs } from "./questions.host.ts";
 import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
@@ -257,6 +258,8 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       if (a.channel !== "web" && a.channel !== "telegram" && a.channel !== "backfill") throw new CliError("channel must be web, telegram or backfill");
       const { uuid, text, channel } = a;
       if (channel !== "backfill") ownerSaid(db, m.id, now()); // also what the inbox skips: an answer before it is no longer the last word
+      guarded(`writing the reply ${uuid} on its task`, () => noteReply(db, { project: m.projectKey, uuid, text, channel }, now()));
+      tellChanged();
       const res = capture(db,{ managerId: m.id, project: m.projectKey, cwd: m.cwd, uuid, text, channel, question: a.question === true }, now());
       if (res.captured && channel !== "backfill") guarded(`telling that the owner message ${uuid} is noted`, () => d.onChanged?.([m.id])); // no history row yet, so tellChanged would not
       if (channel !== "backfill") guarded(`reading the owner message ${uuid} of manager ${m.id}`, () => d.onOwnerText?.({ managerId: m.id, uuid, text, channel }));
