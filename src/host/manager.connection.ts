@@ -11,6 +11,7 @@ import type { Env, ConnectionsPort } from "./connections.port.ts";
 import type { ManagerRecord, ManagerStatus, TurnError } from "./host.types.ts";
 import { RegistryCondense } from "./host.condense.ts";
 import type { LiveChild as Live, ModLaunch, TermLive } from "./manager.types.ts";
+import { KEPT_WAITS } from "./turn.error.classify.ts";
 
 // The registry layer for the owner's Claude connections. A child gets its connection in its env at spawn and keeps it
 // for life, so every spawn picks one here (`connEnv`, stamped on the record as `conn`), and a change reaches a running
@@ -106,6 +107,26 @@ export abstract class RegistryConnection extends RegistryCondense {
     if (!port || !rec || !port.list().entries.length) return true;
     const avoid = this.visionAvoidRec(rec);
     return !!port.pick(this.now(), avoid ? { avoid } : undefined).entry;
+  }
+
+  /** Nothing can be sent to `id` now: its child's connection is paused, or it has none and needs a spawn that would find none. */
+  connectionHeld(id: string): boolean {
+    if (!this.childRunning(id)) return !this.connectionUsable(id);
+    const conn = this.state.managers.find((m) => m.id === id)?.conn?.id;
+    return !!this.connections?.list().entries.find((e) => e.id === conn)?.paused; // only marked: it may still answer
+  }
+
+  /** A chat keeps a message that waits for a connection: worth an early look at exhausted entries (connection.recheck.ts). */
+  keptWaiting(): boolean {
+    return this.state.managers.some((m) => this.keepsRefused(m.id) && !this.repairOf(m.id)!.gaveUp && !this.connectionUsable(m.id));
+  }
+
+  /** Takes the "waits for a connection" line off `id`'s chat, if it stands. No turn ended, so `lastTurnOk` stays. */
+  dropWaiting(id: string): void {
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (rec?.lastError?.message !== KEPT_WAITS) return;
+    delete rec.lastError;
+    this.setStatus(rec, rec.status, true);
   }
 
   /** A chat with no child that a pause leaves without any connection: his messages wait in line until one is usable. */

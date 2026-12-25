@@ -199,7 +199,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
     later("the return to a higher connection", returnUp(port, reg, entry, { notify: o.notify, log: o.log, announce: announceReturn }));
     later("the vision check", refreshCaps(port, capsStore, { log: o.log }));
   };
-  const recheck = new ConnectionRecheck({ port, probe, onOk, parked: () => failover.waiting > 0, ownerKept: () => guarded("the owner-pick check", true, () => ownerKept(port.pick(new Date()).entry)), log: o.log });
+  const recheck = new ConnectionRecheck({ port, probe, onOk, parked: () => failover.waiting > 0 || guarded("the kept-message check", false, () => reg.keptWaiting?.() ?? false),ownerKept: () => guarded("the owner-pick check", true, () => ownerKept(port.pick(new Date()).entry)), log: o.log });
   const quota = quotaWatch({
     ...o.quota, port, onBack: onOk, log: o.log, notice: o.notice, withdraw: o.withdraw, telegram: o.telegram,
     running: () => new Set(reg.list().flatMap((m) => (m.pid !== null && m.conn?.source === "list" && m.conn.id ? [m.conn.id] : []))),
