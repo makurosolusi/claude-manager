@@ -29,10 +29,24 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { DEFAULT_RANGE, sinceFor, type Range } from "@/lib/range.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { costByTier } from "@/lib/tier.cost.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Rows in the Top projects / Top sessions lists. */
 export const TOP_N = 5;
-const PERIOD_TEXT: Record<Range, string> = { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" };
+const SAY = words(
+  {
+    period: { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" },
+    allProjects: (period: string) => `${period} · all projects`, title: "Usage", viewAll: "View all →", project: "Project", cost: "Cost (est.)", share: "Share", session: "Session",
+    last: "Last active", unpriced: (n: number) => `${plural(n, "request")} unpriced`, requests: "Requests", sessions: "Sessions", cacheRate: "Cache hit rate",
+    perDay: "Cost per day (est.)", topProjects: "Top projects", topSessions: "Top sessions", byTier: "Cost by tier",
+  },
+  {
+    period: { "24h": "24 jam terakhir", "7d": "7 hari terakhir", "30d": "30 hari terakhir", "90d": "90 hari terakhir", all: "Sepanjang waktu" },
+    allProjects: (period) => `${period} · semua proyek`, title: "Usage", viewAll: "Lihat semua →", project: "Proyek", cost: "Biaya (perkiraan)", share: "Porsi", session: "Session",
+    last: "Terakhir aktif", unpriced: (n) => `${fmtInt(n)} panggilan AI belum ada harganya`, requests: "Panggilan AI", sessions: "Session", cacheRate: "Tingkat cache hit",
+    perDay: "Biaya per hari (perkiraan)", topProjects: "Proyek teratas", topSessions: "Session teratas", byTier: "Biaya per tingkat",
+  },
+);
 
 /** One KPI's change: % (or pt) when meaningful, otherwise the previous value, or "new" when the previous period was empty. */
 export interface DeltaResult { value: number | null; prevLabel?: string; trend?: "up" | "down"; isNew?: boolean }
@@ -63,7 +77,7 @@ export function overviewDeltas(cur: Totals, prev: Totals | null): Kpis | null {
 }
 
 export const ViewAll = ({ href }: { href: string }) => (
-  <a href={href} className="inline-flex items-center max-sm:min-h-11 rounded-sm text-xs text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">View all →</a>
+  <a href={href} className="inline-flex items-center max-sm:min-h-11 rounded-sm text-xs text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{SAY().viewAll}</a>
 );
 const Skeleton = ({ className }: { className: string }) => <div aria-hidden className={`animate-pulse rounded-sm bg-muted ${className}`} />;
 
@@ -83,7 +97,8 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const allTime = useApi<Overview>(emptyRange && range !== "all" ? "/api/overview" : null, { since: sinceFor("all"), range: "all" }, tick);
   const stale = ov.stale || projects.stale || sessions.stale || teams.stale;
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
-  const header = <PageHeader icon={NAV_ICON.overview} title="Usage" description={range === "all" ? PERIOD_TEXT.all : `${PERIOD_TEXT[range]} · all projects`} />;
+  const t = SAY();
+  const header = <PageHeader icon={NAV_ICON.overview} title={t.title} description={range === "all" ? t.period.all : t.allProjects(t.period[range])} />;
 
   if (ov.error && !ov.data) return <OverviewFailed header={header} message={ov.error.message} onRetry={onRetry} />;
   const d = ov.data;
@@ -97,23 +112,23 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const chart = d ? pivotCostByDay(d.byDayModel, startDay, today) : undefined;
   const totalCost = d?.total.cost_usd ?? 0;
   const projectCols: Column<ProjectRow>[] = [
-    { id: "project", header: "Project", cell: (r) => <span className="font-mono text-xs" title={r.project}>{fmtProject(r.project)}</span> },
-    { id: "cost", header: "Cost (est.)", align: "right", width: "w-24", cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} /> },
+    { id: "project", header: t.project, cell: (r) => <span className="font-mono text-xs" title={r.project}>{fmtProject(r.project)}</span> },
+    { id: "cost", header: t.cost, align: "right", width: "w-24", cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} /> },
     {
-      id: "share", header: <span className="sr-only">Share</span>, width: "w-28",
+      id: "share", header: <span className="sr-only">{t.share}</span>,width: "w-28",
       cell: (r) => <ShareBar share={totalCost ? r.cost_usd / totalCost : 0} />,
     },
   ];
   const sessionCols: Column<SessionRow>[] = [
-    { id: "session", header: "Session", cell: (r) => (
+    { id: "session", header: t.session, cell:(r) => (
         <span className="flex min-w-0 items-center gap-2">
           {r.model && <ModelDot model={r.model} />}
           <span className="min-w-0 flex-1"><SessionCell id={r.id} title={r.title} projectCwd={r.project_cwd} lastTs={r.last_ts} now={now} /></span>
         </span>
       ),
     },
-    { id: "cost", header: "Cost (est.)", align: "right", width: "w-24", cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} /> },
-    { id: "last", header: "Last active", align: "right", width: "w-24", hideBelow: "sm", cell: (r) => <RelativeTime iso={r.last_ts} /> },
+    { id: "cost", header: t.cost, align: "right", width: "w-24", cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} /> },
+    { id: "last", header: t.last,align: "right", width: "w-24", hideBelow: "sm", cell: (r) => <RelativeTime iso={r.last_ts} /> },
   ];
 
   return (
@@ -123,26 +138,26 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
       <div aria-busy={stale || undefined} className={cn("flex flex-col gap-6 transition-opacity", stale && "opacity-60")}>
       {/* Phones: one swipeable row of KPIs instead of a tall 2x2 grid. */}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 max-sm:-mx-4 max-sm:flex max-sm:snap-x max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[&>*]:min-w-[11rem] max-sm:[&>*]:snap-start">
-        <KpiCard icon={KPI_ICON.cost} label="Cost (est.)" value={kpi(fmtUsd(totalCost))} delta={delta(deltas?.cost, "pct")} hint={d?.total.unpriced ? `${plural(d.total.unpriced, "request")} unpriced` : undefined} />
-        <KpiCard icon={KPI_ICON.requests} label="Requests" value={kpi(fmtInt(d?.total.requests ?? 0))} delta={delta(deltas?.requests, "pct")} hint={d && d.total.rerouted > 0 ? <ReroutedLink count={d.total.rerouted} href={hashHref("/sessions", { range: rangeParam })} /> : undefined} />
-        <KpiCard icon={KPI_ICON.sessions} label="Sessions" value={kpi(fmtInt(d?.total.sessions ?? 0))} delta={delta(deltas?.sessions, "pct")} />
-        <KpiCard icon={KPI_ICON.cache} tone={d ? cacheLevel(cacheHitRate(d.total)) : undefined} label="Cache hit rate" value={kpi(d ? fmtPct(cacheHitRate(d.total)) : "")} delta={delta(deltas?.cacheHit, "pt")} />
+        <KpiCard icon={KPI_ICON.cost} label={t.cost} value={kpi(fmtUsd(totalCost))} delta={delta(deltas?.cost, "pct")} hint={d?.total.unpriced ? t.unpriced(d.total.unpriced) : undefined} />
+        <KpiCard icon={KPI_ICON.requests} label={t.requests}value={kpi(fmtInt(d?.total.requests ?? 0))} delta={delta(deltas?.requests, "pct")} hint={d && d.total.rerouted > 0 ? <ReroutedLink count={d.total.rerouted} href={hashHref("/sessions", { range: rangeParam })} /> : undefined} />
+        <KpiCard icon={KPI_ICON.sessions} label={t.sessions} value={kpi(fmtInt(d?.total.sessions ?? 0))} delta={delta(deltas?.sessions, "pct")} />
+        <KpiCard icon={KPI_ICON.cache} tone={d ? cacheLevel(cacheHitRate(d.total)) : undefined} label={t.cacheRate} value={kpi(d ? fmtPct(cacheHitRate(d.total)) : "")} delta={delta(deltas?.cacheHit, "pt")} />
       </div>
       <ProcessesCard tick={tick} />
-      <Panel title="Cost per day (est.)" action={chart && <CostLegend series={chart.series} />}>
+      <Panel title={t.perDay}action={chart && <CostLegend series={chart.series} />}>
         {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
       <TeamSpendPanel data={teams.data} loading={teams.loading} error={teams.error} range={rangeParam} />
       <SpeechUsagePanel data={speech.data} />
       <div className="grid gap-6 lg:grid-cols-2">
-        <Panel title="Top projects" action={<ViewAll href={hashHref("/projects", { range: rangeParam })} />}>
-          <DataTable label="Top projects" rows={projects.data?.items} columns={projectCols} rowKey={(r) => r.project} rowHref={(r) => hashHref("/sessions", { project: r.project, range: rangeParam })} loading={projects.loading} error={projects.error} onRetry={onRetry} skeletonRows={TOP_N} />
+        <Panel title={t.topProjects} action={<ViewAll href={hashHref("/projects", { range: rangeParam })} />}>
+          <DataTable label={t.topProjects}rows={projects.data?.items} columns={projectCols} rowKey={(r) => r.project} rowHref={(r) => hashHref("/sessions", { project: r.project, range: rangeParam })} loading={projects.loading} error={projects.error} onRetry={onRetry} skeletonRows={TOP_N} />
         </Panel>
-        <Panel title="Top sessions" action={<ViewAll href={hashHref("/sessions", { sort: "cost", dir: "desc", range: rangeParam })} />}>
-          <DataTable label="Top sessions" rows={sessions.data?.items} columns={sessionCols} rowKey={(r) => r.id} rowHref={(r) => `#/sessions/${r.id}`} loading={sessions.loading} error={sessions.error} onRetry={onRetry} skeletonRows={TOP_N} />
+        <Panel title={t.topSessions} action={<ViewAll href={hashHref("/sessions", { sort: "cost", dir: "desc", range: rangeParam })} />}>
+          <DataTable label={t.topSessions}rows={sessions.data?.items} columns={sessionCols} rowKey={(r) => r.id} rowHref={(r) => `#/sessions/${r.id}`} loading={sessions.loading} error={sessions.error} onRetry={onRetry} skeletonRows={TOP_N} />
         </Panel>
       </div>
-      <Panel title="Cost by tier">
+      <Panel title={t.byTier}>
         <TierTable rows={d ? costByTier(d.byModel, tiers) : undefined} tiers={tiers} loading={ov.loading} />
       </Panel>
       </div>

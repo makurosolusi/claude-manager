@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
 import {
-  archiveDoneText, archiveFailure, archiveSessions, checkState, EMPTY_STAYS_ARCHIVED, forgetSessions, rangeIds, shownIds, splitUnarchive, toggleIds, unarchiveDoneText, unarchiveSessions,
+  archiveDoneText, archiveFailure, archiveSessions, checkState, emptyStaysArchived, forgetSessions, rangeIds, shownIds, splitUnarchive, toggleIds, unarchiveDoneText, unarchiveSessions,
 } from "../src/web/lib/sessions.archive.ts";
 import { groupByDay } from "../src/web/lib/sessions.day.ts";
 
@@ -121,7 +121,7 @@ describe("failure mapping", () => {
     expect(splitUnarchive(["e1"], (id) => reason[id])).toEqual({ manual: [], empty: 1 });
     expect(unarchiveDoneText(2, 1)).toBe("Unarchived 2 sessions. 1 empty session stayed archived ('Archive empty sessions automatically' is on).");
     expect(unarchiveDoneText(1, 0)).toBe("Unarchived 1 session.");
-    expect(EMPTY_STAYS_ARCHIVED).toBe("Empty sessions stay archived while 'Archive empty sessions automatically' is on");
+    expect(emptyStaysArchived()).toBe("Empty sessions stay archived while 'Archive empty sessions automatically' is on");
   });
 
   test("done texts", () => {

@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ModelPrice, ModelsAnswer, ProviderModelsAnswer, SpeechModel, SpeechProviderId, SpeechRole, SpeechView, TryHeard, UseFilter } from "../../speech/speech.types.ts";
 import { getSession, loadSession, sendJson } from "@/lib/api.write.ts";
-import { fmtUsd } from "@/lib/format.ts";
+import { fmtUsdExact } from "@/lib/format.ts";
 import { sendAudio } from "@/lib/mic.record.ts";
 
 // Client of the speech model routes (src/server/speech.models.api.ts) and the plain words of Settings › Voice › Listening and
@@ -261,7 +261,7 @@ export const article = (word: string): string => (/^[aeiou]/i.test(word) ? "an" 
 export function costWords(usd: number | null | undefined, o: { approx?: boolean; freeTier?: boolean } = {}): string {
   if (usd === null || usd === undefined) return o.freeTier ? "free tier" : "cost not reported";
   if (usd === 0) return "free tier";
-  return `${o.approx ? "≈ " : ""}${fmtUsd(usd)}`;
+  return `${o.approx ? "≈ " : ""}${fmtUsdExact(usd)}`;
 }
 
 /** A language tag's English name ("id" -> "Indonesian"); the tag itself when unknown. */

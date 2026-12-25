@@ -35,7 +35,7 @@ export function ColumnMenu({ columns, onToggle, density, onDensity }: ColumnMenu
           )}
         >
           <Columns3 aria-hidden className="size-4" />
-          {t.view}
+          <span className="max-sm:sr-only">{t.view}</span>
         </button>
       )}
     >

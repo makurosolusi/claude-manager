@@ -31,11 +31,32 @@ import { hiddenVia, viaLabel } from "@/lib/projects.hidden.ts";
 import { cacheHealth, groupFromUrl, groupToUrl, orderBuckets, orderGroups, parseProjectsMode, PROJECTS_FETCH_LIMIT, PROJECTS_PATH, PROJECTS_SPEC, projectsModeParams, projectTableOptions, type ProjectsMode } from "@/lib/projects.table.ts";
 import { buildTree, checkState, homeOf, selectionPaths } from "@/lib/projects.tree.ts";
 import { foldWorktrees, isAside, projectLinks, projectsSummary, UNKNOWN_PROJECT, type ProjectCardModel } from "@/lib/projects.view.ts";
-import { DEFAULT_RANGE, RANGE_LABEL } from "@/lib/range.ts";
+import { DEFAULT_RANGE, periodLabel, RANGE_LABEL } from "@/lib/range.ts";
+import { words } from "../../lang/lang.ts";
 import { NO_GROUP } from "@/lib/table.query.ts";
 import { runClientTable } from "@/lib/table.client.ts";
 import { useTableView } from "@/lib/use.table.view.ts";
 
+const SAY = words(
+  {
+    hide: "Hide", unhide: "Unhide", inWorkspace: "Open in Workspace", openChat: "Open manager chat", newChat: "Chat with a manager", sessions: "Sessions", memory: "Memory", copyPath: "Copy path",
+    count: (shown: string, total: string, hidden: boolean) => `${shown} of ${total} ${hidden ? "hidden " : ""}projects`,
+    top: (n: number) => `Top ${n} projects by cost`, noun: "projects",
+    noHidden: "No hidden projects in this range. Try a longer range.", none: "No projects in this range. Try a longer range, or start a chat in Workspace.",
+    noHiddenList: "Couldn't load the hidden list, so Hide is off.", loadFailed: (why: string) => `Couldn't load projects. ${why}`,
+    search: "Search name or path…", searchLabel: "Search projects", selectPage: "Select all projects on this page",
+    title: "Projects", about: (range: string) => `What you work on and what's happening there · ${range}`,
+  },
+  {
+    hide: "Sembunyikan", unhide: "Tampilkan lagi", inWorkspace: "Buka di Workspace", openChat: "Buka chat manager", newChat: "Chat dengan manager", sessions: "Session", memory: "Memory", copyPath: "Salin path",
+    count: (shown, total, hidden) => `${shown} dari ${total} proyek${hidden ? " tersembunyi" : ""}`,
+    top: (n) => `${n} proyek dengan biaya terbesar`, noun: "proyek",
+    noHidden: "Tidak ada proyek tersembunyi di rentang waktu ini. Coba rentang lebih panjang.", none: "Tidak ada proyek di rentang waktu ini. Coba rentang lebih panjang, atau mulai chat di Workspace.",
+    noHiddenList: "List tersembunyi gagal dimuat, jadi tombol sembunyikan dimatikan.", loadFailed: (why) => `Proyek gagal dimuat. ${why}`,
+    search: "Cari nama atau path…", searchLabel: "Cari proyek", selectPage: "Pilih semua proyek di halaman ini",
+    title: "Projects", about: (range) => `Apa yang Anda kerjakan dan apa yang terjadi di sana · ${range}`,
+  },
+);
 /** Projects as cards (default), a dense list or the folder tree; summary strip, search, facets, sort and a deep-linked side panel over one fetch. */
 export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const [retry, setRetry] = useState(0);
@@ -103,33 +124,34 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
     view.go({ filters: { ...state.filters, [id]: on ? [] : [value] } });
   };
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
+  const t = SAY();
   const menuOf = (c: ProjectCardModel): RowMenuItem[] => {
     const r = c.row;
-    const hide: RowMenuItem[] = selectable ? [{ id: "hide", label: mode.hidden ? "Unhide" : "Hide", destructive: !mode.hidden, onSelect: () => apply(new Set([r.project, ...c.worktrees.map((w) => w.project)])) }] : [];
+    const hide: RowMenuItem[] = selectable ? [{ id: "hide", label: mode.hidden ? t.unhide : t.hide,destructive: !mode.hidden, onSelect: () => apply(new Set([r.project, ...c.worktrees.map((w) => w.project)])) }] : [];
     if (r.synthetic) return []; // a made-up parent: nothing of its own to open or hide
     if (r.project === UNKNOWN_PROJECT) return hide; // no folder: nothing to open, chat in or copy
     const links = projectLinks(r.project, extras.managers.get(r.project), rangeParam, extras.memory.get(r.project)?.key);
     const go = (href: string) => () => { location.hash = href.slice(1); };
     return [
-      { id: "workspace", label: "Open in Workspace", onSelect: go(links.workspace) },
-      { id: "chat", label: extras.managers.has(r.project) ? "Open manager chat" : "Chat with a manager", onSelect: go(links.chat) },
-      { id: "sessions", label: "Sessions", onSelect: go(links.sessions) },
-      { id: "memory", label: "Memory", onSelect: go(links.memory) },
-      { id: "copy", label: "Copy path", onSelect: () => void navigator.clipboard?.writeText(r.project).catch((e: unknown) => console.warn(`projects: could not copy the path of ${r.name}`, e)) },
+      { id: "workspace", label: t.inWorkspace, onSelect: go(links.workspace) },
+      { id: "chat", label: extras.managers.has(r.project) ? t.openChat : t.newChat, onSelect: go(links.chat) },
+      { id: "sessions", label: t.sessions, onSelect: go(links.sessions) },
+      { id: "memory", label: t.memory, onSelect: go(links.memory) },
+      { id: "copy", label: t.copyPath,onSelect: () => void navigator.clipboard?.writeText(r.project).catch((e: unknown) => console.warn(`projects: could not copy the path of ${r.name}`, e)) },
       ...hide,
     ];
   };
 
   const facets = projectFacets(view, result?.counts);
   const total = data?.total ?? 0;
-  const count = error ? undefined : `${fmtInt(result?.filtered.length ?? 0)} of ${fmtInt(total)} ${mode.hidden ? "hidden " : ""}projects${total > PROJECTS_FETCH_LIMIT ? ` · Top ${PROJECTS_FETCH_LIMIT} projects by cost` : ""}`;
+  const count = error ? undefined : `${t.count(fmtInt(result?.filtered.length ?? 0), fmtInt(total), mode.hidden)}${total > PROJECTS_FETCH_LIMIT ? ` · ${t.top(PROJECTS_FETCH_LIMIT)}` : ""}`;
   const filtering = state.q !== "" || Object.values(state.filters).some((v) => v.length);
-  const noData = <span className="inline-flex flex-col items-center gap-2"><Inbox aria-hidden className="size-5" />{mode.hidden ? "No hidden projects in this range. Try a longer range." : "No projects in this range. Try a longer range, or start a chat in Workspace."}</span>;
-  const empty = filtering ? <NoMatchState noun="projects" onReset={view.reset} /> : noData;
+  const noData = <span className="inline-flex flex-col items-center gap-2"><Inbox aria-hidden className="size-5" />{mode.hidden ? t.noHidden : t.none}</span>;
+  const empty = filtering ? <NoMatchState noun={t.noun} onReset={view.reset} /> : noData;
   const status = write.status === "read-only" ? <ReadOnlyBadge /> : write.status === "error" ? <PermissionError onRetry={write.retry} />
-    : write.status === "write" && flow.loadError ? <span role="alert" className="text-xs text-muted-foreground">Couldn't load the hidden list, so Hide is off.</span> : undefined;
-  const loadError = error && new Error(`Couldn't load projects. ${error.message}`);
-  const toolbar = <TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: "Search name or path…  ( / )", label: "Search projects" }} facets={facets} view={mode.view === "tree" ? view.viewProps : undefined} onReset={view.reset} summary={count} />;
+    : write.status === "write" && flow.loadError ? <span role="alert" className="text-xs text-muted-foreground">{t.noHiddenList}</span> : undefined;
+  const loadError = error && new Error(t.loadFailed(error.message));
+  const toolbar = <TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: t.search, label: t.searchLabel }} facets={facets} view={mode.view === "tree" ? view.viewProps : undefined} onReset={view.reset} summary={count} />;
   const openRow = mode.open ? items?.find((r) => r.project === mode.open) ?? null : null;
 
   const columns = useMemo(() => {
@@ -137,17 +159,17 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
     if (!selectable) return base;
     const page = result?.page ?? [];
     const pick = page.map((r) => ({ node: { paths: [r.project] } }));
-    const header = <SelectBox state={checkState({ paths: page.map((r) => r.project) }, selection.selected)} label="Select all projects on this page" onPick={() => selection.toggleAll(page.map((r) => r.project))} />;
+    const header = <SelectBox state={checkState({ paths: page.map((r) => r.project) }, selection.selected)} label={t.selectPage} onPick={() => selection.toggleAll(page.map((r) => r.project))} />;
     const { select, action } = listSelectColumns({ selected: selection.selected, header, hiddenMode: mode.hidden, onPick: (r, shift) => selection.pick(pick, page.indexOf(r), shift), onAction: (r) => apply(new Set([r.project])) });
     return [select, ...base, action];
   }, [totalCost, now, group, mode.hidden, selectable, result, selection.selected, flow.entries]);
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Projects" icon={NAV_ICON.projects} description={`What you work on and what's happening there · ${RANGE_LABEL[range]}`} />
+      <PageHeader title={t.title} icon={NAV_ICON.projects} description={t.about(RANGE_LABEL[range])} />
       {flow.notice}
       {!mode.hidden && (
-        <ProjectsSummaryStrip summary={error ? undefined : summary} period={RANGE_LABEL[range].replace(/^Last /, "").toLowerCase()} poorCache={poorCache}
+        <ProjectsSummaryStrip summary={error ? undefined : summary} period={periodLabel(range)} poorCache={poorCache}
           liveOn={(state.filters.status ?? []).join() === "live"} costOn={state.sort === "cost"} poorOn={(state.filters.cache ?? []).join() === "poor"}
           onLive={() => toggleFilter("status", "live")} onCost={() => view.go({ sort: "cost", dir: "desc" })} onTop={(p) => { location.hash = openHref(p).slice(1); }} onPoor={() => toggleFilter("cache", "poor")} />
       )}
@@ -173,7 +195,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
         </div>
       )}
       {mode.view === "list" && (
-        <ClientTable label="Projects" noun="projects" empty={noData} view={tableView} columns={columns} facets={facets} searchPlaceholder="Search name or path…"
+        <ClientTable label={t.title} noun={t.noun} empty={noData} view={tableView} columns={columns} facets={facets} searchPlaceholder={t.search}
           grouping={projectGrouping(group)} result={result} summary={count} rowKey={(r) => r.project} rowHref={(r) => openHref(r.project)}
           loading={loading} stale={stale} error={loadError} onRetry={() => setRetry((n) => n + 1)} />
       )}

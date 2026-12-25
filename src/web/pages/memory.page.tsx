@@ -12,9 +12,31 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { memoryApi } from "@/lib/brain.client.ts";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { GLOBAL_KEY, isTyping, memoryHref, visibleRows, type MemorySort } from "@/lib/memory.model.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    searchFailed: "search the notes", emptyTitle: "No project memory yet", pickTitle: "Pick a project",
+    about: "Memory is what your managers remember about each project: its goal, where it stands, the decisions made and why, open tasks, conventions, don'ts and risks. A manager reads it at the start of every session, so work picks up where it stopped.",
+    writes: "Your manager writes it by itself while working. You can add, change, pin or delete any note, and every change can be undone.",
+    keys: "Keys:", keySearch: "search", keyMove: "move between projects", keyNew: "new note",
+    description: "What your managers remember about each project.", loadFailed: "load the memory", retry: "Try again", list: "Project list", loading: "Loading projects…",
+    noMatch: (q: string) => `No project name matches “${q}”.`, notes: "Notes", global: "Notes every project starts with.",
+    learning: "Learning", better: "Is your manager getting better? The last 14 days against the 14 before.",
+  },
+  {
+    searchFailed: "mencari catatan", emptyTitle: "Belum ada ingatan proyek", pickTitle: "Pilih proyek",
+    about: "Memory berisi yang diingat manager tentang tiap proyek: tujuan, keadaan sekarang, keputusan beserta alasannya, tugas terbuka, kebiasaan, larangan dan risiko. Manager membacanya di awal setiap session, jadi kerja berlanjut dari tempat terakhir.",
+    writes: "Manager Anda menulisnya sendiri sambil bekerja. Anda bisa menambah, mengubah, menyematkan atau menghapus catatan, dan setiap perubahan bisa dibatalkan.",
+    keys: "Key:", keySearch: "cari", keyMove: "pindah antarproyek", keyNew: "catatan baru",
+    description: "Yang diingat manager tentang tiap proyek.", loadFailed: "memuat ingatan", retry: "Coba lagi", list: "List proyek", loading: "Memuat proyek…",
+    noMatch: (q) => `Tidak ada nama proyek yang cocok dengan “${q}”.`, notes: "Catatan", global: "Catatan yang dipakai semua proyek sejak awal.",
+    learning: "Pembelajaran", better: "Apakah manager Anda makin baik? 14 hari terakhir dibandingkan 14 hari sebelumnya.",
+  },
+);
 
 /** Shortest query that also searches note text (one letter would match nearly every note). */
 const NOTE_SEARCH_MIN = 2;
@@ -29,7 +51,7 @@ function useNoteSearch(q: string): { hits: BrainSearchHit[] | undefined; error: 
     if (query.length < NOTE_SEARCH_MIN) return;
     let alive = true;
     const t = setTimeout(() => {
-      memoryApi.search(query).then((r) => alive && setState({ hits: r.items, error: null }), (e: unknown) => alive && setState({ hits: [], error: couldnt("search the notes", (e as Error).message) }));
+      memoryApi.search(query).then((r) => alive && setState({ hits: r.items, error: null }), (e: unknown) => alive && setState({ hits: [], error: COULDNT()(SAY().searchFailed, (e as Error).message) }));
     }, SEARCH_DEBOUNCE_MS);
     return () => { alive = false; clearTimeout(t); };
   }, [q]);
@@ -38,12 +60,13 @@ function useNoteSearch(q: string): { hits: BrainSearchHit[] | undefined; error: 
 
 /** What memory is and how it fills in: the right pane with nothing open, and the whole page while no project has notes. */
 function MemoryIntro({ empty }: { empty: boolean }) {
+  const t = SAY();
   return (
     <div className="flex max-w-prose flex-col gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-      <h2 className="text-base font-semibold text-foreground">{empty ? "No project memory yet" : "Pick a project"}</h2>
-      <p>Memory is what your managers remember about each project: its goal, where it stands, the decisions made and why, open tasks, conventions, don'ts and risks. A manager reads it at the start of every session, so work picks up where it stopped.</p>
-      <p>Managers write to it as they work, at each checkpoint and with BRAIN-UPDATE notes; workers' notes stay in their worktree until you merge them. You can add, edit, pin or delete any note, and every change can be undone.</p>
-      <p className="text-xs">Keys: <kbd className="rounded border px-1 font-mono">/</kbd> search · <kbd className="rounded border px-1 font-mono">↑</kbd><kbd className="rounded border px-1 font-mono">↓</kbd> move between projects · <kbd className="rounded border px-1 font-mono">n</kbd> new note</p>
+      <h2 className="text-base font-semibold text-foreground">{empty ? t.emptyTitle : t.pickTitle}</h2>
+      <p>{t.about}</p>
+      <p>{t.writes}</p>
+      <p className="text-xs">{t.keys} <kbd className="rounded border px-1 font-mono">/</kbd> {t.keySearch} · <kbd className="rounded border px-1 font-mono">↑</kbd><kbd className="rounded border px-1 font-mono">↓</kbd> {t.keyMove} · <kbd className="rounded border px-1 font-mono">n</kbd> {t.keyNew}</p>
     </div>
   );
 }
@@ -79,30 +102,31 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
     return () => document.removeEventListener("keydown", onKey);
   }, [rows, selected]);
 
+  const t = SAY();
   return (
     <div className="flex flex-col gap-4">
       <div className={cn(selected && "max-md:hidden")}>
-        <PageHeader icon={NAV_ICON.memory} title="Memory" description="What your managers remember about each project." />
+        <PageHeader icon={NAV_ICON.memory} title="Memory" description={t.description} />
       </div>
       {list.error && !list.data && (
-        <p role="alert" className="text-sm text-tone-danger-fg">{couldnt("load the memory", list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>Try again</Button></p>
+        <p role="alert" className="text-sm text-tone-danger-fg">{COULDNT()(t.loadFailed, list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>{t.retry}</Button></p>
       )}
       <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
-        <aside aria-label="Project list" className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:overflow-y-auto md:pr-1", selected && "max-md:hidden")}>
+        <aside aria-label={t.list} className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:overflow-y-auto md:pr-1", selected && "max-md:hidden")}>
           <MemoryListControls c={{ q, setQ, sort, setSort, hideEmpty, setHideEmpty }} hidden={hidden} />
-          {!list.data && !list.error && <p role="status" className="px-1 text-sm text-muted-foreground">Loading projects…</p>}
+          {!list.data && !list.error && <p role="status" className="px-1 text-sm text-muted-foreground">{t.loading}</p>}
           {list.data && <MemoryProjectList rows={rows} selected={selected} globalCount={global.data?.items.length} />}
-          {list.data && q && !rows.length && <p role="status" className="px-1 text-sm text-muted-foreground">No project name matches “{q}”.</p>}
+          {list.data && q && !rows.length && <p role="status" className="px-1 text-sm text-muted-foreground">{t.noMatch(q)}</p>}
           {q.trim().length >= NOTE_SEARCH_MIN && <MemorySearchHits q={q} hits={search.hits} error={search.error} rows={all} />}
         </aside>
-        <section className={cn("min-w-0", !selected && all.length > 0 && "max-md:hidden")} aria-label="Notes">
+        <section className={cn("min-w-0", !selected && all.length > 0 && "max-md:hidden")} aria-label={t.notes}>
           {selected === GLOBAL_KEY ? (
             <div className="flex flex-col gap-3">
               <header className="flex items-start gap-1">
                 <BackToList />
                 <div className="flex flex-col gap-0.5">
                   <h2 className="text-lg font-semibold tracking-[-0.01em]">Global</h2>
-                  <p className="text-xs text-muted-foreground">Notes every project starts with.</p>
+                  <p className="text-xs text-muted-foreground">{t.global}</p>
                 </div>
               </header>
               <GlobalNotes brainKey={null} readOnly={readOnly} />
@@ -116,8 +140,8 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
       </div>
       {!selected && (
         <section aria-labelledby="memory-learning" className="flex max-w-prose flex-col gap-2">
-          <h2 id="memory-learning" className="text-base font-semibold">Learning</h2>
-          <p className="text-sm text-muted-foreground">Is your manager getting better? The last 14 days against the 14 before.</p>
+          <h2 id="memory-learning" className="text-base font-semibold">{t.learning}</h2>
+          <p className="text-sm text-muted-foreground">{t.better}</p>
           <LearningPanel onPage />
         </section>
       )}

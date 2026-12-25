@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { fmtClock } from "../src/web/lib/detail.format.ts";
-import { cacheHitRate, fmtDelta, fmtDeltaPct, fmtInt, fmtTime, fmtTokens, fmtUsd, fmtUsdAxis, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
+import { cacheHitRate, fmtDelta, fmtDeltaPct, fmtInt, fmtTime, fmtTokens, fmtUsd, fmtUsdAxis, fmtUsdExact, fmtDuration, fmtModel, fmtPct, fmtProject, fmtRelative, plural } from "../src/web/lib/format.ts";
 import { modelFamily, normalizeModel, tierOf, type Tiers } from "../src/web/lib/model.tier.ts";
 import { DEFAULT_RANGE, parseRange } from "../src/web/lib/range.ts";
 import { contextLevel } from "../src/web/lib/context.level.ts";
@@ -31,7 +31,8 @@ describe("in Indonesian", () => {
   test("numbers, money and shares: a dot between thousands, a comma before decimals; tokens keep K, M and B", () => {
     expect([fmtInt(1234567), fmtInt(999), plural(1234, "token")]).toEqual(["1.234.567", "999", "1.234 tokens"]);
     expect([fmtTokens(999), fmtTokens(1_300_000), fmtTokens(2_000_000_000)]).toEqual(["999", "1,3M", "2,0B"]);
-    expect([fmtUsd(4.1), fmtUsd(1234.5), fmtUsd(-4.1), fmtUsd(0.0042)]).toEqual(["$4,10", "$1.234,50", "-$4,10", "$0,0042"]);
+    expect([fmtUsd(4.1), fmtUsd(1234.5), fmtUsd(-4.1), fmtUsd(0.0042)]).toEqual(["$4,10", "$1.234,50", "-$4,10", "<$0,01"]);
+    expect([fmtUsd(0.000072), fmtUsdExact(0.000072), fmtUsdExact(4.1)]).toEqual(["<$0,01", "$0,000072", "$4,10"]);
     expect([fmtUsdAxis(800), fmtUsdAxis(1200), fmtUsdAxis(0.5)]).toEqual(["$800", "$1,2K", "$0,50"]);
     expect([fmtPct(0.912), fmtPct(0.0004), fmtDeltaPct(-3.46), fmtDeltaPct(24.4)]).toEqual(["91,2%", "<0,1%", "3,5%", "24%"]);
   });

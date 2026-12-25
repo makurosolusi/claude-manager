@@ -13,11 +13,22 @@ import type { Range } from "@/lib/range.ts";
 import type { DayGroup } from "@/lib/sessions.day.ts";
 import { sessionsApiPath, type GroupRef } from "@/lib/sessions.query.ts";
 import { GROUP_PREVIEW_ROWS, type TableState } from "@/lib/table.query.ts";
+import { words } from "../../lang/lang.ts";
 
-const NO_PROJECT = "No project";
+const SAY = words(
+  {
+    noProject: "No project", roleShare: "this role's share", roleHint: "Totals count only this role's requests. Each row shows its whole session, so a session can appear under several roles.",
+    count: (n: number) => plural(n, "session"), onPage: (shown: string, all: string) => `Showing ${shown} of ${all} on this page. The rest are on the next pages.`,
+    showing: (shown: string, all: string) => `Showing ${shown} of ${all} ·`, showAll: "Show all →",
+  },
+  {
+    noProject: "Tanpa proyek", roleShare: "bagian peran ini", roleHint: "Total hanya menghitung panggilan AI peran ini. Tiap baris menampilkan session utuh, jadi satu session bisa muncul di beberapa peran.",
+    count: (n) => `${fmtInt(n)} session`, onPage: (shown, all) => `Menampilkan ${shown} dari ${all} di halaman ini. Sisanya ada di halaman berikutnya.`,
+    showing: (shown, all) => `Menampilkan ${shown} dari ${all} ·`, showAll: "Lihat semua →",
+  },
+);
 /** Role group header note: its totals cover that role's requests, while each row shows its whole session. */
-export const ROLE_SHARE = "this role's share";
-const ROLE_SHARE_HINT = "Totals count only this role's requests. Each row shows its whole session, so a session can appear under several roles.";
+export const ROLE_SHARE = SAY("en").roleShare;
 
 /** GroupSpecs for the Day grouping: one expanded-by-default group per local day of the page's rows. The header reads
  * "Today · 3 sessions · $12.40" from the true day totals (`totals`, whole filtered range); when the page holds only some of
@@ -33,7 +44,7 @@ export function daySpecs(days: DayGroup<SessionListRow>[], c: { collapsed: reado
       label: (
         <span className="inline-flex min-w-0 items-baseline gap-1.5">
           <span className="max-sm:hidden">{d.label}</span><span className="sm:hidden">{d.short}</span>
-          <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">· {plural(count, "session")} · <CostCell usd={t?.cost_usd ?? d.cost} unpriced={t?.unpriced ?? d.unpriced} /></span>
+          <span className="truncate text-xs font-normal text-muted-foreground tabular-nums">· {SAY().count(count)} · <CostCell usd={t?.cost_usd ?? d.cost} unpriced={t?.unpriced ?? d.unpriced} /></span>
         </span>
       ),
       count,
@@ -41,7 +52,7 @@ export function daySpecs(days: DayGroup<SessionListRow>[], c: { collapsed: reado
       open: !c.collapsed.includes(d.key),
       onToggle: () => c.toggle(d.key),
       rows: d.rows,
-      footer: d.rows.length < count ? `Showing ${fmtInt(d.rows.length)} of ${fmtInt(count)} on this page. The rest are on the next pages.` : undefined,
+      footer: d.rows.length < count ? SAY().onPage(fmtInt(d.rows.length), fmtInt(count)) : undefined,
     };
   });
 }
@@ -51,9 +62,9 @@ export function GroupLabel({ by, value }: { by: string; value: string }) {
   if (by === "family") return <ToneBadge hue={FAMILY_CLASSES[value as ModelFamily]} icon={FAMILY_ICON[value as ModelFamily]}>{FAMILY_LABEL[value as ModelFamily] ?? value}</ToneBadge>;
   if (by === "status") return <ToneBadge tone={STATUS_TONE[value as SessionStatus]} icon={STATUS_ICON[value as SessionStatus]}>{value.charAt(0).toUpperCase() + value.slice(1)}</ToneBadge>;
   // A session sits in every role it used, and the header totals are that role's requests only, so the header says so.
-  if (by === "role") return <span className="inline-flex min-w-0 items-center gap-1.5" title={ROLE_SHARE_HINT}><AgentAvatar role={value} size={18} decorative />{value}<span className="text-xs font-normal text-muted-foreground">· {ROLE_SHARE}</span></span>;
+  if (by === "role") return <span className="inline-flex min-w-0 items-center gap-1.5" title={SAY().roleHint}><AgentAvatar role={value} size={18} decorative />{value}<span className="text-xs font-normal text-muted-foreground">· {SAY().roleShare}</span></span>;
   const Icon = UI_ICON.project;
-  return <span className="inline-flex min-w-0 items-center gap-1.5"><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{value ? fmtProject(value) : NO_PROJECT}</span>;
+  return <span className="inline-flex min-w-0 items-center gap-1.5"><Icon aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />{value ? fmtProject(value) : SAY().noProject}</span>;
 }
 
 interface GroupCtx {
@@ -88,9 +99,9 @@ export function groupSpecs(groups: GroupRow[], c: GroupCtx): GroupSpec<SessionLi
       rows: res instanceof Error ? [] : page?.items,
       footer: res instanceof Error ? res.message : page && (
         <span className="inline-flex items-center gap-1">
-          Showing {fmtInt(page.items.length)} of {fmtInt(page.total)} ·{" "}
+          {SAY().showing(fmtInt(page.items.length), fmtInt(page.total))}{" "}
           <button type="button" onClick={() => c.showAll(ref)} className="rounded-sm underline underline-offset-2 outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
-            Show all →
+            {SAY().showAll}
           </button>
         </span>
       ),
