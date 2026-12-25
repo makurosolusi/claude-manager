@@ -205,6 +205,18 @@ describe("no agent writes the store", () => {
     for (const command of commands()) expect([command, stored(command), answer(command).decision]).toEqual([command, true, "deny"]);
   });
 
+  test("the host's history hashes and their temp file are part of the store", () => {
+    const file = `${A()}/toolbox-history.json`;
+    const temp = `${A()}/.cm-0123456789ab.tmp`;
+    for (const path of [file, temp]) {
+      expect([path, answer(`echo x > ${path}`).decision, answer(`rm ${path}`).decision]).toEqual([path, "deny", "deny"]);
+      for (const name of ["Edit", "Write"]) expect([path, decide(input("main", name, { file_path: path }), snap("off"), nodePolicyFs).rule]).toEqual([path, "agent:tool-store"]);
+    }
+    for (const command of [`cd ${A()} && rm toolbox-history.json`, `mv /tmp/x ${file.toUpperCase()}`]) expect([command, stored(command)]).toEqual([command, true]);
+    expect(stored(`cat ${file}`)).toBe(false);
+    expect(decide(input("main", "Read", { file_path: file }), snap("off"), nodePolicyFs).decision).toBe("default");
+  });
+
   test("finding 5: the reads stay allowed", () => {
     const allowed = [
       `test -f ${S()}/a`, `[ -f ${S()}/a ]`, `shasum ${S()}/a`, `sha256sum ${S()}/a`, `for f in ${S()}/*; do cat $f; done`, `cd ${S()} && date +%s`,

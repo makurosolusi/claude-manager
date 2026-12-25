@@ -1,7 +1,8 @@
 import { dlopen, FFIType, ptr } from "bun:ffi";
-import { mkdtemp, realpath, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { lstat, mkdtemp, realpath, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 
 /**
  * A process that left its group (setsid) still carries the run's sandbox. The profile allows reading one file made for
@@ -42,11 +43,40 @@ export async function makeMark(): Promise<{ path: string; remove: () => Promise<
   const path = join(dir, "mark");
   await Bun.write(path, "");
   await Bun.write(`${path}-not`, "");
-  return { path, remove: () => rm(dir, { recursive: true, force: true }) };
+  return { path, remove: () => removeMark(path) };
 }
 
+export const removeMark = (path: string): Promise<void> => rm(dirname(path), { recursive: true, force: true });
+
 export function isMarked(pid: number, mark: string): boolean {
-  return lib().denied(pid, cstr(mark)) === 0 && lib().denied(pid, cstr(`${mark}-not`)) === 1;
+  // The neighbour is looked for last: had it gone before it was asked about, every process of the user would pass here.
+  return lib().denied(pid, cstr(mark)) === 0 && lib().denied(pid, cstr(`${mark}-not`)) === 1 && existsSync(`${mark}-not`);
+}
+
+/** Whether a path read back from disk is still a mark as `makeMark` leaves it, both files in their place. */
+async function isWhole(path: string): Promise<boolean> {
+  if (!isAbsolute(path) || !/\/cm-run-[^/\0]+\/mark$/.test(path) || path.includes("\0")) return false;
+  try {
+    for (const file of [path, `${path}-not`]) {
+      const info = await lstat(file);
+      if (!info.isFile() || info.uid !== process.getuid?.()) return false;
+    }
+    return (await realpath(path)) === path;
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code;
+    if (code === "ENOENT" || code === "ENOTDIR") return false;
+    throw new Error(`cannot check the mark ${path}: ${code}`, { cause: err });
+  }
+}
+
+/**
+ * Ends what a host that crashed left under its saved `mark`; returns those that would not end. Null when the mark can
+ * no longer prove whose a process is: then nothing is killed. The mark itself stays, for the caller to remove.
+ */
+export async function endLeftBehind(mark: string): Promise<number[] | null> {
+  // This process is in no run: a mark that fits it fits everybody.
+  if (!(await isWhole(mark)) || isMarked(process.pid, mark)) return null;
+  return endSurvivors(mark);
 }
 
 function marked(mark: string): number[] {

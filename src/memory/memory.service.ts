@@ -1,10 +1,10 @@
 import type { Database } from "bun:sqlite";
-import { realpathSync } from "node:fs";
 import { join } from "node:path";
 import { knownFolders } from "../claude/claude.projects.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { isHidden } from "../projects/projects.hidden.ts";
 import { isBusy, remove } from "../search/search.index.ts";
+import { realPath } from "../storage/path.real.ts";
 import { cutDoc, holdsKey, listDocs, looksPrivate, statDoc } from "./memory.docs.ts";
 import { MemoryIndex, memoryDbPath } from "./memory.index.ts";
 import { memoryProjects, type Project } from "./memory.projects.ts";
@@ -216,7 +216,7 @@ export class MemoryService {
           for (const path of known.keys()) used += index.files.get(idOf(project.key, path)) ?? 0;
           return;
         }
-        const realRoot = realpathSync(project.root);
+        const realRoot = realPath(project.root);
         const mine: Candidate[] = [];
         for (const path of listed) {
           await this.each(`document ${join(project.root, path)}`, async () => {

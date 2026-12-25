@@ -27,6 +27,7 @@ import { TELEGRAM_VERBS, type TelegramVerbs } from "../telegram/telegram.verbs.t
 import { VOICE_VERBS, type VoiceVerbs } from "../voice/voice.verbs.types.ts";
 import { SHOW_VERBS } from "./drive.types.ts";
 import type { ShowVerbs } from "./host.show.ts";
+import type { ToolsVerbs } from "../toolbox/toolbox.host.types.ts";
 
 export type { TurnError } from "./connection.types.ts";
 export type { HostEvent } from "./host.event.types.ts";
@@ -80,7 +81,7 @@ type ById = { managerId: string };
  * Errors are HTTP-like reply statuses: 400 bad args, 404 unknown id, 409 conflict, 501 verb not served by this host.
  * Payloads typed `unknown` belong to later work (brain).
  */
-export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, RequestsVerbs, NeedsVerbs,SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs {
+export interface HostVerbs extends BrainVerbs, ChangesVerbs, RemotesVerbs, ConnectionVerbs, TasksVerbs, RequestsVerbs, NeedsVerbs,SinceVerbs, HabitsVerbs, NotesVerbs, RecordingVerbs, TelegramVerbs, VoiceVerbs, ShowVerbs, CentralVerbs, BrowserVerbs, SleepVerbs, FsVerbs, JobsVerbs, PeopleVerbs, ToolsVerbs {
   ping: { args: Empty; result: PingResult };
   list: { args: Empty; result: { managers: ManagerRecord[] } };
   /** Chats a host restart would cut now (a turn, approval, open call, worker or background shell), with their running workers' names. */
@@ -310,6 +311,7 @@ export const HOST_VERBS = [
   "notes.list", "notes.get", "notes.create", "notes.update", "notes.trash", "notes.restore", "notes.versions", "notes.version.restore", "notes.image",
   "notes.item.task", "notes.decision.brain", "notes.summarise", "notes.promote", "notes.voice.add", ...REC_VERBS,
   "browser.needsYou", "sleep.changed", "fs.areas", "fs.probe", "jobs.kick", "people.kick", "central.ensure", "central.delegate", "central.report", "central.overview",
+  "tools.run", "tools.test", "tools.propose",
   ...NEEDS_VERBS, ...SINCE_VERBS, ...HABITS_VERBS, ...TELEGRAM_VERBS, ...VOICE_VERBS, ...SHOW_VERBS,
 ] as const satisfies readonly HostVerb[];
 /** Verbs that touch no manager or approval; while the host shuts down every other verb gets 409. */

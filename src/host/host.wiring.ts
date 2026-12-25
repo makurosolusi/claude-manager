@@ -8,6 +8,7 @@ import { loadManifest, type InstallRecord } from "../install/install.manifest.ts
 import { loadSnapshot } from "../commands/hook.snapshot.blocks.ts";
 import { needsYouHandler } from "../browser/browser.attention.ts";
 import { maskPaths } from "../server/privacy.state.ts";
+import { toolboxHost } from "../toolbox/toolbox.host.ts";
 import { TITLE_RANK } from "../server/chat.title.ts";
 import { Approvals } from "./approvals.ts";
 import type { UiEvent } from "./chat.events.ts";
@@ -441,8 +442,9 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const needsTick = () => (markTick("needs"), void loanTick(), budget?.refresh(), void asked.tick(), void itemAsks.tick(), void list.tick(),void away.tick());
   timers.push(setInterval(needsTick, NEEDS_TICK_MS));
   needsTick();
+  const toolbox = toolboxHost({ log });
   return {
-    handlers: { ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
+    handlers: { ...toolbox.handlers, ...dispatch, ...policy, ...fs.handlers, ...brain.handlers(), ...remotes.handlers, ...tasks.handlers, ...asked.handlers, ...list.handlers, ...itemAsks.handlers, ...away.handlers, ...startHabits({ db: tasks.db, managers: () => reg.list() }).handlers,...notes.handlers, ...board.handlers, ...tg.handlers, ...voice?.handlers, ...away.hear(tabs.verb(voice?.handlers)), ...replies?.handlers, ...show, ...shellHandlers({ reg, db: tasks.db, log }), "health.dismiss": dismiss, "claude.plugins.reload": () => reg.reloadPlugins(), ...claude.handlers(), "claude.auth": () => hostAuthStatus(), ...conn.handlers,
       "browser.needsYou": needsYou.verb, ...sleepVerbs({ emit: onSleepEvent, log }) },
     managers: () => reg.list(),
     health: () => (needsYou.sweep(), hostWarnings),
@@ -454,13 +456,13 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       for (const t of timers) clearInterval(t);
       claude.dispose(); fs.dispose(); offFsAlert(); offArrival(); offPeople(); offDirectory(); people.dispose(); desk.dispose();
       resumer.dispose(); conn.dispose();
-      wake.dispose(); drive.dispose();
+      wake.dispose(); drive.dispose(); toolbox.dispose();
       brain.beginClose(); voice?.dispose(); replies?.dispose();
       nodes.dispose(); remotes.dispose(); feedback.dispose(); away.dispose(); tasks.dispose(); list.dispose(); notes.dispose(); tgStopped = tg?.dispose(); folders.dispose();
     },
     onShutdown: async () => {
       approvals.dispose();
-      await Promise.all([reg.stopAll(), awaitTelegramStop(tgStopped, log)]);
+      await Promise.all([reg.stopAll(), awaitTelegramStop(tgStopped, log), toolbox.settled()]);
       await tracker.settled(); // stopping the children closed their turns: those snapshots run git, which must not outlive the host
     },
     // A restart: every chat child keeps running for the next host (pending approvals stay in its files); never signalled.
@@ -468,7 +470,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       handingOff = true;
       approvals.dispose();
       // The Telegram stop begun in onStopping ends here, so the next host never meets this long poll (409) or resends a send.
-      await Promise.all([runHandoffHooks(o.handoffHooks ?? [], log), awaitTelegramStop(tgStopped, log)]);
+      await Promise.all([runHandoffHooks(o.handoffHooks ?? [], log), awaitTelegramStop(tgStopped, log), toolbox.settled()]);
       const summary = await reg.handoffAll();
       flushState(); // the handed-off pids are on disk before the next host boots
       writeHandoffSummary(summary);

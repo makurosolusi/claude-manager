@@ -45,6 +45,44 @@ describe.skipIf(process.platform !== "darwin")("processes that left the group", 
     }
   });
 
+  // Asks only, kills nothing: with a wrong answer here every program of the user would count as the run's.
+  test("a mark that lost its neighbour or itself is true of nobody", async () => {
+    const bystander = Bun.spawn(["/bin/sleep", "10"]);
+    const mark = await makeMark();
+    try {
+      await rm(`${mark.path}-not`);
+      expect(isMarked(bystander.pid, mark.path)).toBe(false);
+      expect(isMarked(process.pid, mark.path)).toBe(false);
+      await rm(mark.path);
+      expect(isMarked(bystander.pid, mark.path)).toBe(false);
+    } finally {
+      bystander.kill("SIGKILL");
+      await bystander.exited;
+      await mark.remove();
+    }
+  });
+
+  test("a clean-up that fails after the script ran is not told as a run that never was", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "toolbox-clean-")));
+    try {
+      const [toolDir, workDir] = ["tool", "work"].map((n) => join(root, n)) as [string, string];
+      for (const dir of [toolDir, workDir]) await mkdir(dir);
+      await Bun.write(join(toolDir, "a.sh"), "echo x > did\n");
+      const sweep = async (mark: string) => {
+        if (existsSync(join(workDir, "did"))) throw new Error("no list");
+        return toolboxDeps.sweep(mark);
+      };
+      const input = { entry: join(toolDir, "a.sh"), toolDir, workDir, args: [], grant: { project: "none" as const, network: false }, timeoutMs: 8_000, maxOutput: 4_000 };
+      expect(await runTool(input, { ...toolboxDeps, sweep })).toMatchObject({ kind: "refused", detail: expect.stringContaining("no list"), ran: true });
+      const spawn = () => { throw new Error("no spawn"); };
+      const never = await runTool(input, { ...toolboxDeps, spawn });
+      expect(never).toMatchObject({ kind: "refused" });
+      expect(never).not.toHaveProperty("ran", true);
+    } finally {
+      await rm(root, { recursive: true, force: true });
+    }
+  });
+
   test("children that called setsid do not outlive the run", async () => {
     const root = await realpath(await mkdtemp(join(tmpdir(), "toolbox-setsid-")));
     try {
