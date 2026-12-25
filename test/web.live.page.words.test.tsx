@@ -6,6 +6,8 @@ import { liveColumns } from "../src/web/components/live.columns.tsx";
 import { ContinueCell, type Outside } from "../src/web/components/live.outside.tsx";
 import { SessionCell } from "../src/web/components/session.cell.tsx";
 import { SessionStatusBadge } from "../src/web/components/status.badge.tsx";
+import { OverviewTable, WorkOverviewPage } from "../src/web/components/work.overview.page.tsx";
+import { mergeOverview, type OverviewRow } from "../src/web/lib/work.overview.ts";
 import { levelLabel } from "../src/web/lib/live.table.ts";
 import { LivePage } from "../src/web/pages/live.page.tsx";
 import { shownStrings } from "./shown.strings.ts";
@@ -32,6 +34,30 @@ const draw = () => [
 ].join("\n");
 
 const ENGLISH = ["Live sessions", "Claude sessions", "Untitled session", "Context used", "Used", "Last active", "Session", "Context", "Cost", ">Live<", ">Idle<", ">Ended<", ">live<", ">idle<", ">ended<", "% used", "Working…", "Under "];
+
+const board = (stalled: boolean) => ({ line: "", step: "T-1", done: 1, total: 2, stalled, debt: 1, card: null });
+const overviewRow = (id: string, stalled: boolean) => ({ id, name: id, agent: "manager", cwd: "/a", board: board(stalled) }) as unknown as Parameters<typeof mergeOverview>[0][number];
+const OVERVIEW: OverviewRow[] = mergeOverview([overviewRow("a", false), overviewRow("b", true)], [{ name: "lab", alias: "Lab", label: null, port: null, tunnelOn: false, managers: undefined }]);
+const drawWork = () => renderToStaticMarkup(<><WorkOverviewPage /><OverviewTable rows={OVERVIEW} /></>);
+
+describe("Work overview tab", () => {
+  test("in Indonesian no English label is left", () => {
+    setCurrentLang("id");
+    const html = drawWork();
+    for (const word of ["Work overview", "What each", "Loading", "Machine", "This machine", ">Step<", ">Done<", "talled", "Debt", ">Card<"]) expect(html).not.toContain(word);
+    for (const word of ["Ringkasan kerja", "Memuat…", "Mesin ini", "Langkah", ">macet<", "Sisa kerja", "Kartu"]) expect(html).toContain(word);
+  });
+
+  test("in English the labels are unchanged", () => {
+    const html = drawWork();
+    for (const word of ["Work overview", "Loading…", "Machine", "This machine", ">Step<", ">Done<", ">Stalled<", ">stalled<", ">Debt<", ">Card<"]) expect(html).toContain(word);
+  });
+
+  test("no word on the tab stands outside a word table", async () => {
+    const source = await Bun.file(new URL("../src/web/components/work.overview.page.tsx", import.meta.url)).text();
+    expect(shownStrings(source, true).filter((s) => !/(^| )(flex|block|w-|sm:)/.test(s))).toEqual([]);
+  });
+});
 
 describe("Live sessions tab", () => {
   test("in Indonesian no English label is left", () => {
