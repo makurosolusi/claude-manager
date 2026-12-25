@@ -28,6 +28,7 @@ describe("connection announcements", () => {
     expect(announceTitle(ev(1))).toBe("Claude connection switched A …aaaa·11111111 → B …bbbb·22222222 (429) · 1 manager, 2 workers");
     expect(announceTitle(ev(1, { kind: "dead", cause: "401" }))).toContain("A …aaaa·11111111 rejected (401); switched to B");
     expect(announceTitle(ev(1, { kind: "all-exhausted", to: null }))).toContain("Every Claude connection is exhausted");
+    expect(announceTitle(ev(1, { kind: "all-exhausted", cause: "refused", to: null }))).toBe("Claude connection A …aaaa·11111111 refused the request and no other is free; chats wait · 1 manager, 2 workers");
   });
 
   test("on a node a job or update notice is filed as done, any other host alert as alert", () => {

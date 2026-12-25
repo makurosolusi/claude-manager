@@ -3,7 +3,7 @@ import type { ImageBlock } from "./chat.attachments.ts";
 import { COMPACT_FAILED, type UiEvent } from "./chat.events.ts";
 import { resendImages } from "./chat.images.ts";
 import { CondenseStore, type KeptChat, type KeptTurn } from "./host.condense.store.ts";
-import { back, GO_ON, isRefusal, kept, KEPT_MARK, withoutKeptMark } from "./host.condense.turns.ts";
+import { ANSWER_ABOVE, back, GO_ON, isRefusal, kept, KEPT_MARK, withoutKeptMark } from "./host.condense.turns.ts";
 import type { CondenseDesk, CondenseHooks, Condensing } from "./host.condenser.ts";
 import type { ExitReason, HostEvent, ManagerRecord, ManagerStatus } from "./host.types.ts";
 import type { LastTurn } from "./manager.connection.ts";
@@ -34,6 +34,14 @@ const CONDENSE_LOST_MS = 30 * MINUTE_MS;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const WORKING = new Set(["running", "stopping"]);
 
+/** The connection failover, for a refusal that is not about size. `refused`: it switches or waits and then sends what is kept; false when this chat has no connection to move. */
+export interface RefusalRoute {
+  refused(id: string): boolean;
+  holds(id: string): boolean;
+  /** The tokens `id`'s connection can hold, when that was learned. */
+  window?(id: string): number | null;
+}
+
 /** A child that ended so did not end the repair: the host brings the chat back for it. Any other end leaves the message to his next turn. */
 export const COMES_BACK: ReadonlySet<ExitReason> = new Set(["reaped", "restart", "connection", "host-restart", "host-stop"]);
 
@@ -41,11 +49,14 @@ export const COMES_BACK: ReadonlySet<ExitReason> = new Set(["reaped", "restart",
 export abstract class RegistryCondense extends TerminalLedger {
   private hooks: CondenseHooks | null = null;
   private desk: CondenseDesk | null = null;
+  private route: RefusalRoute | null = null;
   private readonly store: CondenseStore;
   /** Whoever waits for the open condensing of a chat; after a host restart nobody does, and all the rest is in `mapState.quiet`. */
   private readonly condensing = new Map<string, (ok: boolean) => void>();
   /** The failed turn that is being reported right now. What is in flight before that is in `mapState.flight`, for the next host too. */
   private readonly ended = new Map<string, { uuids: string[]; turns: KeptTurn[]; worked: boolean }>();
+  /** New chats whose first turn has not ended: they hold nothing, also when that turn reports no count. */
+  private readonly unused = new Set<string>();
   /** The queue is being written: a turn of it does not set it off again. */
   private flushing = false;
 
@@ -92,6 +103,13 @@ export abstract class RegistryCondense extends TerminalLedger {
     return this.desk;
   }
 
+  useRefusalRoute(route: RefusalRoute): void {
+    this.route = route;
+  }
+  refusalRoute(): RefusalRoute | null {
+    return this.route;
+  }
+
   /** How long `id` is quiet, when that is long enough, and how much it holds; null when it has no child, is busy, or its size is unknown. */
   condenseView(id: string): { quietMs: number; dueMs: number; tokens: number } | null {
     const rec = this.state.managers.find((m) => m.id === id);
@@ -104,7 +122,14 @@ export abstract class RegistryCondense extends TerminalLedger {
 
   /** Tokens `id` holds, as its last turn said; undefined while unknown. */
   condenseTokens(id: string): number | undefined {
-    return this.live.get(id)?.child.mapState.tokens;
+    return this.live.get(id)?.child.mapState.tokens ?? this.store.get(id)?.tokens;
+  }
+
+  /** At a turn's end: the count is stored for the next child. */
+  private keepTokens(id: string): void {
+    const tokens = this.live.get(id)?.child.mapState.tokens ?? (this.unused.has(id) ? 0 : undefined);
+    this.unused.delete(id);
+    if (tokens !== undefined && tokens !== this.store.get(id)?.tokens) this.store.edit(id, (k) => void (k.tokens = tokens));
   }
 
   private today(): string {
@@ -247,6 +272,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     }
     if (ev.type === "system" && ev.kind === "compact") this.store.edit(id, (k) => void (k.compactAt = Date.now()));
     this.follow(id, ev);
+    if (ev.type === "turn_end") this.keepTokens(id); // before the refusal is looked at
     out(e);
     if (ev.type === "turn_end") {
       if (ev.isError) this.failedOtherwise(id, ev);
@@ -267,6 +293,7 @@ export abstract class RegistryCondense extends TerminalLedger {
       this.persist();
     }
     if (reload) return;
+    if (ok) this.keepTokens(id);
     if (!ok) this.tellChat(id, COMPACT_FAILED, out);
     else if (this.store.get(id)?.turns.length) this.store.edit(id, (k) => void (k.condensed = "fresh"));
     const settle = this.condensing.get(id);
@@ -311,13 +338,13 @@ export abstract class RegistryCondense extends TerminalLedger {
       delete sent?.[u];
       hostTurns.delete(u);
     }
-    const anew = good && !!k && mine.length === k.turns.length && !!(k.failed || k.condensed || k.moved);
+    const anew = good && !!k && mine.length === k.turns.length && !!(k.failed || k.condensed || k.moved || k.away);
     if (!mine.length && !anew) return;
     this.store.edit(id, (x) => {
       x.turns = x.turns.filter((t) => !mine.includes(t));
       if (!anew) return;
       Object.assign(x, { failed: 0, at: 0 });
-      for (const f of ["condensed", "moved", "gaveUp"] as const) delete x[f];
+      for (const f of ["condensed", "moved", "away", "lastTry", "gaveUp"] as const) delete x[f];
     });
   }
 
@@ -349,9 +376,10 @@ export abstract class RegistryCondense extends TerminalLedger {
     this.store.edit(rec.id, (k) => {
       if (k.condensed) k.condensed = "spent";
       const again = k.turns.filter((t) => t.sent && last.uuids.includes(t.sent));
-      again.forEach(back);
+      for (const t of again) (back(t), (t.refused = true));
       if (!last.worked && last.turns.length) {
-        k.turns.push(...last.turns.filter((t) => !k.turns.some((a) => a.of.includes(t.uuid)))); // one that waits already is not doubled
+        const fresh = last.turns.filter((t) => !k.turns.some((a) => a.of.includes(t.uuid))); // one that waits already is not doubled
+        k.turns.push(...fresh.map((t) => ({ ...t, refused: true as const })));
         return;
       }
       const goOn = k.turns.find((t) => t.text === GO_ON && !t.sent) ?? { uuid: crypto.randomUUID(), of: [], text: GO_ON, app: true };
@@ -395,6 +423,18 @@ export abstract class RegistryCondense extends TerminalLedger {
   }
   noteRepair(id: string, change: Partial<KeptChat>): void {
     this.store.edit(id, (k) => Object.assign(k, change));
+  }
+
+  /** A waiting turn of the app (the hand-over) is in the chat already: written whole again it would stand there twice, so a short line asks for it. */
+  shortenRefused(id: string): void {
+    this.store.edit(id, (k) => {
+      for (const t of k.turns) {
+        // A tail shorter than the text is a message behind a note of the app: that one goes again whole.
+        if (t.sent || !t.refused || !t.app || t.tail?.his || (t.tail && t.tail.chars < t.text.length) || t.text === GO_ON) continue;
+        t.text = ANSWER_ABOVE;
+        delete t.tail;
+      }
+    });
   }
 
   /** The host gave up on the refused message: from now on the page says it was not sent. */
@@ -447,10 +487,11 @@ export abstract class RegistryCondense extends TerminalLedger {
    */
   protected override sendLive(rec: ManagerRecord, live: LiveChild, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
     const quiet = !!live.child.mapState.quiet?.on;
+    if (rec.lastTurnOk === undefined && rec.transcriptPath === null && !rec.forkedFrom) this.unused.add(rec.id);
     if (!this.flushing && this.keepsRefused(rec.id)) {
       const bare = withoutKeptMark(text);
       const asked = bare !== text || !app || !!tail?.his;
-      if (asked) this.store.edit(rec.id, (k) => (Object.assign(k, { failed: 0, at: 0 }), void delete k.gaveUp));
+      if (asked) this.store.edit(rec.id, (k) => (Object.assign(k, { failed: 0, at: 0 }), delete k.away, delete k.lastTry, void delete k.gaveUp));
       if (asked || quiet) this.flush(rec, live, bare ? undefined : uuid);
       if (!bare) return;
       text = bare;
