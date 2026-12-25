@@ -67,6 +67,20 @@ test("a newer draft does not shorten the time of a tool with a reviewed version"
   expect(readHistory("draft").events.at(-1)).toMatchObject({ event: "archived", version: 2 });
 });
 
+test("a tool a reviewer once passed keeps its 90 days, whatever came after; its author's own ok gives none", () => {
+  for (const id of ["failing", "back", "own"]) makeTool(id, { cwd });
+  reviewed("failing");
+  record("failing", "tested", day(0), { ok: false });
+  reviewed("back");
+  record("back", "reviewed", day(0), { ok: false, by: { agentType: "reviewer", managerId: "m1", agentId: "rev2", device: "d" } });
+  record("own", "tested", day(0));
+  record("own", "reviewed", day(0), { by: readHistory("own").events[0]!.by });
+  ran("other", day(0));
+  expect(sweep(day(89))).toBe(2);
+  expect(["draft", "own", "failing", "back"].map(archived)).toEqual([true, true, false, false]);
+  expect(sweep(day(90))).toBe(2);
+});
+
 test("a run, a test or any event of its history counts as use", () => {
   makeTool("tested", { cwd });
   makeTool("judged", { cwd });

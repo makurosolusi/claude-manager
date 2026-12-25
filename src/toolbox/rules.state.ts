@@ -67,12 +67,15 @@ export function isSentBack(events: HistoryEvent[], version: number): boolean {
   return eventsOf(events, version).some((e) => e.event === "reviewed" && e.ok === false && (!author || e.by.agentId !== author));
 }
 
-/** Tested, passed by a worker who did not write it, and sent back by nobody else. */
-export function isReviewed(events: HistoryEvent[], version: number): boolean {
+/** A worker who did not write it passed it at some time, whatever came after. */
+export function oncePassed(events: HistoryEvent[], version: number): boolean {
   const author = created(events, version)?.by;
-  if (!author || !testPassed(events, version) || isSentBack(events, version)) return false;
-  return eventsOf(events, version).some((e) => e.event === "reviewed" && e.ok !== false && !!e.by.agentId && !sameActor(e.by, author));
+  return !!author && eventsOf(events, version).some((e) => e.event === "reviewed" && e.ok !== false && !!e.by.agentId && !sameActor(e.by, author));
 }
+
+/** Tested, passed by a worker who did not write it, and sent back by nobody else. */
+export const isReviewed = (events: HistoryEvent[], version: number): boolean =>
+  testPassed(events, version) && !isSentBack(events, version) && oncePassed(events, version);
 
 /** The owner's standing yeses to this content: those after his last no. */
 function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {

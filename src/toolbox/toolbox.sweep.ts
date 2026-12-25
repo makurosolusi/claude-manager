@@ -1,4 +1,4 @@
-import { HOST_ACTOR, isArchived, isReviewed } from "./rules.state.ts";
+import { HOST_ACTOR, isArchived, oncePassed } from "./rules.state.ts";
 import { appendEvent } from "./store.history.ts";
 import { listTools } from "./store.paths.ts";
 import { recordHistory } from "./toolbox.history.state.ts";
@@ -26,7 +26,7 @@ function putAway(id: string, { since, last }: ReturnType<typeof readUses>, now: 
   const events = checkHistory(id, { archivedToo: true });
   const newest = events.findLast((e) => e.event === "created");
   if (!newest || isArchived(events)) return false;
-  const days = events.some((e) => e.event === "created" && isReviewed(events, e.version)) ? REVIEWED_DAYS : DRAFT_DAYS;
+  const days = events.some((e) => e.event === "created" && oncePassed(events, e.version)) ? REVIEWED_DAYS : DRAFT_DAYS;
   const start = now - days * DAY_MS;
   const used = Math.max(last.get(id) ?? 0, ...events.map((e) => Date.parse(e.at)));
   // A use in the future lies after `start` too; an unreadable date makes `used` NaN and the test false.
