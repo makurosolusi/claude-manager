@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { AlertTriangle, Hourglass, ListChecks, SquareTerminal, User, X } from "lucide-react";
 import type { Board, Debt, NowRow } from "../../board/board.types.ts";
 import { SMART_PAGE_ROWS } from "@/components/requests.smart.list.tsx";
-import { WorkBody, workCount } from"@/components/workspace.dock.work.tsx";
+import { WorkBody, workCount } from "@/components/workspace.dock.work.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
 import { DebtLine, debtLine } from "@/components/work.card.debt.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
