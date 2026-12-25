@@ -105,6 +105,19 @@ describe("a tool the agents made", () => {
     }
   });
 
+  const entry = (event: "archived" | "restored" | "tested" | "created", who: string, why: string) => ({ at: AT, version: 2, event, who, project: "shop", why });
+
+  test("the history names the owner and the app in the page's language, and no agent with a similar role", () => {
+    const detail = { ...DETAIL, versions: [], runs: [], history: [entry("archived", "owner", "a"), entry("archived", "host", "b"), entry("created", "hostess", "c")] };
+    for (const [lang, you, app] of [["en", "You", "The app"], ["id", "Anda", "Aplikasi"]] as const) {
+      setCurrentLang(lang);
+      const html = view({ detail });
+      for (const name of [you, app]) expect(html).toContain(`· ${name} · shop<`);
+      expect(html).not.toMatch(/· (owner|host) ·/);
+      expect(html).not.toContain(`· ${app} · shop</span><span>c<`);
+    }
+  });
+
   test("a tool that touches nothing says so", () => {
     expect(view({ row: row({ may: { project: "none", hosts: [], secrets: [] } }, { reach: [] }) })).toContain("Touches nothing");
   });

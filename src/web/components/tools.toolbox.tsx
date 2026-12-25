@@ -132,6 +132,12 @@ function Version({ v, live, now }: { v: ToolboxVersion; live: number | null; now
   );
 }
 
+/** The history records the owner as "owner" and the app itself as "host"; anyone else is an agent. */
+function doer(who: string): string {
+  if (who === "owner") return BOX_SAY().you;
+  return who === "host" ? BOX_SAY().theApp : botName(whoName(who));
+}
+
 function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjects: boolean; now: number }) {
   const say = BOX_SAY();
   if (!detail.history.length) return <Muted>{say.noHistory}</Muted>;
@@ -141,7 +147,7 @@ function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hidePro
         <li key={n} className="flex flex-col gap-0.5 px-3 py-2 text-sm break-words">
           <span className="font-medium">{(e.ok === false && say.notPassed[e.event]) || say.events[e.event]} · {say.version(e.version)}</span>
           <span className="text-xs text-muted-foreground">
-            {[fmtTime(e.at, now), botName(whoName(e.who)), hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
+            {[fmtTime(e.at, now), doer(e.who),hideProjects ? "" : e.project].filter(Boolean).join(" · ")}
           </span>
           {e.why && <span>{e.why}</span>}
         </li>
