@@ -8,7 +8,7 @@ import { MatchLine } from "@/components/search.results.tsx";
 import { GanttFrame } from "@/components/gantt.frame.tsx";
 import { STATE_ICON } from "@/components/gantt.history.tsx";
 import { GanttGroupRow } from "@/components/gantt.row.tsx";
-import { chartNow, GanttLines, JourneyTimeline, Legend, MoreRows, paneOf,RangeBar, TimelineFailed, useOpenBar,type GanttLinesProps, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
+import { chartNow, GanttLines, JourneyTimeline, Legend, MoreRows, paneOf, RangeBar, TimelineFailed, useOpenBar, type GanttLinesProps, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
 import { FilterChips } from "@/components/requests.chips.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -213,7 +213,7 @@ function Sections({ list, projects, ...props }: ListProps) {
   );
 }
 
-function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref, q, onFound }: JourneyProjectsProps &{ project: TimelineProject; open: boolean; onToggle: () => void; onFound: (n: number | null) => void }) {
+function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref, q, onFound }: JourneyProjectsProps & { project: TimelineProject; open: boolean; onToggle: () => void; onFound: (n: number | null) => void }) {
   const t = TIMELINE_WORDS();
   const id = useId();
   const { place, asked, finished, open: stillOpen } = project;

@@ -138,7 +138,7 @@ export function DockCard({ id, title, count, meta, head, action, tool, collapsed
             if ((e.target as Element).closest('[aria-pressed="true"]')) e.stopPropagation();
           }}>{tool}</span>
         )}
-        {onExpand &&<ExpandButton id={id} title={title} onClick={onExpand} />}
+        {onExpand && <ExpandButton id={id} title={title} onClick={onExpand} />}
       </div>
     )}
     </div>

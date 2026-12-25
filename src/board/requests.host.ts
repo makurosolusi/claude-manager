@@ -74,7 +74,7 @@ export function requestTexts(db: Database, projects: string): Map<number, string
 /** The entries a search keeps: a request by its number and `requestTexts`; a message by its own text. */
 function matching(db: Database, projects: string, list: Entry[], find: readonly string[]): Entry[] {
   const texts = requestTexts(db, projects);
-  const unfiled =new Map(db.query<{ id: number; text: string }, [string]>(
+  const unfiled = new Map(db.query<{ id: number; text: string }, [string]>(
     `SELECT id, text FROM task_inbox WHERE ${IN_PROJECTS} AND state IN ('open','question')`,
   ).all(projects).map((m) => [m.id, stripPointing(m.text)]));
   return list.filter((e) => (e.kind === "task" ? matchesSearch(find, e.id, ...texts.get(e.id)!) : matchesSearch(find, null, unfiled.get(e.id))));
