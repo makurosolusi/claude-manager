@@ -196,14 +196,14 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const scope = briefScopeDeny(input, row); // the owner's rule: a testing brief names its scope (tests stay on the changed feature)
   if (scope) return scope;
   if (!main && writesByShell(input)) return workerWriteDeny(row); // after the specific guards, so their rule names win
-  const toolbox = judgeToolbox(input, main, fs, env);// who may start which tool, every protection level
+  const toolbox = judgeToolbox(input, main, fs, env); // who may start which tool, every protection level
   if (toolbox && "deny" in toolbox) return { decision: "deny", row, cap: null, rule: toolbox.rule, reason: toolbox.deny };
   let caps: Capability[];
   try {
     caps = touches(input, snap, fs);
-    if (row === "toolsmith") {
-      const never = fetchesWeb(input) ? "web" : TOOLSMITH_NEVER.find((c) => caps.includes(c));
-      if (never) return { decision: "deny", row, cap: never, rule: `role:${row}.${never}`, reason: `claude-manager: the toolsmith never uses ${never}: it only writes small tools from what is in the project. Go on without it, or report the need to your manager.` };
+    if (row === "toolsmith" || (!main && input.agent_type === "toolsmith")) { // the row is missing while the role is disabled or nothing is compiled
+      const never = TOOLSMITH_NEVER.find((c) => caps.includes(c)) ?? (fetchesWeb(input) ? "web" : null);
+      if (never) return { decision: "deny", row, cap: never, rule: `role:toolsmith.${never}`, reason: `claude-manager: the toolsmith never uses ${never}: it only writes small tools from what is in the project. Go on without it, or report the need to your manager.` };
     }
     if (toolbox) caps.push(...toolbox.caps); // the tool's declared reach on top of the caller's own shell
   } catch (err) {

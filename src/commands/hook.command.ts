@@ -120,7 +120,7 @@ export async function runPreToolUse(): Promise<number> {
   const tokens = attempt("helper size", () => helperTokens(input));
   const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null);
   const result = early ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
-  // A shell call drops this agent's unclaimed asked permit, so no later script can spend it. One stat until a tool is used.
+  // A shell call drops this agent's unclaimed asked permits of before its batch (ASKED_BATCH_MS), so no later script can spend them. One stat until a tool is used.
   const { session_id: session, agent_id: agentId } = input;
   if (typeof session === "string" && SHELL_TOOLS.includes(String(input.tool_name)) && existsSync(join(appDir(), "toolbox", ".permits"))) {
     const permits = await loadPermits();
@@ -130,7 +130,7 @@ export async function runPreToolUse(): Promise<number> {
   const tool = !early && result && result.decision !== "deny" ? judgedPermit(input) : undefined;
   if (tool) {
     const permits = await loadPermits();
-    attempt("toolbox permit", () => leavePermit(permits(), input, tool, result?.decision === "ask"));
+    attempt("toolbox permit", () => leavePermit(permits(), input, tool, result?.decision !== "allow")); // silent here, Claude Code may still prompt
   }
   if (result?.decision !== "deny") attempt("context", () => noteContext(input, process.env));
   // The brief a manager hands a worker is saved for its SubagentStart (spawn.brief.ts); the call itself is never changed.

@@ -1,7 +1,8 @@
 import { afterEach, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { argvHash, type Permit } from "../src/toolbox/toolbox.permit.ts";
+import { existsSync, mkdirSync, readdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { sha256 } from "../src/storage/json.file.ts";
+import { argvHash, ASKED_BATCH_MS, type Permit } from "../src/toolbox/toolbox.permit.ts";
 import { hookEnv, runHookProc } from "./hook.fixture.ts";
 
 const CLI = resolve(import.meta.dir, "../src/cli.ts");
@@ -29,18 +30,22 @@ test("an allowed run leaves one permit with the caller and what was judged, prot
   expect(out.stdout).toBe("");
   expect(permits()).toEqual([{
     v: 1, session: "s1", managerId: "m1", agentId: "a1", agentType: "coder", cwd: env.project, verb: "run", id: "t1", version: 1, sha256: "a".repeat(64),
-    reach: { project: "read", network: false, hosts: [], secrets: [] }, argvHash: argvHash(["run", "t1", "--", "a b"]), at: expect.any(String),
+    reach: { project: "read", network: false, hosts: [], secrets: [] }, argvHash: argvHash(["run", "t1", "--", "a b"]), at: expect.any(String), asked: true,
   }]);
 });
 
-test("a project's own toolsmith gets no permit to propose", async () => {
+test("only the installed toolsmith gets a permit to propose", async () => {
   setup("off");
-  const agents = join(env.project, ".claude", "agents");
-  mkdirSync(agents, { recursive: true });
-  writeFileSync(join(agents, "toolsmith.md"), "---\nname: toolsmith\n---\nok\n");
-  const out = await hook("claude-manager tools propose /tmp/x --why y", { agent_id: "a1", agent_type: "toolsmith" });
-  expect(out.stdout).toContain("defines a toolsmith of its own");
+  const own = "---\nname: toolsmith\n---\nok\n";
+  const path = join(env.home, ".claude", "agents", "toolsmith.md");
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, own);
+  const propose = () => hook("claude-manager tools propose /tmp/x --why y", { agent_id: "a1", agent_type: "toolsmith" });
+  expect((await propose()).stdout).toContain("that claude-manager did not install");
   expect(permits()).toEqual([]);
+  writeFileSync(join(env.app, "manifest.json"), JSON.stringify({ version: 1, installs: { x: { files: { [path]: { sha256: sha256(own) } } } } }));
+  expect((await propose()).stdout).toBe("");
+  expect(permits().map((p) => p.verb)).toEqual(["propose"]);
 });
 
 test("an ask writes one too; the main session is its own manager", async () => {
@@ -50,10 +55,27 @@ test("an ask writes one too; the main session is its own manager", async () => {
   expect(permits().map((p) => [p.managerId, p.agentId, p.asked])).toEqual([["s1", undefined, true]]);
 });
 
-test("an asked permit is dropped at the same agent's next shell call, not by reads or another agent", async () => {
-  setup("off", { coder: { read: "ask" } });
+/** Makes the permits look written before the current batch of parallel calls. */
+const age = () => {
+  const dir = join(env.app, "toolbox", ".permits");
+  const then = new Date(Date.now() - ASKED_BATCH_MS - 1000);
+  for (const name of readdirSync(dir)) utimesSync(join(dir, name), then, then);
+};
+
+test("two parallel runs both keep their permit", async () => {
+  setup("off");
+  const coder = { agent_id: "a1", agent_type: "coder" };
+  await hook("claude-manager tools run t1 -- a", coder);
+  await hook("claude-manager tools run t1 -- b", coder);
+  expect(permits().map((p) => p.argvHash).sort()).toEqual([argvHash(["run", "t1", "--", "a"]), argvHash(["run", "t1", "--", "b"])].sort());
+});
+
+// With no owner cell the hook says nothing and Claude Code itself may prompt: the same as an ask.
+test.each([["asked", { coder: { read: "ask" } }], ["silent", {}]])("a permit from a refused prompt (%s) is dropped at the same agent's next later shell call, not by reads or another agent", async (_, matrix) => {
+  setup("off", matrix);
   const coder = { agent_id: "a1", agent_type: "coder" };
   await hook("claude-manager tools run t1 --", coder);
+  age();
   const read = { tool_name: "Read", tool_input: { file_path: join(env.project, "x") }, ...coder };
   await Promise.all([hook("", read), hook("", read)]);
   await hook("ls", { agent_id: "a2", agent_type: "coder" });
@@ -64,9 +86,10 @@ test("an asked permit is dropped at the same agent's next shell call, not by rea
 });
 
 test("a permit on allow stays until claimed", async () => {
-  setup("off", { coder: { read: "allow" } });
+  setup("off", { coder: { read: "allow", shell: "allow" } });
   const coder = { agent_id: "a1", agent_type: "coder" };
-  await hook("claude-manager tools run t1 --", coder);
+  expect((await hook("claude-manager tools run t1 --", coder)).stdout).toContain('"permissionDecision":"allow"');
+  age();
   await hook("ls", coder);
   expect(permits().map((p) => [p.verb, p.asked])).toEqual([["run", undefined]]);
 });

@@ -6,7 +6,8 @@ import type { ToolboxReach } from "../toolbox/store.types.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 import { callsAt } from "./policy.telegram.ts";
 import { cliTails, gitSub, RUNNERS, sedReads, underState } from "./policy.three.ts";
-import { judgeNeed, judgeReview, lookup, record, refuse, shadowed, type ToolPermitFacts, type ToolVerdict } from "./policy.toolbox.verbs.ts";
+import { shadowed } from "./policy.toolbox.roles.ts";
+import { judgeNeed, judgeReview, lookup, record, refuse, type ToolPermitFacts, type ToolVerdict } from "./policy.toolbox.verbs.ts";
 import { absDir } from "./policy.eval.paths.ts";
 import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult } from "./policy.types.ts";
 
@@ -36,8 +37,11 @@ function braces(word: string): string[] {
 const couldBe = (segment: string, name: string) =>
   segment === name || (/[*?[]/.test(segment) && !(/^[*?[]/.test(segment) && name.startsWith(".")) && new Bun.Glob(segment).match(name));
 
-/** The host's history hashes (toolbox.history.state.ts) and the temp name their atomic write takes: part of the store. */
-const isStateFile = (name: string) => couldBe(name, "toolbox-history.json") || /^\.cm-.*(?:\.tmp$|[*?[])/.test(name);
+/**
+ * The host's history hashes (toolbox.history.state.ts), the install manifest that says which reviewer and toolsmith are
+ * ours (policy.toolbox.roles.ts), and the temp name their atomic write takes: part of the store.
+ */
+const isStateFile = (name: string) => couldBe(name, "toolbox-history.json") || couldBe(name, "manifest.json") || /^\.cm-.*(?:\.tmp$|[*?[])/.test(name);
 
 /** Whether `path` can name the store (or something in it) or the state folder as a whole; without case (`underState`). */
 function place(path: string, cwd?: string, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): "store" | "state" | null {
@@ -158,7 +162,7 @@ export function shellWritesStore(input: HookInput, cwd: string | undefined): boo
 
 export const storeDeny = (row: string): PolicyResult => ({
   decision: "deny", row, cap: null, rule: "agent:tool-store",
-  reason: "claude-manager: the tool store is never written directly. Read it freely; to change a tool, give the need to the toolsmith, who uses `claude-manager tools propose`.",
+  reason: "claude-manager: the tool store, and the install record its guard rests on, are never written directly. Read it freely; to change a tool, give the need to the toolsmith, who uses `claude-manager tools propose`.",
 });
 
 // ---- the commands ----

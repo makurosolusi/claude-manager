@@ -1,1 +1,1 @@
-Shared tools are guarded more tightly: the helper that writes them cannot go online, push or read secrets, and only you can archive or restore one.
+Shared tools are guarded more tightly: only the reviewer and toolsmith that claude-manager installed can judge or propose one, the toolsmith's commands that go online, push or read secrets are refused (a script file that goes online is not seen here), and only you can archive or restore a tool.

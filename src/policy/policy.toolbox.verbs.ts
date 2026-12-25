@@ -1,18 +1,13 @@
-import { homedir } from "node:os";
-import { basename, dirname, join } from "node:path";
-import { frontmatterMap } from "../agents/agent.frontmatter.ts";
+import { join } from "node:path";
 import { ID_RE, toolDir } from "../toolbox/store.paths.ts";
 import type { ToolboxReach } from "../toolbox/store.types.ts";
 import type { PermitVerb } from "../toolbox/toolbox.permit.ts";
-import { baseName, shellCalls } from "./policy.shell.ts";
-import type { Capability, HookInput, PolicyEnv, PolicyFs } from "./policy.types.ts";
+import { baseName, type Call, shellCalls } from "./policy.shell.ts";
+import { gitSub } from "./policy.three.ts";
+import type { Capability, HookInput, PolicyFs } from "./policy.types.ts";
 
-// The toolbox verbs that judge or ask for a tool (`review`, `need`), what they share with run and test, and the check
-// that the project does not redefine a judging role. Limit of that check: a file removed after the session loaded it is
-// not seen, nor an agent given on the command line. Hook fast path: light imports only.
-
-/** More folder entries than this under the agents folders and the role counts as shadowed. */
-const MAX_AGENT_ENTRIES = 500;
+// The toolbox verbs that judge or ask for a tool (`review`, `need`), what they share with run and test, and what of the
+// toolsmith's commands goes online. Hook fast path: light imports only.
 
 export interface ToolPermitFacts { verb: PermitVerb; words: string[]; id?: string; version?: number; sha256?: string; reach?: ToolboxReach }
 export type ToolVerdict = { deny: string; rule: string } | { caps: Capability[]; permit?: ToolPermitFacts };
@@ -85,48 +80,41 @@ export function judgeNeed(words: string[]): ToolVerdict {
   return { caps: [], permit: { verb: "need", words } };
 }
 
-/** True when an agent file defines `role`: by its frontmatter name, or by its file name when it has none. */
-function definesRole(file: string, text: string, role: string): boolean {
-  const name = frontmatterMap(text).name?.replace(/\s+#.*$/, "").replace(/^["'\s]+|["'\s]+$/g, "");
-  return name ? name.toLowerCase() === role : basename(file).toLowerCase() === `${role}.md`;
+// What goes online, read from the command's own words. Not seen: a script file, code fed on stdin, a package run by `npx`.
+/** Programs whose only job is to talk to another machine. */
+const CLIENTS = /^(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod)|nc|ncat|netcat|socat|telnet|ssh|sftp|gh)$/;
+/** Programs that go online with these arguments only (the words joined by a space). */
+const ONLINE_ARGS: [RegExp, RegExp][] = [
+  [/^(?:scp|rsync)$/, /(?:^| )[^-/ ][^/ ]*:/],
+  [/^(?:npm|bun|pnpm|yarn)$/, /^(?:-\S+(?: [^-\s]\S*)? )*(?:install|i|ci|add|update|upgrade|publish|dlx|create)(?: |$)/],
+  [/^yarn$/, /^$/],
+];
+const GIT_ONLINE = /^(?:clone|fetch|pull|push|send-pack|fetch-pack|ls-remote)$/;
+/** Programs that take code as an argument, the option that says so, and what such code names to go online. */
+const INTERPRETERS = /^(?:bun|deno|node|python[\d.]*|ruby|perl|php)$/;
+const CODE_FLAG = /^(?:-[a-zA-Z]*[cepErR]|--(?:eval|print)|eval$)/;
+const SCRIPT_FILE = /\.(?:[cm]?[jt]sx?|py|rb|pl|php)$/;
+const ONLINE_CODE = /\b(?:fetch|\w*http\w*|net|tls|dgram|urllib\d?|requests|curl|wget)\b|socket|Bun\.connect/i;
+
+function goesOnline({ argv, raw }: Call): boolean {
+  const before = raw.length - argv.length;
+  if (/^-\w*[vV]/.test(raw[before - 1] ?? "") && baseName(raw[before - 2] ?? "") === "command") return false; // `command -v curl` only looks it up
+  const [head = "", ...args] = argv;
+  const name = baseName(head);
+  const line = args.join(" ");
+  if (CLIENTS.test(name) || ONLINE_ARGS.some(([program, words]) => program.test(name) && words.test(line))) return true;
+  if (name === "git") return GIT_ONLINE.test(gitSub(args));
+  // Quoted again, so a launcher or `sh -c` after -exec is unwrapped like any command.
+  if (name === "find") return args.some((w, i) => /^-(?:exec|ok)(?:dir)?$/.test(w) && shellCalls(args.slice(i + 1).map((x) => `'${x.replaceAll("'", `'\\''`)}'`).join(" ")).some(goesOnline));
+  if (!INTERPRETERS.test(name)) return false;
+  const code = args.findIndex((w) => CODE_FLAG.test(w));
+  return code >= 0 && !args.slice(0, code).some((w) => SCRIPT_FILE.test(w)) && ONLINE_CODE.test(line);
 }
 
-/** The refusal when an agents folder of the project (cwd, its parents, CLAUDE_PROJECT_DIR) defines `role`; else null. */
-export function shadowed(role: string, cwd: string | undefined, env: PolicyEnv, fs: PolicyFs): ToolVerdict | null {
-  const deny = (why: string) => refuse("shadow", `${why}. A ${role} defined by the project may not judge or propose shared tools. Report this to your manager, so the main manager can tell the owner.`);
-  const roots = new Set<string>();
-  for (let at = cwd; at; at = dirname(at) === at ? undefined : dirname(at)) roots.add(at);
-  if (env.CLAUDE_PROJECT_DIR) roots.add(env.CLAUDE_PROJECT_DIR);
-  let at = "";
-  try {
-    const own = join(env.HOME || process.env.HOME || homedir(), ".claude", "agents"); // the app's own files live here
-    const ownReal = fs.realpath(own) ?? own;
-    const folders = [...roots].map((r) => join(r, ".claude", "agents")).filter((f) => (fs.realpath(f) ?? f) !== ownReal);
-    let seen = 0;
-    while (folders.length) {
-      at = folders.pop()!;
-      if (!fs.listDir) return deny(`${at} cannot be listed`);
-      for (const entry of fs.listDir(at) ?? []) {
-        if (++seen > MAX_AGENT_ENTRIES) return deny(`there are too many files under ${at} to check`);
-        const path = join(at, entry);
-        const text = /\.md$/i.test(entry) ? fs.readText(path) : null;
-        if (text === null) folders.push(path); // a subfolder; any other file lists as nothing
-        else if (definesRole(path, text, role)) return deny(`${path} defines a ${role} of its own`);
-      }
-    }
-  } catch (err) {
-    return deny(`an agents folder or file near ${at || cwd} cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
-  }
-  return null;
-}
-
-/** Programs whose only job is to talk to a server. Seen in the command's words only: a script that does it is not seen. */
-const FETCHERS = /^(?:curl|wget|https?|xh|xhs|iwr|irm|invoke-(?:webrequest|restmethod))$/i;
-
-/** True when a shell command starts a network client, which carries no `web` cap of its own. */
+/** True when a shell command goes online by its own words, which carries no `web` cap of its own. */
 export function fetchesWeb(input: HookInput): boolean {
   const { command } = record(input.tool_input);
   const tool = String(input.tool_name);
   if (!["Bash", "Monitor", "PowerShell"].includes(tool) || typeof command !== "string") return false;
-  return shellCalls(command, tool === "PowerShell" ? "ps" : "sh").some((c) => FETCHERS.test(baseName(c.argv[0] ?? "")));
+  return shellCalls(command, tool === "PowerShell" ? "ps" : "sh").some(goesOnline);
 }
