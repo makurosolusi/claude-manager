@@ -234,6 +234,7 @@ describe("the table's width in a wide box", () => {
     const realStorage = globalThis.localStorage;
     globalThis.localStorage = { getItem: (k: string) => saved.get(k) ?? null, setItem: (k: string, v: string) => void saved.set(k, v), removeItem: (k: string) => void saved.delete(k) } as Storage;
     const proto = Object.getPrototypeOf(tinyBox()) as object;
+    const clientWidth = Object.getOwnPropertyDescriptor(proto, "clientWidth")!; // the tiny DOM's own, put back below
     Object.defineProperty(proto, "clientWidth", { get: () => 1200, configurable: true });
     const mount = async () => {
       const box = tinyBox();
@@ -259,7 +260,7 @@ describe("the table's width in a wide box", () => {
       expect(saved.size).toBe(0);
       await dragged.done();
     } finally {
-      delete (proto as { clientWidth?: number }).clientWidth;
+      Object.defineProperty(proto, "clientWidth", clientWidth);
       globalThis.localStorage = realStorage;
       restore();
     }

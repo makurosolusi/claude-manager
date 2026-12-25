@@ -108,8 +108,8 @@ export function t(l: OwnerLang) {
         ? `${name}: aplikasi sudah mencoba lanjut sendiri tetapi terputus lagi (${cls}), jadi belum berhasil. Periksa hasilnya, lalu kirim ulang.`
         : `${name}: giliran gagal (${cls}). Buka Details di dashboard, lalu kirim ulang.`;
     },
-    /** The chat was too full for his message and nothing helped (host.condense.ts gave up): a fact, nothing for him to do. */
-    kept: (name: string) => (id ? `${name}: ingatan obrolan ini penuh dan belum bisa dirapikan. Pesan Anda tersimpan utuh dan ikut bersama pesan berikutnya.` : `${name}: this chat's memory is full and could not be tidied yet. Your message is kept whole and goes along with the next one.`),
+    /** His message did not fit and nothing helped (host.condense.ts gave up): what the app did with it, nothing for him to do. */
+    kept: (name: string) => (id ? `${name}: ingatan obrolan ini belum bisa dirapikan. Pesan Anda tersimpan utuh dan ikut bersama pesan berikutnya.` : `${name}: this chat's memory could not be tidied yet. Your message is kept whole and goes along with the next one.`),
     retrying: (name: string, en: string, cls: string) => (id ? `${name}: giliran gagal sementara (${cls}). Host mengirim ulang sekali.` : `${name}: ${en}.`),
     stopped: (name: string, status: string) => (id ? `${name} berhenti sebelum menjawab (${status}).` : `${name} stopped before it answered (${status}).`),
     ping: (name: string, doing: string | null, ms: number) => (id ? `${name} belum menjawab pesan Anda (${mins(l, ms)}). Sedang berjalan: ${doing ?? "tidak diketahui"}.` : `${name} has not answered your message yet (${mins(l, ms)}). Running now: ${doing ?? "unknown"}.`),
