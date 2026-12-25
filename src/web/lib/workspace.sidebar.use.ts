@@ -55,8 +55,7 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   const [first] = useState(() => {
     let open = () => {};
     const answered = new Promise<void>((resolve) => { open = resolve; });
-    const wait = restoredDoc ? awaitRead() : undefined;
-    return { answered, open, waiting: lastDoc !== undefined, read: false, wait };
+    return { answered, open, waiting: lastDoc !== undefined, read: false };
   });
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +67,9 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   });
   useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
   useEffect(() => {
-    const answer = () => { first.waiting = false; first.open(); first.wait?.(); setLoaded(true); restoredDoc = false; };
+    // Held by the effect, not by a state initializer: StrictMode runs those twice and one hold would never be released.
+    const release = restoredDoc ? awaitRead() : undefined;
+    const answer = () => { first.waiting = false; first.open(); release?.(); setLoaded(true); restoredDoc = false; };
     sync.load().then(() => { first.read = true; answer(); }, (e: unknown) => { answer(); setError(SAY().noLoad(whyFailed(e))); });
   }, [sync]);
   useEffect(() => { if (first.read) lastDoc = doc; }, [doc, loaded]);

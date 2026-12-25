@@ -39,11 +39,13 @@ test("the browser's names are the server's", () => {
 test("only the listed paths are kept; chats, notes, files and secrets are refused", () => {
   const denied = [
     ...SECRET_PATHS, "/api/session", "/api/approvals", "/api/needs", "/api/policy", "/api/privacy", "/api/sessions", "/api/sessions/s1",
-    "/api/managers", "/api/managers/m1", "/api/workspace/history", "/api/workspace/sidebar", "/api/workspace/roots", "/api/notes",
+    "/api/managers/m1", "/api/workspace/history", "/api/notes",
     "/api/memory", "/api/workspace/files", "/api/browser", "/api/devices", "/api/config", "/api/search", "/api/jobs", "/api/agents/x",
     "/api/divisions", "/api/whatsnew", "/api/people",
   ];
-  expect(denied.filter(mayKeep)).toEqual([]);
+  expect(denied.filter((p) => mayKeep(p, false))).toEqual([]);
+  // Chat titles are chat content: only this computer keeps the chat list, and "not said" counts as another device.
+  expect([mayKeep("/api/managers", false), mayKeep("/api/managers", true), mayKeep("/api/managers")]).toEqual([true, false, false]);
   expect(mayKeepUrl("/api/projects?since=2026-12-01&page=1")).toBe(true);
   expect(mayKeepUrl(`/api/projects?q=${SECRET}`)).toBe(false);
 });

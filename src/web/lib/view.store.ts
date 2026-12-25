@@ -108,7 +108,8 @@ export async function restoreView(boot: ViewBoot, maxMs: number, from: ViewStora
     const now = Date.now();
     return record.entries
       .filter((e) => mayKeepUrl(e.url, paired) && young(e, now))
-      .map((e) => ({ ...e, data: keptData(e.path, e.data) }))
+      // The path follows the URL that was just checked, whatever the record says.
+      .map((e) => ({ ...e, path: e.url.split("?", 1)[0]!, data: keptData(e.url.split("?", 1)[0]!, e.data) }))
       .filter((e) => e.data !== undefined);
   };
   let late = false;

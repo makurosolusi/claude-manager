@@ -1,7 +1,7 @@
 import { fallbackTitle } from "../../control/chat.title.fallback.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { ManagerRow, ManagersList } from "../../server/managers.types.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
 import { useApi } from "./api.client.ts";
 import { nextPollMs, pollManagers, readManagers, rememberedManagers } from "./managers.list.shared.ts";
@@ -48,12 +48,9 @@ const asPast = (h: HistoryItem): PastChat => ({ sessionId: h.sessionId, title: h
 
 type HistoryPage = { items: HistoryItem[]; next: string | null };
 
-/** The last live list read: what a page shows while it reads the list again. */
-let lastLive: ManagersList | undefined;
-
 /** Live chats and the project's full history (paged, newest first); live refreshes by a visibility-gated poll, history on `reload` and `loadMore`. */
 export function useRecents(root: string | undefined): Recents & { reload: () => void; /** The live list was read since this mount: only then does a chat that is not in it not exist. */ fresh: boolean } {
-  const warm = lastLive ?? rememberedManagers();
+  const warm = rememberedManagers(); // what a page shows while it reads the list again
   const [all, setAll] = useState<ManagerRow[]>(warm?.managers ?? []);
   const [terminal, setTerminal] = useState<OutsideSession[]>(warm?.others ?? []);
   const [liveRead, setLiveRead] = useState(warm !== undefined);
@@ -66,7 +63,7 @@ export function useRecents(root: string | undefined): Recents & { reload: () => 
   const later = older && older.after === page ? older : undefined;
   const next = later ? later.next : page?.next;
   const loadLive = useCallback((read: typeof readManagers = readManagers) => read().then(
-    (r) => { lastLive = r; setAll(r.managers); setTerminal(r.others ?? []); },
+    (r) => { setAll(r.managers); setTerminal(r.others ?? []); },
     (e: unknown) => console.warn(`recents unavailable: ${(e as Error).message}`),
   ), [root]);
   useEffect(() => {

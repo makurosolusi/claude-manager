@@ -94,7 +94,9 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
   const linkOnly = !!chat && !central && rootsFresh && !!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
-  const finding = !!chat && !central && !rootsFresh || (linkOnly && (!!ownRoot || !recents.fresh));
+  // A project the list from memory does not have may be new: a link to it waits for the read, or for its failure.
+  const unknownRoot = !!chat && !central && !rootsFresh && !refreshError && !roots?.some((r) => r.id === rootId);
+  const finding = unknownRoot || (linkOnly && (!!ownRoot || !recents.fresh));
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
     if (!root || !roots || finding || !rootsFresh) return;

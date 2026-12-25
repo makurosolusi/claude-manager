@@ -2,6 +2,7 @@
 // allow-lists, so a new endpoint is not kept and a new text field is blanked until it is added here.
 import type { ManagerRow, ManagersList } from "../../server/managers.types.ts";
 import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
+import { emptySidebar } from "./workspace.sidebar.ops.ts";
 
 // Not divisions (an old roster can start a wrong copy) and not whatsnew (an old answer repeats its toast).
 const PATHS: ReadonlySet<string> = new Set([
@@ -19,25 +20,42 @@ const ROW = [
 
 const pick = <T,>(from: T, fields: readonly (keyof T)[]) => Object.fromEntries(fields.flatMap((f) => (from[f] === undefined ? [] : [[f, from[f]]])));
 
-/** Answers kept by their own field list. A row from memory says nothing about what it does now: it reads as idle. */
+const strings = (from: unknown, ...fields: string[]) => fields.every((f) => typeof (from as Record<string, unknown> | null)?.[f] === "string");
+const kindOf = (v: unknown) => (Array.isArray(v) ? "array" : v === null ? "null" : typeof v);
+
+/**
+ * Answers the Workspace draws from directly: kept only in the shape it can draw, by their own field list. A row from memory
+ * says nothing about what it does now: it reads as idle.
+ */
 const SHAPES: Record<string, (data: unknown) => unknown> = {
+  "/api/workspace/roots": (data) => {
+    const { roots } = data as { roots?: unknown };
+    return Array.isArray(roots) && roots.every((r) => strings(r, "id", "name", "path_display")) ? namesAndNumbers(data) : undefined;
+  },
   "/api/managers": (data) => {
     const { managers, max } = data as Partial<ManagersList>;
-    if (!Array.isArray(managers)) return undefined;
+    if (!Array.isArray(managers) || !managers.every((m) => strings(m, "id", "cwd"))) return undefined;
     const neutral = { status: "waiting", pid: null, exit: null, transcriptPath: null, restarts: [] };
     return { managers: managers.map((m) => ({ ...pick(m, ROW), ...neutral })), others: [], max };
   },
   // Without the etag: nothing is ever written against a document from memory.
   "/api/workspace/sidebar": (data) => {
     const { doc } = data as { doc?: SidebarDoc };
-    if (!doc) return undefined;
+    if (!doc || Object.entries(emptySidebar()).some(([k, v]) => kindOf(doc[k as keyof SidebarDoc]) !== kindOf(v))) return undefined;
     const groups = doc.groups.map((g) => pick(g, ["id", "name", "color", "bg"]));
     return { doc: { ...pick(doc, ["v", "order", "chatOrder", "member", "pins", "pinnedChats", "hidden", "alias", "removed", "seen"]), groups } };
   },
 };
 
 /** What of `data` may be stored for `path`; undefined = nothing. */
-export const keptData = (path: string, data: unknown): unknown => (SHAPES[path] ? SHAPES[path](data) : namesAndNumbers(data));
+export function keptData(path: string, data: unknown): unknown {
+  try {
+    return SHAPES[path] ? SHAPES[path](data) : namesAndNumbers(data);
+  } catch (err) {
+    console.warn(`last view: an answer of ${path} has an unknown shape: ${String(err)}`);
+    return undefined;
+  }
+}
 
 /** Query keys that only choose a window or an order. Anything else (a search, say) is text somebody typed. */
 const QUERY: ReadonlySet<string> = new Set(["since", "range", "page", "pageSize", "tz", "hidden"]);
