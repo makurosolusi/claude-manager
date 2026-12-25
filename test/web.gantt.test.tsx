@@ -143,6 +143,12 @@ describe("frame", () => {
     onOpenAll: () => {}, onCloseAll: () => {}, children: null, ...over,
   }));
 
+  test("the table column stays plain below the last row, under the rows and over the grid", () => {
+    const html = frame({ children: createElement("p", null, "a row") });
+    expect(html).toMatch(/data-gantt-column[^>]*><div class="sticky left-0 h-full w-\(--gantt-w\) bg-background"><\/div><\/div><div class="relative"><p>a row/);
+    expect(html.indexOf("data-weekend")).toBeLessThan(html.indexOf("data-gantt-column"));
+  });
+
   test("headings, units and buttons in both languages", () => {
     const en = frame();
     for (const word of ["No.", "Name", "Start", "End", "Status", "Who", "Hour", "Day", "Week", "Month", "Today", "Open all", "Close all"]) expect(en).toContain(`>${word}</`);
