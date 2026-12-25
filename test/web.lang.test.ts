@@ -270,6 +270,8 @@ const DONE: readonly string[] = [
   "components/reroute.badge.tsx",
   "components/screenshot.button.tsx",
   "components/secret.store.note.tsx",
+  "components/settings.feedback.server.tsx",
+  "components/settings.feedback.tsx",
   "components/settings.generic.tsx",
   "components/settings.nav.tsx",
   "components/shell.sidebar.tsx",
@@ -505,6 +507,7 @@ const DONE: readonly string[] = [
   "lib/companion.ready.ts",
   "lib/decisions.client.ts",
   "lib/dock.running.ts",
+  "lib/feedback.client.ts",
   "lib/files.undo.ts",
   "lib/handoff.ts",
   "lib/health.action.ts",
@@ -656,6 +659,8 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 const ALLOWED: Record<string, readonly string[]> = {
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
+  // A command he types in a terminal: the same in both languages.
+  "lib/feedback.client.ts": ["claude-manager secret set cm-feedback-reader"],
   // A CSS media query, never shown.
   "components/browser.history.detail.tsx": ["not all and (min-width: 64rem)"],
   // Status words the code compares (shown through `status` in the table), and the name of the hash.

@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { UrlResult } from "../src/feedback/feedback.remotes.ts";
-import { FeedbackServer, READ_ONLY_NOTE, SERVER_REMOTE_NOTE, UrlResults } from "../src/web/components/settings.feedback.server.tsx";
+import { FeedbackServer, SERVER_REMOTE_NOTE, UrlResults } from "../src/web/components/settings.feedback.server.tsx";
+import { READ_ONLY_NOTE } from "../src/web/components/settings.generic.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import { failureText } from "../src/web/lib/feedback.client.ts";
 import type { ConfigRowView, ConfigView } from "../src/web/lib/settings.client.ts";
