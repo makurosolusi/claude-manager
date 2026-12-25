@@ -44,11 +44,13 @@ function serve({ status = 200, finishing = 0, listed = null as RequestRow | null
 }
 
 const realFetch = globalThis.fetch;
-const realLocation = globalThis.location;
+const realLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
 // Pointing at a request reads the page's address.
 beforeEach(() => { globalThis.location = { hash: "#/" } as Location; });
 // The pick is the app's one: its chip would show in a later test file's message box.
-afterEach(() => { setFocusPick(null); resetRequests(); resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch; globalThis.location = realLocation; });
+afterEach(() => { setFocusPick(null); resetRequests(); resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch;
+  if (realLocation) Object.defineProperty(globalThis, "location", realLocation); else delete (globalThis as { location?: Location }).location;
+});
 
 const click = async (act: Parameters<typeof runAct>[1], until?: number, onAsk?: () => void) => {
   const notices: Notice[] = [];

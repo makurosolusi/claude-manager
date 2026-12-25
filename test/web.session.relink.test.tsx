@@ -17,6 +17,7 @@ const frame = (f: object) => socket.onmessage!({ data: JSON.stringify(f) });
 const real = { fetch: globalThis.fetch, WebSocket: globalThis.WebSocket, location: Object.getOwnPropertyDescriptor(globalThis, "location") };
 let restore = () => {};
 beforeAll(() => {
+  closeManagersSocket(); // a static render in an earlier file leaves the shared socket behind, never using this fake
   restore = installTinyDom();
   globalThis.fetch = (async (url: string) => Response.json(String(url) === "/api/session"
     ? { token: "t", readOnly: false }

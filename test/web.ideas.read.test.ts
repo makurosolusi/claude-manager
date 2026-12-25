@@ -9,6 +9,7 @@ import { TOKEN_HEADER } from "../src/server/write.guard.ts";
 
 const realFetch = globalThis.fetch;
 const sent: (string | null)[] = [];
+const read: string[] = [];
 const saved: { id: string; text: string }[] = [];
 const warn = spyOn(console, "warn").mockImplementation(() => {});
 
@@ -25,6 +26,7 @@ beforeEach(() => {
       return Response.json({ idea: saved[0] });
     }
     sent.push(token);
+    read.push(url);
     return token === "session-token"
       ? Response.json({ open: saved, discussed: [], deleted: [] })
       : Response.json({ error: "missing or invalid token" }, { status: 403 });
@@ -48,8 +50,11 @@ test("after a save the list is read with the token and holds the new idea", asyn
   await refreshIdeas("/p");
   expect(shown("/p")).toBe("<p></p>");
   sent.length = 0;
+  read.length = 0;
   await createIdea({ text: "New idea" } as Parameters<typeof createIdea>[0]);
   for (let i = 0; i < 50 && shown("/p") === "<p></p>"; i++) await Bun.sleep(1);
-  expect(sent).toEqual(["session-token"]);
+  // A save reads every project this process has read, also earlier test files': one of them is ours, all with the token.
+  expect(read.filter((url) => url.endsWith(`?root=${encodeURIComponent("/p")}`))).toHaveLength(1);
+  expect(new Set(sent)).toEqual(new Set(["session-token"]));
   expect(shown("/p")).toBe("<p>New idea</p>");
 });
