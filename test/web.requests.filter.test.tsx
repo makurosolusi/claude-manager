@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -9,7 +9,7 @@ import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx"
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { fateWord } from "../src/web/lib/message.fate.ts";
 import { chooseFilter, fillFilter, filterCounts, matches, shownRows } from "../src/web/lib/requests.filter.ts";
-import { dayOf, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { stateWord } from "../src/web/lib/requests.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
@@ -41,6 +41,7 @@ afterAll(async () => {
   restore();
 });
 let root: Root | null = null;
+beforeEach(() => setRequestsMode("date")); // the filtered days; web.requests.smart.view covers Smart
 afterEach(() => {
   root?.unmount();
   root = null;
@@ -78,14 +79,14 @@ const load = () => takePage("/p", {
 describe("counts and matching", () => {
   test("each request once, open groups from the rows, closed ones from the host", () => {
     load();
-    expect(filterCounts(requestsState("/p"))).toEqual({ all: 7, open: 6, waiting: 1, checking: 1, working: 1, stuck: 0, idle: 2, held: 1, done: 40, cancelled: 0 });
+    expect(filterCounts(requestsState("/p"))).toEqual({ all: 7, needs: 1, lying: 0, running: 1, check: 1, next: 2, held: 1, done: 40, cancelled: 0 });
     takePage("/p", { days: [day(0, [row(2, "done")])], next: null }, today);
     expect(filterCounts(requestsState("/p")).done).toBe(1); // an older host sends no totals
   });
   test("a stale open row of an older day is not counted", () => {
     takePage("/p", { days: [day(0, [row(1, "working")]), day(3, [row(2, "stuck", 3), row(3, "done", 3)])], next: null }, today);
     takePage("/p", { days: [day(0, [row(1, "working")])], next: null }, today);
-    expect(filterCounts(requestsState("/p"))).toMatchObject({ stuck: 0, done: 1, open: 1 });
+    expect(filterCounts(requestsState("/p"))).toMatchObject({ lying: 0, done: 1, all: 2 });
   });
   test("the groups", () => {
     const states: RequestState[] = ["next", "received", "paused", "later", "kept", "done", "cancelled", "working"];
@@ -97,16 +98,17 @@ describe("counts and matching", () => {
 });
 
 describe("the filtered view", () => {
-  test("chips with counts above the list, none at zero; all is as before", () => {
+  test("at most four names with counts above the list, none at zero, the rest under More", () => {
     load();
     const out = view();
     expect(out).toContain('role="group" aria-label="Filter requests"');
-    expect(text(out)).toStartWith("All Open 6 Waiting for you 1 Needs checking 1 Working 1 Not moving 2 Put off 1 Done 40 4 still open from earlier days");
-    expect(text(out)).not.toContain("Stuck");
+    expect(text(out)).toStartWith("Needs you 1 Working 1 To check 1 More Up next 2 Put off 1 Done 40 Smart By date 4 still open from earlier days");
+    expect(text(out)).not.toContain("Left lying");
+    expect(out).toMatch(/<div aria-hidden="true" class="[^"]*h-1 /);
   });
   test("matches stand under their own day, earlier ones too, with no fold or talks", () => {
     load();
-    chooseFilter("/p", "idle");
+    chooseFilter("/p", "next");
     const seen = text(view());
     expect(seen).toContain("Yesterday · 1 request");
     expect(seen).toContain("Request 4");
@@ -120,11 +122,11 @@ describe("the filtered view", () => {
   });
   test("a poll keeps the filter and the open row", () => {
     load();
-    chooseFilter("/p", "working");
+    chooseFilter("/p", "running");
     load();
-    expect(requestsState("/p").filter).toBe("working");
+    expect(requestsState("/p").filter).toBe("running");
   });
-  test("another chip starts the card's list at page 1; a refresh keeps the page", async () => {
+  test("another filter starts the card's list at page 1; a refresh keeps the page", async () => {
     globalThis.fetch = (async () => session()) as unknown as typeof fetch;
     const twelve = () => takePage("/p", { days: [day(0, Array.from({ length: 12 }, (_, i) => row(i + 1, "working")))], closed: { done: 0, cancelled: 0 }, next: null }, today);
     twelve();
@@ -135,16 +137,16 @@ describe("the filtered view", () => {
     flushSync(twelve);
     await settle();
     expect(box.textContent).toContain("6–10 of 12");
-    flushSync(() => press(box, "Working12"));
+    flushSync(() => press(box, "Working 12"));
     await settle();
-    expect(requestsState("/p").filter).toBe("working");
+    expect(requestsState("/p").filter).toBe("running");
     expect(box.textContent).toContain("1–5 of 12");
   });
-  test("when nothing matches: one line and Show all, the chosen chip stays", () => {
+  test("when nothing matches: one line and Show all, the chosen filter stays", () => {
     load();
-    chooseFilter("/p", "stuck");
+    chooseFilter("/p", "lying");
     const seen = text(view());
-    expect(seen).toContain("Stuck 0");
+    expect(seen).toContain("Left lying 0");
     expect(seen).toContain("Nothing here right now. Show all");
     globalThis.fetch = (async () => session()) as unknown as typeof fetch;
     const box = mount();
@@ -164,7 +166,7 @@ describe("the filtered view", () => {
       return Response.json({ task: { id: 1, status: "cancelled" }, decision: null, finishing: 0 });
     }) as unknown as typeof fetch;
     takePage("/p", { days: [day(0, [row(1, "working")])], next: null }, today);
-    chooseFilter("/p", "working");
+    chooseFilter("/p", "running");
     // Toasts are drawn outside the list, into the page's shared stack.
     const stack = tinyBox();
     const byId = document.getElementById;

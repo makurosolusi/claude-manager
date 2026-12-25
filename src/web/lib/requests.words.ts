@@ -42,7 +42,10 @@ export const REQUEST_WORDS = words(
       checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
       turn: "Waiting its turn", paused: "Paused",
     },
-    answer: "Answer",
+    sections: { needs: "Needs you", lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
+    pick: { needs: "Needs you", lying: "Left lying", running: "Working", check: "To check", next: "Up next", held: "Put off", done: "Done", cancelled: "Dropped" },
+    order: "Order", smart: "Smart", byDate: "By date",
+    answer: "Answer", allDone: "All done",
     results: {
       merged: "It's in the app now", checked: "Done and checked", answered: "Your question was answered", finished: "Done, with no note of the result",
       dropped: "Dropped", closed_by_you: "You closed it", dropped_by_you: "You dropped it",
@@ -61,6 +64,7 @@ export const REQUEST_WORDS = words(
     said: {
       first: "It goes first now.", later: (until: string) => `Put off until ${until}.`, keep: "Kept for later.",
       continue: "The manager has been asked to go on.", drop: "Dropped.", accept: "Closed as done.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone: "Undone.",
+      allDone: (n: number) => `Closed ${fmtInt(n)} as done.`, notClosed: (n: number) => `${fmtInt(n)} could not be closed.`,
       finishing: (n: number) => (n === 1 ? "1 helper is still finishing." : `${fmtInt(n)} helpers are still finishing.`),
       renamed: "Renamed.",    },
     changed: "It changed meanwhile; look again.", actFailed: "That didn't work, so nothing changed. Try again.",
@@ -103,7 +107,10 @@ export const REQUEST_WORDS = words(
       checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
       turn: "Menunggu giliran", paused: "Dijeda",
     },
-    answer: "Jawab",
+    sections: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
+    pick: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Berjalan", check: "Perlu dicek", next: "Berikutnya", held: "Ditunda", done: "Selesai", cancelled: "Dihentikan" },
+    order: "Urutan", smart: "Smart", byDate: "Per tanggal",
+    answer: "Jawab", allDone: "Beres semua",
     results: {
       merged: "Sudah masuk ke aplikasi", checked: "Selesai, sudah diperiksa", answered: "Pertanyaan Anda sudah dijawab", finished: "Selesai, tanpa catatan hasil",
       dropped: "Dihentikan", closed_by_you: "Anda menutupnya", dropped_by_you: "Anda menghentikannya",
@@ -122,6 +129,7 @@ export const REQUEST_WORDS = words(
     said: {
       first: "Sekarang dikerjakan lebih dulu.", later: (until) => `Ditunda sampai ${until}.`, keep: "Disimpan dulu.",
       continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", accept: "Ditutup sebagai selesai.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone: "Sudah dibatalkan.",
+      allDone: (n) => `${fmtInt(n)} ditutup sebagai selesai.`, notClosed: (n) => `${fmtInt(n)} tidak bisa ditutup.`,
       finishing: (n) => `${fmtInt(n)} agent masih menyelesaikan pekerjaannya.`,
       renamed: "Judul diganti.",    },
     changed: "Sudah berubah sementara itu; coba lihat lagi.", actFailed: "Tidak berhasil, jadi tidak ada yang berubah. Coba lagi.",

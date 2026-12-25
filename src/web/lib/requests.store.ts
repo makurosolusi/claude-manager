@@ -2,7 +2,7 @@
 // only: it never drops older days, moves the open row or folds anything.
 import { useSyncExternalStore } from "react";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage } from "../../tasks/requests.types.ts";
-import type { RequestFilter } from "./requests.filter.ts";
+import type { SmartFilter } from "./requests.filter.ts";
 // The task reads check the page token: a bare getJson is refused with 403.
 import { getJsonWithToken } from "@/lib/workspace.files.ts";
 
@@ -40,12 +40,14 @@ export interface RequestsState {
   /** The last read of page one failed. */
   failed: boolean;
   /** Which state he filtered on; not kept over a page load. */
-  filter: RequestFilter;
+  filter: SmartFilter;
+  /** The "Put off" section of the smart order is folded until he opens it. */
+  heldOpen: boolean;
   /** All closed requests of the project; absent from an older host. */
   closed?: RequestsPage["closed"];
 }
 
-const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all" };
+const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all", heldOpen: false };
 const states = new Map<string, RequestsState>();
 const subs = new Set<() => void>();
 
@@ -56,10 +58,36 @@ export function patchRequests(project: string, patch: Partial<RequestsState>): v
 }
 /** The older page on its way, per project. */
 const loading = new Map<string, Promise<void>>();
-export const resetRequests = (): void => { states.clear(); loading.clear(); };
+export const resetRequests = (): void => { states.clear(); loading.clear(); mode = null; };
+const sub = (fn: () => void) => { subs.add(fn); return () => void subs.delete(fn); };
+
+export type RequestsMode = "smart" | "date";
+const MODE_KEY = "cm-requests-order";
+let mode: RequestsMode | null = null;
+
+/** The order he chose, for every project and every place that shows the list; Smart when unset or storage is blocked. */
+export function requestsMode(): RequestsMode {
+  if (mode) return mode;
+  try {
+    mode = localStorage.getItem(MODE_KEY) === "date" ? "date" : "smart";
+  } catch {
+    mode = "smart";
+  }
+  return mode;
+}
+
+export function setRequestsMode(next: RequestsMode): void {
+  mode = next;
+  try {
+    localStorage.setItem(MODE_KEY, next);
+  } catch (e) {
+    console.warn(`requests: could not save ${MODE_KEY}: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  subs.forEach((f) => f());
+}
+export const useRequestsMode = (): RequestsMode => useSyncExternalStore(sub, requestsMode, requestsMode);
 
 export function useRequestsState(project: string): RequestsState {
-  const sub = (fn: () => void) => { subs.add(fn); return () => void subs.delete(fn); };
   const read = () => requestsState(project);
   return useSyncExternalStore(sub, read, read);
 }

@@ -10,7 +10,7 @@ import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx"
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { atNine, atNineOn, decide } from "../src/web/lib/requests.act.ts";
-import { dayOf, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 
 const NOW = Date.now();
@@ -46,7 +46,7 @@ function serve({ status = 200, finishing = 0, listed = null as RequestRow | null
 const realFetch = globalThis.fetch;
 const realLocation = Object.getOwnPropertyDescriptor(globalThis, "location");
 // Pointing at a request reads the page's address.
-beforeEach(() => { globalThis.location = { hash: "#/" } as Location; });
+beforeEach(() => { globalThis.location = { hash: "#/" } as Location; setRequestsMode("date"); });
 // The pick is the app's one: its chip would show in a later test file's message box.
 afterEach(() => { setFocusPick(null); resetRequests(); resetSession(); setCurrentLang("en"); globalThis.fetch = realFetch;
   if (realLocation) Object.defineProperty(globalThis, "location", realLocation); else delete (globalThis as { location?: Location }).location;

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -7,7 +7,7 @@ import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx"
 import { cardEntries } from "../src/web/components/workspace.dock.requests.paged.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { chooseFilter } from "../src/web/lib/requests.filter.ts";
-import { dayOf, patchRequests, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, patchRequests, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1500: the Requests card pages one flat list.
@@ -30,6 +30,7 @@ let root: Root | null = null;
 let box: HTMLElement;
 beforeAll(() => { restore = installTinyDom(); });
 afterAll(async () => { await Bun.sleep(20); restore(); });
+beforeEach(() => setRequestsMode("date")); // these are the By date pages; web.requests.smart.view covers Smart
 afterEach(() => {
   flushSync(() => root?.unmount());
   root = null;

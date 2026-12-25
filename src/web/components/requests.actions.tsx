@@ -61,6 +61,24 @@ export async function runAct({ project, row, tell, onAsk }: Run, act: Act, until
 }
 
 /** The second click of a double click would land on the button that just took the first one's place. */
+/** Accepts every finished result at once, one after another, with one Undo for all that worked. */
+export async function acceptAll(project: string, rows: readonly RequestRow[], tell: Run["tell"]): Promise<void> {
+  const outs: Outcome[] = [];
+  for (const row of rows) outs.push(await decide(project, row, "accept"));
+  const done = outs.flatMap((o) => (o?.ok ? [o] : []));
+  const failed = outs.filter((o) => o && !o.ok).length;
+  const t = REQUEST_WORDS();
+  if (done.length === 0) return report(outs.find((o) => o !== null) ?? null, "", tell);
+  const undo = async () => {
+    const back: Outcome[] = [];
+    for (const o of done) if (o.undo) back.push(await o.undo());
+    const bad = back.some((o) => o && !o.ok);
+    tell(bad ? { tone: "danger", text: t.actFailed } : { tone: "success", text: t.said.undone });
+  };
+  const text = failed ? `${t.said.allDone(done.length)} ${t.said.notClosed(failed)}` : t.said.allDone(done.length);
+  tell({ tone: failed ? "info" : "success", text, undo: () => void undo() });
+}
+
 export const once = (e: Pick<MouseEvent, "detail">, run: () => void): void => {
   if (e.detail <= 1) run();
 };
