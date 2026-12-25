@@ -26,8 +26,8 @@ const delivered = (s: Chat) => s.until(() => (s.fire(), s.rec().lastTurnOk && s.
 const onConn = (s: Chat, id: string) => s.until(() => (s.fire(), s.rec().conn?.id === id &&s.rec().pid !== null && s.reg.quietChild(s.id) ? true : undefined), `the chat on ${id}`);
 
 /** A chat whose message `a` refused and that went on with `b`, `a` being the current pick. */
-async function moved(): Promise<Chat> {
-  const s = await chat({ conns: two() });
+async function moved(conns = two()): Promise<Chat> {
+  const s = await chat({ conns });
   s.port.current = "a";
   await s.say("hi");
   s.quota("tok-aa");
@@ -108,6 +108,44 @@ describe("a refused size moves that chat alone", () => {
     picked(s.clock.t + 60_000);
     wired(s).dispose();
     expect([s.rec().sizeRefused, s.rec().ownPick]).toEqual([undefined, undefined]);
+  }, 20_000);
+
+  const three = () => [...two(), tokenEntry("c", "tok-cc", { baseUrl: "http://third.invalid" })];
+  const kept = (s: Chat) => [s.rec().sizeRefused?.map((r) => r.entry), s.rec().ownPick?.entry];
+
+  test("the owner's pick of a third one takes the chat there, still off the refusing one", async () => {
+    const s = await moved(three());
+    await useConnection(s.port, s.reg, "c", { notify: () => undefined, log: () => undefined, announce: () => undefined });
+    await onConn(s, "c");
+    expect(kept(s)).toEqual([["a"], undefined]);
+  }, 20_000);
+
+  test("such a pick made while the host was down does the same, if it is newer than the chat's own", async () => {
+    const s = await moved(three());
+    const picked = (at: number) => appendHistory({ at: new Date(at).toISOString(), host: "h", from: null, to: { id: "c", name: "C" } as never, cause: "owner", managers: [], workers: 0, kind: "owner-pick" });
+    picked(s.clock.t - 60_000);
+    wired(s).dispose();
+    expect(kept(s)).toEqual([["a"], "b"]);
+    picked(s.clock.t + 60_000);
+    wired(s).dispose();
+    expect(kept(s)).toEqual([["a"], undefined]);
+  }, 20_000);
+
+  test("a Test of a third one leaves the chat where it is", async () => {
+    const s = await moved(three());
+    const w = wired(s);
+    await w.handlers["connections.checked"]({ id: "c", ok: true, errorClass: null });
+    expect(kept(s)).toEqual([["a"], "b"]);
+    w.dispose();
+  }, 20_000);
+
+  test("its own connection used up: the owner's message wakes it on a healthy one", async () => {
+    const s = await moved(three());
+    await s.reg.stop(s.id, "reaped");
+    s.port.mark(s.port.entries[1]!, { kind: "rate_limit", resetsAt: new Date(s.clock.t + 3_600_000).toISOString() }, new Date(s.clock.t));
+    await send(s, "wake");
+    await delivered(s);
+    expect(s.rec().conn?.id).toBe("c");
   }, 20_000);
 
   test("it ends after a day, and with a new token", async () => {

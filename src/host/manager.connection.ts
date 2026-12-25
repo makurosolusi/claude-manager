@@ -120,7 +120,7 @@ export abstract class RegistryConnection extends RegistryCondense {
       const own = size.length && rec.ownPick && this.counts(rec.ownPick) ? rec.ownPick.entry : null;
       if (own) {
         const others = port.list().entries.filter((e) => e.id !== own).map((e) => e.id);
-        const pick = port.pick(now, { ...o, avoid: [...base, ...others] });
+        const pick = port.pick(now, { ...o, tryExhausted: false, avoid: [...base, ...others] }); // used up: any healthy one goes first
         if (pick.entry?.id === own) return pick;
       }
       while (size.length && !port.pick(now, { ...o, tryExhausted: false, avoid: [...base, ...size] }).entry) size.shift();
@@ -163,6 +163,13 @@ export abstract class RegistryConnection extends RegistryCondense {
   detoured(id: string): boolean {
     const rec = this.state.managers.find((m) => m.id === id);
     return !!rec && this.sizeRefusedRec(rec).length > 0;
+  }
+
+  /** The owner picked a connection: every chat follows it, not a target of its own. `before` (ISO): only targets older than that pick. */
+  dropOwnPicks(before?: string): void {
+    const old = this.state.managers.filter((m) => m.ownPick && (!before || m.ownPick.at < before));
+    for (const rec of old) delete rec.ownPick;
+    if (old.length) this.persist();
   }
 
   /** The owner picked or tested `entryId`: every chat may use it again. `before` (ISO): only refusals older than that pick. */

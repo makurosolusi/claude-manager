@@ -73,7 +73,7 @@ export function expiryTick(port: ConnectionsPort, store: RemindedStore, notify: 
 /** A newer latest model moved an auto tier: settings.json is rewritten under the config lock, from the config as saved. */
 const reapplyTiers = () => withConfigLock(async () => void (await reapplyAll(await loadConfig())));
 
-type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnections"> & Partial<Pick<ManagerRegistry, "forgetSizeRefusals">>;
+type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnections"> & Partial<Pick<ManagerRegistry, "forgetSizeRefusals" | "dropOwnPicks">>;
 
 /**
  * The owner's pick (`connections.use`): sticky current, then the hot swap of every running session on another connection,
@@ -88,6 +88,7 @@ export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idO
   if ((o.cause ?? "owner") === "owner") {
     if (to.paused) port.resume(to, now);
     reg.forgetSizeRefusals?.(to.id); // his pick goes for every chat
+    reg.dropOwnPicks?.();
   }
   port.setCurrent(to.id);
   const moved = reg.list().filter((m) => m.pid !== null && reg.connStale(m)).map((m) => m.id);
@@ -185,9 +186,9 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const chats: ChatRefusals = { noteSizeRefusal: (id, e) => own.noteSizeRefusal?.(id, e), detoured: (id) => own.detoured?.(id) ?? false, pickFor: (id, x) => own.pickFor?.(id, x), notePick: (id, e) => own.notePick?.(id, e) };
   // A pick the owner made while the host was down ends a refusal as one made now does (server/claude.connections.host.ts).
   guarded("applying earlier owner picks", undefined, () => {
-    for (const ev of readHistory(50)) if (ev.kind === "owner-pick" && ev.to) own.forgetSizeRefusals?.(ev.to.id, ev.at);
+    for (const ev of readHistory(50)) if (ev.kind === "owner-pick" && ev.to) (own.forgetSizeRefusals?.(ev.to.id, ev.at), own.dropOwnPicks?.(ev.at));
   });
-  const failover = new ConnectionFailover({ chats, registry: reg, port, log:o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
+  const failover = new ConnectionFailover({ chats, registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
   reg.owesTurn = (id) => failover.owes(id);
   failover.useKept({ keeps: (id) => reg.keepsRefused(id), send: async (id) => (await reg.resume(id), reg.resendRefused(id)) });
   const learnedWindow = (id: string) => guarded("the learned window", null, () => {
