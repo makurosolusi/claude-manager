@@ -1,3 +1,4 @@
+import { existsSync, statSync } from "node:fs";
 import { markTick } from "./host.lag.ts";
 import { Checkpointer, type CheckpointDeps, type CheckpointTrigger } from "../brain/brain.checkpoint.ts";
 import { readDelta } from "../brain/brain.delta.ts";
@@ -101,10 +102,31 @@ export class HostBrain {
     });
   }
 
-  /** Drains the hook queue now and every QUEUE_DRAIN_INTERVAL_MS. */
+  /** Drains the hook queue now and every QUEUE_DRAIN_INTERVAL_MS, and takes up the saves the previous host left failed. */
   start(): void {
     this.drain();
+    this.retryFailed();
     this.drainTimer = setInterval(() => this.drain(), QUEUE_DRAIN_INTERVAL_MS);
+  }
+
+  /**
+   * A recorded failure outlives the host whose timers were retrying it: one run per failing project (no burst when several
+   * managers share it), for the chat with unsaved activity, else the last one used. The run itself is queued, not awaited.
+   */
+  private retryFailed(): void {
+    const projects = new Map<string, ManagerRecord[]>();
+    for (const m of this.d.managers()) if (m.transcriptPath && existsSync(m.transcriptPath)) projects.set(m.brainKey, [...(projects.get(m.brainKey) ?? []), m]);
+    for (const [key, recs] of projects) {
+      if (!this.status(recs[0]!).failure) continue;
+      try {
+        const { offsets } = store.readMeta(key);
+        const unsaved = (m: ManagerRecord) => Number(statSync(m.transcriptPath!).size > (offsets[m.sessionId ?? m.id] ?? 0));
+        const [pick] = recs.sort((a, b) => unsaved(b) - unsaved(a) || (b.lastEventAt ?? "").localeCompare(a.lastEventAt ?? ""));
+        this.checkpointer.enqueue({ key, session: pick!.sessionId ?? pick!.id, transcriptPath: pick!.transcriptPath!, trigger: "turn_end", forced: true });
+      } catch (err) {
+        this.d.log(`brain ${key}: the failed save could not be taken up again: ${msg(err)}`);
+      }
+    }
   }
 
   /**

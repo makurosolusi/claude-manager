@@ -191,10 +191,49 @@ describe("Checkpointer", () => {
       timers[i]!.fn();
       await ck.whenIdle(KEY);
     }
-    expect(timers.length).toBe(RETRY_DELAYS_MIN.length);
+    expect(timers.length).toBe(RETRY_DELAYS_MIN.length + 1);
     const failure = ck.status(KEY).failure;
     expect(failure?.cause).toContain("claude exited 1");
     expect(failure?.at).toBe(new Date(clock.t).toISOString());
+  });
+
+  const failing = () => setup({ summarize: async () => { throw new Error("claude exited 1"); } });
+
+  test("after the last delay it goes on every 30 min, and the failure keeps the time the trouble began", async () => {
+    const { ck, clock, timers, input } = failing();
+    ck.enqueue(input());
+    await ck.whenIdle(KEY);
+    let began: string | undefined;
+    for (let i = 0; i < 6; i++) {
+      timers.at(-1)!.fn();
+      await ck.whenIdle(KEY);
+      began ??= ck.status(KEY).failure?.at;
+      clock.t += 30 * MIN;
+    }
+    expect(timers.map((t) => t.ms / MIN)).toEqual([1, 5, 30, 30, 30, 30, 30]);
+    expect(began).toBeDefined();
+    expect(ck.status(KEY).failure?.at).toBe(began!);
+    ck.close();
+    expect(timers.at(-1)!.cleared).toBe(true);
+  });
+
+  test("an empty delta clears a recorded failure", async () => {
+    const { ck, fake, input } = setup();
+    store.writeMeta(KEY, { ...store.readMeta(KEY), failure: { at: "x", cause: "old" } });
+    fake.delta = delta({ changed: false, text: "", nextOffset: 0 });
+    ck.enqueue(input({ trigger: "manual" }));
+    await ck.whenIdle(KEY);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+  });
+
+  test("the owner's Retry replaces the pending retry: one live timer", async () => {
+    const { ck, timers, input } = failing();
+    ck.enqueue(input());
+    await ck.whenIdle(KEY);
+    ck.checkpointNow(KEY, "sess1234abcd", "/t.jsonl");
+    expect(timers[0]!.cleared).toBe(true); // gone at the press, not only when the new run ends
+    await ck.whenIdle(KEY);
+    expect(timers.filter((t) => !t.cleared).length).toBe(1);
   });
 
   test("a later success cancels the pending retry", async () => {

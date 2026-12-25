@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
-import { appendFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as store from "../src/brain/brain.store.ts";
 import { CONTEXT_CHECKPOINT_PCT } from "../src/host/host.brain.ts";
@@ -12,6 +12,25 @@ afterEach(async () => {
 });
 const home = useTempHome();
 const { projectTranscript, rec, setup, transcript } = brainFixture(home);
+
+describe("a failed save left by the previous host", () => {
+  test("start queues one run per failing project, for the chat with unsaved work, and clears the warning", async () => {
+    const { brain, recs, idle, calls } = setup();
+    const saved = rec({ id: "22222222-2222-4333-8444-555555555555", transcriptPath: transcript("saved.jsonl"), lastEventAt: "2026-11-25T09:59:00Z" });
+    const unsaved = rec({ transcriptPath: transcript("unsaved.jsonl"), lastEventAt: "2026-11-25T09:30:00Z" });
+    const fine = rec({ id: "33333333-2222-4333-8444-555555555555", brainKey: "-fine" });
+    recs.push(saved, unsaved, fine);
+    store.writeMeta(KEY, { ...store.readMeta(KEY), offsets: { [saved.id]: statSync(saved.transcriptPath!).size }, failure: { at: "x", cause: "old" } });
+    brain.start();
+    expect(calls.summarize).toBe(0); // the start does not wait for the model
+    await idle();
+    await brain.checkpointer.whenIdle("-fine");
+    expect(calls.summarize).toBe(1);
+    expect(store.readMeta(KEY).offsets[unsaved.id]).toBe(statSync(unsaved.transcriptPath!).size);
+    expect(store.readMeta(KEY).failure).toBeUndefined();
+    expect(store.readMeta("-fine").lastCheckpointAt).toBeUndefined();
+  });
+});
 
 describe("checkpoint triggers", () => {
   test("a turn that changed something checkpoints at its end and emits the brain system event", async () => {

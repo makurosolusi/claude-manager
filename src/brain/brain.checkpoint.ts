@@ -14,7 +14,7 @@ export type { AppliedEvent, CheckpointDeps, CheckpointStatus, CheckpointTrigger,
 
 /** Forced triggers of the same kind for one session within this window are one checkpoint. */
 export const COALESCE_WINDOW_MS = 30_000;
-/** Minutes to wait before retry 1, 2 and 3 of a failed checkpoint (PLAN/10 §7.4 step 5). */
+/** Minutes to wait before retry 1, 2 and 3 of a failed checkpoint (PLAN/10 §7.4 step 5); the last repeats while it fails. */
 export const RETRY_DELAYS_MIN = [1, 5, 30] as const;
 const MS_PER_MIN = 60_000;
 const DELTA_MAX_BYTES = 24 * 1024;
@@ -76,6 +76,7 @@ export class Checkpointer {
       return { queued: false, reason: "throttled" };
     }
     state.lastAcceptedAt = at;
+    if (input.trigger === "manual") this.clearRetry(state, input.session); // his Retry takes the pending one's place
     this.dispatch(state, { ...input, attempt: 0 });
     return { queued: true };
   }
@@ -146,16 +147,14 @@ export class Checkpointer {
   private failed(state: KeyState, job: Job, err: unknown): void {
     const cause = msg(err);
     if (this.closed) return void this.deps.log?.("info", `brain checkpoint for ${job.key} dropped, the host is stopping: ${cause}`);
-    const delay = RETRY_DELAYS_MIN[job.attempt];
+    const delay = RETRY_DELAYS_MIN[Math.min(job.attempt, RETRY_DELAYS_MIN.length - 1)]!;
     this.deps.log?.("warn", `brain checkpoint for ${job.key} failed (attempt ${job.attempt + 1}): ${cause}`);
-    if (delay !== undefined) {
-      this.clearRetry(state, job.session);
-      state.retries.set(job.session, this.setTimer(() => this.dispatch(state, { ...job, attempt: job.attempt + 1 }), delay * MS_PER_MIN));
-      return;
-    }
-    state.retries.delete(job.session);
+    this.clearRetry(state, job.session);
+    state.retries.set(job.session, this.setTimer(() => this.dispatch(state, { ...job, attempt: job.attempt + 1 }), delay * MS_PER_MIN));
+    if (job.attempt < RETRY_DELAYS_MIN.length) return;
     try {
-      this.store.writeMeta(job.key, { ...this.store.readMeta(job.key), failure: { at: new Date(this.now()).toISOString(), cause } });
+      const meta = this.store.readMeta(job.key);
+      this.store.writeMeta(job.key, { ...meta, failure: { at: meta.failure?.at ?? new Date(this.now()).toISOString(), cause } });
     } catch (metaErr) {
       this.deps.log?.("error", `brain checkpoint failure for ${job.key} could not be recorded: ${msg(metaErr)}`);
     }
@@ -184,7 +183,11 @@ export class Checkpointer {
     const delta = this.deps.readDelta(job.transcriptPath, meta.offsets[session] ?? 0, { maxBytes: DELTA_MAX_BYTES, showUserText: this.deps.showUserText });
     if (!delta.changed || !delta.text.trim()) {
       this.deps.log?.("info", `brain checkpoint for ${key} skipped: empty delta (${job.trigger})`);
-      if (delta.nextOffset !== (meta.offsets[session] ?? 0)) this.store.writeMeta(key, { ...meta, offsets: { ...meta.offsets, [session]: delta.nextOffset } });
+      if (delta.nextOffset !== (meta.offsets[session] ?? 0) || meta.failure) {
+        const next: BrainMeta = { ...meta, offsets: { ...meta.offsets, [session]: delta.nextOffset } };
+        delete next.failure; // nothing is waiting to be saved
+        this.store.writeMeta(key, next);
+      }
       return;
     }
     const fast = this.deps.parseBrainUpdate(job.lastAssistantText ?? delta.lastAssistantText ?? "");
