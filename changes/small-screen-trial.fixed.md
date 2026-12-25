@@ -1,0 +1,1 @@
+Small phones and Indonesian read better: long text wraps on Tools, the header status is translated and nothing overlaps, a short chat screen keeps room for the conversation, a stopped Claude shows one plain notice, and the timeline is calmer.

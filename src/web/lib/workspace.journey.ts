@@ -92,7 +92,8 @@ export const isLiveJourney = (j: Journey): boolean => j.waiting.length > 0 || (j
 
 /** Whether he minimised the card to one line: one choice for every chat in this browser, open until he says otherwise. */
 const foldedCard = dismissedMark("browser", "cm-journey-folded");
-export const readFolded = (): boolean => foldedCard.get() === "1";
+/** His own choice; null while he has made none. */
+export const readFolded = (): boolean | null => { const mark = foldedCard.get(); return mark === null ? null : mark === "1"; };
 export const saveFolded = (folded: boolean): void => void foldedCard.set(folded ? "1" : "0");
 
 /** The time line under the head: paused while waiting on the owner, the measured time left while it runs, else nothing. */
