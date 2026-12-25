@@ -17,7 +17,7 @@ export const rootsFailure = (roots: readonly unknown[] | undefined, failure: Err
   roots ? { error: undefined, refreshError: failure } : { error: failure, refreshError: undefined };
 
 /** Known project folders: `undefined` while loading; `error` when the first read failed, `refreshError` when a later read did (the old list stays). */
-export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error | undefined; refreshError: Error | undefined; reload: () => void; /** The roots were read successfully since this load. */ fresh: boolean } {
+export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error | undefined; refreshError: Error | undefined; reload: () => void; /** The roots were read successfully since this load. */ fresh: boolean; /** The last read that settled failed, a retry under way included. */ readFailed: boolean } {
   const [tick, setTick] = useState(0);
   const [retried, setRetried] = useState<Error>(); // a failure a retry was asked for is no longer shown
   const state = useApi<{ roots: WorkspaceRoot[] }>("/api/workspace/roots", {}, tick);
@@ -25,7 +25,7 @@ export function useRoots(): { roots: WorkspaceRoot[] | undefined; error: Error |
   const failed = useRef(error);
   failed.current = error;
   const reload = useCallback(() => { setRetried(failed.current); setTick((n) => n + 1); }, []);
-  return { roots: data?.roots, fresh: !!data && !state.restored && !state.stale, ...rootsFailure(data?.roots, error === retried ? undefined : error), reload };
+  return { roots: data?.roots, fresh: !!data && !state.restored && !state.stale, readFailed: !!error, ...rootsFailure(data?.roots, error === retried ? undefined : error), reload };
 }
 
 const within = (cwd: string | null | undefined, root: string | undefined) => !root || (!!cwd && (cwd === root || cwd.startsWith(`${root}/`)));
@@ -52,13 +52,16 @@ type HistoryPage = { items: HistoryItem[]; next: string | null };
 export function useRecents(root: string | undefined): Recents & {
   reload: () => void; /** The live list was read since this mount: only then does a chat that is not in it not exist. */ fresh: boolean;
   /** Why the last read of the live list failed; the rows already held stay. */ failure: Error | undefined;
+  /** `failure` once it is worth telling: the second in a row, or the first when no list was ever read. */ outage: Error | undefined;
 } {
   const warm = rememberedManagers(); // what a page shows while it reads the list again
   const [all, setAll] = useState<ManagerRow[]>(warm?.managers ?? []);
   const [terminal, setTerminal] = useState<OutsideSession[]>(warm?.others ?? []);
   const [liveRead, setLiveRead] = useState(warm !== undefined);
   const [fresh, setFresh] = useState(false);
-  const [failure, setFailure] = useState<Error>();
+  const [miss, setMiss] = useState<{ error: Error; again: boolean }>();
+  const failure = miss?.error;
+  const outage = miss && (miss.again || !rememberedManagers()) ? miss.error : undefined;
   const [tick, setTick] = useState(0);
   const first = useApi<HistoryPage>(root ? "/api/workspace/history" : null, { root }, tick);
   const page = first.stale ? undefined : first.data; // never another project's chats
@@ -67,8 +70,8 @@ export function useRecents(root: string | undefined): Recents & {
   const later = older && older.after === page ? older : undefined;
   const next = later ? later.next : page?.next;
   const loadLive = useCallback((read: typeof readManagers = readManagers) => read().then(
-    (r) => { setAll(r.managers); setTerminal(r.others ?? []); setFresh(true); setFailure(undefined); },
-    (e: unknown) => { console.warn(`recents unavailable: ${(e as Error).message}`); setFailure(e as Error); },
+    (r) => { setAll(r.managers); setTerminal(r.others ?? []); setFresh(true); setMiss(undefined); },
+    (e: unknown) => { console.warn(`recents unavailable: ${(e as Error).message}`); setMiss((m) => ({ error: e as Error, again: !!m })); },
   ), [root]);
   useEffect(() => {
     void loadLive().then(() => setLiveRead(true));
@@ -88,7 +91,7 @@ export function useRecents(root: string | undefined): Recents & {
   const live = open.filter((m) => within(m.cwd, root));
   const held = new Set(all.flatMap((m) => [m.id, m.sessionId ?? m.id]));
   return {
-    live, all: open, terminal, past: [...(page?.items ?? []), ...(later?.items ?? [])].filter((h) => !held.has(h.sessionId)).map(asPast), loaded: settled.current, fresh, failure, more: !!next,
+    live, all: open, terminal, past: [...(page?.items ?? []), ...(later?.items ?? [])].filter((h) => !held.has(h.sessionId)).map(asPast), loaded: settled.current, fresh, failure, outage, more: !!next,
     loadMore, reload: () => { setOlder(undefined); setTick((n) => n + 1); void loadLive(); },
   };
 }
