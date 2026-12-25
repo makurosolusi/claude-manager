@@ -107,7 +107,7 @@ describe("the smart order", () => {
     const box = mount();
     const t = REQUEST_WORDS();
     flushSync(() => press(box, t.actOn(t.pickDate, "item-1")));
-    expect(markupOf(box)).toContain('type="date"');
+    expect(markupOf(box)).toContain("Pick a date<INPUT"); // the form has replaced the row's actions
   });
   test("a filter keeps the sections; Put off chosen is not folded", () => {
     load(all());
