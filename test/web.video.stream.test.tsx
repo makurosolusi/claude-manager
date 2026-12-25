@@ -1,6 +1,7 @@
 // T-1169: the smooth video over the live picture. The server, the peer connection and the <video> are fakes.
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { layOn } from "../src/web/components/video.widget.tsx";
 import { parsePlace, setVideoSound, startVideoStream, unlockVideoSound, type Shown, type StreamTiming } from "../src/web/lib/video.stream.client.ts";
 
@@ -52,6 +53,9 @@ const video = {
   requestVideoFrameCallback: (cb: () => void) => { frame = cb; return 1; },
 };
 const PLACE = { rect: { x: 0, y: 10, w: 500, h: 800 }, page: { w: 500, h: 890 }, playing: true, title: null };
+
+// A static render in an earlier file leaves the shared socket retrying; here there is no `location` for it.
+beforeAll(closeManagersSocket);
 
 beforeEach(() => {
   asked = [];

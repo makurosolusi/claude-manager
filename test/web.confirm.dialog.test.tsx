@@ -19,6 +19,6 @@ describe("ConfirmDialog keeps a tall body inside its solid panel", () => {
     const m = html("shot");
     expect(m).toMatch(/id="[^"]*-b" class="[^"]*overflow-y-auto/);
     expect(classOf(m, "h2")).toContain("shrink-0");
-    expect(m).toContain("mt-5 flex shrink-0 justify-end");
+    expect(m).toContain("mt-5 flex shrink-0 flex-wrap justify-end");
   });
 });

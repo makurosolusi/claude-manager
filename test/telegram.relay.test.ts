@@ -256,7 +256,7 @@ describe("telegram reply relay (M8)", () => {
       relay.onEvent(refused("a", "u1"));
       relay.onEvent(status("a", { next: "owner" }));
       relay.onEvent(status("a", { next: "owner" }));
-      expect(sent.map((s) => s.text)).toEqual(["chat-a: this chat's memory is full and could not be tidied yet. Your message is kept whole and goes along with the next one."]);
+      expect(sent.map((s) => s.text)).toEqual(["chat-a: this chat's memory could not be tidied yet. Your message is kept whole and goes along with the next one."]);
       expect(relay.pending()).toEqual([]); // no "has not answered yet" on top
       relay.onEvent(ev("a", { type: "user", uuid: "u2", text: "x", again: ["u1"] }));
       relay.onEvent(message("a", "the answer"));

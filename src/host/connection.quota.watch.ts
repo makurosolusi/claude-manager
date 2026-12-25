@@ -66,7 +66,7 @@ function centralText(lang: "id" | "en", names: string[], record: ConnCentralReco
     body: [
       id ? `Akun Claude pusat yang dipakai ${who} sudah ${share}.` : `The central Claude account used by ${who} is at ${share}.`,
       ...resets,
-      id ? "Kalau penuh, chat lewat koneksi ini bisa berhenti walau kuota Anda masih ada." : "When it is full, chats on this connection can stop even with quota left.",
+      id ? "Kalau batasnya tercapai, chat lewat koneksi ini bisa berhenti walau kuota Anda masih ada." : "When the limit is reached, chats on this connection can stop even with quota left.",
     ].join(" "),
   };
 }

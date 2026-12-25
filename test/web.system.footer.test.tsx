@@ -121,7 +121,8 @@ describe("popover actions", () => {
 describe("footer rendering", () => {
   // The managers socket reads `location`, the Workspace link reads `localStorage`: give the static render both when absent.
   const g = globalThis as { location?: unknown; localStorage?: unknown };
-  const had = { location: "location" in g, localStorage: "localStorage" in g };
+  // By value: an earlier file that put a global "back" may have left the name behind, holding undefined.
+  const had = { location: g.location !== undefined, localStorage: g.localStorage !== undefined };
   beforeAll(() => {
     if (!had.location) g.location = { protocol: "http:", host: "127.0.0.1:5755", hostname: "127.0.0.1", port: "5755", hash: "" };
     if (!had.localStorage) g.localStorage = { getItem: () => null, setItem: () => {}, removeItem: () => {} };
