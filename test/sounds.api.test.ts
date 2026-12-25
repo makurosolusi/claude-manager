@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Database } from "bun:sqlite";
 import { MANAGERS_DEFAULTS } from "../src/config/config.managers.ts";
+import { resetFsSafe } from "../src/host/fs.safe.ts";
 import { API_MODULES } from "../src/server/api.routes.ts";
 import { makeSoundsModule } from "../src/server/sounds.api.ts";
 import { runSounds } from "../src/commands/sounds.command.ts";
@@ -63,6 +64,17 @@ test("PUT refuses a bad event, a bad or unknown sound id, a bad volume and a non
   expect(await status({ volume: "loud" })).toBe(400);
   expect(await status([1])).toBe(400);
   expect(existsSync(join(ctx.app, "config.json"))).toBe(false); // nothing was written
+});
+
+test("a sound whose file cannot be read right now answers 503, not missing", async () => {
+  const { mod } = setup();
+  resetFsSafe({ source: `process.on("message", (m) => process.send({ id: m.id, ok: false, code: "ETIMEDOUT" }))` });
+  try {
+    expect((await get(mod, db, "/api/sounds/file?id=system:Glass")).status).toBe(503);
+  } finally {
+    resetFsSafe();
+  }
+  expect((await get(mod, db, "/api/sounds/file?id=system:Glass")).status).toBe(200);
 });
 
 test("test plays through the player seam: an event's sound, or any sound id; off is refused", async () => {
