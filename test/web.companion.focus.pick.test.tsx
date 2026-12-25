@@ -111,7 +111,7 @@ test("the composer shows the pick as a chip; removing it drops it", () => {
   expect(renderToStaticMarkup(<PointingChip />)).toBe("");
   fire("click", save, { altKey: true });
   const html = renderToStaticMarkup(<PointingChip />);
-  expect(html).toContain("Pointing at: Save");
+  expect(html).toContain("Pointing at:</span> Save</p>");
   expect(html).toContain('aria-label="Remove what you point at"');
   expect(html).toContain("max-sm:size-11");
   clickOf(PickChip({ pick: getFocusPick()!, onRemove: () => setFocusPick(null) }))!();

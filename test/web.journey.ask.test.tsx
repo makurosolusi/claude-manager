@@ -109,7 +109,7 @@ describe("the chip and the quick questions", () => {
   test("no quick questions while the box cannot send, nor for another kind of pick", () => {
     pointAt();
     const blocked = renderToStaticMarkup(createElement(WorkspaceComposer, { managerId: "m1", onSend() {}, working: false, onStop() {}, onNewChat() {}, meta: EMPTY_META, attach: attach as never, placeholder: "Reply", blockedReason: "stopped" }));
-    expect(blocked).toContain("About: ");
+    expect(blocked).toContain("About:</span> ");
     expect(blocked).not.toContain("Where does it stand?");
     setFocusPick({ ref: "button:Save", role: "button", label: "Save", route: "/x", from: "alt" });
     expect(renderToStaticMarkup(<PointingChip onAsk={() => {}} />)).not.toContain("Where does it stand?");
@@ -118,7 +118,9 @@ describe("the chip and the quick questions", () => {
   test("the chip and the sent bubble read About / Tentang, paths masked; the sent line is unchanged", () => {
     setFocusPick({ ref: "task:T-2", role: "task", label: "Fix /Users/me/secret/footer.ts", route: "/workspace", from: "alt" });
     const chip = renderToStaticMarkup(<PointingChip onAsk={() => {}} />);
-    expect(chip).toContain("About: Fix …/footer.ts");
+    expect(chip).toContain('title="Fix …/footer.ts"');
+    expect(chip).toContain("About:</span> Fix …/footer.ts</p>");
+    expect(chip).not.toContain("/Users/me/secret");
     expect(chip).toContain("What is still missing?");
     expect(chip).toContain("What do you need from me?");
     const line = takeFocusLine("x", false)!;
@@ -130,6 +132,28 @@ describe("the chip and the quick questions", () => {
     expect(bubble()).not.toContain("/Users/me/secret");
     setCurrentLang("id");
     expect(bubble()).toContain("Tentang: Fix …/footer.ts");
+  });
+
+  test("the questions are one group that never wraps, apart from the pick's line; Escape on that line removes the pick", () => {
+    pointAt();
+    let removed = 0;
+    flushSync(() => root.render(createElement(PointingChip, { onAsk: () => {}, onRemoved: () => void removed++ })));
+    const [group] = labelled("Quick questions");
+    expect(propsOf(group!)!.role).toBe("group");
+    expect(String(propsOf(group!)!.className).split(" ")).not.toContain("flex-wrap");
+    expect(all(group!).filter((n) => propsOf(n)?.onClick)).toHaveLength(3);
+    const line = nodes().find((n) => propsOf(n)?.onKeyDown)!;
+    expect(all(line)).not.toContain(group!);
+    const press = (key: string) => {
+      const seen: string[] = [];
+      flushSync(() => (propsOf(line)!.onKeyDown as (e: unknown) => void)({ key, preventDefault: () => seen.push("prevent"), stopPropagation: () => seen.push("stop") }));
+      return seen;
+    };
+    expect(press("Enter")).toEqual([]);
+    expect(getFocusPick()).not.toBeNull();
+    expect(press("Escape")).toEqual(["prevent", "stop"]);
+    expect(getFocusPick()).toBeNull();
+    expect(removed).toBe(1);
   });
 
   test("the screen-reader heading of a sent question leaves the task line out", () => {

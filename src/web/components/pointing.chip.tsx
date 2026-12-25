@@ -1,8 +1,10 @@
-import { useSyncExternalStore, type MouseEvent, type ReactNode } from "react";
+import { useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { MousePointer2, X } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { ReplyTask, replyTaskName } from "@/components/reply.task.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { askLocate } from "@/lib/chat.locate.ts";
 import { gist, previewWords } from "@/lib/chat.reply.ts";
 import { getFocusPick, onFocusPick, setFocusPick, splitPointing, type FocusContext } from "@/lib/companion.focus.ts";
@@ -12,19 +14,21 @@ import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 import { splitReply, type Reply as ReplyQuote } from "../../tasks/reply.line.ts";
 
-// What the owner points at, as he sees it: a chip at the composer before sending, and under his words in the sent bubble.
+// What the owner points at, as he sees it: a line at the composer before sending, and a chip under his words in the sent bubble.
 
 const SAY = words(
   {
     pointing: "Pointing at", maybe: "May be pointing at", about: "About", remove: "Remove what you point at",
     quoted: (quote: string) => `Go to what you quoted: ${quote}`,
     ownMessage: "Your message", managerMessage: "The manager's message", toMessage: (start: string) => `Go to that message: ${start}`,
+    quickName: "Quick questions",
     quick: ["Where does it stand?", "What is still missing?", "What do you need from me?"],
   },
   {
     pointing: "Menunjuk", maybe: "Mungkin menunjuk", about: "Tentang", remove: "Hapus yang Anda tunjuk",
     quoted: (quote) => `Buka bagian yang Anda kutip: ${quote}`,
     ownMessage: "Pesan Anda", managerMessage: "Pesan manager", toMessage: (start) => `Ke pesan itu: ${start}`,
+    quickName: "Pertanyaan cepat",
     quick: ["Sampai mana?", "Apa yang masih kurang?", "Apa yang perlu dari saya?"],
   },
 );
@@ -39,32 +43,52 @@ const shownLabel = (role: string, label: string): string => (role === "task" ? t
 
 export function PickChip({ pick, onRemove }: { pick: FocusContext; onRemove: () => void }) {
   const t = SAY();
+  const label = shownLabel(pick.role, pick.label || pick.role);
+  const onKey = (e: KeyboardEvent) => {
+    if (e.key !== "Escape") return;
+    e.preventDefault();
+    e.stopPropagation();
+    onRemove();
+  };
   return (
-    <span className={`${CHIP} py-1 pr-1 pl-2`}>
+    <div onKeyDown={onKey} className="flex min-w-0 items-center gap-1.5 text-sm text-muted-foreground">
       <MousePointer2 aria-hidden className="size-3.5 flex-none" />
-      <span className="truncate">{pick.role === "task" ? t.about : t.pointing}: {shownLabel(pick.role, pick.label || pick.role)}</span>
-      <button type="button" aria-label={t.remove} onClick={onRemove} className="inline-flex size-7 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
-        <X aria-hidden className="size-3.5" />
-      </button>
-    </span>
+      <p title={label} className="min-w-0 flex-1 truncate">
+        <span className="font-medium text-foreground">{pick.role === "task" ? t.about : t.pointing}:</span> {label}
+      </p>
+      <Tooltip side="top" content={t.remove}>
+        <button type="button" aria-label={t.remove} onClick={onRemove} className="inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 [@media(hover:none)]:size-11">
+          <X aria-hidden className="size-4" />
+        </button>
+      </Tooltip>
+    </div>
   );
 }
 
 /** One-click questions about the request he points at. */
 export function QuickAsks({ onAsk }: { onAsk: (question: string) => void }) {
-  return SAY().quick.map((q) => (
-    <Button key={q} type="button" size="xs" variant="outline" className="h-auto min-h-6 max-w-full py-1 text-left whitespace-normal max-sm:min-h-11" onClick={() => onAsk(q)}>{q}</Button>
-  ));
+  const t = SAY();
+  return (
+    // The padding keeps the focus ring from being clipped by the scroll box; the margin keeps the left edge in place.
+    <ScrollFade className="-m-1 p-1">
+      <div role="group" aria-label={t.quickName} className="flex w-max gap-1.5">
+        {t.quick.map((q) => (
+          <Button key={q} type="button" size="xs" variant="ghost" className="flex-none rounded-full bg-muted/60 px-2.5 text-muted-foreground hover:bg-muted hover:text-foreground dark:hover:bg-muted" onClick={() => onAsk(q)}>{q}</Button>
+        ))}
+      </div>
+    </ScrollFade>
+  );
 }
 
-/** The composer's chip for the pick that goes with the next message; `onRemoved` puts focus back. `onAsk` (absent while the box cannot send) sends a quick question at once. */
+/** The composer's lines for the pick that goes with the next message; `onRemoved` puts focus back. `onAsk` (absent while the box cannot send) sends a quick question at once. */
 export function PointingChip({ onRemoved, onAsk }: { onRemoved?: () => void; onAsk?: (question: string) => void }) {
   const pick = useSyncExternalStore(onFocusPick, getFocusPick, getFocusPick);
   if (!pick) return null;
   // A second press before the chip is gone would send the question again without it.
   const ask = (q: string) => { if (getFocusPick() === pick) onAsk!(q); };
   return (
-    <div className="flex flex-wrap items-center gap-1.5 px-3 pt-3">
+    // The right padding follows the composer bar's, so the X ends where the send button does.
+    <div className="flex flex-col gap-1.5 pt-2 pr-2 pl-4 @[26rem]/box:pr-4">
       <PickChip pick={pick} onRemove={() => { setFocusPick(null); onRemoved?.(); }} />
       {pick.role === "task" && onAsk && <QuickAsks onAsk={ask} />}
     </div>
