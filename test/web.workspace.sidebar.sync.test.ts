@@ -1,6 +1,7 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeAll, describe, expect, test } from "bun:test";
 import type { SidebarDoc } from "../src/server/workspace.sidebar.types.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { forgetRoute } from "../src/web/lib/workspace.sidebar.forget.ts";
 import { buildSidebar, NO_FILTERS, type ProjectNode } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar, removeProjects, restoreProjects, togglePin } from "../src/web/lib/workspace.sidebar.ops.ts";
@@ -9,6 +10,9 @@ import { rootsFailure } from "../src/web/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "../src/web/lib/workspace.client.ts";
 
 // The sidebar document's browser copy and save queue against a fake server (mocked fetch): when the project list must be read again.
+
+// A static render in an earlier file leaves the shared socket retrying; here there is no `location` for it.
+beforeAll(closeManagersSocket);
 
 const realFetch = globalThis.fetch;
 afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
