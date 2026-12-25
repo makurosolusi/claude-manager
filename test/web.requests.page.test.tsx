@@ -101,9 +101,9 @@ describe("the timeline", () => {
   }
 
   test("the switch moves between List and Timeline, keeping the stretch", async () => {
-    const list = await mount("/p", "#/requests?scale=day&at=5");
+    const list = await mount("/p", "#/requests?scale=week&at=5");
     press(list.box, "Timeline");
-    expect(moved).toEqual(["#/requests?mode=timeline&scale=day&at=5"]);
+    expect(moved).toEqual(["#/requests?mode=timeline&scale=week&at=5"]);
     press(list.box, "List");
     expect(moved[1]).toBe("#/requests");
     const html = renderToStaticMarkup(createElement(RequestsScreen, { project: "/p", readOnly: false, askHref: () => undefined, params: params("#/requests?mode=timeline"), viewHref }));

@@ -13,7 +13,8 @@ const SEVEN = [project(0, { asked: 0, finished: 0, open: 0 }), ...[1, 2, 3, 4, 5
 
 type Node = { childNodes: Node[]; getAttribute?: (k: string) => string | null; textContent: string };
 const all = (n: Node, hit: (n: Node) => boolean): Node[] => [...(hit(n) ? [n] : []), ...n.childNodes.flatMap((c) => all(c, hit))];
-const toggles = (box: HTMLElement) => all(box as unknown as Node, (n) => !!n.getAttribute?.("aria-controls") && n.textContent.startsWith("Project "));
+/** A project's group line in the chart, or its section header in a narrow box. */
+const toggles = (box: HTMLElement) => all(box as unknown as Node, (n) => !!n.getAttribute?.("aria-expanded") && n.textContent.startsWith("Project "));
 const openNames = (box: HTMLElement) => toggles(box).filter((n) => n.getAttribute!("aria-expanded") === "true").map((n) => n.textContent.match(/^Project \d/)![0]);
 const click = (n: Node) => (Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onClick: () => void }).onClick();
 
@@ -21,10 +22,11 @@ const realFetch = globalThis.fetch;
 let restore = () => {};
 const proto = () => Object.getPrototypeOf(tinyBox()) as { getBoundingClientRect: () => { width: number } };
 let realRect: () => { width: number };
+let width = 900;
 beforeAll(() => {
   restore = installTinyDom();
   realRect = proto().getBoundingClientRect;
-  proto().getBoundingClientRect = () => ({ width: 900 });
+  proto().getBoundingClientRect = () => ({ width });
 });
 afterAll(async () => {
   await Bun.sleep(20); // React's scheduler still looks at `window` once after the last unmount
@@ -66,7 +68,8 @@ async function mount(over: Partial<JourneyProjectsProps> = {}): Promise<HTMLElem
   return box;
 }
 
-describe("all projects", () => {
+describe.each([900, 390])("all projects at %i px", (px) => {
+  beforeAll(() => { width = px; });
   test("each project says its counts, in both languages and by kind, with a link when there is one", async () => {
     serve([project(1)]);
     const box = await mount({ projectHref: (p) => `#/p${p.root}` });
@@ -108,4 +111,27 @@ describe("all projects", () => {
     expect(box.textContent).toContain("Nothing happened here in this range.");
     expect(box.textContent).not.toContain("Couldn't load");
   });
+});
+
+test("Open all and Close all reach every project and every request's steps", async () => {
+  width = 900;
+  const step = { id: 9, title: "A small step", state: "working", status: "todo", askedAt: 1, closedAt: null, pieces: [], marks: [], managerId: null };
+  globalThis.fetch = (async (url: string) => {
+    if (url === "/api/session") return Response.json({ token: "tok" });
+    const asked = new URL(url, "http://x");
+    if (asked.pathname.endsWith("/projects")) return Response.json({ projects: SEVEN });
+    const id = Number(asked.searchParams.get("project")!.slice(2)) + 100;
+    return Response.json({ place: { root: "/p", name: "p" }, rows: [{ ...step, id, title: `Row ${id}`, steps: [{ ...step, id: id + 100 }], moreSteps: 0 }], next: null, knownFrom: null });
+  }) as unknown as typeof fetch;
+  const box = await mount();
+  const steps = () => all(box as unknown as Node, (n) => !!n.getAttribute?.("data-step")).length;
+  expect(steps()).toBe(0);
+  press(box, "Open all");
+  await settle();
+  expect(openNames(box)).toHaveLength(7);
+  expect(steps()).toBe(7);
+  press(box, "Close all");
+  await settle();
+  expect(openNames(box)).toEqual([]);
+  expect(steps()).toBe(0);
 });
