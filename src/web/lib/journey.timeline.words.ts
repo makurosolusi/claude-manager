@@ -1,4 +1,5 @@
 // What the project timeline says, in both languages, and the sentences built from it. Pure.
+import { taskRef } from "../../tasks/tasks.types.ts";
 import type { TimelineBar, TimelineMark, TimelineState } from "../../tasks/timeline.types.ts";
 import { words } from "../../lang/lang.ts";
 import type { ToneKey } from "./color.tokens.ts";
@@ -17,6 +18,7 @@ export const TIMELINE_WORDS = words(
     fullScreen: "Full screen", exitFullScreen: "Exit full screen",
     notStarted: "Not started", notFinished: "Not finished", startUnknown: "Start of work not recorded",
     percentDone: (n: number) => `${fmtInt(n)}% done`, by: (who: string) => `By ${who}`,
+    waitsFor: (tasks: string) => `Waits for ${tasks}`,
     previous: "Earlier", next: "Later", today: "Back to today", now: "Now",
     unknown: "Not recorded",
     marks: { sent_back: "Sent back", put_off: "Put off", decision: "Decision", finished: "Finished", cancelled: "Dropped" },
@@ -45,6 +47,7 @@ export const TIMELINE_WORDS = words(
     fullScreen: "Layar penuh", exitFullScreen: "Keluar dari layar penuh",
     notStarted: "Belum mulai", notFinished: "Belum selesai", startUnknown: "Awal pengerjaan tidak tercatat",
     percentDone: (n) => `${fmtInt(n)}% selesai`, by: (who) => `Oleh ${who}`,
+    waitsFor: (tasks) => `Menunggu ${tasks}`,
     previous: "Sebelumnya", next: "Sesudahnya", today: "Kembali ke hari ini", now: "Sekarang",
     unknown: "Tidak tercatat",
     marks: { sent_back: "Dikembalikan", put_off: "Ditunda", decision: "Keputusan", finished: "Selesai", cancelled: "Dihentikan" },
@@ -81,11 +84,15 @@ const dayTime = (ms: number): string => `${shortDay(ms)} ${timeOf(ms)}`;
 
 export const markText = (m: TimelineMark): string => `${TIMELINE_WORDS().marks[m.kind]} ${dayTime(m.at)}`;
 
-/** A bar said aloud: its name, the state now, every stretch with its times, and every mark. */
+export const waitsText = ({ waitsFor }: Pick<TimelineBar, "waitsFor">): string | null =>
+  waitsFor?.length ? TIMELINE_WORDS().waitsFor(waitsFor.map(taskRef).join(", ")) : null;
+
+/** A bar said aloud: its name, the state now, what it waits for, every stretch with its times, and every mark. */
 export function barText(name: string, bar: TimelineBar): string {
   const t = TIMELINE_WORDS();
   const pieces = bar.pieces.map((p) => t.piece(timelineStateWord(p.state), dayTime(p.from), p.to === null ? t.untilNow : dayTime(p.to)));
   const percent = percentOf(bar);
   const facts = [...(percent === null ? [] : [t.percentDone(percent)]), ...(bar.who ? [t.by(bar.who.role)] : [])];
-  return [name, barStateWord(bar), ...facts, ...pieces, ...bar.marks.map(markText)].join(". ");
+  const waits = waitsText(bar);
+  return [name, barStateWord(bar), ...(waits ? [waits] : []), ...facts, ...pieces, ...bar.marks.map(markText)].join(". ");
 }
