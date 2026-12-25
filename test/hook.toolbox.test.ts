@@ -33,6 +33,16 @@ test("an allowed run leaves one permit with the caller and what was judged, prot
   }]);
 });
 
+test("a project's own toolsmith gets no permit to propose", async () => {
+  setup("off");
+  const agents = join(env.project, ".claude", "agents");
+  mkdirSync(agents, { recursive: true });
+  writeFileSync(join(agents, "toolsmith.md"), "---\nname: toolsmith\n---\nok\n");
+  const out = await hook("claude-manager tools propose /tmp/x --why y", { agent_id: "a1", agent_type: "toolsmith" });
+  expect(out.stdout).toContain("defines a toolsmith of its own");
+  expect(permits()).toEqual([]);
+});
+
 test("an ask writes one too; the main session is its own manager", async () => {
   setup("off", { main: { read: "ask" } });
   const out = await hook("claude-manager tools run t1 --");

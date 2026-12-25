@@ -196,7 +196,7 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   const scope = briefScopeDeny(input, row); // the owner's rule: a testing brief names its scope (tests stay on the changed feature)
   if (scope) return scope;
   if (!main && writesByShell(input)) return workerWriteDeny(row); // after the specific guards, so their rule names win
-  const toolbox = judgeToolbox(input, main, fs); // who may start which tool, every protection level
+  const toolbox = judgeToolbox(input, main, fs, env);// who may start which tool, every protection level
   if (toolbox && "deny" in toolbox) return { decision: "deny", row, cap: null, rule: toolbox.rule, reason: toolbox.deny };
   let caps: Capability[];
   try {

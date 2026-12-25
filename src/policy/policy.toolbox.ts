@@ -6,8 +6,9 @@ import type { ToolboxReach } from "../toolbox/store.types.ts";
 import { baseName, type Call, shellCalls } from "./policy.shell.ts";
 import { callsAt } from "./policy.telegram.ts";
 import { cliTails, gitSub, RUNNERS, sedReads, underState } from "./policy.three.ts";
-import { judgeNeed, judgeReview, lookup, record, refuse, type ToolPermitFacts, type ToolVerdict } from "./policy.toolbox.verbs.ts";
-import type { Capability, HookInput, PolicyFs, PolicyResult } from "./policy.types.ts";
+import { judgeNeed, judgeReview, lookup, record, refuse, shadowed, type ToolPermitFacts, type ToolVerdict } from "./policy.toolbox.verbs.ts";
+import { absDir } from "./policy.eval.paths.ts";
+import type { Capability, HookInput, PolicyEnv, PolicyFs, PolicyResult } from "./policy.types.ts";
 
 export type { ToolPermitFacts, ToolVerdict };
 
@@ -272,7 +273,7 @@ function judgeStart(verb: "run" | "test", words: string[], fs: PolicyFs, judges:
 /** The installed binary is how hooks name the CLI when it is not on PATH. */
 const isOurCli = (word: Word) => word.text === "claude-manager" || word.text === join(appDir(), "bin", "claude-manager");
 
-function judge(input: HookInput, main: boolean, fs: PolicyFs): ToolVerdict | null {
+function judge(input: HookInput, main: boolean, fs: PolicyFs, env: PolicyEnv): ToolVerdict | null {
   const tool = String(input.tool_name);
   const { command } = record(input.tool_input);
   if (!SHELLS.includes(tool) || typeof command !== "string") return null;
@@ -283,6 +284,8 @@ function judge(input: HookInput, main: boolean, fs: PolicyFs): ToolVerdict | nul
   if (OWNER_ONLY.includes(verb)) return refuse("owner", `\`tools ${verb}\` is never an agent's step. Report what should change and go on.`);
   const role = ONLY_ROLE[verb];
   if (role && (main || input.agent_type !== role)) return refuse("role", `only a ${role} worker may use \`tools ${verb}\`. ${main ? `Start a ${role} for it.` : "Report it to your manager."}`);
+  const shadow = role ? shadowed(role, absDir(input.cwd), env, fs) : null;
+  if (shadow) return shadow;
   const plain = tool === "PowerShell" ? null : plainWords(command);
   const [cli, group, sub] = plain ?? [];
   if (!cli || !isOurCli(cli) || group?.text !== "tools" || !group.bare || sub?.text !== verb || !sub.bare) return refuse("form", PLAIN);
@@ -299,8 +302,8 @@ function judge(input: HookInput, main: boolean, fs: PolicyFs): ToolVerdict | nul
 const judged = new WeakMap<HookInput, ToolPermitFacts>();
 
 /** The verdict on a gated toolbox command, null for every other call. What it read is kept for `judgedPermit`. */
-export function judgeToolbox(input: HookInput, main: boolean, fs: PolicyFs): ToolVerdict | null {
-  const verdict = judge(input, main, fs);
+export function judgeToolbox(input: HookInput, main: boolean, fs: PolicyFs, env: PolicyEnv): ToolVerdict | null {
+  const verdict = judge(input, main, fs, env);
   if (verdict && "permit" in verdict && verdict.permit) judged.set(input, verdict.permit);
   return verdict;
 }

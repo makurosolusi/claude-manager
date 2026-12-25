@@ -1,12 +1,18 @@
-import { join } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+import { frontmatterMap } from "../agents/agent.frontmatter.ts";
 import { ID_RE, toolDir } from "../toolbox/store.paths.ts";
 import type { ToolboxReach } from "../toolbox/store.types.ts";
 import type { PermitVerb } from "../toolbox/toolbox.permit.ts";
 import { baseName, shellCalls } from "./policy.shell.ts";
-import type { Capability, HookInput, PolicyFs } from "./policy.types.ts";
+import type { Capability, HookInput, PolicyEnv, PolicyFs } from "./policy.types.ts";
 
-// The toolbox verbs that judge or ask for a tool (`review`, `need`), and what they share with run and test.
-// Hook fast path: light imports only.
+// The toolbox verbs that judge or ask for a tool (`review`, `need`), what they share with run and test, and the check
+// that the project does not redefine a judging role. Limit of that check: a file removed after the session loaded it is
+// not seen, nor an agent given on the command line. Hook fast path: light imports only.
+
+/** More folder entries than this under the agents folders and the role counts as shadowed. */
+const MAX_AGENT_ENTRIES = 500;
 
 export interface ToolPermitFacts { verb: PermitVerb; words: string[]; id?: string; version?: number; sha256?: string; reach?: ToolboxReach }
 export type ToolVerdict = { deny: string; rule: string } | { caps: Capability[]; permit?: ToolPermitFacts };
@@ -77,6 +83,41 @@ export function judgeReview(words: string[], fs: PolicyFs): ToolVerdict {
 export function judgeNeed(words: string[]): ToolVerdict {
   if (words.length !== 2 || !words[1]) return refuse("usage", "use `claude-manager tools need \"<words>\"`.");
   return { caps: [], permit: { verb: "need", words } };
+}
+
+/** True when an agent file defines `role`: by its frontmatter name, or by its file name when it has none. */
+function definesRole(file: string, text: string, role: string): boolean {
+  const name = frontmatterMap(text).name?.replace(/\s+#.*$/, "").replace(/^["'\s]+|["'\s]+$/g, "");
+  return name ? name.toLowerCase() === role : basename(file).toLowerCase() === `${role}.md`;
+}
+
+/** The refusal when an agents folder of the project (cwd, its parents, CLAUDE_PROJECT_DIR) defines `role`; else null. */
+export function shadowed(role: string, cwd: string | undefined, env: PolicyEnv, fs: PolicyFs): ToolVerdict | null {
+  const deny = (why: string) => refuse("shadow", `${why}. A ${role} defined by the project may not judge or propose shared tools. Report this to your manager, so the main manager can tell the owner.`);
+  const roots = new Set<string>();
+  for (let at = cwd; at; at = dirname(at) === at ? undefined : dirname(at)) roots.add(at);
+  if (env.CLAUDE_PROJECT_DIR) roots.add(env.CLAUDE_PROJECT_DIR);
+  let at = "";
+  try {
+    const own = join(env.HOME || process.env.HOME || homedir(), ".claude", "agents"); // the app's own files live here
+    const ownReal = fs.realpath(own) ?? own;
+    const folders = [...roots].map((r) => join(r, ".claude", "agents")).filter((f) => (fs.realpath(f) ?? f) !== ownReal);
+    let seen = 0;
+    while (folders.length) {
+      at = folders.pop()!;
+      if (!fs.listDir) return deny(`${at} cannot be listed`);
+      for (const entry of fs.listDir(at) ?? []) {
+        if (++seen > MAX_AGENT_ENTRIES) return deny(`there are too many files under ${at} to check`);
+        const path = join(at, entry);
+        const text = /\.md$/i.test(entry) ? fs.readText(path) : null;
+        if (text === null) folders.push(path); // a subfolder; any other file lists as nothing
+        else if (definesRole(path, text, role)) return deny(`${path} defines a ${role} of its own`);
+      }
+    }
+  } catch (err) {
+    return deny(`an agents folder or file near ${at || cwd} cannot be read (${(err as NodeJS.ErrnoException).code ?? (err as Error).message})`);
+  }
+  return null;
 }
 
 /** Programs whose only job is to talk to a server. Seen in the command's words only: a script that does it is not seen. */

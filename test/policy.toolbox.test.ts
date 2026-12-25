@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, symlinkSync } from "node:fs";
-import { join } from "node:path";
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { judgedPermit, plainWords, shellWritesStore } from "../src/policy/policy.toolbox.ts";
 import type { HookInput, PolicySnapshot, Protect } from "../src/policy/policy.types.ts";
@@ -15,7 +15,7 @@ const snap = (protect: Protect, matrix: PolicySnapshot["matrix"] = {}): PolicySn
 
 /** A store record as `writeVersion` leaves it: one "created" line per version. */
 const store: Record<string, string> = {};
-const fs = { realpath: nodePolicyFs.realpath, readText: (p: string) => store[p] ?? null };
+const fs = { realpath: nodePolicyFs.realpath, listDir: nodePolicyFs.listDir, readText: (p: string) => store[p] ?? (p.endsWith(".md") ? nodePolicyFs.readText(p) : null) };
 function tool(id: string, ...versions: ToolboxReach[]) {
   store[join(state(), "toolbox", id, "history.jsonl")] = versions
     .map((r, i) => JSON.stringify({ event: "created", id, version: i + 1, sha256: String(i + 1).repeat(64), reach: r })).join("\n");
@@ -134,6 +134,71 @@ describe("review and need", () => {
     expect(run("coder", "claude-manager tools need").rule).toBe("agent:tool-usage");
     expect(run("coder", "claude-manager tools need two words").rule).toBe("agent:tool-usage");
     expect(run("coder", "claude-manager tools need x | head").rule).toBe("agent:tool-form");
+  });
+});
+
+describe("a project that defines a judging role itself", () => {
+  const home = () => join(ctx.home, "me");
+  const cwd = () => join(ctx.home, "repo", "app");
+  const agent = (root: string, file: string, text: string) => {
+    const path = join(root, ".claude", "agents", file);
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, text);
+    return path;
+  };
+  const named = (name: string) => `---\nname: ${name}\n---\nok\n`;
+  const ask = (who: string, words: string, env: Record<string, string> = {}) => {
+    tool("t1", reach());
+    mkdirSync(cwd(), { recursive: true });
+    const call = { ...input(who, "Bash", { command: `claude-manager tools ${words}` }), cwd: cwd() };
+    return decide(call, snap("off"), fs, { HOME: home(), ...env });
+  };
+  const PROPOSE = "propose /tmp/x --why y";
+  const REVIEW = `review t1 --version 1 --sha ${"1".repeat(64)} --ok --why y`;
+
+  test.each([
+    ["in the cwd", () => cwd(), "other.md", named("reviewer")],
+    ["in a parent", () => join(ctx.home, "repo"), "reviewer.md", named(`"Reviewer"  # mine`)],
+    ["in a subfolder", () => cwd(), "team/deep/x.md", named(" 'REVIEWER' ")],
+    ["by file name without a name line", () => cwd(), "reviewer.md", "no frontmatter"],
+  ])("%s", (_, root, file, text) => {
+    const path = agent(root(), file, text);
+    const got = ask("reviewer", REVIEW);
+    expect([got.decision, got.rule]).toEqual(["deny", "agent:tool-shadow"]);
+    expect(got.reason).toContain(`${path} defines a reviewer of its own`);
+    expect(ask("toolsmith", PROPOSE).decision).toBe("default");
+  });
+
+  test("CLAUDE_PROJECT_DIR is looked at too, for propose as well", () => {
+    agent(join(ctx.home, "elsewhere"), "t.md", named("toolsmith"));
+    expect(ask("toolsmith", PROPOSE).decision).toBe("default");
+    expect(ask("toolsmith", PROPOSE, { CLAUDE_PROJECT_DIR: join(ctx.home, "elsewhere") }).rule).toBe("agent:tool-shadow");
+  });
+
+  test("the home file and another name are no shadow; run and test are unaffected", () => {
+    agent(home(), "reviewer.md", named("reviewer"));
+    agent(cwd(), "reviewer.md", named("auditor"));
+    const inHome = { ...input("reviewer", "Bash", { command: `claude-manager tools ${REVIEW}` }), cwd: home() };
+    tool("t1", reach());
+    expect(decide(inHome, snap("off"), fs, { HOME: home() }).decision).toBe("default");
+    expect(ask("reviewer", REVIEW).decision).toBe("default");
+    agent(cwd(), "r.md", named("reviewer"));
+    for (const words of ["run t1 --", "test t1", "need words"]) expect([words, ask("reviewer", words).decision]).toEqual([words, "default"]);
+  });
+
+  test("what cannot be read counts as shadowed", () => {
+    const path = agent(cwd(), "a.md", named("auditor"));
+    chmodSync(path, 0o000);
+    expect(ask("reviewer", REVIEW).rule).toBe("agent:tool-shadow");
+    chmodSync(path, 0o600);
+    chmodSync(dirname(path), 0o000);
+    expect(ask("reviewer", REVIEW).reason).toContain("cannot be read");
+    chmodSync(dirname(path), 0o700);
+  });
+
+  test("too many files to look at is refused", () => {
+    for (let i = 0; i <= 500; i++) agent(cwd(), `${i}.txt`, "");
+    expect(ask("reviewer", REVIEW).reason).toContain("too many files");
   });
 });
 

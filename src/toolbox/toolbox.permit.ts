@@ -84,7 +84,7 @@ function readPermit(file: string): Permit | null {
   const whole = !!p && p.v === 1 && isText(p.session) && isText(p.managerId) && isText(p.cwd) && isText(p.argvHash)
     && PERMIT_VERBS.includes(p.verb as PermitVerb) && Number.isFinite(Date.parse(p.at ?? ""))
     // A run, test or review carries which tool was judged, or the host would not know what it may start or judge.
-    && (p.verb === "propose" || p.verb === "need" ||(isText(p.id) && Number.isSafeInteger(p.version) && isText(p.sha256) && !!p.reach));
+    && (p.verb === "propose" || p.verb === "need" || (isText(p.id) && Number.isSafeInteger(p.version) && isText(p.sha256) && !!p.reach));
   return whole ? (p as Permit) : null;
 }
 
