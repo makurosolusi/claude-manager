@@ -121,13 +121,45 @@ describe("the Requests card in pages", () => {
     serveOlder(["fail", { days: [], next: null }]);
     mount();
     await next();
-    await next();
     expect(shown()).toEqual([6, 7]);
     expect(box.textContent).toContain("Couldn't load your requests.");
     await next();
     expect(shown()).toEqual([6, 7]);
     expect(box.textContent).toContain("6–7 of 7");
     expect(box.textContent).not.toContain("of 7+");
+  });
+
+  test("8 loaded: page 2 is read full before it shows, and Next skips no row", async () => {
+    load({ days: [day(0, rowsOf(1, 8))], next: "100" });
+    serveOlder([{ days: [day(1, rowsOf(9, 7, 1))], next: null }]);
+    mount();
+    await next();
+    expect(shown()).toEqual([6, 7, 8, 9, 10]);
+    await next();
+    expect(shown()).toEqual([11, 12, 13, 14, 15]);
+  });
+
+  test("8 loaded, the read fails: the rows there are show; the next try fills that page in place", async () => {
+    load({ days: [day(0, rowsOf(1, 8))], next: "100" });
+    serveOlder(["fail", { days: [day(1, rowsOf(9, 7, 1))], next: null }]);
+    mount();
+    await next();
+    expect(shown()).toEqual([6, 7, 8]);
+    await next();
+    expect(shown()).toEqual([6, 7, 8, 9, 10]);
+  });
+
+  test("Previous while older ones are read: he is not pulled forward", async () => {
+    load({ days: [day(0, rowsOf(1, 10))], next: "100" });
+    serveOlder([{ days: [day(1, rowsOf(11, 5, 1))], next: null }]);
+    mount();
+    await next();
+    flushSync(() => press(box, "Next page"));
+    flushSync(() => press(box, "Previous page"));
+    await settle();
+    flushSync(() => {});
+    expect(shown()).toEqual([1, 2, 3, 4, 5]);
+    expect(box.textContent).toContain("1–5 of 15");
   });
 
   test("another filter starts at page 1", async () => {

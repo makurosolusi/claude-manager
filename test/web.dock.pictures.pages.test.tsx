@@ -38,6 +38,33 @@ async function mount(pages: ({ items: AttachmentItem[]; next: string | null } | 
   return { box, asked, shown, next };
 }
 
+test("8 loaded: page 2 is read full before it shows, and Next skips no picture", async () => {
+  const p = await mount([{ items: items(1, 8), next: "c1" }, { items: items(9, 7), next: null }]);
+  await p.next();
+  expect(p.shown()).toEqual([6, 7, 8, 9, 10]);
+  await p.next();
+  expect(p.shown()).toEqual([11, 12, 13, 14, 15]);
+});
+
+test("8 loaded, the read fails: the pictures there are show; the next try fills that page in place", async () => {
+  const p = await mount([{ items: items(1, 8), next: "c1" }, "fail", { items: items(9, 7), next: null }]);
+  await p.next();
+  expect(p.shown()).toEqual([6, 7, 8]);
+  await p.next();
+  expect(p.shown()).toEqual([6, 7, 8, 9, 10]);
+});
+
+test("Previous while older ones are read: he is not pulled forward", async () => {
+  const p = await mount([{ items: items(1, 10), next: "c1" }, { items: items(11, 5), next: null }]);
+  await p.next();
+  flushSync(() => press(p.box, "Next page"));
+  flushSync(() => press(p.box, "Previous page"));
+  await settle();
+  flushSync(() => {});
+  expect(p.shown()).toEqual([1, 2, 3, 4, 5]);
+  expect(p.box.textContent).toContain("1–5 of 15");
+});
+
 test("12 pictures: five and the pager, Next shows others", async () => {
   const p = await mount([{ items: items(1, 12), next: null }]);
   expect(p.shown()).toEqual([1, 2, 3, 4, 5]);

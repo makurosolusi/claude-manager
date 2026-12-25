@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Image as ImageIcon, MessageSquareShare, Trash2 } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { Pager, usePager } from "@/components/pager.tsx";
+import { Pager, usePager, useReadingPager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { words } from "../../lang/lang.ts";
 import { ATTACHMENTS_API,type AttachmentItem } from "../../attachments/attachments.types.ts";
@@ -34,14 +34,24 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
     );
     return () => { live = false; };
   }, [managerId, refresh]);
-  const more = (): Promise<void> | undefined => {
+  /** Reads older pages until `want` are loaded (else one page); answers with how many are, also after a failure. */
+  const more = (want = state.items.length + 1): Promise<number> | undefined => {
     if (state.next === null || reading.current) return;
     reading.current = true;
     setState((s) => ({ ...s, busy: true, moreError: null }));
-    return call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${encodeURIComponent(state.next)}`).then(
-      (r) => setState((s) => ({ ...s, items: [...s.items, ...r.items], next: r.next, busy: false })),
+    let count = state.items.length;
+    const read = async (before: string | null) => {
+      while (before !== null && count < want) {
+        const r = await call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}&before=${encodeURIComponent(before)}`);
+        before = r.next;
+        count += r.items.length;
+        setState((s) => ({ ...s, items: [...s.items, ...r.items], next: r.next }));
+      }
+    };
+    return read(state.next).then(
+      () => setState((s) => ({ ...s, busy: false })),
       (e: unknown) => setState((s) => ({ ...s, moreError: whyOf(e), busy: false })),
-    ).finally(() => { reading.current = false; });
+    ).then(() => count).finally(() => { reading.current = false; });
   };
   return { ...state, more };
 }
@@ -97,11 +107,7 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   // The card pages: two rows of tiles, at most five pictures.
   const paged = usePager(a.items, prefs.view === "grid" ? Math.min(SHOW_MORE_WIDGET, 2 * gridColumns(width, prefs.size)) : SHOW_MORE_WIDGET);
   const visible = layer ? grown.visible : paged.visible;
-  const turn = (to: number) => {
-    if (to * paged.pager.size < a.items.length) return paged.pager.onPage(to);
-    // Only after the pictures are here: a page past them falls back.
-    void a.more()?.then(() => paged.pager.onPage(to));
-  };
+  const turn = useReadingPager(paged.pager, a.next !== null, a.more);
   const askFrom = useRef<string | null>(null);
   const ask = (items: AttachmentItem[]) => items[0] && (askFrom.current = itemKey(items[0]), flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })), imageLabel(items[0], items[0].idx)));
   const viewable = a.items.filter(isViewable);

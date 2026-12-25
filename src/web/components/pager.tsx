@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -16,6 +16,28 @@ export function usePager<T>(items: readonly T[], size: number) {
   const at = Math.min(page, Math.max(0, Math.ceil(items.length / size) - 1));
   if (at !== page) setPage(at);
   return { visible: items.slice(at * size, (at + 1) * size), pager: { page: at, size, total: items.length, onPage: setPage } };
+}
+
+/**
+ * Turning the pages of a list that goes on (`more`): a page not full yet is read first, so no row is skipped. `read` reads until the list
+ * holds `want` rows, none are left or one fails, and answers with its length; undefined while a read already runs.
+ */
+export function useReadingPager(pager: { page: number; size: number; total: number; onPage: (page: number) => void }, more: boolean, read: (want: number) => Promise<number> | undefined) {
+  const backs = useRef(0); // Previous presses: a read he turned back from no longer moves him
+  return (to: number) => {
+    const { page, size, total, onPage } = pager;
+    if (to < page) backs.current++;
+    if (to < page || !more || (to + 1) * size <= total) return onPage(to);
+    // Never past the page where the unseen rows begin.
+    const at = Math.min(to, Math.floor(total / size));
+    const mark = backs.current;
+    const reading = read((at + 1) * size);
+    if (!reading) {
+      if (to * size < total) onPage(to);
+      return;
+    }
+    void reading.then((length) => { if (mark === backs.current && at * size < length) onPage(at); });
+  };
 }
 
 export interface PagerProps {

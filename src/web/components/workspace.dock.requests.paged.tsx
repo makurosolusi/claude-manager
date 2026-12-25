@@ -1,9 +1,9 @@
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
-import { Pager, usePager } from "@/components/pager.tsx";
+import { Pager, usePager, useReadingPager } from "@/components/pager.tsx";
 import { dayName, Talks } from "@/components/requests.day.tsx";
 import { Row, type RowContext } from "@/components/requests.row.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
-import { byDay, fillFilter, hasOlder, shownRows } from "@/lib/requests.filter.ts";
+import { byDay, hasOlder, shownRows } from "@/lib/requests.filter.ts";
 import { loadOlder, openFromEarlier, requestsState, type RequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 
@@ -32,29 +32,24 @@ export function cardEntries(s: RequestsState): CardEntry[] {
 
 export const hasMore = (s: RequestsState): boolean => (s.filter === "all" ? !!s.next : hasOlder(s, s.filter));
 
-/** Reads older pages until the list is longer, none are left or one fails: a page of only rows already above adds nothing. */
-async function readOn(project: string): Promise<void> {
+/** Reads older pages until the list holds `want` lines, none are left or one fails; a page of only rows already above adds nothing. */
+async function readOn(project: string, want: number): Promise<number> {
   const { filter } = requestsState(project);
-  if (filter !== "all") return fillFilter(project, filter);
-  const before = cardEntries(requestsState(project)).length;
   const short = () => {
     const s = requestsState(project);
-    return s.filter === "all" && !s.moreFail && !!s.next && cardEntries(s).length <= before;
+    return s.filter === filter && !s.moreFail && hasMore(s) && cardEntries(s).length < want;
   };
   do await loadOlder(project);
   while (short());
+  return cardEntries(requestsState(project)).length;
 }
 
-/** Five lines a page. Next on the last loaded page reads older ones first. Keyed by project and filter: another list starts at page 1. */
+/** Five lines a page; a page not full yet reads older ones first. Keyed by project and filter: another list starts at page 1. */
 export function RequestsPaged({ project, s, ctx }: { project: string; s: RequestsState; ctx: RowContext }) {
   const t = REQUEST_WORDS();
   const entries = cardEntries(s);
   const { visible, pager } = usePager(entries, SHOW_MORE_WIDGET);
-  const go = (to: number) => {
-    if (to * pager.size < entries.length) return pager.onPage(to);
-    // Only after the rows are here: a page past them falls back.
-    if (!requestsState(project).busy) void readOn(project).then(() => pager.onPage(to));
-  };
+  const go = useReadingPager(pager, hasMore(s), (want) => (requestsState(project).busy ? undefined : readOn(project, want)));
   const sections: CardEntry[][] = [];
   for (const e of visible) {
     const last = sections.at(-1);
