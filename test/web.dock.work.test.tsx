@@ -114,10 +114,10 @@ describe("asking about a task", () => {
     expect(work(board([step("R-x", "next")]), onAsk)).not.toContain('aria-label="Ask about');
     expect(work(board([step("T-1", "next")]))).not.toContain('aria-label="Ask about');
   });
-  test("a topic name that only repeats the title's start is a dot; another name is shown", () => {
+  test("a topic name that only repeats the title's start draws no line; another name is shown", () => {
     const topics: Board["topics"] = [{ id: 1, name: "Make the login", hue: 0, steps: [], runs: [] }, { id: 2, name: "Footer", hue: 1, steps: [], runs: [] }];
     const out = work({ ...board([step("T-1", "next", { text: "Make the login page work" }), step("T-2", "next", { text: "Fix links" })]), topics }, onAsk);
-    expect(out).toContain('<span class="sr-only"><span class="sr-only">About: </span>Make the login</span>');
+    expect(out).not.toContain("About: </span>Make the login");
     expect(out).toContain('<span class="min-w-0 truncate"><span class="sr-only">About: </span>Footer</span>');
   });
 });

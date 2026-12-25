@@ -86,7 +86,8 @@ export function TaskRow({ item, now, his, topic, run, onAsk, onMove, onReopen }:
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
       <SmartRow
         name={name}
-        sub={topic && <TopicTag topic={topic} hidePaths={undefined} dotOnly={rowName(name, topic.name) === name} />}
+        // A topic the title already names would leave a lone dot.
+        sub={topic && rowName(name, topic.name) !== name ? <TopicTag topic={topic} hidePaths={undefined} /> : undefined}
         sentence={sentenceOf(item, his, now)}
         still={still && {
           at: still.since, full: fullDate(still.since),
