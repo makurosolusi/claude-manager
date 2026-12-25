@@ -27,14 +27,14 @@ export interface ToolDetailProps {
   now: number;
 }
 
-const Block = ({ title, children }: { title: string; children: ReactNode }) => (
+export const Block = ({ title, children }: { title: string; children: ReactNode }) => (
   <section className="flex flex-col gap-2">
     <h3 className="text-xs font-semibold text-muted-foreground uppercase">{title}</h3>
     {children}
   </section>
 );
 
-function ExactName({ name }: { name: string }) {
+export function ExactName({ name }: { name: string }) {
   const say = TOOLS_SAY();
   const [said, setSaid] = useState("");
   const copy = () => copyText(name).then(() => setSaid(say.copied), (err: Error) => {
@@ -98,7 +98,7 @@ function Bars({ title, items }: { title: string; items: { key: string; label: Re
   );
 }
 
-function WhoUsed({ use, hideProjects }: { use: ToolUse; hideProjects: boolean }) {
+export function WhoUsed({ use, hideProjects }: { use: ToolUse; hideProjects: boolean }) {
   const say = TOOLS_SAY();
   return (
     <div className="flex flex-col gap-3">

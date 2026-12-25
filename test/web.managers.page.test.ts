@@ -105,7 +105,7 @@ describe("managers page", () => {
     expect(html).toContain("2 running");
     expect(html).toContain("est. $0.42 today ·");
     expect(html).toContain("Managers plan work and hand it to helpers. Your main Claude session is one too.");
-    expect(html).toContain("Running now");
+    expect(html).toContain("Running managers");
     expect(html.indexOf('href="#/managers/beta"')).toBeLessThan(html.indexOf('href="#/managers/alpha"')); // working before idle
     expect(html).toContain("<table");
     expect(html).toContain("overflow-x-auto");
@@ -149,17 +149,17 @@ describe("managers page", () => {
     expect(html).toContain("#/sessions/t1");
   });
 
-  test("a sleeping host manager sits in Saved managers (not running), never in Running now", () => {
+  test("a sleeping host manager sits in Saved managers (not running), never in Running managers", () => {
     const asleep = rec("zoomin", { status: "suspended", exit: { code: 0, signal: null, at: "2026-11-28T10:30:00.000Z", reason: "reaped" } });
     const html = view({}, list([asleep, rec("alpha", { status: "working" })]));
     expect(html).toContain("Saved managers (not running)");
     expect(html).toContain("Not running — send a message or Resume to start.");
     expect(html.indexOf('href="#/managers/zoomin"')).toBeGreaterThan(html.indexOf("Saved managers (not running)"));
     expect(html.indexOf('href="#/managers/alpha"')).toBeLessThan(html.indexOf("Saved managers (not running)"));
-    expect(html).toMatch(/Running now<span[^>]*>1</);
+    expect(html).toMatch(/Running managers<span[^>]*>1</);
   });
 
-  test("nothing running: the Running now empty state, saved ones still listed", () => {
+  test("nothing running: the Running managers empty state, saved ones still listed", () => {
     const asleep = rec("zoomin", { status: "suspended", exit: { code: 0, signal: null, at: "2026-11-28T10:30:00.000Z", reason: "reaped" } });
     const html = view({}, list([asleep]));
     expect(html).toContain("No managers are running.");

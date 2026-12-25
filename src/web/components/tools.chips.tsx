@@ -1,5 +1,6 @@
 import { Brain, CalendarClock, CircleHelp, Eye, FileText, Globe, ListTodo, MessageSquare, Mic, MonitorSmartphone, PenLine, Send, ShieldCheck, Sparkles, SquareTerminal, TriangleAlert, Users, Wrench, type LucideIcon } from "lucide-react";
-import type { Reach } from "../../tools/tools.types.ts";
+import type { Reach, ToolboxFacts } from "../../tools/tools.types.ts";
+import { BOX_SAY } from "@/lib/tools.toolbox.words.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { reachChips, type ToolSection } from "@/lib/tools.view.ts";
@@ -29,12 +30,21 @@ export function ReachChips({ reach, className }: { reach: Reach[] | null; classN
     <span className={cn("flex flex-wrap gap-1", className)}>
       {chips === null
         ? <span className={cn(CHIP, "border-dashed text-muted-foreground")}><CircleHelp aria-hidden className="size-3" />{say.reachUnknown}</span>
+        : !chips.length
+        ? <span className={cn(CHIP, TONE_CLASSES.neutral.badge)}>{BOX_SAY().nothing}</span>
         : chips.map((r) => {
           const { icon: Icon, tone } = REACH_LOOK[r];
           return <span key={r} className={cn(CHIP, TONE_CLASSES[tone].badge)}><Icon aria-hidden className="size-3" />{say.reachNames[r]}</span>;
         })}
     </span>
   );
+}
+
+/** Where a tool the agents made stands, or that it will not run. */
+export function StateMark({ facts }: { facts: ToolboxFacts }) {
+  const say = BOX_SAY();
+  if (facts.problem) return <span className={cn(CHIP, TONE_CLASSES.danger.badge)}><TriangleAlert aria-hidden className="size-3" />{say.wontRun}</span>;
+  return facts.state && <span className={cn(CHIP, TONE_CLASSES.neutral.badge)}>{say.states[facts.state]}</span>;
 }
 
 export function NewMark() {

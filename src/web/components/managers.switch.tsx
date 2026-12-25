@@ -1,11 +1,12 @@
 import { useEffect } from "react";
+import { SWITCH_SAY } from "@/components/managers.page.words.ts";
 import { PageTabs } from "@/components/page.header.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 
 const TABS = [
-  { id: "managers", label: "Managers", path: "/managers" },
-  { id: "live", label: "Live sessions", path: "/live" },
-  { id: "work", label: "Work overview", path: "/managers/work" },
+  { id: "managers", path: "/managers" },
+  { id: "live", path: "/live" },
+  { id: "work", path: "/managers/work" },
 ] as const;
 type View = (typeof TABS)[number]["id"];
 
@@ -30,5 +31,6 @@ export function ViewSwitch({ active }: { active: View }) {
     refocus = id;
     location.hash = hashHref(TABS.find((t) => t.id === id)!.path);
   };
-  return <PageTabs tabs={TABS} value={active} onChange={go} label="Managers, live sessions and work overview" idBase={VIEW_TABS} />;
+  const t = SWITCH_SAY();
+  return <PageTabs tabs={TABS.map((tab) => ({ ...tab, label: t[tab.id] }))} value={active} onChange={go} label={t.label} idBase={VIEW_TABS} />;
 }

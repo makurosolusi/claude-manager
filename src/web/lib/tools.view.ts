@@ -1,5 +1,5 @@
 import type { McpServer } from "../../server/claude.types.ts";
-import { TOOL_GROUPS, type Reach, type ToolGroup, type ToolRow, type ToolUse } from "../../tools/tools.types.ts";
+import { TOOL_GROUPS, toolKey, type Reach, type ToolGroup, type ToolRow, type ToolUse } from "../../tools/tools.types.ts";
 import { fmtRelative } from "@/lib/format.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 import { currentLang } from "../../lang/lang.ts";
@@ -71,7 +71,7 @@ export const useLine = (use: UseMap, name: string, now: number): string => {
 export const shortDate = (iso: string): string => new Date(iso).toLocaleDateString(currentLang() === "id" ? "id-ID" : "en-US", { day: "numeric", month: "short" });
 
 /** A skill is never called unused: its use is not recorded. */
-const isUnused = (row: ToolRow, use: NonNullable<UseMap>): boolean => !isSkill(row) && !use.has(row.name);
+const isUnused = (row: ToolRow, use: NonNullable<UseMap>): boolean => !isSkill(row) && !use.has(toolKey(row));
 
 /** The numbers of the summary; `unused` is undefined until use is known. */
 export const toolStats = (rows: readonly ToolRow[], use: UseMap) => ({

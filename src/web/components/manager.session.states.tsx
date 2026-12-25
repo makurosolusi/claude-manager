@@ -3,6 +3,7 @@ import { words } from "../../lang/lang.ts";
 import { LoaderCircle, TriangleAlert, WifiOff } from "lucide-react";
 import { RUN_HINT } from "@/components/approval.parts.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { isHostDownText } from "@/lib/host.down.ts";
 import { startHost } from "@/lib/managers.client.ts";
 
 const BACK = "inline-flex items-center max-sm:min-h-11 text-sm text-muted-foreground underline-offset-4 hover:text-foreground hover:underline";
@@ -15,7 +16,7 @@ const SAY = words(
   },
   {
     loading: "Memuat manager", missing: "Manager tidak ditemukan", maybe: "Mungkin sudah dihapus dari daftar, atau tautannya salah.", back: "Kembali ke daftar manager", list: "‹ Manager",
-    stopped: "Host Anda hentikan. Ia tetap mati sampai Anda menjalankannya.", down: (cause) => `Host manager tidak berjalan: ${cause}`, starting: "Menjalankan…", start: "Jalankan host",
+    stopped: "Anda menghentikan layanan latar aplikasi, jadi tetap berhenti sampai Anda menjalankannya.", down: (cause) => `Layanan latar aplikasi tidak berjalan: ${cause}`, starting: "Menjalankan…", start: "Jalankan",
     reload: "Muat ulang", terminal: "Jalankan dari terminal:", failed: (why) => `Tidak bisa memuat manager ini. ${why}`, retry: "Coba lagi", reconnecting: "Menyambung lagi…",
   },
 );
@@ -62,7 +63,7 @@ export function HostDown({ cause, canStart, onStarted, stoppedByOwner = false }:
     <div className="flex flex-col gap-3 p-4">
       <a href="#/managers" className={BACK}>{SAY().list}</a>
       <div role="alert" className="flex flex-col gap-2rounded-lg border border-tone-warning-border bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
-        <p className="flex items-start gap-2"><WifiOff aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{stoppedByOwner ? SAY().stopped : SAY().down(cause)}</span></p>
+        <p className="flex items-start gap-2"><WifiOff aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{stoppedByOwner ? SAY().stopped : isHostDownText(cause) ? cause : SAY().down(cause)}</span></p>
         {canStart && (
           <div className="flex flex-wrap gap-2">
             <Button className="max-sm:min-h-11 sm:w-fit" disabled={busy} onClick={() => void start()}>{busy ? SAY().starting : SAY().start}</Button>
