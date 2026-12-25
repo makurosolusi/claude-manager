@@ -14,7 +14,7 @@ import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
 /** How far ahead a request may be put off: a year, leap day included. */
 export const HOLD_MAX_MS = 366 * 86_400_000;
-const ACTS: readonly DecisionAct[] = ["later", "keep", "continue", "drop", "reopen"];
+const ACTS: readonly DecisionAct[] = ["later", "keep", "continue", "drop", "reopen", "accept"];
 const BY_RE = /^(?:owner|manager):[^\s]{1,80}$/;
 /** Longest request title a note quotes. */
 const NOTE_TITLE_MAX = 80;
@@ -71,6 +71,7 @@ export function standingDecision(db: Database, task: Task, hold: Hold | null): R
   const last = rowsOf(db, task.id).at(-1);
   if (!last || last.new === "undo" || last.new === "later" || last.new === "keep") return undefined;
   if (last.new === "drop" && task.status !== "cancelled") return undefined;
+  if (last.new === "accept" && task.status !== "done") return undefined;
   return rowDecision(last as Row & { new: DecisionAct });
 }
 
@@ -108,6 +109,10 @@ function target(t: Task, act: DecisionAct): TaskStatus {
     if (t.status !== "done" && t.status !== "review") throw conflict(`${ref} is ${t.status}: only finished or to-check work can be marked not right yet`);
     return "todo";
   }
+  if (act === "accept") {
+    if (t.status !== "review") throw conflict(`${ref} is ${t.status}: only work that is waiting to be checked can be accepted`);
+    return "done";
+  }
   if (act === "continue") {
     if (t.status === "done") throw conflict(`${ref} is done; use "not right yet" to open it again`);
     return t.status === "in_progress" || t.status === "review" ? t.status : "todo";
@@ -141,7 +146,7 @@ export function decisions(d: DecideDeps) {
 
   const WORDS: Record<DecisionAct | "undo", string> = {
     later: "put off", keep: "kept for later (no date; do not work on it)", continue: "told you to continue", drop: "dropped",
-    reopen: "said it is not right yet:", undo: "took back the last decision on",
+    reopen: "said it is not right yet:", accept: "accepted the result of", undo: "took back the last decision on",
   };
   const noteOf = (t: Task, act: DecisionAct | "undo", until: number | undefined, why: string | null, finishing: number): string =>
     `[claude-manager] Owner ${WORDS[act]} ${named(t)} (now ${t.status}).${until ? ` It comes back ${new Date(until).toISOString()}.` : ""}${why ? ` Why: ${why}` : ""}` +
@@ -194,6 +199,7 @@ export function decisions(d: DecideDeps) {
     if (typeof a?.by !== "string" || !BY_RE.test(a.by)) throw new CliError('by must be "owner:<device id|loopback>" or "manager:<id>"');
     const { act, by } = a;
     if (act !== "undo" && !ACTS.includes(act)) throw new CliError(`act must be one of: ${ACTS.join(", ")}, undo`);
+    if (act === "accept" && !by.startsWith("owner:")) throw new CliError("only the owner can accept a result; tell him it is ready to check");
     if (!TASK_STATUSES.includes(a.from)) throw new CliError(`from must be one of: ${TASK_STATUSES.join(", ")}`);
     const at = d.now();
     if (act === "later") {

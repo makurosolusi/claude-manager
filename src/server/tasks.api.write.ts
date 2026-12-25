@@ -57,7 +57,7 @@ function fileArgs(b: Record<string, unknown>, by: string): Plan | Response {
   return { verb: "tasks.file", args: { ids, action: b.action, title: b.title, body: b.body, into: b.into, priority: b.priority as TaskPriority | undefined, force: b.force, by } };
 }
 
-const DECISIONS = ["later", "keep", "continue", "drop", "reopen", "undo"] as const;
+const DECISIONS = ["later", "keep", "continue", "drop", "reopen", "accept", "undo"] as const;
 
 /** `tasks.decide` args of POST /api/tasks/:id/decide, or a 400. `by` is the server's; one in the body is ignored. */
 export function decidePlan(id: number, b: Record<string, unknown>, by: string): Plan | Response {
