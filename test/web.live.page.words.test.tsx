@@ -26,7 +26,7 @@ const outside = { byId: new Map([[ROWS[0]!.id, { sessionId: ROWS[0]!.id, continu
 
 /** Everything the tab draws for the three rows: the page shell, headers, cells and the cells' phone lines. */
 const draw = () => [
-  renderToStaticMarkup(<LivePage dataVersion={0} params={new URLSearchParams()} />),
+  renderToStaticMarkup(<LivePage range="7d" dataVersion={0}params={new URLSearchParams()} />),
   ...liveColumns(NOW).map((c) => renderToStaticMarkup(<>{c.header}{ROWS.map((s) => <div key={s.id}>{c.cell(s)}</div>)}</>)),
   ...ROWS.map((s) => renderToStaticMarkup(<><SessionCell id={s.id} title={s.title} projectCwd={s.project_cwd} lastTs={s.last_ts} now={NOW} /><SessionStatusBadge lastTs={s.last_ts} now={NOW} iconOnly /></>)),
   renderToStaticMarkup(<ContinueCell id={ROWS[0]!.id} outside={outside} />),
