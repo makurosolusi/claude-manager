@@ -120,6 +120,23 @@ describe("the box's buttons sit in one row or two", () => {
   });
 });
 
+describe("a 320 px phone: the mic never covers the camera", () => {
+  test("under 22rem the switch also spans the voice column, the gaps close and the text actions stack", () => {
+    const html = box({ working: true });
+    // Spanning only the last two columns widened an empty cell by the switch's width, at the mic's cost.
+    expect(html).toMatch(/class="[^"]*@max-\[22rem\]\/box:col-span-3 @max-\[22rem\]\/box:col-start-3 [^"]*"><span class="group\/tip[^>]*><span role="radiogroup"/);
+    expect(html).toMatch(/data-composer-bar="" class="[^"]* @max-\[22rem\]\/box:gap-x-0 [^"]*"/);
+    expect(html).toContain("@max-[22rem]/box:col-span-2 ");
+    expect(html).toContain("empty:hidden @max-[22rem]/box:flex-col ");
+  });
+
+  test("recording there puts the time under the stop icon", async () => {
+    const { TalkButton } = await import("../src/web/components/mic.button.tsx");
+    const html = renderToStaticMarkup(createElement(TalkButton, { talk: { mic: { state: "recording", elapsed: 5, toggle: noop }, noting: false, talking: false } } as never));
+    expect(html).toContain("@max-[22rem]/box:flex-col @max-[22rem]/box:gap-0 @max-[22rem]/box:px-0");
+  });
+});
+
 describe("E4 and S5: Ask or Do it", () => {
   test("one switch next to Send, on Do it", () => {
     const html = box();

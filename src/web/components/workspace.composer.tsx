@@ -364,11 +364,11 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
         />
         {/* One row or two, never a wrapped one (the cells below say where each group goes): from 64rem of box one row;
             narrower, the options and the text actions sit above the buttons. Under 26rem the switch moves up too. */}
-        <div data-composer-bar="" className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 gap-y-1 pt-1 pr-2 pb-2 pl-2 @[26rem]/box:gap-x-3 @[26rem]/box:pr-4">
+        <div data-composer-bar="" className="grid grid-cols-[auto_minmax(0,1fr)_minmax(0,auto)_auto_auto] items-center gap-x-1 gap-y-1 pt-1 pr-2 pb-2 pl-2 @max-[22rem]/box:gap-x-0 @[26rem]/box:gap-x-3 @[26rem]/box:pr-4">
           {/* Under 26rem the text actions take a line above the options: the buttons below do not move when it comes. */}
-          <div className="col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2">
+          <div className="col-span-3 col-start-1 row-start-1 flex min-w-0 items-center gap-2 @max-[26rem]/box:flex-col-reverse @max-[26rem]/box:items-stretch @max-[26rem]/box:gap-1 @max-[22rem]/box:col-span-2 @[26rem]/box:col-span-5 @[64rem]/box:col-span-1 @[64rem]/box:col-start-2">
             <div className="flex min-w-0 flex-1 @max-[26rem]/box:flex-none">{options}</div>
-            <div className="flex flex-none items-center justify-end gap-1 empty:hidden">
+            <div className="flex flex-none items-center justify-end gap-1 empty:hidden @max-[22rem]/box:flex-col @max-[22rem]/box:items-stretch">
               {working && canAside && (
                 <Tooltip side="top" content={t.asideTip}>
                   <button type="button" onClick={() => { onAside!(sent.trim()); setText(""); mentions.clear(); focusComposer(); }} className={TEXT_ACT}>{t.aside}</button>
@@ -403,7 +403,8 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
               onText={(t) => { setText((cur) => appendTranscript(cur, t)); setDictated(true); requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }); }} />
           </div>
           {allowQuestion && (
-            <div className="col-span-2 col-start-4 row-start-1 flex justify-end self-end @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1">
+            // Under 22rem it spans the voice column too: spanning only the last two widens an empty cell that squeezes the mic onto the camera.
+            <div className="col-span-2 col-start-4 row-start-1 flex justify-end self-end @max-[22rem]/box:col-span-3 @max-[22rem]/box:col-start-3 @[26rem]/box:self-center @[26rem]/box:col-span-1 @[26rem]/box:col-start-4 @[26rem]/box:row-start-2 @[64rem]/box:row-start-1">
               <AskSwitch question={question} onChange={setQuestion} />
             </div>
           )}
