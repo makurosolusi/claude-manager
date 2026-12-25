@@ -1,6 +1,6 @@
 import { get } from "node:http";
 import type { Server } from "bun";
-import { checkPage, type Access } from "./access.guard.ts";
+import { checkPage, isLoopbackRequest, type Access } from "./access.guard.ts";
 import { deviceOf, wasPaired } from "./devices.store.ts";
 import { viewBoot, withBootTag } from "./view.boot.ts";
 
@@ -33,14 +33,16 @@ export function appShell(bundle: Bun.HTMLBundle, access: Access): Record<string,
   return {
     [path]: bundle,
     "/": async (req, server) => {
-      const refused = checkPage(req, server.requestIP(req)?.address ?? "", access, (r) => deviceOf(r) !== null, wasPaired);
+      const ip = server.requestIP(req)?.address ?? "";
+      const refused = checkPage(req, ip, access, (r) => deviceOf(r) !== null, wasPaired);
       if (refused) return refused;
       shell ??= readShell(host, server.port ?? access.port, path);
       try {
         // no-cache: the browser asks again on every load, so a removed device never opens a stored copy.
         // frame-ancestors: no other website can show the dashboard in a frame and trick the owner into clicking there. A copy of the
         // dashboard still opens in the preview: its proxy drops this rule (workspace.preview.proxy.ts).
-        const html = withBootTag(await shell, viewBoot(deviceOf(req)?.id)); // per request: the cached page is for everyone
+        const here = isLoopbackRequest(req, ip, server.port ?? access.port);
+        const html = withBootTag(await shell, viewBoot(deviceOf(req)?.id, here)); // per request: the cached page is for everyone
         return new Response(html, { headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache", "content-security-policy": "frame-ancestors 'self'" } });
       } catch (err) {
         shell = undefined; // the next load tries again

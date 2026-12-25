@@ -19,7 +19,8 @@ Put one shared store under the unchanged `useApi`, save an allow-listed part of 
 - **Never shown from an earlier visit** (skeleton until fresh): `/api/approvals*`, `/api/needs`, `/api/policy*`, `/api/privacy`, `/api/session`, devices, shells, browser state, Claude auth and connections.
 
 **D2 Last view.** IndexedDB, not localStorage: localStorage is small and already holds prefs such as `cm-workspace-sidebar`.
-- Database `cm-view`: 4 MB total, 512 KB per entry, 7 days (24 h on a paired device).
+- Database `cm-view`: 4 MB total, 512 KB per entry, 24 h on every device.
+- A reader that is not on this computer (a paired device, or anything but loopback on the dashboard's own port, such as an ssh tunnel on another port) keeps no chat list. A tunnel on the same port cannot be told from this computer, so no chat name, title or label is kept anywhere, nor the name the owner calls a manager by (a row shows its usual nickname until it is read).
 - The server puts a boot tag into `/`, which is served only after the gate and `no-cache` (`src/server/app.shell.ts:34-42`): version, schema, viewer key, privacy flag. Never the token. Any mismatch drops the stored data.
 - Viewer key = hash of host name, home folder and device id (or "local"), because one localhost port can be a tunnel to another machine.
 - Privacy on: clear, show nothing, store nothing.
