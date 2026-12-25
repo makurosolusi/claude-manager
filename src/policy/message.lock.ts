@@ -2,7 +2,8 @@
 // its tools are shut. The host alone writes and removes it. Two layers read or carry the same rule and neither needs the other: the
 // PreToolUse hook (hook.message.ts) reads this file, and Claude Code itself gets MESSAGE_DENY as deny rules (manager.message.ts). The
 // MCP server reads the file too, so peer_send stays in the one thread, and is off for Central. Kept light: every tool call's hook imports it.
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 
@@ -50,6 +51,74 @@ export function writeMessageLock(id: string, lock: MessageLock): void {
 export function dropMessageLock(id: string): void {
   const path = pathOf(id);
   if (path) rmSync(path, { force: true });
+}
+
+// The sign that outside text is in the conversation and the owner's words have not been read since: `<id>.after`, beside the lock.
+// The host writes it before a message's text is sent; it holds the hashes of the turns with his words sent after that, and
+// prompt-context removes it when one of them arrives (T-1406).
+const signOf = (id: string): string | null => (ID_RE.test(id) ? join(dir(), `${id}.after`) : null);
+/** The newest turns with his words remembered while the sign stands. */
+const WORDS_MAX = 20;
+const hashOf = (text: string) => createHash("sha256").update(text.trim()).digest("hex");
+
+function writeSign(path: string, hashes: readonly string[]): void {
+  assertTestWriteSafe(path);
+  const tmp = `${path}.${process.pid}.tmp`;
+  mkdirSync(dir(), { recursive: true, mode: 0o700 });
+  writeFileSync(tmp, JSON.stringify(hashes), { mode: 0o600 });
+  renameSync(tmp, path);
+}
+
+/** The hashes in the sign; none when it can't be read, so it goes on standing. */
+function wordsIn(path: string): string[] {
+  try {
+    const v: unknown = JSON.parse(readFileSync(path, "utf8"));
+    return Array.isArray(v) ? v.filter((h): h is string => typeof h === "string") : [];
+  } catch {
+    return []; // missing or broken: no words are expected
+  }
+}
+
+export function markNoOrder(id: string): void {
+  const path = signOf(id);
+  if (!path) throw new Error("mark message no order: bad manager id");
+  writeSign(path, []); // words he sent before this message never end its sign
+}
+
+/** `text`, a turn with the owner's own words, is about to be sent: reading it will end the sign, if one stands. */
+export function expectOwnerWords(id: string, text: string): void {
+  const path = signOf(id);
+  if (path && noOrderStands(id)) writeSign(path, [...wordsIn(path), hashOf(text)].slice(-WORDS_MAX));
+}
+
+/** True when `prompt` is one of the awaited turns with his words. The sign is removed then; a failure to do so is one stderr line. */
+export function ownerWordsRead(id: string, prompt: string): boolean {
+  const path = signOf(id);
+  if (!path || !wordsIn(path).includes(hashOf(prompt))) return false;
+  try {
+    rmSync(path, { force: true });
+  } catch (err) {
+    process.stderr.write(`claude-manager: removing the message sign of ${id} failed (${(err as NodeJS.ErrnoException).code ?? (err as Error).name})\n`);
+  }
+  return true;
+}
+
+/** Keeps a standing sign of manager `from` under `to`. */
+export function moveNoOrder(from: string, to: string): void {
+  const [path, next] = [signOf(from), signOf(to)];
+  if (path && next && noOrderStands(from)) renameSync(path, next);
+}
+
+/** One stat. A sign that can't be looked at counts as standing. */
+export function noOrderStands(id: string): boolean {
+  const path = signOf(id);
+  if (!path) return false;
+  try {
+    statSync(path);
+    return true;
+  } catch (err) {
+    return (err as NodeJS.ErrnoException).code !== "ENOENT";
+  }
 }
 
 /** Every character a tool name may hold (built-in names and MCP names, which Claude Code reduces to these). */

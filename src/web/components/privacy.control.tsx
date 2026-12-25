@@ -4,14 +4,26 @@ import { useWriteStatus } from "@/lib/agent.write.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { PRIVACY_HINT, privacyError } from "@/lib/privacy.ts";
 import { clearView } from "@/lib/view.store.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    hidden: "Machine details are hidden for screenshots.", mode: "Privacy mode", on: "Turn on privacy mode", off: "Turn off privacy mode",
+    hint: PRIVACY_HINT, readOnly: "Restart without --read-only to change it here.",
+  },
+  {
+    hidden: "Detail mesin disembunyikan untuk tangkapan layar.", mode: "Mode privasi", on: "Nyalakan mode privasi", off: "Matikan mode privasi",
+    hint: "Mode privasi: menyembunyikan detail mesin untuk tangkapan layar.", readOnly: "Jalankan ulang tanpa --read-only untuk mengubahnya di sini.",
+  },
+);
 
 /** Top-bar chip shown while privacy mode is on; icon-only on phones. */
 export function PrivacyChip({ on }: { on: boolean }) {
   if (!on) return null;
   return (
-    <span title="Machine details are hidden for screenshots." className="inline-flex h-5 items-center gap-1 rounded-sm border border-tone-neutral-border bg-tone-neutral-bg px-1.5 text-xs font-medium whitespace-nowrap text-tone-neutral-fg">
+    <span title={SAY().hidden} className="inline-flex h-5 items-center gap-1 rounded-sm border border-tone-neutral-border bg-tone-neutral-bg px-1.5 text-xs font-medium whitespace-nowrap text-tone-neutral-fg">
       <EyeOff aria-hidden className="size-3.5 shrink-0" />
-      <span className="max-sm:sr-only">Privacy mode</span>
+      <span className="max-sm:sr-only">{SAY().mode}</span>
     </span>
   );
 }
@@ -34,13 +46,14 @@ export function PrivacyToggle({ on }: { on: boolean }) {
       setBusy(false);
     }
   };
+  const t = SAY();
   return (
     <>
       <button
         type="button"
         aria-pressed={on}
-        aria-label={on ? "Turn off privacy mode" : "Turn on privacy mode"}
-        title={error ?? (canWrite ? PRIVACY_HINT : `${PRIVACY_HINT} Restart without --read-only to change it here.`)}
+        aria-label={on ? t.off : t.on}
+        title={error ?? (canWrite ? t.hint : `${t.hint} ${t.readOnly}`)}
         disabled={busy || !canWrite}
         onClick={() => void flip()}
         className="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring disabled:opacity-50 sm:size-8"

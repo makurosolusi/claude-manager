@@ -2,7 +2,12 @@ import { afterEach, describe, expect, test } from "bun:test";
 import { mkdirSync, utimesSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { COMPACT_FAILED, mapLine, newMapState } from "../src/host/chat.events.ts";
+import { noOrderLine } from "../src/commands/hook.context.ts";
+import { MESSAGE_TURN_LINE } from "../src/host/drive.rules.ts";
 import { GO_ON, QUIET_MS } from "../src/host/host.condense.ts";
+import { KEPT_MARK } from "../src/host/host.condense.turns.ts";
+import { HOST_SESSION_ENV } from "../src/host/host.owned.ts";
+import { noOrderStands } from "../src/policy/message.lock.ts";
 import { CACHE_WARM_MS, Condenser, LEFT_OUT_HEAD } from "../src/host/host.condenser.ts";
 import { carryPath, renderCarry, type Carry } from "../src/policy/carry.ts";
 import { wasDelivered } from "../src/policy/policy.orders.delivered.ts";
@@ -293,6 +298,25 @@ describe("a chat that is too long", () => {
     await s.later(1);
     await s.until(() => (s.rec().lastTurnOk ? true : undefined), "a good turn");
     expect(s.lines()).toEqual(["LONG please", "/compact", "LONG please"]);
+  }, 15_000);
+
+  test("a kept turn written ahead of his message does not count as his words", async () => {
+    for (const his of ["do it now", KEPT_MARK]) {
+      const s = await chat({ paused: () => true });
+      await send(s, "WORKED on it");
+      await s.until(() => (s.reg.keepsRefused(s.id) ? true : undefined), "the kept turn");
+      await s.rest();
+      expect(await s.reg.messageTurn(s.id, { text: "from another device", thread: "t", msgs: [] })).toBe("answered");
+      const uuid = crypto.randomUUID();
+      await s.reg.send(s.id, his, uuid, "owner", [], "owner", { ownerTry: true });
+      // What the prompt hook would see, asked before the child's events come in (the read of his words ends the sign too).
+      const line = (prompt: string) => noOrderLine({ prompt }, { [HOST_SESSION_ENV]: s.id });
+      expect([line(GO_ON), noOrderStands(s.id)]).toEqual([MESSAGE_TURN_LINE, true]);
+      if (his !== KEPT_MARK) expect([line(his), noOrderStands(s.id)]).toEqual(["", false]);
+      await s.turnEnd(uuid);
+      await s.rest();
+      expect(s.lines()).toContain(GO_ON);
+    }
   }, 15_000);
 
   test("he stops it in the middle: nothing is sent, nothing moves, and the message shows as not sent", async () => {
