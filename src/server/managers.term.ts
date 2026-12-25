@@ -27,6 +27,8 @@ export const MAX_INPUT_QUEUE = 64;
 export interface WsData extends HubWsData {
   by: string;
   keyboard: string;
+  /** Who this window is in plain words (windows.rules.ts); null = not the owner's window. */
+  window?: string | null;
   tsubs: Set<string>;
   holders: Map<string, string | null>;
 }

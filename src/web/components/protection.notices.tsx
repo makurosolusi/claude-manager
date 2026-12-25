@@ -2,6 +2,9 @@ import { useEffect, useState } from "react";
 import { Folder, Info, Shield } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import type { AuditResponse } from "../../server/policy.types.ts";
+import type { WindowsView } from "../../server/windows.api.ts";
+import { WindowRow } from "@/components/windows.row.tsx";
+import { gapsBetween, WINDOWS_API } from "@/lib/windows.rows.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { NoMatchState } from "@/components/client.table.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
@@ -60,6 +63,17 @@ export function WhatHappened({ since, range, dataVersion, params, path, extra, s
   }));
   const reset = () => go({ q: "", filters: {} });
   const groups = data ? groupNotices(data.items) : undefined;
+  // Window gaps have no outcome, agent or project, so a filtered list leaves them out. A page covers the time from its
+  // last row up to the page before it, which is why that page's last row is read too.
+  const windows = useApi<WindowsView>(filtered ? null : WINDOWS_API, { since }, dataVersion + retry).data;
+  const prior = auditApi(since, { ...state, page: state.page - 1 }, range);
+  const newer = useApi<AuditResponse>(!filtered && state.page > 1 ? prior.path : null, prior.query, dataVersion + retry).data;
+  const upper = state.page === 1 ? Infinity : Date.parse(newer?.items.at(-1)?.ts ?? "");
+  const lower = data && state.page * state.size < data.total ? Date.parse(data.items.at(-1)?.ts ?? "") : -Infinity;
+  const rows = data && groups && [
+    ...groups.map((g) => ({ at: Date.parse(g.row.ts), node: <NoticeRow key={g.row.id} group={g} /> })),
+    ...gapsBetween(windows?.gaps ?? [], lower, upper).map((g) => ({ at: Date.parse(g.to), node: <WindowRow key={g.from} gap={g} /> })),
+  ].sort((a, b) => b.at - a.at);
   const t = SAY();
   return (
     <Panel title={t.title}>
@@ -73,12 +87,12 @@ export function WhatHappened({ since, range, dataVersion, params, path, extra, s
         </div>
       )}
       {!data && !error && loading && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
-      {groups?.length === 0 && (filtered
+      {rows?.length === 0 && (filtered
         ? <div className="py-6 text-center text-sm text-muted-foreground"><NoMatchState noun="notices" onReset={reset} /></div>
         : <EmptyState size="compact" bot="manager" title={t.quiet} line={t.nothing} />)}
-      {groups && groups.length > 0 && (
+      {rows && rows.length > 0 && (
         <ul aria-label={t.title} aria-busy={stale || undefined} className={`flex flex-col divide-y transition-opacity ${stale ? "opacity-60" : ""}`}>
-          {groups.map((g) => <NoticeRow key={g.row.id} group={g} />)}
+          {rows.map((r) => r.node)}
         </ul>
       )}
       {/* One page needs no pager: its count already sits in the toolbar. */}

@@ -61,6 +61,7 @@ import { jobsModule } from "./jobs.api.ts";
 import { tasksModule } from "./tasks.api.ts";
 import { needsModule } from "./needs.api.ts";
 import { sinceModule } from "./since.api.ts";
+import { windowsModule } from "./windows.api.ts";
 import { habitsModule } from "./habits.api.ts";
 import { tokenSaverModule } from "./token.saver.api.ts";
 import { notesModule } from "./notes.api.ts";
@@ -150,6 +151,7 @@ export const API_MODULES: readonly ApiModule[] = ([
   tasksModule, // /api/tasks, /api/tasks/analytics, /api/tasks/:id[/priority|/status|/comments] (own prefix, no overlap)
   needsModule, // /api/needs[/answer|undo|snooze|finish] (own prefix, no overlap)
   sinceModule, // /api/since[/now|/seen|/summary] (own prefix, no overlap)
+  windowsModule, // /api/windows (exact path, read-only)
   tokenSaverModule, // /api/habits/saver[/undo] (exact paths); before the habits module, whose prefix would match first
   habitsModule, // /api/habits[/rules|/act]
   notesModule, // /api/notes, /api/notes/:id[/...] and /api/notes/assets[/:sha] (own prefix, no overlap)

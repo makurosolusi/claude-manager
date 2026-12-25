@@ -9,6 +9,7 @@ import type { HookInput } from "../policy/policy.types.ts";
 import { HOST_SESSION_ENV, readOwned, type OwnedMap } from "../host/host.owned.ts";
 import { sweepDue } from "../reminders/reminder.store.ts";
 import { SPOKEN_LINE, wasSpoken } from "../voice/voice.spoken.ts";
+import { windowsLine } from "../windows/windows.context.ts";
 import { anyDue, eventsBlock } from "./hook.reminders.ts";
 import { isManagerSession } from "./hook.lifecycle.ts";
 import { readStdin } from "./hook.stdin.ts";
@@ -80,6 +81,12 @@ export function spokenLine(input: Input, env: Env, now = Date.now()): string {
   }
 }
 
+/** windows.context.ts's line, on the owner's own message only; "" otherwise. */
+export function closedWindowLine(input: Input, env: Env, now = Date.now()): string {
+  if (typeof input.session_id !== "string" || typeof input.prompt !== "string" || isDeliveredPrompt(promptWords(input.prompt, env[HOST_SESSION_ENV]))) return "";
+  return windowsLine(input.session_id, { now });
+}
+
 /** For PreToolUse: `pendingContext` with the real owned map; never throws (a failure is one stderr line, no context). */
 export function preToolContext(input: Input, env: Env): string {
   try {
@@ -102,7 +109,7 @@ export async function runPromptContextHook(args: string[]): Promise<number> {
     const owned = ownedOrEmpty();
     if (typeof input.session_id === "string" && (input.agent_id === undefined || input.agent_id === null) && isManagerSession(input, process.env, owned, main)) {
       if (anyDue()) await sweepDue();
-      const text = [voiceFirstLine(input, process.env), spokenLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n");
+      const text = [voiceFirstLine(input, process.env), spokenLine(input, process.env), closedWindowLine(input, process.env), pendingContext(input, process.env, owned, main)].filter(Boolean).join("\n");
       if (text) out = JSON.stringify({ hookSpecificOutput: { hookEventName: "UserPromptSubmit", additionalContext: text } });
     }
   } catch (err) {

@@ -30,6 +30,7 @@ function bothSockets(managers: WebSocketHandler<WsData>, live: WebSocketHandler<
     open: (ws) => (isLive(ws) ? live.open?.(ws) : managers.open?.(ws as ServerWebSocket<WsData>)),
     message: (ws, raw) => (isLive(ws) ? live.message?.(ws, raw as never) : managers.message?.(ws as ServerWebSocket<WsData>, raw as never)),
     close: (ws, code, why) => (isLive(ws) ? live.close?.(ws, code, why) : managers.close?.(ws as ServerWebSocket<WsData>, code, why)),
+    pong: (ws, data) => (isLive(ws) ? undefined : managers.pong?.(ws as ServerWebSocket<WsData>, data)),
   };
 }
 
