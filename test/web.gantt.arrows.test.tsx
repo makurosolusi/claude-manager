@@ -79,7 +79,8 @@ describe("GanttLines", () => {
       delete (proto as { offsetHeight?: number }).offsetHeight;
     };
   });
-  afterAll(() => { undo(); restore(); });
+  // React's last scheduled work still reads `window`, so it runs before the page goes away.
+  afterAll(async () => { await Bun.sleep(20); undo(); restore(); });
 
   function mount() {
     const box = tinyBox();
