@@ -1,7 +1,14 @@
 // What a review of the reply links found: who counts as him, a message sent again under a new uuid, marks that ate real text, and the
 // `[msg …]` line in every place his words are read.
 import { afterEach, describe, expect, spyOn, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { readDelta } from "../src/brain/brain.delta.ts";
 import { mapLine, newMapState, type UiEvent } from "../src/host/chat.events.ts";
+import { lastMessages } from "../src/host/host.brain.inject.ts";
+import { parseEntry } from "../src/ingest/ingest.parser.ts";
+import { asideContext } from "../src/server/side.question.api.ts";
 import type { KeptTurn } from "../src/host/host.condense.store.ts";
 import { GO_ON } from "../src/host/host.condense.turns.ts";
 import { requeueTurns } from "../src/host/manager.reattach.ts";
@@ -26,6 +33,7 @@ afterEach(async () => {
 const A = "aaaaaa11-0000-4000-8000-000000000001";
 const A2 = "dddddd44-0000-4000-8000-000000000005";
 const B = "bbbbbb22-0000-4000-8000-000000000002";
+const C = "cccccc33-0000-4000-8000-000000000003";
 const G = "eeeeee55-0000-4000-8000-000000000006";
 const SESSION = "5e551011-0000-4000-8000-000000000009";
 
@@ -157,6 +165,28 @@ describe("his ref line", () => {
   test("his own words and a spoken switch do not see it", () => {
     expect(ownWords(sent)).toBe("stop");
     expect(voiceSwitch(`voice off${refLine(B)}`)).toBe("off");
+  });
+
+  test("no other reader of his words sees it; an answer and his own mid-text line stay", () => {
+    const mid = "see\n[msg abcdef]\nin the log";
+    const quoted = `quoting${refLine(B)}`;
+    const entry = (uuid: string, type: "user" | "assistant", content: unknown) => ({ type, uuid, sessionId: "s", timestamp: "2026-12-25T00:00:00Z", message: { content } });
+    const rows = [entry(A, "user", sent), entry(B, "assistant", [{ type: "text", text: quoted }]), entry(C, "user", mid)];
+    expect(parseEntry(rows[0]!, { agentId: null, storePromptText: true }).prompt?.text).toBe("stop");
+    expect(parseEntry(rows[2]!, { agentId: null, storePromptText: true }).prompt?.text).toBe(mid);
+    const aside = asideContext([{ role: "user", text: sent, tools: [] }, { role: "assistant", text: quoted, tools: [] }]);
+    expect(aside).toContain('"text":"stop"');
+    expect(aside).toContain("quoting\\n\\n[msg ");
+    const dir = mkdtempSync(join(tmpdir(), "ref-line-"));
+    try {
+      const path = join(dir, "t.jsonl");
+      writeFileSync(path, rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
+      // The transcript reader takes a mark out of an answer itself (topic.mark.ts).
+      expect(readDelta(path, 0, { showUserText: true }).text).toMatch(/^user: stop\nassistant: quoting\s+user: see\n\[msg abcdef\]\nin the log$/);
+      expect(lastMessages({ id: A, transcriptPath: path } as ManagerRecord)).toMatch(/^user: stop\nassistant: quoting ?\nuser: see \[msg abcdef\] in the log$/);
+    } finally {
+      rmSync(dir, { recursive: true });
+    }
   });
 });
 

@@ -6,6 +6,7 @@ import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall, ManagerRecord } from "../host/host.types.ts";
 import { findTranscript, isSafeSessionId, readPage, type UiMessage } from "../managers/transcript.read.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 import { callerOfRequest } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { hostDownResponse } from "./host.down.ts";
@@ -46,7 +47,7 @@ export function asideContext(items: readonly Pick<UiMessage, "role" | "text" | "
   const out: string[] = [];
   let room = CONTEXT_CHARS;
   for (const m of items.toReversed()) {
-    const text = redactSecrets(m.text);
+    const text = redactSecrets(m.role === "user" ? stripRef(m.text) : m.text);
     if (m.role === "notice" || (!text && !m.tools.length)) continue;
     const line = JSON.stringify({ from: m.role === "user" ? "owner or app" : "manager", text: text.length > MESSAGE_CHARS ? `${text.slice(0, MESSAGE_CHARS)}… (cut)` : text, ...(m.tools.length ? { used: m.tools } : {}) });
     if (line.length > room) break;
