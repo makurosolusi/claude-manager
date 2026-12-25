@@ -98,6 +98,10 @@ API: `GET /api/reminders?status=open|done|all&limit=&before=` (returns `items`, 
 
 Every message in a chat, yours and the manager's, has a **Reply** button (always shown on touch, on hover or keyboard focus otherwise). What you reply to stands over the message box until you send; **Never mind** (or Escape while the strip has focus) drops it. The sent message carries a short quote of the original, which the manager reads with your words. A command starting with `/` goes without it and the reply stays pending. Editing a message that did not arrive, or is still waiting, keeps its reply.
 
+## Ideas in the message box
+
+**Save for later** (or Ctrl/Cmd+S) keeps what is in the box, text and pictures, as an idea without sending it. The box is emptied only after it is stored. The strip **Ideas · n** over the box lists this project's ideas: **Discuss now** puts one into the box (it never sends; what was there is saved first), and you can edit, reorder, search, move to another project or delete with Undo. An idea counts as discussed once its message is accepted; deleted ones can be restored for 30 days.
+
 ## Workspace panel
 
 When the app saves tokens by itself after a jump in use, the Overview beside the chat says so in one line with **Undo** (ends the saving of that project for the day) and a close button (only hides the line); tap the line to see the cause.
