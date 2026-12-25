@@ -4,7 +4,8 @@ import { entryEnv } from "../src/claude/connection.env.ts";
 import type { ConnEntry, ConnList } from "../src/claude/connections.types.ts";
 import { routeEnv } from "../src/gateway/gateway.env.ts";
 import { recentFailure, resetFailures } from "../src/gateway/gateway.failures.ts";
-import { limitsPath } from "../src/gateway/gateway.limits.ts";
+import { entryFp } from "../src/claude/connection.fingerprint.ts";
+import { limitKey, limitsPath, readLimits, writeLimits } from "../src/gateway/gateway.limits.ts";
 import { gateway, resetGateway } from "../src/gateway/gateway.server.ts";
 import { MODELS_TIMEOUT_MS } from "../src/gateway/gateway.upstream.ts";
 
@@ -417,6 +418,53 @@ describe("learned size limit", () => {
     expect((await w.call(big(4_000))).status).toBe(200); // 50000 real tokens >= the fail point: cleared
     expect((await w.call(big(29_000))).status).toBe(200);
     expect(w.seen.length).toBe(3);
+  });
+
+  // `est` tokens of prompt: the gateway counts 4 characters as one.
+  const sized = (est: number) => big(est * 4);
+  const accept = (n: number) => Response.json({ choices: [{ message: { content: "ok" }, finish_reason: "stop" }], usage: { prompt_tokens: n, completion_tokens: 1 } });
+  const quota = () => Response.json({ error: { code: "insufficient_quota", message: "You exceeded your current quota (limit: key/tokens)" } }, { status: 429, headers: { "retry-after": "9" } });
+  const sizeOf = (body: Record<string, unknown>) => Math.round(JSON.stringify(body.messages).length / 4);
+  const keyOf = (e: ConnEntry) => limitKey(e.id, entryFp(e), "big-model");
+
+  test("a token quota on a small request is a passing rate limit: nothing is learned and bigger requests still go", async () => {
+    let limited = false;
+    const w = world((body) => (limited ? ((limited = false), quota()) : accept(sizeOf(body))));
+    expect((await w.call(sized(82_000))).status).toBe(200);
+    limited = true;
+    const r = await w.call(sized(27_000));
+    expect(r.status).toBe(429);
+    expect(r.headers.get("retry-after")).toBe("9");
+    expect(await r.json()).toMatchObject({ error: { type: "rate_limit_error" } });
+    expect((await w.call(sized(40_000))).status).toBe(200);
+    expect((await w.call(sized(70_000))).status).toBe(200);
+    expect(w.seen.length).toBe(4);
+  });
+
+  test("a record stored without a fail time no longer refuses", async () => {
+    const w = world(() => accept(40_000));
+    const key = keyOf(w.list.entries[0]!);
+    writeLimits({ version: 1, limits: { [key]: { okTokens: 82_000, failTokens: 27_000, ratio: 1, at: Date.now() } } });
+    expect((await w.call(sized(40_000))).status).toBe(200);
+    expect(w.seen.length).toBe(1);
+    expect(readLimits().limits[key]!.failTokens).toBeNull();
+  });
+
+  test("a real oversized refusal is learned, refused early and logged without upstream text", async () => {
+    const lines: string[] = [];
+    const warn = console.warn;
+    console.warn = (line: string) => void lines.push(line);
+    try {
+      const w = world(() => quota());
+      expect((await w.call(sized(120_000))).status).toBe(400);
+      expect((await w.call(sized(120_000))).status).toBe(400);
+      expect(w.seen.length).toBe(1);
+    } finally {
+      console.warn = warn;
+    }
+    expect(lines.length).toBe(2);
+    expect(lines[0]).toMatch(/^gateway: connection o1 refused a prompt as too large \(429\): ~1200\d\d estimated tokens, known limit 1200\d\d$/);
+    expect(lines[1]).toContain("too large (local)");
   });
 
   test("a network failure is remembered for the turn's cause", async () => {
