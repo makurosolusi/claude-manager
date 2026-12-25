@@ -45,7 +45,7 @@ const EN = {
   restarted: "Restarted while it was working", restartedLine: "The last step is checked before anything is redone", crashed: "Restarted after an error",
   newTask: "You added a task", comment: "You commented on a task", priority: "You changed the priority of a task", moved: "You moved a task",
   later: "You put a task off", keep: "You kept a task for later", goOn: "You asked to continue a task", drop: "You dropped a task",
-  reopen: "You said a task is not right yet", undo: "You took back a decision on a task", back: "A task you put off is back",
+  reopen: "You said a task is not right yet", accept: "You accepted a result", undo: "You took back a decision on a task", back: "A task you put off is back",
   allowed: "You allowed what was blocked", approved: "You approved a request", denied: "You denied a request",
   sleepOn: "You turned sleep mode on", sleepExtend: "Sleep mode was extended", sleepOff: "You turned sleep mode off", sleepEnded: "Sleep mode ended by itself",
   until: (t: string) => `Until ${t}`, answered: "You answered a question",
@@ -74,7 +74,7 @@ export const NOTICE_SAY = words(EN, {
   restarted: "Dimulai ulang di tengah pekerjaan", restartedLine: "Langkah terakhir diperiksa dulu sebelum ada yang diulang", crashed: "Dimulai ulang setelah error",
   newTask: "Anda menambah tugas", comment: "Anda mengomentari tugas", priority: "Anda mengubah prioritas tugas", moved: "Anda memindahkan tugas",
   later: "Anda menunda tugas", keep: "Anda menyimpan tugas untuk nanti", goOn: "Anda meminta tugas dilanjutkan", drop: "Anda membatalkan tugas",
-  reopen: "Anda bilang tugas ini belum benar", undo: "Anda menarik keputusan atas tugas", back: "Tugas yang Anda tunda kembali",
+  reopen: "Anda bilang tugas ini belum benar", accept: "Anda menerima hasilnya", undo: "Anda menarik keputusan atas tugas", back: "Tugas yang Anda tunda kembali",
   allowed: "Anda mengizinkan yang tadi diblokir", approved: "Anda menyetujui permintaan", denied: "Anda menolak permintaan",
   sleepOn: "Anda menyalakan mode tidur", sleepExtend: "Mode tidur diperpanjang", sleepOff: "Anda mematikan mode tidur", sleepEnded: "Mode tidur berakhir sendiri",
   until: (t) => `Sampai ${t}`, answered: "Anda menjawab pertanyaan",
@@ -117,7 +117,7 @@ const owner = (title: string, icon: NoticeView["icon"], extra: Partial<Found> = 
 const taskNo = (n: string) => ({ tasks: [Number(n)] });
 const DECISIONS = {
   "put off": "later", "kept for later (no date; do not work on it)": "keep", "told you to continue": "goOn", dropped: "drop",
-  "said it is not right yet:": "reopen", "took back the last decision on": "undo",
+  "said it is not right yet:": "reopen", "accepted the result of": "accept", "took back the last decision on": "undo",
 } as const;
 
 /** Matched against a note without its "[claude-manager] " mark; first match wins. */
@@ -135,7 +135,7 @@ const RULES: readonly Rule[] = [
   [/^Owner comment on task T-(\d+) ".*?": ([\s\S]*)$/, (m, t) => owner(t.comment, "message", { line: m[2]!, ...taskNo(m[1]!) })],
   [/^Owner set task T-(\d+) "[\s\S]*" to priority /, (m, t) => owner(t.priority, "check", taskNo(m[1]!))],
   [/^Owner moved task T-(\d+) "[\s\S]*" from /, (m, t) => owner(t.moved, "check", taskNo(m[1]!))],
-  [/^Owner (put off|kept for later \(no date; do not work on it\)|told you to continue|dropped|said it is not right yet:|took back the last decision on) [^\n]*?T-(\d+)/, (m, t) => owner(t[DECISIONS[m[1] as keyof typeof DECISIONS]], "check", taskNo(m[2]!))],
+  [/^Owner (put off|kept for later \(no date; do not work on it\)|told you to continue|dropped|said it is not right yet:|accepted the result of|took back the last decision on) [^\n]*?T-(\d+)/, (m, t) => owner(t[DECISIONS[m[1] as keyof typeof DECISIONS]], "check", taskNo(m[2]!))],
   [/^The request [^\n]*?T-(\d+)[\s\S]* was put off until now: /, (m, t) => ({ kind: "reminder", tone: "info", title: t.back, ...taskNo(m[1]!) })],
   [/^Owner allowed [\s\S]+ Retry the blocked step\.$/, (_, t) => owner(t.allowed, "check")],
   [/^Owner approved: [\s\S]+ Retry the blocked step\.$/, (_, t) => owner(t.approved, "check")],

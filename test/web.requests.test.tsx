@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { Journey } from "../src/board/journey.types.ts";
@@ -7,7 +7,7 @@ import { dayCounts, dayName } from "../src/web/components/requests.day.tsx";
 import { Asked, bare } from "../src/web/components/requests.details.tsx";
 import { JourneyDetails } from "../src/web/components/workspace.journey.details.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
-import { dayOf, loadOlder, openFromEarlier, patchRequests, readDetail, readPageOne, requestsState, resetRequests, takeOlder, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, loadOlder, openFromEarlier, patchRequests, readDetail, readPageOne, requestsState, resetRequests, setRequestsMode, takeOlder, takePage } from "../src/web/lib/requests.store.ts";
 import { sayText, stateWord } from "../src/web/lib/requests.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 
@@ -24,6 +24,7 @@ const view = (over: { readOnly?: boolean } = {}) => renderToStaticMarkup(createE
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim();
 
 const realFetch = globalThis.fetch;
+beforeEach(() => setRequestsMode("date")); // the list by day; web.requests.smart.view covers Smart
 afterEach(() => { resetRequests(); setCurrentLang("en"); globalThis.fetch = realFetch; });
 
 describe("what it says", () => {
@@ -80,7 +81,7 @@ describe("the list", () => {
     ], next: "1" }, today);
     const out = view();
     const seen = text(out);
-    for (const s of ["Today", "Add login", "Working", "4 of 7", "Done: Form · 2m ago", "1 question or talk", "What is this?", "Show older"]) expect(seen).toContain(s);
+    for (const s of ["Today", "Add login", "Working 3", "4 of 7", "Being worked on", "Asked 1 min ago","1 question or talk", "What is this?", "Show older"]) expect(seen).toContain(s);
     expect(seen).not.toContain("Hidden one");
     expect(seen).not.toMatch(/T[-:]\d/);
     expect(out).toContain('aria-label="Ask about Add login"');
@@ -92,7 +93,7 @@ describe("the list", () => {
     resetRequests();
     takePage("/p", { days: [day(today, [row("M:34", { id: null, state: "received", title: "Please look" })])], next: null }, today);
     const out = view();
-    expect(text(out)).toContain("Please look Received · ");
+    expect(text(out)).toContain("Please look Waiting its turn Asked 1 min ago");
     expect(out).not.toContain("Ask about");
     expect(out.match(/aria-expanded/g)).toHaveLength(1); // the day header only
   });

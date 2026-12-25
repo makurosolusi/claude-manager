@@ -1,5 +1,6 @@
 // Filtering "Your requests" by state: which rows there are, what matches and how many; then reading older pages for the closed ones.
 import type { RequestRow, RequestState } from "../../tasks/requests.types.ts";
+import { sectionOf } from "./requests.smart.ts";
 import { dayOf, loadOlder, patchRequests, requestsState, type RequestsState } from "./requests.store.ts";
 
 /** In the order of the chips. */
@@ -12,7 +13,7 @@ export const OLDER_MATCHES = 10;
 type Rows = Pick<RequestsState, "days" | "openEarlier" | "firstFrom">;
 
 const isClosed = (state: RequestState): boolean => state === "done" || state === "cancelled";
-const isClosedFilter = (f: RequestFilter): f is "done" | "cancelled" => f === "done" || f === "cancelled";
+const isClosedFilter = (f: SmartFilter): f is "done" | "cancelled" => f === "done" || f === "cancelled";
 
 export function matches(row: Pick<RequestRow, "state">, filter: RequestFilter): boolean {
   if (filter === "all") return true;
@@ -31,7 +32,18 @@ export function knownRows(s: Rows): RequestRow[] {
   return [...rows.values()].sort((a, b) => b.askedAt - a.askedAt);
 }
 
-export const shownRows = (s: Rows, filter: RequestFilter): RequestRow[] => knownRows(s).filter((r) => matches(r, filter));
+/** What "My requests" filters on: a section of the smart order, or one of the two ways a request ends. */
+export const SMART_FILTERS = ["needs", "lying", "running", "check", "next", "held", "done", "cancelled"] as const;
+export type SmartPick = (typeof SMART_FILTERS)[number];
+export type SmartFilter = "all" | SmartPick;
+
+export function inFilter(row: RequestRow, filter: SmartFilter, now: number): boolean {
+  if (filter === "all") return true;
+  if (filter === "done" || filter === "cancelled") return row.state === filter;
+  return sectionOf(row, now) === filter;
+}
+
+export const shownRows = (s: Rows, filter: SmartFilter, now = Date.now()): RequestRow[] => knownRows(s).filter((r) => inFilter(r, filter, now));
 
 /** The rows under the day each was asked, in the order given. */
 export function byDay(rows: readonly RequestRow[]): [string, RequestRow[]][] {
@@ -45,19 +57,19 @@ export function byDay(rows: readonly RequestRow[]): [string, RequestRow[]][] {
   return [...days];
 }
 
-export function filterCounts(s: Rows & Pick<RequestsState, "closed">): Record<RequestFilter, number> {
+export function filterCounts(s: Rows & Pick<RequestsState, "closed">, now = Date.now()): Record<SmartFilter, number> {
   const rows = knownRows(s);
-  const counts = Object.fromEntries(FILTERS.map((f) => [f, rows.filter((r) => matches(r, f)).length])) as Record<RequestFilter, number>;
+  const counts = Object.fromEntries((["all", ...SMART_FILTERS] as const).map((f) => [f, rows.filter((r) => inFilter(r, f, now)).length])) as Record<SmartFilter, number>;
   return { ...counts, ...s.closed };
 }
 
 /** Older pages may hold more of a closed filter; an older host sends no total, so then every page may. */
-export function hasOlder(s: Rows & Pick<RequestsState, "closed" | "next">, filter: RequestFilter): boolean {
+export function hasOlder(s: Rows & Pick<RequestsState, "closed" | "next">, filter: SmartFilter): boolean {
   return isClosedFilter(filter) && !!s.next && shownRows(s, filter).length < (s.closed?.[filter] ?? Infinity);
 }
 
 /** Reads older pages until more rows match, none are left, a page fails or he leaves the filter. */
-export async function fillFilter(project: string, filter: RequestFilter): Promise<void> {
+export async function fillFilter(project: string, filter: SmartFilter): Promise<void> {
   const count = () => shownRows(requestsState(project), filter).length;
   const want = count() + OLDER_MATCHES;
   while (requestsState(project).filter === filter && hasOlder(requestsState(project), filter) && count() < want) {
@@ -66,7 +78,7 @@ export async function fillFilter(project: string, filter: RequestFilter): Promis
   }
 }
 
-export function chooseFilter(project: string, filter: RequestFilter): void {
+export function chooseFilter(project: string, filter: SmartFilter): void {
   patchRequests(project, { filter });
   void fillFilter(project, filter);
 }
