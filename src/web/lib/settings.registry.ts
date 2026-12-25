@@ -2,8 +2,9 @@ import { TIER_ORDER } from "@/lib/model.tier.ts";
 import { EVENTS, soundSpot } from "@/lib/sounds.api.ts";
 import { SOUND_KEYS } from "../../sounds/sounds.types.ts";
 import { words } from "../../lang/lang.ts";
+import { ENTRY_TEXT_ID, type EntryText } from "./settings.registry.id.ts";
 
-// Section names are English in both languages; the Protection entries' help follows the page's language; the other entries are English still.
+// Section names are English in both languages; titles and descriptions follow the page's language (the entries' Indonesian: settings.registry.id.ts).
 const SAY = words(
   {
     sections: {
@@ -16,6 +17,20 @@ const SAY = words(
     managerApprovalGraceMin: { label: "Manager answer window", help: "Minutes a helper's prompt waits for its manager while you sleep before it is denied (1 to 10)." },
     logDetail: { label: "Log detail", help: "What Logs records per action: full, basic (names only) or off (only who, what kind and the outcome)." },
     logValues: { full: "full", basic: "basic", off: "off" },
+    nameValues: { en: "English (default)", id: "Indonesian" },
+    about: {
+      general: "Appearance, language, privacy and updates.",
+      notifications: "How you hear from managers: Telegram, sounds and alerts.",
+      messages: "Your managers may talk with people you connected about projects you share; work, files, commands, secrets and money always need your Do it.",
+      voice: "Talk to your managers: the mic, conversation mode, spoken replies and the services behind them.",
+      managers: "How managers run and recover.",
+      budget: "Spend limits and routing.",
+      models: "The model behind each tier, kept on the newest unless you pin one.",
+      "claude-code": "The Claude Code program, its settings and its library.",
+      market: "The markets you trust for agents.",
+      feedback: "Where bug reports and ideas go, the reports still waiting and an optional inbox.",
+      system: "The background service and who may reach the dashboard.",
+    },
   },
   {
     sections: {
@@ -28,13 +43,28 @@ const SAY = words(
     managerApprovalGraceMin: { label: "Waktu tunggu jawaban manager", help: "Berapa menit permintaan helper menunggu managernya saat Anda tidur sebelum ditolak (1 sampai 10)." },
     logDetail: { label: "Rincian log", help: "Yang dicatat Log untuk tiap tindakan: lengkap, dasar (nama saja), atau mati (hanya siapa, jenisnya, dan hasilnya)." },
     logValues: { full: "lengkap", basic: "dasar", off: "mati" },
+    nameValues: { en: "English (bawaan)", id: "Indonesia" },
+    about: {
+      general: "Tampilan, bahasa, privasi, dan pembaruan.",
+      notifications: "Cara manager memberi kabar: Telegram, suara, dan peringatan.",
+      messages: "Manager Anda boleh bicara dengan orang yang Anda hubungkan tentang proyek bersama; kerja, file, command, secret, dan uang selalu butuh Lakukan dari Anda.",
+      voice: "Bicara dengan manager Anda: mic, mode percakapan, balasan suara, dan layanan di baliknya.",
+      managers: "Cara manager berjalan dan pulih.",
+      budget: "Batas biaya dan routing.",
+      models: "Model di balik tiap tier, selalu yang terbaru kecuali Anda menguncinya.",
+      "claude-code": "Program Claude Code, pengaturannya, dan library-nya.",
+      market: "Market agent yang Anda percaya.",
+      feedback: "Tujuan laporan bug dan ide, laporan yang masih menunggu, dan inbox opsional.",
+      system: "Layanan latar belakang dan siapa yang boleh membuka dashboard.",
+    },
   },
 );
 type SaidId = "protection" | "managerApprovals" | "managerApprovalGraceMin" | "logDetail";
 /** An entry whose label and help are read in the current language each time. */
 const said = (id: SaidId, e: SettingEntry): SettingEntry =>
   Object.defineProperties(e, { label: { get: () => SAY()[id].label, enumerable: true }, help: { get: () => SAY()[id].help, enumerable: true } });
-const section = <I extends keyof ReturnType<typeof SAY>["sections"]>(id: I, description: string) => ({ id, description, get label(): string { return SAY().sections[id]; } });
+const section = <I extends keyof ReturnType<typeof SAY>["about"]>(id: I) =>
+  ({ id, get description(): string { return SAY().about[id]; }, get label(): string { return SAY().sections[id]; } });
 
 // Settings hub (PLAN/plan.settings.md, docs/plans/settings-cleanup-t654.md): its sections and every entry in them. Type, range and default of a config.json key
 // come from GET /api/config; this file only says where a setting lives on the page and how to find it.
@@ -49,23 +79,23 @@ export const visibleValues = (key: string, values: readonly string[], current: u
 
 /** The words shown for a config choice whose stored value is a code ("en"); other choices show as stored. */
 export const valueLabel = (key: string, value: string): string => {
-  if (key === "nameStyle") return { en: "English (default)", id: "Indonesian" }[value] ?? value;
+  if (key === "nameStyle") return (SAY().nameValues as Readonly<Record<string, string>>)[value] ?? value;
   return key === "logDetail" ? ((SAY().logValues as Readonly<Record<string, string>>)[value] ?? value) : value;
 };
 
 export const SECTIONS = [
-  section("general", "Appearance, language, privacy and updates."),
-  section("notifications", "How you hear from managers: Telegram, sounds and alerts."),
-  section("messages", "Your managers may talk with people you connected about projects you share; work, files, commands, secrets and money always need your Do it."),
-  section("voice", "Talk to your managers: the mic, conversation mode, spoken replies and the services behind them."),
-  section("managers", "How managers run and recover."),
+  section("general"),
+  section("notifications"),
+  section("messages"),
+  section("voice"),
+  section("managers"),
   { id: "protection" as const, get label(): string { return SAY().sections.protection; }, get description(): string { return SAY().protectionAbout; } },
-  section("budget", "Spend limits and routing."),
-  section("models", "The model behind each tier, kept on the newest unless you pin one."),
-  section("claude-code", "The Claude Code program, its settings and its library."),
-  section("market", "The markets you trust for agents."),
-  section("feedback", "Where bug reports and ideas go, the reports still waiting and an optional inbox."),
-  section("system", "The background service and who may reach the dashboard."),
+  section("budget"),
+  section("models"),
+  section("claude-code"),
+  section("market"),
+  section("feedback"),
+  section("system"),
 ] as const;
 
 export type SectionId = (typeof SECTIONS)[number]["id"];
@@ -108,11 +138,11 @@ const cfg = (section: SectionId, configKey: string, label: string, help: string,
   ({ id: configKey, section, label, help, keywords, store: "config", scope: "machine", gate: "local", configKey, ...more });
 const ADV = { advanced: true } as const;
 
-export const ENTRIES: readonly SettingEntry[] = [
+const ALL: readonly SettingEntry[] = [
   { id: "theme", section: "general", label: "Theme", help: "Light, dark, or follow the system.", keywords: ["dark", "light", "appearance", "mode", "tampilan"], store: "browser", scope: "browser", gate: "none" },
   { id: "copy-select", section: "general", label: "Copy selected text", help: "On: text you select in a chat, a document or a terminal is copied at once. Off: it is copied only when you ask. Saved in this browser only.", keywords: ["clipboard", "selection", "select", "copy"], store: "browser", scope: "browser", gate: "none" },
   { id: "manager-drive", section: "general", label: "Manager can drive this dashboard", help: "A manager may open pages, point at things and click for you here; you see its cursor and can Undo or Stop. Saved in this browser only.", keywords: ["drive", "control", "click", "open", "show", "point", "manager", "cursor", "hands"], store: "browser", scope: "browser", gate: "none" },
-  cfg("general", "ownerLanguage", "Managers write to me in", "The language every manager and worker writes to you in. Follow my messages answers in the language you write.", ["language", "locale", "reply", "indonesian", "owner"], { group: "Language", control: "language" }),
+  cfg("general", "ownerLanguage", "Managers write to me in", "The language every manager and helper writes to you in. Follow my messages answers in the language you write.", ["language", "locale", "reply", "indonesian", "owner"], { group: "Language", control: "language" }),
   cfg("general", "ownerAddress", "How managers address you", "A title such as Bu, Mbak or Kak; \"Anda\" or \"you\" means no title. Empty: not asked yet.", ["address", "title", "honorific", "call", "pak", "bu", "owner"], { group: "Language" }),
   cfg("general", "ownerName", "Your first name", "Used now and then so managers sound warmer. Empty: unknown. Stays on this computer.", ["name", "nickname", "call", "owner"], { group: "Language" }),
   cfg("general", "nameStyle", "Name style", "Language of new generated names, such as manager call names and terminal names: English (default) or Indonesian. Names already given stay.", ["name", "names", "english", "indonesian", "animal", "fruit", "language"], { group: "Language" }),
@@ -197,7 +227,7 @@ export const ENTRIES: readonly SettingEntry[] = [
   said("managerApprovalGraceMin", cfg("protection", "managerApprovalGraceMin", "", "", ["grace", "timeout", "sleep", "tunggu", "tidur"], ADV)),
   said("logDetail", cfg("protection", "logDetail", "", "", ["audit", "logs", "record", "command", "catatan", "rekam", "perintah"], ADV)),
 
-  { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, whether cut work goes on by itself, subagent routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard", "go on", "pause", "midnight"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.goOn.afterAdd", "smart.goOn.newDay", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },
+  { id: "budget", section: "budget", label: "Budget and routing", help: "Daily and weekly spend limits, whether cut work goes on by itself, helper routing and the plan-mode guard.", keywords: ["spend", "limit", "usd", "cost", "routing", "plan guard", "go on", "pause", "midnight"], store: "config", scope: "machine", gate: "write", covers: ["smart.routing", "smart.planGuard", "smart.goOn.afterAdd", "smart.goOn.newDay", "smart.budget.enabled", "smart.budget.dailyUsd", "smart.budget.weeklyUsd"] },
 
   { id: "models", section: "models", label: "Tier models", help: "The model behind each tier, kept on the newest unless you pin one.", keywords: ["tier", "opus", "sonnet", "haiku", "model", "newest", "latest", "pin", "think", "work", "basic", "hierarchy"], store: "config", scope: "machine", gate: "write", covers: TIER_ORDER.filter((t) => t !== "other").map((t) => `tiers.${t}`),
     spots: [
@@ -205,7 +235,7 @@ export const ENTRIES: readonly SettingEntry[] = [
       { id: "models-hierarchy", label: "Hierarchy", keywords: ["hierarchy", "main agent", "lanes", "owner", "agents", "tier"] },
     ] },
 
-  { id: "statusline", section: "claude-code", label: "Status line", help: "The claude-manager line under Claude Code's prompt: model, project, context, limits and workers. On by default.", keywords: ["statusline", "status bar", "footer", "context", "on", "off", "show", "hide"], store: "claude", scope: "machine", gate: "write" },
+  { id: "statusline", section: "claude-code", label: "Status line", help: "The claude-manager line under Claude Code's prompt: model, project, context, limits and helpers. On by default.", keywords: ["statusline", "status bar", "footer", "context", "on", "off", "show", "hide"], store: "claude", scope: "machine", gate: "write" },
   { id: "claude", section: "claude-code", label: "Claude Code", help: "Connection, location, settings.json, plugins, MCP, hooks, skills, commands and CLAUDE.md.", keywords: ["path", "binary", "login", "plugins", "mcp", "hooks", "skills", "commands", "claude.md"], store: "claude", scope: "machine", gate: "write", covers: ["claudePath"] },
 
   cfg("market", "marketAgentPublish", "Let the manager publish with my token", "The manager can publish and update your bots and divisions under your account, and every publish is logged. On by default.", ["publish", "manager", "market", "token"]),
@@ -226,6 +256,25 @@ export const ENTRIES: readonly SettingEntry[] = [
   cfg("system", "allowedOrigins", "Allowed origins", "Extra origins that may write.", ["cors", "origin", "access"], ADV),
   cfg("system", "terminalInput", "Terminal input", PHONE_UI_ENABLED ? "Who may type into a terminal manager: this computer only, or paired devices too." : "Who may type into a terminal manager: this computer only, or other machines too.", ["terminal", "typing"], ADV),
 ];
+
+const spotText = (e: SettingEntry): EntryText => ({ label: e.label, help: e.help, ...(e.spots ? { spots: Object.fromEntries(e.spots.map((s) => [s.id, s.label])) } : {}) });
+/** The entries' words by entry id; the Protection ones are in SAY. */
+const TEXT = words(Object.fromEntries(ALL.filter((e) => ENTRY_TEXT_ID[e.id]).map((e) => [e.id, spotText(e)])), ENTRY_TEXT_ID);
+
+/** `e` with its label, help and spot labels read in the current language each time. */
+function inLanguage(e: SettingEntry): SettingEntry {
+  if (!ENTRY_TEXT_ID[e.id]) return e;
+  const en = spotText(e);
+  const now = (): EntryText => TEXT()[e.id] ?? en;
+  const spots = e.spots?.map((s) => Object.defineProperty({ ...s }, "label", { get: () => now().spots?.[s.id] ?? en.spots![s.id]!, enumerable: true }));
+  return Object.defineProperties({ ...e, ...(spots ? { spots } : {}) }, { label: { get: () => now().label, enumerable: true }, help: { get: () => now().help, enumerable: true } });
+}
+
+export const ENTRIES: readonly SettingEntry[] = ALL.map((e) => (e.section === "protection" ? e : inLanguage(e)));
+
+/** An entry's titles and descriptions in both languages: search matches either, whatever the page shows. */
+export const namesOf = (e: SettingEntry): readonly string[] => [SAY("en"), SAY("id")].flatMap((t) => [t.sections[e.section], ...(e.id in t ? [t[e.id as SaidId].label, t[e.id as SaidId].help] : [])])
+  .concat([TEXT("en")[e.id], TEXT("id")[e.id]].flatMap((t) => (t ? [t.label, t.help, ...Object.values(t.spots ?? {})] : [])));
 
 export const isSettingsSection = (x: string | null | undefined): x is SectionId => SECTIONS.some((s) => s.id === x);
 
@@ -262,9 +311,7 @@ export function searchSettings(q: string, rows: readonly { key: string; summary:
   return ENTRIES.filter((e) => {
     if (!entryShown(e, remotes, e.configKey ? value.get(e.configKey) : undefined, typeof autopilot === "boolean" ? autopilot : undefined)) return false;
     const keys = keysOf(e);
-    // Both languages' names match, whatever the page shows.
-    const names = [SAY("en"), SAY("id")].flatMap((t) => [t.sections[e.section], ...(e.id in t ? [t[e.id as SaidId].label, t[e.id as SaidId].help] : [])]);
-    const hay = [e.label, e.help, ...names, OLD_NAMES[e.section] ?? "",...(e.keywords ?? []), ...keys,...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
+    const hay = [...namesOf(e), OLD_NAMES[e.section] ?? "",...(e.keywords ?? []), ...keys,...keys.map((k) => summary.get(k) ?? "")].join(" ").toLowerCase();
     return words.every((w) => wordStart(hay, w));
   });
 }

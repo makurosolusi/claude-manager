@@ -39,8 +39,8 @@ import { PolicyPage } from "@/pages/policy.page.tsx";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { failed: "Couldn't load settings. ", retry: "Retry", loading: "Loading…" },
-  { failed: "Pengaturan gagal dimuat. ", retry: "Coba lagi", loading: "Memuat…" },
+  { failed: "Couldn't load settings. ", retry: "Retry", loading: "Loading…", appearance: "Appearance", language: "Language", privacy: "Privacy & data", about: "About" },
+  { failed: "Pengaturan gagal dimuat. ", retry: "Coba lagi", loading: "Memuat…", appearance: "Tampilan", language: "Bahasa", privacy: "Privasi & data", about: "Tentang" },
 );
 
 /** What every section gets from the page: the shell's props, the loaded config and who may change it. */
@@ -106,22 +106,22 @@ function General({ config, write }: SectionProps) {
     <>
       <Header id="general" />
       <InstallSetting />
-      <SettingGroup title="Appearance">
+      <SettingGroup title={SAY().appearance}>
         <SettingBlock entry={entry("theme")}><ThemeToggle /></SettingBlock>
         <CopyOnSelectSetting />
         <ManagerDriveSetting />
       </SettingGroup>
-      <SettingGroup title="Language">
+      <SettingGroup title={SAY().language}>
         <ConfigRows entries={entriesOf("general", "Language")} config={config} write={write} />
       </SettingGroup>
-      <SettingGroup title="Privacy & data">
+      <SettingGroup title={SAY().privacy}>
         <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{READ_ONLY_NOTE}</span>}>
           <PrivacySwitch on={privacy} />
         </SettingBlock>
         <ConfigRows entries={entriesOf("general")} config={config} write={write} />
       </SettingGroup>
       <ConfigFold section="general" config={config} write={write} />
-      <SettingGroup title="About">
+      <SettingGroup title={SAY().about}>
         <AboutBlock entry={entry("about")} />
       </SettingGroup>
     </>
@@ -169,7 +169,7 @@ function Market({ config, write }: SectionProps) {
         <SettingBlock entry={entry("markets")} stack>
           {markets.data
             ? <MarketsTab markets={markets.data.markets} etag={markets.data.etag} write={write} onNotice={setNotice} onReload={reload} />
-            : markets.error ? <Err what="markets" error={markets.error} /> : <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
+            : markets.error ? <Err what="markets" error={markets.error} /> : <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>}
         </SettingBlock>
         <ConfigRows entries={entriesOf("market")} config={config} write={write} />
       </SettingGroup>
