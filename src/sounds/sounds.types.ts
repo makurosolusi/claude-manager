@@ -1,12 +1,12 @@
 /**
  * The moments a sound can play for, and what each is stored under in config.json. `request`: a message needs the owner's yes or no.
  * `message`: any other message for a manager. `chat`: a private chat message. `browser_open`: an agent opened a browser (or one with a
- * known starter was detected).
+ * known starter was detected). `report`: a main session's turn closed with a text for the owner.
  */
-export const SOUND_EVENTS = ["confirm", "request", "message", "chat", "turn_end", "all_done", "browser_open"] as const;
+export const SOUND_EVENTS = ["confirm", "request", "message", "chat", "report", "turn_end", "all_done", "browser_open"] as const;
 export type SoundEvent = (typeof SOUND_EVENTS)[number];
 export const SOUND_KEYS = {
-  confirm: "soundConfirm", request: "soundRequest", message: "soundMessage", chat: "soundChat", turn_end: "soundTurnEnd", all_done: "soundAllDone", browser_open: "soundBrowserOpen",
+  confirm: "soundConfirm", request: "soundRequest", message: "soundMessage", chat: "soundChat", report: "soundReport", turn_end: "soundTurnEnd", all_done: "soundAllDone", browser_open: "soundBrowserOpen",
 } as const satisfies Record<SoundEvent, string>;
 export type SoundKey = (typeof SOUND_KEYS)[SoundEvent];
 

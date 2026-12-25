@@ -23,6 +23,7 @@ const SAY = words(
     nothing: (why: string) => `Nothing was adopted${why ? `: ${why}` : "."}`,
     adopted: (n: number) => `Adopted ${n} sound${n === 1 ? "" : "s"}; the old hooks were removed.`,
     left: (n: number) => ` ${n} hook${n === 1 ? " was" : "s were"} left in place.`,
+    reportHint: "Once per report. When all tasks are done and that sound is set, it plays instead.",
     off: "Off", app: "claude-manager sounds", system: "System sounds", yours: "Your sounds",
     testOf: (label: string) => `Test sound: ${label}`, test: "Test", volume: "Volume",
     uploading: "Uploading…", add: "Add sound…", file: "Sound file", formats: "mp3, wav, aiff or m4a, up to 5 MB.",
@@ -38,6 +39,7 @@ const SAY = words(
     nothing: (why) => `Tidak ada yang dipindahkan${why ? `: ${why}` : "."}`,
     adopted: (n) => `${n} suara dipindahkan; hook lama sudah dihapus.`,
     left: (n) => ` ${n} hook dibiarkan.`,
+    reportHint: "Sekali per laporan. Kalau semua tugas selesai dan suaranya dipasang, suara itu yang diputar.",
     off: "Mati", app: "Suara claude-manager", system: "Suara sistem", yours: "Suara Anda",
     testOf: (label) => `Tes suara: ${label}`, test: "Tes", volume: "Volume",
     uploading: "Sedang upload…", add: "Tambah suara…", file: "File suara", formats: "mp3, wav, aiff, atau m4a, maksimal 5 MB.",
@@ -81,16 +83,18 @@ function Choices({ available }: { available: readonly SoundOption[] }) {
 }
 
 /** One event: label, sound select and a test button. */
-export function EventRow({ id, label, value, available, disabled, onPick, onTest }: {
-  id: SoundEvent; label: string; value: string | null; available: readonly SoundOption[]; disabled: boolean;
+export function EventRow({ id, label, hint, value, available, disabled, onPick, onTest }: {
+  id: SoundEvent; label: string; hint?: string; value: string | null; available: readonly SoundOption[]; disabled: boolean;
   onPick: (event: SoundEvent, sound: string | null) => void; onTest: (event: SoundEvent) => void;
 }) {
   const name = useId();
+  const hintId = `${name}-hint`;
+  const title = <label htmlFor={name} className="text-sm font-medium text-foreground">{label}</label>;
   return (
     <div data-spot={soundSpot(id)} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
-      <label htmlFor={name} className="text-sm font-medium text-foreground">{label}</label>
+      {hint ? <div className="flex flex-col gap-1">{title}<p id={hintId} className="text-xs text-muted-foreground">{hint}</p></div> : title}
       <div className="flex items-center gap-2">
-        <select id={name} className={SELECT} value={value ?? ""} disabled={disabled} onChange={(e) => onPick(id, e.target.value || null)}>
+        <select id={name} aria-describedby={hint ? hintId : undefined} className={SELECT} value={value ?? ""} disabled={disabled}onChange={(e) => onPick(id, e.target.value || null)}>
           <Choices available={available} />
         </select>
         <Button type="button" variant="outline" size="icon-sm" className="max-sm:size-11" aria-label={SAY().testOf(label)} title={SAY().test} disabled={disabled || value === null} onClick={() => onTest(id)}>
@@ -186,7 +190,7 @@ export function SoundsSettings({ write }: { write: boolean }) {
         </div>
       )}
       {EVENTS.map((e) => (
-        <EventRow key={e.id} id={e.id} label={e.label} value={view.events[e.id]} available={view.available} disabled={!write}
+        <EventRow key={e.id} id={e.id} label={e.label} hint={e.id === "report" ? t.reportHint : undefined} value={view.events[e.id]} available={view.available} disabled={!write}
           onPick={(ev, sound) => void run(t.saveFailed(e.label), () => setSound(ev, sound))}
           onTest={(ev) => void run(t.playFailed(e.label), () => testEvent(ev))} />
       ))}

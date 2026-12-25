@@ -3,8 +3,8 @@ import type { HookInput } from "../policy/policy.types.ts";
 import type { SoundEvent } from "./sounds.types.ts";
 
 type Env = Record<string, string | undefined>;
-/** What Claude Code sends to Notification and Stop; `notification_type` is on Notification only. */
-export type SoundHookInput = HookInput & { notification_type?: unknown };
+/** What Claude Code sends to Notification and Stop; `notification_type` is on Notification only, `last_assistant_message` on Stop. */
+export type SoundHookInput = HookInput & { notification_type?: unknown; last_assistant_message?: unknown };
 
 /** True while a worker of this session still runs: working, or waiting on a foreground shell. A stalled one (quiet past its wait) does not hold the sound back. */
 function workersRunning(input: HookInput, env: Env, now: number): boolean {

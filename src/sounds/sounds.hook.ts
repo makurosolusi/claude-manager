@@ -1,7 +1,8 @@
 import { readStdin } from "../commands/hook.stdin.ts";
+import { inQuietHours } from "../telegram/telegram.config.ts";
 import { type CatalogOpts, resolveSound } from "./sounds.catalog.ts";
 import { logSoundHook } from "./sounds.log.ts";
-import { readSoundSettingsSync, soundFor } from "./sounds.config.ts";
+import { readSoundSettingsSync, soundFor, type SoundSettings } from "./sounds.config.ts";
 import { decideSound, type SoundHookInput } from "./sounds.decide.ts";
 import type { SoundEvent } from "./sounds.types.ts";
 import { ownerAsleep } from "./sounds.sleep.ts";
@@ -36,6 +37,18 @@ async function tellHost(event: SoundEvent): Promise<void> {
   await hostCall({ verb: "sound.rang", args: { event } }, { timeoutMs: TELL_HOST_MS, gapRetry: false });
 }
 
+/** Whether this turn end rings as a report: it closed with a text, `report` has a sound and the owner is not away for the night. */
+function isReport(input: SoundHookInput, settings: SoundSettings, env: Record<string, string | undefined>, now: Date, warn: (line: string) => void): boolean {
+  const text = input.last_assistant_message;
+  if (typeof text !== "string" || !text.trim() || !settings.events.report || inQuietHours(settings, now)) return false;
+  try {
+    return !ownerAsleep(input, env, now);
+  } catch (err) {
+    warn(`claude-manager hook sound: sleep state unreadable, treated as awake: ${(err as Error).message}`);
+    return true;
+  }
+}
+
 export async function runSoundHook(args: string[], deps: SoundHookDeps = {}): Promise<number> {
   const warn = deps.warn ?? ((line: string) => void (logSoundHook(line) || process.stderr.write(`${line}\n`)));
   try {
@@ -43,12 +56,15 @@ export async function runSoundHook(args: string[], deps: SoundHookDeps = {}): Pr
     if (!isKind(kind)) throw new Error(`expected "confirm" or "stop", got "${String(kind).slice(0, 20)}"`);
     const raw = await (deps.stdin ?? readStdin)();
     const settings = readSoundSettingsSync();
-    const { confirm, turn_end, all_done } = settings.events; // messages are the host's to play, never a hook's
-    if ([confirm, turn_end, all_done].every((id) => id === null)) return 0; // every hook sound is off: nothing more to do
+    const { confirm, report, turn_end, all_done } = settings.events; // messages are the host's to play, never a hook's
+    if ([confirm, report, turn_end, all_done].every((id) => id === null)) return 0; // every hook sound is off: nothing more to do
     const parsed: unknown = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new TypeError("stdin is not a JSON object");
-    const event = decideSound(kind, parsed as SoundHookInput, deps.env ?? process.env, deps.now);
-    if (event === "confirm" && ownerAsleep(parsed as SoundHookInput, deps.env ?? process.env)) return 0; // asleep: approvals are automatic
+    const decided = decideSound(kind, parsed as SoundHookInput, deps.env ?? process.env, deps.now);
+    if (decided === "confirm" && ownerAsleep(parsed as SoundHookInput, deps.env ?? process.env)) return 0; // asleep: approvals are automatic
+    // One sound per moment: "all done" with its own sound wins over the report.
+    const turnEnds = decided === "turn_end" || (decided === "all_done" && all_done === null);
+    const event = turnEnds && isReport(parsed as SoundHookInput, settings, deps.env ?? process.env, new Date(deps.now ?? Date.now()), warn) ? "report" : decided;
     const id = event && soundFor(settings.events, event);
     if (!id) return 0;
     const file = resolveSound(id, deps);

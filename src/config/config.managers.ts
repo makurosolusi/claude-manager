@@ -34,6 +34,8 @@ export interface ManagersSettings {
   soundConfirm: string | null;
   soundTurnEnd: string | null;
   soundAllDone: string | null;
+  /** A main session's turn closed with a text for the owner. */
+  soundReport: string | null;
   /** A message waits for the owner's yes or no in Inbox. */
   soundRequest: string | null;
   /** Any other message for a manager. */
@@ -86,6 +88,7 @@ export const MANAGERS_DEFAULTS: ManagersSettings = {
   soundConfirm: defaultSound("confirm"),
   soundTurnEnd: defaultSound("turn_end"),
   soundAllDone: defaultSound("all_done"),
+  soundReport: defaultSound("report"),
   soundRequest: defaultSound("request"),
   soundMessage: defaultSound("message"),
   soundChat: defaultSound("chat"),

@@ -47,6 +47,7 @@ const MANAGER_KEYS: Record<Exclude<keyof ManagersSettings, (typeof FIXED_KEYS)[n
   autopilot: { type: "bool", summary: "Managers recover by themselves and clean up after agents", applies: "now" },
   drive: { type: "bool", summary: "Wake idle managers that still have open tasks", applies: "now" },
   soundConfirm: { type: "text", nullable: true, summary: "Sound when Claude asks for confirmation (sound id, none = off); see `claude-manager sounds`", applies: "now" },
+  soundReport: { type: "text", nullable: true, summary: "Sound when a report appears at the end of a turn (sound id, none = off)", applies: "now" },
   soundTurnEnd: { type: "text", nullable: true, summary: "Sound when a turn ends while work remains (sound id, none = off)", applies: "now" },
   soundAllDone: { type: "text", nullable: true, summary: "Sound when a turn ends and all workers are done (sound id, none = off)", applies: "now" },
   soundRequest: { type: "text", nullable: true, summary: "Sound when a message needs your yes or no in Inbox (sound id, none = off)", applies: "now" },
