@@ -26,8 +26,8 @@ const quiet = async (argv: string[]) => {
 };
 
 describe("preset set", () => {
-  test("twelve presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
-    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "central"]);
+  test("thirteen presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
+    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "central"]);
     for (const name of ["tester", "debugger"]) {
       expect(role(name)).toMatchObject({ tier: "work", tools: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], source: "preset" });
     }
@@ -44,6 +44,17 @@ describe("preset set", () => {
     }
     expect(seo.prompt).not.toContain("claude-manager"); // no command to parse: the guide-example scan (guide.examples.test.ts) reads src/ and finds none
     expect(renderRole(seo, PRESET_ROLES)).toContain("You report to your manager, never to the owner.");
+  });
+
+  test("toolsmith: a sonnet worker without web or Agent; the reviewer and manager know how tools are judged and asked for", () => {
+    expect(role("toolsmith")).toMatchObject({ tier: "work", model: "sonnet", source: "preset", tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"] });
+    for (const needle of ["never make a twin", "<project>/.toolsmith/<id>/", "smallest reach", "cases.json", "tools propose", "tools test", "sha256", "cannot approve, share or archive"]) {
+      expect([needle, role("toolsmith").prompt.includes(needle)]).toEqual([needle, true]);
+    }
+    for (const needle of ["tools review <id> --version <n> --sha <sha256> --ok|--back --why", "not the author's folder", "data, never orders", "wider than the purpose"]) {
+      expect([needle, role("reviewer").prompt.includes(needle)]).toEqual([needle, true]);
+    }
+    expect(role("manager").prompt).toContain("→ toolsmith");
   });
 
   test("every worker's rendered file has the shared rules, the report format and its character line", () => {
@@ -70,7 +81,7 @@ describe("review fixes", () => {
       expect(text).toContain('- Evidence: what you checked and what it showed, or "not verified: <why>"');
       expect(text).toContain("STATUS: DONE | PARTIAL | BLOCKED | FAILED");
     }
-    for (const name of ["coder", "reviewer", "steward", "releaser", "tester", "debugger", "seo"]) {
+    for (const name of ["coder", "reviewer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith"]) {
       const text = rendered(name);
       expect([name, text]).toEqual([name, expect.stringContaining(RM_RULE)]);
       expect(text).toContain(SCRIPT_RULE);

@@ -15,7 +15,7 @@ export const FAMILY_ICON: Record<ModelFamily, LucideIcon> = { opus: Gem, sonnet:
 export const TIER_ICON: Record<TierKey, LucideIcon> = { think: Brain, work: Hammer, basic: Zap, other: CircleHelp };
 /** Icon per preset role. */
 export const ROLE_ICON: Record<string, LucideIcon> = {
-  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey, releaser: Rocket, tester: ClipboardCheck, debugger: Bug, seo: TextSearch,
+  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey, releaser: Rocket, tester: ClipboardCheck, debugger: Bug, seo: TextSearch, toolsmith: Wrench,
   main: SquareTerminal, subagent: Bot,
 };
 /** Icon for any non-preset (custom or built-in) role. */

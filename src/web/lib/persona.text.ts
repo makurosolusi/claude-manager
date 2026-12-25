@@ -52,6 +52,10 @@ const SAY = words<Texts>(EN, {
     title: "sang Pengoptimal", tagline: "Memperbaiki yang dilihat mesin pencari dan menunjukkan cek yang membuktikannya.",
     goodFor: ["Mengaudit metadata, sitemap, dan data terstruktur", "Masalah Core Web Vitals dan rendering", "Pratinjau media sosial dan halaman internasional"],
   },
+  toolsmith: {
+    title: "sang Pembuat Alat", tagline: "Mengubah kerjaan yang diulang menjadi alat yang bisa dijalankan setiap agent.",
+    goodFor: ["Membuat alat bersama untuk kerjaan berulang", "Memperbaiki alat yang hampir pas", "Menulis kasus uji sebuah alat"],
+  },
 });
 
 /** `persona`'s title, motto and strengths in the current language; its own texts for an agent that is not a preset role. */

@@ -8,10 +8,11 @@ import { lessonsPicked } from "../lessons/lessons.inject.ts";
 import { readLessons } from "../lessons/lessons.store.ts";
 import { packBlock } from "../pack/pack.inject.ts";
 import { PACK_CAP_CHARS } from "../pack/pack.types.ts";
+import { toolOffer } from "../toolbox/offer.ts";
 import { popBrief } from "./spawn.brief.ts";
 
-// What a worker is told when it starts (SubagentStart `additionalContext`): identity, then a small context pack and the
-// lessons that fit its brief. Read-only and fail-open: any error, or running past the budget, leaves identity alone.
+// What a worker is told when it starts (SubagentStart `additionalContext`): identity, then a small context pack, the
+// lessons that fit its brief and the shared tools that fit it. Read-only and fail-open: any error, or running past the budget, leaves identity alone.
 
 type Env = Record<string, string | undefined>;
 
@@ -77,6 +78,7 @@ export function spawnContext(input: HookInput, env: Env, identity: string, deps:
   let pack = "";
   let lessons = "";
   let lessonIds: string[] = [];
+  let offer = "";
   try {
     if (!claimFirstStart(key, agentId)) return identity;
     const cwd = typeof input.cwd === "string" && input.cwd ? input.cwd : env.CLAUDE_PROJECT_DIR;
@@ -88,17 +90,18 @@ export function spawnContext(input: HookInput, env: Env, identity: string, deps:
       const picked = over() ? { text: "", ids: [] } : (deps.lessons ?? lessonsSection)(project, role, brief, LESSONS_CAP_CHARS);
       lessons = picked.text.slice(0, LESSONS_CAP_CHARS);
       lessonIds = lessons ? picked.ids : [];
+      offer = over() ? "" : toolOffer(cwd!, role);
     }
     const ms = Math.round(clock() - t0);
     if (over()) {
-      pack = lessons = "";
+      pack = lessons = offer = "";
       lessonIds = [];
     }
     // Lesson ids only (never text): the host tick folds them into each lesson's `injected` (lessons.spawn).
-    logSpawn({ at: new Date().toISOString(), project, role, agentId, chars: { identity: identity.length, pack: pack.length, lessons: lessons.length }, ...(lessonIds.length ? { lessonIds } : {}), ms });
+    logSpawn({ at: new Date().toISOString(), project, role, agentId, chars: { identity: identity.length, pack: pack.length, lessons: lessons.length, ...(offer ? { offer: offer.length } : {}) }, ...(lessonIds.length ? { lessonIds } : {}), ms });
   } catch (err) {
     process.stderr.write(`claude-manager hook subagent-start: context pack left out (${(err as Error).message.slice(0, 300)})\n`);
     return identity;
   }
-  return [identity, pack, lessons].filter(Boolean).join("\n");
+  return [identity, pack, lessons, offer].filter(Boolean).join("\n");
 }

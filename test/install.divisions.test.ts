@@ -24,7 +24,7 @@ describe("install with divisions", () => {
     await run(await loadConfig());
     expect(sha256(read("manager"))).toBe(MANAGER_MD_SHA);
     expect(team(read("manager"))).not.toContain("central");
-    expect(readdirSync(agentsDir())).toHaveLength(12);
+    expect(readdirSync(agentsDir())).toHaveLength(13);
   });
 
   test("manager.md routes the owner's catat to Notes, ingatkan to a reminder, brain to the brain", async () => {
