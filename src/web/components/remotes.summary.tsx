@@ -6,8 +6,9 @@ import { cn } from "@/lib/cn.ts";
 import type { RemoteFilter, RemotesSummary } from "@/lib/remotes.view.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
-/** The four numbers on top of the page; blockers turn red when there are any. */
+/** The four numbers on top of the page, nothing without a remote; blockers turn red when there are any. */
 export function RemotesSummaryStrip({ summary }: { summary: RemotesSummary }) {
+  if (!summary.remotes) return null;
   const t = REMOTES_SAY();
   const cell = (label: string, value: number, bad = false) => (
     <div className="flex min-w-0 flex-col rounded-lg border bg-card px-3 py-2">

@@ -11,6 +11,7 @@ import { RemoteSkeleton } from "../src/web/components/remote.skeleton.tsx";
 import { RemotesEmpty } from "../src/web/components/remotes.empty.tsx";
 import { RemotesFilterBar, RemotesSummaryStrip } from "../src/web/components/remotes.summary.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { remotesLine } from "../src/web/lib/remotes.view.ts";
 import { buildForwardPatch } from "../src/web/components/remote.forward.stats.tsx";
 import { fmtBytes } from "../src/web/lib/machine.ts";
 import { addForward, checkPort, fmtAgo, patchForward, mergeForwards, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
@@ -218,6 +219,11 @@ describe("reports, wizard, summary and the rest", () => {
     expect(bar).toContain("1 of 3");
     expect(bar).toContain('aria-pressed="true"');
     expect(bar).toContain("Needs you");
+  });
+  test("without any remote there are no zero counters and no summary line", () => {
+    const none = { remotes: 0, online: 0, unread: 0, blockers: 0 };
+    expect(renderToStaticMarkup(<RemotesSummaryStrip summary={none} />)).toBe("");
+    expect(remotesLine(none)).toBeUndefined();
   });
   test("the empty state lists three steps; the skeleton is hidden from screen readers", () => {
     expect(renderToStaticMarkup(<RemotesEmpty onAdd={notify} />).match(/<li>/g)).toHaveLength(3);

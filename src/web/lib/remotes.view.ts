@@ -13,9 +13,9 @@ export function summarize(nodes: readonly NodeSummary[]): RemotesSummary {
   return nodes.reduce<RemotesSummary>((s, n) => ({ remotes: s.remotes + 1, online: s.online + (n.online ? 1 : 0), unread: s.unread + n.unacked, blockers: s.blockers + n.blockers }), { remotes: 0, online: 0, unread: 0, blockers: 0 });
 }
 
-/** The page's summary line: "2 remotes · 1 online · 1 blocker" (blockers only when there are any). */
-export function remotesLine(s: RemotesSummary): string {
-  return REMOTES_SAY().line(s.remotes, s.online, s.blockers);
+/** The page's summary line: "2 remotes · 1 online · 1 blocker" (blockers only when there are any); none when there is no remote to count. */
+export function remotesLine(s: RemotesSummary): string | undefined {
+  return s.remotes ? REMOTES_SAY().line(s.remotes, s.online, s.blockers) : undefined;
 }
 
 const tunnelBroken = (t?: Pick<TunnelView, "state">) => t?.state === "down" || t?.state === "reconnecting";
