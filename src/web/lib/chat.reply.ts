@@ -5,6 +5,7 @@ import { replyBlock, splitReply, type Reply, type ReplyRef } from "../../tasks/r
 import { plainText } from "../../tasks/questions.detect.ts";
 import { titleText } from "../../control/message.mark.ts";
 import { splitPointing } from "./companion.focus.ts";
+import { chatDraftKey, loadDraft } from "./chat.draft.ts";
 
 /** More than a quote ever holds, so a long message does not fill the browser's storage. */
 const KEPT_CHARS = 2000;
@@ -47,8 +48,14 @@ export const canReplyTo = (id: string): boolean => /^[A-Za-z0-9_-]{1,80}$/.test(
 
 const refOf = (r: Reply): ReplyRef => ({ id: r.id, mine: r.mine, at: r.at && r.at.replace(" ", "T"), text: r.quote, ...(r.part ? { part: r.quote } : {}) });
 
-/** Makes a reply pending again, never over one he picked meanwhile. */
-const restore = (chat: string, ref: ReplyRef): void => { if (!getReply(chat)) setReply(chat, ref); };
+/**
+ * Makes a failed send's reply pending again, never over one he picked meanwhile, nor when other words than `text` stand in the
+ * chat's box. `box` gives those, null once its box is off the screen: the kept draft has them then.
+ */
+function restore(chat: string, ref: ReplyRef, text: string, box: () => string | null): void {
+  const stands = (box() ?? loadDraft(chatDraftKey(chat))?.text ?? "").trim();
+  if (!getReply(chat) && (!stands || stands === text.trim())) setReply(chat, ref);
+}
 
 /**
  * A sent message going back into the box, where `typed` stands now; returns its words. Into an empty box its own reply (or none)
@@ -65,17 +72,17 @@ export function takeReply(chat: string, sent: string, typed: string): string {
 }
 
 /**
- * Sends `text` with the pending reply in front of it; a send that fails makes the reply pending again, unless another was
- * picked meanwhile. A command (`/…`) goes as it is, or it would no longer be one.
+ * Sends `text` with the pending reply in front of it; a send that fails makes the reply pending again (see `restore`).
+ * A command (`/…`) goes as it is, or it would no longer be one.
  */
-export function sendWithReply(chat: string, text: string, send: (sent: string) => Promise<boolean>): Promise<boolean> {
+export function sendWithReply(chat: string, text: string, send: (sent: string) => Promise<boolean>, box: () => string | null): Promise<boolean> {
   const ref = getReply(chat);
   if (!ref || text.trimStart().startsWith("/")) return send(text);
   const sent = replyBlock(ref) + text;
   setReply(chat, null);
   return send(sent).then(
-    (ok) => { if (!ok) restore(chat, ref); return ok; },
-    (e: unknown) => { restore(chat, ref); throw e; },
+    (ok) => { if (!ok) restore(chat, ref, text, box); return ok; },
+    (e: unknown) => { restore(chat, ref, text, box); throw e; },
   );
 }
 

@@ -8,6 +8,7 @@ import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { ReplyStrip } from "../src/web/components/workspace.reply.to.tsx";
 import { dropCarried, getReply, gist, previewWords, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { chatDraftKey, saveDraft } from "../src/web/lib/chat.draft.ts";
 import { replyBlock, splitReply, type ReplyRef } from "../src/tasks/reply.line.ts";
 
 const stored = new Map<string, string>();
@@ -20,6 +21,7 @@ globalThis.localStorage = {
 const ref: ReplyRef = { id: "msg_01Ab", mine: false, at: "2026-12-25T14:03:00", text: "The build is green." };
 const mdRef: ReplyRef = { ...ref, text: "## Yang berubah\n- **Klik nama perangkat** `utama`\n| Ukuran | Lama |\n| --- | --- |\n| 10 | 2m |\n```ts\n```" };
 const noop = () => {};
+const emptyBox = () => "";
 const earlier = { items: [], before: null, loading: false, error: null } as never;
 const view = () => [
   { type: "user", uuid: "u1", text: "run the build" },
@@ -48,7 +50,7 @@ describe("the pending reply", () => {
     setReply("c1", ref);
     let sent = "";
     let during: ReplyRef | null = ref;
-    await sendWithReply("c1", "ship it", async (t) => { sent = t; during = getReply("c1"); return true; });
+    await sendWithReply("c1", "ship it", async (t) => { sent = t; during = getReply("c1"); return true; }, emptyBox);
     expect(sent).toBe(`${replyBlock(ref)}ship it`);
     expect(during).toBeNull();
     expect(getReply("c1")).toBeNull();
@@ -56,26 +58,44 @@ describe("the pending reply", () => {
 
   test("comes back when the send fails, unless another reply was picked meanwhile", async () => {
     setReply("c1", ref);
-    await sendWithReply("c1", "ship it", async () => false);
+    await sendWithReply("c1", "ship it", async () => false, emptyBox);
     expect(getReply("c1")).toEqual(ref);
     const other = { ...ref, id: "u1", mine: true };
-    await sendWithReply("c1", "ship it", async () => { setReply("c1", other); return false; });
+    await sendWithReply("c1", "ship it", async () => { setReply("c1", other); return false; }, emptyBox);
     expect(getReply("c1")).toEqual(other);
+  });
+
+  test("stays off other words standing in the box when the send fails", async () => {
+    for (const send of [async () => false, async () => { throw new Error("offline"); }]) {
+      setReply("c1", ref);
+      await sendWithReply("c1", "ship it", send, () => "something else").catch(() => {});
+      expect(getReply("c1")).toBeNull();
+    }
+  });
+
+  test("after he left the chat, its kept draft says which words stand in the box", async () => {
+    for (const [draft, back] of [["", ref], ["ship it", ref], ["something else", null]] as const) {
+      stored.clear();
+      saveDraft(chatDraftKey("c1"), draft, []);
+      setReply("c1", ref);
+      await sendWithReply("c1", "ship it", async () => false, () => null);
+      expect(getReply("c1")).toEqual(back);
+    }
   });
 
   test("comes back when the send rejects, and the rejection passes on", async () => {
     setReply("c1", ref);
-    await expect(sendWithReply("c1", "ship it", async () => { throw new Error("offline"); })).rejects.toThrow("offline");
+    await expect(sendWithReply("c1", "ship it", async () => { throw new Error("offline"); }, emptyBox)).rejects.toThrow("offline");
     expect(getReply("c1")).toEqual(ref);
     const other = { ...ref, id: "u1", mine: true };
-    await expect(sendWithReply("c1", "ship it", async () => { setReply("c1", other); throw new Error("offline"); })).rejects.toThrow("offline");
+    await expect(sendWithReply("c1", "ship it", async () => { setReply("c1", other); throw new Error("offline"); }, emptyBox)).rejects.toThrow("offline");
     expect(getReply("c1")).toEqual(other);
   });
 
   test("trying a failed message again takes its reply along, so the next message has none", async () => {
     setReply("c1", ref);
     let failed = "";
-    await sendWithReply("c1", "ship it", async (t) => { failed = t; return false; });
+    await sendWithReply("c1", "ship it", async (t) => { failed = t; return false; }, emptyBox);
     dropCarried("c1", failed);
     expect(getReply("c1")).toBeNull();
     const other = { ...ref, id: "u1", mine: true };
@@ -108,7 +128,7 @@ describe("the pending reply", () => {
   test("a command goes as it is and the reply stays", async () => {
     setReply("c1", ref);
     let sent = "";
-    await sendWithReply("c1", "/compact", async (t) => { sent = t; return true; });
+    await sendWithReply("c1", "/compact", async (t) => { sent = t; return true; }, emptyBox);
     expect(sent).toBe("/compact");
     expect(getReply("c1")).toEqual(ref);
   });
@@ -184,7 +204,7 @@ describe("on the page", () => {
     const sent = `${replyBlock(mdRef)}ship it`;
     expect(sent).toContain("## Yang berubah");
     let delivered = "";
-    await sendWithReply("c1", "ship it", async (t) => { delivered = t; return true; });
+    await sendWithReply("c1", "ship it", async (t) => { delivered = t; return true; }, emptyBox);
     expect(delivered).toContain("## Yang berubah");
     const shown = renderToStaticMarkup(<SentText text={sent}>{(t) => <b>{t}</b>}</SentText>);
     expect(shown).toContain("Yang berubah Klik nama perangkat utama Ukuran Lama 10 2m");
