@@ -31,7 +31,7 @@ interface Props {
 export function RowMenu({ m, status, workers, ctl, ask, className }: Props) {
   const a = actionsFor(m, status);
   const busy = ctl.busyId === m.id;
-  const handoff = useHandoffMenu(m, busy, () => ctl.mode(m));
+  const handoff = useHandoffMenu(m, busy, () => ctl.mode(m), m.id);
   const run: Record<ActionId, () => void> = {
     open: () => { location.hash = hashHref(`/managers/${encodeURIComponent(m.id)}`); },
     resume: () => ctl.resume(m),

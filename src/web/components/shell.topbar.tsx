@@ -19,7 +19,7 @@ interface Props { route: Route; range: Range; meta: SyncMeta | undefined; dataVe
 /** 48px sticky top bar: menu button (below lg), breadcrumb (detail pages only), the managers-on presence pill, search, range picker (analytics pages only), Read-only chip, status chips and the Chat button. */
 export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSearch }: Props) {
   return (
-    <header className={`sticky top-0 ${Z.sticky} flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur sm:px-6`}>
+    <header className={`sticky top-0 ${Z.sticky} flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur max-[22.5rem]:gap-1 max-[22.5rem]:px-2 sm:px-6`}>
       <button
         type="button"
         aria-label="Open menu"
@@ -31,7 +31,7 @@ export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSe
         <NeedsBadge className="absolute top-0.5 right-0.5" />
       </button>
       {showCrumbs(route.path) ? <Breadcrumb path={route.path} range={range} version={dataVersion} /> : <span className="flex-1" />}
-      <div className="ml-auto flex min-w-0 items-center gap-2 overflow-x-auto">
+      <div className="ml-auto flex min-w-0 items-center gap-2 overflow-x-auto max-[22.5rem]:gap-1">
         <PresencePill />
         <SearchButton onClick={onSearch} />
         {showRange(route.path, route.params) && (

@@ -16,6 +16,7 @@ import { pickTask } from "@/lib/companion.focus.ts";
 import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { toggleTopic, useTopicFocus } from "@/lib/topic.focus.ts";
 import { JOURNEY_TONE, journeyLabel, journeyWord, orderJourneys, progressOf, readFolded, revealDelta, rowName, saveFolded } from "@/lib/workspace.journey.ts";
+import { useShortWindow } from "@/lib/short.window.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -108,7 +109,9 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
   const [more, setMore] = useState(false);
   const j = list.find((x) => x.requestId === pick) ?? list[0];
   const checkMore = () => { const el = body.current; setMore(!!el && el.scrollHeight - el.scrollTop - el.clientHeight > END_SLACK_PX); };
-  const [folded, setFolded] = useState(readFolded);
+  const [choice, setFolded] = useState(readFolded);
+  const short = useShortWindow();
+  const folded = choice ?? short;
   const toggle = useRef<HTMLButtonElement>(null);
   const openRow = useRef<HTMLLIElement>(null);
   /** His click opened a row: show it once it is drawn. A data update never scrolls. */

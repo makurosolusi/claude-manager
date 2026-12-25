@@ -46,7 +46,7 @@ export function NextStepLine({ chat, draft, board, live, overview, quiet, hidePa
   const taskHref = useTaskHref();
   const needsShown = useWidgetShown("needs", overview);
   // Not known to be empty until the box says so: the line never flashes over a kept draft.
-  const [empty, setEmpty] = useState(false);
+  const [empty, setEmpty] = useState(() => draft.text !== null && !draft.text.trim());
   const [, redraw] = useState(0);
   useEffect(() => draft.listen((text) => setEmpty(!text.trim())), [draft]);
   const step = quiet || !empty ? null : nextStep({ chat, needs, needsShown, live, board, rows: { chats, approvals, requests, taskHref } });

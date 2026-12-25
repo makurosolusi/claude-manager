@@ -7,6 +7,7 @@ import type { Idea, IdeaList } from "../src/ideas/ideas.types.ts";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { replyBlock } from "../src/tasks/reply.line.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { refreshIdeas } from "../src/web/lib/ideas.client.ts";
 import { getReply, sendWithReply, setReply } from "../src/web/lib/chat.reply.ts";
 import { loadDraft, saveDraft } from "../src/web/lib/chat.draft.ts";
 import { IdeasRoot, readLink } from "../src/web/lib/ideas.use.ts";
@@ -69,6 +70,7 @@ afterEach(() => {
 });
 afterAll(async () => {
   await Bun.sleep(20); // React's scheduler looks at `window` once after the last unmount
+  list = { open: [], discussed: [], deleted: [] }; await refreshIdeas(""); // the list is kept per project for the whole run: the next file's box would show it
   restore();
   for (const [name, d] of real) {
     if (d) Object.defineProperty(globalThis, name, d);

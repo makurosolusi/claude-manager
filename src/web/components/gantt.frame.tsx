@@ -258,7 +258,9 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
             <GanttHeader view={span} drawn={drawn} unit={unit} />
             <div data-gantt-rows className="relative flex-1">
               <GanttBackdrop view={span} drawn={drawn} unit={unit} now={now} />
-              <GanttSeen.Provider value={seen}>{children}</GanttSeen.Provider>
+              {/* The grid and weekends scroll under the table column, which below the last row has nothing of its own. */}
+              <div data-gantt-column aria-hidden className="pointer-events-none absolute inset-0"><div className="sticky left-0 h-full w-(--gantt-w) bg-background" /></div>
+              <div className="relative"><GanttSeen.Provider value={seen}>{children}</GanttSeen.Provider></div>
             </div>
             {footer && <div className="sticky left-0 w-(--gantt-w) p-1">{footer}</div>}
           </div>

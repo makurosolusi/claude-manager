@@ -30,6 +30,14 @@ describe("buildTopics", () => {
     expect(topics.some((t) => t.id === done)).toBe(false);
   });
 
+  test("an automatic short name never ends on a connecting word; a given label stays as written", () => {
+    const s = setup();
+    s.ask("Halaman masuk dengan nomor telepon", "todo");
+    s.ask("Add a page for the members of the team", "todo");
+    setLabel(s.db, s.ask("Another one", "todo"), "Masuk dengan");
+    expect(buildTopics(s.db, MANAGER).map((t) => t.name)).toEqual(["Masuk dengan", "Add a page", "Halaman masuk"]);
+  });
+
   test("names at most the limit: the newest ones stay and the newest open ones fill the rest", () => {
     const s = setup();
     const open = s.many(60, "todo");
