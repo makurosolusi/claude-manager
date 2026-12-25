@@ -24,7 +24,7 @@ export interface SmartChoice<V extends string> { label: string; value: V; option
  * Zero counts are left out, unless that one is pressed. Pressing the pressed one asks for all (null). `choice` is a switch at the end of
  * the line from 40rem and a group under "More" below that; the one not in use is `display: none`, so it is read once.
  */
-export function SmartHead<K extends string, V extends string = string>({ label, shown, more, moreLabel, active, onPick, choice }: {
+export function SmartHead<K extends string, V extends string = string>({ label, shown, more, moreLabel, active, onPick, choice, end }: {
   label: string;
   /** The names always in view, each with the tone of its part of the bar. */
   shown: readonly (SmartPart<K> & { tone: ToneKey })[];
@@ -33,6 +33,8 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
   active: K | null;
   onPick: (key: K | null) => void;
   choice?: SmartChoice<V>;
+  /** Always at the end of the line, such as a card's search button. */
+  end?: ReactNode;
 }) {
   const there = <P extends SmartPart<K>>(parts: readonly P[]) => parts.filter((p) => p.count > 0 || p.key === active);
   const rest = there(more);
@@ -66,11 +68,16 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
             </Popover>
           )}
         </div>
-        {choice && (
-          <div role="group" aria-label={choice.label} className="ml-auto hidden gap-1 @[40rem]:flex">
-            {choice.options.map((o) => (
-              <button key={o.value} type="button" aria-pressed={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md border px-2 text-xs", o.value === choice.value ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{o.label}</button>
-            ))}
+        {(choice || end) && (
+          <div className={cn("ml-auto flex shrink-0 items-center gap-2", !end && "hidden @[40rem]:flex")}>
+            {choice && (
+              <div role="group" aria-label={choice.label} className="hidden gap-1 @[40rem]:flex">
+                {choice.options.map((o) => (
+                  <button key={o.value} type="button" aria-pressed={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md border px-2 text-xs", o.value === choice.value ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{o.label}</button>
+                ))}
+              </div>
+            )}
+            {end}
           </div>
         )}
       </div>

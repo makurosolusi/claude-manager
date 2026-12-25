@@ -95,7 +95,7 @@ describe("the list", () => {
     const out = view();
     expect(text(out)).toContain("Please look Waiting its turn Asked 1 min ago");
     expect(out).not.toContain("Ask about");
-    expect(out.match(/aria-expanded/g)).toHaveLength(1); // the day header only
+    expect(out.match(/aria-expanded/g)).toHaveLength(2); // the search button and the day header only
   });
   test("an open row shows loading right under it, never nothing", () => {
     takePage("/p", { days: [day(today, [row("T:1"), row("T:2")])], next: null }, today);

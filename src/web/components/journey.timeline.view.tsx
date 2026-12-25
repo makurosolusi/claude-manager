@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import type { TimelineBar, TimelineKind, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
+import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
+import { NothingMatches } from "@/components/search.results.tsx";
 import { GanttArrows } from "@/components/gantt.arrows.tsx";
 import { GanttFrame, type GanttFrameProps } from "@/components/gantt.frame.tsx";
 import { drawn, STATE_ICON } from "@/components/gantt.history.tsx";
@@ -46,6 +48,8 @@ export interface JourneyTimelineProps {
   bar?: false;
   /** False: the caller draws the legend and says what is not recorded, once for several timelines. */
   notes?: false;
+  /** A search: only the rows of the stretch that match it by number or title. */
+  q?: string;
 }
 
 export function Legend({ states }: { states: readonly TimelineState[] }) {
@@ -176,7 +180,10 @@ export function JourneyTimeline(props: JourneyTimelineProps) {
 
 type RowsProps = JourneyTimelineProps & { narrow: boolean; filter: RequestFilter; onFilter: (filter: RequestFilter) => void };
 
-function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, notes, narrow, filter, onFilter }: RowsProps) {
+function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, notes, q, narrow, filter: chosen, onFilter }: RowsProps) {
+  const find = searchWords(q);
+  // The chips' counts are of every row, so a search shows none and reads all states.
+  const filter = find.length ? "all" : chosen;
   const t = TIMELINE_WORDS();
   const words = REQUEST_WORDS();
   const now = chartNow();
@@ -193,7 +200,7 @@ function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFo
   if (!latest) return read.fail ? <TimelineFailed message={read.fail.message} retry={() => void read.reload()} /> : <p role="status" className="text-sm text-muted-foreground">{words.loading}</p>;
 
   const counts = countsOf(latest, unfiltered);
-  const rows = page?.rows.filter((r) => matchesRow(r, filter)) ?? [];
+  const rows = page?.rows.filter((r) => matchesRow(r, filter) && matchesSearch(find, r.id, r.title)) ?? [];
   // Open and its parts are filtered here, so further pages add nothing once every open row is loaded.
   const nothingMore = filter !== "all" && !picked && unfiltered.filter((r) => r.closedAt === null).length >= counts.open;
   const states = new Set<TimelineState>(rows.flatMap((r) => [r, ...(steps.isOpen(r.id) ? r.steps : [])]).flatMap((bar) => drawn(bar, { span, now }).map((p) => p.state)));
@@ -206,11 +213,11 @@ function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFo
       {next && <MoreRows className="max-sm:h-11" loading={read.loading} failed={!!read.moreFail} onMore={() => void read.more()} />}
     </>
   );
-  const note = empty && <p role={page ? undefined : "status"} className="text-sm text-muted-foreground">{empty}</p>;
+  const note = !empty ? null : find.length && page && !page.next ? <NothingMatches q={q!} /> : <p role={page ? undefined : "status"} className="text-sm text-muted-foreground">{empty}</p>;
   return (
     <div className={cn("flex min-w-0 flex-col gap-2", !narrow && "min-h-0 flex-1")}>
       {read.fail && <TimelineFailed message={read.fail.message} retry={() => void read.reload()} />}
-      {(counts.all > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
+      {!find.length && (counts.all > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
       {narrow ? (
         <>
           {note}

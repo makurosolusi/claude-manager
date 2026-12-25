@@ -3,6 +3,8 @@ import { useEffect, useId, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import type { TimelineBar, TimelineKind, TimelineProject, TimelineRow, TimelineState } from "../../tasks/timeline.types.ts";
 import type { ProjectPlace } from "../../tasks/requests.types.ts";
+import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
+import { NothingMatches } from "@/components/search.results.tsx";
 import { GanttFrame } from "@/components/gantt.frame.tsx";
 import { STATE_ICON } from "@/components/gantt.history.tsx";
 import { GanttGroupRow } from "@/components/gantt.row.tsx";
@@ -21,7 +23,7 @@ import { useDockRead } from "@/lib/workspace.dock.read.ts";
 /** Projects that are open before the owner has opened or closed any. */
 const OPEN_AT_START = 5;
 
-export interface JourneyProjectsProps extends Pick<JourneyTimelineProps, "kind" | "range" | "onRange" | "hidePaths" | "openId" | "onBar"> {
+export interface JourneyProjectsProps extends Pick<JourneyTimelineProps, "kind" | "range" | "onRange" | "hidePaths" | "openId" | "onBar" | "q"> {
   renderDetails?: (row: TimelineRow, place: ProjectPlace) => ReactNode;
   /** Undefined for a row: no Ask on it. */
   onAskFor?: (row: TimelineRow, place: ProjectPlace) => (() => void) | undefined;
@@ -82,9 +84,11 @@ type ListProps = JourneyProjectsProps & { list: readonly TimelineProject[]; proj
 interface Report { rows: readonly TimelineRow[]; counts: Record<RequestFilter, number>; oldest: number }
 
 function Chart({ list, projects, view, now, older, ...props }: ListProps & { view: Span; now: number; older: (oldest: number) => void }) {
-  const { kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref } = props;
+  const { kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref, q } = props;
   const t = TIMELINE_WORDS();
-  const [filter, setFilter] = useState<RequestFilter>("all");
+  const searching = searchWords(q).length > 0;
+  const [chosen, setFilter] = useState<RequestFilter>("all");
+  const filter = searching ? "all" : chosen;
   const [reports, setReports] = useState<ReadonlyMap<string, Report>>(new Map());
   const report = useStable((root: string, next: Report | null) => setReports((all) => {
     const copy = new Map(all);
@@ -105,7 +109,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
   const details = place && renderDetails && ((row: TimelineRow) => renderDetails(row, place));
   return (
     <>
-      {(counts.all > 0 || filter !== "all") && (
+      {!searching && (counts.all > 0 || filter !== "all") && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <FilterChips counts={counts} filter={filter} onPick={setFilter} />
           <span className="text-xs text-muted-foreground">{t.countsOpened}</span>
@@ -130,7 +134,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
                 </>} />
               {shown && (
                 <GroupLines root={root} kind={kind} view={view} filter={filter} onReport={report} isOpen={steps.isOpen} selected={selected} now={now} from={view.from} unit={range.scale} hidePaths={hidePaths}
-                  onOpen={onOpen || renderDetails ? open : undefined} onToggle={steps.toggle} openId={openId} onBar={onBar}
+                  onOpen={onOpen || renderDetails ? open : undefined} onToggle={steps.toggle} openId={openId} onBar={onBar} q={q}
                   onAskFor={onAskFor && ((row) => onAskFor(row, project.place))} />
               )}
             </div>
@@ -141,7 +145,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
   );
 }
 
-type GroupProps = Omit<GanttLinesProps, "rows"> & Pick<JourneyTimelineProps, "openId" | "onBar"> & {
+type GroupProps = Omit<GanttLinesProps, "rows"> & Pick<JourneyTimelineProps, "openId" | "onBar" | "q"> & {
   root: string;
   kind: TimelineKind;
   view: Span;
@@ -152,16 +156,17 @@ type GroupProps = Omit<GanttLinesProps, "rows"> & Pick<JourneyTimelineProps, "op
 /** A line of words or a button under a group, kept beside the table. */
 const Under = ({ children }: { children: ReactNode }) => <div className="sticky left-0 flex w-(--gantt-w) flex-col border-b p-1">{children}</div>;
 
-function GroupLines({ root, kind, view, filter, onReport, openId, onBar, ...lines }: GroupProps) {
+function GroupLines({ root, kind, view, filter, onReport, openId, onBar, q, ...lines }: GroupProps) {
   const t = TIMELINE_WORDS();
+  const find = searchWords(q);
   const words = REQUEST_WORDS();
   const picked = filter === "done" || filter === "cancelled" ? filter : undefined;
   const read = useTimeline(root, kind, view, true, picked);
   const { page, latest, unfiltered } = read;
-  const rows = page?.rows.filter((r) => matchesRow(r, filter)) ?? [];
+  const rows = page?.rows.filter((r) => matchesRow(r, filter) && matchesSearch(find, r.id, r.title)) ?? [];
   useEffect(() => {
     if (latest) onReport(root, { rows, counts: countsOf(latest, unfiltered), oldest: oldestOf(latest, [...unfiltered, ...rows]) });
-  }, [page, latest, unfiltered, filter]);
+  }, [page, latest, unfiltered, filter, q]);
   useEffect(() => () => onReport(root, null), []);
   useOpenBar([...(page?.rows ?? []), ...unfiltered], { openId, onBar });
   const nothingMore = !!latest && filter !== "all" && !picked && unfiltered.filter((r) => r.closedAt === null).length >= countsOf(latest, unfiltered).open;
@@ -170,7 +175,7 @@ function GroupLines({ root, kind, view, filter, onReport, openId, onBar, ...line
       {read.fail && <Under><TimelineFailed message={read.fail.message} retry={() => void read.reload()} /></Under>}
       {!page && !read.fail && <Under><p role="status" className="text-xs text-muted-foreground">{words.loading}</p></Under>}
       <GanttLines rows={rows} {...lines} />
-      {page && !rows.length && <Under><p className="text-xs text-muted-foreground">{filter !== "all" || countsOf(latest!, unfiltered).all > 0 ? words.noMatch : t.empty}</p></Under>}
+      {page && !rows.length && <Under>{find.length && !page.next ? <NothingMatches q={q!} /> : <p className="text-xs text-muted-foreground">{filter !== "all" || countsOf(latest!, unfiltered).all > 0 ? words.noMatch : t.empty}</p>}</Under>}
       {read.moreFail && <Under><TimelineFailed message={read.moreFail.message} /></Under>}
       {page?.next && !nothingMore && <Under><MoreRows loading={read.loading} failed={!!read.moreFail} onMore={() => void read.more()} /></Under>}
       {latest != null && latest.knownFrom !== null && <Under><p className="text-xs text-muted-foreground">{t.since(shortDay(latest.knownFrom))}</p></Under>}
@@ -187,7 +192,7 @@ function Sections({ list, projects, ...props }: ListProps) {
   });
 }
 
-function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref }:JourneyProjectsProps & { project: TimelineProject; open: boolean; onToggle: () => void }) {
+function Section({ project, open, onToggle, kind, range, onRange, hidePaths, renderDetails, onAskFor, onOpen, openId, onBar, projectHref, q }:JourneyProjectsProps & { project: TimelineProject; open: boolean; onToggle: () => void }) {
   const t = TIMELINE_WORDS();
   const id = useId();
   const { place, asked, finished, open: stillOpen } = project;
@@ -207,7 +212,7 @@ function Section({ project, open, onToggle, kind, range, onRange, hidePaths, ren
       </div>
       <div id={id} hidden={!open} className="min-w-0">
         {open && (
-          <JourneyTimeline project={place.root} kind={kind} range={range} onRange={onRange} hidePaths={hidePaths} bar={false} notes={false}
+          <JourneyTimeline project={place.root} kind={kind} range={range} onRange={onRange} hidePaths={hidePaths} bar={false} notes={false} q={q}
             renderDetails={renderDetails && ((row) => renderDetails(row, place))}
             onAskFor={onAskFor && ((row) => onAskFor(row, place))}
             onOpen={onOpen && ((bar) => onOpen(bar, place))} openId={openId} onBar={onBar} />

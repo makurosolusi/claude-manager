@@ -2,9 +2,11 @@
 import { useCallback, useRef, useState } from "react";
 import type { Board, Step } from "../../board/board.types.ts";
 import type { TaskStatus } from "../../tasks/tasks.types.ts";
+import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
 import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
+import { FIND_WORDS, NothingMatches, useCardSearch } from "@/components/search.results.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { SmartHead, SmartHeading } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
@@ -104,9 +106,16 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: Wo
   const noWrite = useWriteMode() === false;
   const w = board && workSummary(board);
   const fetched = useDoneTasks(board?.managerId, `${w?.done.length ?? 0}`);
+  // Open tasks are all on the board and filtered here; the finished ones that match are asked from the server.
+  const search = useCardSearch(FIND_WORDS().tasks);
+  const find = searchWords(search.q);
+  const found = useDoneTasks(find.length ? board?.managerId : undefined, `${w?.done.length ?? 0}`, search.q.trim());
+  const hit = (step: Step) => matchesSearch(find, taskNumber(step.id), step.text);
 
-  const steps = w ? [...w.stuck, ...w.check, ...w.doing, ...w.next] : [];
-  const items = taskOrder([...steps.map((step) => ({ step })), ...(w ? doneItems(fetched.rows, w.done) : [])]);
+  const steps = w ? [...w.stuck, ...w.check, ...w.doing, ...w.next].filter(hit) : [];
+  const done = !w ? [] : !find.length ? doneItems(fetched.rows, w.done) : found.rows ? doneItems(found.rows, []) : doneItems(null, w.done).filter((i) => hit(i.step));
+  const items = taskOrder([...steps.map((step) => ({ step })), ...done]);
+  const error = find.length ? found.error : fetched.error;
   const count = (section: TaskSection) => items.filter((i) => taskSection(i) === section).length;
   // A filter that ran empty lets go by itself.
   const active = filter && count(filter) > 0 ? filter : null;
@@ -136,9 +145,15 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: Wo
         // Keyed by its number: a second one gets its own full time.
         <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: r.undo, onClick: notice.undo }}>{notice.text}</Toast>
       )}
-      {items.length === 0 ? <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
+      {search.field}
+      {items.length === 0 ? (find.length ? (
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          {found.rows || found.error ? <NothingMatches q={search.q} onClear={search.clear} /> : <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>}
+          {search.button}
+        </div>
+      ) : <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p>) : (
         <>
-          <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
+          <SmartHead end={search.button} label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
             shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
             more={[part("done")]} />
           <div ref={box} className="@container flex min-w-0 flex-col gap-2">
@@ -158,8 +173,8 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: Wo
           </div>
         </>
       )}
-      {fetched.error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(fetched.error)}</p>}
-      <a href={tasksLink(active ? { status: WORK_STATUSES[active] } : {})} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>
+      {error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(error)}</p>}
+      <a href={tasksLink({ ...(active ? { status: WORK_STATUSES[active] } : {}), ...(find.length ? { q: search.q.trim() } : {}) })} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>
     </>
   );
 }

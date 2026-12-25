@@ -132,7 +132,8 @@ test("Timeline shows the project's tasks and leaves out what does not act on it"
   expect(asked).toMatchObject({ q: "", statuses: [] });
   expect(html).toContain('aria-pressed="true" aria-label="Timeline"');
   expect(html).toContain("All projects");
-  for (const gone of ["Search tasks", "All managers", "All agents", "Could not read", "Insights", "Task 1"]) expect(html).not.toContain(gone);
+  expect(html).toContain('aria-label="Search tasks"'); // the same field as on Board and List
+  for (const gone of ["All managers","All agents", "Could not read", "Insights", "Task 1"]) expect(html).not.toContain(gone);
 });
 
 test("Timeline of all projects links each known project to its own", () => {

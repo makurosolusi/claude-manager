@@ -4,6 +4,7 @@ import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
+import { matchesSearch, searchWords } from "../tasks/search.match.ts";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage, TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, movedTimes } from "../tasks/tasks.store.ts";
@@ -57,6 +58,20 @@ function entries(db: Database, projects: string, before: number): Entry[] {
     .all(projects).map((r): Entry => ({ kind: "task", id: r.id, at: said.get(r.id)?.first ?? r.at, said: said.get(r.id)?.last, project: r.project }));
   const inbox = db.query<Entry, [string]>(`SELECT state AS kind, id, at, project FROM task_inbox WHERE ${IN_PROJECTS} AND state IN ('open','question')`).all(projects);
   return [...tasks, ...inbox].filter((e) => e.at < before).sort((a, b) => b.at - a.at || b.id - a.id);
+}
+
+/** The entries a search keeps: a request by its number, title, short name and his messages on it; a message by its own text. */
+function matching(db: Database, projects: string, list: Entry[], find: readonly string[]): Entry[] {
+  const texts = new Map<number, string[]>(db.query<{ id: number; title: string; label: string | null }, [string]>(
+    `SELECT id, title, label FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`,
+  ).all(projects).map((t) => [t.id, [t.title, t.label ?? ""]]));
+  for (const m of db.query<{ id: number; text: string }, [string]>(
+    `SELECT task_id AS id, text FROM task_inbox WHERE ${IN_PROJECTS} AND task_id IS NOT NULL AND state IN ('filed','merged')`,
+  ).all(projects)) texts.get(m.id)?.push(stripPointing(m.text));
+  const unfiled = new Map(db.query<{ id: number; text: string }, [string]>(
+    `SELECT id, text FROM task_inbox WHERE ${IN_PROJECTS} AND state IN ('open','question')`,
+  ).all(projects).map((m) => [m.id, stripPointing(m.text)]));
+  return list.filter((e) => (e.kind === "task" ? matchesSearch(find, e.id, ...texts.get(e.id)!) : matchesSearch(find, null, unfiled.get(e.id))));
 }
 
 /** `chatOf`, asked once per chat. */
@@ -171,16 +186,21 @@ export function requestHandlers(db: Database | null, chatOf: ChatOf, now: () => 
 /**
  * `tasks.requests`: whole days of `tz`, newest first; `before` is the `next` of the previous page. The first page also names what
  * is still open from before it. Every project is read only when `all` is said and no project is named; its rows carry `place`.
+ * With `q` the pages, `openEarlier` and `closed` are of the matches only.
  */
-export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknown; all?: unknown; tz?: unknown; before?: unknown }, now: number, hidden: readonly string[] = []): RequestsPage {
+export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknown; all?: unknown; tz?: unknown; before?: unknown; q?: unknown }, now: number, hidden: readonly string[] = []): RequestsPage {
   const every = a.project === undefined && a.all === true;
   if (!every && (typeof a.project !== "string" || !a.project)) throw new CliError("project must be set");
   const day = dayIn(a.tz);
   if (a.before !== undefined && !(typeof a.before === "string" && /^\d{1,16}$/.test(a.before))) throw new CliError("before must be the next value of the previous page");
+  if (a.q !== undefined && typeof a.q !== "string") throw new CliError("q must be a string");
+  const find = searchWords(a.q);
   const scopes = projectScopes(db, every ? { all: true } : { project: a.project as string }, hidden);
   const places = new Map(scopes.flatMap((s) => s.keys.map((k) => [k, s.place] as const)));
   const projects = JSON.stringify([...places.keys()]);
-  const all = entries(db, projects, a.before === undefined ? Number.MAX_SAFE_INTEGER : Number(a.before));
+  const older = entries(db, projects, a.before === undefined ? Number.MAX_SAFE_INTEGER : Number(a.before));
+  const all = find.length ? matching(db, projects, older, find) : older;
+  const matched = find.length ? { matched: all.length } : {};
   const read = rowsOf(db, once(chatOf), now);
   const row = (e: Entry): RequestRow => (every ? { ...read(e), place: places.get(e.project)! } : read(e));
   const days: RequestDay[] = [];
@@ -203,12 +223,14 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
     }
   }
   const next = taken < all.length ? String(all[taken - 1]!.at) : null;
-  if (a.before !== undefined) return { days, next };
-  const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`).all(projects);
+  if (a.before !== undefined) return { days, next, ...matched };
+  const found = find.length ? new Set(all.filter((e) => e.kind === "task").map((e) => e.id)) : null;
+  const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`).all(projects)
+    .filter((t) => found?.has(t.id) ?? true);
   const openIds = new Set(statuses.filter((t) => isOpen(t.status)).map((t) => t.id));
   const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && openIds.has(e.id))).map(row);
   const closed = { done: statuses.filter((t) => t.status === "done").length, cancelled: statuses.filter((t) => t.status === "cancelled").length };
-  return { days, next, closed, ...(openEarlier.length ? { openEarlier } : {}) };
+  return { days, next, closed, ...matched, ...(openEarlier.length ? { openEarlier } : {}) };
 }
 
 /** `tasks.request`: one request's journey and his messages on it, oldest first. */

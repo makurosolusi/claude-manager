@@ -1,7 +1,8 @@
 import { isAbsolute } from "node:path";
 import { HostCallError, HostDownError, hostCall } from "../host/host.client.ts";
 import type { HostCall } from "../host/host.types.ts";
-import { TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
+import { SEARCH_MAX } from "../tasks/search.match.ts";
+import { TASKS_PAGE_DEFAULT,TASKS_PAGE_MAX, TASK_STATUSES, type TaskPriority, type TaskStatus } from "../tasks/tasks.types.ts";
 import { TIMELINE_FILTERS } from "../tasks/timeline.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { actedBy } from "./devices.store.ts";
@@ -91,8 +92,10 @@ function listArgs(q: URLSearchParams): Record<string, unknown> | Response {
   const requests = q.get("requests");
   if (requests && requests !== "hide") return fail("requests must be hide");
   const pick = (k: string) => q.get(k)?.slice(0, ID_MAX) || undefined;
-  return { requests: requests || undefined, limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: pick("q"), docs: docs || undefined, cursor: cursor || undefined, visible: q.get("visible") === "1" || undefined };
+  return { requests: requests || undefined, limit, project: projectParam(q.get("project")), managerId: manager || undefined, agent: pick("agent"), status: status?.length ? status : undefined, q: searchOf(q), docs: docs || undefined, cursor: cursor || undefined, visible: q.get("visible") === "1" || undefined };
 }
+
+const searchOf = (q: URLSearchParams) => q.get("q")?.slice(0, SEARCH_MAX) || undefined;
 
 /** `tasks.timeline` (one project) or `tasks.timeline.projects` args from the query, or a 400. */
 function timelinePlan(path: string, q: URLSearchParams): { verb: string; args: unknown } | Response {
@@ -129,7 +132,7 @@ function readPlan(path: string, q: URLSearchParams): { verb: string; args: unkno
     const before = q.get("before") ?? undefined;
     if (!project && q.get("all") !== "1") return fail("project: required, or all=1");
     if (!tz) return fail("tz: required, a time zone such as Asia/Makassar");
-    return { verb: "tasks.requests", args: project ? { project, tz, before } : { all: true, tz, before } };
+    return { verb: "tasks.requests", args: { ...(project ? { project } : { all: true }), tz, before, q: searchOf(q) } };
   }
   const request = REQUEST_ITEM.exec(path);
   if (request) return { verb: "tasks.request", args: { id: Number(request[1]) } };
