@@ -126,6 +126,11 @@ describe("row", () => {
     for (const cell of ["start", "end"]) expect(html).toMatch(new RegExp(`data-cell="${cell}"[^>]*><span class="[^"]*line-clamp-2[^"]*whitespace-normal`));
   });
 
+  test("the state's word may wrap to two lines, so it is never cut", () => {
+    const cell = /data-cell="status"[^>]*class="([^"]*)"/.exec(draw())![1]!;
+    for (const part of ["line-clamp-2", "whitespace-normal"]) expect(cell).toContain(`[&amp;_[data-state]&gt;span]:${part}`);
+  });
+
   test("500 rows render", () => {
     const html = Array.from({ length: 500 }, (_, i) => draw({ row: row({ id: i + 1 }) })).join("");
     expect(html.match(/data-gantt-row=/g)).toHaveLength(500);

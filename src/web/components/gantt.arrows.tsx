@@ -1,6 +1,6 @@
 // The "waits for" lines of one group of Gantt lines: an elbow from the end of the awaited bar to the start of the waiting one.
 // The svg and its mask come first, beside the rows they join, so every row (bar and sticky table) paints over them.
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { TimelineBar } from "../../tasks/timeline.types.ts";
 import { cn } from "@/lib/cn.ts";
 import { shapeOf } from "@/lib/gantt.bar.ts";
@@ -21,7 +21,7 @@ interface ArrowsProps {
 }
 
 /** `quiet`: nothing is waiting any more, as the awaited task is done or the waiting one is closed. */
-export interface Arrow { key: string; line: string; head: string; quiet: boolean }
+export interface Arrow { key: string; ends: [number, number]; line: string; head: string; quiet: boolean }
 
 /** `middles`: how far down each drawn row's middle is. Each pair is looked at once, so a loop of waits is just two lines. */
 export function arrowsOf({ bars, now, from, unit }: ArrowsProps, middles: ReadonlyMap<number, number>): Arrow[] {
@@ -38,8 +38,32 @@ export function arrowsOf({ bars, now, from, unit }: ArrowsProps, middles: Readon
     const turn = x2 - x1 >= 2 * STUB_PX
       ? `H ${out} V ${y2}`
       : `H ${out} V ${y2 > y1 ? y2 - BACK_PX : y2 + BACK_PX} H ${x2 - STUB_PX} V ${y2}`;
-    return [{ key: `${id}-${bar.id}`, line: `M ${x1} ${y1} ${turn} H ${x2}`, head: `M ${x2} ${y2} l -5 -3 v 6 z`, quiet: before.status === "done" || bar.closedAt !== null }];
+    return [{ key: `${id}-${bar.id}`, ends: [id, bar.id], line: `M ${x1} ${y1} ${turn} H ${x2}`, head: `M ${x2} ${y2} l -5 -3 v 6 z`, quiet: before.status === "done" || bar.closedAt !== null }];
   }));
+}
+
+/** The row under the pointer, else the one holding keyboard focus. Heard on the group, so no row draws again. */
+function usePickedRow(layer: { current: SVGSVGElement | null }, drawn: boolean): number | null {
+  const [over, setOver] = useState<number | null>(null);
+  const [focused, setFocused] = useState<number | null>(null);
+  useEffect(() => {
+    const group = layer.current?.parentNode;
+    if (!group) return;
+    const rowOf = (e: Event) => {
+      const id = (e.target as Element).closest("[data-gantt-row]")?.getAttribute("data-gantt-row");
+      return id ? Number(id) : null;
+    };
+    const heard: Record<string, (e: Event) => void> = {
+      pointerover: (e) => setOver(rowOf(e)),
+      pointerleave: () => setOver(null),
+      // A mouse press focuses too; only focus the browser shows counts.
+      focusin: (e) => setFocused((e.target as Element).matches(":focus-visible") ? rowOf(e) : null),
+      focusout: () => setFocused(null),
+    };
+    for (const [type, hear] of Object.entries(heard)) group.addEventListener(type, hear);
+    return () => { for (const [type, hear] of Object.entries(heard)) group.removeEventListener(type, hear); };
+  }, [layer, drawn]);
+  return over ?? focused;
 }
 
 export function GanttArrows(props: ArrowsProps) {
@@ -51,16 +75,26 @@ export function GanttArrows(props: ArrowsProps) {
     const rows = (svg.current?.parentNode as HTMLElement | null | undefined)?.querySelectorAll<HTMLElement>("[data-gantt-row]");
     if (rows) setMeasured(JSON.stringify([...rows].map((r) => [Number(r.getAttribute("data-gantt-row")), r.offsetTop + r.offsetHeight / 2])));
   });
+  const picked = usePickedRow(svg, linked);
   if (!linked) return null;
+  const arrows = arrowsOf(props, new Map(JSON.parse(measured) as [number, number][]));
+  const own = (a: Arrow) => picked !== null && a.ends.includes(picked);
+  // A row without lines of its own fades nothing.
+  const some = arrows.some(own);
   return (
     <>
       <svg ref={svg} data-gantt-arrows aria-hidden className="pointer-events-none absolute top-0 left-(--gantt-w) h-full w-(--gantt-cal)">
-        {arrowsOf(props, new Map(JSON.parse(measured) as [number, number][])).map((a) => (
-          <g key={a.key} data-arrow={a.key} data-quiet={a.quiet || undefined} className={cn(a.quiet ? "text-muted-foreground/45" : "text-foreground/75")}>
-            <path d={a.line} fill="none" stroke="currentColor" strokeWidth={a.quiet ? 1 : 1.5} />
-            <path d={a.head} fill="currentColor" />
-          </g>
-        ))}
+        {arrows.map((a) => {
+          const mine = own(a);
+          const faded = some && !mine;
+          return (
+            <g key={a.key} data-arrow={a.key} data-quiet={a.quiet || undefined} data-own={mine || undefined} data-faded={faded || undefined}
+              className={cn("motion-safe:transition-opacity", mine ? "text-foreground" : a.quiet ? "text-muted-foreground/45" : "text-foreground/75", faded && "opacity-20")}>
+              <path d={a.line} fill="none" stroke="currentColor" strokeWidth={mine ? 2 : a.quiet ? 1 : 1.5} />
+              <path d={a.head} fill="currentColor" />
+            </g>
+          );
+        })}
       </svg>
       {/* Lines scrolled under the table would show through the 1 px gaps between its cells: this covers them there. */}
       <div data-gantt-arrows-mask aria-hidden className="pointer-events-none absolute inset-0">

@@ -111,6 +111,38 @@ describe("GanttLines", () => {
     unmount();
   });
 
+  test("the hovered or keyboard-focused row's own lines stand out and the others fade", () => {
+    type Heard = Record<string, (e: object) => void>;
+    // The class under the element's, where the tiny page keeps its listeners' stubs.
+    const proto = Object.getPrototypeOf(Object.getPrototypeOf(tinyBox())) as { addEventListener: unknown };
+    const before = proto.addEventListener;
+    proto.addEventListener = function (this: { heard?: Heard }, type: string, hear: (e: object) => void) { (this.heard ??= {})[type] = hear; };
+    try {
+      const { draw, box, unmount } = mount();
+      draw([row(1), row(2, { waitsFor: [1] }), row(3), row(4, { waitsFor: [3] }), row(5)]);
+      // The effect that listens runs after the draw.
+      flushSync(() => {});
+      const group = walk(box as unknown as Node).find((n) => n.getAttribute?.("class") === "relative") as Node & { heard: Heard };
+      const at = (id: number, shown = true) => ({ target: { matches: () => shown, closest: () => ({ getAttribute: () => String(id) }) } });
+      const marked = (name: string) => walk(box as unknown as Node).filter((n) => n.getAttribute?.(name) != null).map((n) => n.getAttribute!("data-arrow"));
+      const after = (type: string, e: object = {}) => {
+        flushSync(() => group.heard[type]!(e));
+        return [marked("data-own"), marked("data-faded")];
+      };
+
+      expect(after("pointerover", at(1))).toEqual([["1-2"], ["3-4"]]);
+      expect(after("pointerover", at(4))).toEqual([["3-4"], ["1-2"]]);
+      expect(after("pointerover", at(5))).toEqual([[], []]);
+      after("pointerleave");
+      expect(after("focusin", at(2))).toEqual([["1-2"], ["3-4"]]);
+      expect(after("focusout")).toEqual([[], []]);
+      expect(after("focusin", at(2, false))).toEqual([[], []]);
+      unmount();
+    } finally {
+      proto.addEventListener = before;
+    }
+  });
+
   test("without any waiting there is no layer at all", () => {
     const { draw, box, unmount } = mount();
     draw([row(1), row(2)]);
