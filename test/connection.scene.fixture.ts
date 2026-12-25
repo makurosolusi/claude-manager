@@ -1,5 +1,5 @@
 import type { ConnSwitchEvent } from "../src/claude/connections.types.ts";
-import { ConnectionFailover } from "../src/host/connection.failover.ts";
+import { ConnectionFailover, type ChatRefusals } from "../src/host/connection.failover.ts";
 import type { FailoverDeps, FailoverRegistry } from "../src/host/connection.types.ts";
 import type { ManagerRecord, TurnError } from "../src/host/host.types.ts";
 import type { MemPort } from "./connection.port.fixture.ts";
@@ -12,7 +12,7 @@ export const r401 = { type: "message", msgId: "x", text: "Invalid API key", tool
 /** A 429 whose announced delay is over the longest stay (RATE_STAY_MAX_MS): one the failover moves on. */
 export const r429 = { type: "retry", attempt: 2, max: 10, delayMs: 90_000, error: "rate_limit", status: 429 }; // test-only
 
-export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source?: "list" | "env" | "settings:project"; probe?: FailoverDeps["probe"]; extraAvoid?: FailoverDeps["extraAvoid"] } = {}) {
+export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source?: "list" | "env" | "settings:project"; probe?: FailoverDeps["probe"]; extraAvoid?: FailoverDeps["extraAvoid"]; chats?: ChatRefusals } = {}) {
   const clock = { t: T0 };
   const timers: { fn: () => void; at: number; live: boolean }[] = [];
   const recs: ManagerRecord[] = Array.from({ length: n }, (_, i) => ({
@@ -69,7 +69,7 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
   const announced: ConnSwitchEvent[] = [];
   const notes: string[] = [];
   const f = new ConnectionFailover({
-    registry, port, log: (l) => void notes.push(l), notify: (t) => void notes.push(t), announce: (e) => void announced.push(e), now: () => clock.t, random: () => 0.5, probe: o.probe, extraAvoid: o.extraAvoid,
+    registry, port, log: (l) => void notes.push(l), notify: (t) => void notes.push(t), announce: (e) => void announced.push(e), now: () => clock.t, random: () => 0.5, probe: o.probe, extraAvoid: o.extraAvoid, chats: o.chats,
     timers: { set: (fn, ms) => (timers.push({ fn, at: clock.t + ms, live: true }), timers.length - 1), clear: (h) => void (timers[h as number]!.live = false) },
   });
   const ev = (id: string, e: object) => f.onEvent({ type: "ev", managerId: id, ev: e });

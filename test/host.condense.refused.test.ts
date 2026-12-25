@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
-import { RATE_RESEND_WAITS_MS } from "../src/host/connection.failure.ts";
 import { ANSWER_ABOVE } from "../src/host/host.condense.turns.ts";
 import { tokenEntry } from "./connection.port.fixture.ts";
 import { chat as chatIn, dbs, restart as restartIn, type Chat, type Opts } from "./host.condense.fixture.ts";
@@ -92,13 +91,15 @@ describe("a refusal that cannot be about size", () => {
     expect(s.compacts()).toBe(1);
   }, 15_000);
 
-  test("a new chat refused on its first prompt is not moved, and the hand-over is not written twice", async () => {
+  test("a new chat he starts, refused on its first prompt, does not move on, and the hand-over is not written twice", async () => {
     const takeover = "[claude-manager] You are taking over. QUOTA";
     const s = await chat({ conns: one(), compact: "fail", takeover });
     await s.say("BIG");
     s.quota("tok-aa");
     await send(s, MSG);
-    const next = await s.until(() => s.rec().continuedIn, "the new chat");
+    await s.until(() => (s.fire(), s.log.some((l) => l.includes("is kept and goes with the next one")) ? true : undefined), "the end");
+    await s.until(() => (s.reg.quietChild(s.id) || s.rec().pid === null ? true : undefined), "rest");
+    const { id: next } = await s.goOn(s.id);
     const rec = () => s.reg.list().find((m) => m.id === next)!;
     await s.until(() => (rec().pid === null && rec().resumeAt ? true : undefined), "the parked new chat");
     s.quota("tok-aa", false);
@@ -196,24 +197,42 @@ describe("a refusal that cannot be about size", () => {
     const token = s.rec().conn!.id === "a" ? "tok-aa" : "tok-bb";
     writeFileSync(`${s.file}.limit-${token}`, "");
     await s.reg.send(s.id, "LIMIT report", crypto.randomUUID(), "app");
-    const sends = RATE_RESEND_WAITS_MS.length + 2; // the first, the resends where it is, then one on the next connection
-    await s.until(() => (s.fire(), count(s, "LIMIT report") === sends && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the report on the next connection");
-    // The kept one goes ahead of the report each time it is sent, as with any next turn; it never takes the report's place.
-    expect([count(s, "LIMIT report"), count(s, MSG), s.reg.keepsRefused(s.id)]).toEqual([sends, before + sends, true]);
-    expect(s.log.some((l) => l.includes("resent its last turn on the next connection"))).toBe(true);
+    // The kept one goes ahead of the report and is refused there: the chat leaves that connection at once, the report with it.
+    await s.until(() => (s.fire(), count(s, "LIMIT report") === 2 && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the report on the next connection");
+    // It goes ahead as with any next turn; it never takes the report's place.
+    expect([count(s, "LIMIT report"), count(s, MSG), s.reg.keepsRefused(s.id)]).toEqual([2, before + 2, true]);
+    expect(s.rec().conn?.id).not.toBe(token.slice(-2, -1));
   }, 20_000);
 
-  test("helpers stopped by a refusal switch are named to the chat with the message", async () => {
+  // Above, the kept message is refused before any 429 and takes the chat away. Taken this time, the report alone is resent.
+  test("in a chat on no way of its own, a 429 after a kept message resends only the report, then moves", async () => {
+    const s = await chat({ conns: two() });
+    await s.say("hi");
+    s.quota("tok-aa");
+    s.quota("tok-bb");
+    await send(s, MSG);
+    await gaveUp(s);
+    await s.until(() => (s.fire(), s.reg.quietChild(s.id) || s.rec().pid === null ? true : undefined), "rest");
+    for (const id of ["a", "b"]) s.reg.forgetSizeRefusals(id);
+    const before = count(s, MSG);
+    const token = s.rec().conn!.id === "a" ? "tok-aa" : "tok-bb";
+    s.quota("tok-aa", false);
+    s.quota("tok-bb", false);
+    writeFileSync(`${s.file}.limit-${token}`, "");
+    await s.reg.send(s.id, "LIMIT report", crypto.randomUUID(), "app");
+    await s.until(() => (s.fire(), s.rec().conn?.id !== token.slice(-2, -1) && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the report on the next connection");
+    expect([count(s, "LIMIT report"), count(s, MSG), s.reg.keepsRefused(s.id)]).toEqual([5, before + 1, false]);
+  }, 20_000);
+
+  test("a helper stopped by a 429 switch is named to the chat", async () => {
     const s = await chat({ conns: two() });
     await send(s, "HELPER");
     await s.until(() => (s.rec().lastTurnOk ? true : undefined), "the turn that left a helper");
-    s.quota("tok-aa");
-    await send(s, MSG);
-    await delivered(s);
-    const sent = s.lines().slice(1);
-    expect(sent.filter((l) => l === MSG)).toHaveLength(2);
-    expect(sent.join("\n")).toContain("coder");
-  }, 15_000);
+    writeFileSync(`${s.file}.limit-tok-aa`, "");
+    await s.reg.send(s.id, "LIMIT report", crypto.randomUUID(), "app");
+    await s.until(() => (s.fire(), s.rec().conn?.id === "b" && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the next connection");
+    expect(s.lines().join("\n")).toContain("- coder:");
+  }, 20_000);
 
   test("an app turn that was never read is not shortened to the line about one above", async () => {
     const s = await chat({});

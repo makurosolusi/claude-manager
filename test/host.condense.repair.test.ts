@@ -27,7 +27,6 @@ const restart = (old: Chat, o: Omit<Opts, "home"> = {}) => restartIn(old, { home
 const send = (s: Chat, text: string, images: string[] = []) => s.reg.send(s.id, text, crypto.randomUUID(), "owner", images, "owner", { ownerTry: true });
 const good = (s: Chat) => s.until(() => (s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "a good turn");
 const count = (s: Chat, text: string) => s.lines().filter((l) => l === text).length;
-const noMove = () => Promise.reject(new Error("no room"));
 const LONG_ONE = `LONG ${"word ".repeat(4000)}THE END`;
 const begun = (s: Chat) => s.until(() => { const st = s.children[0]!.mapState; return st.quiet?.on && st.turn === st.quiet.uuid ? true : undefined; }, "the condensing to begin");
 /** Counts the interrupts the host sends to the chat's child; none reaches it. */
@@ -36,13 +35,20 @@ const interrupts = (s: Chat) => {
   s.children.at(-1)!.interrupt = async () => (n++, "ack");
   return () => n;
 };
-/** The `n`th failed round is over, and the time for the next one comes. */
-const round = async (s: Chat, text: string, n: number) => {
-  await s.logged(text, n);
-  await Bun.sleep(30);
-  await s.later(20);
+/** `n` times: the chat comes to rest and the time for the next try comes. */
+const rounds = async (s: Chat, n: number) => {
+  for (let i = 0; i < n; i++) {
+    await s.rest();
+    await Bun.sleep(30);
+    await s.later(20);
+  }
 };
-const FAILED = "looking after its refused message failed";
+/** Tries until the host gives the message up. */
+const toTheEnd = async (s: Chat) => {
+  for (let i = 0; i < 6 && !s.log.some((l) => l.includes("goes with the next one")); i++) await rounds(s, 1);
+  await s.logged("goes with the next one");
+  await s.rest();
+};
 
 describe("a refused message is never forgotten, cut or doubled", () => {
   test("a good turn that ran behind it does not make the host forget it", async () => {
@@ -57,15 +63,15 @@ describe("a refused message is never forgotten, cut or doubled", () => {
   }, 15_000);
 
   test("nor does a good automatic turn while it waits for a later try", async () => {
-    const s = await chat({ compact: "fail,ok", next: noMove });
+    const s = await chat({ compact: "fail,ok" });
     await send(s, "LONG please");
     await s.until(() => (s.rec().lastError?.message.includes("is kept") ? true : undefined), "the kept message");
     await s.reg.send(s.id, "a helper is done", "u-auto");
     await s.turnEnd("u-auto");
-    await s.later(20);
-    await s.until(() => (count(s, "LONG please") === 2 ? true : undefined), "the refused one again");
+    for (let i = 0; i < 3 && s.compacts() < 2; i++) await rounds(s, 1);
+    await s.until(() => (count(s, "LONG please") === 4 ? true : undefined), "the refused one again");
     await good(s);
-    expect(s.compacts()).toBe(2);
+    expect([s.compacts(), s.reg.keepsRefused(s.id)]).toEqual([2, false]);
   }, 15_000);
 
   test("a long one keeps every character when he writes meanwhile, and goes first, both as his own words", async () => {
@@ -80,13 +86,14 @@ describe("a refused message is never forgotten, cut or doubled", () => {
     expect(wasDelivered(s.id, "and more")).toBe(false);
   }, 15_000);
 
-  test("a long one with a picture goes on whole in the new chat", async () => {
+  test("a long one with a picture goes on whole in the new chat he starts", async () => {
     const s = await chat({ compact: "fail" });
     const picture = "00000000-0000-4000-8000-0000000000aa";
     mkdirSync(uploadsDir(), { recursive: true });
     writeFileSync(join(uploadsDir(), picture), Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64")); // test-only
     await send(s, LONG_ONE, [picture]);
-    const next = await s.until(() => s.rec().continuedIn, "the new chat");
+    await toTheEnd(s);
+    const { id: next } = await s.goOn(s.id);
     const again = await s.until(() => s.events.flatMap((e) => (e.type === "ev" && e.managerId === next && (e.ev as { type: string }).type === "user" ? [e.ev as { text: string; images?: unknown[] }] : []))[1], "his message there");
     expect([again.text.length, again.text.endsWith(LONG_ONE)]).toEqual([LONG_ONE.length, true]);
     expect(again.images).toHaveLength(1);
@@ -137,17 +144,20 @@ describe("a refused message is never forgotten, cut or doubled", () => {
   }, 15_000);
 
   test("a chat put to sleep while its message waits comes back for it by itself", async () => {
-    const s = await chat({ compact: "fail", next: noMove, workspace: true });
+    const s = await chat({ compact: "fail", workspace: true });
     await send(s, "LONG please");
-    await s.logged(FAILED);
+    await s.logged("condensing failed");
     await s.rest();
     await Bun.sleep(30);
     s.clock.t += 15 * MIN;
     expect(await s.reg.reapTick()).toEqual([s.id]);
     expect(s.rec().unread).toBeUndefined();
     s.env.FAKE_COMPACT = "ok";
-    await s.later(5);
-    await s.until(() => (count(s, "LONG please") === 2 ? true : undefined), "the refused one again");
+    for (let i = 0; i < 6 && s.compacts() < 2; i++) {
+      await s.later(20); // the chat sleeps again after a try: nothing to wait for but the send itself
+      await Bun.sleep(150);
+    }
+    await s.until(() => (count(s, "LONG please") === 4 ? true : undefined), "the refused one again");
     await good(s);
   }, 15_000);
 
@@ -162,23 +172,24 @@ describe("a refused message is never forgotten, cut or doubled", () => {
 });
 
 describe("the repair ends", () => {
-  test("a message that never fits: three rounds, and no paid condensing after that", async () => {
-    const s = await chat({ next: noMove, window: ENDLESS_WINDOW });
+  test("a message that never fits: a bounded number of tries, no paid condensing after that, and no new chat", async () => {
+    const s = await chat({ window: ENDLESS_WINDOW });
     await send(s, ENDLESS_BIG);
-    for (let i = 1; i <= 8; i++) await round(s, FAILED, Math.min(i, 3));
-    expect([s.compacts(), count(s, ENDLESS_BIG)]).toEqual([3, 4]);
+    await rounds(s, 8);
+    expect([s.compacts(), count(s, ENDLESS_BIG), s.reg.list().length]).toEqual([1, 4, 1]);
     expect(s.rec()).toMatchObject({ unread: { his: 1, said: ENDLESS_BIG.slice(0, 120) }, lastError: { next: "owner" } });
   }, 20_000);
 
-  test("one that fits nowhere ends in the new chat too, and makes no third one", async () => {
+  test("one that fits nowhere, moved on by him, ends there too and makes no third chat", async () => {
     const s = await chat({ window: ENDLESS_WINDOW });
     await send(s, ENDLESS_BIG);
-    const id = await s.until(() => s.rec().continuedIn, "the new chat");
-    for (let i = 1; i <= 6; i++) await round(s, "still too long in the new chat", Math.min(i, 3));
+    await toTheEnd(s);
+    const { id } = await s.goOn(s.id);
+    const next = verbs(s, id);
+    await rounds(next, 8);
     expect(s.reg.list()).toHaveLength(2);
-    expect(s.compacts()).toBe(4); // one in the old chat, three in the new one
-    expect(verbs(s, id).rec().unread).toMatchObject({ his: 1 });
-  }, 20_000);
+    expect(next.rec().unread).toMatchObject({ his: 1 });
+  }, 30_000);
 
   test("a chat is condensed at most so many times a day", async () => {
     const s = await chat();
@@ -255,8 +266,8 @@ describe("work is never interrupted", () => {
 });
 
 describe("Telegram", () => {
-  test.each([["ok", "LONG please"], ["ok", "WORKED on it"], ["fail", "MOVED please"]])("condensing %s: %s: it hears nothing of the repair and gets the answer", async (compact, text) => {
-    const s = await chat({ compact });
+  test.each(["LONG please", "WORKED on it"])("%s: it hears nothing of the repair and gets the answer", async (text) => {
+    const s = await chat();
     s.relay.track(s.id, "u-phone", text);
     await s.reg.send(s.id, text, "u-phone", "app", [], "owner", { ownerTry: true });
     await s.until(() => (s.phone.length ? true : undefined), "the answer");
@@ -265,14 +276,10 @@ describe("Telegram", () => {
   }, 15_000);
 
   test("it hears of the failure once, when the host gave up, and is asked nothing", async () => {
-    const s = await chat({ compact: "fail", next: noMove });
+    const s = await chat({ compact: "fail" });
     s.relay.track(s.id, "u-phone", "LONG please");
-    await s.reg.send(s.id, "LONG please", "u-phone", "app", [], "owner", { ownerTry: true });
-    await s.logged(FAILED, 1);
-    await round(s, FAILED, 1);
-    await round(s, FAILED, 2);
-    await s.logged(FAILED, 3);
-    await s.logged("goes with the next one");
+    await s.reg.send(s.id, "LONG please", "u-phone", "owner", [], "owner", { ownerTry: true });
+    await toTheEnd(s);
     expect(s.phone).toHaveLength(1);
     expect(s.phone[0]).toContain("tersimpan");
     expect(s.phone[0]).not.toMatch(/kirim ulang|Buka|dashboard/i);

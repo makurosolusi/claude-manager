@@ -8,6 +8,7 @@ import type { HostState } from "../src/host/host.types.ts";
 import { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { pausedNote } from "../src/web/lib/workspace.model.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
+import { clockAt } from "../src/web/lib/workspace.dock.read.ts";
 import { pidAlive } from "../src/storage/file.lock.owner.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -61,7 +62,7 @@ describe("host restart vs a chat with a running background worker", () => {
     const note = "Cut off by a restart · send a message to continue";
     expect(pausedNote(rec, false)).toBe(note);
     // Every suspended row ends with "since <local clock>" (managers.status.ts `since`).
-    const since = new Date(rec.exit!.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    const since = clockAt(Date.parse(rec.exit!.at));
     expect(managerStatus(rec, clock.t).reason).toBe(`${note} · since ${since}`);
     // next host boot: record is suspended, workers carried as stopped-by-host, never "running"
     const r2 = mk(saved!);

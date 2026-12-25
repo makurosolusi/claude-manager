@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { ListChecks } from "lucide-react";
 import { OVERVIEW_REFRESH_MS } from "../../board/board.types.ts";
 import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cardLabel } from "@/components/work.card.tsx";
+import { WORK_SAY } from "@/components/work.overview.page.words.ts";
 import { listRoots } from "@/lib/workspace.client.ts";
 import { listManagers, whyOf } from "@/lib/managers.client.ts";
 import { fetchNodes, fetchNodeStatus } from "@/lib/nodes.client.ts";
@@ -13,9 +14,6 @@ import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { mergeOverview, NO_BOARD, progressOf, type OverviewRow, type RemoteBoards } from "@/lib/work.overview.ts";
 
-
-/** What the Debt column counts, in the header's tooltip. */
-export const DEBT_HELP = "Work left open: reports nobody checked, work not pushed or released, skipped checks, TODOs left and questions waiting on you.";
 
 /** Every remote's managers from its status; one that cannot answer, or an older node, has `managers` undefined (its row says "—"). */
 async function loadRemotes(): Promise<RemoteBoards[]> {
@@ -51,36 +49,49 @@ export function OverviewTableRow({ row }: { row: OverviewRow }) {
   const card = b?.card ? cardLabel(b.card, b.debt, 0) : null;
   return (
     <tr className="border-t">
-      <Cell>{row.machine}</Cell>
+      <Cell>{row.remote ? row.machine : WORK_SAY().thisMachine}</Cell>
       <Cell className="font-medium">{row.href ? <a href={row.href} className="underline-offset-4 hover:underline">{row.name}</a> : row.name}</Cell>
       <Cell className="max-w-64 truncate">{b?.step ?? NO_BOARD}</Cell>
       <Cell className="tabular-nums">{progressOf(b)}</Cell>
-      <Cell>{b?.stalled ? <ToneBadge tone="danger">stalled</ToneBadge> : NO_BOARD}</Cell>
+      <Cell>{b?.stalled ? <ToneBadge tone="danger">{WORK_SAY().stalledBadge}</ToneBadge> : NO_BOARD}</Cell>
       <Cell className="tabular-nums">{b ? b.debt : NO_BOARD}</Cell>
       <Cell>{card ? <ToneBadge tone={card.tone}>{card.title}</ToneBadge> : NO_BOARD}</Cell>
     </tr>
   );
 }
 
+/** The overview's table: one row per manager under the column names. */
+export function OverviewTable({ rows }: { rows: readonly OverviewRow[] }) {
+  const t = WORK_SAY();
+  const Head = ({ children }: { children: React.ReactNode }) => <th scope="col" className="px-3 py-2 font-medium">{children}</th>;
+  return (
+    <div className="overflow-x-auto rounded-md border">
+      <table className="w-full text-sm">
+        <thead className="text-left text-xs text-muted-foreground">
+          <tr>
+            <Head>{t.machine}</Head><Head>{t.manager}</Head><Head>{t.step}</Head><Head>{t.done}</Head><Head>{t.stalled}</Head>
+            <Head><Tooltip content={t.debtHelp}><span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4 focus-ring">{t.debt}</span></Tooltip></Head>
+            <Head>{t.card}</Head>
+          </tr>
+        </thead>
+        <tbody>{rows.map((r) => <OverviewTableRow key={r.key} row={r} />)}</tbody>
+      </table>
+    </div>
+  );
+}
+
 /** `#/managers/work`: what every manager on every machine is doing, in one table. */
 export function WorkOverviewPage() {
   const { rows, error, loading } = useOverview();
-  const body = useMemo(() => rows.map((r) => <OverviewTableRow key={r.key} row={r} />), [rows]);
+  const t = WORK_SAY();
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Work overview" icon={ListChecks} description="What each manager is doing now, on this machine and on your remotes." tabs={<ViewSwitch active="work" />} />
+      <PageHeader title={t.title} icon={ListChecks} description={t.description} tabs={<ViewSwitch active="work" />} />
       <div id={`${VIEW_TABS}-panel-work`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-work`} className="flex flex-col gap-3">
-        {error && <p role="alert" className="text-sm text-tone-danger-fg">Could not read the managers: {error}</p>}
-        {loading && !rows.length && <p role="status" className="text-sm text-muted-foreground">Loading…</p>}
-        {!loading && !error && rows.length === 0 && <p className="text-sm text-muted-foreground">No managers are running.</p>}
-        {rows.length > 0 && (
-          <div className="overflow-x-auto rounded-md border">
-            <table className="w-full text-sm">
-              <thead className="text-left text-xs text-muted-foreground"><tr>{["Machine", "Manager", "Step", "Done", "Stalled", "Debt", "Card"].map((h) => <th key={h} scope="col" className="px-3 py-2 font-medium">{h === "Debt" ? <Tooltip content={DEBT_HELP}><span tabIndex={0} className="cursor-help underline decoration-dotted underline-offset-4 focus-ring">Debt</span></Tooltip> : h}</th>)}</tr></thead>
-              <tbody>{body}</tbody>
-            </table>
-          </div>
-        )}
+        {error && <p role="alert" className="text-sm text-tone-danger-fg">{t.loadFailed(error)}</p>}
+        {loading && !rows.length && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
+        {!loading && !error && rows.length === 0 && <p className="text-sm text-muted-foreground">{t.none}</p>}
+        {rows.length > 0 && <OverviewTable rows={rows} />}
       </div>
     </div>
   );

@@ -29,8 +29,8 @@ export interface ParkingDeps {
   check?: (entry: ConnEntry) => Promise<boolean>;
   /** The failover's pick hook (a usable pick ends an all-out spell). */
   usable: (pick: ConnPick) => ConnPick;
-  /** Entry ids parked chat `id` may not resume on (the failover's model-access blocks); none when absent. */
-  avoid?: (id: string) => readonly string[];
+  /** Parked chat `id`'s own pick (the failover's: its model-access blocks, its size refusals). */
+  pick: (id: string, o: { fromTop: boolean }) => ConnPick;
   /** Resumes `jobs` on `entry`; `owner` = released by the owner's fix or pick, not by the timer. */
   resume: (jobs: ParkJob[], entry: ConnEntry, owner: boolean, heal: boolean) => void;
 }
@@ -116,8 +116,7 @@ export class ChatParking {
     this.timer = null;
     if (this.disposed || !this.waiting.size) return 0;
     // Each chat's own pick: one blocked on an entry (no access to its model there) waits for another, never resumes on it.
-    const at = new Date(this.d.now());
-    const picks = [...this.waiting.values()].map((job) => ({ job, pick: this.d.usable(this.d.port.pick(at, { fromTop: !owner, avoid: this.d.avoid?.(job.id) })) }));
+    const picks = [...this.waiting.values()].map((job) => ({ job, pick: this.d.usable(this.d.pick(job.id, { fromTop: !owner })) }));
     const entry = picks.find((p) => p.pick.entry)?.pick.entry;
     if (!entry) {
       this.arm(picks.map((p) => p.pick.waitUntil).filter((u): u is string => !!u).sort()[0] ?? this.nextRecheck());
@@ -157,8 +156,8 @@ export class ChatParking {
    */
   private async timed(): Promise<void> {
     this.idleLooks++; // the next look waits longer, unless this one resumes chats (`release` resets it)
-    const at = new Date(this.d.now()); // the check goes to an entry a parked chat may use, never one it is blocked on
-    const entry = this.d.check ? [...this.waiting.keys()].map((id) => this.d.port.pick(at, { fromTop: true, avoid: this.d.avoid?.(id) }).entry).find((e) => e) ?? null : null;
+    // the check goes to an entry a parked chat may use, never one it is blocked on
+    const entry = this.d.check ? [...this.waiting.keys()].map((id) => this.d.pick(id, { fromTop: true }).entry).find((e) => e) ?? null : null;
     if (entry && !(await this.d.check!(entry))) {
       if (!this.disposed && this.timer === null && this.waiting.size) this.arm(this.nextRecheck());
       return;

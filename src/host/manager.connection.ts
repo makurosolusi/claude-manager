@@ -1,4 +1,4 @@
-import type { ConnApi, ConnEntry, ConnSource, ConnStamp } from "../claude/connections.types.ts";
+import type { ConnApi, ConnEntry, ConnPick, ConnSource, ConnStamp } from "../claude/connections.types.ts";
 import { CliError } from "../cli.error.ts";
 import { withChatWindow } from "../gateway/gateway.env.ts";
 import { routed } from "../gateway/gateway.server.ts";
@@ -10,6 +10,7 @@ import type { ImageBlock } from "./chat.attachments.ts";
 import type { UiEvent } from "./chat.events.ts";
 import { avoidWithoutVision, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import type { Env, ConnectionsPort } from "./connections.port.ts";
+import type { PickOptions } from "../claude/connections.pick.ts";
 import type { ManagerRecord, ManagerStatus, TurnError } from "./host.types.ts";
 import { RegistryCondense } from "./host.condense.ts";
 import type { LiveChild as Live, ModLaunch, TermLive } from "./manager.types.ts";
@@ -32,6 +33,8 @@ export interface LastTurn {
 /** Settings env names that route or sign requests: one of them in a settings file overrides the picked connection. */
 const OVERRIDE_NAMES = new Set(["ANTHROPIC_AUTH_TOKEN", "ANTHROPIC_API_KEY", "ANTHROPIC_BASE_URL"]);
 const RESTARTED_TEXT = "Restarted to use the current Claude connection";
+/** How long a chat stays off an entry that refused its size. */
+const SIZE_REFUSAL_MS = 24 * 60 * 60_000;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 /** The entry's real API type (missing reads as Anthropic). */
 const apiOf = (e: ConnEntry): ConnApi => e.api ?? "anthropic";
@@ -90,6 +93,99 @@ export abstract class RegistryConnection extends RegistryCondense {
     }
   }
 
+  /** True while a stored choice of an entry still counts: listed with the same token, not a day old. */
+  private counts(r: { entry: string; fp: string | null; at: string }): boolean {
+    const port = this.connections!;
+    return this.now().getTime() - Date.parse(r.at) < SIZE_REFUSAL_MS && port.list().entries.some((e) => e.id === r.entry && port.fp(e) === r.fp);
+  }
+
+  /** The entries that refused `rec`'s size and still count. Oldest first. */
+  private sizeRefusedRec(rec: ManagerRecord): string[] {
+    if (!this.connections || !rec.sizeRefused?.length) return [];
+    return rec.sizeRefused.filter((r) => this.counts(r)).map((r) => r.entry);
+  }
+
+  /**
+   * The one pick for `rec`'s chat, with `o.avoid` and vision on top. While it stays off a refusing entry, the target the
+   * failover chose (`ownPick`) goes first, also a refusing one it went back to. Never a stuck chat: with no entry left, the
+   * oldest refusals stop counting first, so the latest one stays avoided as long as another entry is usable.
+   */
+  private chatPick(rec: ManagerRecord, o: PickOptions = {}): ConnPick {
+    const port = this.connections!;
+    const now = this.now();
+    const base = [...(this.visionAvoidRec(rec) ?? []), ...(o.avoid ?? [])];
+    let size: string[] = [];
+    try {
+      size = this.sizeRefusedRec(rec);
+      const own = size.length && rec.ownPick && this.counts(rec.ownPick) ? rec.ownPick.entry : null;
+      if (own) {
+        const others = port.list().entries.filter((e) => e.id !== own).map((e) => e.id);
+        const pick = port.pick(now, { ...o, tryExhausted: false, avoid: [...base, ...others] }); // used up: any healthy one goes first
+        if (pick.entry?.id === own) return pick;
+      }
+      while (size.length && !port.pick(now, { ...o, tryExhausted: false, avoid: [...base, ...size] }).entry) size.shift();
+    } catch (err) {
+      this.log(`manager ${rec.id}: size refusal check failed, ignoring it: ${msg(err)}`);
+      size = [];
+    }
+    return port.pick(now, { ...o, avoid: [...base, ...size] });
+  }
+
+  /** `chatPick` for the failover; undefined without a list or such a chat. */
+  pickFor(id: string, o?: PickOptions): ConnPick | undefined {
+    const rec = this.state.managers.find((m) => m.id === id);
+    return this.connections && rec ? this.chatPick(rec, o) : undefined;
+  }
+
+  /** The failover chose `entry` for `id` alone; null: it follows the current pick again. */
+  notePick(id: string, entry: ConnEntry | null): void {
+    const port = this.connections;
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!port || !rec || (!entry && !rec.ownPick)) return;
+    if (entry) rec.ownPick = { entry: entry.id, fp: port.fp(entry), at: this.now().toISOString() };
+    else delete rec.ownPick;
+    this.persist();
+  }
+
+  /** `entry` refused `id`'s size: this chat alone stays off it, and off every entry on the same token and address. */
+  noteSizeRefusal(id: string, entry: ConnEntry): void {
+    const port = this.connections;
+    const rec = this.state.managers.find((m) => m.id === id);
+    if (!port || !rec) return;
+    const same = port.list().entries.filter((e) => port.fp(e) === port.fp(entry) && e.baseUrl === entry.baseUrl);
+    const at = this.now().toISOString();
+    const older = (rec.sizeRefused ?? []).filter((r) => !same.some((e) => e.id === r.entry));
+    rec.sizeRefused = [...older, ...same.map((e) => ({ entry: e.id, fp: port.fp(e), at }))];
+    this.persist();
+  }
+
+  /** True while `id` stays off an entry that refused its size. */
+  detoured(id: string): boolean {
+    const rec = this.state.managers.find((m) => m.id === id);
+    return !!rec && this.sizeRefusedRec(rec).length > 0;
+  }
+
+  /** The owner picked a connection: every chat follows it, not a target of its own. `before` (ISO): only targets older than that pick. */
+  dropOwnPicks(before?: string): void {
+    const old = this.state.managers.filter((m) => m.ownPick && (!before || m.ownPick.at < before));
+    for (const rec of old) delete rec.ownPick;
+    if (old.length) this.persist();
+  }
+
+  /** The owner picked or tested `entryId`: every chat may use it again. `before` (ISO): only refusals older than that pick. */
+  forgetSizeRefusals(entryId: string, before?: string): void {
+    let changed = false;
+    for (const rec of this.state.managers) {
+      const gone = (r: { entry: string; at: string }) => r.entry === entryId && (!before || r.at < before);
+      if (!rec.sizeRefused?.some(gone)) continue;
+      rec.sizeRefused = rec.sizeRefused.filter((r) => !gone(r));
+      if (!rec.sizeRefused.length) delete rec.sizeRefused;
+      delete rec.ownPick;
+      changed = true;
+    }
+    if (changed) this.persist();
+  }
+
   /** The wiring's answer: the failover still has a send to make for `id`, which later messages wait behind. */
   owesTurn: (id: string) => boolean = () => false;
 
@@ -107,8 +203,7 @@ export abstract class RegistryConnection extends RegistryCondense {
     const port = this.connections;
     const rec = this.state.managers.find((m) => m.id === id);
     if (!port || !rec || !port.list().entries.length) return true;
-    const avoid = this.visionAvoidRec(rec);
-    return !!port.pick(this.now(), avoid ? { avoid } : undefined).entry;
+    return !!this.chatPick(rec).entry;
   }
 
   /** Nothing can be sent to `id` now: its child's connection is paused, or it has none and needs a spawn that would find none. */
@@ -137,11 +232,10 @@ export abstract class RegistryConnection extends RegistryCondense {
     const port = this.connections;
     const rec = this.state.managers.find((m) => m.id === id);
     if (!port || !rec || this.childRunning(id) || !port.list().entries.some((e) => e.paused)) return false;
-    const avoid = this.visionAvoidRec(rec);
-    return !port.pick(this.now(), { tryExhausted: true, ...(avoid ? { avoid } : {}) }).entry;
+    return !this.chatPick(rec, { tryExhausted: true }).entry;
   }
 
-  /** Entry ids a chat must not switch to now (its vision avoid); the failover merges this with its model blocks. */
+  /** Entry ids a chat must not switch to now (vision caps); the failover merges this with its model blocks. */
   visionAvoid(id: string): string[] {
     const rec = this.state.managers.find((m) => m.id === id);
     if (!rec) return [];
@@ -174,8 +268,7 @@ export abstract class RegistryConnection extends RegistryCondense {
       return port.bare(env);
     }
     const owner = this.ownerTries.has(rec.id);
-    const avoid = this.visionAvoidRec(rec);
-    const pick = port.pick(this.now(), { ...(owner ? { tryExhausted: true } : {}), ...(avoid ? { avoid } : {}) });
+    const pick = this.chatPick(rec, owner ? { tryExhausted: true } : {});
     if (!pick.entry) throw noConnectionError(pick.waitUntil, port.list().entries.some((x) => x.paused));
     const e = pick.entry;
     if (owner && port.health(e, this.now()).status === "exhausted") this.log(`manager ${rec.id}: every connection is marked exhausted; trying ${e.name} for the owner's message`);
@@ -226,8 +319,7 @@ export abstract class RegistryConnection extends RegistryCondense {
     if (!port || !c || c.source.startsWith("settings:")) return false;
     try {
       if (!port.list().entries.length) return c.id !== null;
-      const avoid = this.visionAvoidRec(rec);
-      const next = port.pick(this.now(), avoid ? { avoid } : undefined).entry;
+      const next = this.chatPick(rec).entry;
       return next !== null && (next.id !== c.id || port.fp(next) !== c.fp || apiOf(next) !== (c.api ?? "anthropic") || routed(next) !== stampRouted(c) || (stampRouted(c) && !!c.gw && c.gw !== port.env({}, next).ANTHROPIC_BASE_URL));
     } catch (err) {
       this.log(`manager ${rec.id}: connection check failed, keeping the child: ${msg(err)}`);

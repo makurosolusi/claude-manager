@@ -13,6 +13,9 @@ import { SHELL_ICON } from "@/lib/icon.map.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
 import { showCrumbs, showRange } from "@/lib/shell.routes.ts";
 import { Z } from "@/lib/layers.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ openMenu: "Open menu" }, { openMenu: "Buka menu" });
 
 interface Props { route: Route; range: Range; meta: SyncMeta | undefined; dataVersion: number; menuOpen: boolean; onMenu: () => void; onSearch: () => void }
 
@@ -22,7 +25,7 @@ export function Topbar({ route, range, meta, dataVersion, menuOpen, onMenu, onSe
     <header className={`sticky top-0 ${Z.sticky} flex h-12 shrink-0 items-center gap-2 border-b bg-background/80 px-4 backdrop-blur max-[22.5rem]:gap-1 max-[22.5rem]:px-2 sm:px-6`}>
       <button
         type="button"
-        aria-label="Open menu"
+        aria-label={SAY().openMenu}
         aria-expanded={menuOpen}
         onClick={onMenu}
         className="relative -ml-2 inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring lg:hidden"

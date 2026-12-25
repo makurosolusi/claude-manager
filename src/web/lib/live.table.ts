@@ -1,5 +1,6 @@
 import type { LiveSession } from "../../server/dashboard.types.ts";
 import { FAMILIES, SESSION_STATUSES } from "../../server/dashboard.types.ts";
+import { LIVE_SAY } from "@/components/live.page.words.ts";
 import { CONTEXT_DANGER_PCT, CONTEXT_WARN_PCT, contextLevel, type ContextLevel } from "@/lib/context.level.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { modelFamily } from "@/lib/model.tier.ts";
@@ -16,12 +17,9 @@ export const GROUP_LEVEL = "level";
 const LEVELS: readonly ContextLevel[] = ["ok", "warn", "danger"];
 const PCT_FULL = 100;
 
-/** Human label per context level, built from the shared thresholds. */
-export const LEVEL_LABEL: Record<ContextLevel, string> = {
-  ok: `Under ${CONTEXT_WARN_PCT}%`,
-  warn: `${CONTEXT_WARN_PCT}–${CONTEXT_DANGER_PCT - 1}%`,
-  danger: `${CONTEXT_DANGER_PCT}%+`,
-};
+/** Human label per context level, built from the shared thresholds; in the language in use, so call it while drawing. */
+export const levelLabel = (level: ContextLevel): string =>
+  ({ ok: LIVE_SAY().under(CONTEXT_WARN_PCT), warn: `${CONTEXT_WARN_PCT}–${CONTEXT_DANGER_PCT - 1}%`, danger: `${CONTEXT_DANGER_PCT}%+` })[level];
 
 /** URL spec of the Live table: default order is fullest context first. */
 export const LIVE_SPEC: TableSpec = {

@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import type { OutsideSession } from "../../managers/outside.sessions.ts";
+import { LIVE_SAY } from "@/components/live.page.words.ts";
 import { FailurePanel } from "@/components/managers.failure.tsx";
 import { OtherSessions, type OtherRow } from "@/components/managers.others.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -44,7 +45,7 @@ export function ContinueCell({ id, outside: x }: { id: string; outside: Outside 
   const act = continueOf(o);
   return (
     <Button size="sm" variant="outline" disabled={busy} title={act.help} onClick={(e) => { e.stopPropagation(); void x.cont.run(o); }} className="max-sm:min-h-11">
-      {busy ? "Working…" : act.label}
+      {busy ? LIVE_SAY().working : act.label}
     </Button>
   );
 }

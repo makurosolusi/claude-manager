@@ -186,14 +186,14 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const tidyAct: Act = (what, run, then) => { setHeaderFailure(null); void settle(run, { onChanged: recents.reload, then, onFail: (e) => setHeaderFailure(SAY().couldnt(what, whyOf(e))) }); };
   const tidy = useChatCleanup(tidyAct, { root: root?.id, chatId: chat, onChanged: recents.reload, fail: setHeaderFailure, leave: () => { location.hash = workspaceHref(root?.id); } });
   const { doc: sidebar, apply } = useSidebarDoc();
+  // Clicked while it works, the host refuses and its reason shows above the chat.
+  const onNext = writable && live?.mode === "chat" ? () => headerAct(SAY().nextWhat, () => handOver(live).then((id) => { refreshInbox(); location.hash = workspaceHref(root?.id, id); }), recents.reload) : undefined;
   const chatMenu = (): ComponentProps<typeof WorkspaceFrame>["chat"] => {
     if (!chat || termId || requestsTab || !chatActionsShown(place)) return undefined;
     const details = managerHash(chat);
     if (!live) return { details };
     const onDetails = () => setDetailsOf(chat);
     if (!writable) return { details, onDetails };
-    // Clicked while it works, the host refuses and its reason shows above the chat.
-    const onNext = live.mode === "chat" ? () => headerAct(SAY().nextWhat, () => handOver(live).then((id) => { refreshInbox(); location.hash = workspaceHref(root?.id, id); }), recents.reload) : undefined;
     if (central) return { details, onDetails, onNext };
     const block = deleteBlock({ status: isWorking(live) ? "working" : live.status });
     const pick: ChatPick = { id: live.id, live: true, sessionId: live.sessionId ?? live.id, title: chatTitle(live), name: live.name, busy: !!block };
@@ -226,7 +226,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
   else if (chat && wantsReopen(params) && recents.fresh && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} onNext={onNext} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">{SAY().empty}</h2>

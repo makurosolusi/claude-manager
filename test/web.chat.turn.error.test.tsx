@@ -35,6 +35,17 @@ describe("TurnErrorLine", () => {
     expect(renderToStaticMarkup(<TurnErrorLine error={err({ class: "interrupted", next: "ignore" })} />)).toContain('role="status"');
   });
 
+  test("a message the app gave up sending is said to be kept, with one button for a new chat", () => {
+    const given = err({ class: "context", next: "owner", raw: undefined });
+    const html = renderToStaticMarkup(<TurnErrorLine error={given} onNext={() => undefined} />);
+    expect(html).toContain("It is kept and goes with your next one.");
+    expect(html.match(/<button/g)).toHaveLength(1);
+    expect(html).toContain("Go on in a new chat");
+    expect(renderToStaticMarkup(<TurnErrorLine error={given} />)).not.toContain("<button");
+    // Still being tried: no button yet.
+    expect(renderToStaticMarkup(<TurnErrorLine error={err({ class: "context", next: "ignore", raw: undefined })} onNext={() => undefined} />)).not.toContain("<button");
+  });
+
   test("no raw text: no Details; a connection switch keeps its own line", () => {
     expect(renderToStaticMarkup(<TurnErrorLine error={err({ raw: undefined })} />)).not.toContain("<details");
     expect(renderToStaticMarkup(<TurnErrorLine error={err({ retrying: true })} />)).toContain("Switching connection…");

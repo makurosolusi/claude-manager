@@ -1,4 +1,5 @@
 import type { ManagerRecord } from "../../host/host.types.ts";
+import type { HealthItem } from "../../server/managers.types.ts";
 import { words } from "../../lang/lang.ts";
 import { fmtInt } from "./format.ts";
 import type { RowStatus, StatusKey } from "./managers.status.ts";
@@ -16,15 +17,21 @@ export interface RowActions {
 const LIVE: readonly StatusKey[] = ["starting", "working", "needs_you", "stuck"];
 const CRASH: readonly StatusKey[] = ["crashed", "crash-loop"];
 
-/** Menu actions for a row by state (docs/ux.md): Open or Resume leads, Forget is always last and apart. */
-export function actionsFor(m: Pick<ManagerRecord, "pinned" | "exit">, s: Pick<RowStatus, "key">): RowActions {
+/**
+ * Menu actions for a row by state (docs/ux.md): Open or Resume leads, Forget is always last and apart. A down row follows its health
+ * warning's recovery (`warn`), so menu and row button agree: Restore only with a vault copy, else Start fresh.
+ */
+export function actionsFor(m: Pick<ManagerRecord, "pinned" | "exit">, s: Pick<RowStatus, "key">, warn?: Pick<HealthItem, "primaryAction">): RowActions {
   const pin: ActionId = m.pinned ? "undefault" : "default";
   if (s.key === "folder-missing") return { primary: "forget", others: [], danger: [] };
-  if (CRASH.includes(s.key)) return { primary: m.exit?.reason === "missing-transcript" ? "restore" : "resume", others: ["fresh", "open"], danger: ["forget"] };
-  if (s.key === "ended") return { primary: "resume", others: ["open"], danger: ["forget"] };
   if (LIVE.includes(s.key)) return { primary: "open", others: ["stop", "rename", pin, "model"], danger: ["forget"] };
   if (s.key === "idle") return { primary: "open", others: ["stop", "rename", pin, "model", "mode"], danger: ["forget"] };
-  return { primary: "resume", others: ["open", "rename", pin, "model", "mode"], danger: ["forget"] };
+  const how = warn?.primaryAction.verb === "recover" ? warn.primaryAction.args.how : undefined;
+  const primary: ActionId = how === "vault" ? "restore" : how === "brain" || m.exit?.reason === "missing-transcript" ? "fresh" : "resume";
+  if (s.key === "ended") return { primary, others: ["open"], danger: ["forget"] };
+  const others: ActionId[] = ["open", "rename", pin, "model", "mode"];
+  if (CRASH.includes(s.key) && primary !== "fresh") others.push("fresh");
+  return { primary, others, danger: ["forget"] };
 }
 
 /** Stopping asks first when it would cut a turn or running workers short; an idle manager stops at once. */
@@ -49,7 +56,7 @@ const SAY = words(
       ? `Giliran saat ini berakhir dan ${fmtInt(n)} pembantu yang berjalan ikut berhenti. Anda bisa melanjutkannya nanti.`
       : "Giliran saat ini berakhir. Anda bisa melanjutkannya nanti."),
     forgetTitle: "Lupakan manager ini?",
-    forgetBody: "Menghentikannya bila sedang berjalan dan menghapusnya dari daftar ini, beserta pengaturan bawaan proyek dan izin sementara yang pernah diberikannya. Percakapannya tetap ada di Sessions, dan keputusan serta ingatan proyeknya disimpan.",
+    forgetBody: "Menghentikannya bila sedang berjalan dan menghapusnya dari daftar ini, beserta pengaturan bawaan proyek dan izin sementara yang pernah diberikannya. Percakapannya tetap ada di Sesi, dan keputusan serta ingatan proyeknya disimpan.",
     forgetLabel: "Lupakan manager", stopTitle: "Hentikan manager ini?", stopLabel: "Hentikan manager",
   },
 );

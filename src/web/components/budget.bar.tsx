@@ -4,7 +4,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, levelNote, OVERRIDE_LABEL, todayText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
+import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, levelNote, overrideLabel, todayText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
 
 interface Props {
   budget: BudgetCtl;
@@ -29,7 +29,7 @@ export function BudgetBar({ budget: b, readOnly, managerId, className }: Props) 
       </span>
       {note && <ToneBadge tone={tone} icon={isPaused(level) ? CircleAlert : Leaf}>{note}</ToneBadge>}
       {isPaused(level) && !readOnly && (
-        <Button size="sm" variant="outline" disabled={b.busy} onClick={b.onOverride} className="max-sm:min-h-11">{OVERRIDE_LABEL}</Button>
+        <Button size="sm" variant="outline" disabled={b.busy} onClick={b.onOverride} className="max-sm:min-h-11">{overrideLabel()}</Button>
       )}
       <a
         href={hashHref(BUDGET_ROUTE)}

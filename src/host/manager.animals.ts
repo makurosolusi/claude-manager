@@ -8,8 +8,9 @@ import type { ManagerRecord } from "./manager.record.ts";
 
 export interface Animal { id: string; emoji: string; hue: number }
 
+const CALL_NAME_MAX = 24;
 /** Call names: a lowercase letter, then 1-23 of a-z, 0-9 or "-". */
-export const CALL_NAME_RE = /^[a-z][a-z0-9-]{1,23}$/;
+export const CALL_NAME_RE = new RegExp(`^[a-z][a-z0-9-]{1,${CALL_NAME_MAX - 1}}$`);
 /** Hue step that spreads neighbours in the pool around the colour wheel (the golden angle). */
 const HUE_STEP = 137;
 const HUE_MAX = 360;
@@ -87,9 +88,18 @@ export function backfillCallNames(managers: ManagerRecord[], style: NameStyle = 
   return n;
 }
 
+/** The call name of the chat that had `name` before: "<name>-old", "-old-2", ..., cut so it stays a valid call name. */
+function earlierCall(name: string, taken: ReadonlySet<string>): string {
+  for (let n = 1; ; n++) {
+    const tail = n === 1 ? "-old" : `-old-${n}`;
+    const call = `${name.slice(0, CALL_NAME_MAX - tail.length).replace(/-+$/, "")}${tail}`;
+    if (!taken.has(call)) return call;
+  }
+}
+
 /**
  * The owner's rename: `name` (validated, device-unique, else 409) or null for a new animal. With `donor` (the record a
- * fresh session replaces) `rec` takes the donor's name and animal, and the donor gets a new one.
+ * fresh session replaces) `rec` takes the donor's name and animal, and the donor keeps the face under "<name>-old".
  */
 export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord[], name: string | null, donor?: ManagerRecord, style: NameStyle = "en"): void {
   if (name === null) return assignCallName(rec, managers, style);
@@ -100,7 +110,8 @@ export function setCallName(rec: ManagerRecord, managers: readonly ManagerRecord
   rec.callNameSource = donor?.callNameSource ?? "owner";
   rec.animal = donor?.animal ?? rec.animal ?? pickAnimal(rec.id).id;
   if (donor) {
-    delete donor.callName;
-    assignCallName(donor, managers, style);
+    donor.callName = earlierCall(call, callsOf(managers.filter((m) => m.id !== donor.id)));
+    donor.animal = rec.animal;
+    donor.callNameSource = "auto";
   }
 }

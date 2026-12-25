@@ -1,3 +1,4 @@
+import { LIVE_SAY } from "@/components/live.page.words.ts";
 import { SessionStatusBadge } from "@/components/status.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { fmtProject } from "@/lib/format.ts";
@@ -23,7 +24,7 @@ export function SessionCell({ id, title, projectCwd, href, lastTs, now }: Sessio
     <span className="text-foreground">{name}</span>
   ) : (
     <>
-      <span className="text-muted-foreground italic">Untitled session</span>{" "}
+      <span className="text-muted-foreground italic">{LIVE_SAY().untitled}</span>{" "}
       <span className="font-mono text-xs text-fg-subtle">{id.slice(0, SHORT_ID_LEN)}</span>
     </>
   );
@@ -49,7 +50,7 @@ export function SessionCell({ id, title, projectCwd, href, lastTs, now }: Sessio
       {twoLines && (
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-fg-subtle sm:hidden">
           <SessionStatusBadge lastTs={lastTs} now={now} iconOnly />
-          <span className="capitalize">{sessionStatus(lastTs, now)}</span>
+          <span>{LIVE_SAY().status[sessionStatus(lastTs, now)]}</span>
           {projectCwd && <span className="min-w-0 truncate font-mono">· {fmtProject(projectCwd)}</span>}
           <span className="shrink-0">· <RelativeTime iso={lastTs} /></span>
         </span>
