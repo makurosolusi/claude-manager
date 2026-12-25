@@ -12,7 +12,7 @@ import { ServiceCard } from "@/components/service.card.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
 import { FeedbackSettings } from "@/components/settings.feedback.tsx";
 import { FeedbackServer } from "@/components/settings.feedback.server.tsx";
-import { AdvancedFold, GenericSettingRow, ON_COMPUTER, OnComputerNote, READ_ONLY_NOTE, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
+import { AdvancedFold, GenericSettingRow, ON_COMPUTER, OnComputerNote, readOnlyNote, SettingBlock, SettingGroup } from "@/components/settings.generic.tsx";
 import { CopyOnSelectSetting } from "@/components/settings.copy.select.tsx";
 import { ManagerDriveSetting } from "@/components/settings.manager.drive.tsx";
 import { MessagesSettings } from "@/components/settings.messages.tsx";
@@ -115,7 +115,7 @@ function General({ config, write }: SectionProps) {
         <ConfigRows entries={entriesOf("general", "Language")} config={config} write={write} />
       </SettingGroup>
       <SettingGroup title={SAY().privacy}>
-        <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{READ_ONLY_NOTE}</span>}>
+        <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{readOnlyNote()}</span>}>
           <PrivacySwitch on={privacy} />
         </SettingBlock>
         <ConfigRows entries={entriesOf("general")} config={config} write={write} />

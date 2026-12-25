@@ -59,11 +59,22 @@ export const adoptText = (r: AdoptResult): string =>
   r.adopted.length === 0 ? SAY().nothing(r.skipped[0]?.reason ?? "")
     : `${SAY().adopted(r.adopted.length)}${r.skipped.length ? SAY().left(r.skipped.length) : ""}`;
 
+const APP_SOUNDS = words(
+  { quick: "Two quick notes", soft: "One soft note", rising: "Three rising notes" },
+  { quick: "Dua nada cepat", soft: "Satu nada lembut", rising: "Tiga nada naik" },
+);
+
+/** The server names the app's own sounds in English; the picker shows them in the owner's language. File names stay as they are. */
+export function soundLabel(label: string): string {
+  const key = Object.entries(APP_SOUNDS("en")).find(([, en]) => en === label)?.[0] as keyof ReturnType<typeof APP_SOUNDS> | undefined;
+  return key ? APP_SOUNDS()[key] : label;
+}
+
 /** Select value of a sound id: "" is Off. */
 function Choices({ available }: { available: readonly SoundOption[] }) {
   const group = (kind: SoundOption["kind"], label: string) => {
     const items = available.filter((s) => s.kind === kind);
-    return items.length > 0 && <optgroup label={label}>{items.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}</optgroup>;
+    return items.length > 0 && <optgroup label={label}>{items.map((s) => <option key={s.id} value={s.id}>{soundLabel(s.label)}</option>)}</optgroup>;
   };
   const t = SAY();
   return <><option value="">{t.off}</option>{group("app", t.app)}{group("system", t.system)}{group("custom", t.yours)}</>;
