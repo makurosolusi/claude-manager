@@ -1,12 +1,14 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
-import { ListChecks } from "lucide-react";
+import { CircleHelp, ListChecks } from "lucide-react";
 import { OVERVIEW_REFRESH_MS } from "../../board/board.types.ts";
 import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { DataTable, type Column, type Sort } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Popover } from "@/components/ui/popover.tsx";
 import { cardLabel } from "@/components/work.card.tsx";
+import { cn } from "@/lib/cn.ts";
 import { WORK_SAY } from "@/components/work.overview.page.words.ts";
 import { listRoots } from "@/lib/workspace.client.ts";
 import { listManagers, whyOf } from "@/lib/managers.client.ts";
@@ -42,22 +44,27 @@ function useOverview() {
   return state;
 }
 
-const WRAP = "[overflow-wrap:anywhere]";
+/** Long text takes two lines at most, then an ellipsis; the full text is in the title. */
+const clamp = (text: string, className?: string) => <span className={cn("line-clamp-2 [overflow-wrap:anywhere]", className)} title={text}>{text}</span>;
+const nowrap = (text: string) => <span className="whitespace-nowrap">{text}</span>;
+/** A missing value: a muted dash, so the filled cells stand out; screen readers hear why. */
+const gapMark = (word: string) => <><span aria-hidden className="text-muted-foreground">–</span><span className="sr-only">{word}</span></>;
 
-/** Every value of a row as the table words it; a value that is not there says why in a plain word. */
+/** Every value of a row as the table words it. */
 function cellsOf(row: OverviewRow) {
   const t = WORK_SAY();
   const b = row.board;
-  const gap = b ? t.empty : t.unknown;
+  const gap = gapMark(b ? t.empty : t.unknown);
   const card = b?.card ? cardLabel(b.card, b.debt, 0) : null;
+  const done = progressOf(b);
   return {
-    machine: row.remote ? row.machine : t.thisMachine,
-    name: row.name || t.unknown,
-    project: row.project || t.unknown,
-    step: b?.step ?? gap,
-    done: progressOf(b) || gap,
-    stalled: b?.stalled ? <ToneBadge tone="danger">{t.stalledBadge}</ToneBadge> : b ? t.notStalled : t.unknown,
-    debt: b ? String(b.debt) : t.unknown,
+    machine: nowrap(row.remote ? row.machine : t.thisMachine),
+    name: clamp(row.name || t.unknown),
+    project: row.project ? clamp(row.project, "lg:min-w-34") : gapMark(t.unknown),
+    step: b?.step ? clamp(b.step) : gap,
+    done: done ? nowrap(done) : gap,
+    stalled: b?.stalled ? <ToneBadge tone="danger">{t.stalledBadge}</ToneBadge> : b ? nowrap(t.notStalled) : gap,
+    debt: b ? nowrap(String(b.debt)) : gap,
     card: card ? <ToneBadge tone={card.tone}>{card.title}</ToneBadge> : gap,
   };
 }
@@ -85,12 +92,12 @@ export function sortOverview(rows: readonly OverviewRow[], sort: Sort | undefine
 }
 
 /** The manager cell; below `lg` the other columns are stacked under the name, so nothing is cut off. */
-function ManagerCell({ row }: { row: OverviewRow }) {
+function ManagerCell({ row, machines }: { row: OverviewRow; machines: boolean }) {
   const t = WORK_SAY();
   const c = cellsOf(row);
-  const lines = [[t.machine, c.machine], [t.project, c.project], [t.step, c.step], [t.done, c.done], [t.stalled, c.stalled], [t.debt, c.debt], [t.card, c.card]] as const;
+  const lines = [...(machines ? [[t.machine, c.machine] as const] : []), [t.project, c.project], [t.step, c.step], [t.done, c.done], [t.stalled, c.stalled], [t.debt, c.debt], [t.card, c.card]] as const;
   return (
-    <div className={`py-2 ${WRAP}`}>
+    <div className="py-2 lg:min-w-44">
       <div className="font-medium">{row.href ? <a href={row.href} className="focus-ring inline-flex items-center underline-offset-4 hover:underline max-lg:min-h-11">{c.name}</a> : c.name}</div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-xs lg:hidden">
         {lines.map(([label, value]) => (
@@ -102,23 +109,41 @@ function ManagerCell({ row }: { row: OverviewRow }) {
 }
 
 const column = (id: Key, header: Column<OverviewRow>["header"], over: Partial<Column<OverviewRow>> = {}): Column<OverviewRow> =>
-  ({ id, header, sortKey: id, hideBelow: "lg", cell: (r) => <span className={WRAP}>{cellsOf(r)[id]}</span>, ...over });
+  ({ id, header, sortKey: id, hideBelow: "lg", cell: (r) => cellsOf(r)[id], ...over });
 
-/** The overview's table: one row per manager, sortable by each column. */
+/** What the Debt column counts, behind a button so keyboard and touch reach it too (a sort header can't hold one). */
+function DebtHelp() {
+  const t = WORK_SAY();
+  return (
+    <Popover label={t.debtAsk} align="end" trigger={(p) => (
+      <Button {...p} type="button" size="xs" variant="ghost" className="self-end max-sm:min-h-11"><CircleHelp aria-hidden />{t.debtAsk}</Button>
+    )}>
+      <p className="max-w-72 p-3 text-sm">{t.debtHelp}</p>
+    </Popover>
+  );
+}
+
+/** The overview's table: one row per manager, sortable by each column; the machine only shows when some row is on another one. */
 export function OverviewTable({ rows }: { rows: readonly OverviewRow[] }) {
   const t = WORK_SAY();
   const [sort, setSort] = useState<Sort>();
+  const machines = rows.some((r) => r.remote);
   const columns = [
-    column("machine", t.machine),
-    column("name", t.manager, { primary: true, hideBelow: undefined, cell: (r) => <ManagerCell row={r} /> }),
+    column("name", t.manager, { primary: true, hideBelow: undefined, cell: (r) => <ManagerCell row={r} machines={machines} /> }),
     column("project", t.project),
+    ...(machines ? [column("machine", t.machine)] : []),
     column("step", t.step, { fill: true }),
     column("done", t.done, { align: "right" }),
     column("stalled", t.stalled),
-    column("debt", <Tooltip content={t.debtHelp}><span className="underline decoration-dotted underline-offset-4">{t.debt}</span></Tooltip>, { align: "right" }),
+    column("debt", t.debt, { align: "right" }),
     column("card", t.card),
   ];
-  return <DataTable label={t.title} rows={sortOverview(rows, sort)} columns={columns} rowKey={(r) => r.key} sort={sort} onSort={setSort} density="comfortable" />;
+  return (
+    <div className="flex flex-col gap-1">
+      <DebtHelp />
+      <DataTable label={t.title} rows={sortOverview(rows, sort)} columns={columns} rowKey={(r) => r.key} sort={sort} onSort={setSort} density="comfortable" />
+    </div>
+  );
 }
 
 /** `#/managers/work`: what every manager on every machine is doing, in one table. */
