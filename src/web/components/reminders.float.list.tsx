@@ -7,6 +7,7 @@ import { Countdown, QuickTimes, RemindersEmpty } from "@/components/reminders.re
 import { PanelSection } from "@/components/panel.section.tsx";
 import { SHOW_MORE_PANEL, ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Switch } from "@/components/ui/switch.tsx";
 import { useNow } from "@/lib/now.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -100,10 +101,7 @@ export function ReminderAddForm({ onAdd, busy, linked, initial, repeatable, kept
           ? <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">{say.unlinked}
               <a href={settingsHref("notifications", { focus: "telegram" })} className="inline-flex items-center underline max-sm:min-h-touch">{say.link}</a> {say.toPhone}</span>
           : (
-            <label className="flex min-h-touch cursor-pointer items-center gap-2 md:min-h-0">
-              <input type="checkbox" className="size-4 accent-primary" checked={telegram} onChange={(e) => setTelegram(e.target.checked)} />
-              {say.telegram}
-            </label>
+            <Switch label={say.telegram} showLabel checked={telegram} onCheckedChange={setTelegram} />
           )}
       </div>
       {error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{error}</p>}

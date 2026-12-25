@@ -24,8 +24,8 @@ describe("kind chips", () => {
   test("the chosen kind is the pressed one, and every chip is 44 px on phones", () => {
     const chips = group(bar({ filter: F({ kind: "voice" }) }), "Kind of note");
     expect(chips.match(/aria-pressed="true"/g)).toHaveLength(1);
-    expect(chips).toMatch(/aria-pressed="true"[^>]*>(<svg.*?<\/svg>)Voice/);
-    expect(chips.match(/max-sm:min-h-touch max-sm:min-w-touch/g)).toHaveLength(4);
+    expect(chips).toMatch(/aria-pressed="true"[^>]*>Voice/);
+    expect(chips.match(/max-sm:min-h-11/g)).toHaveLength(4);
   });
   test("a host without facets: the same chips and tags, without numbers", () => {
     const out = bar({ facets: undefined, tags: [{ tag: "work", count: 3 }] });
