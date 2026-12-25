@@ -1,13 +1,13 @@
 import type { Database } from "bun:sqlite";
 import { knownFolders } from "../claude/claude.projects.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { safeRealpath } from "../host/fs.safe.ts";
 import { projectKeyOf, projectRootOf } from "../host/pins.ts";
 import { projectLabel } from "../host/session.name.ts";
 import { memoryKey } from "../memory/memory.index.ts";
 import { memorySearch, type Hit } from "../memory/memory.search.ts";
 import { isHidden } from "../projects/projects.hidden.ts";
 import { SEARCH_LIMIT_DEFAULT, SEARCH_LIMIT_MAX, SEARCH_MAX_CHARS } from "../search/search.types.ts";
-import { realPath } from "../storage/path.real.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { pageKey } from "./brain.keys.ts";
 import { maskPaths, pathOfId, privatePath } from "./privacy.state.ts";
@@ -48,7 +48,13 @@ function searchable(folders: readonly string[]): string[] {
   return [...out.values()];
 }
 
-function search(db: Database, url: URL): Response {
+/** `p` with its symlinks followed, without ever blocking the dashboard; one that cannot be looked up (gone, slow) stays as given. */
+async function realOrGiven(p: string): Promise<string> {
+  const r = await safeRealpath(p);
+  return r.ok ? r.value : p;
+}
+
+async function search(db: Database, url: URL): Promise<Response> {
   const q = (url.searchParams.get("q") ?? "").slice(0, SEARCH_MAX_CHARS);
   const limit = Number(url.searchParams.get("limit") ?? SEARCH_LIMIT_DEFAULT);
   if (!Number.isInteger(limit) || limit < 1 || limit > SEARCH_LIMIT_MAX) return fail(BAD_REQUEST, `limit: use 1-${SEARCH_LIMIT_MAX}`);
@@ -58,9 +64,9 @@ function search(db: Database, url: URL): Response {
   if (project) rootById(db, project);
   const projects = searchable(project ? [pathOfId(project)] : known);
   const found = memorySearch({ query: q, projects, chats: false, limit });
-  const openable = new Map(known.map((f) => [realPath(f), f]));
-  const hits = found.hits.map((h): MemoryHit => {
-    const open = h.project ? openable.get(realPath(h.project)) : undefined;
+  const openable = new Map(await Promise.all(known.map(async (f) => [await realOrGiven(f), f] as const)));
+  const hits = await Promise.all(found.hits.map(async (h): Promise<MemoryHit> => {
+    const open = h.project ? openable.get(await realOrGiven(h.project)) : undefined;
     return {
       ...h,
       text: maskPaths(h.text),
@@ -70,7 +76,7 @@ function search(db: Database, url: URL): Response {
       ...(h.project ? { key: pageKey(projectKeyOf(h.project)) } : {}),
       ...(open ? { root: privatePath(open) } : {}),
     };
-  });
+  }));
   const page: MemoryPage = { hits, ...(found.reading ? { reading: true as const } : {}) };
   return Response.json(page);
 }
@@ -82,7 +88,7 @@ export const memoryModule: ApiModule = {
     const refused = refuseAgent(req) ?? checkRead(req, session);
     if (refused) return refused;
     try {
-      return search(db, url);
+      return await search(db, url);
     } catch (err) {
       return errorResponse(err, `GET ${BASE}`);
     }
