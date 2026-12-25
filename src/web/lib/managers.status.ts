@@ -22,6 +22,8 @@ export interface RowStatus {
   reason?: string;
   /** The activity picture when the key alone does not tell it; null = not a robot's activity. */
   act?: Act | null;
+  /** A health warning says more than this reason, so it is shown instead. */
+  healthFirst?: true;
 }
 
 const SAY = words(
@@ -135,6 +137,10 @@ function suspended(m: Source, now: number): RowStatus {
     return row("sleeping", t.sleeping, "neutral", since(t.stoppedIdle(n)));
   }
   if (why === "host-stop") return row("sleeping", t.asleep, "neutral", t.wakes); // it was quiet when the engine went down: nobody stopped it
+  if (why === "crash-loop" || why === "missing-transcript") {
+    const base = why === "missing-transcript" ? t.transcript : crashWords(m.exit?.detail);
+    return { ...row(why === "crash-loop" ? "crash-loop" : "crashed", t.crashed, "danger", since(base)), healthFirst: true };
+  }
   return row("stopped", t.stopped, "neutral", since(why === "host-restart" ? cutOff() : why === "owner" ? t.byYou : undefined));
 }
 

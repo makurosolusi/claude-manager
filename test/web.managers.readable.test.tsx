@@ -7,7 +7,9 @@ import { liveColumns } from "../src/web/components/live.columns.tsx";
 import { managerFace } from "../src/web/components/managers.persona.ts";
 import { ManagersView } from "../src/web/components/managers.view.tsx";
 import { budgetLine, levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
+import { sayWarning } from "../src/web/lib/host.say.ts";
 import { confirmWords } from "../src/web/lib/managers.actions.ts";
+import { reasonOf } from "../src/web/lib/managers.reason.ts";
 import { managerStatus } from "../src/web/lib/managers.status.ts";
 import { titleFor } from "../src/web/lib/tab.status.ts";
 import { ReasonLine } from "../src/web/components/managers.cells.tsx";
@@ -51,6 +53,26 @@ describe("in Indonesian no English is left on the Managers page", () => {
     expect(confirmWords().forgetBody).toContain("di Sesi,");
     const at = new Date(2026, 10, 28, 22, 5).toISOString();
     expect(managerStatus({ status: "suspended", exit: { reason: "owner", at }, lastEventAt: at, createdAt: at }, Date.parse(at)).reason).toContain("sejak 22:05");
+  });
+});
+
+describe("one wording for a manager that stopped on an error", () => {
+  const at = "2026-11-28T10:05:00.000Z";
+  const suspended = (reason: string) => managerStatus({ status: "suspended", exit: { reason, at }, lastEventAt: at, createdAt: at } as never, Date.parse(at));
+  const warn = { code: "session-missing", severity: "warn", message: "", primaryAction: { label: "", verb: "recover", args: {} } } as never;
+
+  test("says the same as an exited one, in the danger tone, never just Stopped", () => {
+    setCurrentLang("id");
+    for (const reason of ["crash-loop", "missing-transcript"]) {
+      expect(suspended(reason)).toMatchObject({ label: "Berhenti karena error", tone: "danger" });
+    }
+    expect(suspended("owner")).toMatchObject({ label: "Dihentikan", tone: "neutral" });
+  });
+
+  test("keeps the health sentence, and says why without one", () => {
+    const s = suspended("missing-transcript");
+    expect(reasonOf(s, warn)!.text).toBe(sayWarning(warn).text);
+    expect(reasonOf(s)!.text).toContain("Transcript missing");
   });
 });
 

@@ -29,7 +29,7 @@ const actionOf = (w: HealthItem): Reason["action"] => (w.primaryAction.verb === 
  */
 export function reasonOf(s: RowStatus, warn?: HealthItem, work?: SelfWork): Reason | null {
   const live = s.key === "working" || s.key === "idle" || s.key === "needs_you" || s.key === "stuck";
-  if (s.tone === "danger" && s.reason) return { text: s.reason, tone: "danger", ...(warn ? { action: actionOf(warn) } : {}) };
+  if (s.tone === "danger" && s.reason && !(warn && s.healthFirst)) return { text: s.reason, tone: "danger", ...(warn ? { action: actionOf(warn) } : {}) };
   if (warn) return { text: sayWarning(warn).text,tone: warn.severity === "error" ? "danger" : "warning", action: actionOf(warn) };
   if (live && work && doingTheWork(work)) return { text: SAY().self, tone: "warning", tip: SAY().tip };
   return s.reason ? { text: s.reason, tone: s.tone === "warning" ? "warning" : "muted" } : null;
