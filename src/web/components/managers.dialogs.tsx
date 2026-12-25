@@ -3,6 +3,7 @@ import { MANAGER_NAME_MAX } from "../../host/host.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Field, Modal } from "@/components/managers.dialog.tsx";
+import { DIALOG_SAY } from "@/components/managers.row.words.ts";
 import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -18,15 +19,16 @@ function RenameForm({ m, onSave, onClose }: { m: ManagerRow; onSave: (name: stri
   const [name, setName] = useState(m.name ?? "");
   const trimmed = name.trim();
   const save = (v: string | null) => { onSave(v); onClose(); };
+  const t = DIALOG_SAY();
   return (
     <form onSubmit={(e) => { e.preventDefault(); if (trimmed) save(trimmed); }} className="flex flex-col gap-4">
-      <Field label="Name" hint={`1 to ${MANAGER_NAME_MAX} characters. Shown in place of the project folder.`}>
+      <Field label={t.name} hint={t.nameHint(MANAGER_NAME_MAX)}>
         <Input value={name} onChange={(e) => setName(e.target.value)} maxLength={MANAGER_NAME_MAX} autoFocus required />
       </Field>
       <div className="flex flex-wrap justify-end gap-2">
-        {m.name && <Button type="button" variant="ghost" onClick={() => save(null)}>Use project name</Button>}
-        <Button type="button" variant="outline" onClick={onClose}>Cancel</Button>
-        <Button type="submit" disabled={!trimmed}>Save name</Button>
+        {m.name && <Button type="button" variant="ghost" onClick={() => save(null)}>{t.useProject}</Button>}
+        <Button type="button" variant="outline" onClick={onClose}>{t.cancel}</Button>
+        <Button type="submit" disabled={!trimmed}>{t.save}</Button>
       </div>
     </form>
   );
@@ -39,7 +41,7 @@ export function RowDialogs({ asking, ctl, onClose }: { asking: Asking | null; ct
   const t = confirmWords();
   return (
     <>
-      <Modal open={kind === "rename"} title="Rename manager" onClose={onClose}>
+      <Modal open={kind === "rename"} title={DIALOG_SAY().rename} onClose={onClose}>
         {m && <RenameForm m={m} onSave={(n) => ctl.rename(m, n)} onClose={onClose} />}
       </Modal>
       <ConfirmDialog open={kind === "forget"} title={t.forgetTitle} body={t.forgetBody} confirmLabel={t.forgetLabel} destructive onConfirm={done(ctl.forget)} onCancel={onClose} />
