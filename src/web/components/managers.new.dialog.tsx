@@ -5,6 +5,7 @@ import { failureOf, FailurePanel, type Failure } from "@/components/managers.fai
 import { Modal } from "@/components/managers.dialog.tsx";
 import { managerHref, ManagerExistsInline } from "@/components/manager.exists.dialog.tsx";
 import { cwdOf, NewManagerFields, type NewValues } from "@/components/managers.new.form.tsx";
+import { NEW_SAY } from "@/components/managers.new.words.ts";
 import { DivisionSelect } from "@/components/division.select.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
@@ -26,7 +27,7 @@ interface Props {
 /** New manager: pick a project (or any folder), agent, optional first message. A pinned project continues its manager instead. */
 export function NewManagerDialog(props: Props) {
   return (
-    <Modal open={props.open} title="New manager" onClose={props.onClose}>
+    <Modal open={props.open} title={NEW_SAY().title} onClose={props.onClose}>
       <Body {...props} />
     </Modal>
   );
@@ -62,23 +63,24 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
     }
   };
 
+  const t = NEW_SAY();
   return (
     <form onSubmit={(e) => { e.preventDefault(); void run(null); }} className="flex flex-col gap-4">
-      {loading ? <p role="status" className="text-sm text-muted-foreground">Loading projects…</p>
+      {loading ? <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>
         : <NewManagerFields values={values} projects={projects} onChange={(p) => setV((s) => ({ ...s, ...p }))}
           division={<DivisionSelect choices={div.choices} value={div.value} onChange={div.set} disabled={busy} />} />}
       {pinned && (
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={separate} onChange={(e) => setSeparate(e.target.checked)} className="size-4" />
-          Start a separate manager instead of the pinned one
+          {t.separate}
         </label>
       )}
       {fail?.existing ? <ManagerExistsInline existing={fail.existing} busy={busy} onOpen={() => { onClose(); location.hash = managerHref(fail.existing!.id); }} onAnother={() => void run(null, true)} />
         : fail && <FailurePanel fail={fail} busy={busy} onSuspend={(id) => void run(id)} />}
       <div className="flex justify-end gap-2">
-        <Button type="button" variant="outline" onClick={onClose} className="min-h-11 sm:min-h-0">Cancel</Button>
+        <Button type="button" variant="outline" onClick={onClose} className="min-h-11 sm:min-h-0">{t.cancel}</Button>
         <Button type="submit" disabled={busy || cwd === ""} className="min-h-11 sm:min-h-0">
-          {busy ? "Working…" : pinned && !separate ? "Continue pinned manager" : "Start"}
+          {busy ? t.working : pinned && !separate ? t.continuePinned : t.start}
         </Button>
       </div>
     </form>
