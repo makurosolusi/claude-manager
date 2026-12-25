@@ -131,7 +131,7 @@ describe("POST /api/tools/toolbox/act", () => {
       if (o.agent) markActor(req, "manager:abc");
       mkdirSync(home.app, { recursive: true });
       const db = openDb(join(home.app, "data.db"));
-      const res =o.agent ? await mod.write(req, db, ACT, RW, PORT) : await write(mod, db, "POST", ACT, body, o.over);
+      const res = o.agent ? await mod.write(req, db, ACT, RW, PORT) : await write(mod, db, "POST", ACT, body, o.over);
       const text = await res.text();
       expect(text + JSON.stringify(logs.map((l) => l.map(String)))).not.toContain(KEY);
       return { status: res.status, body: JSON.parse(text), calls };

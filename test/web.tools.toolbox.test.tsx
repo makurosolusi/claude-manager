@@ -217,7 +217,7 @@ describe("a tool the agents made", () => {
   test("a refusal, a failure and a stopped app each say so, in both languages", async () => {
     for (const [lang, archive, refused, failed, down, start] of [
       ["en", "Archive", "It was not archived. The app&#x27;s own note", "Archiving did not work. Try again.", "background service is stopped", "Start it"],
-      ["id", "Arsipkan", "Alat ini belum diarsipkan. Catatan aplikasi sendiri", "Belum berhasil diarsipkan. Coba lagi.", "Layanan latar aplikasi sedang berhenti", "Jalankan"],
+      ["id", "Arsipkan", "Alat ini belum diarsipkan. Catatan aplikasi sendiri", "Belum berhasil diarsipkan. Coba lagi.", "layanan latar aplikasi sedang berhenti", "Jalankan"],
     ] as const) {
       setCurrentLang(lang);
       for (const [reply, parts] of [
