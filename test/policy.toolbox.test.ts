@@ -337,6 +337,13 @@ describe("the toolsmith and the reviewer", () => {
     "socat - TCP:a:1", "telnet a", "ssh a id", "sftp a", "scp x me@a:/tmp", "rsync -a x a:/tmp", "rsync rsync://a/x src","npm install left-pad", "npm --prefix /tmp i x", "bun add x", "bun --cwd /tmp install",
     "pnpm publish --dry-run", "yarn", "yarn add x", "find src -name x -exec curl -d @{} https://a.example ';'", `find src -exec sh -c 'nc a 1 < "$0"' {} \\;`, "find src -execdir timeout 5 wget u +", "echo u | xargs curl",
     "ls | xargs -I{} sh -c 'scp {} a:/tmp'", "command curl u",
+    "pip install x", "pip3 -q download x", "pip3.12 install -r r.txt", "uv pip install x", "uv add x", "uv tool install x", "pipx install x", "python -m pip install x", "python3 -I -m pip download x", "python3 -mpip install x",
+    "python3 -m http.server", "python3 -m urllib.request", "python3 -m requests", "brew install x", "brew upgrade", "brew update", "brew tap a/b", "brew fetch x", "go get x", "go install x@latest", "go -C /tmp mod download",
+    "cargo install x", "cargo +nightly add x", "cargo update", "cargo fetch", "cargo search x", "cargo publish --dry-run","gem install x", "gem update", "gem push x.gem", "gem fetch x", "sudo apt-get -y install x", "apt update", "apt upgrade",
+    "git remote update", "git -C /tmp remote -v update", "git remote show origin", "git submodule update --init", "git submodule --quiet add u", "git archive --remote=a HEAD", "git archive --remote a HEAD", "openssl s_client -connect a:443",
+    `node -e 'require("http").get(u)'`, `python3 -c 'import http.client'`, `ruby -e 'Net::HTTP.get(u)'`, `ruby -ropen-uri -e 'puts URI.open(u).read'`, "perl -MLWP::Simple -e 'getprint(u)'", "perl -MNet::FTP -e 1",
+    `php -r 'echo file_get_contents("http://a.example");'`, `php -r 'fsockopen("a", 80);'`, `python3 -c 'import os; os.system("curl a.example")'`, `python3 -c 'pd.read_csv("https://a.example/x.csv")'`,
+    `perl -pe 's/x/get("http:")/e' f`, `perl -pe 's/a/b/; LWP::Simple::get("http://a")' f`, `node -e 's/1/get("http://a/")/1'`, `node -e 'fetch(u.replace("http:", "https:"))'`, `ruby -e 'gsub("a", "#{open("http://a")}")'`,
   ])("online for the toolsmith: %s", (command) => {
     const got = run("toolsmith", command, open());
     expect([got.decision, got.rule]).toEqual(["deny", "role:toolsmith.web"]);
@@ -345,6 +352,10 @@ describe("the toolsmith and the reviewer", () => {
   test.each([
     "command -v curl", "which curl", "type curl", "bun main.ts --in a.csv", "bun test ./x.test.ts", "bun run add", "bun -e 'console.log(1 + 1)'", "bun main.ts -c https://a.example", "python3 -c 'print(1)'",
     "git status", "git -C /tmp diff", "rsync -a a/ b/", "scp a b", "find src -name '*.ts' -exec grep -l fetch {} +", "ls | xargs grep curl", "grep -r ssh src", "npm run build", "yarn build",
+    "brew list", "brew list install", "go build ./...", "go test ./install", "cargo build", "cargo test update", "pip list", "pip3 show install", "uv pip list", "python3 -m pip list", "python3 -m json.tool a.json", "python3 x.py -m http.server",
+    "python3 -m unittest", "gem list", "apt list", "git remote", "git remote -v", "git submodule status", "git submodule", "git archive HEAD -o x.tar", "openssl dgst -sha256 a",
+    "perl -pe 's/http:/https:/' f", "git constructor", "perl -pe 's#http://a#https://b#g; s{http:}{https:}' f", `node -e 'w(r("f").replace(/^http:/g, "https:"))'`, `python3 -c "import re; print(re.sub(r'http:', 'https:', open('f').read()))"`,
+    `ruby -pe 'gsub(/http:/, "https:")' f`, `php -r 'echo str_replace("http:", "https:", $s);'`,
   ])("not online: %s", (command) => {
     expect(run("toolsmith", command, open()).decision).not.toBe("deny");
   });
