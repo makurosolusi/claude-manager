@@ -50,7 +50,7 @@ function Row({ p, onStop, stopLabel, busy, indent }: { p: ProcRow; onStop?: (p: 
           <span className="font-mono text-fg-subtle">pid {p.pid}</span>
           {p.why ? ` · ${p.why}` : ""}
         </span>
-        <span className="block text-xs tabular-nums text-muted-foreground sm:hidden">{t.cpu} {fmtFixed(p.cpu)}% ·{fmtMb(p.rssMb)} · {t.up(up)}</span>
+        <span className="block text-xs tabular-nums text-muted-foreground sm:hidden">{t.cpu} {fmtFixed(p.cpu)}% · {fmtMb(p.rssMb)} · {t.up(up)}</span>
       </td>
       <Metric>{fmtFixed(p.cpu)}%</Metric>
       <Metric>{fmtMb(p.rssMb)}</Metric>
