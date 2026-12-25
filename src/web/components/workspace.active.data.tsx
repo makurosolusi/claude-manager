@@ -8,7 +8,7 @@ import { useAnswerScroll } from "@/components/workspace.answer.scroll.tsx";
 import { ChangesPill } from "@/components/workspace.changes.pill.tsx";
 import { isEmptyChat, type Crew } from "@/components/workspace.chat.tsx";
 import { useComposerFold } from "@/components/workspace.composer.fold.tsx";
-import { composerText, focusComposer, type ComposerFill,type ComposerInsert } from "@/components/workspace.composer.tsx";
+import { composerText, focusComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { useHostState } from "@/components/workspace.host.bar.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useCheckedReports } from "@/lib/answer.evidence.ts";
