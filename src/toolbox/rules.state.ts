@@ -81,7 +81,7 @@ function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
 }
 
 /** His last word on this content was no: nothing else may stand in for a yes until he says yes to it. */
-export const saidNo =(events: HistoryEvent[], version: number) =>
+export const saidNo = (events: HistoryEvent[], version: number) =>
   eventsOf(events, version).findLast((e) => e.event === "approved")?.ok === false;
 
 const saidYesUnconfined = (events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
