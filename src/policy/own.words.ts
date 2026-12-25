@@ -1,4 +1,5 @@
 import { parsePeer } from "../managers/peer.message.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 import { TELEGRAM_LABEL } from "../telegram/telegram.label.ts";
 import { APP_MARK } from "./policy.orders.delivered.ts";
 
@@ -9,7 +10,8 @@ const MACHINE = /^\s*(?:<(?:task-notification|system-reminder|local-command-|com
 const REMINDERS = /<system-reminder>[\s\S]*?<\/system-reminder>/g;
 
 /** The owner's own words in a user turn; null when it holds none. */
-export function ownWords(text: string): string | null {
+export function ownWords(sent: string): string | null {
+  const text = stripRef(sent);
   if (text.startsWith(APP_MARK)) return text.startsWith(TELEGRAM_LABEL) ? text.split("\n").filter((l) => !l.startsWith(APP_MARK)).join("\n").trim() || null : null;
   if (MACHINE.test(text) || parsePeer(text)) return null;
   return text.replace(REMINDERS, "").trim() || null;

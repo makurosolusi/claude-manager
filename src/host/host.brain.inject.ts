@@ -17,6 +17,7 @@ import { projectRootOf } from "./pins.ts";
 import { vaultDir } from "./vault.ts";
 import { markNextSession } from "../reminders/reminder.store.ts";
 import { featureMapBlock } from "../features/features.map.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 import { nodesBlock } from "../nodes/nodes.context.ts";
 import { remindersBlock } from "../commands/hook.reminders.ts";
 
@@ -41,7 +42,7 @@ export function lastMessages(rec: ManagerRecord, maxBytes = TAKEOVER_MESSAGES_MA
   const path = existsSync(vault) ? vault : rec.transcriptPath && existsSync(rec.transcriptPath) ? rec.transcriptPath : null;
   if (!path) return "";
   const rows = readPage(path, { limit: TAKEOVER_MESSAGES }).items.filter(isSaid).filter(outsideMessageTurns()).map((m) => {
-    const text = [m.text, ...m.tools.map((t) => `[tool] ${t}`)].filter(Boolean).join(" ").replace(/\s+/g, " ");
+    const text = [m.role === "user" ? stripRef(m.text) : m.text, ...m.tools.map((t) => `[tool] ${t}`)].filter(Boolean).join(" ").replace(/\s+/g, " ");
     return `${peerRow(m.text) ? "worker or other session" : m.role}: ${text.length > TAKEOVER_ROW_CHARS ? `${text.slice(0, TAKEOVER_ROW_CHARS)}...` : text}`;
   });
   const out: string[] = [];

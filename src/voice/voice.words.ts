@@ -1,4 +1,5 @@
 import { isDeliveredPrompt } from "../policy/policy.orders.detect.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 
 // Spots the owner asking for spoken replies, or for text again, in his own message (Indonesian and English). Fed only from
 // owner channels; a fixed phrase list, so the same words always do the same thing.
@@ -29,7 +30,8 @@ const strip = (text: string): string =>
     .trim();
 
 /** "on" or "off" when the owner's message asks to switch spoken replies; null otherwise. Off wins over on. */
-export function voiceSwitch(text: string): "on" | "off" | null {
+export function voiceSwitch(sent: string): "on" | "off" | null {
+  const text = stripRef(sent);
   if (!text || text.length > WORDS_MAX_CHARS || isDeliveredPrompt(text)) return null;
   const t = strip(text);
   if (!t) return null;

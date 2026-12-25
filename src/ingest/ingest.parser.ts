@@ -1,5 +1,6 @@
 import { withoutLabels } from "../attachments/picture.marks.ts";
 import { auditDetail, type LogDetail } from "../policy/audit.detail.ts";
+import { stripRef } from "../tasks/reply.line.ts";
 import type { Usage } from "./pricing.service.ts";
 
 export interface SessionPatch {
@@ -231,7 +232,7 @@ function parseUser(e: Json, sessionId: string, agentId: string | null, ts: strin
       agent_id: agentId,
       ts,
       source: source?.replace(/_/g, "-") ?? null,
-      text: ctx.storePromptText ? text : null,
+      text: ctx.storePromptText ? stripRef(text) : null,
     },
   };
 }

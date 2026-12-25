@@ -5,6 +5,7 @@ import { withoutLabels } from "../attachments/picture.marks.ts";
 import { claudeDir } from "../app.paths.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { COMPACT_TEXT, commandLine, LOCAL_OUTPUT_RE, SUMMARY_RE, summaryPreview } from "../host/chat.events.tasks.ts";
+import type { RowLink } from "../host/turn.links.ts";
 import { explicitRef } from "../tasks/tasks.link.ts";
 import { parentOf } from "../tasks/tasks.mirror.ts";
 import { peerText } from "./peer.message.ts";
@@ -52,6 +53,10 @@ export interface UiMessage {
   images?: AttachmentRef[];
   /** `text` is the owner's own, whatever it looks like (`turnMessages`); set for the page only. */
   own?: true;
+  /** On an assistant row: uuids of the owner's messages it answers (turn.links.ts); set for the page only. */
+  answers?: string[];
+  /** On his row: what became of it; on an assistant row: `app` when the app began its turn and it names a task. Page only. */
+  link?: RowLink;
 }
 
 /** True for a row somebody said: not a `notice`. */
