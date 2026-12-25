@@ -7,7 +7,7 @@ import { AutopilotSetting } from "@/components/managers.autopilot.tsx";
 import { Err } from "@/components/market.browse.tsx";
 import { MarketsTab } from "@/components/market.markets.tab.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
-import { PrivacyToggle } from "@/components/privacy.control.tsx";
+import { PrivacySwitch } from "@/components/privacy.control.tsx";
 import { ServiceCard } from "@/components/service.card.tsx";
 import { AboutBlock } from "@/components/settings.about.tsx";
 import { FeedbackSettings } from "@/components/settings.feedback.tsx";
@@ -116,7 +116,7 @@ function General({ config, write }: SectionProps) {
       </SettingGroup>
       <SettingGroup title="Privacy & data">
         <SettingBlock entry={entry("privacy")} note={!write && <span className="text-xs text-fg-subtle">{READ_ONLY_NOTE}</span>}>
-          <span className="flex items-center gap-2 text-sm text-muted-foreground">{privacy ? "On" : "Off"}<PrivacyToggle on={privacy === true} /></span>
+          <PrivacySwitch on={privacy} />
         </SettingBlock>
         <ConfigRows entries={entriesOf("general")} config={config} write={write} />
       </SettingGroup>

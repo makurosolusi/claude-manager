@@ -127,7 +127,7 @@ describe("popover keys", () => {
   });
   test("a field keeps its keys; only ArrowDown leaves a search box", () => {
     const p = panel(2);
-    const field = (search: boolean) => ({ matches: (s: string) => (s === "input[type=search]" ? search : true) }) as unknown as Element;
+    const field = (search: boolean) => ({ matches: (s: string) => (s === "input[type=search]" ? search : s !== "input[type=radio]") }) as unknown as Element;
     panelKey(key("ArrowDown").e, p.el, field(false));
     panelKey(key("Home").e, p.el, field(true));
     panelKey(key("ArrowDown").e, p.el, field(true));
