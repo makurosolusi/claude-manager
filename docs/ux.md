@@ -1,6 +1,6 @@
 # UI/UX standard
 
-The dashboard must be usable by someone who has never read the docs. Defaults are safe, common fixes take one tap, and nothing asks the user to understand claude-manager internals. All UI text is English.
+The dashboard must be usable by someone who has never read the docs. Defaults are safe, common fixes take one tap, and nothing asks the user to understand claude-manager internals. All UI text is written in English and Indonesian through `words(en, id)`; in Indonesian, sentences are Indonesian while menu and tab names and common computer terms stay English.
 
 This standard describes what `src/web` does today and what reviewers enforce. Where code and this page disagree, fix the code or open a change to this page.
 
@@ -191,7 +191,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 
 Reviewers answer every item with yes or no on each UI change. Any "no" needs a fix or a written reason.
 
-1. Is all text English, sentence case, free of glossary terms marked removed or "don't use"?
+1. Is all text in the reader's language (no English sentence on an Indonesian screen), sentence case, free of glossary terms marked removed or "don't use"?
 2. Does every button say a verb that names what happens?
 3. Does each card have at most one primary action?
 4. Is the safe option the default?

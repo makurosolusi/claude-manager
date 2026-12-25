@@ -142,6 +142,20 @@ describe("tasks.decide", () => {
     fails(() => s.decide(id, "undo"), 409, /moved since/);
   });
 
+  test("undo of Continue gives the request its age back", () => {
+    const s = setup();
+    const id = s.add("stuck one", "blocked");
+    s.db.run("UPDATE tasks SET why = 'needs the key' WHERE id = ?", [id]);
+    const before = s.row(id).movedAt;
+    s.clock.now = T0 + DAY;
+    s.decide(id, "continue");
+    expect(s.row(id).movedAt).toBe(T0 + DAY);
+    s.clock.now = T0 + 2 * DAY;
+    s.decide(id, "undo");
+    expect(getTask(s.db, id)).toMatchObject({ status: "blocked", why: "needs the key" });
+    expect(s.row(id).movedAt).toBe(before!);
+  });
+
   test("a stale from changes nothing, and bad input or a closed task is refused in plain words", () => {
     const s = setup();
     const id = s.add("stale", "todo");

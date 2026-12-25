@@ -42,7 +42,7 @@ describe("TopicTag", () => {
     expect(html).toContain('aria-label="Cody, Reading files. About: Login page. Open its live view"');
   });
   test("a task in Work says which request it belongs to", () => {
-    const board = { managerId: "m1", steps: [{ id: "T-8", text: "Build the form", state: "next" }], topics } as unknown as Board;
+    const board = { managerId: "m1", now: [], steps: [{ id: "T-8", text: "Build the form", state: "next" }], topics } as unknown as Board;
     expect(renderToStaticMarkup(<WorkBody board={board} />)).toContain("Login page");
   });
 });

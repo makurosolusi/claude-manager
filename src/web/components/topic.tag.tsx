@@ -22,12 +22,12 @@ export const topicOfRun = (topics: readonly Topic[] | undefined, ...keys: (strin
 export const topicAbout = (topic: Pick<Topic, "name">, hidePaths: boolean | undefined): string => `${SAY().about}${taskText(topic.name, hidePaths)}`;
 
 /** Which request this is about: its colour dot and its name. `dotOnly`: the name is already on screen beside it, so only screen readers get it again. */
-export function TopicTag({ topic, hidePaths, className, dotOnly = false }: { topic: Pick<Topic, "name"> & Partial<Pick<Topic, "hue">>; hidePaths: boolean | undefined; className?: string; dotOnly?: boolean }) {
+export function TopicTag({ topic, hidePaths, className, dotOnly = false, about }: { topic: Pick<Topic, "name"> & Partial<Pick<Topic, "hue">>; hidePaths: boolean | undefined; className?: string; dotOnly?: boolean; about?: string }) {
   const name = taskText(topic.name, hidePaths);
   return (
-    <span title={name} className={cn("flex min-w-0 items-center gap-1.5", className)}>
+    <span title={`${about ?? ""}${name}`} className={cn("flex min-w-0 items-center gap-1.5", className)}>
       {topic.hue !== undefined && <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />}
-      <span className={dotOnly ? "sr-only" : "min-w-0 truncate"}><span className="sr-only">{SAY().about}</span>{name}</span>
+      <span className={dotOnly ? "sr-only" : "min-w-0 truncate"}>{about ?? <span className="sr-only">{SAY().about}</span>}{name}</span>
     </span>
   );
 }

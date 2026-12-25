@@ -1,170 +1,165 @@
-import { useState } from "react";
-import { AlertTriangle, Ban } from "lucide-react";
-import type { Board, Step, Topic } from "../../board/board.types.ts";
-import { ActMark } from "@/components/act.mark.tsx";
-import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
-import { TopicTag, topicOfStep } from "@/components/topic.tag.tsx";
+// The Tasks card: the team's queue in the same smart rows, head and order as "My requests" (docs/plans/smart-request-cards.md).
+import { useCallback, useRef, useState } from "react";
+import type { Board, Step } from "../../board/board.types.ts";
+import type { TaskStatus } from "../../tasks/tasks.types.ts";
+import { TAP, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
+import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
+import { SmartHead, SmartHeading } from "@/components/smart.sections.tsx";
+import { Toast } from "@/components/toaster.tsx";
+import { topicOfStep } from "@/components/topic.tag.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { AskTask, useTaskHref } from "@/components/work.board.tsx";
-import { rowName } from "@/lib/workspace.journey.ts";
 import { cardCount, countedWords, type CardCount } from "@/components/workspace.dock.cards.tsx";
-import { type DoneRow, loadWorkPart, saveWorkPart, useDoneTasks, WORK_PARTS, type WorkPart } from "@/components/workspace.dock.work.tabs.ts";
+import { TaskRow } from "@/components/workspace.dock.work.row.tsx";
+import { type DoneRow, useDoneTasks } from "@/components/workspace.dock.work.tabs.ts";
+import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
+import { ApiWriteError } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
-import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { taskWhy } from "@/lib/host.words.ts";
+import { pickTask } from "@/lib/companion.focus.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
+import { useNow } from "@/lib/now.ts";
 import { finishedIds } from "@/lib/overview.suggest.ts";
-import { ago } from "@/lib/reminders.view.ts";
-import { useTasksLink } from "@/lib/tasks.link.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
-import { STUCK_WHY } from "../../tasks/tasks.types.ts";
-import { fmtDuration, fmtInt } from "@/lib/format.ts";
-import { words } from "../../lang/lang.ts";
+import { setStatus } from "@/lib/tasks.client.ts";
+import { useTasksLink } from "@/lib/tasks.link.ts";
+import { TASK_SECTIONS, taskNumber, taskOrder, taskSection, type TaskItem, type TaskMove, type TaskSection } from "@/lib/tasks.smart.ts";
+import { TASK_WORDS } from "@/lib/tasks.smart.words.ts";
+import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 
-const MINUTE_MS = 60_000;
-
-/** How many rows one page of a part lists; "See all work" opens the Tasks tab. */
+/** How many rows one page of the card lists; "See all work" opens the Tasks tab. */
 export const PART_TOP = SHOW_MORE_WIDGET;
 
-const SAY = words(
-  {
-    one: "task waiting for the team", many: "tasks waiting for the team", waiting: "waiting for the team", inProgress: (n: number) => `${n} in progress`, queued: "Nothing queued",
-    finished: (name?: string) => (name ? `${name} finished` : "Finished"), see: (said: string) => `${said}. See if the result is what you asked for.`, checks: (said: string) => `${said}. The manager checks it.`,
-    live: "In progress", done: "Done", cancelled: "Cancelled", ended: (word: string, ms: number) => `${word} ${ago(ms)} ago`, none: "No tasks yet. They appear when this manager plans work.",
-    upNext: (name?: string) => (name ? `Up next for ${name}` : "Up next"), stuck: (why?: string) => (why ? `Stuck: ${why}` : "Stuck. Open to see why."),
-    working: (name?: string) => (name ? `${name} is working on it` : "Someone is working on it"), group: "Work", all: "See all work",
-    failed: (why: string) => `Could not load finished work: ${why}`, nothing: "Nothing finished yet.",
-    parts: { next: "next", check: "to check", stuck: "stuck", doing: "now", done: "Done" },
-  },
-  {
-    one: "tugas menunggu tim", many: "tugas menunggu tim", waiting: "menunggu tim", inProgress: (n) => `${fmtInt(n)} sedang dikerjakan`, queued: "Kosong",
-    finished: (name) => (name ? `${name} selesai` : "Selesai"), see: (said) => `${said}. Cek apakah hasilnya sesuai permintaan Anda.`, checks: (said) => `${said}. Manager sedang memeriksanya.`,
-    live: "Sedang dikerjakan", done: "Selesai", cancelled: "Dibatalkan", ended: (word, ms) => `${word} ${fmtDuration(Math.max(ms, MINUTE_MS))} lalu`, none: "Belum ada tugas. Tugas muncul saat manager ini merencanakan pekerjaan.",
-    upNext: (name) => (name ? `Berikutnya untuk ${name}` : "Berikutnya"), stuck: (why) => (why ? `Macet: ${why}` : "Macet. Buka untuk melihat sebabnya."),
-    working: (name) => (name ? `${name} sedang mengerjakannya` : "Sedang ada yang mengerjakan"), group: "Work", all: "Lihat semua tugas",
-    failed: (why) => `Tugas yang selesai tidak bisa dimuat: ${why}`, nothing: "Belum ada yang selesai.",
-    parts: { next: "berikutnya", check: "perlu dicek", stuck: "macet", doing: "dikerjakan", done: "Selesai" },
-  },
-);
-
-const who = (owner?: string)=> (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
-
-/** The team's queue: what comes next, what the manager still checks, what is stuck, what runs and what is done. What is parked on the owner is in none: the Needs you card has it. */
+/**
+ * The team's queue: what comes next, what the manager still checks, what is stuck, what runs and what is done. What is parked on the
+ * owner is in none (the Needs you card has it), nor are his requests themselves (My requests has them); `yours`: one of those is open.
+ */
 export function workSummary(board: Pick<Board, "steps">) {
-  const of = (state: Step["state"]) => board.steps.filter((s) => s.state === state && (state === "done" || state === "doing" || !s.parked));
+  const team = board.steps.filter((s) => s.from?.kind !== "own");
+  const of = (state: Step["state"]) => team.filter((s) => s.state === state && (state === "done" || state === "doing" || !s.parked));
   const [next, check, stuck, doing, done] = [of("next"), of("review"), of("blocked"), of("doing"), of("done")];
-  return { next, check, stuck, doing, done, waiting: next.length + check.length + stuck.length };
+  const yours = board.steps.some((s) => s.from?.kind === "own" && s.state !== "done");
+  return { next, check, stuck, doing, done, yours, waiting: next.length + check.length + stuck.length };
 }
 
-export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, SAY().one, SAY().many);
+export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, TASK_WORDS().one, TASK_WORDS().many);
 
-/** The one line of the card ("21 waiting for the team · 2 in progress"), and its summary while closed, beside `count`. */
+/** The one line of the card while closed ("21 waiting for the team · 2 in progress"), beside `count`. */
 export function workMeta(board: Board | null, count?: CardCount): string {
   if (!board) return "";
   const w = workSummary(board);
-  const t = SAY();
-  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || t.queued;
+  const t = TASK_WORDS();
+  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
 }
 
-const TONE_ICON = { warning: AlertTriangle, danger: Ban } as const;
+/** The Tasks `status` filter each section's "See all work" link opens. */
+export const WORK_STATUSES: Record<TaskSection, string> = { next: "todo", check: "review", stuck: "blocked", doing: "in_progress", done: "done,cancelled" };
 
-/** One row of a part: a task (its title, 2 lines at most) and one line on who has it, why it stands still or when it ended. */
-interface Row { key: string; step: Step; reason: string; tone?: keyof typeof TONE_ICON; live?: boolean; topic?: Topic }
-
-/** Why a task waits to be checked. Only one in the "Needs you" list (`his`) is the owner's to look at. */
-function checkRow(s: Step, his: boolean): Row {
-  const t = SAY();
-  const said = t.finished(who(s.owner));
-  if (his) return { key: s.id, step: s, tone: "warning", reason: t.see(said) }; // the row opens the task, where the result is
-  // The ticker's flag on a Review task that did not close for hours (merge not detected, unverified, …).
-  return { key: s.id, step: s, reason: s.why?.startsWith(`${STUCK_WHY}:`) ? `${said}. ${taskWhy(s.why)}.` : t.checks(said) };
+/** Finished tasks as read from the list; before it answers, the board's own done steps. */
+export function doneItems(rows: readonly DoneRow[] | null, board: readonly Step[]): TaskItem[] {
+  if (!rows) return board.map((step) => ({ step, endedAt: step.movedAt ?? null }));
+  return rows.map((d) => ({ step: { id: d.id, text: d.title, state: "done", createdAt: d.createdAt, from: d.from }, cancelled: d.cancelled, endedAt: d.at }));
 }
 
-/** One task row, a link to the Tasks tab. `live`: the working picture (in progress). */
-function WorkRow({ step, reason, tone, live = false, topic, onAsk }: Omit<Row, "key"> & { onAsk?: () => void }) {
-  const taskHref = useTaskHref();
-  const Icon = tone && TONE_ICON[tone];
-  const title = stripTaskId(step.text);
-  return (
-    <li className="flex min-w-0 items-center gap-1 pr-2">
-      <a href={taskHref(step.id)} className={cn("flex min-h-8 min-w-0 flex-1 flex-col gap-0.5 rounded-md px-2 py-1 text-sm hover:bg-accent max-sm:min-h-11", FOCUS)}>
-        <span title={title} className="line-clamp-2 min-w-0 break-words">{title}</span>
-        {topic && <TopicTag topic={topic} hidePaths={undefined} className="text-xs" dotOnly={rowName(title, topic.name) === title} />}
-        <span className={cn("flex min-w-0 items-center gap-1 text-xs", tone ? TONE_CLASSES[tone].text : "text-muted-foreground")}>
-          {Icon && <Icon aria-hidden className="size-3.5 shrink-0 self-start" />}
-          {live && <><ActMark act="think" size={12} /><span className="sr-only">{SAY().live}</span></>}
-          <span title={reason} className={cn("min-w-0", tone ? "line-clamp-2 break-words" : "truncate")}>{reason}</span>
-        </span>
-      </a>
-      <AskTask step={step} onAsk={onAsk} />
-    </li>
-  );
+/** Moves a task and says so, with Undo. A task that moved meanwhile is left as it is. */
+export async function moveTask(id: number, from: TaskStatus, to: TaskStatus, said: string, tell: (n: Notice) => void, settled: () => void): Promise<boolean> {
+  const t = REQUEST_WORDS();
+  const failed = (e: unknown) => {
+    console.warn(`tasks: moving T-${id} from ${from} to ${to} failed: ${e instanceof Error ? e.message : String(e)}`);
+    tell({ tone: "danger", text: e instanceof ApiWriteError && e.status === 409 ? t.changed : t.actFailed });
+    settled();
+  };
+  try {
+    await setStatus(id, to, from);
+  } catch (e) {
+    failed(e);
+    return false;
+  }
+  const undo = () => void setStatus(id, from, to, true).then(() => { tell({ tone: "success", text: t.said.undone }); settled(); }, failed);
+  tell({ tone: "success", text: said, undo });
+  return true;
 }
 
-/** "Done 3h ago", "Cancelled 2d ago", or just the word when the time is unknown. */
-export const endedLine = (d: Pick<DoneRow, "cancelled" | "at">, now: number) => {
-  const t = SAY();
-  const word = d.cancelled ? t.cancelled : t.done;
-  return d.at == null ? word : t.ended(word, Math.max(0, now - d.at));
-};
-
-/** One page of a part's rows, with the pager under it. */
-function RowList({ label, rows, onAsk }: { label: string; rows: Row[]; onAsk?: () => void }) {
-  const { visible, pager } = usePager(rows, PART_TOP);
-  return (
-    <>
-      <ul aria-label={label} className="-mx-2 flex min-w-0 flex-col">{visible.map(({ key, ...r }) => <WorkRow key={key} {...r} onAsk={onAsk} />)}</ul>
-      <Pager {...pager} label={label} />
-    </>
-  );
+interface WorkBodyProps {
+  board: Board | null;
+  onOpenBoard?: () => void;
+  onAsk?: () => void;
+  readOnly?: boolean;
+  /** Rows on one page. */
+  size?: number;
 }
 
-/** The Tasks `status` filter each part's "See all work" link opens. */
-export const WORK_STATUSES: Record<WorkPart, string> = { next: "todo", check: "review", stuck: "blocked", doing: "in_progress", done: "done,cancelled" };
-const CHIP = cn("inline-flex h-6 items-center rounded-full border px-2.5 text-xs tabular-nums motion-safe:transition-colors", TAP);
-
-/** The part open before he chose one: the first that has rows. */
-const firstPart = (w: ReturnType<typeof workSummary>): WorkPart | null => WORK_PARTS.find((id) => w[id].length > 0) ?? null;
-
-/** Work: one line on the team's queue, then its parts as buttons that wrap (none is ever cut off); the open one lists its tasks. */
-export function WorkBody({ board, onAsk }: { board: Board | null; onOpenBoard?: () => void; onAsk?: () => void }) {
-  const [chosen, setPart] = useState(loadWorkPart);
+export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP }: WorkBodyProps) {
+  const [filter, setFilter] = useState<TaskSection | null>(null);
+  // The state a task had when he moved it: its button stays away until the board shows another.
+  const [acting, setActing] = useState<Record<string, Step["state"]>>({});
+  const [notice, setNotice] = useState<ReturnType<typeof nextNotice> | null>(null);
+  const closeNotice = useCallback(() => setNotice(null), []);
+  const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
   const tasksLink = useTasksLink();
   const his = finishedIds(useNeeds().view);
+  const now = useNow();
+  const noWrite = useWriteMode() === false;
   const w = board && workSummary(board);
-  const part = chosen === undefined ? w && firstPart(w) : chosen;
-  const fetched = useDoneTasks(part === "done" ? board?.managerId : undefined, `${w?.done.length ?? 0}`);
-  const t = SAY();
+  const fetched = useDoneTasks(board?.managerId, `${w?.done.length ?? 0}`);
+
+  const steps = w ? [...w.stuck, ...w.check, ...w.doing, ...w.next] : [];
+  const items = taskOrder([...steps.map((step) => ({ step })), ...(w ? doneItems(fetched.rows, w.done) : [])]);
+  const count = (section: TaskSection) => items.filter((i) => taskSection(i) === section).length;
+  // A filter that ran empty lets go by itself.
+  const active = filter && count(filter) > 0 ? filter : null;
+  const matched = active ? items.filter((i) => taskSection(i) === active) : items;
+  const box = useRef<HTMLDivElement>(null);
+  const idOf = (i: TaskItem) => i.step.id;
+  const ordered = inKeyOrder(matched, useStill(matched.map(idOf), () => box.current), idOf);
+  const { visible, pager } = usePager(ordered, size);
+
+  const t = TASK_WORDS();
+  const r = REQUEST_WORDS();
   if (!w) return <p className="text-xs text-muted-foreground">{t.none}</p>;
-  const now = Date.now();
-  const done: DoneRow[] = fetched.rows ?? w.done.map((s) => ({ id: s.id, title: s.text, cancelled: false, at: null }));
-  const rows: Record<WorkPart, Row[]> = {
-    next: w.next.map((s) => ({ key: s.id, step: s, reason: t.upNext(who(s.owner)) })),
-    check: w.check.map((s) => checkRow(s, his.has(s.id))),
-    stuck: w.stuck.map((s) => ({ key: s.id, step: s, tone: "danger", reason: t.stuck(s.why ? taskWhy(s.why) : undefined) })),
-    doing: w.doing.map((s) => ({ key: s.id, step: s, live: true, reason: t.working(who(s.owner)) })),
-    done: done.map((d) => ({ key: d.id, step: { id: d.id, text: d.title, state: "done" }, reason: endedLine(d, now) })),
+
+  const write = !readOnly && !noWrite;
+  const move = (step: Step, from: TaskStatus, to: TaskStatus, said: string, then?: () => void) => {
+    const settled = () => setActing(({ [step.id]: _, ...rest }) => rest);
+    setActing((a) => ({ ...a, [step.id]: step.state }));
+    void moveTask(taskNumber(step.id)!, from, to, said, tell, settled).then((ok) => { if (ok) then?.(); });
   };
-  const tagged = (list: Row[]) => list.map((r) => ({ ...r, topic: topicOfStep(board?.topics, r.step.id) }));
-  const toggle =(id: WorkPart) => { const next = part === id ? null : id; setPart(next); saveWorkPart(next); };
-  // A part that ran empty closes by itself; Done is always there to look back.
-  const parts = WORK_PARTS.filter((id) => id === "done" || rows[id].length > 0);
-  const open = parts.find((id) => id === part);
+  const onMove = (step: Step, m: TaskMove) => move(step, m.from, m.to, m.act === "accept" ? r.said.accept : t.resumed);
+  const onReopen = (step: Step) => move(step, "review", "in_progress", onAsk ? r.said.reopenPointed : r.said.reopen, onAsk && (() => { pickTask(taskNumber(step.id)!, stripTaskId(step.text)); onAsk(); }));
+  const part = (key: TaskSection) => ({ key, label: t.sections[key], count: count(key) });
+
   return (
     <>
-      <p className="text-sm">{workMeta(board)}</p>
-      <div role="group" aria-label={t.group} className={cn("flex flex-wrap gap-1.5", TAP_ROW)}>
-        {parts.map((id) => (
-          <button key={id} type="button" aria-expanded={id === part} onClick={() => toggle(id)} className={cn(CHIP, FOCUS, id === part ? "border-foreground bg-accent font-medium" : "hover:bg-accent")}>
-            {id === "done" ? t.parts[id] : `${rows[id].length} ${t.parts[id]}`}
-          </button>
-        ))}
-      </div>
-      {open && (rows[open].length ? <RowList key={open} label={t.parts[open]} rows={tagged(rows[open])} onAsk={onAsk} />
-        : <p className="text-xs text-muted-foreground">{fetched.error ? t.failed(fetched.error) : t.nothing}</p>)}
-      {open && <a href={tasksLink({ status: WORK_STATUSES[open] })} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>}
+      {notice && (
+        // Keyed by its number: a second one gets its own full time.
+        <Toast key={notice.n} tone={notice.tone} onClose={closeNotice} autoDismissMs={ACTION_TOAST_MS} action={notice.undo && { label: r.undo, onClick: notice.undo }}>{notice.text}</Toast>
+      )}
+      {items.length === 0 ? <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
+        <>
+          <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
+            shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
+            more={[part("done")]} />
+          <div ref={box} className="@container flex min-w-0 flex-col gap-2">
+            <ul aria-label={t.list} className="flex min-w-0 flex-col">
+              {visible.flatMap((item, i) => {
+                const section = taskSection(item);
+                const { step } = item;
+                return [
+                  (i === 0 || taskSection(visible[i - 1]!) !== section) && <li key={`heading:${section}:${i}`} className="min-w-0"><SmartHeading title={t.sections[section]} count={count(section)} /></li>,
+                  <TaskRow key={step.id} item={item} now={now} his={his.has(step.id)} topic={topicOfStep(board.topics, step.id)}
+                    run={board.now.find((n) => n.task.startsWith(`${step.id} `))}
+                    onAsk={readOnly ? undefined : onAsk} onMove={write && acting[step.id] !== step.state ? onMove : undefined} onReopen={write && acting[step.id] !== step.state ? onReopen : undefined} />,
+                ];
+              })}
+            </ul>
+            <Pager {...pager} label={t.list} />
+          </div>
+        </>
+      )}
+      {fetched.error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(fetched.error)}</p>}
+      <a href={tasksLink(active ? { status: WORK_STATUSES[active] } : {})} className={cn("self-start rounded-sm text-xs text-primary hover:underline", TAP, TAP_SPACE, FOCUS)}>{t.all}</a>
     </>
   );
 }

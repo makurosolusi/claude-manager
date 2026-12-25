@@ -35,8 +35,8 @@ const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body
 export interface NewTaskInput { title: string; body: string; priority: TaskPriority; cwd: string; parentId?: number; managerId?: string }
 export const createTask = (input: NewTaskInput) => write<{ task: Task }>(TASKS_PATH, input);
 export const setPriority = (id: number, priority: TaskPriority) => write<{ task: Task }>(`${TASKS_PATH}/${id}/priority`, { priority });
-/** `from` is the status the board showed: the host answers 409 when the task moved since. */
-export const setStatus = (id: number, status: TaskStatus, from: TaskStatus) => acted(write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status, from }));
+/** `from` is the status the board showed: the host answers 409 when the task moved since. `undo` takes back his last move. */
+export const setStatus = (id: number, status: TaskStatus, from: TaskStatus, undo?: true) => acted(write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status, from, undo }));
 export const addComment = (id: number, text: string) => acted(write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text }));
 /** Either may take the task off "Needs you" (tasks.parked.ts), so that list is read again at once. */
 const acted = <T>(done: Promise<T>): Promise<T> => done.finally(() => void refreshNeeds());

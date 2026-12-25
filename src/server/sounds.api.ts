@@ -1,6 +1,6 @@
-import { statSync } from "node:fs";
 import { extname } from "node:path";
 import { CliError } from "../cli.error.ts";
+import { safeStat } from "../host/fs.safe.ts";
 import { aiffToWav } from "../sounds/sounds.aiff.ts";
 import { adoptLegacy } from "../sounds/sounds.legacy.ts";
 import { resolveSound, saveSound } from "../sounds/sounds.catalog.ts";
@@ -24,6 +24,7 @@ const FILE_PATH = `${SOUNDS_PATH}/file`;
 /** A sound's bytes may change under the same id (a re-upload), so the browser keeps them only for a short while. */
 const FILE_MAX_AGE_S = 300;
 const TOO_LARGE = 413;
+const UNAVAILABLE = 503;
 const FILE_TYPES: Record<string, string> = { ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aiff": "audio/aiff", ".aif": "audio/aiff", ".oga": "audio/ogg", ".ogg": "audio/ogg" };
 /** Room for the multipart envelope around a sound of the largest size. */
 const MULTIPART_OVERHEAD_BYTES = 64 * 1024;
@@ -49,7 +50,9 @@ async function soundFile(id: string, deps: SoundsApiDeps): Promise<Response> {
   if (!SOUND_ID_RE.test(id)) return fail(STATUS.badRequest, "id: expected a sound id");
   const path = resolveSound(id, deps);
   if (!path) return fail(STATUS.notFound, "no such sound");
-  if (statSync(path).size > MAX_SOUND_BYTES) return fail(TOO_LARGE, "the sound is too large");
+  const info = await safeStat(path);
+  if (!info.ok) return info.reason === "missing" ? fail(STATUS.notFound, "no such sound") : fail(UNAVAILABLE, `the sound cannot be read right now (${info.reason})`);
+  if (info.value.size > MAX_SOUND_BYTES) return fail(TOO_LARGE, "the sound is too large");
   const ext = extname(path).toLowerCase();
   const raw = await Bun.file(path).bytes();
   const wav = ext === ".aiff" || ext === ".aif" ? aiffToWav(raw) : null; // unreadable AIFF goes as it is: the page falls back

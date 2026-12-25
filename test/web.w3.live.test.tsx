@@ -28,13 +28,10 @@ describe("Jobs header button", () => {
 });
 
 describe("Work widget See all work", () => {
-  test("opens the Tasks page filtered to the opened part", () => {
-    const g = globalThis as unknown as { localStorage?: unknown };
-    const saved = g.localStorage;
-    g.localStorage = { getItem: () => "check", setItem: () => {} };
+  test("opens the Tasks page, filtered only to a section picked in the head", () => {
     const html = renderToStaticMarkup(<WorkBody board={board([step("T-1", "review")])} />);
-    g.localStorage = saved;
-    expect(html).toMatch(/<a href="[^"]*view=tasks[^"]*status=review[^"]*"[^>]*>See all work<\/a>/);
+    expect(html).toMatch(/<a href="[^"]*view=tasks"[^>]*>See all work<\/a>/);
+    expect(WORK_STATUSES.check).toBe("review");
     expect(WORK_STATUSES.doing).toBe("in_progress");
     expect(WORK_STATUSES.done).toBe("done,cancelled");
   });
