@@ -62,9 +62,9 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
   const outside = useOutside(dataVersion + retry);
   const hasOutside = outside.rows.length > 0;
   const columns = useMemo<Column<LiveSession>[]>(() => [
-    ...liveColumns(now).map((c) => (c.id === "status" ? { ...c, cell: (s: LiveSession) => { const st = sessionStatus(s.last_ts, now); return <StatusPill status={PRESENCE_OF[st]} pending={t.status[st]} variant="dot" />; } } : c)),
+    ...liveColumns(now, view.hidden).map((c) => (c.id === "status" ? { ...c, cell: (s: LiveSession) => { const st = sessionStatus(s.last_ts, now); return <StatusPill status={PRESENCE_OF[st]} pending={t.status[st]} variant="dot" />; } } : c)),
     ...(hasOutside ? [{ id: "continue", header: <span className="sr-only">{t.actions}</span>, cell: (s: LiveSession) => <ContinueCell id={s.id} outside={outside} />, align: "right" as const, hideable: false, hideBelow: "sm" as const, width: "w-48" }] : []),
-  ], [t, now, hasOutside, outside.cont.busyId, outside.canWrite, outside.rows]);
+  ], [t, now, hasOutside, outside.cont.busyId, outside.canWrite, outside.rows, view.hidden]);
   const tableIds = useMemo(() => new Set((data ?? []).map((s) => s.id)), [data]);
   const set = (id: string) => (next: string[]) => view.go({ filters: { ...state.filters, [id]: next } });
 

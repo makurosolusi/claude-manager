@@ -7,13 +7,13 @@ import { LEVEL_ICON } from "@/lib/icon.map.ts";
 import { LEVEL_TONE } from "@/lib/status.level.ts";
 
 /** Meter of context window USED (not left): tone fill and icon (success/warning/danger), % in plain ink, labeled "142k / 200k · 71%". */
-export function ContextBar({ used, window, size = "sm" }: { used: number; window: number; size?: "sm" | "md" }) {
+export function ContextBar({ used, window, size = "sm", stacked }: { used: number; window: number; size?: "sm" | "md"; /** Numbers under the bar, for a narrow column. */ stacked?: boolean }) {
   const pct = window > 0 ? Math.round((used / window) * 100) : 0;
   const level = contextLevel(pct);
   const tone = TONE_CLASSES[LEVEL_TONE[level]];
   const Icon = LEVEL_ICON[level];
   return (
-    <div className="flex min-w-0 items-center gap-2">
+    <div className={cn("flex min-w-0 gap-2", stacked ? "flex-col items-end gap-1" : "items-center")}>
       <div
         role="meter"
         aria-label={LIVE_SAY().contextUsed}
@@ -21,7 +21,7 @@ export function ContextBar({ used, window, size = "sm" }: { used: number; window
         aria-valuemax={100}
         aria-valuenow={Math.min(pct, 100)}
         aria-valuetext={LIVE_SAY().usedPct(pct)}
-        className={cn("flex-1 overflow-hidden rounded-full bg-muted", size === "sm" ? "h-1.5" : "h-2")}
+        className={cn("overflow-hidden rounded-full bg-muted", stacked ? "w-full" : "flex-1",size === "sm" ? "h-1.5" : "h-2")}
       >
         <div className={cn("h-full rounded-full", tone.dot)} style={{ width: `${Math.min(pct, 100)}%` }} />
       </div>

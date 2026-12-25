@@ -26,7 +26,7 @@ function ContextCell({ s }: { s: LiveSession }) {
   const Icon = LEVEL_ICON[level];
   return (
     <>
-      <span className="block w-64 max-sm:hidden"><ContextBar used={s.context_used} window={s.context_window} size="sm" /></span>
+      <span className="ml-auto block w-36 max-sm:hidden"><ContextBar used={s.context_used} window={s.context_window} size="sm" stacked /></span>
       <span className={"inline-flex items-center justify-end gap-1 font-medium text-foreground sm:hidden"}>
         <Icon aria-hidden className={cn("size-3.5", tone.text)} />
         {usedPct(s)}%
@@ -35,15 +35,25 @@ function ContextCell({ s }: { s: LiveSession }) {
   );
 }
 
-/** Live sessions table columns; `now` drives the status badge. */
-export function liveColumns(now: number): Column<LiveSession>[] {
+/** Live sessions table columns; `now` drives the status badge, `hidden` are the columns the View menu turned off. */
+export function liveColumns(now: number, hidden: readonly string[] = []): Column<LiveSession>[] {
   const t = LIVE_SAY();
+  const session = (s: LiveSession) => (
+    <>
+      <SessionCell id={s.id} title={s.title} projectCwd={s.project_cwd} lastTs={s.last_ts} now={now} />
+      {/* From sm to xl there is no room for these two columns: they sit under the title. */}
+      <span className="flex items-center gap-2 text-xs text-fg-subtle max-sm:hidden xl:hidden">
+        {!hidden.includes("model") && <ModelBadge model={s.model} />}
+        {!hidden.includes("last") && <RelativeTime iso={s.last_ts} />}
+      </span>
+    </>
+  );
   return [
-    { id: "session", header: t.session, primary: true, cell: (s) => <SessionCell id={s.id} title={s.title} projectCwd={s.project_cwd} lastTs={s.last_ts} now={now} /> },
+    { id: "session", header: t.session, primary: true, cell: session },
     { id: "status", header: t.statusLabel, cell: (s) => <SessionStatusBadge lastTs={s.last_ts} now={now} />, width: "w-24", hideBelow: "sm" },
-    { id: "model", header: t.model, cell: (s) => <ModelBadge model={s.model} />, width: "w-40", hideBelow: "md" },
-    { id: "context", header: <><span className="max-sm:hidden">{t.contextUsed}</span><span className="sm:hidden">{t.used}</span></>, cell: (s) => <ContextCell s={s} />, align: "right", sortKey: "context", width: "sm:w-80" },
+    { id: "model", header: t.model, cell: (s) => <ModelBadge model={s.model} />, width: "w-40", hideBelow: "xl" },
+    { id: "context", header: <><span className="max-sm:hidden">{t.contextUsed}</span><span className="sm:hidden">{t.used}</span></>, cell: (s) => <ContextCell s={s} />, align: "right", sortKey: "context", width: "sm:w-44" },
     { id: "cost", header: <><span className="max-sm:hidden">{t.costEst}</span><span className="sm:hidden">{t.cost}</span></>, cell: (s) => <CostCell usd={s.cost_usd} />, align: "right", sortKey: "cost", width: "w-20 sm:w-24" },
-    { id: "last", header: t.lastActive, cell: (s) => <RelativeTime iso={s.last_ts} />, align: "right", sortKey: "last", width: "w-24", hideBelow: "sm" },
+    { id: "last", header: t.lastActive, cell: (s) => <RelativeTime iso={s.last_ts} />, align: "right", sortKey: "last", width: "w-24", hideBelow: "xl" },
   ];
 }
