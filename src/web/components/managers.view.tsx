@@ -139,7 +139,7 @@ export function ManagersView(p: ManagersViewState) {
         )}
       </div>
       {canWrite && <RowDialogs asking={asking} ctl={ctl} onClose={() => setAsking(null)} />}
-      <ManagerPeek row={peeked} teams={teams} workers={peeked?.m ? p.workersOf?.[peeked.m.id] : undefined} onClose={() => setPeek(null)} />
+      <ManagerPeek row={peeked} teams={teams} workers={peeked?.m ? p.workersOf?.[peeked.m.id] : undefined} onClose={() => setPeek(null)} health={live.health} selfWork={selfWork} ctl={ctl} canWrite={canWrite} />
       {canWrite && (
         <Button onClick={p.onNew} aria-label={t.newManager} className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-10 h-12 rounded-full px-5 shadow-lg md:hidden"><Plus aria-hidden />{t.newManager}</Button>
       )}
