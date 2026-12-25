@@ -12,11 +12,14 @@ const USAGE = `Usage: claude-manager sounds [subcommand]
 Notification sounds, played on this computer.
 Events: confirm (Claude asks for permission), request (a message needs your yes or no in Inbox),
 message (any other message for a manager; softer when nothing is asked of you), chat (a private chat message),
+report (a report appears: a turn closes with a text; not while you sleep or in quiet hours),
 turn_end (a turn ends while workers still run),
 all_done (a turn ends and no worker is left running; with none set it plays the turn_end sound),
 browser_open (an agent opened a browser, or one with a known starter was detected; not while you sleep).
-On a desktop confirm and request start with app:needs-you, message with app:message, chat with app:chat and
-browser_open with a system sound; turn_end and all_done start off.
+One sound per turn end: all_done if it has its own sound and no worker runs, else report, else turn_end.
+On a desktop confirm and request start with app:needs-you, message and report with app:message, chat with app:chat and
+browser_open with a system sound; turn_end and all_done start off. A turn_end sound you picked before the
+report sound existed is used for reports too, until you pick one.
 
   sounds                         The sound of each event, the volume
   sounds list                    Sounds you can pick (claude-manager's, the system's and your own)

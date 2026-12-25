@@ -20,7 +20,7 @@ export const ENTRY_TEXT_ID: Readonly<Record<string, EntryText>> = {
   browserHistoryDays: { label: "Lama riwayat browser disimpan", help: "Berapa hari log dan gambar kecil halaman dari sesi browser yang sudah ditutup disimpan (1 sampai 365)." },
   about: { label: "Tentang dan pembaruan", help: "Versi claude-manager dan Claude Code, dan apakah ada rilis lebih baru." },
   telegram: { label: "Telegram", help: "Terima notifikasi dan bicara dengan manager Anda dari Telegram." },
-  sounds: { label: "Suara notifikasi", help: "Suara tersendiri untuk tiap kejadian: Claude meminta izin, ada pesan yang butuh ya atau tidak, pesan untuk manager, pesan chat pribadi, satu giliran selesai, semua tugas selesai, browser dibuka.",
+  sounds: { label: "Suara notifikasi", help: "Suara tersendiri untuk tiap kejadian: Claude meminta izin, ada pesan yang butuh ya atau tidak, pesan untuk manager, pesan chat pribadi, laporan tampil, satu giliran selesai, semua tugas selesai, browser dibuka.",
     spots: Object.fromEntries(EVENTS.map((e) => [soundSpot(e.id), `Suara: ${EVENT_SAY("id")[e.id]}`])) },
   "message-popup": { label: "Pop-up pesan", help: "Kartu di halaman ini saat pesan datang dari perangkat lain. Disimpan di browser ini saja." },
   "message-system": { label: "Notifikasi sistem", help: "Beri tahu juga lewat browser saat tab ini di belakang. Disimpan di browser ini saja." },

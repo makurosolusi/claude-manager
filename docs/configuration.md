@@ -46,6 +46,7 @@
 | `soundMessage` | `app:message` | Sound played for any other message for a manager; at half the volume when nothing is asked of you. |
 | `soundChat` | `app:chat` | Sound played for a private chat message. While `soundMessage` is off and this is not set, it is off too. |
 | `soundBrowserOpen` | a system sound | Sound played when an agent opens a browser. |
+| `soundReport` | `app:message` | Sound played when a report appears (a main session's turn closes with a text), unless `soundAllDone` is set and no worker is left. A `soundTurnEnd` sound picked before this key existed is used for reports too, until you pick one. Silent while you sleep or in quiet hours. |
 | `soundTurnEnd` | none | Sound played when a main session's turn ends while its workers still run. |
 | `soundAllDone` | none | Sound played when a main session's turn ends and none of its workers is left running (played instead of `soundTurnEnd`; with none set, `soundTurnEnd` plays at that moment too). |
 | `ownerLanguage` | none | Language every manager and worker uses toward you (`id`, `Indonesian`): 2-40 letters, spaces or hyphens. Injected as one line at session start and into worker briefs. Product artifacts stay English. `config set ownerLanguage id`; none follows your messages. With Indonesian, the Workspace is in Indonesian too (the other pages stay English for now); choose another language, or none, to get English back. |

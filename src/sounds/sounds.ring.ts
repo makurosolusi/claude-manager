@@ -16,7 +16,7 @@ export const SOFT_VOLUME = 0.5;
 export const BURST_MS = 10_000;
 
 /** The app sound an event starts with. */
-export const APP_SOUND_OF = { chat: "chat", message: "message", request: "needs-you", confirm: "needs-you" } as const satisfies Partial<Record<SoundEvent, AppSoundName>>;
+export const APP_SOUND_OF = { chat: "chat", message: "message", request: "needs-you", confirm: "needs-you", report: "message" } as const satisfies Partial<Record<SoundEvent, AppSoundName>>;
 
 export const CHAT_RING: Ring = { event: "chat", soft: false };
 /** A manager's message by why it is told. An older host sends no kind: each of its messages waits for the owner. */

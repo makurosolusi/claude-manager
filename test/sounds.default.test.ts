@@ -16,7 +16,7 @@ const ctx = useTempHome();
 const all = (platform: NodeJS.Platform, env = {}) => Object.fromEntries(SOUND_EVENTS.map((e) => [e, defaultSound(e, platform, env)]));
 
 test("a desktop starts with the app's sounds, the browser keeps the system one, turn ends are off", () => {
-  const desktop = { confirm: "app:needs-you", request: "app:needs-you", message: "app:message", chat: "app:chat", turn_end: null, all_done: null };
+  const desktop = { confirm: "app:needs-you", request: "app:needs-you", message: "app:message", chat: "app:chat", report: "app:message", turn_end: null, all_done: null };
   expect(all("darwin")).toEqual({ ...desktop, browser_open: "system:Glass" });
   expect(all("win32")).toEqual({ ...desktop, browser_open: "system:Windows Notify System Generic" });
   for (const env of [{ DISPLAY: ":0" }, { WAYLAND_DISPLAY: "wayland-0" }]) expect(all("linux", env)).toEqual({ ...desktop, browser_open: "system:message" });

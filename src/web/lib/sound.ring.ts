@@ -19,7 +19,7 @@ const RANG_KEY = "cm.peer.rang";
 const RANG_REQUEST_KEY = "cm.peer.rang.request";
 /** The host time of the last `sound` frame this browser rang for, per kind of moment. */
 const FRAME_KEY = "cm.sound.rang";
-/** Frames this close in the host's time are one moment: several chats ending together, or "turn ended" with "all done". */
+/** Frames this close in the host's time are one moment: several chats ending together, or "report", "turn ended" and "all done". */
 const SAME_MOMENT_MS = 2_000;
 const UNLOCK_EVENTS = ["pointerdown", "keydown", "click"] as const;
 const LOOPBACK = ["127.0.0.1", "localhost", "[::1]"];
@@ -137,7 +137,7 @@ const here = (): HearDeps => ({ at: location, unlocked: audioUnlocked, play: pla
 /** One `sound` frame: silent on the host's own computer and before a first click, else one tab of this browser rings. */
 export async function hearSound(ev: unknown, d: HearDeps = here()): Promise<void> {
   if (!isSoundFrame(ev) || !d.unlocked() || sameComputer(d.at, ev.port)) return;
-  const key = `${FRAME_KEY}.${ev.event === "all_done" ? "turn_end" : ev.event}`;
+  const key = `${FRAME_KEY}.${ev.event === "all_done" || ev.event === "report" ? "turn_end" : ev.event}`;
   const claim = () => {
     try {
       if (Math.abs(ev.at - Number(d.storage?.getItem(key) ?? NaN)) < SAME_MOMENT_MS) return false;

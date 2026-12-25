@@ -19,7 +19,7 @@ test("valid values pass through", () => {
   const over = {
     hostMaxManagers: 8, brainMirrorToAutoMemory: false, dashboardHost: "0.0.0.0",
     allowedHosts: ["phone.tail:5757"], allowedOrigins: ["https://x.example"], notifyCommand: ["ntfy", "pub"], terminalInput: "paired" as const, autopilot: false,
-    soundConfirm: "system:Glass", soundTurnEnd: "custom:end.mp3", soundAllDone: null, soundVolume: 0.3, ownerLanguage: "id", ownerAddress: "Bu", ownerName: "Sari", managerApprovals: false, managerApprovalGraceMin: 5,
+    soundConfirm: "system:Glass", soundTurnEnd: "custom:end.mp3", soundAllDone: null, soundReport: "system:Glass", soundVolume: 0.3, ownerLanguage: "id", ownerAddress: "Bu", ownerName: "Sari", managerApprovals: false, managerApprovalGraceMin: 5,
   };
   const { settings, warnings } = run(over);
   expect(settings).toEqual({ ...MANAGERS_DEFAULTS, ...over });

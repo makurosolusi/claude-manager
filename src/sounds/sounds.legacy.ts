@@ -98,6 +98,7 @@ function removeLegacy(settings: Record<string, unknown>, entries: Set<HookEntry>
  * Moves the owner's own sound hooks into the managed sounds: backs up settings.json, copies each sound file into the
  * sounds folder, sets the events (Notification: confirm; Stop: turn_end and all_done), removes exactly those hook
  * entries and leaves the rest of the file alone. The first usable sound of an event wins; anything else stays as it was.
+ * The Stop sound is also the `report` sound unless the owner picked one, or off, for it.
  */
 export async function adoptLegacy(o: CatalogOpts & { settingsPath?: string } = {}): Promise<AdoptResult> {
   const path = o.settingsPath ?? userSettingsPath();
@@ -129,6 +130,7 @@ export async function adoptLegacy(o: CatalogOpts & { settingsPath?: string } = {
     }
   }
   if (!result.adopted.length) return result;
+  if (events.turn_end && config[SOUND_KEYS.report] === undefined) events.report = events.turn_end;
   result.backup = backupPath("user-settings.json");
   await Bun.write(result.backup, raw);
   // Config first: if removing the hooks then fails, a sound plays twice (doctor says so), none is lost.

@@ -18,15 +18,15 @@ export interface SoundsView {
 export const EVENT_SAY = words(
   {
     confirm: "Claude asks for permission", request: "A message needs your yes or no", message: "A message for a manager", chat: "A private chat message",
-    turn_end: "Turn ended", all_done: "All tasks done", browser_open: "A browser opens",
+    report: "A report appears", turn_end: "Turn ended", all_done: "All tasks done", browser_open: "A browser opens",
   },
   {
     confirm: "Claude meminta izin", request: "Pesan butuh ya atau tidak dari Anda", message: "Pesan untuk manager", chat: "Pesan chat pribadi",
-    turn_end: "Giliran selesai", all_done: "Semua tugas selesai", browser_open: "Browser dibuka",
+    report: "Laporan tampil", turn_end: "Giliran selesai", all_done: "Semua tugas selesai", browser_open: "Browser dibuka",
   },
 );
 /** Label (in the current language) and order of the events. */
-export const EVENTS: readonly { id: SoundEvent; label: string }[] = (["confirm", "request", "message", "chat", "turn_end", "all_done", "browser_open"] as const)
+export const EVENTS: readonly { id: SoundEvent; label: string }[] = (["confirm", "request", "message", "chat", "report", "turn_end", "all_done", "browser_open"] as const)
   .map((id) => ({ id, get label(): string { return EVENT_SAY()[id]; } }));
 /** The `?focus=` target of an event's row. */
 export const soundSpot = (id: SoundEvent): string => `sound-${id}`;

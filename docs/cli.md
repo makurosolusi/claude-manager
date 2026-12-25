@@ -250,6 +250,7 @@ Each event has its own sound, or off:
 | `request` | a message needs your yes or no in Inbox | `app:needs-you` |
 | `message` | any other message for a manager | `app:message` |
 | `chat` | a private chat message | `app:chat` |
+| `report` | a report appears: a main session's turn closes with a text | `app:message` |
 | `turn_end` | a turn ends while workers still run | off |
 | `all_done` | a turn ends and no worker is left running | off |
 | `browser_open` | an agent opens a browser | a system sound |
@@ -260,11 +261,13 @@ Messages that arrive within 10 seconds ring once; only a `request` still rings a
 
 Every event also rings in the dashboard page open on another device (a laptop browser, a phone), with the sound and volume you picked; a sound that browser cannot read is replaced by claude-manager's own. It rings there when the computer the managers run on plays it, or would if it had a player, in one tab per browser, after one click on the page. A closed page or a locked phone stays silent. A page on that computer itself (`localhost` at port 5757) adds no second sound.
 
-`confirm` comes from the `PermissionRequest` hook, which fires the moment the dialog opens. `turn_end` plays when a main session's turn ends while its workers still run, and `all_done` when it ends and none of its workers is left running (it plays instead of `turn_end`). With no `all_done` sound set, that moment plays the `turn_end` sound, so setting only `turn_end` is heard at every turn end; set `all_done` to hear something else when everything is done. A worker's own stop never plays a sound. If the workers cannot be read, the turn counts as `turn_end`. Background shell tasks are not tracked, only workers.
+A turn end plays one sound: `all_done` if it has a sound of its own and no worker is left running; else `report`, when the turn closed with a text and you are not asleep or in quiet hours; else what follows for `turn_end` and `all_done`. A `turn_end` sound you picked before the `report` sound existed is used for reports too, until you pick one. Short notes between work steps do not ring.
+
+`confirm` comes from the `PermissionRequest` hook, which fires the moment the dialog opens. `turn_end` plays when a main session's turn ends while its workers still run, and `all_done` when it ends and none of its workers is left running (it plays instead of `turn_end`). With no `all_done` sound set, that moment plays the `turn_end` sound, so setting only `turn_end` is heard at every turn end without a report sound; set `all_done` to hear something else when everything is done. A worker's own stop never plays a sound. If the workers cannot be read, the turn counts as `turn_end`. Background shell tasks are not tracked, only workers.
 
 A sound id is `app:<name>` for one of claude-manager's own (`app:chat`, two quick notes; `app:message`, one soft note; `app:needs-you`, three rising notes), `system:<Name>` (macOS `/System/Library/Sounds`, Windows `C:\Windows\Media`, Linux freedesktop sounds when present) or `custom:<file>` for a file in `~/.claude-manager/sounds/` (mp3, wav, aiff, m4a, up to 5 MB). The sound plays on the computer that runs Claude Code: `afplay` on macOS, PowerShell's `MediaPlayer` on Windows, the first of `paplay`, `pw-play`, `aplay` or `ffplay` on Linux (mp3 and m4a need `ffplay`). `install` adds the two hooks (`claude-manager hook sound confirm|stop`, on `PermissionRequest` and `Stop`; an install over an older version replaces the earlier `Notification` one); they start the player in the background and never delay or fail Claude, and do nothing while their events are off. The dashboard's Settings page has the same choices, a test button and an upload.
 
-If you already play sounds from your own hooks in `~/.claude/settings.json` (`afplay ~/.claude/sounds/confirm.mp3` on `Notification` or `Stop`), both would play. `doctor` warns; `sounds adopt` backs up settings.json, copies those files into your sounds, sets `soundConfirm`, `soundTurnEnd` and `soundAllDone` from them and removes exactly those hook entries.
+If you already play sounds from your own hooks in `~/.claude/settings.json` (`afplay ~/.claude/sounds/confirm.mp3` on `Notification` or `Stop`), both would play. `doctor` warns; `sounds adopt` backs up settings.json, copies those files into your sounds, sets `soundConfirm`, `soundTurnEnd` and `soundAllDone` from them (the `Stop` sound is also your report sound, unless you already picked one or turned it off) and removes exactly those hook entries.
 
 ## Status line
 
