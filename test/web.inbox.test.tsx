@@ -82,9 +82,10 @@ describe("InboxList", () => {
 });
 
 describe("page and nav", () => {
-  test("#/inbox renders the Inbox page", () => {
+  test("#/inbox renders the Inbox page", async () => {
     const page = renderPage({ path: "/inbox", params: new URLSearchParams() } as Parameters<typeof renderPage>[0], { dataVersion: 0 } as Parameters<typeof renderPage>[1]);
     expect((page as { type: { name: string } }).type.name).toBe("InboxPage");
+    await (page as unknown as { type: { preload(): Promise<void> } }).type.preload();
     const html = renderToStaticMarkup(page as Parameters<typeof renderToStaticMarkup>[0]);
     expect(html).toContain("Inbox");
     expect(html).toContain("Loading the inbox");

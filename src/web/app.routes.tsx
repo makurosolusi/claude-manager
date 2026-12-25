@@ -1,47 +1,52 @@
 import type { ReactNode } from "react";
-import type { Route } from "@/lib/hash.route.ts";
+import { parseHash, type Route } from "@/lib/hash.route.ts";
+import { lazyPage, preloadPages, type LazyPage } from "@/lib/lazy.page.tsx";
 import type { PageProps } from "@/lib/page.props.ts";
 import { NotFoundPage } from "@/pages/not-found.page.tsx";
-import { ActivityRedirect, LogsPage } from "@/pages/logs.page.tsx";
-import { AnalyticsPage } from "@/pages/analytics.page.tsx";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
-import { MemoryPage } from "@/pages/memory.page.tsx";
-import { JobDetailPage } from "@/pages/job-detail.page.tsx";
-import { JobsPage } from "@/pages/jobs.page.tsx";
-import { RemindersPage } from "@/pages/reminders.page.tsx";
-import { ProjectsPage } from "@/pages/projects.page.tsx";
-import { SessionsPage } from "@/pages/sessions.page.tsx";
-import { SessionDetailPage } from "@/pages/session-detail.page.tsx";
-import { AgentsPage } from "@/pages/agents.page.tsx";
-import { AgentDetailPage } from "@/pages/agent-detail.page.tsx";
-import { MarketPage } from "@/pages/market.page.tsx";
-import { FacesPage, FacesRedirect } from "@/pages/faces.page.tsx";
-import { DivisionsPage } from "@/pages/divisions.page.tsx";
-import { DivisionDetailPage } from "@/pages/division-detail.page.tsx";
-import { RolesPage } from "@/pages/roles.page.tsx";
-import { LivePage } from "@/pages/live.page.tsx";
-import { WorkOverviewPage } from "@/components/work.overview.page.tsx";
-import { NeedsYouPage } from "@/pages/managers.needs.page.tsx";
-import { BrainPage } from "@/pages/brain.page.tsx";
-import { MachinePage } from "@/pages/machine.page.tsx";
-import { RemotesPage } from "@/pages/remotes.page.tsx";
-import { InboxPage } from "@/pages/inbox.page.tsx";
-import { ManagersPage } from "@/pages/managers.page.tsx";
-import { ManagerSessionPage } from "@/pages/manager.session.page.tsx";
-import { BrowserPage } from "@/pages/browser.page.tsx";
 import { WorkspacePage } from "@/pages/workspace.page.tsx";
-import { CentralPage } from "@/pages/central.page.tsx";
-import { TasksPage } from "@/pages/tasks.page.tsx";
-import { RequestsPage } from "@/pages/requests.page.tsx";
-import { NotesPage } from "@/pages/notes.page.tsx";
-import { WhatsnewPage } from "@/pages/whatsnew.page.tsx";
-import SettingsPage from "@/pages/settings.page.tsx";
 import { isSettingsSection } from "@/lib/settings.registry.ts";
 import { settingsRedirect, SettingsRedirect, SETTINGS_PATH } from "@/lib/settings.routes.ts";
 import { inboxRedirect } from "@/lib/shell.routes.ts";
 
 /** Everything a page gets from the shell except the URL params, which come from the route. */
 export type PageCtx = Omit<PageProps, "params">;
+
+// The Workspace is where "/" leads, so it comes with the first load; every other page is downloaded when needed (lazy.page.tsx).
+const LogsPage = lazyPage("LogsPage", () => import("@/pages/logs.page.tsx").then((m) => m.LogsPage));
+const ActivityRedirect = lazyPage("ActivityRedirect", () => import("@/pages/logs.page.tsx").then((m) => m.ActivityRedirect));
+const AnalyticsPage = lazyPage("AnalyticsPage", () => import("@/pages/analytics.page.tsx").then((m) => m.AnalyticsPage));
+const MemoryPage = lazyPage("MemoryPage", () => import("@/pages/memory.page.tsx").then((m) => m.MemoryPage));
+const JobDetailPage = lazyPage("JobDetailPage", () => import("@/pages/job-detail.page.tsx").then((m) => m.JobDetailPage));
+const JobsPage = lazyPage("JobsPage", () => import("@/pages/jobs.page.tsx").then((m) => m.JobsPage));
+const RemindersPage = lazyPage("RemindersPage", () => import("@/pages/reminders.page.tsx").then((m) => m.RemindersPage));
+const ProjectsPage = lazyPage("ProjectsPage", () => import("@/pages/projects.page.tsx").then((m) => m.ProjectsPage));
+const SessionsPage = lazyPage("SessionsPage", () => import("@/pages/sessions.page.tsx").then((m) => m.SessionsPage));
+const SessionDetailPage = lazyPage("SessionDetailPage", () => import("@/pages/session-detail.page.tsx").then((m) => m.SessionDetailPage));
+const AgentsPage = lazyPage("AgentsPage", () => import("@/pages/agents.page.tsx").then((m) => m.AgentsPage));
+const AgentDetailPage = lazyPage("AgentDetailPage", () => import("@/pages/agent-detail.page.tsx").then((m) => m.AgentDetailPage));
+const MarketPage = lazyPage("MarketPage", () => import("@/pages/market.page.tsx").then((m) => m.MarketPage));
+const FacesPage = lazyPage("FacesPage", () => import("@/pages/faces.page.tsx").then((m) => m.FacesPage));
+const FacesRedirect = lazyPage("FacesRedirect", () => import("@/pages/faces.page.tsx").then((m) => m.FacesRedirect));
+const DivisionsPage = lazyPage("DivisionsPage", () => import("@/pages/divisions.page.tsx").then((m) => m.DivisionsPage));
+const DivisionDetailPage = lazyPage("DivisionDetailPage", () => import("@/pages/division-detail.page.tsx").then((m) => m.DivisionDetailPage));
+const RolesPage = lazyPage("RolesPage", () => import("@/pages/roles.page.tsx").then((m) => m.RolesPage));
+const LivePage = lazyPage("LivePage", () => import("@/pages/live.page.tsx").then((m) => m.LivePage));
+const WorkOverviewPage = lazyPage("WorkOverviewPage", () => import("@/components/work.overview.page.tsx").then((m) => m.WorkOverviewPage));
+const NeedsYouPage = lazyPage("NeedsYouPage", () => import("@/pages/managers.needs.page.tsx").then((m) => m.NeedsYouPage));
+const BrainPage = lazyPage("BrainPage", () => import("@/pages/brain.page.tsx").then((m) => m.BrainPage));
+const MachinePage = lazyPage("MachinePage", () => import("@/pages/machine.page.tsx").then((m) => m.MachinePage));
+const RemotesPage = lazyPage("RemotesPage", () => import("@/pages/remotes.page.tsx").then((m) => m.RemotesPage));
+const InboxPage = lazyPage("InboxPage", () => import("@/pages/inbox.page.tsx").then((m) => m.InboxPage));
+const ManagersPage = lazyPage("ManagersPage", () => import("@/pages/managers.page.tsx").then((m) => m.ManagersPage));
+const ManagerSessionPage = lazyPage("ManagerSessionPage", () => import("@/pages/manager.session.page.tsx").then((m) => m.ManagerSessionPage));
+const BrowserPage = lazyPage("BrowserPage", () => import("@/pages/browser.page.tsx").then((m) => m.BrowserPage));
+const CentralPage = lazyPage("CentralPage", () => import("@/pages/central.page.tsx").then((m) => m.CentralPage));
+const TasksPage = lazyPage("TasksPage", () => import("@/pages/tasks.page.tsx").then((m) => m.TasksPage));
+const RequestsPage = lazyPage("RequestsPage", () => import("@/pages/requests.page.tsx").then((m) => m.RequestsPage));
+const NotesPage = lazyPage("NotesPage", () => import("@/pages/notes.page.tsx").then((m) => m.NotesPage));
+const WhatsnewPage = lazyPage("WhatsnewPage", () => import("@/pages/whatsnew.page.tsx").then((m) => m.WhatsnewPage));
+const SettingsPage = lazyPage("SettingsPage", () => import("@/pages/settings.page.tsx").then((m) => m.default));
 
 /** `#/policy/activity` and `#/policy/decisions` were Protection tabs; they live in Logs now. */
 /** `#/bots` was the Bot faces gallery before it moved to `#/faces`. */
@@ -109,3 +114,13 @@ export function renderPage({ path, params }: Route, ctx: PageCtx): ReactNode {
   else page = <NotFoundPage path={path} />;
   return page;
 }
+
+/** The lazy page a `#/...` address shows, so a link can fetch it ahead of the click; undefined for one already loaded with the app. */
+function pageAt(hash: string): LazyPage<never> | undefined {
+  const el = renderPage(parseHash(hash), { since: "", range: "30d", dataVersion: 0 }) as { type: unknown };
+  const type = el.type as Partial<LazyPage<never>>;
+  return type.preload ? (type as LazyPage<never>) : undefined;
+}
+
+// Only in the dashboard's own page: a test that imports the routes has no #root and downloads nothing.
+if (typeof document !== "undefined" && document.getElementById?.("root")) preloadPages(pageAt);
