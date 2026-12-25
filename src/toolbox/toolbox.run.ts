@@ -68,8 +68,11 @@ async function prepare(input: ToolRunInput, runtime: string): Promise<{ spec: Co
 
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
+/** `ran`: refused only after the script was started, so it may have done its work. */
+export type RunToolResult = Extract<ToolRunResult, { kind: "ran" }> | (Extract<ToolRunResult, { kind: "refused" }> & { ran?: true });
+
 /** Runs one tool script confined to its grant. It never runs a script unconfined. */
-export async function runTool(input: ToolRunInput, deps: ToolboxDeps = toolboxDeps): Promise<ToolRunResult> {
+export async function runTool(input: ToolRunInput, deps: ToolboxDeps = toolboxDeps): Promise<RunToolResult> {
   let prepared;
   try {
     prepared = await prepare(input, deps.runtime);
@@ -79,29 +82,37 @@ export async function runTool(input: ToolRunInput, deps: ToolboxDeps = toolboxDe
   const check = await selfCheck(deps);
   if (!check.ok) return { kind: "refused", reason: check.reason, detail: check.why };
   const { spec, command } = prepared;
+  let spawned = false;
+  const spawn: ToolboxDeps["spawn"] = (argv, options) => {
+    const child = deps.spawn(argv, options);
+    spawned = true;
+    return child;
+  };
   let proxy: Awaited<ReturnType<typeof startProxy>> | undefined;
   let mark: Awaited<ReturnType<typeof makeMark>> | undefined;
   try {
-    proxy = spec.grant.network ? await startProxy(spec.grant.hosts!, deps.net) : undefined;
-    mark = deps.platform === "darwin" ? await makeMark() : undefined;
-    if (input.signal?.aborted) return { kind: "refused", reason: "cancelled", detail: "the run was cancelled before it started" };
-    const { started, ...result } = await runConfined(deps, { ...spec, proxyPort: proxy?.port, mark: mark?.path }, command, {
-      cwd: spec.workDir,
-      env: toolEnv(spec.workDir, proxy?.url),
-      stdin: input.stdin,
-      timeoutMs: input.timeoutMs,
-      maxOutput: input.maxOutput,
-      mark: mark?.path,
-      signal: input.signal,
-    });
-    if (!started) {
-      return { kind: "refused", reason: "cannot-confine", detail: `the sandbox never started the script (exit ${result.exitCode}): ${result.stderr.trim().slice(0, 300)}` };
+    try {
+      proxy = spec.grant.network ? await startProxy(spec.grant.hosts!, deps.net) : undefined;
+      mark = deps.platform === "darwin" ? await makeMark() : undefined;
+      if (input.signal?.aborted) return { kind: "refused", reason: "cancelled", detail: "the run was cancelled before it started" };
+      const { started, ...result } = await runConfined({ ...deps, spawn }, { ...spec, proxyPort: proxy?.port, mark: mark?.path }, command, {
+        cwd: spec.workDir,
+        env: toolEnv(spec.workDir, proxy?.url),
+        stdin: input.stdin,
+        timeoutMs: input.timeoutMs,
+        maxOutput: input.maxOutput,
+        mark: mark?.path,
+        signal: input.signal,
+      });
+      if (!started) {
+        return { kind: "refused", reason: "cannot-confine", detail: `the sandbox never started the script (exit ${result.exitCode}): ${result.stderr.trim().slice(0, 300)}` };
+      }
+      return { kind: "ran", ...result };
+    } finally {
+      proxy?.close();
+      await mark?.remove();
     }
-    return { kind: "ran", ...result };
   } catch (err) {
-    return { kind: "refused", reason: "cannot-confine", detail: `could not run ${input.entry}: ${message(err)}` };
-  } finally {
-    proxy?.close();
-    await mark?.remove();
+    return { kind: "refused", reason: "cannot-confine", detail: `could not ${spawned ? "finish" : "run"} ${input.entry}: ${message(err)}`, ...(spawned ? { ran: true } : {}) };
   }
 }

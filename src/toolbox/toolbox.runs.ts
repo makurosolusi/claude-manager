@@ -33,6 +33,8 @@ export interface RunLine {
   ms?: number;
   timedOut?: boolean;
   refused?: string;
+  /** With `refused`: the tool had already started. */
+  ran?: true;
 }
 
 /** The tool's arguments as one masked, short text. */

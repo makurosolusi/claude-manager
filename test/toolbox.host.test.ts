@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, readdirSync, readFileSync, writeFileSync } 
 import { join } from "node:path";
 import { historyProblem, recordHistory } from "../src/toolbox/toolbox.history.state.ts";
 import { toolboxHost } from "../src/toolbox/toolbox.host.ts";
-import { runsDir } from "../src/toolbox/toolbox.runs.ts";
+import { readRuns, runsDir } from "../src/toolbox/toolbox.runs.ts";
 import type { ToolRunInput, ToolRunResult } from "../src/toolbox/toolbox.types.ts";
 import { useTempHome } from "./test.home.ts";
 import { makeTool, manifestOf, permit, projectDir, reachOf, recordEvent } from "./toolbox.fixture.ts";
@@ -131,6 +131,44 @@ describe("refusals", () => {
     host.dispose();
     permit(words(), cwd);
     await refused(run(), "stopping");
+  });
+});
+
+describe("a refusal says whether the tool had started", () => {
+  const cases = [1, 2].map(() => ({ args: ["hi"], exit: 0, stdout: ["hi"] }));
+  const testIt = (h = host) => {
+    permit(["test", "t1"], cwd);
+    return h.handlers["tools.test"]({ argv: ["test", "t1"], cwd }, open);
+  };
+
+  test("a test out of time before and after its first case", async () => {
+    makeTool("t1", { cwd, cases });
+    expect(await testIt(toolboxHost({ log: () => {}, run: fakeRun, testMs: 0 }))).toEqual({ refused: expect.stringContaining("too long") });
+    expect(readRuns().at(-1)!.ran).toBeUndefined();
+    hold = Bun.sleep(60);
+    expect(await testIt(toolboxHost({ log: () => {}, run: fakeRun, testMs: 30 }))).toEqual({ refused: expect.stringContaining("too long"), ran: true });
+    expect(calls).toHaveLength(1);
+    expect(readRuns().at(-1)).toMatchObject({ phase: "end", ok: false, ran: true });
+  });
+
+  test("a test cancelled in its last case", async () => {
+    makeTool("t1", { cwd });
+    const gate = Promise.withResolvers<void>();
+    hold = gate.promise;
+    const reply = testIt();
+    while (!calls.length) await Bun.sleep(5);
+    host.dispose();
+    gate.resolve();
+    expect(await reply).toEqual({ refused: "the test was cancelled.", ran: true });
+  });
+
+  test("a failed clean-up of a tool that may change the project", async () => {
+    makeTool("t1", { cwd, reach: reachOf({ project: "change" }) });
+    const failing = (ran?: true) => toolboxHost({ log: () => {}, run: async () => ({ kind: "refused", reason: "cannot-confine", detail: "x", ran }) });
+    permit(words(), cwd);
+    expect(await failing(true).handlers["tools.run"]({ argv: words(), cwd }, open)).toEqual({ refused: expect.any(String), ran: true, mayChange: true });
+    permit(words(), cwd);
+    expect(await failing().handlers["tools.run"]({ argv: words(), cwd }, open)).toEqual({ refused: expect.any(String) });
   });
 });
 

@@ -30,7 +30,12 @@ Examples:
 
 class Refusal extends Error {}
 
-const refusal = (why: string) => new Refusal(why);
+const refusal = (why: string) => new Refusal(`${why} Nothing ran.`);
+
+function hostRefusal(r: ToolRefusal): Refusal {
+  if (!r.ran) return refusal(r.refused);
+  return new Refusal(`${r.refused} It had already started${r.mayChange ? ", so it may have changed files" : ""}.`);
+}
 
 /** Sends one tool verb; every way it can fail becomes a plain sentence. */
 async function send<T>(req: HostCall): Promise<T> {
@@ -47,7 +52,7 @@ async function send<T>(req: HostCall): Promise<T> {
     }
     throw err;
   }
-  if (result && typeof result === "object" && "refused" in result) throw refusal(result.refused);
+  if (result && typeof result === "object" && "refused" in result) throw hostRefusal(result);
   return result as T;
 }
 
@@ -117,7 +122,7 @@ export const toolsCommand: Command = {
       return await dispatch(argv);
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
-      console.error(`claude-manager tools: ${err.message} Nothing ran.`);
+      console.error(`claude-manager tools: ${err.message}`);
       return REFUSED_EXIT;
     }
   },

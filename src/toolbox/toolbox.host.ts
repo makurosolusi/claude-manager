@@ -5,7 +5,7 @@ import { writeVersion } from "./store.write.ts";
 import { listVersions } from "./store.paths.ts";
 import { recordHistory } from "./toolbox.history.state.ts";
 import { actorOf, checkHistory, checkStart, claim, Refused, toolProject, type Start } from "./toolbox.host.checks.ts";
-import { execRun, execTest, type Exec } from "./toolbox.host.exec.ts";
+import { execRun, execTest, Stopped, type Exec } from "./toolbox.host.exec.ts";
 import type { ToolProposeArgs, ToolRefusal, ToolsVerbs } from "./toolbox.host.types.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
@@ -29,6 +29,7 @@ async function orRefused<T>(fn: () => Promise<T> | T): Promise<T | ToolRefusal> 
   try {
     return await fn();
   } catch (err) {
+    if (err instanceof Stopped) return { refused: err.message, ran: true, ...(err.mayChange ? { mayChange: true } : {}) };
     if (err instanceof Refused) return { refused: err.message };
     throw err;
   }
@@ -74,12 +75,15 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
         managerId: permit.managerId, agentType: permit.agentType, agentId: permit.agentId, project: start.project, args: maskArgs(start.args),
       });
       const end = (more: Partial<RunLine>) => appendRun({ ...line, ...more, at: new Date().toISOString(), phase: "end" });
+      const seen: Exec["seen"] = { ran: false };
       try {
-        const out = await body({ run, signal: abort.signal, testMs }, runId, runDir);
+        const out = await body({ run, signal: abort.signal, testMs, seen }, runId, runDir);
         end(out.end);
         return out.reply;
       } catch (err) {
-        end({ ok: false, refused: maskArgs([(err as Error).message]) });
+        end({ ok: false, refused: maskArgs([(err as Error).message]), ...(seen.ran ? { ran: true } : {}) });
+        // A test only ever gets a scratch project.
+        if (err instanceof Refused && seen.ran) throw new Stopped(err.message, permit.verb === "run" && start.reach.project === "change");
         throw err;
       }
     } finally {
