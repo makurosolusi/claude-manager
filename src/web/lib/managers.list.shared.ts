@@ -1,4 +1,5 @@
 import type { ManagersList } from "../../server/managers.types.ts";
+import { awaitRead, type Entry } from "./api.store.ts";
 import { listManagers } from "./managers.client.ts";
 import { LIST_POLL_MS } from "./managers.live.ts";
 
@@ -9,11 +10,34 @@ export const SHARE_MS = LIST_POLL_MS / 2;
 
 let last: { at: number; list: Promise<ManagersList> } | null = null;
 
+let remembered: ManagersList | undefined;
+let firstRead: (() => void) | undefined;
+
+let sent = 0;
+let applied = 0;
+
+/** Takes the list kept from an earlier visit out of `entries`: it is drawn until a read, and is never an answer to a poll. */
+export function seedManagers(entries: Entry[]): Entry[] {
+  remembered = entries.find((e) => e.path === "/api/managers")?.data as ManagersList | undefined;
+  firstRead?.();
+  firstRead = remembered && awaitRead(); // the app's shell reads the list on every page
+  return entries.filter((e) => e.path !== "/api/managers");
+}
+
+/** The newest list read; before the first one after a reload, the list kept from the last visit. */
+export const rememberedManagers = (): ManagersList | undefined => remembered;
+
 /** The list as it is now: always a request, which the next poll may use too. */
 export function readManagers(read: () => Promise<ManagersList> = listManagers): Promise<ManagersList> {
-  const mine = { at: Date.now(), list: read() };
+  const seq = ++sent;
+  // Answers can overtake each other: one that arrives after a newer read's answers with that newer list.
+  const list = read().then((got) => {
+    if (seq > applied) { applied = seq; remembered = got; }
+    return remembered!;
+  });
+  const mine = { at: Date.now(), list };
   last = mine;
-  mine.list.catch(() => { if (last === mine) last = null; }); // the caller hears of it; the next poll asks again
+  mine.list.then(() => firstRead?.(), () => { firstRead?.(); if (last === mine) last = null; }); // the caller hears of a failure; the next poll asks again
   return mine.list;
 }
 

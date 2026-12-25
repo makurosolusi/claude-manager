@@ -1,6 +1,7 @@
 import { words } from "../../lang/lang.ts";
 import { withQuery, type Query } from "./api.client.ts";
-import { getSession, loadSession } from "./api.write.ts";
+import { whenFresh } from "./api.store.ts";
+import { getSession, loadSession, WRITE_WAIT_MS } from "./api.write.ts";
 
 const BASE = "/api/workspace";
 
@@ -62,6 +63,8 @@ async function send(method: string, url: string, init: { json?: unknown; headers
   const body = init.json === undefined ? undefined : JSON.stringify(init.json);
   const headers = { ...(body !== undefined ? { "Content-Type": "application/json" } : {}), ...init.headers };
   const keepalive = init.keepalive;
+  // A write acts on what is true now; a keepalive one is sent by a closing page, which cannot wait.
+  if (method !== "GET" && !keepalive) await whenFresh(WRITE_WAIT_MS);
   let res = await once(method, url, { body, headers, keepalive });
   if (res.status === 403 && /token/i.test(await res.clone().text().catch(() => ""))) {
     await loadSession();

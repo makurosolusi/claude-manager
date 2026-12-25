@@ -61,6 +61,8 @@ export interface ApiState<T> {
   stale: boolean;
   /** When this resource was last read without error (ms); a failed refresh says how old the shown data is. */
   okAt?: number;
+  /** Shown from the last browser view, not read on this page yet. */
+  restored?: boolean;
 }
 
 /** Query params that slide on every refresh (the range's lower bound) and so don't identify the resource. Callers also pass `range`, which does: a new range is a new resource, the same range recomputing `since` is a refresh. */
@@ -114,10 +116,10 @@ export function useApi<T>(path: string | null, query: Query = {}, tick = 0): Api
     read(url, { force: last?.key === key && (last.url !== url || last.tick !== tick) });
   }, [url, tick]);
   // The last thing shown, held for the stale view while a new query loads.
-  const shown = useRef<{ key: string; path: string; data: unknown; error: Error | undefined }>(undefined);
-  if (path !== null && entry && (entry.data !== undefined || entry.error)) shown.current = { key, path, data: entry.data, error: entry.error };
+  const shown = useRef<{ key: string; path: string; data: unknown; error: Error | undefined; restored?: boolean }>(undefined);
+  if (path !== null && entry && (entry.data !== undefined || entry.error)) shown.current = { key, path, data: entry.data, error: entry.error, restored: entry.restored };
   const { cur, stale } = path === null || !shown.current ? { cur: undefined, stale: false } : viewOf(shown.current, key, path);
-  return { data: cur?.data as T | undefined, error: cur?.error, loading: isLoading(cur, path !== null), stale, okAt: entry?.okAt };
+  return { data: cur?.data as T | undefined, error: cur?.error, loading: isLoading(cur, path !== null), stale, okAt: entry?.okAt, restored: cur?.restored };
 }
 
 /** Fetches every full URL (results keyed by URL; an Error value marks a failed one, a missing key is still loading). Resources already held show at once. */

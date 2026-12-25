@@ -2,6 +2,8 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "@/app.tsx";
 import { seed } from "@/lib/api.store.ts";
+import { seedManagers } from "@/lib/managers.list.shared.ts";
+import { seedSidebar } from "@/lib/workspace.sidebar.use.ts";
 import { gatedFetch } from "@/lib/device.gate.ts";
 import { startInstallApp } from "@/lib/install.app.ts";
 import { startLang } from "@/lib/lang.use.ts";
@@ -25,5 +27,5 @@ const render = () =>
   );
 
 const boot = readBoot();
-if (boot) void restoreView(boot, RESTORE_MAX_MS).then(seed).finally(render);
+if (boot) void restoreView(boot, RESTORE_MAX_MS).then(seedSidebar).then(seedManagers).then(seed).finally(render);
 else render();
