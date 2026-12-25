@@ -204,6 +204,26 @@ describe("a refusal that cannot be about size", () => {
     expect(s.rec().conn?.id).not.toBe(token.slice(-2, -1));
   }, 20_000);
 
+  // Above, the kept message is refused before any 429 and takes the chat away. Taken this time, the report alone is resent.
+  test("in a chat on no way of its own, a 429 after a kept message resends only the report, then moves", async () => {
+    const s = await chat({ conns: two() });
+    await s.say("hi");
+    s.quota("tok-aa");
+    s.quota("tok-bb");
+    await send(s, MSG);
+    await gaveUp(s);
+    await s.until(() => (s.fire(), s.reg.quietChild(s.id) || s.rec().pid === null ? true : undefined), "rest");
+    for (const id of ["a", "b"]) s.reg.forgetSizeRefusals(id);
+    const before = count(s, MSG);
+    const token = s.rec().conn!.id === "a" ? "tok-aa" : "tok-bb";
+    s.quota("tok-aa", false);
+    s.quota("tok-bb", false);
+    writeFileSync(`${s.file}.limit-${token}`, "");
+    await s.reg.send(s.id, "LIMIT report", crypto.randomUUID(), "app");
+    await s.until(() => (s.fire(), s.rec().conn?.id !== token.slice(-2, -1) && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the report on the next connection");
+    expect([count(s, "LIMIT report"), count(s, MSG), s.reg.keepsRefused(s.id)]).toEqual([5, before + 1, false]);
+  }, 20_000);
+
   test("a helper stopped by a 429 switch is named to the chat", async () => {
     const s = await chat({ conns: two() });
     await send(s, "HELPER");

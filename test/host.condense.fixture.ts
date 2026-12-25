@@ -27,6 +27,8 @@ export interface Opts {
   state?: HostState; db?: Database; file?: string; at?: number;
   /** The owner's connections, wired to the failover as connection.wiring.ts does; its timers run by `fire`. */
   conns?: ConnEntry[];
+  /** The check a 401/403 gets goes through: the chat is what has no access (connection.blocks.ts). */
+  probeOk?: boolean;
   takeover?: string;
   /** The window learned for the chat's connection. */
   window?: number;
@@ -52,7 +54,7 @@ function host(o: Opts) {
   const timers: (() => void)[] = [];
   const manual = { set: (fn: () => void) => (timers.push(fn), fn), clear: (h: unknown) => void (timers.includes(h as () => void) && timers.splice(timers.indexOf(h as () => void), 1)) };
   const notices: string[] = [];
-  const turns = new ConnectionFailover({ registry: s.reg, port, chats: s.reg, extraAvoid: (id) => s.reg.visionAvoid(id),log: (l) => log.push(l), notify: () => undefined, announce: (e) => void notices.push(e.kind), now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
+  const turns = new ConnectionFailover({ registry: s.reg, port, chats: s.reg, ...(o.probeOk ? { probe: async () => ({ ok: true }) as never } : {}), log:(l) => log.push(l), notify: () => undefined, announce: (e) => void notices.push(e.kind), now: () => s.clock.t, random: () => 0, ...(o.conns ? { timers: manual } : {}) });
   if (o.conns) {
     s.reg.useConnections(port);
     turns.useKept({ keeps: (id) => s.reg.keepsRefused(id), send: async (id) => (await s.reg.resume(id), s.reg.resendRefused(id)) });
@@ -62,6 +64,8 @@ function host(o: Opts) {
   const fire = () => timers.splice(0).forEach((fn) => fn());
   /** The connection with `token` refuses a QUOTA message from now on, or takes it again. */
   const quota = (token: string, on = true) => (on ? writeFileSync(`${file}.quota-${token}`, "") : rmSync(`${file}.quota-${token}`));
+  /** The connection with `token` answers every turn with a 403 from now on. */
+  const deny = (token: string) => writeFileSync(`${file}.denied-${token}`, "");
   const phone: string[] = [];
   const relay = createRelay({ push: (i) => void phone.push(i.text.replace(MD_MARK, "")), nameOf: () => "chat", language: () => "Indonesian", setTimer: () => 0, clearTimer: () => undefined });
   const push = s.events.push.bind(s.events);
@@ -77,7 +81,7 @@ function host(o: Opts) {
     if (log.slice(logged).some((l) => l.includes("; condensing its memory"))) await s.until(() => (compacts() > before ? true : undefined), "the condensing");
   };
   const logged = (text: string, n = 1) => s.until(() => (log.filter((l) => l.includes(text)).length >= n ? true : undefined), text);
-  return { ...s, goOn, db, log, file, saved, phone, relay, port, notices, failover: turns, fire, quota,lines, compacts, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, "") };
+  return { ...s, goOn, db, log, file, saved, phone, relay, port, notices, failover: turns, fire, quota, deny, lines,compacts, later, logged, tick: () => condenser.tick(), open: () => writeFileSync(gate, "") };
 }
 
 /** A host and what a test does with its chat `id`. */

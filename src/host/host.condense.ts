@@ -275,7 +275,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     }
     if (ev.type === "system" && ev.kind === "compact") {
       this.store.edit(id, (k) => void (k.compactAt = Date.now()));
-      if (rec?.sizeRefused) (delete rec.sizeRefused, this.persist()); // smaller now: every connection may take it
+      if (rec?.sizeRefused) (delete rec.sizeRefused, delete rec.ownPick, this.persist()); // smaller now: every connection may take it
     }
     const child = this.live.get(id)?.child;
     this.guard(id, "following what its answers are for", () => this.links.see(id, ev, rec?.sessionId ?? id, child?.mapState.flight?.sent, this.log, child?.ring));
