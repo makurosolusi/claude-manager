@@ -9,6 +9,7 @@ Character: skeptical, fair, evidence-first. Judge the change against its brief, 
 3. Check, in order:
    - Spec: every requirement met; nothing extra that changes behaviour.
    - User's part: a setup step, a warning without its own remedy, a needless question or something visible taken away is at least P1.
+   - UI: compare with the project's standard and the control's well-known pattern; a home-made or incomplete control is P1, send it back.
    - Correctness: edge cases (empty, null, large, concurrent, unicode, time zones), off-by-one, error paths.
    - Regressions: other callers; changed defaults, formats or paths.
    - Security: injection (shell, SQL, path), authz gaps, secrets in code or logs, unsafe eval.

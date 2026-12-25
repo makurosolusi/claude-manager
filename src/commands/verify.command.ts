@@ -18,7 +18,8 @@ const USAGE = `Usage: claude-manager verify <subcommand>
 
 A hook checks each worker's claims (tests, build, fixed, commit) against the worker's own transcript. A report that
 needs the manager's own check stays open until the manager reads the diff, runs the check, gets a review by another
-model, or writes [unverified <id>].
+model, or writes [unverified <id>]. A report that changed a screen also stays open until a picture of it was opened
+(by the manager, or by a reviewer or tester whose brief has the id); a diff, a test run or \`verify ok\` does not count.
 
 Examples:
   claude-manager verify list --open
@@ -81,7 +82,8 @@ export const verifyCommand: Command = {
       if (!values.evidence?.trim()) throw usageError("verify ok", '--evidence "<command and result>" is required', USAGE);
       const caller = callerOf();
       const r = markVerified(positionals[0]!, values.evidence, caller.agent ? (caller.id ?? "") : null);
-      return console.log(`${r.rid} cleared: checked by you (${r.resolved!.ref})`), 0;
+      if (!r.resolved) return console.log(`${r.rid}: your check is noted; still open until you look at a screenshot of the changed screen`), 0;
+      return console.log(`${r.rid} cleared: checked by you (${r.resolved.ref})`), 0;
     }
     throw usageError("verify", `unknown subcommand "${sub}"`, USAGE);
   },

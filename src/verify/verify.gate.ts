@@ -5,6 +5,7 @@ import { readTrace, type TraceEvent } from "../supervise/worker.trace.ts";
 import { uncheckedLabel } from "./verify.label.ts";
 import { type CheckClass, evidenceOf, failed, inClass, passed } from "./verify.match.ts";
 import { releaseClears } from "./verify.release.ts";
+import { clearNeed, lookOf, otherOpen, screenOpen } from "./verify.screen.ts";
 import { noteOutcome } from "./verify.track.ts";
 import { listRecords, readManagerTranscript, verifyDir, writeRecord } from "./verify.store.ts";
 import { GATE_FEEDBACK_PREFIX, ridOf, type ReportRecord, type ResolveHow, UNVERIFIED_RE } from "./verify.types.ts";
@@ -155,20 +156,28 @@ export function openRecords(key: string, o: { transcript: string | null; reply: 
     }
     return byOffset.get(offset)!;
   };
-  // Newest first (largest offset = shortest read), so the read budget covers as many records as it can.
-  const cleared = new Set<string>();
+  // Newest first (largest offset = shortest read), so the read budget covers as many records as it can. A picture
+  // opened after a newer report was also opened after every older one, so it is carried down the list.
+  const updated = new Map<string, ReportRecord>();
+  const at = new Date(now).toISOString();
+  let look: string | null = null;
   for (const r of [...open].sort((a, b) => b.mgrOffset - a.mgrOffset)) {
     const events = eventsFrom(r.mgrOffset);
+    look ??= lookOf(events);
     const res = resolutionOf(r, events, o.reply);
-    if (!res) {
-      if (failedCheckOf(r, events)) noteOutcome(r, "wrong", "check", new Date(now).toISOString());
-      continue;
+    if (!res && failedCheckOf(r, events)) noteOutcome(r, "wrong", "check", at);
+    let next = r;
+    if (res?.how === "labelled-unverified") next = { ...r, resolved: { ...res, at } };
+    else {
+      if (res && otherOpen(r)) next = clearNeed(next, "other", { ...res, at });
+      if (look && screenOpen(next)) next = clearNeed(next, "screen", { how: "check", ref: look, at });
     }
-    writeRecord({ ...r, resolved: { ...res, at: new Date(now).toISOString() } });
-    cleared.add(r.rid);
+    if (next === r) continue;
+    writeRecord(next);
+    updated.set(r.rid, next);
   }
   if (skipped) process.stderr.write(`claude-manager verify: gate for ${key} read its ${GATE_READ_BUDGET_BYTES} byte budget; ${skipped} older report(s) not checked against the transcript stay open\n`);
-  return open.filter((r) => !cleared.has(r.rid));
+  return open.map((r) => updated.get(r.rid) ?? r).filter((r) => !r.resolved);
 }
 
 /** Briefs of this manager's running workers (first bytes of each transcript), to see which rid a review in flight cites. */
@@ -199,9 +208,18 @@ export function runningBriefs(key: string, transcript: string | null, sessionId:
 
 const brief = (r: ReportRecord) => `${r.rid}${r.risk.level === "high" ? ` (risk high: ${r.risk.reasons.join(", ")})` : r.risk.reasons.includes(UNCHECKED) ? " (unchecked)" : ""}`;
 
+const LOOK_TEXT = "look at the changed screen (screenshot) and compare it with the standard pattern";
+
+/** What the manager can still do about these records. */
+function gateTail(open: ReportRecord[]): string {
+  if (!open.some(screenOpen)) return ". Before reporting done: read its diff, run its check, get a review by another model (rid in the brief), or write [unverified <rid>].";
+  const other = open.some(otherOpen) ? "check its diff or tests, and " : "";
+  return `. Before done: ${other}${LOOK_TEXT}, or write [unverified <rid>].`;
+}
+
 /** The block reason for open records, within GATE_REASON_MAX. */
 export function gateReason(open: ReportRecord[]): string {
-  const tail = ". Before reporting done: read its diff, run its check, get a review by another model (rid in the brief), or write [unverified <rid>].";
+  const tail = gateTail(open);
   let list = open.map(brief).join(", ");
   const room = GATE_REASON_MAX - tail.length - GATE_FEEDBACK_PREFIX.length;
   if (list.length > room) list = `${list.slice(0, room - 1)}…`;

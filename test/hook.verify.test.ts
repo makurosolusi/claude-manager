@@ -94,6 +94,19 @@ describe("hook verify-subagent / verify-post / verify-stop (CLI)", () => {
     expect((await stop("All done.")).stdout).toBe("");
   });
 
+  test("a screen report stays blocked until a tester briefed with its id opened a picture", async () => {
+    e = hookEnv();
+    writeTranscript(parent(), [{ text: "launching" }], "claude-opus-5-5");
+    worker("eeee5555ff", [{ brief: "x" }, { edit: join(e.project, "src/card.tsx") }]);
+    await run("verify-subagent", stopInput("eeee5555ff", "STATUS: DONE\ncard redone"));
+    const stop = () => run("verify-stop", { session_id: SESSION, transcript_path: parent(), cwd: e.project, hook_event_name: "Stop", last_assistant_message: "All done.", background_tasks: [] });
+    expect(JSON.parse((await stop()).stdout).reason).toContain("look at the changed screen");
+    worker("abcd0006ef", [{ brief: "Test r-eeee5555" }, { read: join(e.root, "card-280.png") }]);
+    await run("verify-subagent", stopInput("abcd0006ef", "STATUS: DONE\nPASS: card at 280 px", { agent_type: "tester" }));
+    expect(inApp(() => readRecord(HOST, "r-eeee5555"))?.resolved).toMatchObject({ how: "review", ref: "r-abcd0006" });
+    expect((await stop()).stdout).toBe("");
+  });
+
   test("verify-stop queues one plain-words nudge for a machine-heavy or wrong-language reply, never blocks, and stays quiet for a plain one", async () => {
     e = hookEnv();
     writeTranscript(parent(), [{ brief: "Tolong rapikan halaman Aktivitas, yang di HP masih terpotong dan belum bisa dipakai." }, { text: "siap" }], "claude-opus-5-5");
