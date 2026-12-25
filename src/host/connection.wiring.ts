@@ -12,6 +12,8 @@ import { announce, fileOnNode, reportTextOnNode } from "./connection.announce.ts
 import { entryFacts, fileCapsStore, readCaps, type CapsStore } from "./connection.caps.ts";
 import { refreshCaps } from "./connection.caps.probe.ts";
 import { ConnectionFailover } from "./connection.failover.ts";
+import { quotaWatch, type QuotaWatchDeps } from "./connection.quota.watch.ts";
+import { configuredLanguage, listenLang } from "../telegram/telegram.lang.ts";
 import { ConnectionRecheck, type RecheckDeps } from "./connection.recheck.ts";
 import { fileAlertStore, OutageAlerts, outageAnnouncer, type AlertStore } from "./outage.alert.ts";
 import { withConfigLock } from "../config/config.apply.ts";
@@ -137,6 +139,10 @@ export function wireConnections(reg: ManagerRegistry, o: {
   notice?: (code: string, message: string, action?: PrimaryAction) => void;
   /** test-only: the model watch store, its seams (catalog refresh, tiers) and the settings re-apply. */
   watchStore?: WatchStore; watch?: WatchDeps; reapply?: () => Promise<unknown>;
+  /** Drops a `notice` again (host.wiring.ts; nothing on a node). */
+  withdraw?: (code: string) => void;
+  /** test-only: the quota watch's call, answer parser and clock. */
+  quota?: Pick<QuotaWatchDeps, "fetch" | "parse" | "now">;
 }): ConnectionWiring {
   const port = o.port ?? fileConnections();
   const reminded = o.reminded ?? fileReminded();
@@ -194,12 +200,18 @@ export function wireConnections(reg: ManagerRegistry, o: {
     later("the vision check", refreshCaps(port, capsStore, { log: o.log }));
   };
   const recheck = new ConnectionRecheck({ port, probe, onOk, parked: () => failover.waiting > 0, ownerKept: () => guarded("the owner-pick check", true, () => ownerKept(port.pick(new Date()).entry)), log: o.log });
+  const quota = quotaWatch({
+    ...o.quota, port, onBack: onOk, log: o.log, notice: o.notice, withdraw: o.withdraw, telegram: o.telegram,
+    running: () => new Set(reg.list().flatMap((m) => (m.pid !== null && m.conn?.source === "list" && m.conn.id ? [m.conn.id] : []))),
+    language: () => (listenLang(configuredLanguage(o.log)) === "en" ? "en" : "id"), // Indonesian unless he set English, as the outage alerts
+  });
   return {
     onEvent: (e) => failover.onEvent(e),
     health: (rec) => guarded(`health of manager ${rec.id}`, [], () => connectionHealth(rec, connectionFacts(port, rec, new Date(), hostEnvIgnored(env, port)))),
     expiryTick: () => {
       guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
       later("the exhausted recheck", recheck.tick());
+      later("the quota watch", quota.tick());
       guarded("leaving paused connections", undefined, () => failover.paused()); // a chat whose shells ended without a turn
       const modelsSend = (line: string, code: string) => {
         o.notice?.(code, line, { label: "Open Models", verb: MODELS_PAGE_VERB, args: {} });
@@ -215,7 +227,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
         if (moved.length) return (o.reapply ?? reapplyTiers)(); // the auto tiers follow the new latest in settings.json
       }));
     },
-    dispose: () => (failover.dispose(), recheck.dispose()),
+    dispose: () => (failover.dispose(), recheck.dispose(), quota.dispose()),
     handlers: {
       "connection.restart": async ({ managerId }) => ({ outcome: await reg.restartWhenIdle(managerId) }),
       "connections.apply": async () => {

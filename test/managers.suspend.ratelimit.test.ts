@@ -196,6 +196,6 @@ describe("the watchdog and a chat parked by the connection failover", () => {
       push: (i) => (tg.push(i), true), issue: () => "n1",
     });
     n.onEvent({ type: "status", managerId: "m1", status: "suspended", manager: { ...rec, exit: marked } });
-    expect(tg).toEqual([{ kind: "failed", text: "Still suspended: noc has 2 open task(s) (connection).", urgent: false, dedupe: `still:m1:${rec.exit!.at}` }]);
+    expect(tg).toEqual([{ kind: "failed", managerId: "m1", text:"Still suspended: noc has 2 open task(s) (connection).", urgent: false, dedupe: `still:m1:${rec.exit!.at}` }]);
   });
 });

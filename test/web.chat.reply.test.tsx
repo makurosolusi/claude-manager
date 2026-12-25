@@ -1,10 +1,18 @@
 import { beforeEach, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { ActiveBody } from "../src/web/components/workspace.active.body.tsx";
 import { emptyView, reduceView } from "../src/web/components/manager.session.model.tsx";
 import { SentText } from "../src/web/components/pointing.chip.tsx";
+import { replyToPart } from "../src/web/components/selection.toolbar.tsx";
+import { getFocusPick, setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { ReplyStrip } from "../src/web/components/workspace.reply.to.tsx";
-import { getReply, gist, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
+import { dropCarried, getReply, gist, previewWords, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
+import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { chatDraftKey, saveDraft } from "../src/web/lib/chat.draft.ts";
 import { replyBlock, splitReply, type ReplyRef } from "../src/tasks/reply.line.ts";
 
 const stored = new Map<string, string>();
@@ -15,7 +23,9 @@ globalThis.localStorage = {
 } as Storage;
 
 const ref: ReplyRef = { id: "msg_01Ab", mine: false, at: "2026-12-25T14:03:00", text: "The build is green." };
+const mdRef: ReplyRef = { ...ref, text: "## Yang berubah\n- **Klik nama perangkat** `utama`\n| Ukuran | Lama |\n| --- | --- |\n| 10 | 2m |\n```ts\n```" };
 const noop = () => {};
+const emptyBox = () => "";
 const earlier = { items: [], before: null, loading: false, error: null } as never;
 const view = () => [
   { type: "user", uuid: "u1", text: "run the build" },
@@ -44,7 +54,7 @@ describe("the pending reply", () => {
     setReply("c1", ref);
     let sent = "";
     let during: ReplyRef | null = ref;
-    await sendWithReply("c1", "ship it", async (t) => { sent = t; during = getReply("c1"); return true; });
+    await sendWithReply("c1", "ship it", async (t) => { sent = t; during = getReply("c1"); return true; }, emptyBox);
     expect(sent).toBe(`${replyBlock(ref)}ship it`);
     expect(during).toBeNull();
     expect(getReply("c1")).toBeNull();
@@ -52,17 +62,77 @@ describe("the pending reply", () => {
 
   test("comes back when the send fails, unless another reply was picked meanwhile", async () => {
     setReply("c1", ref);
-    await sendWithReply("c1", "ship it", async () => false);
+    await sendWithReply("c1", "ship it", async () => false, emptyBox);
     expect(getReply("c1")).toEqual(ref);
     const other = { ...ref, id: "u1", mine: true };
-    await sendWithReply("c1", "ship it", async () => { setReply("c1", other); return false; });
+    await sendWithReply("c1", "ship it", async () => { setReply("c1", other); return false; }, emptyBox);
     expect(getReply("c1")).toEqual(other);
+  });
+
+  test("stays off other words standing in the box when the send fails", async () => {
+    for (const send of [async () => false, async () => { throw new Error("offline"); }]) {
+      setReply("c1", ref);
+      await sendWithReply("c1", "ship it", send, () => "something else").catch(() => {});
+      expect(getReply("c1")).toBeNull();
+    }
+  });
+
+  test("after he left the chat, its kept draft says which words stand in the box", async () => {
+    for (const [draft, back] of [["", ref], ["ship it", ref], ["something else", null]] as const) {
+      stored.clear();
+      saveDraft(chatDraftKey("c1"), draft, []);
+      setReply("c1", ref);
+      await sendWithReply("c1", "ship it", async () => false, () => null);
+      expect(getReply("c1")).toEqual(back);
+    }
+  });
+
+  test("comes back when the send rejects, and the rejection passes on", async () => {
+    setReply("c1", ref);
+    await expect(sendWithReply("c1", "ship it", async () => { throw new Error("offline"); }, emptyBox)).rejects.toThrow("offline");
+    expect(getReply("c1")).toEqual(ref);
+    const other = { ...ref, id: "u1", mine: true };
+    await expect(sendWithReply("c1", "ship it", async () => { setReply("c1", other); throw new Error("offline"); }, emptyBox)).rejects.toThrow("offline");
+    expect(getReply("c1")).toEqual(other);
+  });
+
+  test("trying a failed message again takes its reply along, so the next message has none", async () => {
+    setReply("c1", ref);
+    let failed = "";
+    await sendWithReply("c1", "ship it", async (t) => { failed = t; return false; }, emptyBox);
+    dropCarried("c1", failed);
+    expect(getReply("c1")).toBeNull();
+    const other = { ...ref, id: "u1", mine: true };
+    setReply("c1", other);
+    dropCarried("c1", failed);
+    dropCarried("c1", undefined);
+    expect(getReply("c1")).toEqual(other);
+  });
+
+  test("a message taken back into an empty box brings its own reply, over one picked since", () => {
+    setReply("c1", { ...ref, id: "u1", mine: true });
+    expect(takeReply("c1", `${replyBlock(ref)}ship it`, "")).toBe("ship it");
+    expect(replyBlock(getReply("c1")!)).toBe(replyBlock(ref));
+    expect(takeReply("c1", "plain words", " ")).toBe("plain words");
+    expect(getReply("c1")).toBeNull();
+  });
+
+  test("mixed with words of his own, nothing goes as a reply unless both answer the same message", () => {
+    const other = { ...ref, id: "u1", mine: true };
+    for (const [pending, sent] of [[other, `${replyBlock(ref)}ship it`], [null, `${replyBlock(ref)}ship it`], [other, "ship it"]] as const) {
+      setReply("c1", pending);
+      expect(takeReply("c1", sent, "typed since")).toBe("ship it");
+      expect(getReply("c1")).toBeNull();
+    }
+    setReply("c1", ref);
+    takeReply("c1", `${replyBlock(ref)}ship it`, "typed since");
+    expect(getReply("c1")).toEqual(ref);
   });
 
   test("a command goes as it is and the reply stays", async () => {
     setReply("c1", ref);
     let sent = "";
-    await sendWithReply("c1", "/compact", async (t) => { sent = t; return true; });
+    await sendWithReply("c1", "/compact", async (t) => { sent = t; return true; }, emptyBox);
     expect(sent).toBe("/compact");
     expect(getReply("c1")).toEqual(ref);
   });
@@ -70,21 +140,105 @@ describe("the pending reply", () => {
   test("editing a sent message puts the words back and the same reply pending", () => {
     for (const r of [ref, { ...ref, text: "word ".repeat(100) }, { ...ref, part: "green" }]) {
       const block = replyBlock(r);
-      expect(takeReply("c1", `${block}ship it`)).toBe("ship it");
+      setReply("c1", null);
+      expect(takeReply("c1", `${block}ship it`, "")).toBe("ship it");
       expect(replyBlock(getReply("c1")!)).toBe(block);
     }
-    setReply("c1", ref);
-    expect(takeReply("c1", "plain words")).toBe("plain words");
-    expect(getReply("c1")).toEqual(ref);
+  });
+});
+
+describe("retrying a failed message in the chat", () => {
+  test("drops the pending copy of its reply before it goes out again", async () => {
+    const restoreDom = installTinyDom();
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      setReply("c1", ref);
+      const retried: (ReplyRef | null)[] = [];
+      const failed = { key: "p1", text: `${replyBlock(ref)}ship it`, error: "offline" };
+      const data = {
+        s: { view: view() }, act: { earlier, actions: {} }, scroll: { ref: { current: null }, atBottom: true, jump: noop, follow: noop },
+        out: { pending: [failed], retry: () => retried.push(getReply("c1")), dismiss: noop }, locator: { clearNote: noop }, board: {},
+        paths: {}, standing: false,readOnly: false, deviceNames: {}, hidePaths: false, setFill: noop, setStopped: noop,
+      };
+      const facts = { startup: null, empty: false, central: false, turnRuns: false, cards: { approvals: [], requests: [] }, canSend: true };
+      flushSync(() => root.render(<ActiveBody manager={{ id: "c1", transcriptPath: null, restarts: [] } as never} data={data as never} facts={facts as never} over={null} />));
+      press(box, "Try again");
+      expect(retried).toEqual([null]);
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20); // React's scheduler looks at `window` once after the last unmount
+      restoreDom();
+    }
+  });
+});
+
+describe("preview words", () => {
+  test("stay fast on a message of blank lines", () => {
+    const at = performance.now();
+    previewWords(`${"\n".repeat(2000)}words`);
+    previewWords(`${" \n".repeat(2000)}|`);
+    previewWords(" ".repeat(4000));
+    expect(performance.now() - at).toBeLessThan(20);
+    expect(previewWords(`${"\n".repeat(5000)}words`)).toBe("words");
+  });
+
+  test("a message of code only shows its first code line", () => {
+    expect(previewWords("```ts\n\nconst a = 1;\nconst b = 2;\n```")).toBe("const a = 1;");
+    expect(previewWords("Run:\n```\nbun test\n```")).toBe("Run:");
+  });
+
+  test("only a table loses its bars", () => {
+    expect(previewWords("cat x | wc -l")).toBe("cat x | wc -l");
+    expect(previewWords("a | b")).toBe("a | b");
+    expect(previewWords("Name | Size\n--- | ---\nlog | 2m\n\nthen a | b")).toBe("Name Size log 2m then a | b");
+    expect(previewWords("| one | two |")).toBe("one two");
   });
 });
 
 describe("on the page", () => {
+  test("the Reply and Never mind buttons are 44 px on any touch screen, whatever its width", () => {
+    expect(thread("c1")).toContain("[@media(hover:none)]:size-11");
+    setReply("c1", ref);
+    expect(renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" />)).toContain("[@media(hover:none)]:size-11");
+  });
+
   test("his messages and the manager's each get a Reply button, only where he can reply", () => {
     const html = thread("c1");
     expect(html).toContain('aria-label="Reply to: run the build"');
     expect(html).toContain('aria-label="Reply to: The build is green."');
     expect(thread()).not.toContain("Reply to:");
+    // With a mouse: the button takes back its own 24 px and the flex gap, and its row reaches into the gap so it is not clipped.
+    for (const cls of ["[@media(hover:hover)]:-mt-2", "[@media(hover:hover)]:-mb-6", "[@media(hover:hover)]:h-6!", "[@media(hover:hover)]:has-[[data-reply-button]]:pb-6"]) expect(html).toContain(cls);
+  });
+
+  test("a read-only device shows no strip, even for a reply kept from before", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => Response.json({ write: false })) as unknown as typeof fetch;
+    try {
+      await loadSession();
+      setReply("c1", ref);
+      expect(renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" />)).toBe("");
+    } finally {
+      globalThis.fetch = real;
+      resetSession();
+    }
+  });
+
+  test("reply previews are plain words while the stored and sent quote keep markdown", async () => {
+    expect(previewWords(mdRef.text)).toBe("Yang berubah Klik nama perangkat utama Ukuran Lama 10 2m");
+    setReply("c1", mdRef);
+    const strip = renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" />);
+    expect(strip).toContain("Yang berubah Klik nama perangkat utama Ukuran Lama 10 2m");
+    for (const raw of ["##", "**", "`", "|", "---", "const secret"]) expect(strip).not.toContain(raw);
+    const sent = `${replyBlock(mdRef)}ship it`;
+    expect(sent).toContain("## Yang berubah");
+    let delivered = "";
+    await sendWithReply("c1", "ship it", async (t) => { delivered = t; return true; }, emptyBox);
+    expect(delivered).toContain("## Yang berubah");
+    const shown = renderToStaticMarkup(<SentText text={sent}>{(t) => <b>{t}</b>}</SentText>);
+    expect(shown).toContain("Yang berubah Klik nama perangkat utama Ukuran Lama 10 2m");
+    for (const raw of ["##", "**", "`", "|", "---", "const secret"]) expect(shown).not.toContain(raw);
   });
 
   test("the strip says whom he answers and offers to drop it", () => {
@@ -107,6 +261,42 @@ describe("on the page", () => {
     expect(html).not.toContain("Replying to");
     expect(gist(sent)).toBe("ship it");
     expect(splitReply(sent).text).toBe("ship it");
+  });
+
+  test("on a chat page the quote is a button to the message, named by its first words", () => {
+    globalThis.location = { hash: "#/workspace?chat=c1" } as Location;
+    try {
+      const html = renderToStaticMarkup(<SentText text={`${replyBlock(ref)}ship it`}>{(t) => <b>{t}</b>}</SentText>);
+      expect(html).toContain('<button type="button" data-reply-to="msg_01Ab"');
+      expect(html).toContain('aria-label="Go to that message: The build is green."');
+      const md = renderToStaticMarkup(<SentText text={`${replyBlock(mdRef)}ship it`}>{(t) => <b>{t}</b>}</SentText>);
+      // The sent quote is cut after six lines, so the label ends in the cut's "…".
+      expect(md).toContain('aria-label="Go to that message: Yang berubah Klik nama perangkat utama Ukuran Lama 10 2m');
+    } finally {
+      delete (globalThis as { location?: Location }).location;
+    }
+  });
+
+  test("rows carry what a jump and a partial reply need", () => {
+    const html = thread("c1");
+    expect(html).toContain('data-reply="u1" data-mine="true"');
+    expect(html).toContain('data-reply="m1"');
+    expect(thread()).not.toContain("data-reply=");
+  });
+
+  test("a selection inside one message replies to that part and drops the pick; across messages it does neither", () => {
+    const rowOf = (attrs: Record<string, string>) => ({ getAttribute: (n: string) => attrs[n] ?? null, hasAttribute: (n: string) => n in attrs });
+    const inside = (row: unknown) => ({ parentElement: { closest: () => row } }) as unknown as Node;
+    const theirs = rowOf({ "data-reply": "m1", "data-at": "2026-12-25T14:03:00" });
+    const mine = rowOf({ "data-reply": "u1", "data-mine": "true" });
+    setFocusPick({ ref: "task:T-7", role: "task", label: "Ship", route: "/workspace", from: "alt" });
+    for (const ends of [[inside(theirs), inside(mine)], [inside(theirs), inside(null)], [null, null]]) expect(replyToPart("c1", "green", ends)).toBe(false);
+    expect(getReply("c1")).toBeNull();
+    expect(getFocusPick()).not.toBeNull();
+    expect(replyToPart("c1", "green", [inside(theirs), inside(theirs)])).toBe(true);
+    expect(getReply("c1")).toEqual({ id: "m1", mine: false, at: "2026-12-25T14:03:00", text: "green", part: "green" });
+    expect(getFocusPick()).toBeNull();
+    expect(replyBlock(getReply("c1")!)).toStartWith("[Replying to part of your message of 2026-12-25 14:03 (m1)]\n> green");
   });
 
   test("a message still on its way draws its quote too", () => {

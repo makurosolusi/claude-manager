@@ -6,7 +6,7 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { deadHelp, expiryText, hostOf, HELP, lastCallText, LAST_ACTIVE_NOTE, stateChip, usedByText } from "@/lib/claude.connection.ts";
+import { deadHelp, expiryText, hostOf, HELP, lastCallText, LAST_ACTIVE_NOTE, quotaText, stateChip, usedByText } from "@/lib/claude.connection.ts";
 
 /** Drag state the card owns: which row is dragged and which edge of which row it is over. */
 export interface RowDrag {
@@ -45,6 +45,7 @@ interface Props {
 export function ConnectionRow({ e, usedByKnown, index, count, active, manual, preferred, canWrite, busy, drag, testNote, onMove, onPrefer, onEdit, onRemove, onTest, onSwitch, onPause, lastActive, onDedupe, sameNote }: Props) {
   const chip = stateChip(e, active);
   const expiry = expiryText(e);
+  const quota = quotaText(e);
   const edge = drag.over?.id === e.id && drag.dragging !== e.id ? drag.over.edge : null;
   const [focused, setFocused] = useState(false);
   const off = busy || !canWrite;
@@ -80,6 +81,7 @@ export function ConnectionRow({ e, usedByKnown, index, count, active, manual, pr
       {e.models && Object.keys(e.models).length > 0 && (
         <p className="break-all text-xs text-muted-foreground">Models: {(["opus", "sonnet", "haiku"] as const).map((t) => `${t} → ${e.models?.[t] ?? "same name"}`).join(" · ")}</p>
       )}
+      {quota && <p className="text-xs text-muted-foreground">{quota}</p>}
       {e.price && <p className="text-xs text-muted-foreground">{priceText(e.price)}</p>}
       <p className="text-xs text-muted-foreground">Used by: {usedByText(e, usedByKnown)} · {lastCallText(e)}</p>
       {sameNote && <p role="note" className="text-xs text-tone-warning-fg">{sameNote}</p>}

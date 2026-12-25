@@ -42,6 +42,8 @@ export type ComposerInsert = { n: number } & ({ text: string } | { items: Mentio
 /** DOM id of the message box: focus returns here after an answer, a pick or a Stop. */
 export const COMPOSER_ID = "workspace-composer";
 export const focusComposer = (): void => document.getElementById(COMPOSER_ID)?.focus();
+/** What stands in the message box now; "" without one. */
+export const composerText = (): string => (document.getElementById(COMPOSER_ID) as HTMLTextAreaElement | null)?.value ?? "";
 
 /** Longest side question (QUESTION_MAX in server/side.question.api.ts). */
 const ASIDE_MAX = 2000;

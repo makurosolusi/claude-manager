@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { readFileSync, statSync } from "node:fs";
+import { CliError } from "../cli.error.ts";
 import { ownCondensing } from "../gateway/gateway.env.ts";
 import { carryPath } from "../policy/carry.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
@@ -8,6 +9,7 @@ import { answerUnderway, openWorkOf } from "../tasks/tasks.handover.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { COMES_BACK, QUIET_MS } from "./host.condense.ts";
 import type { ManagerRecord } from "./host.types.ts";
+import { NO_CONNECTION_CODE } from "./manager.connection.ts";
 import type { ManagerRegistry } from "./manager.registry.ts";
 
 // Decides when a chat's memory is condensed, and looks after a message it was refused for (host.condense.ts writes and keeps the turns).
@@ -22,6 +24,7 @@ export const CONDENSE_DAY_MAX = 8;
 /** Tries in one quiet spell: the first, and one more after a failed one. */
 const TRIES_MAX = 2;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const noConnection = (err: unknown) => err instanceof CliError && err.code === NO_CONNECTION_CODE;
 
 /** Opens the note about what a carry-over left out. One line: the chat page leaves it out by it (`isForManager`, web/lib/chat.system.ts). */
 export const LEFT_OUT_HEAD = "[claude-manager] Still open after this chat's memory was tidied (app reminder, not an owner order):";
@@ -146,7 +149,7 @@ export class Condenser implements CondenseHooks {
       const last = k.failed === REPAIRS_MAX - 1 && k.away !== "wait" && !k.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX;
       return last ? this.condenseLast(id) : this.elsewhere(id);
     }
-    if (rec!.pid === null) await reg.resume(id); // put to sleep meanwhile
+    if (rec!.pid === null && !(await this.wake(id))) return "busy"; // put to sleep meanwhile
     if (!reg.repairOf(id)?.condensed && reg.condensedToday(id) < CONDENSE_DAY_MAX) {
       const run = await reg.condense(id, () => !paused(id), true);
       if (!run) return "busy";
@@ -164,16 +167,33 @@ export class Condenser implements CondenseHooks {
     const desk = reg.condenseDesk();
     if (reg.repairOf(id)?.moved) return log(`manager ${id}: still too long in the new chat; not moved again`), "failed";
     if (!desk || paused(id) || reg.list().find((m) => m.id === id)?.continuedIn) return "failed";
-    const fresh = await desk.next(id); // takes the messages along, or puts everything back and throws
+    // Takes the messages along, or puts everything back and throws.
+    const fresh = await desk.next(id).catch((err: unknown) => {
+      if (noConnection(err)) return null;
+      throw err;
+    });
+    // Not looked at again at once: each round may condense first, which costs.
+    if (!fresh) return reg.noteRepair(id, { at: this.now() + QUIET_MS }), "busy";
     log(`manager ${id}: too long to go on; it goes on in ${fresh.id}`);
     return "done";
+  }
+
+  /** False while no connection is usable: the message waits for one, and that is no failed round. */
+  private async wake(id: string): Promise<boolean> {
+    try {
+      await this.d.reg.resume(id);
+      return true;
+    } catch (err) {
+      if (noConnection(err)) return false;
+      throw err;
+    }
   }
 
   /** One condensing, then the message once more; never a new chat from here. */
   private async condenseLast(id: string): Promise<"done" | "busy" | "stopped"> {
     const { reg, log, paused } = this.d;
     await Promise.resolve(); // the refused turn is still being recorded
-    if (reg.list().find((m) => m.id === id)?.pid === null) await reg.resume(id);
+    if (reg.list().find((m) => m.id === id)?.pid === null && !(await this.wake(id))) return "busy";
     const run = await reg.condense(id, () => !paused(id), true);
     if (!run) return "busy";
     reg.noteRepair(id, { lastTry: true });
@@ -211,7 +231,7 @@ export class Condenser implements CondenseHooks {
     if (!k) return "done";
     if (k.away === "wait") {
       if (this.now() < k.at) return "busy";
-      if (reg.list().find((m) => m.id === id)?.pid === null) await reg.resume(id);
+      if (reg.list().find((m) => m.id === id)?.pid === null && !(await this.wake(id))) return "busy";
       reg.noteRepair(id, { away: "gone" });
       log(`manager ${id}: ${await reg.resendRefused(id)} refused message(s) sent again`);
       return "done";

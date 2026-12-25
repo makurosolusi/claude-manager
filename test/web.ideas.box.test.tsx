@@ -5,7 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { Idea, IdeaList } from "../src/ideas/ideas.types.ts";
 import { WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
+import { replyBlock } from "../src/tasks/reply.line.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { getReply, sendWithReply, setReply } from "../src/web/lib/chat.reply.ts";
 import { loadDraft, saveDraft } from "../src/web/lib/chat.draft.ts";
 import { IdeasRoot, readLink } from "../src/web/lib/ideas.use.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
@@ -240,6 +242,44 @@ describe("a refused send", () => {
     expect(readLink(key)).toBeNull();
     await ctrlS();
     expect(writes()).toEqual(["POST "]);
+  });
+});
+
+describe("with a pending reply", () => {
+  const ref = { id: "msg_01Ab", mine: false, at: "2026-12-25T14:03:00", text: "The build is green." };
+  let sends: string[] = [];
+  /** The box wired to the reply as the chat page wires it. */
+  const replying = async (draftKey = "chat:reply") => {
+    sends = [];
+    setReply("c1", ref);
+    await open({ draftKey, onSend: (t: string) => sendWithReply("c1", t, async (sent) => { sends.push(sent); return true; }, () => "") });
+  };
+
+  test("a sent message carries it, and it is no longer pending", async () => {
+    await replying();
+    await type("ship it");
+    await press("Send message");
+    expect(sends).toEqual([`${replyBlock(ref)}ship it`]);
+    expect(getReply("c1")).toBeNull();
+  });
+
+  test("an idea sent with it is still marked discussed", async () => {
+    saveDraft("chat:idea-reply", "from the list", []);
+    saved.set("cm.idea.chat:idea-reply", JSON.stringify({ id: "idea-mine", rev: 1, shas: {} }));
+    await replying("chat:idea-reply");
+    await press("Send message");
+    expect(sends).toEqual([`${replyBlock(ref)}from the list`]);
+    expect(calls[0]).toMatchObject({ method: "PATCH", path: "/api/ideas/idea-mine", body: { discussed: true } });
+    expect(readLink("chat:idea-reply")).toBeNull();
+  });
+
+  test("Save for later sends nothing and keeps it", async () => {
+    await replying();
+    await type("a thought");
+    await press("Save for later");
+    expect(writes()).toEqual(["POST "]);
+    expect(sends).toEqual([]);
+    expect(getReply("c1")).toEqual(ref);
   });
 });
 

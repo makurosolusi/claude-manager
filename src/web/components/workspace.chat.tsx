@@ -1,7 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PendingBubbles } from "@/components/workspace.chat.pending.tsx";
-import { ReplyButton, type Source } from "@/components/workspace.reply.to.tsx";
-import { gist, takeReply } from "@/lib/chat.reply.ts";
+import { composerText } from "@/components/workspace.composer.tsx";
+import { ReplyButton, sentAt, type Source } from "@/components/workspace.reply.to.tsx";
+import { canReplyTo, gist, takeReply } from "@/lib/chat.reply.ts";
 import { useKeptRows } from "@/lib/draw.kept.ts";
 import { retryNote } from "@/lib/claude.retry.ts";
 import { words } from "../../lang/lang.ts";
@@ -53,7 +54,8 @@ import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts"
 import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply }from "@/lib/workspace.turn.ts";
 
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
-const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px]";
+// A row clips what hangs outside it (content-visibility), so one with a Reply button takes in the gap below, where the button stands.
+const ROW = "group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px] [@media(hover:hover)]:has-[[data-reply-button]]:-mb-6 [@media(hover:hover)]:has-[[data-reply-button]]:pb-6";
 
 /** Enough of his message to know it by in a screen reader's list of headings. */
 const HEAD_CHARS = 60;
@@ -240,11 +242,16 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up.
   const headless = running && (!last || last.role === "user");
   const replyTo = (m: Source, mine: boolean) => chatId && <ReplyButton chat={chatId} message={m} mine={mine} />;
+  /** What a row says of its message, for a jump to it and for replying to a selection in it. */
+  const marks = (m: Source, mine: boolean) => {
+    const ref = m.mid ?? m.id;
+    return { "data-mid": m.mid, ...(chatId && m.text && canReplyTo(ref) && { "data-reply": ref, "data-mine": mine || undefined, "data-at": sentAt(m) ?? undefined }) };
+  };
   /** The row of message `id`; `head`: it starts a message, which has a heading. `last`: the end of the last reply. */
-  const row = (key: string, id: string, head: string | false, body: ReactNode, last?: boolean) => (
+  const row = (key: string, id: string, head: string | false, body: ReactNode, last?: boolean, attrs?: ReturnType<typeof marks>) => (
     <Fragment key={key}>
       {id === newAt && <NewLine />}
-      <li id={messageAnchor(id)} {...(head && { [MESSAGE_ATTR]: "" })} data-last={last || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
+      <li id={messageAnchor(id)} {...attrs}{...(head && { [MESSAGE_ATTR]: "" })} data-last={last || undefined} className={`${ROW} flex min-w-0 scroll-mt-4 flex-col gap-2`}>
         {head && <MessageHead words={head} />}
         {body}
       </li>
@@ -272,12 +279,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (olderRuns.folded.has(m.id)) return null;
         if (m.role === "notice") return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="notice" system={m.system} at={m.ts} summary={m.summary} ctx={sys} /></li>);
         if (m.role === "user" && isHostNote(m)) return keep(key, [m, sysParts], () => <li key={key} className={ROW}><SystemMessage text={m.text} role="user" at={m.ts} ctx={sys} /></li>);
-        if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt)));
+        if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt), false, marks(m, true)));
         const extra = olderRuns.extra.get(m.id);
         const starts = olderStarts.has(m.id);
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const from = [m, voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false)}</>));
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, pictures: pictures.at.get(m.id)! }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false)}</>, false, marks(m, false)));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
@@ -335,12 +342,12 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),
-                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again) : again) : onRetry!(again)) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
+                  foot: { model, ms, costUsd: foot.costUsd, tools: toolTally(calls), copyText: text || undefined, refill, onRetry: again ? () => (refill ? onRefill!(chatId ? takeReply(chatId, again, composerText()) : again) : onRetry!(again)) : undefined, changes: footer && end.user ? footer(end.user) : undefined },
                 },
               }} />
               {m.text && replyTo(m, false)}
             </>)
-          ), end !== undefined && end === lastReply);
+          ), end !== undefined && end === lastReply, own || m.role === "assistant" ? marks(m, own) : undefined);
         });
       }).map((node, i) => <Fragment key={chat.messages[i]!.id}>{restartRows(chat.messages[i]!.id)}{node}</Fragment>)}
       {restartRows(null)}

@@ -2,6 +2,7 @@
 // message it belongs to, then by the words. Nothing in the chat's own rows is changed.
 import { messageAnchor } from "@/components/approval.parts.tsx";
 import { marksOf } from "../../search/search.line.ts";
+import { previewWords } from "./chat.reply.ts";
 
 /** A found message: itself, the owner's message it answers (null: none before it), and the words looked for. */
 export interface FoundTarget { message: string; near: string | null; words: string }
@@ -10,7 +11,7 @@ const NAME = "cm-found";
 /** How long the words stay marked. */
 export const FOUND_MS = 4000;
 const RING = ["ring-2", "ring-ring", "rounded-lg"];
-const ROWS = '[data-select-source="chat"] > li';
+export const ROWS = '[data-select-source="chat"] > li';
 const wordsIn = (s: string): string[] => s.split(/\s+/).filter(Boolean);
 
 /** The words' places in a row's text; empty unless every one of them is there. */
@@ -65,21 +66,68 @@ export function spanOf(texts: readonly string[], find: string): { from: [number,
   return start < 0 ? null : { from: at[start]!, to: at[start + want.length - 1]! };
 }
 
+/** Where the quoted words stand in a row; null when they are not in it. */
+function rangeIn(row: Element, find: string): Range | null {
+  const nodes: Node[] = [];
+  const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n);
+  const span = spanOf(nodes.map((n) => n.nodeValue ?? ""), find);
+  if (!span) return null;
+  const r = document.createRange();
+  r.setStart(nodes[span.from[0]]!, span.from[1]);
+  r.setEnd(nodes[span.to[0]]!, span.to[1] + 1);
+  return r;
+}
+
 /** The quoted words in the nearest row above the question; null when the page does not have them (yet). */
 function quoteRow(t: QuoteTarget, rows: readonly Element[]): { row: Element; ranges: Range[] } | null {
   const own = rows.findIndex((r) => r.id === messageAnchor(t.asked));
   for (const row of rows.slice(0, Math.max(own, 0)).reverse()) {
-    const nodes: Node[] = [];
-    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
-    for (let n = walk.nextNode(); n; n = walk.nextNode()) nodes.push(n);
-    const span = spanOf(nodes.map((n) => n.nodeValue ?? ""), t.words);
-    if (!span) continue;
-    const r = document.createRange();
-    r.setStart(nodes[span.from[0]]!, span.from[1]);
-    r.setEnd(nodes[span.to[0]]!, span.to[1] + 1);
-    return { row, ranges: [r] };
+    const r = rangeIn(row, t.words);
+    if (r) return { row, ranges: [r] };
   }
   return null;
+}
+
+/** A message replied to: its exact id (`id` or `mid`), and what was quoted of it. */
+export interface ReplyTarget { id: string; words: string }
+
+/** The quoted lines a row holds, and how many characters of the quote that is. The quote is markdown: it is looked for as drawn, else as written (code). */
+function quotedIn(row: Element, quote: string): { row: Element; ranges: Range[]; size: number } {
+  const ranges: Range[] = [];
+  let size = 0;
+  for (const line of quote.replace(/…$/, "").split("\n")) {
+    for (const find of [previewWords(line), line.trim()]) {
+      const r = find && rangeIn(row, find);
+      if (!r) continue;
+      ranges.push(r);
+      size += find.length;
+      break;
+    }
+  }
+  return { row, ranges, size };
+}
+
+/** The row of exactly that message, never a guess by words; among rows sharing a `mid`, the one holding most of the quote, else the first. */
+function replyRow(t: ReplyTarget, rows: readonly Element[]): { row: Element; ranges: Range[] } | null {
+  const own = rows.filter((r) => r.id === messageAnchor(t.id) || r.getAttribute("data-mid") === t.id);
+  return own.map((r) => quotedIn(r, t.words)).sort((a, b) => b.size - a.size)[0] ?? null;
+}
+
+/** Puts the keyboard where the jump landed, without scrolling again; never out of a box he is writing in. */
+export function focusRow(row: Element): void {
+  const held = document.activeElement as (Element & { isContentEditable?: boolean }) | null;
+  if (held && (held.tagName === "INPUT" || held.tagName === "TEXTAREA" || held.isContentEditable)) return;
+  const el = row as HTMLElement;
+  el.tabIndex = -1;
+  el.focus({ preventScroll: true });
+}
+
+export async function revealReply(t: ReplyTarget): Promise<boolean> {
+  const got = replyRow(t, [...document.querySelectorAll(ROWS)]);
+  if (!(await show(got))) return false;
+  focusRow(got!.row);
+  return true;
 }
 export const revealQuote = (t: QuoteTarget): Promise<boolean> => show(quoteRow(t, [...document.querySelectorAll(ROWS)]));
 

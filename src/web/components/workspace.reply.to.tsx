@@ -3,7 +3,8 @@ import { Reply, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ACTION } from "@/components/workspace.message.tsx";
-import { canReplyTo, gist, setReply, useReply } from "@/lib/chat.reply.ts";
+import { useWriteMode } from "@/lib/agent.write.ts";
+import { canReplyTo, gist, previewWords, setReply, useReply } from "@/lib/chat.reply.ts";
 import { words } from "../../lang/lang.ts";
 
 // Replying to one message: the button on it, and the strip over the message box while the reply waits to be sent.
@@ -24,6 +25,15 @@ const SAY = words(
 
 export interface Source { id: string; mid?: string; text: string; ts?: string | null; at?: number }
 
+/** A screen touched with a finger gets a 44 px target, however wide it is. */
+const TOUCH = "[@media(hover:none)]:size-11";
+
+/** With a mouse the hidden button adds no height: it hangs in the gap below its row (see `ROW` of the chat). */
+const IN_GAP = "[@media(hover:hover)]:-mt-2 [@media(hover:hover)]:-mb-6";
+
+/** When a message was sent (ISO), or null. */
+export const sentAt = (m: Source): string | null => m.ts ?? (m.at ? new Date(m.at).toISOString() : null);
+
 /** `mine`: the message is the owner's own. Nothing for a message whose id cannot be referred to. */
 export function ReplyButton({ chat, message: m, mine }: { chat: string; message: Source; mine: boolean }) {
   const id = m.mid ?? m.id;
@@ -31,12 +41,12 @@ export function ReplyButton({ chat, message: m, mine }: { chat: string; message:
   const t = SAY();
   const start = gist(m.text);
   const pick = () => {
-    setReply(chat, { id, mine, at: m.ts ?? (m.at ? new Date(m.at).toISOString() : null), text: m.text });
+    setReply(chat, { id, mine, at: sentAt(m), text: m.text });
     focusComposer();
   };
   return (
-    <Tooltip side="bottom" content={t.reply}>
-      <button type="button" onClick={pick} aria-label={start ? t.replyTo(start.slice(0, NAMED_CHARS)) : t.reply} className={`${ACTION} -mt-1 ${mine ? "self-end" : "self-start"}`}>
+    <Tooltip side="bottom" content={t.reply} className={`${IN_GAP} ${mine ? "self-end" : "self-start"}`}>
+      <button type="button" data-reply-button onClick={pick} aria-label={start ? t.replyTo(start.slice(0, NAMED_CHARS)) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`}>
         <Reply aria-hidden className="size-4" />
       </button>
     </Tooltip>
@@ -45,7 +55,8 @@ export function ReplyButton({ chat, message: m, mine }: { chat: string; message:
 
 export function ReplyStrip({ chat, name }: { chat: string; name: string }) {
   const ref = useReply(chat);
-  if (!ref) return null;
+  const readOnly = useWriteMode() === false; // the chat hides the Reply buttons there; one kept from before must not show either
+  if (readOnly || !ref) return null;
   const t = SAY();
   const drop = () => { setReply(chat, null); focusComposer(); };
   const onKey = (e: KeyboardEvent) => {
@@ -58,10 +69,10 @@ export function ReplyStrip({ chat, name }: { chat: string; name: string }) {
   return (
     <div role="group" aria-label={`${t.strip} ${to}`} onKeyDown={onKey} className="flex min-w-0 items-center gap-1">
       <p className="min-w-0 flex-1 truncate border-l-2 pl-2.5 text-sm text-muted-foreground">
-        <span className="font-medium text-foreground">{t.strip} {to}:</span> {gist(ref.part ?? ref.text)}
+        <span className="font-medium text-foreground">{t.strip} {to}:</span> {previewWords(ref.part ?? ref.text)}
       </p>
       <Tooltip side="top" content={t.never}>
-        <button type="button" onClick={drop} aria-label={t.never} className="inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
+        <button type="button" onClick={drop} aria-label={t.never} className={`inline-flex size-8 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11 ${TOUCH}`}>
           <X aria-hidden className="size-4" />
         </button>
       </Tooltip>
