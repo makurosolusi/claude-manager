@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
@@ -19,6 +19,7 @@ import { words } from "../../lang/lang.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 import { cardOf } from "@/lib/workspace.workers.ts";
+import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 import { taskText, workingFirst, type Bot, type BotState } from "@/lib/workspace.team.ts";
 
 const SAY = words(
@@ -119,11 +120,15 @@ export interface TeamProps {
 /** Who is on the team and what each bot is doing; Stop, Pause and Resume come from the Managers page's own worker list. */
 export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, hidePaths, onOpenWorker, onJump, className = "w-[min(420px,calc(100vw-1rem))]", pageSize }: TeamProps) {
   const Icon = iconOf(team);
-  const paged = usePager(workingFirst(bots), pageSize ?? Math.max(1, bots.length));
+  const sorted = workingFirst(bots);
+  // In pages a bot that starts or stops waits while he is here: the one he reads never leaves the page.
+  const box = useRef<HTMLElement>(null);
+  const keys = useStill(sorted.map((b) => b.name), () => (pageSize ? box.current : null));
+  const paged = usePager(inKeyOrder(sorted, keys, (b) => b.name), pageSize ?? Math.max(1, bots.length));
   const busy = bots.filter((b) => b.state === "working").length;
   const t = SAY();
   return (
-    <section aria-label={t.team(divisionLabel(team.name))} className={cn("flex flex-col", className)}>
+    <section ref={box} aria-label={t.team(divisionLabel(team.name))} className={cn("flex flex-col", className)}>
       <header className="flex items-start gap-3 border-b p-3">
         <span aria-hidden className={cn("flex size-10 flex-none items-center justify-center rounded-xl", colorOf(team))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-col gap-0.5">

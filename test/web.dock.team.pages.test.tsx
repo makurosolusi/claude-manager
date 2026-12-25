@@ -70,6 +70,29 @@ test("in the card 12 bots show five a page, Next shows others", () => {
   expect(p.shown()).toEqual([6, 7, 8, 9, 10]);
 });
 
+test("a bot that starts working does not push the others away while he is in the list; after he left it comes first", () => {
+  const view = (working: string[]) => <TeamView {...props} pageSize={5} bots={props.bots.map((b) => (working.includes(b.name) ? { ...b, state: "working" as const } : b))} />;
+  const p = mount(view([]));
+  const proto = Object.getPrototypeOf(p.box) as { querySelector: () => unknown };
+  const query = proto.querySelector;
+  try {
+    proto.querySelector = () => ({});
+    flushSync(() => root!.render(view(["bot-12"])));
+    expect(p.shown()).toEqual([1, 2, 3, 4, 5]);
+    proto.querySelector = query;
+    flushSync(() => root!.render(view(["bot-12", "bot-11"])));
+    expect(p.shown()).toEqual([11, 12, 1, 2, 3]);
+  } finally { proto.querySelector = query; }
+});
+
+test("in the card running helpers come first, then the newest; elsewhere the order stays", () => {
+  const mixed = workers.map((w, i): WorkerView => ({ ...w, status: i > 8 ? "running" : "completed", startedAt: `2026-12-25T00:00:${String(i).padStart(2, "0")}.000Z` }));
+  const p = mount(<LiveWorkers managerId="m1" workers={mixed} readOnly pageSize={5} />);
+  expect(p.shown("help")).toEqual([12, 11, 10, 9, 8]);
+  flushSync(() => root!.render(<LiveWorkers managerId="m1" workers={mixed} readOnly />));
+  expect(p.shown("help")).toEqual(names.map((_, i) => i + 1));
+});
+
 test("elsewhere the whole team shows, with no pager", () => {
   const p = mount(<TeamView {...props} />);
   expect(p.shown()).toHaveLength(12);
