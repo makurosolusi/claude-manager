@@ -18,7 +18,6 @@ import { countLines, isUserSkillLink } from "./text.file.ts";
 
 /** Entries per tab; the walk stops here. */
 export const MAX_MD_ENTRIES = 500;
-const SKILL_DEPTH = 1;
 const COMMAND_DEPTH = 3;
 const HEAD_BYTES = 4096;
 /** Skill and command files over this are listed without a line count (same cap as the memory view). */

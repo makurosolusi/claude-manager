@@ -1,5 +1,4 @@
 import { CliError } from "../cli.error.ts";
-import { readConnection, type StoredConnection } from "./connection.store.ts";
 import type { ConnEntry } from "./connections.types.ts";
 import { CONNECTION_ENV_NAMES } from "./connection.env.names.ts";
 
@@ -9,8 +8,6 @@ import { CONNECTION_ENV_NAMES } from "./connection.env.names.ts";
  * settings (Bedrock, Vertex, custom headers) are the owner's machine setup and pass through.
  */
 export const INHERITED_CREDENTIAL_NAMES = CONNECTION_ENV_NAMES;
-/** The same names under the earlier name (connections.spawn.ts `bareEnv`). */
-export const ROUTING_ENV_NAMES = INHERITED_CREDENTIAL_NAMES;
 
 type Env = Record<string, string | undefined>;
 
@@ -36,15 +33,3 @@ export function entryEnv(env: Env, e: ConnEntry): Env {
   out.ANTHROPIC_AUTH_TOKEN = e.token;
   return out;
 }
-
-/** Compatibility (v1 shape; host spawns move to entryEnv): null = unchanged env, "account" = login, "custom" = token. */
-export function connectionEnv(env: Env, conn: StoredConnection | null): Env {
-  if (!conn) return env;
-  const e: ConnEntry = conn.mode === "custom"
-    ? { id: "v1", name: "Default", kind: "token", ...(conn.baseUrl ? { baseUrl: conn.baseUrl } : {}), ...(conn.token ? { token: conn.token } : {}), tokenSetAt: "" }
-    : { id: "v1", name: "Claude login", kind: "login", tokenSetAt: "" };
-  return entryEnv(env, e);
-}
-
-/** Compatibility: `connectionEnv` with the entry the next spawn would pick, read at every spawn. */
-export const withConnection = (env: Env): Env => connectionEnv(env, readConnection());

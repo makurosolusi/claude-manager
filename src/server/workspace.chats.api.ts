@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { CliError } from "../cli.error.ts";
-import { ARCHIVE_EMPTY_SESSIONS, loadConfig } from "../config/config.store.ts";
+import { ARCHIVE_EMPTY_SESSIONS } from "../config/config.store.ts";
 import { archiveSessions, assertIdCount, MANUAL_SQL, MAX_SESSION_IDS, sessionIds } from "../db/sessions.archive.repository.ts";
 import { withWriteLock } from "../ingest/ingest.lock.ts";
 import { sync } from "../ingest/ingest.service.ts";

@@ -16,7 +16,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useImagesVersion } from "@/lib/attachments.deleted.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
-import { gridColumns, useElementWidth, useFilesPrefs, type FilesPrefsApi } from "@/lib/files.view.ts";
+import { gridColumns, useElementWidth,type FilesPrefsApi } from "@/lib/files.view.ts";
 import { restoreFocus } from "@/lib/lightbox.keys.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 

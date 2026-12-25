@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { checkSounds } from "../src/commands/doctor.sounds.ts";
-import { adoptLegacy, findAdoptable, findLegacy, readLegacy } from "../src/sounds/sounds.legacy.ts";
+import { adoptLegacy,findLegacy, readLegacy } from "../src/sounds/sounds.legacy.ts";
 import { soundSettingsOf } from "../src/sounds/sounds.config.ts";
 import { soundsFixture } from "./sounds.fixture.ts";
 import { useTempHome } from "./test.home.ts";

@@ -14,7 +14,6 @@ import { sourceBadge, sourceKey } from "@/lib/agents.facets.ts";
 import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, purposeText, statusLabel, statusText } from "@/lib/agents.owner.ts";
 import { personaText } from "@/lib/persona.text.ts";
 import { words } from "../../lang/lang.ts";
-import { chainSegments, TIER_PINNED } from "@/lib/agents.table.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -27,7 +26,7 @@ const SAY = words(
     model: "Model", status: "Status", edit: "Edit", del: "Delete", file: "File", month: "30 days", lastUsed: "Last used",
     requests: (n: number) => plural(n, "request"), est: "est.", notUsed: "Not used", notInMonth: "Not in the last 30 days",
     update: (version: string) => `Update v${version}`, revoked: "Revoked", editedByYou: "Edited by you", newDefault: "New default available", upstreamChanged: "Upstream changed", sourceRemoved: "Source removed",
-    pinned: (model: string) => `pinned ${model}`, lastWorked: "Last worked", ready: "Ready, not used in 30 days",
+    lastWorked: "Last worked", ready: "Ready, not used in 30 days",
     select: (name: string) => `Select ${name}`, mainAgent: "Main agent", hiredAs: (name: string) => `Hired as ${name}`, teamsOf: (name: string) => `Teams of ${name}`,
     team: "Team", addTeam: "Add to a team", forName: (name: string) => `for ${name}`, inMonth: "in 30 days", unusedMonth: "Not used in 30 days", peekAt: (name: string) => `Peek at ${name}`, peek: "Peek",
     presence: { idle: "Idle", working: "Working", waiting: "Needs you", offline: "Offline" },
@@ -36,7 +35,7 @@ const SAY = words(
     model: "Model", status: "Status", edit: "Ubah", del: "Hapus", file: "File", month: "30 hari", lastUsed: "Terakhir dipakai",
     requests: (n) => `${fmtInt(n)} permintaan`, est: "perkiraan", notUsed: "Belum dipakai", notInMonth: "Tidak dipakai dalam 30 hari terakhir",
     update: (version) => `Pembaruan v${version}`, revoked: "Dicabut", editedByYou: "Anda ubah", newDefault: "Ada bawaan baru", upstreamChanged: "Sumber berubah", sourceRemoved: "Sumber dihapus",
-    pinned: (model) => `dikunci ${model}`, lastWorked: "Terakhir bekerja", ready: "Siap, belum dipakai dalam 30 hari",
+    lastWorked: "Terakhir bekerja", ready: "Siap, belum dipakai dalam 30 hari",
     select: (name) => `Pilih ${name}`, mainAgent: "Agent utama", hiredAs: (name) => `Direkrut sebagai ${name}`, teamsOf: (name) => `Tim ${name}`,
     team: "Tim", addTeam: "Tambah ke tim", forName: (name) => `untuk ${name}`, inMonth: "dalam 30 hari", unusedMonth: "Belum dipakai dalam 30 hari", peekAt: (name) => `Intip ${name}`, peek: "Intip",
     presence: { idle: "Menganggur", working: "Bekerja", waiting: "Menunggu Anda", offline: "Offline" },
@@ -95,12 +94,6 @@ export function ChangeBadges({ row, market }: { row: AgentRow; market: MenuProps
     </>
   );
 }
-
-/** Short model text for a badge: "work · sonnet", "pinned opus" or "inherit". */
-export const modelBadge = (r: Parameters<typeof chainSegments>[0]): string => {
-  const s = chainSegments({ ...r, name: undefined });
-  return s[0] === TIER_PINNED ? SAY().pinned(String(s[1])) : s.slice(0, 2).join(" · ");
-};
 
 export interface AgentCardProps extends Omit<MenuProps, "here"> {
   /** Explicit divisions this agent is in, shown as chips that open the division. */

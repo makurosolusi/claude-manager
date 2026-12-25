@@ -56,7 +56,6 @@ export function useTelegram(tick: number): { data: TelegramView | undefined; err
 }
 
 export const putToken = (token: string) => sendJson<{ bot: BotInfo; leaked: boolean }>("PUT", `${TELEGRAM_API}/token`, { token }, ANY);
-export const removeToken = () => sendJson<{ removed: boolean }>("DELETE", `${TELEGRAM_API}/token`, undefined, ANY);
 export const startPair = () => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/pair`, {}, ANY);
 /** Confirms the candidate the owner saw (`userId`); the host refuses when another one has replaced it. */
 export const confirmPair = (userId: number) => sendJson<TelegramStatus>("POST", `${TELEGRAM_API}/pair/confirm`, { userId }, ANY);

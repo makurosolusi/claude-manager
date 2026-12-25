@@ -12,7 +12,7 @@ import { ensureIdentity } from "./peers.identity.ts";
 import { blockDevice, type RelayStep } from "./peers.link.ts";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { expireWaiting, forward, getReview, givenToManager, listReview, nextState, redirect, reject, rejectAndBlock, saveMessageSettings, type MessageSettings, type ReviewRow, type ReviewState } from "./peers.review.ts";
-import { ctxDir, RelayError, type PeersCtx } from "./peers.relay.ts";
+import { ctxDir, RelayError } from "./peers.relay.ts";
 import { setTalk, settingsView, talkRefusal, type SettingsView } from "./peers.settings.ts";
 import { ownerLetsGo, waitOf, type Wait } from "./peers.pace.ts";
 import { deliverMessage, deliverReviewed, getThread, isHuman, storedMessage } from "./peers.thread.ts";

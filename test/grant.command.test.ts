@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { grantCommand } from "../src/commands/grant.command.ts";
 import { hostStatePath } from "../src/host/host.paths.ts";
 import { saveConfig } from "../src/config/config.store.ts";

@@ -16,8 +16,6 @@ const RECEIPT_STATES: readonly string[] = ["delivered", "review", "read", "decli
 export const RECEIPT_BATCH = 200;
 /** Messages older than this get no receipt any more (the relay and the outbox keep a message 14 days). */
 export const RECEIPT_WINDOW_MS = 14 * 24 * 3_600_000;
-/** The version a device needs to send receipts; the UI says so on a message that stays "sent". */
-export const RECEIPTS_SINCE = "3.28";
 
 /**
  * Moves a message may make. A friend's message decided "review" on arrival may still become delivered (the owner forwarded it) or

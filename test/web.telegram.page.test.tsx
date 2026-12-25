@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { TgHistoryItem, TgHistoryPage } from "../src/telegram/telegram.verbs.types.ts";
+import type { TgHistoryPage } from "../src/telegram/telegram.verbs.types.ts";
 import { TelegramBubble, TgMedia } from "../src/web/components/telegram.bubble.tsx";
 import { TelegramChat } from "../src/web/components/telegram.chat.tsx";
 import { TelegramComposer } from "../src/web/components/telegram.composer.tsx";

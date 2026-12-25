@@ -3,16 +3,16 @@ import { join } from "node:path";
 import { CliError } from "../cli.error.ts";
 import { withFileLock } from "../storage/file.lock.ts";
 import { fitNote, LIVE_PIECES_MAX, nextToRoll } from "./brain.fit.ts";
-import { BRAIN_FILE_MODE, brainDir, brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
+import { BRAIN_FILE_MODE,brainRoot, ensureBrainDir, ensureBrainRoot } from "./brain.paths.ts";
 import { factsOf, markReplaced } from "./brain.replaced.ts";
 import { byId } from "./brain.score.ts";
 import { isPrivate } from "../projects/projects.private.ts";
 import { type ApprovalVia, conflictsOf, expireCandidates, isOwnerRule, ownerWordsApproval, profileRefusal, upgradeLegacy } from "./brain.profile.ts";
 import { globalFile, globalOrNull, globalUsageFile, msg, readGlobalUsage, readRaw, readUsage, usageFile, withUsage } from "./brain.global.read.ts";
 import { cachedLookup, type OwnerWordsLookup } from "./brain.provenance.ts";
-import { brainEtag, BRAIN_STALE_CODE, readMeta } from "./brain.store.ts";
+import { BRAIN_STALE_CODE,readMeta } from "./brain.store.ts";
 import type { BrainOp } from "./brain.types.ts";
-import { emptyGlobal, GLOBAL_ITEMS_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource, type UsageMap } from "./brain.memory.types.ts";
+import { GLOBAL_ITEMS_MAX, PROFILE_PENDING_MAX, type GlobalBrain, type MemoryItem, type MemorySource } from "./brain.memory.types.ts";
 
 // The global brain (`brain/_global.json`) and per-project note usage (`brain/<key>/usage.json`). Reads are one sync file
 // read each (the SessionStart hook uses them); every write runs under one cross-process lock, `brain/_global.lock`.

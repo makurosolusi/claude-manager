@@ -44,7 +44,6 @@ export interface SleepBanner {
   cta: { label: string; action: SleepAction; href?: string } | null;
   hint?: string;
 }
-export const SLEEP_HINT = SAY("en").hint;
 export const SLEEP_REPORT_HREF = settingsHref("protection", { sleep: "report" });
 
 /** Sleep banner (PLAN/09 §6.1); null when no sleep is current or recent. */

@@ -23,7 +23,6 @@ export interface TelegramStatus {
   secretStore?: SecretStoreStatus;
 }
 
-type Empty = Record<string, never>;
 /** The remotes an unpair or a token change unlinked, per remote; absent when none was linked. */
 type TakenBack = { remotes?: NodeLinkResult["results"] };
 /** The per-boot dashboard key (`dashboard.key`, read by the dashboard server only): proof a call comes from the dashboard (H3). */

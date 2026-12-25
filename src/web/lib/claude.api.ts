@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { FileView, HookRow, MdEntry, McpView, SettingsView, WritableScope } from "../../server/claude.types.ts";
-import { getJson, useApi, withQuery, type ApiState } from "./api.client.ts";
+import { useApi, withQuery, type ApiState } from "./api.client.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 
 const BASE = "/api/claude";
@@ -96,9 +96,6 @@ export const saveFile = (project: string | undefined, id: string, text: string, 
 /** Creates a skill or command from the server's template; a new file has no etag to match. */
 export const newMdFile = (project: string | undefined, kind: "skill" | "command", scope: "user" | "project", name: string) =>
   sendJson<{ id: string }>("POST", url("/skills/new", project), { kind, scope, name }, ANY);
-
-/** Loads one file for the side panel or editor. */
-export const loadFile = (project: string | undefined, id: string) => getJson<FileView>(`${BASE}/file`, { project, id });
 
 /** Write state for a tab: which action is pending, the last notice, and a `run` that maps failures. Success reloads the tab. */
 export function useClaudeWrite(reload: () => void) {

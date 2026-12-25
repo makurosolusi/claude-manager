@@ -11,7 +11,6 @@ import { setMcpServer, useClaude, useClaudeWrite, type McpView } from "@/lib/cla
 
 /** Empty state: what an MCP server gives and how to get one, without command-line jargon. */
 export const MCP_EMPTY = MCP_SAY("en").empty;
-export const MCP_FOOTER = MCP_SAY("en").footer;
 
 /** Under the row of an approved .mcp.json server that /mcp turned off. */
 export const SESSION_OFF_HINT = MCP_SAY("en").sessionOff;

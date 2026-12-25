@@ -104,6 +104,3 @@ export function writeList(next: ConnList, etag: string): string {
   writeSecretFile(connectionPath(), out);
   return sha256(out);
 }
-
-export { readConnection } from "./connection.compat.ts";
-export type { ConnectionMode, StoredConnection } from "./connection.compat.ts";

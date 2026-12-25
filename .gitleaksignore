@@ -39,3 +39,4 @@ f495ca57b2aceb789ab0838e986e8aae3bc1a0ff:test/speech.live.test.ts:generic-api-ke
 33a360b56516e0bca88a084a73db4094af3392b3:test/peers.link.test.ts:generic-api-key:154
 04e68cb899fcb3375a9a4d89344b695793adb48a:test/needs.build.test.ts:curl-auth-header:112
 dcaa69fa2219946fa29f11bc23b0dc884012597b:test/mcp.said.test.ts:generic-api-key:119
+978168ae5883b4ff84c1e2eb7002af8323d697af:test/connection.quota.test.ts:generic-api-key:7

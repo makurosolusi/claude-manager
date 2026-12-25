@@ -48,7 +48,7 @@ export interface ManagersSettings {
   soundVolume: number;
   /** Language every manager and worker uses toward the owner (`id`, `Indonesian`); null = follow the owner's messages. */
   ownerLanguage: string | null;
-  /** The title managers address the owner by ("Bu", "Kak"); NO_TITLE (or "Anda") = none, only "Anda"/"you"; null = not asked yet. */
+  /** The title managers address the owner by ("Bu", "Kak"); "you" (or "Anda") = none, only "Anda"/"you"; null = not asked yet. */
   ownerAddress: string | null;
   /** The owner's first name, for a warmer way of addressing; null = unknown. Stays on this computer. */
   ownerName: string | null;
@@ -109,8 +109,7 @@ export const OWNER_LANGUAGE_RE = /^(?=.{2,40}$)[\p{L}\p{M}]+(?:[ -][\p{L}\p{M}]+
 
 /** A title or first name: 1-24 letters with single spaces, dots, hyphens or apostrophes between them ("Mbak Sari", "Hj. Sri"). */
 export const OWNER_CALLED_RE = /^(?=.{1,24}$)[\p{L}\p{M}]+(?:(?:\. |[ .'’-])[\p{L}\p{M}]+)*\.?$/u;
-/** The saved `ownerAddress` for "no title, just Anda/you"; a typed "Anda" means the same. */
-export const NO_TITLE = "you";
+/** True for the saved `ownerAddress` of "no title, just Anda/you"; a typed "Anda" means the same. */
 export const isNoTitle = (address: string): boolean => /^(?:you|anda)$/i.test(address);
 
 /** Inclusive [min, max] per numeric key; hostMaxManagers is spec'd (1-16), the other is a chosen sane bound. */

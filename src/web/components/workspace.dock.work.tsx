@@ -27,7 +27,7 @@ import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
 import { setStatus } from "@/lib/tasks.client.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
-import { TASK_SECTIONS, taskNumber, taskOrder, taskSection, type TaskItem, type TaskMove, type TaskSection } from "@/lib/tasks.smart.ts";
+import { taskNumber, taskOrder, taskSection, type TaskItem, type TaskMove, type TaskSection } from "@/lib/tasks.smart.ts";
 import { TASK_WORDS } from "@/lib/tasks.smart.words.ts";
 import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 

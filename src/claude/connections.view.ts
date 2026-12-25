@@ -4,7 +4,7 @@ import { estimateRates, type Rates } from "../ingest/pricing.service.ts";
 import { listBackupFiles, readBackupText } from "./connection.backup.ts";
 import { CENTRAL_WINDOWS, routeOf, windowLive } from "./connection.quota.ts";
 import { duplicatesOf, entryFp } from "./connection.fingerprint.ts";
-import { connectionPath, loadList, parseListText, writeList, type LoadedList } from "./connection.store.ts";
+import { loadList, parseListText, writeList, type LoadedList } from "./connection.store.ts";
 import { daysUntil, expiryWarnings, pickConnection } from "./connections.pick.ts";
 import { settingsEnvFindings } from "./connections.settings.ts";
 import { healthNow, quotaNow, readState, resultNow } from "./connections.state.ts";

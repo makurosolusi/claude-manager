@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { HostEvent, ManagerRecord } from "../src/host/host.types.ts";
 import { Projects } from "../src/host/shadow.project.ts";
 import { ChangeTracker } from "../src/host/shadow.track.ts";
-import { Shadow, type Runner, bunRunner } from "../src/host/shadow.git.ts";
+import { type Runner, bunRunner } from "../src/host/shadow.git.ts";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
 import { makeProject, put } from "./shadow.helpers.ts";
 import { useTempHome } from "./test.home.ts";

@@ -45,8 +45,6 @@ export const restartDeps = {
   restart: async (): Promise<{ pid: number; report?: RestartReport }> => (await restartHostReport()) ?? { pid: (await ensureHost({ allowStart: true, explicit: true })).pid },
 };
 
-export const restartStatus = (): RestartStatus => current;
-
 /** The last restart saved by whoever ran it (`host restart`, install, this dashboard); a broken file is logged and skipped. */
 function lastRestart(): LastRestart | null {
   try {

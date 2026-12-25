@@ -32,7 +32,6 @@ const subs = new Set<() => void>();
 let snap: Speech = IDLE;
 let held = false; // the owner paused: every player holds back, also one with nothing to say yet
 let tell: () => Promise<unknown> = stopVoiceReply;
-let stops = 0;
 
 /** Runs `fn` on every player; one that fails is logged and the others still get it. */
 function each(what: string, fn: (p: SpeechPlayer) => void): void {
@@ -93,7 +92,6 @@ export function stopAllSpeech(o: { cut?: boolean; host?: boolean } = {}): boolea
   each("stop", (p) => { if (p.stop()) any = true; });
   speechChanged();
   if (!any) return false;
-  stops++;
   if (o.host !== false) tell().catch((err: unknown) => console.warn(`voice: the host was not told to stop the reply: ${err instanceof Error ? err.message : String(err)}`));
   return true;
 }
@@ -110,14 +108,10 @@ export function onSpeechKey(e: KeyboardEvent): void {
   stopAllSpeech();
 }
 
-/** Stops so far (a debug counter for tests and the browser check). */
-export const speechStops = (): number => stops;
-
 /** Test hook: the host call, and a clean slate. */
 export function resetSpeechStop(t: () => Promise<unknown> = async () => undefined): void {
   players.clear();
   held = false;
   snap = IDLE;
   tell = t;
-  stops = 0;
 }

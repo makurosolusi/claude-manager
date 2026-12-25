@@ -12,8 +12,6 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
 
-export const SAVE_SETTING = SETTINGS_SAY("en").saveSetting;
-
 /** Where an edit saves unless the viewer picks another file: Local when a project is open, else User. */
 export const defaultScope = (hasProject: boolean): WritableScope => (hasProject ? "local" : "user");
 

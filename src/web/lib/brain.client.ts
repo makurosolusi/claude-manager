@@ -1,4 +1,4 @@
-import type { ArchivedItem, BrainHistoryLine, BrainListRow, BrainSearchHit, BrainSections, BrainView } from "../../brain/brain.types.ts";
+import type { ArchivedItem, BrainHistoryLine, BrainSearchHit, BrainSections, BrainView } from "../../brain/brain.types.ts";
 import { withQuery } from "./api.client.ts";
 import { call } from "./managers.client.ts";
 
@@ -20,8 +20,6 @@ export interface BrainApi {
   undo: (key: string, ts: string) => Promise<unknown>;
   checkpoint: (managerId: string) => Promise<CheckpointResult>;
 }
-
-export const listBrains = () => call<{ items: BrainListRow[] }>("GET", BRAIN);
 
 /** The real calls. `put` answers 412 (a `ManagersApiError`) when the etag is stale. */
 export const brainApi: BrainApi = {

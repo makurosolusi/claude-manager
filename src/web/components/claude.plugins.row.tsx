@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button.tsx";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { PLUGIN_SAY } from "@/lib/claude.extras.words.ts";
 
-export const OTHER_PROJECT_HINT = PLUGIN_SAY("en").otherProject;
 export type PluginActionName = "install" | "uninstall" | "enable" | "disable" | "update";
 export type Act = (a: PluginActionName, id: string, scope: string, projectPath?: string | null) => void;
 type Available = PluginsView["available"][number];
@@ -34,7 +33,6 @@ export function updateKnown(installed: string, available: string | null | undefi
 
 /** The marketplace name Claude Code gives the plugins it ships with. */
 export const BUILTIN_MARKET = "builtin";
-export const BUILTIN_NOTE = PLUGIN_SAY("en").builtinNote;
 /** True for a plugin that ships with Claude Code (no version or description of its own). */
 export const isBuiltin = (id: string): boolean => splitId(id).market === BUILTIN_MARKET;
 export const builtinTitle = (n: number): string => PLUGIN_SAY().builtinTitle(n);

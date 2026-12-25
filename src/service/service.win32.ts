@@ -29,8 +29,6 @@ export const taskXmlPath = () => join(appDir(), "claude-manager.task.xml");
 export const windowsUserId = (user: string, env: NodeJS.ProcessEnv = process.env) => (env.USERDOMAIN ? `${env.USERDOMAIN}\\${user}` : user);
 
 const xml = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&apos;");
-/** A PowerShell single-quoted literal. */
-const ps = (s: string) => `'${s.replace(/'/g, "''")}'`;
 const encode = (script: string) => Buffer.from(script, "utf16le").toString("base64");
 
 /** The unit's environment without PATH: the interactive token already carries the user's current one, Claude Code's folders included. */

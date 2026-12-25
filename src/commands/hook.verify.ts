@@ -128,7 +128,6 @@ function nudgeVoice(key: string, input: Input): void {
 
 const HANDLERS = { "verify-subagent": subagentStop, "verify-post": postAgent, "verify-stop": stop } as const;
 export type VerifyHook = keyof typeof HANDLERS;
-export const VERIFY_HOOKS = Object.keys(HANDLERS) as VerifyHook[];
 
 /** `claude-manager hook verify-subagent|verify-post|verify-stop [--main <agent>]`. Always 0; a failure prints nothing and one stderr line. */
 export async function runVerifyHook(name: VerifyHook, args: string[], env: Env = process.env): Promise<number> {

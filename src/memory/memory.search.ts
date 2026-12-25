@@ -1,7 +1,6 @@
 // The one search over notes, chats, tasks and documents. A question and its other wordings (other words, the other language) are
 // each asked of every source; the lists are fused. It only reads, and a source that can't be read leaves the others answering.
 
-import type { MemoryItem } from "../brain/brain.memory.types.ts";
 import { isValid } from "../brain/brain.types.ts";
 import { projectKeyOf } from "../host/pins.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";

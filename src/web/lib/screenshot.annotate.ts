@@ -3,7 +3,6 @@
 export type Pt = { x: number; y: number };
 export type Rect = { x: number; y: number; w: number; h: number };
 export type Tool = "select" | "box" | "circle" | "arrow" | "pen" | "text" | "number" | "crop" | "blur";
-export const TOOLS: readonly Tool[] = ["select", "box", "circle", "arrow", "pen", "text", "number", "crop", "blur"];
 /** Presets for the colour pick (red first: the usual "look here"). */
 export const COLORS = ["#ef4444", "#f59e0b", "#22c55e", "#3b82f6", "#111827"] as const;
 

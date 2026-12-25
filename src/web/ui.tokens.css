@@ -1,4 +1,4 @@
-/* UI scale tokens (docs/ui-audit/2026-12-16-ui-polish.md §3): the type, size and space steps and the focus ring that pages used
+/* UI scale tokens: the type, size and space steps and the focus ring that pages used
    to type by hand. Own file so index.css stays under the 500-line limit. Radius is unchanged (sm chips, md controls, lg panels). */
 @theme {
   --text-ui: 0.8125rem; /* 13px */

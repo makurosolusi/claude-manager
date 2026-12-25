@@ -6,7 +6,7 @@ import { writeCatalog } from "../src/models/models.catalog.ts";
 import { setTierModel } from "../src/roles/roles.service.ts";
 import { useTempHome } from "./test.home.ts";
 
-const ctx = useTempHome();
+useTempHome();
 
 /** A live catalog in the temp HOME: opus 5-6 confirmed by Anthropic, a newer OpenRouter-only sonnet (not confirmed: Q2). */
 function writeTestCatalog(): void {

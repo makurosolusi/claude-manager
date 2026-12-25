@@ -181,7 +181,6 @@ const SAY = words(
     usedCode: "This code was already used or has expired. Ask for a new one.", badCode: "This is not a valid code. It looks like cm-link:… Check it and try again.",
     ownCode: "This code was made on this device. Enter it on the other device.", manyTries: "Too many wrong tries. Wait a few minutes, then try again.",
     joinIt: "join with this code", needs: (version: string) => `needs ${version}+`, notLinked: "Not linked", linking: "Linking…", retry: (at: string) => `retry ${at}`,
-    projects: (n: number) => `${n} project${n === 1 ? "" : "s"}`,
     phoneManage: "On your phone you can invite a friend and block. The rest works on your computer.",
   },
   {
@@ -194,7 +193,6 @@ const SAY = words(
     usedCode: "Kode ini sudah dipakai atau sudah kedaluwarsa. Minta kode baru.", badCode: "Kode ini tidak valid. Bentuknya cm-link:… Periksa lalu coba lagi.",
     ownCode: "Kode ini dibuat di perangkat ini. Masukkan di perangkat yang lain.", manyTries: "Terlalu banyak percobaan salah. Tunggu beberapa menit, lalu coba lagi.",
     joinIt: "bergabung dengan kode ini", needs: (version) => `perlu ${version}+`, notLinked: "Belum terhubung", linking: "Menghubungkan…", retry: (at) => `coba lagi ${at}`,
-    projects: (n) => `${fmtInt(n)} proyek`,
     phoneManage: "Di ponsel Anda bisa mengundang teman dan memblokir. Selebihnya dilakukan di komputer Anda.",
   },
 );
@@ -204,9 +202,6 @@ export function deviceLine(c: PeerContact, now: number): string {
   const t = SAY();
   return `${c.trust === "mine" ? t.mine : t.friend} · ${presenceText(c, now)}${c.blocked ? ` · ${t.blockedMark}` : ""}`;
 }
-
-/** "2 projects", "1 project", "" for none. */
-export const projectCount = (n: number): string => (n === 0 ? "" : SAY().projects(n));
 
 /** What a paired phone may change about people, and so why joining, Accept, Unlink, muting and what others see are off there (server: PHONE_VERBS). */
 export const PHONE_MANAGE_HINT = SAY("en").phoneManage;
