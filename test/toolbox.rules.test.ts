@@ -111,6 +111,20 @@ describe("toolbox rules", () => {
     }
   });
 
+  test("a yes for any host covers named ones", () => {
+    const any = { ...net, hosts: [] };
+    expect(goesBeyond(net, any)).toBe(false);
+    expect(goesBeyond(net, NO_REACH)).toBe(true);
+    const events = [...shipped(1, any), ev("approved", 1, { reach: any }), ...shipped(2, net)];
+    expect(awaitsOwnerYes(events, 2, true)).toBe(false);
+  });
+
+  test("a recorded any-host reach is not hidden behind a list", () => {
+    const events = [ev("created", 1, { reach: net }), ev("reviewed", 1, { by: reviewer, reach: { ...net, hosts: [] } })];
+    expect(seenMoreThanDeclared(events, 1)).toBe(true);
+    expect(seenReach(events, 1).hosts).toEqual([]);
+  });
+
   test("rollback inside the approved set asks nothing", () => {
     const events = [...shipped(1), ...shipped(2), ev("rolled-back", 1)];
     expect(liveVersion(events, true)).toBe(1);
