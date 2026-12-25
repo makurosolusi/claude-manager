@@ -90,6 +90,36 @@ export function readRuns(id?: string): RunLine[] {
   return out;
 }
 
+/**
+ * When each tool was last run or tested, and since when the log misses nothing: the first line after the last damaged
+ * one, as a cut log keeps its newest lines whole. Infinity when that is not known, also without a log: one never
+ * written and one somebody removed look the same.
+ */
+export function readUses(): { since: number; last: Map<string, number> } {
+  const file = runsLog();
+  refuseLink(toolboxDir());
+  refuseLink(file);
+  let since = Infinity;
+  const last = new Map<string, number>();
+  for (const text of readText(file).split("\n")) {
+    if (!text) continue;
+    let line: Partial<RunLine> | null = null;
+    try {
+      line = JSON.parse(text);
+    } catch (err) {
+      if (!(err instanceof SyntaxError)) throw err; // a damaged line is judged below
+    }
+    const at = Date.parse(line?.at ?? "");
+    if (typeof line?.id !== "string" || Number.isNaN(at)) {
+      since = Infinity;
+      continue;
+    }
+    if (since === Infinity) since = at;
+    last.set(line.id, Math.max(at, last.get(line.id) ?? 0));
+  }
+  return { since, last };
+}
+
 /** The start lines that have no end line, by run. */
 export function openRuns(): Map<string, RunLine> {
   const open = new Map<string, RunLine>();

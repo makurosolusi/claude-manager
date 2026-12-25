@@ -16,6 +16,7 @@ import { need } from "./toolbox.need.ts";
 import type { Permit } from "./toolbox.permit.ts";
 import { runTool } from "./toolbox.run.ts";
 import { appendRun, codeOf, dropMark, makeRunDir, maskArgs, openRuns, removeRunCode, runsDir, savedMarks, saveMark, sweepRuns, type RunLine } from "./toolbox.runs.ts";
+import { sweepDaily, sweepUnused } from "./toolbox.sweep.ts";
 import { checkNoTwin } from "./toolbox.twin.ts";
 import type { ToolWords } from "../tools/tools.types.ts";
 
@@ -31,6 +32,7 @@ export interface ToolboxHostDeps {
   log: (line: string) => void;
   run?: typeof runTool;
   testMs?: number;
+  sweepMs?: { first: number; every: number };
 }
 
 type Handler<V extends keyof ToolsVerbs> = (args: ToolsVerbs[V]["args"], ctx: Pick<HandlerContext, "onClose">) => Promise<ToolsVerbs[V]["result"]>;
@@ -49,8 +51,8 @@ async function orRefused<T>(fn: () => Promise<T> | T): Promise<T | ToolRefusal> 
   }
 }
 
-export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHostDeps) {
-  const active = new Map<string, { session: string; abort: AbortController; done: PromiseWithResolvers<void> }>();
+export function toolboxHost({ log, run = runTool, testMs = TEST_MS, sweepMs }: ToolboxHostDeps) {
+  const active = new Map<string, { id: string; session: string; abort: AbortController; done: PromiseWithResolvers<void> }>();
   let stopping = false;
 
   const sweep = () => {
@@ -99,6 +101,8 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
 
   // Not awaited: a boot never waits for it.
   const recovered = recover();
+  const busy = (id: string) => [...active.values()].some((r) => r.id === id);
+  const stopSweep = sweepDaily(() => void sweepUnused({ log, busy }), sweepMs);
 
   /** Takes a slot, makes the run folder, records start and end, and cleans up whatever happens. */
   async function slot<T extends object>(
@@ -114,7 +118,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
     const runId = crypto.randomUUID();
     const abort = new AbortController();
     const done = Promise.withResolvers<void>();
-    active.set(runId, { session: permit.session, abort, done });
+    active.set(runId, { id: start.id, session: permit.session, abort, done });
     let runDir: string | undefined;
     const line = { runId, id: start.id, version: start.version };
     try {
@@ -226,6 +230,7 @@ export function toolboxHost({ log, run = runTool, testMs = TEST_MS }: ToolboxHos
     /** Ends every run (their processes are killed) and refuses new ones. */
     dispose(): void {
       stopping = true;
+      stopSweep();
       for (const r of active.values()) r.abort.abort();
     },
     /**
