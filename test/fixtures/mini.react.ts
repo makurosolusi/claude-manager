@@ -6,7 +6,7 @@ type Cell = { v: unknown; q: ((x: unknown) => unknown)[] };
 const cells: Cell[] = [], refs: { current: unknown }[] = [], deps: (unknown[] | undefined)[] = [], memo: { fn: unknown; d: unknown[] }[] = [];
 type Subscribe = (changed: () => void) => () => void;
 const stores: { subscribe: Subscribe; off: () => void; seen: unknown }[] = [];
-let i = 0, r = 0, e = 0, c = 0, s = 0, pending: (() => void)[] = [], dirty = false;
+let i = 0, r = 0, e = 0, c = 0, s = 0, pending: (() => void)[] = [], layout: (() => void)[] = [], dirty = false;
 const same = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x, k) => Object.is(x, b[k]));
 
 mock.module("react", () => ({
@@ -27,6 +27,13 @@ mock.module("react", () => ({
     deps[k] = d;
     pending.push(fn);
   },
+  // Like useEffect, but before every useEffect of the same render.
+  useLayoutEffect: (fn: () => void, d?: unknown[]) => {
+    const k = e++, prev = deps[k];
+    if (d && prev && same(d, prev)) return;
+    deps[k] = d;
+    layout.push(fn);
+  },
   // Subscribes after the render, like an effect, and again only for a new `subscribe`; a changed snapshot renders again.
   useSyncExternalStore: (subscribe: Subscribe, snapshot: () => unknown) => {
     const k = s++, value = snapshot(), held = stores[k];
@@ -45,7 +52,7 @@ mock.module("react", () => ({
 
 /** He leaves the page: the next `render` is a new mount. */
 export function unmount(): void {
-  cells.length = refs.length = deps.length = memo.length = pending.length = 0;
+  cells.length = refs.length = deps.length = memo.length = pending.length = layout.length = 0;
 }
 
 /** Renders `hook` until no state change is left and returns its last value. */
@@ -54,7 +61,7 @@ export function render<T>(hook: () => T): T {
   do {
     dirty = false; i = r = e = c = s = 0;
     out = hook();
-    for (const fn of pending.splice(0)) fn();
+    for (const fn of [...layout.splice(0), ...pending.splice(0)]) fn();
   } while (dirty);
   return out;
 }

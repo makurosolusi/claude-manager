@@ -158,6 +158,10 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 - **Labels.** Every input has a visible `<label>` or `aria-label`. Placeholder text is not a label (3.3.2, 1.3.1). Icon-only buttons need `aria-label`, and decorative icons need `aria-hidden`.
 - **Status changes.** Announce them with `role="status"` / `aria-live="polite"`, or `role="alert"` for errors (4.1.3). `NoticeBar` already does. Do not move focus for a plain notice.
 - **Motion.** Respect `prefers-reduced-motion`. Use `motion-safe:` or `motion-reduce:` on transitions and animation. Nothing flashes more than 3 times a second.
+  - Live status keeps one fixed slot; only its content changes.
+  - No size or presence depends on scroll position.
+  - Whole blocks move through `lib/move.ts`; never streamed text or history.
+  - Hero only with a visible origin and destination; motion never blocks input.
 - **Errors.** Identify the field in text, not only with a red border (3.3.1), and keep `aria-invalid` and a described-by message together.
 - Don't use hover as the only way to reach a function (1.4.13, 2.5.1).
 

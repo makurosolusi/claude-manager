@@ -1,10 +1,20 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { isJumpKey, jumpStoppedShort, nextStick, standAt, unseenAfter } from "@/lib/stick.bottom.ts";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createMover } from "@/lib/move.ts";
+import { firstShown, isJumpKey, jumpStoppedShort, nextStick, standAt, unseenAfter } from "@/lib/stick.bottom.ts";
 
 /** How long a landing answer is placed again while the page still settles (rows off screen get their real height only once drawn). */
 const LANDING_MS = 1500;
 /** A scroll position this close to the one just set is that one (sub-pixel rounding), not the reader's. */
 const OURS_PX = 2;
+/** The list whose rows move; a box without one (terminal, outside transcript) only follows. */
+const CHAT_LIST = '[data-select-source="chat"]';
+
+const chatRows = (box: HTMLElement): HTMLElement[] | null => {
+  const list = box.querySelector?.(CHAT_LIST);
+  return list ? (Array.from(list.children) as HTMLElement[]) : null;
+};
+/** The browser keeps the reader's place itself, except at the very top and where it has no scroll anchoring (Safari before 27). */
+const needsPlace = (box: HTMLElement) => box.scrollTop <= 0 || !(typeof CSS !== "undefined" && CSS.supports("overflow-anchor", "auto"));
 
 /** The finished answer the chat ends with. */
 export interface Answer {
@@ -33,6 +43,31 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   const [atBottom, setAtBottom] = useState(true);
   const [reading, setReading] = useState(false);
   const [unseen, setUnseen] = useState(0);
+  const mover = useRef<ReturnType<typeof createMover> | null>(null);
+  const rowMover = (mover.current ??= createMover(() => ref.current));
+  /** Scrolled up: the first row he sees, and where it stood in the content. */
+  const place = useRef<{ row: HTMLElement; top: number } | null>(null);
+  const notePlace = (el: HTMLElement, rows: HTMLElement[]) => {
+    const row = needsPlace(el) ? firstShown(rows, el.scrollTop, rows[0]?.offsetParent === el ? 0 : el.offsetTop) : null;
+    place.current = row && { row, top: row.offsetTop };
+  };
+  /** After the content changed and the view was pinned: glide the rows while following, else leave the reader where he is. */
+  const move = () => {
+    const el = ref.current;
+    const rows = el && el.clientHeight !== 0 ? chatRows(el) : null;
+    if (!el || !rows) return rowMover.stop();
+    if (stick.current) {
+      place.current = null;
+      rowMover.settle(rows, { quiet: jumping.current || !!document.hidden });
+      return;
+    }
+    rowMover.stop();
+    if (landing.current) return;
+    const held = place.current;
+    const by = held && held.row.isConnected && needsPlace(el) ? held.row.offsetTop - held.top : 0;
+    if (by) el.scrollTop += by;
+    notePlace(el, rows);
+  };
   const pin = () => {
     const el = ref.current;
     if (!el || el.clientHeight === 0) return;
@@ -67,6 +102,10 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     stick.current = next.atBottom;
     setAtBottom(next.atBottom);
     if (next.atBottom) { setUnseen(0); setReading(false); }
+    const rows = chatRows(el);
+    if (!rows) return;
+    if (next.atBottom) rowMover.read(rows);
+    else { rowMover.stop(); notePlace(el, rows); }
   }, []);
   /** The browser finished its smooth scroll: whatever happened, the jump is over. */
   const onScrollEnd = useCallback(() => {
@@ -83,7 +122,7 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
   }, []);
   // Every render: new events, cards and pending sends all re-render; a no-op while the reader is scrolled up. Content that grows
   // or shrinks without a render of this component (streamed text) is caught by the observer on the box's content.
-  useEffect(() => {
+  useLayoutEffect(() => {
     const lands = !!answer && answer.id !== known.current && !!ref.current;
     if (!answer) landing.current = null;
     else if (lands) {
@@ -94,16 +133,23 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     const wasAtEnd = stick.current;
     pin();
     if (lands) stood.current = wasAtEnd && !stick.current;
+    move();
     const el = ref.current;
     if (el === (watched.current?.el ?? null) || typeof ResizeObserver !== "function") return;
     watched.current?.ro.disconnect();
     watched.current = null;
     if (!el) return;
-    const ro = new ResizeObserver(() => { pin(); onScroll(); });
+    const ro = new ResizeObserver(() => { pin(); move(); onScroll(); });
+    ro.observe(el); // the box too: a strip above the composer that opens shrinks it without changing the content
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     watched.current = { el, ro };
   });
-  useEffect(() => () => { watched.current?.ro.disconnect(); above.current?.disconnect(); }, []);
+  useEffect(() => () => { watched.current?.ro.disconnect(); above.current?.disconnect(); rowMover.stop(); }, []);
+  useEffect(() => {
+    const onHide = () => { if (document.hidden) rowMover.stop(); };
+    document.addEventListener("visibilitychange", onHide);
+    return () => document.removeEventListener("visibilitychange", onHide);
+  }, []);
   /** For the element right above the box: when it folds or opens, the text being read keeps its place on the screen. */
   const aboveRef = useCallback((node: HTMLElement | null) => {
     above.current?.disconnect();
