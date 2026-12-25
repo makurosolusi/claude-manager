@@ -9,8 +9,8 @@ import type { MemPort } from "./connection.port.fixture.ts";
 export const T0 = Date.parse("2026-12-12T10:00:00Z"); // test-only
 export const TOKENS = { a: "sk-unit-token-AA", b: "sk-unit-token-BB" }; // test-only
 export const r401 = { type: "message", msgId: "x", text: "Invalid API key", toolUses: [], error: "authentication_failed" }; // test-only
-/** A 429 after the short retry on the same connection (RATE_RETRIES_BEFORE_MARK): one the failover acts on. */
-export const r429 = { type: "retry", attempt: 2, max: 10, delayMs: 30_000, error: "rate_limit", status: 429 }; // test-only
+/** A 429 whose announced delay is over the longest stay (RATE_STAY_MAX_MS): one the failover moves on. */
+export const r429 = { type: "retry", attempt: 2, max: 10, delayMs: 90_000, error: "rate_limit", status: 429 }; // test-only
 
 export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal"; source?: "list" | "env" | "settings:project"; probe?: FailoverDeps["probe"]; extraAvoid?: FailoverDeps["extraAvoid"] } = {}) {
   const clock = { t: T0 };
@@ -39,6 +39,10 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
       res();
     }));
   };
+  /** As the real registry: a chat with no child can't be started when no connection is usable. */
+  const spawnable = (id: string) => {
+    if (recs.find((m) => m.id === id)!.pid === null && !port.pick(new Date(clock.t), { tryExhausted: true }).entry) throw new Error("no Claude connection is usable");
+  };
   const registry: FailoverRegistry = {
     list: () => recs.map((r) => ({ ...r })),
     stop: async (id, reason) => {
@@ -46,9 +50,17 @@ export function scene(port: MemPort, n: number, o: { mode?: "chat" | "terminal";
       Object.assign(recs.find((m) => m.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason } });
       return recs.find((m) => m.id === id)!;
     },
-    recordExit: (id, p) => Object.assign(recs.find((m) => m.id === id)!, { note: p.note }),
-    sendNote: (id) => work("note", id),
-    resendTurn: (id, uuid) => (uuid && resent.set(id, uuid), work("resend", id).then(() => true)),
+    stopWhenQuiet: async (id, reason) => {
+      calls.push(`stop-quiet ${id} ${reason}`);
+      Object.assign(recs.find((m) => m.id === id)!, { pid: null, exit: { code: 0, signal: null, at: "x", reason } });
+      return true;
+    },
+    recordExit: (id, p) => {
+      const r = recs.find((m) => m.id === id)!;
+      return Object.assign(r, { exit: p.exit, note: p.note });
+    },
+    sendNote: async (id) => (spawnable(id), work("note", id)),
+    resendTurn: async (id, uuid) => (spawnable(id), uuid && resent.set(id, uuid), work("resend", id).then(() => true)),
     lastTurnUuid: (id) => `turn-${id}`,
     childStderr: () => "",
     noteTurn: (id, r) => void turns.set(id, r.ok ? { ok: true } : { ok: false, error: r.error }),

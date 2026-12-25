@@ -18,6 +18,19 @@ const out = (m: unknown) => process.stdout.write(`${JSON.stringify(m)}\n`);
 const save = () => writeFileSync(store, JSON.stringify(history));
 let initDone = false;
 
+/** `BACKGROUND <shell|helper> <ms>`: the turn leaves a background shell or helper running for `ms`, then reports it done. */
+function background(kind: "shell" | "helper", ms: number): void {
+  const id = `toolu_${kind}`;
+  const task = `task_${kind}`;
+  const shell = kind === "shell";
+  const call = shell ? { name: "Bash", input: { command: "sleep 60", run_in_background: true } } : { name: "Agent", input: { subagent_type: "coder", description: "d", prompt: "p", run_in_background: true } };
+  out({ type: "assistant", message: { id: `m-${id}`, content: [{ type: "tool_use", id, ...call }] }, session_id: session, parent_tool_use_id: null });
+  out({ type: "system", subtype: "task_started", task_id: task, tool_use_id: id, task_type: shell ? "local_bash" : "local_agent", description: "d", session_id: session });
+  const content = shell ? `Command running in background with ID: ${task}. Output is being written to: /tmp/${session}/tasks/${task}.output` : "async_launched";
+  out({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] }, session_id: session, parent_tool_use_id: null });
+  setTimeout(() => out({ type: "system", subtype: "task_notification", task_id: task, tool_use_id: id, status: "completed", summary: "done", session_id: session }), ms);
+}
+
 async function turn(text: string, uuid: string): Promise<void> {
   out({ type: "command_lifecycle", command_uuid: uuid, state: "started", session_id: session });
   if (!initDone) {
@@ -50,6 +63,8 @@ async function turn(text: string, uuid: string): Promise<void> {
     history.push(text);
     save();
   }
+  const bg = /^BACKGROUND (shell|helper) (\d+)/.exec(text);
+  if (bg) background(bg[1] as "shell" | "helper", Number(bg[2]));
   out({ type: "assistant", message: { id: `m-${uuid}`, content: [{ type: "text", text: `ok ${messages.length}` }] }, session_id: session, parent_tool_use_id: null });
   out({ type: "result", subtype: "success", is_error: false, total_cost_usd: 0, duration_ms: 1, user_message_uuid: uuid, session_id: session });
 }

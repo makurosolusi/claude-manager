@@ -24,6 +24,8 @@ export interface GoOnDeps {
   delayMs: number;
   /** The failover is moving or parking this chat: its resume sends the note. */
   moving: (id: string) => boolean;
+  /** The failover takes the note over (a pause left no connection to start the chat on): true when it did. */
+  hold: (id: string) => boolean;
   log: (line: string) => void;
 }
 
@@ -31,8 +33,8 @@ type Turn = Parameters<FailoverRegistry["noteTurn"]>[1];
 
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 const saidBefore = (e: TurnError | undefined) => !!e && (e.message.includes(GOES_ON) || e.message.includes(WENT_ON_ONCE));
-/** A sleeping chat is left alone; one that only sleeps because the host restarted is not. */
-const reachable = (rec: ManagerRecord) => rec.mode === "chat" && (rec.pid !== null || rec.exit?.reason === "host-stop" || rec.exit?.reason === "host-restart");
+/** A chat the owner stopped or a budget cut is left alone; one a host restart or a pause put to sleep is not. */
+const reachable = (rec: ManagerRecord) => rec.mode === "chat" && (rec.pid !== null || rec.exit?.reason === "host-stop" || rec.exit?.reason === "host-restart" || rec.exit?.reason === "reaped");
 
 export class GoOn {
   /** Chats that got their note and had no good turn since. */
@@ -78,7 +80,7 @@ export class GoOn {
     this.waits.delete(id);
     try {
       const rec = this.d.registry.list().find((m) => m.id === id);
-      if (!rec?.note?.includes(BROKE_OFF) || this.d.moving(id) || !reachable(rec)) return;
+      if (!rec?.note?.includes(BROKE_OFF) || this.d.moving(id) || !reachable(rec) || this.d.hold(id)) return;
       await this.d.registry.sendNote(id, crypto.randomUUID());
       this.d.log(`manager ${id}: told it to check its work and go on after a broken turn`);
     } catch (err) {

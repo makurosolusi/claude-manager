@@ -58,8 +58,9 @@ export function fileReminded(path = remindedPath()): RemindedStore {
 export function expiryTick(port: ConnectionsPort, store: RemindedStore, notify: (title: string) => void, now = new Date()): void {
   const day = now.toISOString().slice(0, 10);
   const days = store.read();
+  const paused = new Set(port.list().entries.filter((e) => e.paused).map((e) => e.id));
   for (const w of port.expiry(now)) {
-    if (days[w.id] === day) continue;
+    if (paused.has(w.id) || days[w.id] === day) continue;
     days[w.id] = day;
     store.write(days); // before the notification: a failing write must not turn into a notification every minute
     const when = w.daysLeft < 0 ? `expired on ${w.expiresOn}` : w.daysLeft === 0 ? "expires today" : `expires in ${w.daysLeft} day${w.daysLeft === 1 ? "" : "s"} (${w.expiresOn})`;
@@ -79,17 +80,17 @@ type UseRegistry = Pick<ManagerRegistry, "list" | "connStale" | "applyConnection
  */
 export async function useConnection(port: ConnectionsPort, reg: UseRegistry, idOrName: string, o: { notify: (t: string) => void; log: (l: string) => void; release?: () => number; now?: Date; history?: (ev: ConnSwitchEvent) => void; cause?: ConnSwitchCause; announce?: (ev: ConnSwitchEvent) => void }) {
   const now = o.now ?? new Date();
-  const list = port.list();
-  const to = findEntry(list, idOrName);
+  const to = findEntry(port.list(), idOrName);
   if (port.health(to, now).status === "dead") throw new CliError(`${to.name} was rejected (401/403); replace its token in Settings › Claude › Connections first`, 1, "conflict");
   const from = port.pick(now).entry;
+  if (to.paused && (o.cause ?? "owner") === "owner") port.resume(to, now);
   port.setCurrent(to.id);
   const moved = reg.list().filter((m) => m.pid !== null && reg.connStale(m)).map((m) => m.id);
   const applied = await reg.applyConnections();
   const released = o.release?.() ?? 0; // chats parked with no usable connection go now
   if (released) o.log(`connections: ${released} waiting chat(s) resume on ${to.name}`);
   const ref = (e: ConnEntry): ConnRef => ({ id: e.id, name: e.name, fp: port.fp(e) });
-  const top = (list.mode === "manual" && list.entries.find((e) => e.id === list.preferred)) || list.entries[0];
+  const top = tryOrder(port.list())[0];
   const back = to.id === top?.id && from !== null && from.id !== to.id;
   const cause = o.cause ?? "owner";
   const kind = back ? "back-to-primary" : cause === "owner" ? "owner-pick" : "switch";
@@ -171,6 +172,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   };
   const alerts = new OutageAlerts({ notify: o.notify, telegram: o.telegram, report: (title, body) => void reportTextOnNode("alert", title, body), until, facts, topUntil, store: o.alertStore ?? fileAlertStore(), log: o.log });
   const failover = new ConnectionFailover({ registry: reg, port, log: o.log, notify: o.notify, probe, announce: outageAnnouncer(alerts, { notify: o.notify, log: o.log }), extraAvoid: (id) => visionReg.visionAvoid?.(id) ?? [] });
+  reg.owesTurn = (id) => failover.owes(id);
   failover.useKept({ keeps: (id) => reg.keepsRefused(id), send: async (id) => (await reg.resume(id), reg.resendRefused(id)) });
   const learnedWindow = (id: string) => guarded("the learned window", null, () => {
     const entry = port.list().entries.find((e) => e.id === reg.list().find((m) => m.id === id)?.conn?.id);
@@ -187,6 +189,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
   const announceReturn = outageAnnouncer(alerts, { notify: o.notify, log: o.log });
   const onOk = (entry: ConnEntry) => {
     failover.release(false);
+    reg.pumpLine?.(); // messages held by a pause
     later("the return to a higher connection", returnUp(port, reg, entry, { notify: o.notify, log: o.log, announce: announceReturn }));
     later("the vision check", refreshCaps(port, capsStore, { log: o.log }));
   };
@@ -197,6 +200,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
     expiryTick: () => {
       guarded("expiry reminder", undefined, () => expiryTick(port, reminded, o.notify));
       later("the exhausted recheck", recheck.tick());
+      guarded("leaving paused connections", undefined, () => failover.paused()); // a chat whose shells ended without a turn
       const modelsSend = (line: string, code: string) => {
         o.notice?.(code, line, { label: "Open Models", verb: MODELS_PAGE_VERB, args: {} });
         o.notify(line);
@@ -217,6 +221,7 @@ export function wireConnections(reg: ManagerRegistry, o: {
       "connections.apply": async () => {
         const applied = await reg.applyConnections();
         failover.release(true); // the owner fixed the list: chats parked with no usable connection go now
+        failover.paused(); // chats on a just-paused connection with no other usable one wait
         later("the recheck after an owner change", recheck.ownerChanged());
         return applied;
       },
@@ -227,8 +232,9 @@ export function wireConnections(reg: ManagerRegistry, o: {
         if (typeof ok !== "boolean") throw new CliError("ok: expected true or false");
         if (errorClass !== null && errorClass !== undefined && !ERROR_CLASSES.has(errorClass)) throw new CliError(`errorClass: expected one of ${[...ERROR_CLASSES].join(", ")} or null`);
         const entry = findEntry(port.list(), id);
-        port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date());
+        port.result(entry, ok ? { ok: true } : { ok: false, errorClass: errorClass ?? "unknown" }, new Date(), true);
         if (ok) failover.tested(entry.id); // its marks and model blocks are gone: parked chats go now
+        if (ok) reg.pumpLine?.(); // messages held by a pause
         if (ok) later("the vision check after a test", refreshCaps(port, capsStore, { log: o.log }));
         return { recorded: true as const };
       },

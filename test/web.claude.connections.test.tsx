@@ -20,10 +20,10 @@ const view = (entries: ConnEntryView[], o: Partial<ConnectionsView> = {}): Conne
 });
 const noop = () => {};
 const drag: RowDrag = { dragging: null, over: null, onStart: noop, onOver: noop, onDrop: noop, onEnd: noop };
-const row = (e: RowEntry, o: { canWrite?: boolean; manual?: boolean; preferred?: boolean; index?: number; count?: number; active?: boolean; known?: boolean } = {}) =>
+const row = (e: RowEntry, o: { canWrite?: boolean; manual?: boolean; preferred?: boolean; index?: number; count?: number; active?: boolean; known?: boolean; lastActive?: boolean } = {}) =>
   renderToStaticMarkup(createElement(ConnectionRow, {
     e, usedByKnown: o.known ?? true, index: o.index ?? 0, count: o.count ?? 2, active: o.active ?? false, manual: o.manual ?? false, preferred: o.preferred ?? false, canWrite: o.canWrite ?? true, busy: false,
-    drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop, onDedupe: noop,
+    drag, testNote: null, onMove: noop, onPrefer: noop, onEdit: noop, onRemove: noop, onTest: noop, onSwitch: noop, onDedupe: noop, onPause: noop, lastActive: o.lastActive ?? false,
   }));
 
 describe("connection row", () => {
@@ -32,6 +32,20 @@ describe("connection row", () => {
     expect(lastCallText(entry())).toBe("Last real call: none yet");
     expect(row(entry({ lastOk: ok, lastError: { class: "rate_limit", at: bad } }))).toContain(`Last real call: ok at ${clock(ok)}`);
     expect(row(entry({ lastOk: bad, lastError: { class: "rate_limit", at: ok } }))).toContain(`Last real call: failed (rate_limit) at ${clock(ok)}`);
+  });
+
+  test("a paused entry shows the Paused chip and Resume; an active one Pause", () => {
+    const paused = row(entry({ paused: true }));
+    expect(paused).toContain(">Paused<");
+    expect(paused).toContain(">Resume</button>");
+    expect(paused).toContain(">Switch now</button>");
+    expect(row(entry())).toContain(">Pause</button>");
+    const single = row(entry(), { lastActive: true, count: 1 });
+    expect(single).not.toContain(">Pause</button>");
+    expect(single).not.toContain("The only active connection can");
+    expect(row(entry({ paused: true }), { manual: true })).not.toContain(">Prefer</button>");
+    expect(row(entry(), { manual: true })).toContain(">Prefer</button>");
+    expect(row(entry(), { lastActive: true })).toContain("The only active connection can");
   });
 
   test("an exhausted token entry offers Recheck; a duplicate names its original with Merge and Replace (owner only)", () => {

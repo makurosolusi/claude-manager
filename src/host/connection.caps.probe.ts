@@ -136,7 +136,7 @@ export async function refreshCaps(port: ConnectionsPort, store: CapsStore, o: Ca
   const probing = inFlight(store);
   const updates: Record<string, CapRecord> = {};
   for (const e of port.list().entries) {
-    if (staticVision(e) !== null) continue; // the static rule already said
+    if (e.paused || staticVision(e) !== null) continue; // paused: never called; else the static rule already said
     if (probing.has(e.id)) continue; // a pass for this entry is still running: a recheck ok must not stack another
     probing.add(e.id);
     try {

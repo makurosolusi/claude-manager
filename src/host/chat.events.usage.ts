@@ -21,6 +21,8 @@ export interface RateLimitEvent {
   usedPct?: number;
   /** ISO time the window resets. */
   resetsAt?: string;
+  /** The reading says the limit was reached (status "rejected"), not only how much is used. */
+  rejected?: true;
 }
 
 const finite = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
@@ -58,5 +60,6 @@ export function mapRateLimit(m: Json): RateLimitEvent | null {
     window,
     ...(finite(util) ? { usedPct: Math.round(util * 1000) / 10 } : {}), // utilization is a 0-1 fraction (0.63 = 63%)
     ...(resetsAt ? { resetsAt } : {}),
+    ...(info.status === "rejected" ? { rejected: true as const } : {}),
   };
 }

@@ -38,7 +38,9 @@ function entryOf(v: unknown, n: number, prev: ConnList, taken: Set<string>, nowI
   }
   const id = old?.id ?? newId(taken);
   taken.add(id);
-  const base = { id, name, ...(expiresOn ? { expiresOn } : {}) };
+  if (v.paused !== undefined && typeof v.paused !== "boolean") throw bad(`${at}.paused: expected true or false`);
+  const paused = v.paused ?? old?.paused === true;
+  const base = { id, name, ...(expiresOn ? { expiresOn } : {}), ...(paused ? { paused: true as const } : {}) };
   if (v.kind === "login") return { ...base, kind: "login", tokenSetAt: old?.kind === "login" ? old.tokenSetAt : nowIso };
   const baseUrl = parseBaseUrl(v.baseUrl);
   const kept = old?.kind === "token" ? old : undefined;
@@ -63,6 +65,7 @@ export function listFromInput(body: ConnectionsInput, prev: ConnList, now = new 
   const nowIso = now.toISOString();
   const entries = body.entries.map((e, n) => entryOf(e, n, prev, taken, nowIso));
   if (entries.filter((e) => e.kind === "login").length > 1) throw bad("entries: the Claude login can be listed once");
+  if (entries.length && entries.every((e) => e.paused)) throw bad("entries: at least one connection must stay active; resume another one before pausing or removing this one");
   let preferred: string | undefined;
   if (body.mode === "manual") {
     if (body.preferred !== undefined && body.preferred !== null && !entries.some((e) => e.id === body.preferred)) throw bad("preferred: pick a connection from the list");

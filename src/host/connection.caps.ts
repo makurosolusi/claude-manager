@@ -74,7 +74,7 @@ export function avoidWithoutVision(port: ConnectionsPort, state: CapsState, tier
   const entries = port.list().entries;
   const noVision = entries.filter((e) => visionFor(state, e, port.fp(e), tier) === false).map((e) => e.id);
   if (!noVision.length) return undefined;
-  const someoneElse = entries.some((e) => !noVision.includes(e.id) && port.health(e, now).status === "ok");
+  const someoneElse = entries.some((e) => !e.paused && !noVision.includes(e.id) && port.health(e, now).status === "ok");
   return someoneElse ? noVision : undefined;
 }
 

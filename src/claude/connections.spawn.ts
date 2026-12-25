@@ -12,9 +12,10 @@ import type { ConnEntry, ConnPick } from "./connections.types.ts";
 type Env = Record<string, string | undefined>;
 
 /** "none usable": the list has entries but every one is rejected or exhausted now; names when one frees up. */
-export function noUsableMessage(pick: Pick<ConnPick, "waitUntil">): string {
-  return pick.waitUntil
-    ? `every Claude connection is exhausted until ${pick.waitUntil}; try again then, or replace a token in Settings › Claude › Connections`
+export function noUsableMessage(pick: Pick<ConnPick, "waitUntil">, paused = false): string {
+  if (pick.waitUntil) return `${paused ? "no Claude connection is usable (paused or used up)" : "every Claude connection is exhausted"} until ${pick.waitUntil}; try again then, or replace a token in Settings › Claude › Connections`;
+  return paused
+    ? "no Claude connection is usable (paused or rejected); resume one in Settings › Claude › Connections"
     : "no Claude connection is usable (all rejected); replace a token in Settings › Claude › Connections";
 }
 
@@ -26,7 +27,7 @@ export function spawnEntry(now = new Date()): ConnEntry | null {
   const list = readList();
   if (!list.entries.length) return null;
   const pick = pickConnection(list, readState(), now);
-  if (!pick.entry) throw new CliError(noUsableMessage(pick), 1, "conflict");
+  if (!pick.entry) throw new CliError(noUsableMessage(pick, list.entries.some((e) => e.paused)), 1, "conflict");
   return pick.entry;
 }
 

@@ -44,6 +44,7 @@ function entryOf(v: unknown, where: string): ConnEntry {
     id: v.id as string, name: v.name as string, kind, ...(kind === "token" ? { baseUrl: v.baseUrl as string, token: v.token as string } : {}),
     ...(kind === "token" && apiOf(v.api) ? { api: apiOf(v.api) } : {}), ...(kind === "token" && modelsOf(v.models) ? { models: modelsOf(v.models) } : {}),
     ...(str(v.expiresOn) ? { expiresOn: v.expiresOn as string } : {}), tokenSetAt: str(v.tokenSetAt) ?? "",
+    ...(v.paused === true ? { paused: true as const } : {}),
   };
 }
 

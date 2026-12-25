@@ -12,6 +12,8 @@ import { cleanManagerName } from "./manager.name.ts";
 import { BYPASS_RISK, checkCwd, checkMessage, DEFAULT_AGENT } from "./manager.spawn.ts";
 import { waitingText, withdrawWords } from "./manager.takeback.ts";
 import { busyError, isBusy } from "./start.line.ts";
+import { noConnectionMessage } from "./manager.connection.ts";
+import { MANAGERS_BUSY } from "../managers/manager.live.ts";
 import type { ChildExitHook, ManagerStatusView } from "./manager.types.ts";
 import { RegistryLend } from "./manager.lend.ts";
 import { senderLogLine } from "../control/peer.identity.ts";
@@ -112,12 +114,12 @@ export class ManagerRegistry extends RegistryLend {
     try {
       // A chat without a place never passes those already in line; his message joins them.
       if (!this.live.has(id) && !this.terms.has(id) && (rec.line || this.line.ready().length)) {
-        if (!his) throw busyError(this.d.settings.hostMaxManagers);
+        if (!his) throw this.heldByPause(id) ? new CliError(noConnectionMessage(null, true), 1, "conflict", MANAGERS_BUSY) : busyError(this.d.settings.hostMaxManagers);
         return join();
       }
       await this.deliver(id, uuid, text, from, sent?.blocks, o.ownerTry === true, o.same === true);
     } catch (err) {
-      if (his && isBusy(err)) return join();
+      if (his && (isBusy(err) || this.heldByPause(id))) return join();
       if (sent) dropRows(uuid);
       throw err;
     }
