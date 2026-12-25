@@ -226,7 +226,9 @@ describe("manager mentions", () => {
   });
   test("the @ button is there only with an open chat, and never for a blocked contact", () => {
     const rows = (canMention: boolean, c = contact()) => renderToStaticMarkup(createElement(ContactRows, { contacts: [c], canMention, now: 2, busy: false, onAct: () => {} }));
-    expect(rows(true)).toMatch(/<button[^>]*title="Mention in chat"[^>]*aria-label="Mention Peacock in chat"[^>]*max-sm:size-11/);
+    expect(rows(true)).toMatch(/<button[^>]*title="Mention in chat"[^>]*aria-label="Mention Peacock in chat"/);
+    const at = /<button[^>]*aria-label="Mention Peacock in chat"[^>]*>/.exec(rows(true))![0];
+    expect(at).toContain("max-sm:after:absolute max-sm:after:inset-[min(0px,calc((100%-2.75rem)/2))]"); // 44 px for a finger
     expect(rows(false)).not.toContain("Mention");
     expect(rows(true, contact({ blocked: true }))).not.toContain("Mention");
   });

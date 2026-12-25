@@ -70,10 +70,14 @@ test("a failed read keeps the last list and says so, never all clear; the next g
   r.start();
   await settle();
   expect(getNeeds()).toMatchObject({ allClear: true, fresh: true, error: null });
-  for (const bad of [async () => { throw new Error("offline"); }, async () => ({ hostDown: true, error: "host down" })]) {
+  for (const [bad, message] of [
+    [async () => { throw new Error("offline"); }, "offline"],
+    [async () => ({ hostDown: true, error: "host down" }), "The app's background service is stopped, so this cannot load."],
+  ] as const) {
     r.reply = bad;
     await refreshNeeds();
-    expect(getNeeds()).toMatchObject({ view: view(0), fresh: false, allClear: false, error: { message: expect.stringMatching(/offline|host down/) } });
+    expect(getNeeds()).toMatchObject({ view: view(0), fresh: false, allClear: false });
+    expect(getNeeds().error?.message).toBe(message);
   }
   r.reply = async () => view(0);
   await r.poll();
