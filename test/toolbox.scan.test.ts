@@ -19,6 +19,13 @@ describe("toolbox scan", () => {
     for (const code of ["curl -s x", "a | nc host 1", "if ssh host true; then :; fi", "x=$(wget -qO- u)", "/usr/bin/curl \\\n -s x"]) expect(sh(code).network).toBe(true);
   });
 
+  test("one network call without a written host makes the reach any host", () => {
+    const known = `await fetch("https://api.example.com/x");\n`;
+    for (const code of [`${known}await fetch(url);`, `${known}Bun.serve({})`, `${known}const f = fetch;`]) expect([code, js(code).hosts]).toEqual([code, []]);
+    expect(sh("curl -s https://api.example.com/x\ncurl -s \"$1\"").hosts).toEqual([]);
+    expect(sh("curl -s https://api.example.com/x").hosts).toEqual(["api.example.com"]);
+  });
+
   test("finds writes that leave the work folder", () => {
     for (const code of [`writeFileSync(path, "x")`, `await Bun.write("../x", "")`, `rmSync("/tmp/a")`, `unlink(\`\${d}/a\`)`]) expect(js(code).project).toBe("change");
     for (const code of ["rm -rf $1", "echo x > ../a", "cp a /tmp/b", "sed -i s/a/b/ ~/x"]) expect(sh(code).project).toBe("change");

@@ -138,6 +138,15 @@ describe("refused before anything runs", () => {
     }
   });
 
+  test("network is refused on Linux, and without a usable host anywhere", async () => {
+    const { calls, spawn } = spy();
+    const linux = await runTool(input({ network: true }), { ...toolboxDeps, spawn, platform: "linux", findBwrap: () => "/usr/bin/bwrap" });
+    expect(linux).toMatchObject({ kind: "refused", reason: "cannot-confine" });
+    for (const hosts of [[], ["*.example.com"], ["127.0.0.1"]])
+      expect(await runTool(input({ network: true, hosts }), { ...toolboxDeps, spawn })).toMatchObject({ kind: "refused", reason: "bad-input" });
+    expect(calls.filter((argv) => argv.some((a) => a.includes("probe.ts")))).toEqual([]);
+  });
+
   test("the confinement program cannot start", async () => {
     const spawn: SpawnFn = () => {
       throw new Error("ENOENT sandbox-exec");
