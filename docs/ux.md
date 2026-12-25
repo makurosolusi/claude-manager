@@ -109,6 +109,23 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 | Extra info on hover or focus | `Tooltip` (never the only place a fact appears) |
 | Data | `Table` inside a `Card` |
 
+**Standard parts.** Use the shared part. If it is missing something, complete the shared part; never write a second one inside a card.
+
+| Need | Shared part (`src/web/components/`) | Pattern it follows |
+|---|---|---|
+| Pagination | `Pager` (cards), `TablePagination` (tables), both drawn by `pagination.tsx` | Previous, clickable page numbers, next; current page filled and `aria-current="page"`; "…" jumps 5 pages |
+| Filter chips | No shared part yet; follow `FilterChips` (`requests.chips.tsx`) | Toggle buttons with `aria-pressed` and counts |
+| Row with a "⋯" menu | `CardActions` (`card.actions.tsx`) | One main action, the rest in an overflow menu |
+| Tabs | `ui/tabs.tsx` | ARIA tabs with arrow keys |
+| Dialog | `ConfirmDialog`, native `<dialog>` | Modal: Esc closes, focus returns |
+| Popover | `ui/popover.tsx` | Opens from a button, closes on Esc and outside click |
+| Tooltip | `ui/tooltip.tsx` | Shows on hover and focus |
+| Toast with Undo | `UndoToast` (`workspace.toast.tsx`), `NoticeBar` | Snackbar with one Undo |
+| Table | `DataTable`, `ui/table.tsx` | Sortable headers, pagination below |
+| Empty state | `EmptyState` | What is missing and the next step |
+| Skeleton | `ui/skeleton.tsx` | Placeholder in the shape of the content |
+| Fold | `ui/fold.tsx` | Disclosure with a chevron and `aria-expanded` |
+
 **Colour meaning** (use tone tokens, not raw colours):
 - Red: deny or danger. Amber: ask or attention. Green: allow or ok. Muted: default or unset.
 - Model-family and role hues are identity colours. Do not reuse them for status.
@@ -187,5 +204,7 @@ Reviewers answer every item with yes or no on each UI change. Any "no" needs a f
 15. Is there no horizontal page scroll at 390 and 1440, with tables scrolling inside their card?
 16. Are times relative under 7 days, absolute after, with an exact-time tooltip?
 17. Does read-only mode hide the controls and show the single chip?
+18. Is each control the standard part of section 5, complete, in every state?
+19. Did someone look at it on a real screen, at the narrowest place it appears, in light and dark?
 
 **Attach screenshots** at 390 and 1440 (light or dark, both when colours changed) to the PR for every UI change, including empty, error and read-only states when touched. Run the page once with the keyboard only before asking for review.

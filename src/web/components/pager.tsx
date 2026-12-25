@@ -1,13 +1,12 @@
 import { createContext, useContext, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight } from "lucide-react";
-import { Button } from "@/components/ui/button.tsx";
+import { Pagination } from "@/components/pagination.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { range: (from: number, to: number, total: number) => `${fmtInt(from)}–${fmtInt(to)} of ${fmtInt(total)}`, back: "Previous page", next: "Next page", pages: (label: string) => `Pages of ${label}` },
-  { range: (from, to, total) => `${fmtInt(from)}–${fmtInt(to)} dari ${fmtInt(total)}`, back: "Halaman sebelumnya", next: "Halaman berikutnya", pages: (label) => `Halaman ${label}` },
+  { range: (from: number, to: number, total: number) => `${fmtInt(from)}–${fmtInt(to)} of ${fmtInt(total)}`, pages: (label: string) => `Pages of ${label}` },
+  { range: (from, to, total) => `${fmtInt(from)}–${fmtInt(to)} dari ${fmtInt(total)}`, pages: (label) => `Halaman ${label}` },
 );
 
 /** One page of `items`. The page is a place in the list: rows that come or go leave it where it is, and one that emptied falls back for good.
@@ -57,23 +56,14 @@ export interface PagerProps {
   className?: string;
 }
 
-/** "1–4 of 13" with previous and next under a short list; nothing when one page holds it all. A button at its end stays focusable. */
+/** "1–4 of 13" with the page numbers under a short list; nothing when one page holds it all. */
 export function Pager({ page, size, total, onPage, label, menu, more, className }: PagerProps) {
   if (total <= size && !more) return null;
   const t = SAY();
-  const last = Math.ceil(total / size) - 1 + (more ? 1 : 0);
-  const step = (to: number, name: string, Icon: typeof ChevronLeft) => {
-    const off = to < 0 || to > last;
-    return (
-      <Button type="button" role={menu ? "menuitem" : undefined} size="icon-xs" variant="ghost" aria-disabled={off || undefined} title={name} onClick={() => { if (!off) onPage(to); }} className="max-sm:size-11 aria-disabled:opacity-40">
-        <Icon aria-hidden /><span className="sr-only">{name}</span>
-      </Button>
-    );
-  };
   return (
-    <div role="group" aria-label={t.pages(label)} className={cn("flex items-center justify-between gap-2 text-xs text-muted-foreground", className)}>
+    <div role="group" aria-label={t.pages(label)} className={cn("flex flex-wrap items-center justify-between gap-x-2 text-xs text-muted-foreground", className)}>
       <span role="status" className="tabular-nums">{t.range(page * size + 1, Math.min(total, (page + 1) * size), total)}{more && "+"}</span>
-      <span className="flex gap-1">{step(page - 1, t.back, ChevronLeft)}{step(page + 1, t.next, ChevronRight)}</span>
+      <Pagination page={page + 1} last={Math.max(1, Math.ceil(total / size))} onPage={(to) => onPage(to - 1)} menu={menu} more={more} />
     </div>
   );
 }
