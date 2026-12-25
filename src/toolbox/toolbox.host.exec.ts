@@ -1,0 +1,106 @@
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { maskText } from "../claude/secret.mask.ts";
+import { hashFiles } from "./store.read.ts";
+import { Refused, type Start } from "./toolbox.host.checks.ts";
+import type { ToolCaseReply, ToolRunReply } from "./toolbox.host.types.ts";
+import type { runTool } from "./toolbox.run.ts";
+import type { ToolRunInput, ToolRunResult } from "./toolbox.types.ts";
+
+// Runs a checked tool from a private copy. All output is masked here, before it leaves the host or is written anywhere.
+
+export const MAX_OUTPUT = 24 * 1024;
+/** Read past the limit, so a secret at the cut is still seen whole by the mask. */
+const MASK_MARGIN = 4 * 1024;
+/** Failing cases whose output is sent back; the socket line is bounded. */
+const SHOWN_FAILURES = 3;
+
+export interface Exec {
+  run: typeof runTool;
+  signal: AbortSignal;
+  /** The whole time a test may take. */
+  testMs: number;
+}
+
+/** Writes the loaded files to `runDir/tool` and proves the copy has the checked hash; returns the folder. */
+export function copyTool(runDir: string, start: Start): string {
+  const dir = join(runDir, "tool");
+  const { files, sha256 } = start.loaded;
+  mkdirSync(dir, { mode: 0o700 });
+  for (const [path, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(dir, path)), { recursive: true, mode: 0o700 });
+    writeFileSync(join(dir, path), text, { flag: "wx", mode: 0o600 });
+  }
+  const copied = Object.fromEntries(Object.keys(files).map((path) => [path, readFileSync(join(dir, path))]));
+  if (hashFiles(copied) !== sha256) throw new Refused(`the private copy of tool ${start.id} differs from the checked one.`);
+  return dir;
+}
+
+function masked(text: string): { text: string; cut: boolean } {
+  const bytes = Buffer.from(maskText(text).text);
+  return { text: bytes.subarray(0, MAX_OUTPUT).toString("utf8"), cut: bytes.length > MAX_OUTPUT };
+}
+
+type Ran = Extract<ToolRunResult, { kind: "ran" }>;
+
+function folder(path: string): string {
+  mkdirSync(path, { recursive: true, mode: 0o700 });
+  return path;
+}
+
+/** One confined run of the copy; a runner refusal or a cancelled run becomes `Refused`. */
+async function once(exec: Exec, toolDir: string, start: Start, o: Pick<ToolRunInput, "args" | "stdin" | "timeoutMs" | "workDir" | "projectDir">): Promise<Ran> {
+  const { project, network, hosts } = start.reach;
+  const result = await exec.run({
+    ...o,
+    entry: join(toolDir, start.loaded.entry),
+    toolDir,
+    grant: { project, network, hosts },
+    maxOutput: MAX_OUTPUT + MASK_MARGIN,
+    signal: exec.signal,
+  });
+  if (result.kind === "refused") throw new Refused(`this computer could not run it confined: ${masked(result.detail).text}`);
+  return result;
+}
+
+export async function execRun(exec: Exec, runId: string, runDir: string, start: Start): Promise<ToolRunReply> {
+  const toolDir = copyTool(runDir, start);
+  const workDir = folder(join(runDir, "work"));
+  const ran = await once(exec, toolDir, start, {
+    args: start.args,
+    workDir,
+    projectDir: start.reach.project === "none" ? undefined : start.projectRoot,
+    timeoutMs: start.loaded.manifest.timeoutS * 1000,
+  });
+  const out = masked(ran.stdout);
+  const err = masked(ran.stderr);
+  return {
+    runId, id: start.id, version: start.version, exitCode: ran.exitCode, stdout: out.text, stderr: err.text,
+    truncated: ran.truncated || out.cut || err.cut, timedOut: ran.timedOut, ms: Math.round(ran.ms), workDir,
+  };
+}
+
+/** Every case in its own empty work folder and empty scratch project, never the real one. */
+export async function execTest(exec: Exec, runDir: string, start: Start): Promise<ToolCaseReply[]> {
+  const toolDir = copyTool(runDir, start);
+  const deadline = Date.now() + exec.testMs;
+  const out: ToolCaseReply[] = [];
+  let shown = 0;
+  for (const [i, c] of start.loaded.cases.entries()) {
+    const left = deadline - Date.now();
+    if (left <= 0 || exec.signal.aborted) throw new Refused(exec.signal.aborted ? "the test was cancelled." : "the test took too long, so it has no result.");
+    const ran = await once(exec, toolDir, start, {
+      args: c.args,
+      stdin: c.stdin,
+      workDir: folder(join(runDir, "work", String(i + 1))),
+      projectDir: start.reach.project === "none" ? undefined : folder(join(runDir, "project", String(i + 1))),
+      timeoutMs: Math.min(left, start.loaded.manifest.timeoutS * 1000),
+    });
+    // Judged on the raw text, which never leaves this function unmasked.
+    const ok = !ran.timedOut && ran.exitCode === c.exit && c.stdout.every((s) => ran.stdout.includes(s));
+    const show = !ok && shown++ < SHOWN_FAILURES;
+    out.push({ n: i + 1, ok, exitCode: ran.exitCode, timedOut: ran.timedOut, ...(show ? { stdout: masked(ran.stdout).text, stderr: masked(ran.stderr).text } : {}) });
+  }
+  if (exec.signal.aborted) throw new Refused("the test was cancelled.");
+  return out;
+}

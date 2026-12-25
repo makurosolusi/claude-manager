@@ -84,6 +84,7 @@ export async function runTool(input: ToolRunInput, deps: ToolboxDeps = toolboxDe
   try {
     proxy = spec.grant.network ? await startProxy(spec.grant.hosts!, deps.net) : undefined;
     mark = deps.platform === "darwin" ? await makeMark() : undefined;
+    if (input.signal?.aborted) return { kind: "refused", reason: "cancelled", detail: "the run was cancelled before it started" };
     const { started, ...result } = await runConfined(deps, { ...spec, proxyPort: proxy?.port, mark: mark?.path }, command, {
       cwd: spec.workDir,
       env: toolEnv(spec.workDir, proxy?.url),
@@ -91,6 +92,7 @@ export async function runTool(input: ToolRunInput, deps: ToolboxDeps = toolboxDe
       timeoutMs: input.timeoutMs,
       maxOutput: input.maxOutput,
       mark: mark?.path,
+      signal: input.signal,
     });
     if (!started) {
       return { kind: "refused", reason: "cannot-confine", detail: `the sandbox never started the script (exit ${result.exitCode}): ${result.stderr.trim().slice(0, 300)}` };

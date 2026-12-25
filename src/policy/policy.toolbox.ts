@@ -243,9 +243,13 @@ export type ToolVerdict = { deny: string; rule: string } | { caps: Capability[];
 const refuse = (rule: string, why: string): ToolVerdict => ({ deny: `claude-manager: ${why}`, rule: `agent:tool-${rule}` });
 const PLAIN = "run it as a command of its own: `claude-manager tools <verb> …` with plain words or simple quotes, no pipe, `&&`, redirect, variable or prefix, in the Bash tool.";
 
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every((x) => typeof x === "string");
+
+/** As strict as the store's `isReach` (store.schema.ts), which the hook does not import: it pulls in the scrubbers. */
 const isReach = (r: unknown): r is ToolboxReach => {
-  const { project, network, secrets } = record(r);
-  return ["none", "read", "change"].includes(project as string) && typeof network === "boolean" && Array.isArray(secrets);
+  const { project, network, hosts, secrets } = record(r);
+  return ["none", "read", "change"].includes(project as string) && typeof network === "boolean"
+    && isTexts(hosts) && isTexts(secrets) && secrets.every((s) => /^[A-Za-z0-9_*-]{1,80}$/.test(s));
 };
 
 interface Version { version: number; sha256: string; reach: ToolboxReach }
