@@ -1,6 +1,6 @@
 // "For the team" on the Tasks page: unfiled messages with a suggested filing, reviews to accept or send back, tasks nobody works on
 // and tasks nobody was told about. None of it is counted as waiting on the owner (needs.store.ts is). Pure: no React, no fetch.
-import { stuckReason } from "../../board/work.state.ts";
+import { stuck } from "../../board/work.state.ts";
 import { OWNER_ASSIGNEE } from "../../host/drive.rules.ts";
 import { bestContained } from "../../tasks/tasks.link.ts";
 import { isOpen, taskRef, type InboxItem, type Task, type TaskListItem } from "../../tasks/tasks.types.ts";
@@ -15,12 +15,22 @@ const SAY = words(
   {
     notSeen: "Waiting for review over a day; the merge was not seen", check: "Waits to be checked", like: (what: string) => `Looks like ${what}`,
     question: "Looks like a question", file: "New message to file", over: (el: number, est: number) => `Over estimate: ${el} min of ${est} min`, nobody: "Nobody was told",
+    stuckIdle: (span: string) => `In progress, no helper running for ${span}`, stuckLive: (span: string) => `Helper running, no update for ${span}`,
+    minutes: (n: number) => `${n} min`, hours: (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`, days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
   },
   {
     notSeen: "Perlu dicek sudah lebih dari sehari; merge belum terlihat", check: "Menunggu dicek", like: (what) => `Mirip ${what}`,
     question: "Sepertinya pertanyaan", file: "Pesan baru untuk dicatat", over: (el, est) => `Melewati perkiraan: ${fmtInt(el)} mnt dari ${fmtInt(est)} mnt`, nobody: "Belum ada yang diberi tahu",
+    stuckIdle: (span) => `Sedang dikerjakan, tanpa helper selama ${span}`, stuckLive: (span) => `Helper berjalan, tanpa kabar selama ${span}`,
+    minutes: (n) => `${fmtInt(n)} menit`, hours: (n) => `${fmtInt(n)} jam`, days: (n) => `${fmtInt(n)} hari`,
   },
 );
+
+/** Minutes in the largest unit that fits, whole units only ("19 days"). */
+function span(min: number): string {
+  if (min < 60) return SAY().minutes(min);
+  return min < 24 * 60 ? SAY().hours(Math.floor(min / 60)) : SAY().days(Math.floor(min / (24 * 60)));
+}
 
 /** Elapsed time over this many times the estimate counts as over estimate. */
 export const OVER_EST_FACTOR = 1.5;
@@ -51,7 +61,7 @@ export const elapsedMin = (t: Pick<TaskListItem, "startedAt">, now: number): num
 
 /**
  * What stands still, most urgent first: reviews (oldest first; a stale one says the merge was not seen), inbox messages,
- * stuck in-progress tasks (`stuckReason`), tasks past OVER_EST_FACTOR × their estimate, then open tasks with no manager.
+ * stuck in-progress tasks (`stuck`),tasks past OVER_EST_FACTOR × their estimate, then open tasks with no manager.
  */
 export function attention(items: readonly TaskListItem[], inbox: readonly InboxItem[], now: number): Attention[] {
   const work = items.filter((t) => isWork(t) && isOpen(t.status));
@@ -70,8 +80,8 @@ export function attention(items: readonly TaskListItem[], inbox: readonly InboxI
   for (const t of work.filter((x) => x.status === "in_progress").sort(byAge)) {
     const est = t.estMin;
     const el = elapsedMin(t, now);
-    const stuck = stuckReason(t, now);
-    if (stuck && t.managerId) out.push({ kind: "stuck", key: `stuck:${t.id}`, task: t, reason: stuck });
+    const s = stuck(t, now);
+    if (s && t.managerId) out.push({ kind: "stuck", key: `stuck:${t.id}`, task: t, reason: (s.live ? SAY().stuckLive : SAY().stuckIdle)(span(s.idleMin)) });
     else if (est != null && est > 0 && el != null && el > est * OVER_EST_FACTOR) out.push({ kind: "over", key: `over:${t.id}`, task: t, reason: SAY().over(el, est) });
   }
   for (const t of work.filter((x) => !x.managerId && (x.status === "todo" || x.status === "in_progress")).sort(byAge)) {

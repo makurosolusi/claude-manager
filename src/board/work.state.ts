@@ -143,16 +143,14 @@ export const STUCK_LIVE_MS = 60 * 60_000;
 const MINUTE_MS = 60_000;
 
 /**
- * Why an in-progress task looks stuck, or null. "No task change" is `updatedAt` (the board has no per-worker activity time):
+ * Whether an in-progress task looks stuck, or null; the page words it. "No task change" is `updatedAt` (the board has no per-worker activity time):
  * - no live worker (no run, or the newest run ended) and idle over STUCK_MS;
  * - a live worker (newest run not ended) and idle over STUCK_LIVE_MS.
  */
-export function stuckReason(t: Pick<TaskListItem, "runs" | "updatedAt" | "lastRun">, now: number): string | null {
+export function stuck(t: Pick<TaskListItem, "runs" | "updatedAt" | "lastRun">, now: number): { live: boolean; idleMin: number } | null {
   const idle = now - t.updatedAt;
   const live = t.lastRun ? t.lastRun.endedAt == null : t.lastRun === undefined && t.runs > 0; // a list without lastRun: any run counts as live
-  if (!live && idle > STUCK_MS) return `In progress, no worker running for ${Math.round(idle / MINUTE_MS)} min`;
-  if (live && idle > STUCK_LIVE_MS) return `Worker running, no update for ${Math.round(idle / MINUTE_MS)} min`;
-  return null;
+  return idle > (live ? STUCK_LIVE_MS : STUCK_MS) ? { live, idleMin: Math.round(idle / MINUTE_MS) } : null;
 }
 
 /** The budget still pauses the chat it stopped: the host marks the exit `lifted` once the pause is over. */

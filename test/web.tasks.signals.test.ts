@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { STUCK_LIVE_MS, STUCK_MS } from "../src/board/work.state.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { attention, inboxSuggestion } from "../src/web/lib/tasks.signals.ts";
 import { cardTitle, fileWords } from "../src/web/lib/tasks.docs.ts";
 import { boardKey, pageKey } from "../src/web/lib/tasks.board.keys.ts";
@@ -48,10 +49,16 @@ test("a fresh in-progress task or one a worker ran is not stuck", () => {
 test("stuck: no live worker idle over STUCK_MS, or a live worker silent over STUCK_LIVE_MS", () => {
   const run = (endedAt: number | null) => ({ name: "w", role: "coder", model: "opus", wstatus: "running", startedAt: NOW - 90 * MIN, endedAt, outcome: null });
   const stuck = (over: Partial<TaskListItem>) => attention([item(1, { status: "in_progress", runs: 1, ...over })], [], NOW).map((a) => a.reason);
-  expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, lastRun: run(NOW - STUCK_MS) })).toEqual(["In progress, no worker running for 16 min"]);
+  expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, lastRun: run(NOW - STUCK_MS) })).toEqual(["In progress, no helper running for 16 min"]);
   expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, lastRun: run(null) })).toEqual([]); // a live worker gets longer
-  expect(stuck({ updatedAt: NOW - STUCK_LIVE_MS - MIN, lastRun: run(null) })).toEqual(["Worker running, no update for 61 min"]);
-  expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, runs: 0, lastRun: null })).toEqual(["In progress, no worker running for 16 min"]);
+  expect(stuck({ updatedAt: NOW - STUCK_LIVE_MS - MIN, lastRun: run(null) })).toEqual(["Helper running, no update for 1 hour"]);
+  expect(stuck({ updatedAt: NOW - STUCK_MS - MIN, runs: 0, lastRun: null })).toEqual(["In progress, no helper running for 16 min"]);
+  setCurrentLang("id");
+  try {
+    expect(stuck({ updatedAt: NOW - 28_337 * MIN, runs: 0, lastRun: null })).toEqual(["Sedang dikerjakan, tanpa helper selama 19 hari"]);
+  } finally {
+    setCurrentLang("en");
+  }
 });
 
 test("card titles: a doc titled by its path reads as words, a leading task id goes", () => {
