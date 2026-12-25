@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { renderToStaticMarkup as html } from "react-dom/server";
 import { onChoiceKey } from "../src/web/components/choice.menu.tsx";
 import { FilterChips } from "../src/web/components/filter.chips.tsx";
@@ -24,6 +25,21 @@ describe("Switch", () => {
   test("is a named button with role switch, so Space and Enter work natively", () => {
     const out = html(<Switch label="Privacy" checked onCheckedChange={none} />);
     expect(out).toMatch(/<button[^>]*type="button"[^>]*role="switch"[^>]*aria-checked="true"[^>]*aria-label="Privacy"/);
+  });
+  test("on is a solid track with a white thumb; off keeps a visible edge and a dark thumb", () => {
+    const on = html(<Switch label="P" checked onCheckedChange={none} />);
+    expect(on).toContain("border-switch-on bg-switch-on");
+    expect(on).toContain("bg-switch-thumb");
+    const off = html(<Switch label="P" checked={false} onCheckedChange={none} />);
+    expect(off).toContain("border-input bg-muted");
+    expect(off).toContain("bg-muted-foreground");
+    const css = readFileSync(new URL("../src/web/index.css", import.meta.url), "utf8");
+    const luminance = (name: string) => {
+      const hex = new RegExp(`--${name}: #([0-9a-f]{6})`).exec(css)![1]!;
+      const [r, g, b] = [0, 2, 4].map((i) => { const v = parseInt(hex.slice(i, i + 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }) as [number, number, number];
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    expect((luminance("switch-thumb") + 0.05) / (luminance("switch-on") + 0.05)).toBeGreaterThanOrEqual(3);
   });
   test("disabled says why; busy keeps focus and ignores presses", () => {
     const off = html(<Switch label="P" checked={false} onCheckedChange={none} disabled reason="Read-only" />);
