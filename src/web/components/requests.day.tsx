@@ -33,6 +33,16 @@ export function dayCounts(rows: readonly RequestRow[]): string[] {
   return parts.filter(([n]) => n > 0).map(([n, say]) => say(n));
 }
 
+/** A day heading's words: its name, then its counts. */
+export function DayTitle({ day, now, counts }: { day: string; now: number; counts: readonly string[] }) {
+  return (
+    <>
+      <span className="text-xs font-semibold">{dayName(day, now)}</span>
+      <span className="text-xs text-muted-foreground">{counts.map((c) => ` · ${c}`).join("")}</span>
+    </>
+  );
+}
+
 /** A header that opens and closes what is under it. */
 export function Fold({ open, onToggle, children, controls }: { open: boolean; onToggle: () => void; children: React.ReactNode; controls: string }) {
   return (
@@ -48,8 +58,7 @@ export function MatchDay({ day, rows, ctx }: { day: string; rows: readonly Reque
   return (
     <section className="flex min-w-0 flex-col">
       <h3 className="py-1">
-        <span className="text-xs font-semibold">{dayName(day, ctx.now)}</span>
-        <span className="text-xs text-muted-foreground">{` · ${REQUEST_WORDS().requests(rows.length)}`}</span>
+        <DayTitle day={day} now={ctx.now} counts={[REQUEST_WORDS().requests(rows.length)]} />
       </h3>
       <ul className="flex flex-col">{rows.map((r) => <Row key={r.key} row={r} list={day} ctx={ctx} />)}</ul>
     </section>
@@ -83,8 +92,7 @@ export function Day({ day, open, onToggle, ctx }: { day: RequestDay; open: boole
     <section className="flex min-w-0 flex-col">
       <h3>
         <Fold open={open} onToggle={onToggle} controls={id}>
-          <span className="text-xs font-semibold">{dayName(day.day, ctx.now)}</span>
-          <span className="text-xs text-muted-foreground">{dayCounts(day.rows).map((c) => ` · ${c}`).join("")}</span>
+          <DayTitle day={day.day} now={ctx.now} counts={dayCounts(day.rows)} />
         </Fold>
       </h3>
       <div id={id} hidden={!open} className="min-w-0">

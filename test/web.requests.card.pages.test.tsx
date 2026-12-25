@@ -7,8 +7,8 @@ import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx"
 import { cardEntries } from "../src/web/components/workspace.dock.requests.paged.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { chooseFilter } from "../src/web/lib/requests.filter.ts";
-import { dayOf, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { dayOf, patchRequests, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1500: the Requests card pages one flat list.
 
@@ -72,14 +72,65 @@ describe("the Requests card in pages", () => {
     expect(shown()).toEqual([6, 7, 8, 9, 10]);
   });
 
-  test("what is still open from earlier days comes first, under its own label, and never twice", () => {
+  test("today first, then what is still open from earlier days under its own label, then the days; never twice", () => {
     const stale = [row(8, "working", 1), row(9, "done", 1)];
     load({ days: [day(0, rowsOf(1, 2)), day(1, stale)], openEarlier: [row(8, "working", 1), row(20, "waiting", 30)] });
-    expect(cardEntries(requestsState("/p")).map((e) => [e.list === "earlier", e.row!.id])).toEqual([[true, 8], [true, 20], [false, 1], [false, 2], [false, 9]]);
+    expect(cardEntries(requestsState("/p")).map((e) => [e.list === "earlier", e.row!.id])).toEqual([[false, 1], [false, 2], [true, 8], [true, 20], [false, 9]]);
     mount();
-    expect(shown()).toEqual([8, 20, 1, 2, 9]);
-    expect(box.textContent).toMatch(/2 still open from earlier days.*Today.*Yesterday/);
+    expect(shown()).toEqual([1, 2, 8, 20, 9]);
+    expect(box.textContent).toMatch(/Today.*2 still open from earlier days.*Yesterday/);
     expect(box.textContent).not.toContain("of 5");
+  });
+
+  test("without requests today it starts with what is still open", () => {
+    load({ days: [day(0, [], [{ id: 1, managerId: "m1", at: NOW, text: "hi." }]), day(1, [row(8, "working", 1), row(9, "done", 1)])] });
+    expect(cardEntries(requestsState("/p")).map((e) => e.row?.id ?? null)).toEqual([8, null, 9]);
+  });
+
+  test("a day heading counts the whole day, not only this page, and wraps", () => {
+    load({ days: [day(0, [...rowsOf(1, 11), row(12, "working")])] });
+    mount();
+    expect(box.textContent).toContain("Today · 12 requests · 11 done · 1 running");
+    expect(markupOf(box)).toMatch(/<H3 class="[^"]*break-words/);
+  });
+
+  /** Page one with row 5 open; `look` says what the page knows of the owner. */
+  function reading(look: { hover: boolean; focus: boolean }) {
+    load({ days: [day(0, rowsOf(1, 7))] });
+    mount();
+    const proto = Object.getPrototypeOf(box) as { querySelector: () => unknown; matches?: () => boolean };
+    const query = proto.querySelector;
+    const media = globalThis.matchMedia;
+    proto.querySelector = () => (look.focus ? {} : null);
+    proto.matches = () => false;
+    globalThis.matchMedia = (() => ({ matches: look.hover })) as unknown as typeof matchMedia;
+    return () => { proto.querySelector = query; delete proto.matches; globalThis.matchMedia = media; };
+  }
+  const poll = (...first: RequestRow[]) => flushSync(() => load({ days: [day(0, [...first, ...rowsOf(1, 7)])] }));
+
+  test("a new request does not push the row he types in off the page; once he left, it shows", () => {
+    const look = { hover: true, focus: true };
+    const restore = reading(look);
+    try {
+      flushSync(() => patchRequests("/p", { openRow: `${today}:T:5` }));
+      poll(row(50));
+      expect(shown()).toEqual([1, 2, 3, 4, 5]);
+      expect(box.textContent).toContain("1–5 of 8");
+      look.focus = false;
+      poll(row(50), row(51));
+      expect(shown()).toEqual([50, 51, 1, 2, 3]);
+    } finally { restore(); }
+  });
+
+  test("on a touch screen the page goes with the open row", () => {
+    const restore = reading({ hover: false, focus: false });
+    try {
+      flushSync(() => patchRequests("/p", { openRow: `${today}:T:5` }));
+      poll(row(50));
+      expect(shown()).toEqual([5, 6, 7]);
+      flushSync(() => press(box, "Previous page"));
+      expect(shown()).toEqual([50, 1, 2, 3, 4]);
+    } finally { restore(); }
   });
 
   test("a day's talks stay reachable under its last row, also a day with only talks; many are paged", () => {
