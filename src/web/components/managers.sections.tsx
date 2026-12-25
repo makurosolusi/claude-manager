@@ -33,7 +33,7 @@ export function RunningSection({ rows, ...p }: Base & { rows: readonly UnifiedRo
     <section aria-labelledby="running-h" className="flex flex-col gap-3">
       <h2 id="running-h" className="flex items-baseline gap-2 text-base font-semibold">{t.runningNow}<span className="text-sm font-normal text-muted-foreground tabular-nums">{rows.length}</span></h2>
       {rows.length === 0 ? (
-        <EmptyState bot="manager" title={t.nothingRunning} line={t.runningEmpty} size="compact" className="rounded-lg border border-dashed" />
+        <EmptyState bot="manager" title={t.nothingRunning} line={t.runningEmpty} size="compact" className="rounded-lg border border-dashed [&_code]:whitespace-nowrap" />
       ) : (
         <>
           <TableToolbar

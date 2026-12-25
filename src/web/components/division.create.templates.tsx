@@ -4,6 +4,7 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
 import { agentsText, colorOf, iconOf } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 
 const FACES = 6;
 /** Value of the "Blank" choice (templates have non-empty ids). */
@@ -26,7 +27,7 @@ export function TemplateChoice({ templates, value, onChange }: { templates: read
             <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-full", colorOf({}))}><Icon className="size-4" /></span>
             <span className="flex min-w-0 flex-1 flex-col gap-1">
               <span className="text-sm font-semibold">{t.blank ? say.blank : t.name}</span>
-              {!t.blank && <span className="text-xs text-muted-foreground">{t.purpose}</span>}
+              {!t.blank && <span className="text-xs text-muted-foreground">{purposeText(t)}</span>}
               {t.roster.length > 0 && (
                 <span className="flex flex-wrap items-center gap-1" aria-hidden>
                   {t.roster.slice(0, FACES).map((n) => <AgentAvatar key={n} role={n} size={20} decorative />)}

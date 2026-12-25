@@ -50,9 +50,9 @@ export const PROFILE_SAY = words(
     goodFor: "Good for", rules: "Division rules",
   },
   {
-    back: "Agents", readOnly: "Hanya bisa dilihat: aturan dan timnya diatur di halaman divisi.", open: (name) => `Buka ${name}`,
-    handOff: (who) => `Kepada siapa ${who} bisa membagi pekerjaan`, noTeam: "Belum ada anggota tim", addAgents: "Tambahkan agen di halaman divisi.",
+    back: "Agents", readOnly: "Hanya bisa dilihat: aturan dan timnya diatur di halaman division.", open: (name) => `Buka ${name}`,
+    handOff: (who) => `Kepada siapa ${who} bisa membagi pekerjaan`, noTeam: "Belum ada anggota tim", addAgents: "Tambahkan agent di halaman division.",
     running: "Manager yang berjalan", notRunning: (who) => `${who} sedang tidak berjalan`, startOne: (team) => `Mulai manager di ${team} untuk memberinya pekerjaan.`,
-    goodFor: "Cocok untuk", rules: "Aturan divisi",
+    goodFor: "Cocok untuk", rules: "Aturan division",
   },
 );

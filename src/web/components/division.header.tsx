@@ -9,6 +9,7 @@ import { DIVISION_TABS, type DivisionTab } from "@/lib/divisions.list.ts";
 import { accentTile } from "@/lib/division.accent.ts";
 import { agentsText, iconOf } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 import { packHref, packIdOfRef } from "@/lib/market.packs.ts";
 
 interface Props {
@@ -41,7 +42,7 @@ export function DivisionHeader({ division: d, running, tab, tabHref, write, busy
           <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", accentTile(d))}><Icon className="size-5" /></span>
           <div className="flex min-w-0 flex-col gap-1">
             <h1 className="text-xl font-semibold tracking-[-0.01em] break-words">{d.name}</h1>
-            <p className="line-clamp-2 text-[13px] break-words text-muted-foreground">{d.purpose || say.noPurpose}</p>
+            <p className="line-clamp-2 text-[13px] break-words text-muted-foreground">{purposeText(d) || say.noPurpose}</p>
             <div className="flex flex-wrap gap-1.5">
               {d.implicit && <ToneBadge tone="info">Default</ToneBadge>}
               <ToneBadge>{agentsText(d.roster.length)}</ToneBadge>

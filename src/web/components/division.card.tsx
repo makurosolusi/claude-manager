@@ -11,6 +11,7 @@ import { cn } from "@/lib/cn.ts";
 import { accentTile } from "@/lib/division.accent.ts";
 import { agentsText, iconOf } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
 /** Faces on a card before "+N". */
@@ -68,7 +69,7 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
             <a href={divisionHref(d.id)} className={cn("rounded-sm after:absolute after:inset-0 after:rounded-xl max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}>{d.name}</a>
             {d.implicit && <ToneBadge tone="info">Default</ToneBadge>}
           </h3>
-          <p className="line-clamp-2 text-sm text-muted-foreground">{d.purpose || t.noPurpose}</p>
+          <p className="line-clamp-2 text-sm text-muted-foreground">{purposeText(d) || t.noPurpose}</p>
         </div>
         {menu.length > 0 && <div className="relative z-10 -mt-1 -mr-1"><DivisionMenu name={d.name} items={menu} /></div>}
       </div>
@@ -109,7 +110,7 @@ export const divisionColumns = (t = DIV_SAY()): Column<DivisionRow>[] => [
       );
     },
   },
-  { id: "purpose", header: t.purpose, fill: true, hideBelow: "md", cell: ({ d }) => <span title={d.purpose} className="block truncate text-muted-foreground">{d.purpose || "—"}</span> },
+  { id: "purpose", header: t.purpose, fill: true, hideBelow: "md", cell: ({ d }) => <span title={purposeText(d)} className="block truncate text-muted-foreground">{purposeText(d) || "—"}</span> },
   { id: "team", header: t.team, width: "w-40", hideBelow: "sm", cell: ({ d, live }) => <FaceStack bots={rosterBots(d, live)} label={t.teamOf(d.name)} max={4} size={22} /> },
   { id: "agents", header: "Agents", align: "right", width: "w-20", cell: ({ d }) => <span className="tabular-nums">{d.roster.length}</span> },
   { id: "running", header: t.running, align: "right", width: "w-20", hideBelow: "sm", cell: ({ running }) => <span className="tabular-nums">{running ?? "—"}</span> },

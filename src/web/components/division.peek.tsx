@@ -9,6 +9,7 @@ import { botName } from "@/lib/bot.persona.ts";
 import { agentHref } from "@/lib/divisions.team.ts";
 import { agentsText } from "@/lib/divisions.view.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
+import { purposeText } from "@/lib/divisions.purpose.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
@@ -27,7 +28,7 @@ export interface DivisionPeekProps {
 export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPeekProps) {
   const say = DIV_SAY();
   return (
-    <SidePanel open={!!d} title={d?.name ?? say.division} description={d ? d.purpose || agentsText(d.roster.length) : undefined} onClose={onClose}>
+    <SidePanel open={!!d} title={d?.name ?? say.division} description={d ? purposeText(d) || agentsText(d.roster.length) : undefined} onClose={onClose}>
       {d && (
         <>
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-6">
