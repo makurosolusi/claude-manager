@@ -24,11 +24,11 @@ const SAY = words(
     readOnly: "This dashboard is read-only. Set it with: claude-manager config set claudePath <path>", elsewhere: "Set it on the computer that runs claude-manager.",
   },
   {
-    notFound: "Claude Code tidak ditemukan. Pasang, atau isi lokasinya.", badCustom: (path) => `Lokasi ${path} tidak berisi program. Perbaiki, atau kembalikan agar Claude Code dicari otomatis.`,
+    notFound: "Claude Code tidak ditemukan. Pasang, atau isi lokasinya.", badCustom: (path) => `Lokasi ${path} tidak berisi program. Perbaiki, atau atur ulang agar Claude Code dicari otomatis.`,
     detected: "Ditemukan", detectedAt: (path) => `Ditemukan di ${path}`, version: "versi", from: "dari",
     source: { config: "lokasi pilihan Anda", env: "CLAUDE_MANAGER_CLAUDE_BIN", newest: "versi terbaru di sini", path: "PATH", known: "folder pemasangannya" },
     label: "Lokasi Claude Code", checking: "Memeriksa…", use: "Pakai lokasi ini", printsBefore: "Di Terminal,", printsAfter: "menampilkannya.",
-    custom: "Pakai lokasi lain…", reset: "Kembalikan ke otomatis", find: "Cari lagi", unread: "Lokasi Claude Code tidak bisa dibaca:",
+    custom: "Pakai lokasi lain…", reset: "Atur ulang ke otomatis", find: "Cari lagi", unread: "Lokasi Claude Code tidak bisa dibaca:",
     readOnly: "Dasbor ini hanya-baca. Atur dengan: claude-manager config set claudePath <path>", elsewhere: "Atur di komputer yang menjalankan claude-manager.",
   },
 );
