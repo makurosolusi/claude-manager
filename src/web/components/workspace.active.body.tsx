@@ -18,6 +18,7 @@ import { GoesOnFrom } from "@/components/workspace.next.chat.tsx";
 import { ProblemCard } from "@/components/workspace.states.tsx";
 import { stoppedAsleep } from "@/lib/answer.facts.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
+import { dropCarried } from "@/lib/chat.reply.ts";
 import { CHAT_COLUMN, READING_LINES } from "@/lib/workspace.layout.ts";
 
 const SAY = words(
@@ -85,7 +86,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
                 chatId={readOnly ? undefined : m.id} view={view} topics={d.board.board?.topics} only={focus?.id} restarts={restarts} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
                 crew={f.crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
                 pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
-                onRetryPending={f.canSend ? (key) => { setStopped(false); out.retry(key); } : undefined}
+                onRetryPending={f.canSend ? (key) => { setStopped(false); dropCarried(m.id, out.pending.find((p) => p.key === key)?.text); out.retry(key); } : undefined}
                 onRetry={f.canSend ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill}
               />
             )}

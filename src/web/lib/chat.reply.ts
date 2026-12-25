@@ -72,6 +72,15 @@ export function sendWithReply(chat: string, text: string, send: (sent: string) =
   );
 }
 
+/**
+ * A failed message going out again carries its own reply, so the same one (made pending again when it failed) must not go
+ * with the next message too.
+ */
+export function dropCarried(chat: string, sent: string | undefined): void {
+  const ref = getReply(chat);
+  if (ref && sent?.startsWith(replyBlock(ref))) setReply(chat, null);
+}
+
 const FENCE = /^[ \t]*(```|~~~)[^\n]*(?:\n[\s\S]*?(?:^[ \t]*\1[ \t]*$|$(?![\s\S]))|$)/gm;
 const FENCE_LINE = /^[ \t]*(?:```|~~~).*$/gm;
 const TABLE_RULE = /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/gm;

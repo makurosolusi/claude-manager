@@ -3,6 +3,7 @@ import { Reply, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { focusComposer } from "@/components/workspace.composer.tsx";
 import { ACTION } from "@/components/workspace.message.tsx";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { canReplyTo, gist, previewWords, setReply, useReply } from "@/lib/chat.reply.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -51,7 +52,8 @@ export function ReplyButton({ chat, message: m, mine }: { chat: string; message:
 
 export function ReplyStrip({ chat, name }: { chat: string; name: string }) {
   const ref = useReply(chat);
-  if (!ref) return null;
+  const readOnly = useWriteMode() === false; // the chat hides the Reply buttons there; one kept from before must not show either
+  if (readOnly || !ref) return null;
   const t = SAY();
   const drop = () => { setReply(chat, null); focusComposer(); };
   const onKey = (e: KeyboardEvent) => {

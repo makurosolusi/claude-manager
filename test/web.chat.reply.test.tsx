@@ -6,7 +6,8 @@ import { replyToPart } from "../src/web/components/selection.toolbar.tsx";
 import { getFocusPick, setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { ReplyStrip } from "../src/web/components/workspace.reply.to.tsx";
-import { getReply, gist, previewWords, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
+import { dropCarried, getReply, gist, previewWords, sendWithReply, setReply, takeReply } from "../src/web/lib/chat.reply.ts";
+import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { replyBlock, splitReply, type ReplyRef } from "../src/tasks/reply.line.ts";
 
 const stored = new Map<string, string>();
@@ -71,6 +72,19 @@ describe("the pending reply", () => {
     expect(getReply("c1")).toEqual(other);
   });
 
+  test("trying a failed message again takes its reply along, so the next message has none", async () => {
+    setReply("c1", ref);
+    let failed = "";
+    await sendWithReply("c1", "ship it", async (t) => { failed = t; return false; });
+    dropCarried("c1", failed);
+    expect(getReply("c1")).toBeNull();
+    const other = { ...ref, id: "u1", mine: true };
+    setReply("c1", other);
+    dropCarried("c1", failed);
+    dropCarried("c1", undefined);
+    expect(getReply("c1")).toEqual(other);
+  });
+
   test("a message taken back does not replace a reply picked meanwhile", () => {
     const other = { ...ref, id: "u1", mine: true };
     setReply("c1", other);
@@ -107,6 +121,19 @@ describe("on the page", () => {
     expect(thread()).not.toContain("Reply to:");
     // With a mouse: the button takes back its own 24 px and the flex gap, and its row reaches into the gap so it is not clipped.
     for (const cls of ["[@media(hover:hover)]:-mt-2", "[@media(hover:hover)]:-mb-6", "[@media(hover:hover)]:h-6!", "[@media(hover:hover)]:has-[[data-reply-button]]:pb-6"]) expect(html).toContain(cls);
+  });
+
+  test("a read-only device shows no strip, even for a reply kept from before", async () => {
+    const real = globalThis.fetch;
+    globalThis.fetch = (async () => Response.json({ write: false })) as unknown as typeof fetch;
+    try {
+      await loadSession();
+      setReply("c1", ref);
+      expect(renderToStaticMarkup(<ReplyStrip chat="c1" name="rabbit" />)).toBe("");
+    } finally {
+      globalThis.fetch = real;
+      resetSession();
+    }
   });
 
   test("reply previews are plain words while the stored and sent quote keep markdown", async () => {
