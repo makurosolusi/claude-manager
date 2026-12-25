@@ -145,7 +145,8 @@ export function IdeasPanel({ list, box, act, readOnly, onDeleted, onBoth }: { li
   const move = (id: string, after: string | null) => () => act(() => patchIdea(id, { after }));
   const row = { box, act, readOnly, onDeleted, onBoth };
   return (
-    <div className={`${short ? "max-h-[min(20rem,28dvh)]" : "max-h-[min(20rem,45dvh)]"} overflow-y-auto border-t px-2 py-2`}>
+    // The one part that gives way when the window has no room for all of the foot; `min-h-11` keeps a row to scroll to.
+    <div className={`${short ? "max-h-[min(20rem,28dvh)]" : "max-h-[min(20rem,45dvh)]"} min-h-11 overflow-y-auto border-t px-2 py-2`}>
       <input type="search" aria-label={t.search} placeholder={t.search} value={search} onChange={(e) => setSearch(e.target.value)} className={`${FIELD} mb-1 min-h-8 max-sm:min-h-11`} />
       <ul>
         {found(list.open).map((idea, i) => (
@@ -200,10 +201,10 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
     toggle.current?.focus();
   };
   return (
-    <div className="mb-1.5 flex flex-col gap-1">
+    <div className="mb-1.5 flex min-h-0 shrink-1! flex-col gap-1">
       {count > 0 && list && (
-        <div className="rounded-xl border bg-card" onKeyDown={onEsc}>
-          <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full justify-start gap-2`}>
+        <div className="flex min-h-0 flex-col rounded-xl border bg-card" onKeyDown={onEsc}>
+          <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full shrink-0 justify-start gap-2`}>
             <Lightbulb aria-hidden className="size-3.5" />{t.strip} · {list.open.length}
           </button>
           {open && <IdeasPanel list={list} box={fromList} act={act} readOnly={readOnly} onDeleted={(id) => setDeleted({ id, text: t.gone })} onBoth={() => setBoth(true)} />}

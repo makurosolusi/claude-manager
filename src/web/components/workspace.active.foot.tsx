@@ -37,6 +37,9 @@ const SAY = words(
   { readOnly: "Dashboard ini hanya bisa dibaca, jadi pesan tidak bisa dikirim dari sini.", stopped: "Chat ini berhenti. Lanjutkan dulu untuk meneruskan." },
 );
 
+/** Hands the height that is left through ComposerFold's two boxes to the message box. A folded box (`inert`) keeps its own height. */
+const FOLD_ROOM = "flex min-h-0 shrink-1! flex-col [&>div]:flex [&>div]:min-h-0 [&>div]:flex-col [&>div>button]:shrink-0 [&>div>div:not([inert])]:flex [&>div>div:not([inert])]:min-h-0 [&>div>div:not([inert])]:flex-col";
+
 interface Props {
   id: string;
   root: WorkspaceRoot | undefined;
@@ -66,8 +69,9 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
   const beside = useShortWindow() && !d.fold.folded;
   const nextStep = <NextStepLine chat={id} draft={draft} board={d.board.board} live={live} overview={d.overviewShown} quiet={!f.canSend || f.empty || crashed || budgetStop || waiting > 0 || host !== "up" || !!side.aside || attach.items.length > 0} hidePaths={hidePaths} onWrite={(text) => { f.ask(text); focusComposer(); }} />;
   return (
-    <div className="pb-[env(safe-area-inset-bottom)]">
-      <div data-composer-stack="" className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6 max-sm:pb-2`}>
+    <div className="flex min-h-0 flex-col pb-[env(safe-area-inset-bottom)]">
+      {/* On a window too low for all of it only the box's own wrapper shrinks, down to the Ideas list; the rest stays whole. */}
+      <div data-composer-stack="" className={`${CHAT_COLUMN} flex min-h-0 flex-col gap-2 pt-2 pb-6 *:shrink-0 max-sm:pb-2`}>
         <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
         {still.stand?.kind === "budget" && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
         <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
@@ -84,7 +88,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
         <PastWork draft={draft} project={root?.id} />
         {side.aside && <SideQuestion aside={side.aside} onClose={() => { side.close(); focusComposer(); }} onRetry={() => side.ask(side.aside!.question)} />}
         {d.fold.folded && reply}
-        <ComposerFold fold={d.fold}><WorkspaceComposer
+        <div className={FOLD_ROOM}><ComposerFold fold={d.fold}><WorkspaceComposer
           above={!d.fold.folded && reply}
           beside={beside && nextStep}
           onDraft={draft.type}
@@ -110,7 +114,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
             role={central ? { fixed: CENTRAL_NAME, reason: centralAgentHint() } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
             model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}
             mode={{ changed: modePick.mode, running: meta.permissionMode, picked: m.permissionMode, live: m.pid !== null, onPick: modePick.change, task: { on: !!m.modeTask, back: m.modeTask?.back, onPick: () => modePick.change("bypassPermissions", true) } }} />}
-        /></ComposerFold>
+        /></ComposerFold></div>
       </div>
     </div>
   );

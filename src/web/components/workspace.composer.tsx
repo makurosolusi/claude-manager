@@ -173,8 +173,8 @@ interface Props {
   /** Shares the ideas' row on a short window. */
   beside?: ReactNode;
 }
-/** Ideas and `beside` on one line, each still usable: opened ideas take a line of their own. */
-const SHARED_ROW = "flex flex-wrap items-center gap-x-1 [&>[role=group]]:mb-1.5 [&>[role=group]]:flex-1 [&>[role=group]]:basis-0 [&>[role=group]>p]:line-clamp-2 [&>[role=group]>p]:whitespace-normal [&>div:has([aria-expanded=true])]:basis-full";
+/** Ideas and `beside` on one line, each still usable. Opened ideas put them under each other: only a column lets the list shrink. */
+const SHARED_ROW = "flex min-h-0 shrink-1! flex-wrap items-center gap-x-1 [&>[role=group]]:mb-1.5 [&>[role=group]]:flex-1 [&>[role=group]]:basis-0 [&>[role=group]>p]:line-clamp-2 [&>[role=group]>p]:whitespace-normal [&:has(>div>div>[aria-expanded=true])]:flex-col [&:has(>div>div>[aria-expanded=true])]:flex-nowrap [&:has(>div>div>[aria-expanded=true])]:items-stretch [&:has(>div>div>[aria-expanded=true])>[role=group]]:flex-none";
 
 /** Text a fill takes over or goes in front of. */
 export interface ComposerFill { text: string; n: number; prefix?: boolean; /** Put between a prefix and the draft it goes in front of. */ gap?: string }
@@ -332,7 +332,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   };
 
   return (
-    <div className="group/wrap @container/box relative">
+    <div className="group/wrap @container/box relative flex min-h-0 flex-col *:shrink-0">
       {over && (
         <div role="presentation" className={`fixed inset-0 ${Z.toast} flex items-center justify-center bg-background/80 backdrop-blur-sm`}>
           <p className="rounded-2xl border-2 border-dashed border-ring bg-card px-8 py-6 text-lg font-medium">{t.drop}</p>
