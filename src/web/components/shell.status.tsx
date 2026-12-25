@@ -10,12 +10,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    host: { checking: "Checking host", up: "Host running", down: "Host down", stopped: "Host stopped", error: "Host error" },
+    host: { checking: "Background service checking", up: "Background service running", down: "Background service down", stopped: "Background service stopped", error: "Background service error" },
     short: { checking: "Checking", up: "Running", down: "Down", stopped: "Stopped", error: "Error" },
     sync: { failed: "Sync failed", stalled: "Sync stalled" }, syncShort: { failed: "Failed", stalled: "Stalled" }, open: "Open managers",
   },
   {
-    host: { checking: "Memeriksa host", up: "Host berjalan", down: "Host mati", stopped: "Host dihentikan", error: "Host bermasalah" },
+    host: { checking: "Layanan latar diperiksa", up: "Layanan latar berjalan", down: "Layanan latar mati", stopped: "Layanan latar berhenti", error: "Layanan latar bermasalah" },
     short: { checking: "Memeriksa", up: "Berjalan", down: "Mati", stopped: "Berhenti", error: "Galat" },
     sync: { failed: "Sinkronisasi gagal", stalled: "Sinkronisasi macet" }, syncShort: { failed: "Gagal", stalled: "Macet" }, open: "Buka manager",
   },
