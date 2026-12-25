@@ -3,6 +3,7 @@ import { FileText, ImageOff } from "lucide-react";
 import { ChatBubble, type ChatStatus } from "@/components/chat.bubble.tsx";
 import { fmtBytes } from "@/lib/machine.ts";
 import { mediaLabel, mediaUrl, type ChatMsg } from "@/lib/telegram.history.client.ts";
+import { TG_SAY } from "@/lib/telegram.words.ts";
 import type { TgHistoryMedia } from "../../telegram/telegram.verbs.types.ts";
 
 /** A photo, a video or a GIF inline (a click on a picture opens it in a new tab); a file as a chip; "not kept" as a grey box. */
@@ -21,7 +22,7 @@ export function TgMedia({ media }: { media: TgHistoryMedia }) {
   if (!url) {
     return (
       <span className="flex h-24 w-48 max-w-full items-center justify-center gap-1.5 rounded-xl bg-muted text-xs text-muted-foreground">
-        <ImageOff aria-hidden className="size-4" />{label} not kept
+        <ImageOff aria-hidden className="size-4" />{TG_SAY().notKept(label)}
       </span>
     );
   }
@@ -61,16 +62,16 @@ export function TelegramBubble({ msg, tight, tail, q, flash, onQuote, compact, b
   const owner = msg.from === "owner";
   return (
     <ChatBubble id={compact ? undefined : msg.id} side={owner ? "mine" : "theirs"} name={owner ? undefined : botName} text={msg.text} at={msg.at}
-      status={statusOf(msg)} note={msg.viaDashboard ? "from dashboard" : undefined} tight={tight} tail={tail} q={q} flash={flash} compact={compact} action={action}
+      status={statusOf(msg)} note={msg.viaDashboard ? TG_SAY().fromDashboard : undefined} tight={tight} tail={tail} q={q} flash={flash} compact={compact} action={action}
       footer={msg.buttons.length > 0 && !compact && (
         <div className="mt-1.5 flex flex-wrap gap-1">
-          {msg.buttons.map((b) => <span key={b} title="Answer in Telegram" aria-disabled className="max-w-full rounded-md border border-current/30 px-2 py-0.5 text-xs opacity-70 [overflow-wrap:anywhere]">{b}</span>)}
+          {msg.buttons.map((b) => <span key={b} title={TG_SAY().answerThere} aria-disabled className="max-w-full rounded-md border border-current/30 px-2 py-0.5 text-xs opacity-70 [overflow-wrap:anywhere]">{b}</span>)}
         </div>
       )}>
-      {msg.forwarded && <p className="text-xs italic opacity-80">Forwarded</p>}
+      {msg.forwarded && <p className="text-xs italic opacity-80">{TG_SAY().forwarded}</p>}
       {msg.replyTo && !compact && (
         <button type="button" onClick={() => onQuote?.(msg.replyTo!.id)} className="mb-1 block w-full min-w-0 rounded-sm border-l-2 border-current/60 pl-2 text-left text-xs focus-ring max-sm:min-h-touch">
-          <span className="block font-medium">{msg.replyTo.from === "owner" ? "You" : "Bot"}</span>
+          <span className="block font-medium">{msg.replyTo.from === "owner" ? TG_SAY().you : TG_SAY().bot}</span>
           <span className="line-clamp-1 opacity-80 [overflow-wrap:anywhere]">{msg.replyTo.text}</span>
         </button>
       )}

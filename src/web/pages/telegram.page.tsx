@@ -7,7 +7,8 @@ import { TelegramComposer } from "@/components/telegram.composer.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { buttonVariants, Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { couldnt } from "@/lib/error.copy.ts";
+import { COULDNT } from "@/lib/error.copy.ts";
+import { TG_SAY } from "@/lib/telegram.words.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { useNow } from "@/lib/now.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
@@ -21,13 +22,16 @@ const ICON_BTN = "size-11 shrink-0 sm:size-9";
 
 /** Linked · listening, Not linked, or Host stopped, from one page. */
 export function tgStatus(page: HistoryState["page"]): { text: string; tone: "success" | "neutral" | "danger" } {
-  if (page?.hostDown) return { text: "Host stopped", tone: "danger" };
-  return page?.linked ? { text: "Linked · listening", tone: "success" } : { text: "Not linked", tone: "neutral" };
+  const t = TG_SAY();
+  if (page?.hostDown) return { text: t.hostStopped, tone: "danger" };
+  return page?.linked ? { text: t.listening, tone: "success" } : { text: t.notLinked, tone: "neutral" };
 }
 
 /** Why the composer is off, or null. */
-export const composerOff = (page: HistoryState["page"]): string | null =>
-  !page ? "Loading…" : page.hostDown ? "The background service is off. Start it to send notes." : !page.linked ? "Link Telegram in Settings to send notes." : null;
+export const composerOff = (page: HistoryState["page"]): string | null => {
+  const t = TG_SAY();
+  return !page ? t.loading : page.hostDown ? t.offHost : !page.linked ? t.offLink : null;
+};
 
 /** The bar on top: the bot's initial in an accent circle, its name and @username, the status, Search and Settings. */
 function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["page"]; searching: boolean; onSearch: () => void; onBack?: () => void }) {
@@ -36,7 +40,7 @@ function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["p
   return (
     <header className="sticky top-0 z-20 border-b bg-background/95 backdrop-blur">
       <div className={cn(CHAT_COLUMN, "flex min-w-0 items-center gap-2.5 py-1.5 max-sm:px-2")}>
-        {onBack && <Button type="button" variant="ghost" size="icon" className={cn(ICON_BTN, "md:hidden")} aria-label="Back" onClick={onBack}><ArrowLeft aria-hidden /></Button>}
+        {onBack && <Button type="button" variant="ghost" size="icon" className={cn(ICON_BTN, "md:hidden")} aria-label={TG_SAY().back} onClick={onBack}><ArrowLeft aria-hidden /></Button>}
         <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary font-semibold text-primary-foreground">
           {bot?.name ? bot.name.charAt(0).toUpperCase() : <Send className="size-4" />}
         </span>
@@ -44,10 +48,10 @@ function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["p
           <h1 className="truncate text-sm font-semibold">{bot?.name ?? "Telegram"}{bot?.username && <span className="ml-1.5 font-normal text-muted-foreground">@{bot.username}</span>}</h1>
           <p className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground"><LiveDot tone={status.tone} pulse={status.tone === "success"} label="" /><span className="truncate">{status.text}</span></p>
         </div>
-        <Button type="button" variant="ghost" size="icon" className={ICON_BTN} aria-label={searching ? "Close search" : "Search"} aria-pressed={searching} onClick={onSearch}>
+        <Button type="button" variant="ghost" size="icon" className={ICON_BTN} aria-label={searching ? TG_SAY().closeSearch : TG_SAY().search} aria-pressed={searching} onClick={onSearch}>
           {searching ? <X aria-hidden /> : <Search aria-hidden />}
         </Button>
-        <a href={TELEGRAM_SETTINGS_HREF} aria-label="Telegram settings" title="Telegram settings" className={cn(buttonVariants({ variant: "ghost", size: "icon" }), ICON_BTN)}><Settings aria-hidden /></a>
+        <a href={TELEGRAM_SETTINGS_HREF} aria-label={TG_SAY().settings} title={TG_SAY().settings} className={cn(buttonVariants({ variant: "ghost", size: "icon" }), ICON_BTN)}><Settings aria-hidden /></a>
       </div>
     </header>
   );
@@ -57,7 +61,7 @@ function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["p
 function TgLoading() {
   return (
     <div role="status" aria-busy className={cn(CHAT_COLUMN, "flex flex-1 flex-col justify-end gap-2 py-4 max-sm:px-2")}>
-      <span className="sr-only">Loading the conversation</span>
+      <span className="sr-only">{TG_SAY().loadingChat}</span>
       <SkeletonBar className="h-10 w-1/2 rounded-2xl" />
       <SkeletonBar className="h-14 w-2/3 self-end rounded-2xl" />
       <SkeletonBar className="h-8 w-2/5 rounded-2xl" />
@@ -70,12 +74,13 @@ interface EmptyProps { page: HistoryState["page"]; rows: number; q: string; erro
 /** What stands in for the list, each with its one action: could not load, host down, not linked, no matches, no messages yet. */
 export function TgEmpty({ page, rows, q, error, onRetry, onClear }: EmptyProps) {
   const retry = (label: string) => ({ label, onClick: onRetry });
-  if (!page) return error ? <EmptyState title="Couldn't load the conversation" icon={UI_ICON.error} line={couldnt("load the Telegram conversation", error)} action={retry("Try again")} /> : null;
-  if (page.hostDown) return <EmptyState title="The background service is off" icon={UI_ICON.offline} line="Telegram history needs it running." action={retry("Retry")} />;
+  const t = TG_SAY();
+  if (!page) return error ? <EmptyState title={t.loadTitle} icon={UI_ICON.error} line={COULDNT()(t.loadWhat, error)} action={retry(t.tryAgain)} /> : null;
+  if (page.hostDown) return <EmptyState title={t.hostTitle} icon={UI_ICON.offline} line={t.hostLine} action={retry(t.retry)} />;
   if (rows) return null;
-  if (!page.linked) return <EmptyState title="Telegram is not linked" icon={Send} line="Link your bot to read your conversation here and send notes to your phone." action={{ label: "Set up Telegram", href: TELEGRAM_SETTINGS_HREF }} />;
-  if (q) return <EmptyState title="No matches" icon={UI_ICON.noMatch} line={`Nothing in the conversation says "${q}".`} action={{ label: "Clear search", onClick: onClear }} />;
-  return <EmptyState title="No messages yet" icon={Send} line="Send /status to your bot." />;
+  if (!page.linked) return <EmptyState title={t.linkTitle} icon={Send} line={t.linkLine} action={{ label: t.setUp, href: TELEGRAM_SETTINGS_HREF }} />;
+  if (q) return <EmptyState title={t.noMatch} icon={UI_ICON.noMatch} line={t.noMatchLine(q)} action={{ label: t.clear, onClick: onClear }} />;
+  return <EmptyState title={t.noneTitle} icon={Send} line={t.noneLine} />;
 }
 
 /** The whole conversation (the Inbox pane and the expanded widget): header, search, list or its state, and the composer pinned below. */
@@ -98,7 +103,7 @@ export function TelegramView({ onBack }: { onBack?: () => void }) {
     <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       <TgHeader page={page} searching={searching} onSearch={toggleSearch} onBack={onBack} />
       {searching && <TgSearchBar value={draft} onChange={(v) => { setDraft(v); if (!v) setQ(""); }} count={q && page ? h.messages.length : null} />}
-      {page && h.error && <p role="alert" className="border-b bg-tone-danger-bg px-3 py-1.5 text-center text-xs text-tone-danger-fg">{couldnt("refresh the conversation", h.error)}</p>}
+      {page && h.error && <p role="alert" className="border-b bg-tone-danger-bg px-3 py-1.5 text-center text-xs text-tone-danger-fg">{COULDNT()(TG_SAY().refreshWhat, h.error)}</p>}
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
       <TelegramComposer disabledReason={composerOff(page)} onSent={() => void h.poll()} />
     </div>
