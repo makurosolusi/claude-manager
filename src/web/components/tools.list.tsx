@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { FaceStack } from "@/components/face.stack.tsx";
-import { GroupIcon, NewMark, ReachChips } from "@/components/tools.chips.tsx";
+import { GroupIcon, NewMark, ReachChips, StateMark } from "@/components/tools.chips.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
-import type { ToolRow } from "../../tools/tools.types.ts";
+import { toolKey, type ToolRow } from "../../tools/tools.types.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { isSkill, purposeOf, sectionOf, toolSections, toolTitle, useLine, whoName, type ToolSection, type UseMap } from "@/lib/tools.view.ts";
@@ -21,14 +21,14 @@ interface Props {
 /** Who really used it and how often. The room is reserved while use loads, so nothing moves when it arrives. */
 function RowUse({ row, use, useFailed, now }: { row: ToolRow } & Pick<Props, "use" | "useFailed" | "now">) {
   const say = TOOLS_SAY();
-  const agents = use?.get(row.name)?.byAgent ?? [];
+  const agents = use?.get(toolKey(row))?.byAgent ?? [];
   return (
     <div className="flex min-h-14 flex-col justify-center gap-1 @3xl:items-end">
       <div className="flex h-6 items-center">
         {agents.length > 0 && <span className="relative z-10"><FaceStack label={say.usedBy} bots={agents.map((a) => ({ name: whoName(a.name) }))} /></span>}
       </div>
       <p className="min-h-4 text-xs text-muted-foreground @3xl:text-right">
-        {isSkill(row) ? say.skillUse : use ? useLine(use, row.name, now) : useFailed ? say.useUnknown : <SkeletonBar className="h-3 w-32" />}
+        {isSkill(row) ? say.skillUse : use ? useLine(use, toolKey(row), now) : useFailed ? say.useUnknown : <SkeletonBar className="h-3 w-32" />}
       </p>
     </div>
   );
@@ -42,11 +42,12 @@ function Row({ row, hrefOf, ...use }: { row: ToolRow } & Omit<Props, "rows">) {
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {/* The link's ::after covers the row, so the whole row opens the tool; the faces sit above it. */}
-          <a href={hrefOf(row.name)} aria-haspopup="dialog"
+          <a href={hrefOf(toolKey(row))} aria-haspopup="dialog"
             className="min-w-0 rounded-sm text-xs font-semibold break-words text-muted-foreground outline-hidden after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-solid focus-visible:after:outline-ring">
             {toolTitle(row.name)}
           </a>
           {row.isNew && <NewMark />}
+          {row.toolbox && <StateMark facts={row.toolbox} />}
           {row.server && <span className="text-xs text-muted-foreground">{say.fromServer(row.server)}</span>}
         </p>
         {/* A skill's own description can run long; the panel shows all of it. */}
@@ -77,7 +78,7 @@ function Section({ section, open, onToggle, ...rest }: { section: ToolSection; o
         </button>
       </h2>
       <ul id={id} hidden={!open} className="divide-y border-t">
-        {section.rows.map((r) => <Row key={r.name} row={r} {...rest} />)}
+        {section.rows.map((r) => <Row key={toolKey(r)} row={r} {...rest} />)}
       </ul>
     </section>
   );
