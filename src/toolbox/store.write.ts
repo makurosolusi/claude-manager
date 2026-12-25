@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync,readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import { assertEventClean, readHistory, writeEvent } from "./store.history.ts";
@@ -46,7 +46,8 @@ function place(target: string, files: Record<string, string>): boolean {
     return true;
   } catch (err) {
     const code = (err as NodeJS.ErrnoException).code;
-    if (code === "ENOTEMPTY" || code === "EEXIST" || code === "EPERM") return false;
+    // The same codes come from other failures; only an existing target means the number is taken.
+    if ((code === "ENOTEMPTY" || code === "EEXIST" || code === "EPERM") && existsSync(target)) return false;
     throw new Error(`could not write ${target}`, { cause: err });
   } finally {
     rmSync(tmp, { recursive: true, force: true });

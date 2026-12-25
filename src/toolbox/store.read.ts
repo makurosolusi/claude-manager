@@ -23,6 +23,7 @@ function readTree(dir: string, label: string, prefix = ""): Record<string, Buffe
     const path = prefix ? `${prefix}/${name}` : name;
     const info = lstatSync(join(dir, path));
     if (info.isSymbolicLink()) throw new Error(`${label}: ${path} is a symbolic link`);
+    if (name === ".DS_Store" && info.isFile()) continue; // Finder leaves it behind; it is no part of the tool
     checkFilePath(path);
     if (info.isDirectory()) Object.assign(out, readTree(dir, label, path));
     else if (info.isFile()) out[path] = readFileSync(join(dir, path));

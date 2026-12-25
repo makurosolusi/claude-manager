@@ -39,6 +39,8 @@ export interface HistoryEvent {
   sha256: string;
   reach: ToolboxReach;
   ok?: boolean;
+  /** On an approval: the owner said yes to running this content without limits. */
+  unconfined?: true;
 }
 
 export interface BrokenLine { line: number; why: string }

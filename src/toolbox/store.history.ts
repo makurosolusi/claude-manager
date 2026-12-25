@@ -30,6 +30,7 @@ function problem(e: Partial<HistoryEvent> | null, id: string): string | null {
   if (!by || typeof by.agentType !== "string" || typeof by.managerId !== "string" || typeof by.device !== "string") return "bad \"by\"";
   if (typeof e.at !== "string" || typeof e.project !== "string" || typeof e.why !== "string") return "bad at, project or why";
   if (!isReach(e.reach)) return "bad reach";
+  if (e.unconfined !== undefined && (e.unconfined !== true || e.event !== "approved")) return "bad \"unconfined\"";
   return null;
 }
 

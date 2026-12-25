@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { goesBeyond, needsOwnerYes } from "../src/toolbox/rules.approval.ts";
-import { awaitsOwnerYes, liveVersion, mayRun, sameActor, versionState } from "../src/toolbox/rules.state.ts";
+import { awaitsOwnerYes, declaredReach, liveVersion, mayRun, sameActor, seenMoreThanDeclared, seenReach, versionState } from "../src/toolbox/rules.state.ts";
 import { NO_REACH } from "../src/toolbox/scan.reach.ts";
 import type { Actor, EventName, HistoryEvent, ToolboxReach } from "../src/toolbox/store.types.ts";
 
@@ -19,7 +19,7 @@ const shipped = (v: number, reach = NO_REACH) => [
 
 describe("toolbox rules", () => {
   test("walks draft, tested, reviewed, approved, shared", () => {
-    const all = [ev("created", 1, { reach: net }), ev("tested", 1, { ok: true }), ev("reviewed", 1, { by: reviewer }), ev("approved", 1), ev("shared", 1)];
+    const all = [ev("created", 1, { reach: net }), ev("tested", 1, { ok: true }), ev("reviewed", 1, { by: reviewer }), ev("approved", 1, { reach: net }), ev("shared", 1)];
     expect(all.map((_, i) => versionState(all.slice(0, i + 1), 1, true))).toEqual(["draft", "tested", "reviewed", "approved", "shared"]);
   });
 
@@ -58,6 +58,44 @@ describe("toolbox rules", () => {
     expect(liveVersion(wide, true)).toBe(1);
     // Where nothing is enforced, a yes covers only the content it was given for.
     expect(awaitsOwnerYes(same, 2, false)).toBe(true);
+  });
+
+  test("asks by the declared reach, and shows what was seen beyond it", () => {
+    const wide: ToolboxReach = { project: "change", network: true, hosts: [], secrets: ["*"] };
+    const events = [ev("created", 1), ev("tested", 1, { reach: wide }), ev("reviewed", 1, { by: reviewer }), ev("shared", 1)];
+    expect(declaredReach(events, 1)).toEqual(NO_REACH);
+    expect(seenReach(events, 1)).toEqual(wide);
+    expect([seenMoreThanDeclared(events, 1), seenMoreThanDeclared(shipped(1), 1)]).toEqual([true, false]);
+    expect([awaitsOwnerYes(events, 1, true), liveVersion(events, true)]).toEqual([false, 1]);
+  });
+
+  test("a yes covers only what the owner was shown", () => {
+    const secret = { ...net, secrets: ["K"] };
+    const events = [...shipped(1, net), ev("approved", 1, { reach: net }), ev("reviewed", 1, { by: reviewer, reach: secret }), ...shipped(2, secret)];
+    expect(awaitsOwnerYes(events, 2, true)).toBe(true);
+    expect(awaitsOwnerYes(events, 1, true)).toBe(false);
+  });
+
+  test("unconfined needs a yes to that content, given for running without limits", () => {
+    const limited = [...shipped(1), ev("approved", 1)];
+    expect([awaitsOwnerYes(limited, 1, false), liveVersion(limited, false), versionState(limited, 1, false)]).toEqual([true, null, "reviewed"]);
+    const free = [...shipped(1, net), ev("approved", 1, { reach: net, unconfined: true }), ...shipped(2, net)];
+    expect([awaitsOwnerYes(free, 1, false), awaitsOwnerYes(free, 1, true), awaitsOwnerYes(free, 2, true)]).toEqual([false, false, false]);
+    expect(awaitsOwnerYes(free, 2, false)).toBe(true);
+    const taken = [...free, ev("approved", 1, { ok: false })];
+    expect(awaitsOwnerYes(taken, 1, false)).toBe(true);
+  });
+
+  test("an unconfined computer runs no draft without that yes", () => {
+    const draft = [ev("created", 1)];
+    expect([mayRun(draft, 1, "born", false), mayRun(draft, 1, "born", true)]).toEqual([false, true]);
+    const free = [...draft, ev("approved", 1, { unconfined: true })];
+    expect([mayRun(free, 1, "born", false), mayRun(free, 1, "other", false)]).toEqual([true, false]);
+  });
+
+  test("network with no named host is wider than a list of hosts", () => {
+    expect(goesBeyond({ ...net, hosts: [] }, net)).toBe(true);
+    expect(goesBeyond({ ...net, hosts: [] }, { ...net, hosts: [] })).toBe(false);
   });
 
   test("rollback inside the approved set asks nothing", () => {

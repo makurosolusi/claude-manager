@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { appendFileSync, lstatSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { appendFileSync, lstatSync, mkdirSync,readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendEvent, readHistory } from "../src/toolbox/store.history.ts";
 import { listTools, listVersions, toolDir } from "../src/toolbox/store.paths.ts";
@@ -110,6 +110,35 @@ describe("toolbox store", () => {
     expect(() => appendEvent(e)).toThrow("differs");
     expect(() => appendEvent({ ...e, version: 9 })).toThrow("no such recorded version");
     expect(() => appendEvent({ ...e, event: "created" })).toThrow("writing a version");
+  });
+
+  test("ignores Finder's .DS_Store file, not a folder or link of that name", () => {
+    const { sha256 } = writeVersion(input());
+    const { dir } = loadVersion("count-lines", 1);
+    const junk = join(dir, ".DS_Store");
+    writeFileSync(junk, "finder");
+    const loaded = loadVersion("count-lines", 1);
+    expect([loaded.sha256, ".DS_Store" in loaded.files]).toEqual([sha256, false]);
+    rmSync(junk);
+    mkdirSync(junk);
+    expect(() => loadVersion("count-lines", 1)).toThrow(".DS_Store");
+    rmSync(junk, { recursive: true });
+    symlinkSync("/etc/hosts", junk);
+    expect(() => loadVersion("count-lines", 1)).toThrow("symbolic link");
+  });
+
+  test("a write that fails for another reason shows that error", () => {
+    // "a" is a file and a folder at once: EEXIST, though no version holds the number.
+    expect(() => writeVersion(input({ files: { "main.sh": "", a: "", "a/b": "" } }))).toThrow("could not write");
+    expect(listVersions("count-lines")).toEqual([]);
+  });
+
+  test("an unconfined yes is recorded only on an approval", () => {
+    const { sha256 } = writeVersion(input());
+    const e = { id: "count-lines", version: 1, event: "approved" as const, by: input().by, project: "demo", why: "yes", sha256, reach: input().manifest.reach, unconfined: true as const };
+    appendEvent(e);
+    expect(readHistory("count-lines").events.at(-1)?.unconfined).toBe(true);
+    expect(() => appendEvent({ ...e, event: "tested" })).toThrow("unconfined");
   });
 
   test("parallel writers each get their own version", async () => {

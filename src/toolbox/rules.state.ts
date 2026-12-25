@@ -1,5 +1,5 @@
 import { goesBeyond, needsOwnerYes } from "./rules.approval.ts";
-import { unionReach } from "./scan.reach.ts";
+import { NO_REACH, unionReach } from "./scan.reach.ts";
 import type { Actor, EventName, HistoryEvent, ToolboxReach } from "./store.types.ts";
 
 // Pure: everything comes from the history and the arguments. Who may record which event is the hook's job.
@@ -25,9 +25,17 @@ const passed = (events: HistoryEvent[], name: EventName) => {
   return !!last && last.ok !== false;
 };
 
-/** The declaration plus every widening recorded since. */
-export const versionReach = (events: HistoryEvent[], version: number): ToolboxReach =>
+/** What the runner grants: the reach the version was written with. Confinement refuses everything else. */
+export const declaredReach = (events: HistoryEvent[], version: number): ToolboxReach =>
+  created(events, version)?.reach ?? NO_REACH;
+
+/** For display: the declaration plus everything a scan or a reviewer recorded since. */
+export const seenReach = (events: HistoryEvent[], version: number): ToolboxReach =>
   unionReach(...eventsOf(events, version).map((e) => e.reach));
+
+/** The code seems to want more than it declares, so a reviewer can send it back. */
+export const seenMoreThanDeclared = (events: HistoryEvent[], version: number): boolean =>
+  goesBeyond(seenReach(events, version), declaredReach(events, version));
 
 export function isArchived(events: HistoryEvent[]): boolean {
   return events.filter((e) => e.event === "archived" || e.event === "restored").at(-1)?.event === "archived";
@@ -41,18 +49,29 @@ function isReviewed(events: HistoryEvent[], version: number): boolean {
   return passed(own.filter((e) => e.event !== "reviewed" || !sameActor(e.by, author)), "reviewed");
 }
 
-const isApproved = (events: HistoryEvent[], version: number) => passed(eventsOf(events, version), "approved");
+/** The owner's standing yeses to this content: those after his last no. */
+function yeses(events: HistoryEvent[], version: number): HistoryEvent[] {
+  const all = eventsOf(events, version).filter((e) => e.event === "approved");
+  return all.slice(all.findLastIndex((e) => e.ok === false) + 1);
+}
+
+const saidYesUnconfined = (events: HistoryEvent[], version: number) => yeses(events, version).some((e) => e.unconfined);
+
+/** A yes covers what the owner was shown (the approval's own reach), never what was recorded later. */
+const covers = (yes: HistoryEvent[], reach: ToolboxReach) => yes.some((e) => !goesBeyond(reach, e.reach));
+
+const isApproved = (events: HistoryEvent[], version: number, canConfine: boolean) =>
+  canConfine ? covers(yeses(events, version), declaredReach(events, version)) : saidYesUnconfined(events, version);
 
 /**
- * Whether this version still waits for the owner. A yes covers later versions that reach no further, but only where
- * the computer can confine: without it the reach is not enforced, so each content needs its own yes.
+ * Whether this version still waits for the owner. A yes covers other versions that reach no further, but only where
+ * the computer can confine: without it nothing is enforced, so each content needs its own yes to run without limits.
  */
 export function awaitsOwnerYes(events: HistoryEvent[], version: number, canConfine: boolean): boolean {
-  const reach = versionReach(events, version);
-  if (!needsOwnerYes(reach, canConfine) || isApproved(events, version)) return false;
+  const reach = declaredReach(events, version);
+  if (!needsOwnerYes(reach, canConfine) || isApproved(events, version, canConfine)) return false;
   if (!canConfine) return true;
-  const approved = events.filter((e) => e.event === "approved").map((e) => e.version).filter((v) => isApproved(events, v));
-  return !approved.some((v) => !goesBeyond(reach, versionReach(events, v)));
+  return !events.some((e) => e.event === "approved" && covers(yeses(events, e.version), reach));
 }
 
 const mayBeShared = (events: HistoryEvent[], version: number, canConfine: boolean) =>
@@ -70,11 +89,15 @@ export function versionState(events: HistoryEvent[], version: number, canConfine
   const own = eventsOf(events, version);
   if (!isReviewed(events, version)) return passed(own, "tested") ? "tested" : "draft";
   if (own.some((e) => e.event === "shared" || e.event === "rolled-back") && !awaitsOwnerYes(events, version, canConfine)) return "shared";
-  return isApproved(events, version) ? "approved" : "reviewed";
+  return isApproved(events, version, canConfine) ? "approved" : "reviewed";
 }
 
-/** A version that is not live runs only in the project it was born in. */
+/**
+ * A version that is not live runs only in the project it was born in, and only confined unless the owner said yes to
+ * running it without limits.
+ */
 export function mayRun(events: HistoryEvent[], version: number, project: string, canConfine: boolean): boolean {
   if (isArchived(events)) return false;
-  return liveVersion(events, canConfine) === version || created(events, version)?.project === project;
+  if (liveVersion(events, canConfine) === version) return true;
+  return created(events, version)?.project === project && (canConfine || saidYesUnconfined(events, version));
 }
