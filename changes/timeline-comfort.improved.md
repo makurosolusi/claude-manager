@@ -1,0 +1,1 @@
+The Timeline is easier to get around: an arrow at the edge takes you to a bar that is out of sight, a button fills the screen with the chart, and more rows load by themselves as you scroll down. [Open My requests](#/requests?mode=timeline)
