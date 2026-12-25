@@ -42,6 +42,7 @@ import { awaitingOpen as openPending, pickRoot, readLastChat, readLastRoot, reme
 import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { settle, workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
+import { RefreshBanner } from "@/components/workspace.refresh.tsx";
 import { chatActionsShown, closeHref, tasksPlace } from "@/lib/tasks.route.ts";
 import { RequestsScreen } from "@/components/requests.screen.tsx";
 import { REQUESTS_NAME, requestsShown } from "@/components/requests.toggle.tsx";
@@ -62,13 +63,13 @@ const SAY = words(
     empty: "No projects yet", emptyLine: "Open a folder or create a new project to chat about it. Projects where you already used Claude Code show up here too.",
     openFolder: "Open folder…", newProject: "New project…", tasks: "Tasks", chat: "Chat", newChat: "New chat", retry: "Retry", dismiss: "Dismiss", renameWhat: "rename the chat", nextWhat: "go on in a new chat",
     noProject: "This project is not available", noProjectLine: "It may have been moved or removed.", openProject: (name: string) => `Open ${name}`,
-    refresh: (why: string) => `Could not refresh the project list: ${why}`, refreshChats: (why: string) => `Could not refresh the chat list: ${why}`, couldnt: (what: string, why: string) => `Could not ${what}: ${why}`,
+    couldnt: (what: string, why: string) => `Could not ${what}: ${why}`,
   },
   {
     empty: "Belum ada proyek", emptyLine: "Buka folder atau buat proyek baru untuk mengobrol tentangnya. Proyek yang sudah pernah Anda pakai dengan Claude Code juga muncul di sini.",
     openFolder: "Buka folder…", newProject: "Proyek baru…", tasks: "Tugas", chat: "Chat", newChat: "Chat baru", retry: "Coba lagi", dismiss: "Tutup", renameWhat: "mengganti nama chat", nextWhat: "lanjut di chat baru",
     noProject: "Proyek ini tidak tersedia", noProjectLine: "Mungkin sudah dipindah atau dihapus.", openProject: (name) => `Buka ${name}`,
-    refresh: (why) => `Daftar proyek tidak bisa disegarkan: ${why}`, refreshChats: (why) => `Daftar chat tidak bisa disegarkan: ${why}`, couldnt: (what, why) => `Tidak bisa ${what}: ${why}`,
+    couldnt: (what, why) => `Tidak bisa ${what}: ${why}`,
   },
 );
 
@@ -257,16 +258,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       tasks={place === "panel" && roots ? { docked: tasksDocked, node: tasksDocked ? <TasksPanel place="panel" params={params}>{tasksView}</TasksPanel> : <TasksDrawer params={params}><TasksPanel place="panel" params={params} autoFocus>{tasksView}</TasksPanel></TasksDrawer> } : undefined}
       rail={(close) => <WorkspaceRail roots={roots ?? []} root={root} chatId={chat} recents={recents} onNavigate={() => { close(); first.close(); }} onChanged={recents.reload} onRootsChanged={reload} auth={auth} onSignIn={openSignIn && (() => openSignIn())} onFolder={onFolder} />}
     >
-      {refreshError && (
-        <div className={`${CHAT_COLUMN} pt-2`}>
-          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={reload}>{SAY().retry}</Button>}>{SAY().refresh(refreshError.message)}</Strip>
-        </div>
-      )}
-      {recents.outage && !error && (
-        <div className={`${CHAT_COLUMN} pt-2`}>
-          <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={recents.reload}>{SAY().retry}</Button>}>{SAY().refreshChats(recents.outage.message)}</Strip>
-        </div>
-      )}
+      {refreshError && <RefreshBanner list="projects" error={refreshError} onRetry={reload} />}
+      {recents.outage && !error && <RefreshBanner list="chats" error={recents.outage} onRetry={recents.reload} />}
       {headerFailure && (
         <div className={`${CHAT_COLUMN} pt-2`}>
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setHeaderFailure(null)}>{SAY().dismiss}</Button>}>{headerFailure}</Strip>
