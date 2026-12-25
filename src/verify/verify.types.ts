@@ -31,6 +31,13 @@ export type ReportStatus = "DONE" | "PARTIAL" | "BLOCKED" | "FAILED";
 export type RiskLevel = "high" | "low";
 export type ResolveHow = "diff" | "check" | "review" | "labelled-unverified" | "owner-notified" | "manager-ok";
 
+/** How one need of a report was met. */
+export interface Clearing {
+  how: ResolveHow;
+  at: string;
+  ref: string;
+}
+
 /** The record of one worker report (`verify/<key>/<rid>.json`). `mgrOffset` = size of the manager transcript when the worker stopped; the gate reads only from there. */
 export interface ReportRecord {
   v: 1;
@@ -51,7 +58,11 @@ export interface ReportRecord {
   shape: { chars: number; reshaped: boolean; overflow?: string };
   need: "none" | "verify";
   spot: boolean;
-  resolved?: { how: ResolveHow; at: string; ref: string };
+  resolved?: Clearing;
+  /** The report changed interface files, so a picture of the screen has to be looked at (verify.screen.ts). Absent on older records. */
+  screen?: true;
+  /** A screen record with two needs, one already met: kept until the other is, then `resolved`. */
+  cleared?: { screen?: Clearing; other?: Clearing };
   blocks: number;
   mgrOffset: number;
   label: string;

@@ -17,6 +17,7 @@ Test only what the brief's Scope names (the changed feature or the bug). Never t
 4. Each failure: smallest reproduction, then a failing regression test.
 ## Quality bar
 - Every checklist item is PASS, FAIL or NOT RUN (why).
+- UI: open real pictures (narrowest, phone, desktop; light and dark) and compare with the standard pattern; "works but bare" is FAIL.
 - Tests are deterministic (no sleeps, network or order reliance); never touch owner data or production.
 
 ## Report contents

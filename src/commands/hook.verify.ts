@@ -10,7 +10,7 @@ import { parseStatus } from "../verify/verify.claims.ts";
 import { runningBriefs, stopGate, traceEvents } from "../verify/verify.gate.ts";
 import { saveReport, verifyDir, writeManagerMeta, writeRecord } from "../verify/verify.store.ts";
 import { REPORT_CAP_CHARS, ridOf } from "../verify/verify.types.ts";
-import { buildRecord, closeBoard, resolveReviews, trackOutcomes } from "./hook.verify.record.ts";
+import { buildRecord, closeBoard, resolveLooks, resolveReviews, trackOutcomes } from "./hook.verify.record.ts";
 import { lintVoice, voiceNudge } from "../voice/voice.lint.ts";
 import { lastOwnerText } from "../voice/voice.owner.ts";
 import { configuredLanguage, listenLang } from "../telegram/telegram.lang.ts";
@@ -72,6 +72,7 @@ async function subagentStop(input: Input, env: Env, main: string | undefined): P
   if (parent) writeManagerMeta(key, parent);
   const brief = events.find((e) => e.kind === "brief")?.text ?? "";
   resolveReviews(r, brief);
+  resolveLooks(r, brief, report, events);
   trackOutcomes(r, brief);
   appendAlert(key, { kind: "verify", agentId, text: r.label });
   return "";

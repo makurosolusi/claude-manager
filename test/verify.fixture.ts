@@ -8,6 +8,7 @@ export type Step =
   | { brief: string }
   | { bash: string; out: string; exit?: number }
   | { edit: string }
+  | { read: string; fail?: boolean }
   | { text: string; model?: string };
 
 let n = 0;
@@ -21,6 +22,7 @@ function linesOf(step: Step, model: string): object[] {
   if ("text" in step) return [asst([{ type: "text", text: step.text }], step.model ?? model)];
   const tid = id();
   if ("edit" in step) return [asst([{ type: "tool_use", id: tid, name: "Edit", input: { file_path: step.edit, old_string: "a", new_string: "b" } }]), result(tid, "ok", false)];
+  if ("read" in step) return [asst([{ type: "tool_use", id: tid, name: "Read", input: { file_path: step.read } }]), result(tid, step.fail ? "File does not exist." : "", !!step.fail)];
   const exit = step.exit ?? 0;
   return [
     asst([{ type: "tool_use", id: tid, name: "Bash", input: { command: step.bash } }]),

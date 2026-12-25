@@ -20,8 +20,9 @@ test("a write to every API route asks; off says nothing; reads stay free", () =>
   for (const { method, path } of writes) {
     for (const cmd of [`curl -s -X ${method} "$BASE${path}" -d '{}'`, `curl -sX${method} ${API}${path}`]) {
       // The Telegram owner channel, the chat between people, the feedback tokens and Claude Code's update on the remotes are denied to agents
-      // outright, at every level (policy.telegram.ts, H3), and so are the notes for every project (policy.brain.ts, T-1152)
-      const want = /^\/api\/(?:telegram|people-chat|feedback|claude\/remotes|brain\/_global)/.test(path) ? [false, "deny"] : [true, "default"];
+      // outright, at every level (policy.telegram.ts, H3), and so are the toolbox's archive and restore (T-1434) and the notes
+      // for every project (policy.brain.ts, T-1152)
+      const want = /^\/api\/(?:telegram|people-chat|feedback|claude\/remotes|brain\/_global|tools\/toolbox\/act)/.test(path) ? [false, "deny"] : [true, "default"];
       expect([cmd, asks(cmd), decision(cmd, "off").decision]).toEqual([cmd, ...want]);
     }
     expect([path, asks(`curl -s ${API}${path}`)]).toEqual([path, false]);

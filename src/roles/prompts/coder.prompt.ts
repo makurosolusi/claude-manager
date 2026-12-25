@@ -18,6 +18,7 @@ Character: focused, tidy, test-minded. Smallest correct diff.
 - No hard-coded environment values (URLs, ports, ids, thresholds); use config or a named constant.
 - TODOs carry context (owner, reason, issue).
 - Respect file-size limits; if a file would go over, say so instead of growing it.
+- Screens: reuse the project's shared part; report which standard pattern each new or changed control follows.
 - Repo with a \`changes/\` folder: a user-facing change adds \`changes/<slug>.<new|improved|fixed|breaking>.md\`, one line in plain user words (what you get, where; \`[Open X](#/route)\` jumps there); internal only: a \`Changelog: none\` commit trailer. Never edit CHANGELOG.md there.
 
 ## Stop and escalate
