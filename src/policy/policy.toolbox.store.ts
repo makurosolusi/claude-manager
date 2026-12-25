@@ -7,9 +7,9 @@ import { cliWords, gitSub, sedReads, underState } from "./policy.three.ts";
 import { record } from "./policy.toolbox.verbs.ts";
 import type { HookInput, PolicyResult } from "./policy.types.ts";
 
-// Nobody writes the tool store: which paths are part of it, and which shell calls could write there. One rule for every
-// program: a call that names the store in its own words, code or stdin is refused unless it is a known reader in a reading
-// form. Limits: a path put together at run time, a script file, and a link that existed before are not seen.
+// No agent writes the tool store or the app's config.json: which paths those are, and which shell calls could write there.
+// One rule for every program: a call that names them in its own words, code or stdin is refused unless it is a known
+// reader in a reading form. Limits: a path put together at run time, a script file, and a link that existed before are not seen.
 // Hook fast path: light imports only.
 
 export const SHELLS = ["Bash", "Monitor", "PowerShell"];
@@ -38,8 +38,10 @@ const couldBe = (segment: string, name: string) =>
  */
 const isStateFile = (name: string) => couldBe(name, "toolbox-history.json") || couldBe(name, "manifest.json") || /^\.cm-.*(?:\.tmp$|[*?[])/.test(name);
 
-/** `state`: the state folder as a whole, which holds the store. */
-type Place = "store" | "state";
+/** What no agent writes: the tool store, and the app's settings (config.json), which also hold what the roles are told. */
+type Kept = "store" | "config";
+/** `state`: the state folder as a whole, which holds both. */
+type Place = Kept | "state";
 
 /** Whether `path` can name the store (or something in it) or the state folder as a whole; without case (`underState`). */
 function place(path: string, cwd?: string, home = process.env.HOME || homedir(), p: typeof nodePath = nodePath, dir = appDir()): Place | null {
@@ -55,7 +57,10 @@ function place(path: string, cwd?: string, home = process.env.HOME || homedir(),
     const have = p.join(low(dir), rel).split(p.sep);
     const deep = have.indexOf("**");
     const parent = want.slice(0, -1);
-    if (have.length === want.length && parent.every((s, i) => couldBe(have[i]!, s)) && isStateFile(have.at(-1)!)) return "store";
+    if (have.length === want.length && parent.every((s, i) => couldBe(have[i]!, s))) {
+      if (isStateFile(have.at(-1)!)) return "store";
+      if (couldBe(have.at(-1)!, "config.json")) return "config";
+    }
     if (!have.slice(0, deep < 0 ? want.length : Math.min(deep, want.length)).every((s, i) => couldBe(s, want[i]!))) continue;
     if (deep >= 0 || have.length >= want.length) return "store";
     if (have.length === want.length - 1) found = "state";
@@ -65,6 +70,8 @@ function place(path: string, cwd?: string, home = process.env.HOME || homedir(),
 
 /** True when `path` is in the tool store, or is the store folder. */
 export const isToolStore = (path: string, cwd?: string, home?: string, p?: typeof nodePath, dir?: string): boolean => place(path, cwd, home, p, dir) === "store";
+/** True when `path` is the app's own settings file. */
+export const isAppConfig: typeof isToolStore = (...where) => place(...where) === "config";
 
 /** A path through a folder named `.claude-manager`, whatever stands before it (`~bip`, `$X`), as a path in the state folder. */
 function byFolderName(path: string): string | null {
@@ -73,9 +80,9 @@ function byFolderName(path: string): string | null {
   return at < 0 ? null : nodePath.join(appDir(), ...segments.slice(at + 1).map((s) => s.replace(/:.*$/, "")));
 }
 /** The folder and a name in it as strings that code joins: `".claude-manager", "toolbox"`, `".claude-manager/" + "toolbox"`. */
-const JOINED = /\.claude-manager[\\/]*["'`][\s,+"'`\\/]*(?:toolbox|toolbox-history\.json|manifest\.json)(?![\w-])/i;
+const JOINED = /\.claude-manager[\\/]*["'`][\s,+"'`\\/]*(toolbox|toolbox-history\.json|manifest\.json|config\.json)(?![\w-])/i;
 
-/** What a word names by its own text: as one path, or in the middle of code, where only the store counts and not the folder. */
+/** What a word names by its own text: as one path, or in the middle of code, where the folder alone does not count. */
 function named(word: string): Place | null {
   if (!/\.c/i.test(word)) return null;
   const at = (path: string) => (/\.c/i.test(path) && /[\\/]/.test(path) ? byFolderName(path) : null);
@@ -84,11 +91,14 @@ function named(word: string): Place | null {
     const found = path && place(path);
     if (found) return found;
   }
-  if (JOINED.test(word)) return "store";
-  return word.split(/[\s'"`=(),;<>|&\]}!]+/).some((token) => {
+  const joined = JOINED.exec(word)?.[1];
+  if (joined) return joined.toLowerCase() === "config.json" ? "config" : "store";
+  for (const token of word.split(/[\s'"`=(),;<>|&\]}!]+/)) {
     const path = at(token);
-    return path !== null && isToolStore(path);
-  }) ? "store" : null;
+    const found = path && place(path);
+    if (found && found !== "state") return found;
+  }
+  return null;
 }
 
 /** Shell words that open, close or move between commands, or set variables, and write no file. */
@@ -165,18 +175,26 @@ function copiesOut(args: string[], touches: (w: string) => unknown): boolean {
 }
 
 /**
- * True when a shell call could write, move, delete or link into the tool store: it names the store or the whole state
- * folder, or runs from inside one, and is not a reader. After such a name `xargs` with a non-reader counts too, and so
- * does a shell or interpreter that takes its program from a pipe.
+ * What a shell call could write, move, delete or link into: it names the store, config.json or the whole state folder, or
+ * runs from inside one, and is not a reader. After such a name `xargs` with a non-reader counts too, and so does a shell
+ * or interpreter that takes its program from a pipe.
  */
-export function shellWritesStore(input: HookInput, cwd: string | undefined): boolean {
+export function shellWritesStore(input: HookInput, cwd: string | undefined): Kept | null {
   const { command } = record(input.tool_input);
-  if (!SHELLS.includes(String(input.tool_name)) || typeof command !== "string") return false;
+  if (!SHELLS.includes(String(input.tool_name)) || typeof command !== "string") return null;
+  const kept = (found: Place): Kept => (found === "state" ? "store" : found);
   const home = process.env.HOME || homedir();
   const folders = new Map([["", cwd]]); // per subshell
   const folderOf = (group: string): string | undefined => (folders.has(group) ? folders.get(group) : folderOf(group.slice(0, Math.max(0, group.lastIndexOf(".")))));
-  const held = new Set<string>(); // variables that hold a store path
-  let seen = false; // an earlier call gave out a store path
+  const held = new Map<string, Place>(); // variables that hold such a path
+  let seen: Place | null = null; // an earlier call gave out such a path
+  const first = <T>(all: Iterable<T>, of: (x: T) => Place | null | undefined): Place | null => {
+    for (const x of all) {
+      const found = of(x);
+      if (found) return found;
+    }
+    return null;
+  };
   for (const call of withScripts(shellCalls(command, input.tool_name === "PowerShell" ? "ps" : "sh"))) {
     const group = call.group ?? "";
     const name = baseName(call.argv[0] ?? "");
@@ -184,30 +202,40 @@ export function shellWritesStore(input: HookInput, cwd: string | undefined): boo
       // `cd $X/.claude-manager`: unresolved, but it names the folder.
       const at = moved ?? (/^(?:cd|pushd|chdir|set-location|sl)$/.test(name) ? (call.argv.slice(1).map(byFolderName).find((w) => w !== null) ?? undefined) : undefined);
       folders.set(group, at);
-      const byPath = (w: string) => place(value(w), at) !== null || [...w.matchAll(/\$\{?(\w+)/g)].some((m) => held.has(m[1]!));
-      const touches = (w: string) => byPath(w) || named(w) !== null;
-      if (call.outs.some(touches)) return true;
+      const byPath = (w: string) => place(value(w), at) ?? first(w.matchAll(/\$\{?(\w+)/g), (m) => held.get(m[1]!));
+      const touches = (w: string) => byPath(w) ?? named(w);
+      const out = first(call.outs, touches);
+      if (out) return kept(out);
       const words = [...ownWords(call), ...call.ins];
-      const hit = words.some(touches);
+      const hit = first(words, touches);
       const toFile = call.outs.some((w) => !/^\/dev\/(?:null|stdout|stderr|tty|fd\/\d+)$/.test(w));
-      if (hit && toFile && (name === "echo" || name === "printf")) return true; // a script that names the store
+      if (hit && toFile && (name === "echo" || name === "printf")) return kept(hit); // a script that names the store
       for (const w of call.raw) {
         const [, variable, set] = /^(\w+)=(.+)$/.exec(w) ?? [];
-        if (variable && touches(set!)) held.add(variable);
+        const found = variable && touches(set!);
+        if (found) held.set(variable, found);
       }
-      if (hit && (name === "for" || name === "select")) held.add(call.argv[1] ?? "");
-      const inside = at !== undefined && place(at) !== null;
-      if (seen && runsStdin(call)) return true;
-      seen ||= inside || (PATTERNS.test(name) ? words.some(byPath) : hit && !(toFile && call.docs));
+      if (hit && (name === "for" || name === "select")) held.set(call.argv[1] ?? "", hit);
+      const inside = at === undefined ? null : place(at);
+      if (seen && runsStdin(call)) return kept(seen);
+      seen ??= inside ?? (PATTERNS.test(name) ? first(words, byPath) : toFile && call.docs ? null : hit);
       if (!call.argv.length || reads(call.argv)) continue;
-      if (seen && call.raw.some((w) => baseName(w) === "xargs")) return true;
-      if ((hit || inside) && !(name === "cp" && copiesOut(call.argv.slice(1), touches))) return true;
+      if (seen && call.raw.some((w) => baseName(w) === "xargs")) return kept(seen);
+      const written = hit ?? inside;
+      if (written && !(name === "cp" && copiesOut(call.argv.slice(1), touches))) return kept(written);
     }
   }
-  return false;
+  return null;
 }
 
-export const storeDeny = (row: string): PolicyResult => ({
-  decision: "deny", row, cap: null, rule: "agent:tool-store",
-  reason: "claude-manager: the tool store, and the install record its guard rests on, are never written directly. Read it freely; to change a tool, give the need to the toolsmith, who uses `claude-manager tools propose`.",
-});
+const KEPT: Record<Kept, { rule: string; reason: string }> = {
+  store: {
+    rule: "agent:tool-store",
+    reason: "claude-manager: the tool store, and the install record its guard rests on, are never written directly. Read it freely; to change a tool, give the need to the toolsmith, who uses `claude-manager tools propose`.",
+  },
+  config: {
+    rule: "agent:app-config",
+    reason: "claude-manager: the app's config.json is never written directly. Change a setting with `claude-manager config set <key> <value>` or the app operations, which check who may change what; reading the file is free.",
+  },
+};
+export const storeDeny = (row: string, kept: Kept): PolicyResult => ({ decision: "deny", row, cap: null, ...KEPT[kept] });

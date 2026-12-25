@@ -514,7 +514,7 @@ describe("no agent writes the store", () => {
   /** The store rule alone: other rules refuse or ask about some of these commands too. */
   const stored = (command: string, tool_name = "Bash") => {
     mkdirSync(S(), { recursive: true });
-    return shellWritesStore(input("main", tool_name, { command }), ctx.home);
+    return shellWritesStore(input("main", tool_name, { command }), ctx.home) !== null;
   };
 
   const bypasses: [string, () => string[]][] = [
@@ -606,8 +606,28 @@ describe("no agent writes the store", () => {
   });
 
   test("finding 1: the other state files are not edited by sed either", () => {
-    for (const option of ["-Ei", "-ni", "--in-place"]) expect([option, answer(`sed ${option} s/a/b/ ${A()}/config.json`, "Bash", "ask").decision]).toEqual([option, "ask"]);
+    for (const option of ["-Ei", "-ni", "--in-place"]) {
+      expect([option, answer(`sed ${option} s/a/b/ ${A()}/policy.compiled.json`, "Bash", "ask").decision]).toEqual([option, "ask"]);
+      expect([option, answer(`sed ${option} s/a/b/ ${A()}/config.json`, "Bash", "ask").rule]).toEqual([option, "agent:app-config"]);
+    }
     expect(answer(`sed -n 1p ${A()}/config.json`, "Bash", "ask").decision).toBe("default");
+  });
+
+  test("no agent writes the app's config.json, on any protection level, and is told what does it; reading it is free", () => {
+    const file = `${A()}/config.json`;
+    const told = (got: ReturnType<typeof decide>) => [got.decision, got.rule, got.reason.includes("`claude-manager config set <key> <value>`"), got.reason.includes("tool store")];
+    for (const protect of ["off", "ask", "manager"] as const) {
+      for (const who of ["main", "coder"]) {
+        for (const name of ["Edit", "Write"]) expect([protect, who, name, ...told(decide(input(who, name, { file_path: file }), snap(protect), nodePolicyFs))]).toEqual([protect, who, name, "deny", "agent:app-config", true, false]);
+        for (const command of [`cp x ${file}`, `echo {} > ${file}`, "mv /tmp/x $X/.claude-manager/config.json", `bun -e 'Bun.write(join(h, ".claude-manager", "config.json"), x)'`, `D=${file}; tee $D`, `cd ${A()}; bash <<< 'rm ${file}'`])
+          expect([protect, who, command, ...told(decide(input(who, "Bash", { command }), snap(protect), nodePolicyFs)).slice(0, 1)]).toEqual([protect, who, command, "deny"]);
+      }
+    }
+    expect(told(answer(`cp x ${file}`))).toEqual(["deny", "agent:app-config", true, false]);
+    expect(decide(input("main", "Read", { file_path: file }), snap("ask"), nodePolicyFs).decision).toBe("default");
+    for (const command of [`cat ${file}`, `jq .roles ${file}`, `cp ${file} /tmp/c.json`, "claude-manager config set language en", "rm config.json", "echo {} > /tmp/p/config.json", `git commit -m 'fix: ~/.claude-manager/config.json is read once'`])
+      expect([command, answer(command, "Bash", "off").decision]).toEqual([command, "default"]);
+    expect(decide(input("main", "Edit", { file_path: join(ctx.home, "p", "config.json") }), snap("off"), nodePolicyFs).decision).toBe("default");
   });
 
   test("reading stays free", () => {

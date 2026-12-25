@@ -119,8 +119,9 @@ describe("protection files on a Windows host", () => {
     process.env.CLAUDE_MANAGER_HOME = home.app; // this one runs on the real fs: the state dir is the temp home's, not the Windows layout's
     mkdirSync(home.app, { recursive: true });
     symlinkSync(home.app, join(ctx.project, "lnk"));
-    const r = call(on(), "coder", "Write", { file_path: join(ctx.project, "lnk", "config.json"), content: "{}" });
-    expect(verdict(r)).toBe("ask:control");
+    const write = (file: string) => call(on(), "coder", "Write", { file_path: join(ctx.project, "lnk", file), content: "{}" });
+    expect(verdict(write("policy.compiled.json"))).toBe("ask:control");
+    expect(write("config.json")).toMatchObject({ decision: "deny", rule: "agent:app-config" });
   });
 });
 
