@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
 import { ANSWER_ABOVE } from "../src/host/host.condense.turns.ts";
 import { tokenEntry } from "./connection.port.fixture.ts";
 import { chat as chatIn, dbs, restart as restartIn, type Chat, type Opts } from "./host.condense.fixture.ts";
@@ -138,6 +139,140 @@ describe("a refusal that cannot be about size", () => {
     await delivered(s);
     expect(s.lines()).toEqual(["BIG", "LONG one", "/compact", "LONG one"]);
     expect(s.rec().conn?.id).toBe("a");
+  }, 15_000);
+
+  const parked = (s: Chat) => s.until(() => (s.rec().pid === null && s.rec().resumeAt ? true : undefined), "the parked chat");
+  const gaveUp = (s: Chat) => s.until(() => (s.fire(), s.log.some((l) => l.includes("is kept and goes with the next one")) ? true : undefined), "the end");
+
+  test("a new chat's first message, refused falsely, is not condensed", async () => {
+    const s = await chat({ conns: one() });
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await s.until(() => (s.compacts() || s.rec().resumeAt ? true : undefined), "the next step");
+    expect(s.compacts()).toBe(0);
+    await parked(s);
+    s.quota("tok-aa", false);
+    await delivered(s);
+    nothingElse(s);
+    expect(count(s, MSG)).toBe(2);
+  }, 15_000);
+
+  test("the first message after the child was started again, refused falsely, is not condensed", async () => {
+    const s = await chat({ conns: one() });
+    await s.say("hi");
+    await s.reg.stop(s.id, "reaped");
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await s.until(() => (s.compacts() || s.rec().resumeAt ? true : undefined), "the next step");
+    expect(s.compacts()).toBe(0);
+  }, 15_000);
+
+  test("he writes again while it waits and is refused again: still nothing is condensed", async () => {
+    const s = await chat({ conns: one() });
+    await s.say("hi");
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await parked(s);
+    await send(s, "QUOTA again");
+    await s.until(() => (s.compacts() || (s.rec().pid === null && count(s, "QUOTA again")) ? true : undefined), "the next step");
+    expect(s.compacts()).toBe(0);
+    s.quota("tok-aa", false);
+    await delivered(s);
+    nothingElse(s);
+  }, 15_000);
+
+  test("with a refused message given up, another turn that gets a 429 is the one sent again", async () => {
+    const s = await chat({ conns: two() });
+    await s.say("hi");
+    s.quota("tok-aa");
+    s.quota("tok-bb");
+    await send(s, MSG);
+    await gaveUp(s);
+    await s.until(() => (s.fire(), s.reg.quietChild(s.id) || s.rec().pid === null ? true : undefined), "rest");
+    const before = count(s, MSG);
+    const token = s.rec().conn!.id === "a" ? "tok-aa" : "tok-bb";
+    writeFileSync(`${s.file}.limit-${token}`, "");
+    await s.reg.send(s.id, "LIMIT report", crypto.randomUUID(), "app");
+    await s.until(() => (s.fire(), count(s, "LIMIT report") === 2 && s.rec().lastTurnOk && s.reg.quietChild(s.id) ? true : undefined), "the report on the next connection");
+    // The kept one goes ahead of the report both times it is sent, as with any next turn; it never takes the report's place.
+    expect([count(s, "LIMIT report"), count(s, MSG), s.reg.keepsRefused(s.id)]).toEqual([2, before + 2, true]);
+    expect(s.log.some((l) => l.includes("resent its last turn on the next connection"))).toBe(true);
+  }, 20_000);
+
+  test("helpers stopped by a refusal switch are named to the chat with the message", async () => {
+    const s = await chat({ conns: two() });
+    await send(s, "HELPER");
+    await s.until(() => (s.rec().lastTurnOk ? true : undefined), "the turn that left a helper");
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await delivered(s);
+    const sent = s.lines().slice(1);
+    expect(sent.filter((l) => l === MSG)).toHaveLength(2);
+    expect(sent.join("\n")).toContain("coder");
+  }, 15_000);
+
+  test("an app turn that was never read is not shortened to the line about one above", async () => {
+    const s = await chat({});
+    const turn = (text: string) => ({ uuid: crypto.randomUUID(), of: [], text, app: true });
+    s.reg.noteRepair(s.id, { turns: [{ ...turn("refused report"), refused: true }, turn("unread report")] });
+    s.reg.shortenRefused(s.id);
+    expect(s.reg.repairOf(s.id)!.turns.map((t) => t.text)).toEqual([ANSWER_ABOVE, "unread report"]);
+  });
+
+  test("two connections that both refuse: it ends, with the message kept and no new chat", async () => {
+    const s = await chat({ conns: two() });
+    await s.say("hi");
+    s.quota("tok-aa");
+    s.quota("tok-bb");
+    await send(s, MSG);
+    await gaveUp(s);
+    expect(count(s, MSG)).toBeLessThanOrEqual(4);
+    expect(s.compacts()).toBeLessThanOrEqual(1);
+    expect([s.rec().continuedIn, s.reg.list().length, s.reg.keepsRefused(s.id)]).toEqual([undefined, 1, true]);
+  }, 20_000);
+
+  test("Stop during a refusal switch: nothing goes on, the message is kept", async () => {
+    const s = await chat({ conns: two() });
+    await s.say("hi");
+    s.quota("tok-aa");
+    await send(s, MSG);
+    await s.until(() => (s.rec().pid === null ? true : undefined), "the switch");
+    await s.reg.stop(s.id);
+    s.fire();
+    await Bun.sleep(100);
+    expect([count(s, MSG), s.rec().pid, s.reg.keepsRefused(s.id)]).toEqual([1, null, true]);
+  }, 15_000);
+
+  test("Stop during the last condensing: nothing goes on, the message is kept", async () => {
+    const s = await chat({ conns: one(), compact: "hold" });
+    await s.say("hi");
+    await send(s, "HIDDEN please");
+    await s.until(() => (s.fire(), s.compacts() ? true : undefined), "the condensing");
+    await s.reg.stop(s.id);
+    s.open();
+    s.fire();
+    await Bun.sleep(100);
+    expect([count(s, "HIDDEN please"), s.rec().pid, s.reg.keepsRefused(s.id)]).toEqual([3, null, true]);
+  }, 15_000);
+
+  unix("a restart during the last condensing: the message goes once, after at most one /compact", async () => {
+    const conns = one();
+    const old = await chat({ conns, compact: "hold" });
+    await old.say("hi");
+    await send(old, "HIDDEN please");
+    await old.until(() => (old.fire(), old.compacts() ? true : undefined), "the condensing");
+    const s = await restartIn(old, { home: home.home, conns, compact: "hold" });
+    s.open();
+    await delivered(s);
+    expect([s.compacts(), count(s, "HIDDEN please"), s.reg.keepsRefused(s.id), s.reg.list().length]).toEqual([1, 4, false, 1]);
+  }, 20_000);
+
+  test("the last condensing fails: it gives up, with the message kept and no new chat", async () => {
+    const s = await chat({ conns: one(), compact: "fail" });
+    await s.say("hi");
+    await send(s, "HIDDEN please");
+    await gaveUp(s);
+    expect([s.compacts(), count(s, "HIDDEN please"), s.rec().continuedIn, s.reg.list().length, s.reg.keepsRefused(s.id)]).toEqual([1, 3, undefined, 1, true]);
   }, 15_000);
 
   unix("a restart while it waits loses and doubles nothing", async () => {

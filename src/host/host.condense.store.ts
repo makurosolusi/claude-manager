@@ -23,6 +23,8 @@ export interface KeptTurn {
   sent?: string;
   /** The child read it: when that child is gone, crash recovery looks after it like any turn. */
   read?: true;
+  /** A turn with it was refused as too long: it stands in the chat already. */
+  refused?: true;
 }
 
 export interface KeptChat {
@@ -42,6 +44,8 @@ export interface KeptChat {
   gaveUp?: true;
   /** When it was last condensed, by whomever, until its carry-over was checked. */
   compactAt?: number;
+  /** Tokens the chat held after its last turn: a child started again does not know it before its first answer. */
+  tokens?: number;
   /** Condensings on `day` (yyyy-mm-dd). */
   day?: string;
   count?: number;
@@ -49,7 +53,7 @@ export interface KeptChat {
 
 export const condensePath = (): string => join(hostDir(), "condense.json");
 const empty = (): KeptChat => ({ turns: [], failed: 0, at: 0 });
-const idle = (k: KeptChat): boolean => !k.turns.length && !k.failed && !k.condensed && !k.moved && !k.compactAt && !k.count;
+const idle = (k: KeptChat): boolean => !k.turns.length && !k.failed && !k.condensed && !k.moved && !k.compactAt && !k.count && k.tokens === undefined;
 
 export class CondenseStore {
   private readonly chats: Map<string, KeptChat>;

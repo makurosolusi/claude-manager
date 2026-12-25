@@ -31,6 +31,8 @@ interface Failed { from: ConnRef; cls: TurnErrorClass; why: ParkJob["why"]; caus
 
 const REAL_TIMERS: ResumeTimers = { set: (fn, ms) => setTimeout(fn, ms), clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>) };
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
+/** In the error of a chat stopped for a refusal: the next host knows that job by it. */
+const REFUSED_IT = "refused the request; the app";
 
 export class ConnectionFailover {
   /** Latest `rate_limit` reset time per connection id (Claude Code sends it before the 429); dropped once used. */
@@ -74,7 +76,7 @@ export class ConnectionFailover {
     const check = this.probes.enabled ? (e: ConnEntry) => this.probes.check(e).then((v) => v === "ok") : undefined;
     this.parking = new ChatParking({ registry: d.registry, port: d.port, timers: this.timers, now: this.now, log: d.log, check, usable: (p) => this.notices.usable(p), avoid: (id) => this.avoid(id, this.modelOf(id)), resume: (jobs, entry, owner, heal) => this.resumeParked(jobs, entry, owner, heal) });
     const resume = { ...d, now: this.now, disposed: () => this.disposed, accepted: this.accepted, resent: this.resent };
-    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => (this.kept?.keeps(job.id) ? this.resumeKept(job.id) : resumeJob(resume, job)).finally(() => this.handling.delete(job.id)) });
+    this.queue = new ResumeQueue({ timers: this.timers, random: d.random, stopped: () => this.disposed, run: (job) => (job.refused && this.kept?.keeps(job.id) ? this.resumeKept(job.id) : resumeJob(resume, job)).finally(() => this.handling.delete(job.id)) });
   }
 
   /** Every host event goes through here (host.wiring.ts `onEvent`); only chat events of a manager matter. */
@@ -166,7 +168,8 @@ export class ConnectionFailover {
     for (const m of this.d.registry.list()) {
       if (m.pid !== null || m.exit?.reason !== "connection") continue;
       const cls = m.lastError?.class;
-      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "billing" ? "out of balance" : cls === "auth" ? "rejected" : "failing" });
+      const refused = m.lastError?.message.includes(REFUSED_IT) ? { refused: true as const } : {};
+      this.parking.add({ id: m.id, from: m.conn?.name ?? "the previous connection", why: cls === "rate_limit" ? "rate-limited" : cls === "billing" ? "out of balance" : cls === "auth" ? "rejected" : "failing", ...refused });
     }
     if (this.parking.size) this.release(false);
     this.goOn.boot();
@@ -294,11 +297,11 @@ export class ConnectionFailover {
     else this.switches.set(id, n);
     this.handling.add(id);
     if (to && !m.replaced) this.guard(id, "saving the current connection", () => port.setCurrent(to!.id));
-    const job: Job = { id, from: m.from.name, why: m.why };
+    const job: Job = { id, from: m.from.name, why: m.why, ...(m.refused ? { refused: true as const } : {}) };
     const failed = `Claude connection ${m.from.name} ${VERB[m.why]} the request (${m.cause}${m.detail ? `, ${m.detail}` : ""})`;
     const parked = capped ? `Claude connections failed ${n - 1} times this turn` : m.why === "failing" ? "No other Claude connection answers" : "Every Claude connection is exhausted";
     const later = m.why === "failing" ? "this chat resumes by itself when one answers" : "replace a token in Settings › Claude › Connections";
-    const refused = `Claude connection ${m.from.name} refused the request; the app ${to ? `switches to ${to.name}` : "waits"} and sends it again by itself`;
+    const refused = `Claude connection ${m.from.name} ${REFUSED_IT} ${to ? `switches to ${to.name}` : "waits"} and sends it again by itself`;
     this.turns.error(id, m.refused ? { class: m.cls, message: refused, retrying: !!to } : to
       ? { class: m.cls, message: m.working ? `${failed}; it answers a check, so the turn runs again` : plainMove(m.cause, m.from.name, to.name), retrying: true }
       : { class: m.cls, message: m.cls === "billing" && !capped ? balanceWait(m.from.name, waitUntil) : waitUntil ? `${parked}; this chat resumes at ${waitUntil}` : `${capped || m.why === "failing" ? parked : "Every Claude connection was rejected"}${m.detail ? ` (${m.from.name}: ${m.detail})` : ""}; ${later}` });

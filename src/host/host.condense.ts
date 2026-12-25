@@ -55,6 +55,8 @@ export abstract class RegistryCondense extends TerminalLedger {
   private readonly condensing = new Map<string, (ok: boolean) => void>();
   /** The failed turn that is being reported right now. What is in flight before that is in `mapState.flight`, for the next host too. */
   private readonly ended = new Map<string, { uuids: string[]; turns: KeptTurn[]; worked: boolean }>();
+  /** New chats whose first turn has not ended: they hold nothing, also when that turn reports no count. */
+  private readonly unused = new Set<string>();
   /** The queue is being written: a turn of it does not set it off again. */
   private flushing = false;
 
@@ -120,7 +122,14 @@ export abstract class RegistryCondense extends TerminalLedger {
 
   /** Tokens `id` holds, as its last turn said; undefined while unknown. */
   condenseTokens(id: string): number | undefined {
-    return this.live.get(id)?.child.mapState.tokens;
+    return this.live.get(id)?.child.mapState.tokens ?? this.store.get(id)?.tokens;
+  }
+
+  /** At a turn's end: the count is stored for the next child. */
+  private keepTokens(id: string): void {
+    const tokens = this.live.get(id)?.child.mapState.tokens ?? (this.unused.has(id) ? 0 : undefined);
+    this.unused.delete(id);
+    if (tokens !== undefined && tokens !== this.store.get(id)?.tokens) this.store.edit(id, (k) => void (k.tokens = tokens));
   }
 
   private today(): string {
@@ -263,6 +272,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     }
     if (ev.type === "system" && ev.kind === "compact") this.store.edit(id, (k) => void (k.compactAt = Date.now()));
     this.follow(id, ev);
+    if (ev.type === "turn_end") this.keepTokens(id); // before the refusal is looked at
     out(e);
     if (ev.type === "turn_end") {
       if (ev.isError) this.failedOtherwise(id, ev);
@@ -283,6 +293,7 @@ export abstract class RegistryCondense extends TerminalLedger {
       this.persist();
     }
     if (reload) return;
+    if (ok) this.keepTokens(id);
     if (!ok) this.tellChat(id, COMPACT_FAILED, out);
     else if (this.store.get(id)?.turns.length) this.store.edit(id, (k) => void (k.condensed = "fresh"));
     const settle = this.condensing.get(id);
@@ -365,9 +376,10 @@ export abstract class RegistryCondense extends TerminalLedger {
     this.store.edit(rec.id, (k) => {
       if (k.condensed) k.condensed = "spent";
       const again = k.turns.filter((t) => t.sent && last.uuids.includes(t.sent));
-      again.forEach(back);
+      for (const t of again) (back(t), (t.refused = true));
       if (!last.worked && last.turns.length) {
-        k.turns.push(...last.turns.filter((t) => !k.turns.some((a) => a.of.includes(t.uuid)))); // one that waits already is not doubled
+        const fresh = last.turns.filter((t) => !k.turns.some((a) => a.of.includes(t.uuid))); // one that waits already is not doubled
+        k.turns.push(...fresh.map((t) => ({ ...t, refused: true as const })));
         return;
       }
       const goOn = k.turns.find((t) => t.text === GO_ON && !t.sent) ?? { uuid: crypto.randomUUID(), of: [], text: GO_ON, app: true };
@@ -418,7 +430,7 @@ export abstract class RegistryCondense extends TerminalLedger {
     this.store.edit(id, (k) => {
       for (const t of k.turns) {
         // A tail shorter than the text is a message behind a note of the app: that one goes again whole.
-        if (t.sent || !t.app || t.tail?.his || (t.tail && t.tail.chars < t.text.length) || t.text === GO_ON) continue;
+        if (t.sent || !t.refused || !t.app || t.tail?.his || (t.tail && t.tail.chars < t.text.length) || t.text === GO_ON) continue;
         t.text = ANSWER_ABOVE;
         delete t.tail;
       }
@@ -475,6 +487,7 @@ export abstract class RegistryCondense extends TerminalLedger {
    */
   protected override sendLive(rec: ManagerRecord, live: LiveChild, text: string, uuid: string, app: boolean, images?: ImageBlock[], tail?: TurnTail): void {
     const quiet = !!live.child.mapState.quiet?.on;
+    if (rec.lastTurnOk === undefined && rec.transcriptPath === null && !rec.forkedFrom) this.unused.add(rec.id);
     if (!this.flushing && this.keepsRefused(rec.id)) {
       const bare = withoutKeptMark(text);
       const asked = bare !== text || !app || !!tail?.his;
