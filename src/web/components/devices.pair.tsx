@@ -15,7 +15,7 @@ const SAY = words(
   {
     expired: "Kode itu sudah kedaluwarsa. Tekan Tambah perangkat untuk kode baru.", which: "Perangkat lain ada di jaringan mana?",
     qr: "Kode QR yang membuka dashboard dengan kode ini", scan: "Pindai ini dengan perangkat lain, atau buka alamat ini di sana:",
-    type: "lalu ketik kode ini:", codeAria: "Kode pemasangan", once: (until: string) => `Hanya sekali pakai, sampai ${until}.`,
+    type: "lalu ketik kode ini:", codeAria: "Kode pasangan", once: (until: string) => `Hanya sekali pakai, sampai ${until}.`,
     http: "Lewat alamat http biasa, perangkat lain tidak bisa memakai mikrofon, kamera atau notifikasi sistem: browser hanya mengizinkannya lewat https.",
     waiting: "Menunggu perangkat…", close: "Tutup",
   },

@@ -33,7 +33,7 @@ export const SERVICE_SAY = words(
   },
   {
     title: "Jalankan di latar belakang", subtitle: "Dashboard tetap berjalan setelah terminal ditutup, dan menyala saat Anda login.",
-    tcc: "macOS menghalangi akses ke folder Documents Anda. Buka System Settings → Privacy & Security → Full Disk Access lalu tambahkan claude-manager.",
+    tcc: "macOS memblokir akses ke folder Documents Anda. Buka System Settings → Privacy & Security → Full Disk Access lalu tambahkan claude-manager.",
     stopBody: "Berhenti berjalan di latar belakang? Dashboard berhenti saat server halaman ini Anda tutup.", stopTitle: "Berhenti berjalan di latar belakang?",
     restarting: "Memulai ulang…", readOnlyChip: "Hanya baca: tidak bisa diubah", loading: "Memuat…", process: "Proses", logFile: "File log",
     copyAria: (path: string) => `Salin lokasi log ${path}`, copy: "Salin lokasi", copied: "Tersalin",
