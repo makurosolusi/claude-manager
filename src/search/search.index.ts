@@ -18,8 +18,8 @@ const BUSY_MS = 50;
 /** A tool call asks from its own process, where no page waits. */
 const ASK_BUSY_MS = 1000;
 const CACHE_KB = 16 * 1024;
-/** 2: a deleted chat leaves the file completely (`leaving`, `parts.left`); an index from before may hold words of one. */
-const VERSION = 2;
+/** 3: the owner's messages sent while Claude was working are in. 2: a deleted chat leaves the file completely (`leaving`, `parts.left`). */
+const VERSION = 3;
 
 const SCHEMA = `
   CREATE TABLE IF NOT EXISTS chats (

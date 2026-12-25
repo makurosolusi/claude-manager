@@ -12,12 +12,10 @@ const SAY = words(
   {
     title: "Your messages", close: "Close", filter: "Filter your messages", loading: "Loading…", none: "No messages from you in this chat yet.",
     noMatch: "None of your messages match.", failed: "Your messages did not load.", retry: "Try again", older: "Show older",
-    gap: "Older messages you sent while the manager was working may be missing.",
   },
   {
     title: "Pesan Anda", close: "Tutup", filter: "Saring pesan Anda", loading: "Memuat…", none: "Belum ada pesan Anda di chat ini.",
     noMatch: "Tidak ada pesan Anda yang cocok.", failed: "Pesan Anda tidak termuat.", retry: "Coba lagi", older: "Tampilkan yang lebih lama",
-    gap: "Pesan lama yang Anda kirim saat manajer sedang bekerja mungkin tidak ada di sini.",
   },
 );
 
@@ -90,9 +88,7 @@ export function MineList({ mine, filtered, onPick }: { mine: Mine; filtered: boo
         <>
           {page.messages.length === 0 && <p role="status" className={note}>{filtered ? t.noMatch : t.none}</p>}
           {page.before !== null && <div className="px-4 py-2"><Button type="button" variant="outline" className="min-h-11 w-full" onClick={mine.older}>{t.older}</Button></div>}
-          {page.state === "reading" && <p role="status" className={note}>{readingText()}</p>}
-          <p className="px-4 py-3 text-xs text-muted-foreground">{t.gap}</p>
-        </>
+          {page.state === "reading" && <p role="status" className={note}>{readingText()}</p>}        </>
       )}
     </>
   );

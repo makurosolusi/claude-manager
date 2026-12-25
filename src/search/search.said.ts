@@ -54,6 +54,8 @@ export function saidReader(state: SaidState): { take: (line: Buffer, offset: num
       const turn = queued ? queuedTurn(entry) : entry;
       if (!turn) return null;
       if (turn.type !== "user" && turn.type !== "assistant") {
+        // Only a message turn starts what is left out; a line that merely names a queued command changes nothing.
+        if (!line.includes(MESSAGE_TURN_HEAD)) return null;
         keep({ role: "user", text: MESSAGE_TURN_HEAD });
         outside = true;
         return null;
