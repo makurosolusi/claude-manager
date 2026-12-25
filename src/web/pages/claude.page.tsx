@@ -15,8 +15,8 @@ import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { parseProject, parseQuery, parseTab, type ClaudeTab } from "@/lib/claude.params.ts";
+import { PAGE_SAY } from "@/lib/claude.page.words.ts";
 
-const SUBTITLE = "What Claude Code loads here, and where it comes from. Secrets are never shown.";
 
 /** The tab body for `tab`; keyed by project so a project change restarts the tab's state and fetch. `q` is the search text. */
 export function ClaudeTabBody({ tab, project, readOnly, q = "" }: { tab: ClaudeTab; project: string | undefined; readOnly: boolean; q?: string }) {
@@ -42,7 +42,7 @@ export function ClaudePage({ params, statusLine }: { params: URLSearchParams; st
   const known = project ? projects.data?.find((p) => p.cwd === project) ?? { name: project.split("/").filter(Boolean).at(-1) ?? project, path_display: project } : undefined;
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title="Claude Code" icon={Sparkles} description={SUBTITLE} />
+      <PageHeader title="Claude Code" icon={Sparkles} description={PAGE_SAY().subtitle} />
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3">
         <ProjectPicker projects={projects.data ?? []} value={project} tab={tab} q={q} />
         <LayerChips project={known} />

@@ -114,6 +114,8 @@ const DONE: readonly string[] = [
   "components/chat.system.tsx",
   "components/chat.tool.blocks.tsx",
   "components/chat.tool.group.tsx",
+  "components/claude.list.toolbar.tsx",
+  "components/claude.list.tsx",
   "components/claude.md.preview.tsx",
   "components/claude.setting.chips.tsx",
   "components/claude.setting.input.tsx",

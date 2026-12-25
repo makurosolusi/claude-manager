@@ -4,6 +4,7 @@ import { claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { PAGE_SAY } from "@/lib/claude.page.words.ts";
 
 /** A source filter chip; `id` null is "All". */
 export interface SourceChip { id: string; label: string }
@@ -14,7 +15,7 @@ const CHIP = "inline-flex min-h-11 items-center rounded-full border px-3 text-xs
  * Search box bound to the `q` hash param (replaced, so typing adds no history entries) plus optional source chips.
  * Filtering happens in the caller: pass `q` to `matchesQuery` and `source` to your own filter.
  */
-export function ClaudeListToolbar({ tab, project, q, placeholder = "Search", chips = [], source, onSource }: {
+export function ClaudeListToolbar({ tab, project, q, placeholder = PAGE_SAY().search, chips = [], source, onSource }: {
   tab: ClaudeTab; project: string | undefined; q: string; placeholder?: string;
   chips?: SourceChip[]; source?: string | null; onSource?: (id: string | null) => void;
 }) {
@@ -31,8 +32,8 @@ export function ClaudeListToolbar({ tab, project, q, placeholder = "Search", chi
         />
       </label>
       {chips.length > 0 && onSource && (
-        <div role="group" aria-label="Filter by source" className="flex flex-wrap gap-1.5">
-          {[{ id: null, label: "All" } as const, ...chips].map((c) => (
+        <div role="group" aria-label={PAGE_SAY().filterBySource} className="flex flex-wrap gap-1.5">
+          {[{ id: null, label: PAGE_SAY().all }, ...chips].map((c) => (
             <button
               key={c.id ?? ""} type="button" aria-pressed={(source ?? null) === c.id} onClick={() => onSource(c.id)}
               className={cn(CHIP, (source ?? null) === c.id ? SELECTED : "text-muted-foreground hover:text-foreground")}
