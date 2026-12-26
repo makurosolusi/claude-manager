@@ -6,6 +6,7 @@ import { resetCuePrefs } from "../src/web/lib/cue.options.ts";
 import { resetBargeIn } from "../src/web/lib/conversation.bargein.ts";
 import { resetEndOnLeave } from "../src/web/lib/conversation.leave.ts";
 import { resetSpeechStop } from "../src/web/lib/voice.stop.ts";
+import { resetSubtitles } from "../src/web/lib/subtitle.store.ts";
 
 // Fake browser parts for the conversation loop's tests: a hand-driven clock and timers, a fake mic (getUserMedia, MediaRecorder, an
 // analyser whose level the test sets), a fake AudioContext whose reply sources end only when the test says so, and a fake dashboard
@@ -181,6 +182,7 @@ export function useConversationFakes(): void {
   });
   afterEach(() => {
     resetVoiceBrowser();
+    resetSubtitles(); // a sentence left "playing now" shows the subtitle bar in a later file, whose DOM cannot measure it
     Date.now = saved.dateNow;
     Object.assign(g, { window: saved.window, MediaRecorder: saved.MediaRecorder, RTCPeerConnection: saved.RTCPeerConnection, Audio: saved.Audio, fetch: saved.fetch, setTimeout: saved.setTimeout, clearTimeout: saved.clearTimeout, setInterval: saved.setInterval, clearInterval: saved.clearInterval });
     if (saved.nav) Object.defineProperty(globalThis, "navigator", saved.nav);
