@@ -18,7 +18,7 @@ import { cardPlace, CloseThere, NoPicture, SeenPicture, seenCanWatch, seenStarte
 import { useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { ReadError } from "@/components/read.error.tsx";
-import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
@@ -82,11 +82,11 @@ const openIn = (list: BrowserList | null) => (list ? list.sessions.length + list
 export const browserCount = (list: BrowserList | null) => cardCount(openIn(list), SAY().one, SAY().many, { warn: !!list && waitingIn(list) > 0 });
 
 /** The closed card: "1 waits for you · 2 open". */
-export function browserMeta(list: BrowserList | null, count?: CardCount): string {
+export function browserMeta(list: BrowserList | null): string {
   const waits = list ? waitingIn(list) : 0;
   const open = openIn(list) - waits;
   const t = SAY();
-  return [waits ? countedWords(waits, t.waits(waits), count) : "", open ? countedWords(open, t.open, count) : ""].filter(Boolean).join(" · ") || t.none;
+  return [waits ? `${waits} ${t.waits(waits)}` : "", open ? `${open} ${t.open}` : ""].filter(Boolean).join(" · ") || t.none;
 }
 
 export { seenStarterText };
@@ -349,7 +349,7 @@ export function browserCard(state: BrowserListState, chat: string | undefined, n
   return {
     facts: { content: openIn(state.list) > 0, loading: on && !state.list && !state.fail, fail: state.fail, okAt: state.okAt },
     count,
-    meta: browserMeta(state.list, count),
+    meta: browserMeta(state.list),
     body: <BrowserBody state={state} chat={chat} nameOf={nameOf} />,
   };
 }

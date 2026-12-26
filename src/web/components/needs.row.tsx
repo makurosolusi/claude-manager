@@ -11,6 +11,7 @@ import type { NeedsActions } from "@/components/needs.act.tsx";
 import { useNeedAsk } from "@/components/needs.ask.tsx";
 import { Pager, useCardPager } from "@/components/pager.tsx";
 import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
+import { ChatQuestion } from "@/components/workspace.dock.question.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -183,7 +184,8 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
         {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", FIRST_COLUMN, cut)}>{detail}</p>}
         {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
-        {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
+        {/* The open chat shows this question's whole card already. */}
+        {!readOnly && row.ask && (link && open && item.managerId === open ? <ChatQuestion ask={row.ask} href={link.href} onGo={leave} /> : <BlockingQuestion ask={row.ask} />)}
         {!row.buttons.length && own}
         {!readOnly && <div className={ACTIONS_COLUMN}><CardActions main={main.length > 0 && main} ask={asking.button} more={more} moreLabel={t.moreOf(title)} moreRef={moreButton} /></div>}
         {!readOnly && row.back !== undefined && back !== null && (

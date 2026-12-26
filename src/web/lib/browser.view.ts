@@ -195,7 +195,7 @@ export const pasteInput = (text: string): StageInput | null => (text ? { type: "
 /** Body of POST /api/browser/sessions: a profile (an existing or a new name), an optional start URL, and whether it is a login. */
 export interface OpenRequest { profile: string; url?: string; login?: boolean }
 
-/** The request for the New browser form; the URL is left out when blank. */
+/** The request the Browser page's address bar sends; the URL is left out when blank. */
 export function openRequest(profile: string, url: string, login: boolean): OpenRequest {
   const u = url.trim();
   return { profile: profile.trim(), ...(u ? { url: u } : {}), ...(login ? { login: true } : {}) };

@@ -27,6 +27,10 @@ export interface BrowserFacts {
   cap: number | null;
   /** Watch-only browsers shown beside ours (started outside claude-manager). */
   seen?: number;
+  /** The owner's video panel browser: not listed, but it takes a place under the cap. */
+  video?: number;
+  /** Set when refreshes fail and the list is too old to judge (machine.ts `staleLine`). */
+  stale?: string | null;
 }
 export interface BrowserVerdict { level: "good" | "warn" | "unknown"; title: string; line: string; takeOver?: string }
 export type BrowserAdvice = { tone: ToneKey; name: string; why: string; action: string } & (
@@ -64,15 +68,18 @@ export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
   const t = BROWSER_SMART_SAY();
   if (f.sessions === null) return { level: "unknown", title: t.loading, line: "" };
   if (f.sessions === "failed") return { level: "unknown", title: t.unread, line: t.unreadLine };
+  if (f.stale) return { level: "unknown", title: f.stale, line: "" };
   const open = withoutVideo(f.sessions);
-  const room = f.cap === null ? null : f.cap > open.length ? (open.length ? t.roomMore : t.room)(f.cap - open.length) : t.noRoom;
+  const seen = f.seen ?? 0;
+  // Counted as the server does (browser.session.ts): watch-only browsers and the video panel take places too.
+  const used = open.length + seen + (f.video ?? 0);
+  const room = f.cap === null ? null : f.cap > used ? (used ? t.roomMore : t.room)(f.cap - used) : t.noRoom;
   const lineOf = (first: string | null) => capital([first, room].filter(Boolean).join(" · "));
   const who = (s: BrowserSession) => liveCallName(s, f.managers) ?? t.you;
 
   const waiting = open.find((s) => needsYouReason(s) || s.ask);
   // A permission ask is answered on the stage, not by taking the browser over.
   if (waiting) return { level: "warn", title: capital(t.needs(who(waiting))), line: lineOf(needsYouReason(waiting)), takeOver: needsYouReason(waiting) ? waiting.id : undefined };
-  const seen = f.seen ?? 0;
   if (open.length) {
     const agents = [...new Set(open.filter((s) => s.control !== "owner").flatMap((s) => liveCallName(s, f.managers) ?? []))];
     const ours = agents.length ? t.working(agents) : t.yours(open.length);
@@ -89,10 +96,13 @@ export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
 export const isLeftover = (p: ProfileView, now: number): boolean => keepReason(p, now) === null;
 
 /** The owner's own browser that has been idle longest, offered for closing only when the cap is full. */
-export function idleOwn(sessions: readonly BrowserSession[], cap: number | null): BrowserSession | undefined {
-  if (cap === null || sessions.length < cap) return undefined;
+export function idleOwn(sessions: readonly BrowserSession[], cap: number | null, unlisted = 0): BrowserSession | undefined {
+  if (cap === null || sessions.length + unlisted < cap) return undefined;
   return sessions.filter((s) => stageMode(s) === "own").sort((a, b) => a.lastBeat - b.lastBeat)[0];
 }
+
+/** Leftover profiles smaller than this together are not worth advice. */
+export const LEFTOVER_MIN_BYTES = 10 * 1024 * 1024;
 
 /** `bytes` adds up the measured sizes; `bytesKnown` is false while any of them is not measured. */
 export function leftovers(profiles: readonly ProfileView[], now: number): { profiles: ProfileView[]; bytes: number; bytesKnown: boolean } {
@@ -102,7 +112,7 @@ export function leftovers(profiles: readonly ProfileView[], now: number): { prof
 
 function leftoverAdvice(profiles: readonly ProfileView[], sessions: readonly BrowserSession[], now: number): BrowserAdvice[] {
   const found = leftovers(profiles.filter((p) => !sessions.some((s) => s.profile === p.name)), now);
-  if (!found.profiles.length) return [];
+  if (found.bytes < LEFTOVER_MIN_BYTES) return [];
   const t = BROWSER_SMART_SAY();
   const name = t.leftoverName(found.profiles.length);
   return [{

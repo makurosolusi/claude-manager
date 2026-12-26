@@ -28,7 +28,7 @@ describe("what is shown is counted", () => {
   });
   test("ours and watch-only are added up; a pending permission ask takes the green check away", () => {
     const mine = { id: "b-1", profile: "default", control: "owner", startedBy: "owner", owner: { agent: "owner" } } as BrowserSession;
-    expect(browserVerdict({ ...facts, sessions: [mine], seen: 1 }, 0)).toMatchObject({ title: "2 browsers open", line: "You are using it · 1 watch only · room for 2 more" });
+    expect(browserVerdict({ ...facts, sessions: [mine], seen: 1 }, 0)).toMatchObject({ title: "2 browsers open", line: "You are using it · 1 watch only · room for 1 more" });
     expect(browserVerdict({ ...facts, sessions: [{ ...mine, ask: { origin: "https://example.com", wants: ["camera"] } } as BrowserSession] }, 0).level).toBe("warn");
   });
   test("a lone card lies sideways; two keep the grid", () => {

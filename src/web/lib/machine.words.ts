@@ -100,7 +100,12 @@ export const MACHINE_SAY = words(
     unknownError: "unknown error", partial: " · partial", files: (n: string) => `${n} files`,
     cleanUp: "Clean up", total: (bytes: string) => `Total ${bytes}`,
     // trash
-    trash: "Trash", trashConfirm: (bytes: string) => `Permanently delete ${bytes} from the trash? This can't be undone.`,
+    trash: "Trash",
+    trashConfirm: (bytes: string, profiles: number | null = null) => `Permanently delete ${bytes} from the trash? ${
+      profiles === null ? "This can't be undone."
+      : `Includes ${profiles === 1 ? "1 browser profile with its saved logins" : `${profiles || ""} browser profiles with their saved logins`.trim()}. This cannot be undone.`}`,
+    trashKept: "Browser profiles stay in the Trash.",
+    stale: (min: number) => `Last checked ${min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`} ago; could not refresh`,
     attention: "needs you",
     moved: (when: string, days: number) => `Moved ${when} · deleted in ${days} days`, restore: "Restore", empty: "Empty",
     // cleanup dialog
@@ -144,6 +149,7 @@ export const MACHINE_SAY = words(
     restored: (items: string) => `Restored ${items}.`, keptWhy: (why: string) => `kept in the trash (${why})`,
     nothingRestored: (items: string, why: string) => `Nothing restored: ${items} ${why}.`,
     restoredKept: (done: string, items: string, why: string) => `Restored ${done}; ${items} ${why}.`,
+    renamed: (from: string, to: string) => `${from} is back in use, so the old one came back as ${to}.`,
     // apps
     suggested: "Suggested", didntQuit: "Didn't quit", show: "Show", quit: "Quit", forceQuit: "Force quit",
     showName: (name: string) => `Show ${name}`, forceName: (name: string) => `Force quit ${name}`,
@@ -180,7 +186,11 @@ export const MACHINE_SAY = words(
     scanning: "Memindai…", scanned: (when) => `Dipindai ${when}`, disk: "Pemakaian disk", rescan: "Pindai lagi",
     unknownError: "error tidak diketahui", partial: " · belum lengkap", files: (n) => `${n} file`,
     cleanUp: "Bersihkan", total: (bytes) => `Total ${bytes}`,
-    trash: "Trash", trashConfirm: (bytes) => `Hapus permanen ${bytes} dari Trash? Ini tidak bisa dibatalkan.`,
+    trash: "Trash",
+    trashConfirm: (bytes, profiles = null) => `Hapus permanen ${bytes} dari Trash? ${
+      profiles === null ? "" : `Termasuk ${profiles ? `${profiles} ` : ""}profil browser beserta login yang tersimpan. `}Ini tidak bisa dibatalkan.`,
+    trashKept: "Profil browser tetap ada di Trash.",
+    stale: (min) => `Terakhir diperiksa ${min < 60 ? `${min} menit` : `${Math.floor(min / 60)} jam`} lalu; tidak bisa diperbarui`,
     attention: "perlu diperiksa",
     moved: (when, days) => `Dipindahkan ${when} · dihapus ${days} hari lagi`, restore: "Pulihkan", empty: "Kosongkan",
     itemText: {
@@ -222,6 +232,7 @@ export const MACHINE_SAY = words(
     restored: (items) => `${items} dipulihkan.`, keptWhy: (why) => `tetap di Trash (${why})`,
     nothingRestored: (items, why) => `Tidak ada yang dipulihkan: ${items} ${why}.`,
     restoredKept: (done, items, why) => `${done} dipulihkan; ${items} ${why}.`,
+    renamed: (from, to) => `${from} sudah dipakai lagi, jadi yang lama kembali sebagai ${to}.`,
     suggested: "Disarankan", didntQuit: "Tidak mau keluar", show: "Tampilkan", quit: "Tutup aplikasi", forceQuit: "Tutup paksa",
     showName: (name) => `Tampilkan ${name}`, forceName: (name) => `Tutup paksa ${name}`,
     apps: "Aplikasi pemakai RAM", notYet: "Belum didukung", room: (bytes, cap) => `${bytes} tersedia, cukup untuk ${cap} helper.`,

@@ -10,7 +10,7 @@ import { ShellChip } from "@/components/shell.chip.tsx";
 import { EndedShellRow } from "@/components/shell.ended.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { WorkerChip } from "@/components/workspace.activity.tsx";
-import { cardCount, countedWords, NothingNow, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Elsewhere, type ElsewhereRow } from "@/components/workspace.dock.elsewhere.tsx";
 import { freeMeta, TeamFaces } from "@/components/workspace.dock.team.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -27,14 +27,14 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    waits: "waits for you", waitsCount: (n: number) => (n === 1 ? "waits for you" : "wait for you"), working: "working", nobody: "Nobody is working",
+    waits: "waits for you", waitsCount: (n: number) => (n === 1 ? "waits for you" : "wait for you"), working: "working", nobody: "Nobody at work",
     doing: (name: string, step: string) => `${name} is ${step}`, waitsName: "Waits for you", workingDot: "Working", list: "Working now", nobodyNow: "Nobody is working right now.",
-    team: "Whole team", count: "working or waiting",
+    team: "Whole team", count: "working",
   },
   {
-    waits: "menunggu Anda", waitsCount: () => "menunggu Anda", working: "bekerja", nobody: "Tidak ada yang bekerja",
+    waits: "menunggu Anda", waitsCount: () => "menunggu Anda", working: "bekerja", nobody: "Sedang sepi",
     doing: (name, step) => `${name}: ${step}`, waitsName: "Menunggu Anda", workingDot: "Bekerja", list: "Sedang berjalan", nobodyNow: "Saat ini tidak ada yang bekerja.",
-    team: "Seluruh tim", count: "bekerja atau menunggu",
+    team: "Seluruh tim", count: "bekerja",
   },
 );
 
@@ -68,9 +68,9 @@ export function nowFacts(r: RunData, waits: readonly WaitingBot[]) {
   return { working, waiting, content: working + waiting > 0 };
 }
 
-/** The closed card in one line: "1 waits for you · 2 working". */
-export const nowMeta = (n: { working: number; waiting: number }, count?: CardCount): string =>
-  [n.waiting ? countedWords(n.waiting, SAY().waitsCount(n.waiting), count) : "", n.working ? countedWords(n.working, SAY().working, count) : ""].filter(Boolean).join(" · ") || SAY().nobody;
+/** The closed card in one line, who works first (the number beside the title): "2 working · 1 waits for you". */
+export const nowMeta = (n: { working: number; waiting: number }): string =>
+  [n.working ? `${n.working} ${SAY().working}` : "", n.waiting ? `${n.waiting} ${SAY().waitsCount(n.waiting)}` : ""].filter(Boolean).join(" · ") || SAY().nobody;
 
 function WaitingRow({ bot: b, topic, hidePaths, onOpen }: { bot: WaitingBot; topic?: Topic; hidePaths?: boolean; onOpen?: (taskId: string) => void }) {
   const body = (
@@ -114,7 +114,7 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
         </p>
       )}
       {visible.length > 0 && (
-        <ul aria-label={t.list}className="flex flex-col gap-2">
+        <ul aria-label={t.list} className="flex flex-col gap-2">
           {visible.map((v) => ("waits" in v ? <li key={v.waits.taskId} className="min-w-0"><WaitingRow bot={v.waits} topic={topicOfRun(r.topics, v.waits.toolUseId, v.waits.taskId)} hidePaths={team?.hidePaths} onOpen={r.onOpenWorker} /></li>
             : "bot" in v ? <li key={v.bot.taskId} className="min-w-0"><WorkerChip bot={v.bot} topic={topicOfRun(r.topics, v.bot.toolUseId, v.bot.taskId)} hidePaths={team?.hidePaths} onOpenWorker={r.onOpenWorker} layout="row" />{slow.has(v.bot.taskId) && <p className="pt-0.5 pl-9 text-xs text-muted-foreground">{slow.get(v.bot.taskId)}</p>}</li>
             : "shell" in v ? <li key={v.shell.taskId}><ShellChip shell={v.shell} info={r.shellInfos.find((i) => i.taskId === v.shell.taskId)} onOpen={r.onOpenShell} layout="row" /></li>
@@ -123,7 +123,7 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
       )}
       {rows.length === 0 && !managerRow(r) && <NothingNow>{t.nobodyNow}</NothingNow>}
       {!panel && <Pager {...paged.pager} label={t.list} />}
-      <ShowMore left={panel ? grown.left : 0} onMore={grown.more} seeAll={team && !panel ? { href: divisionHref(team.team.id), label: t.team } : undefined} />
+      <ShowMore left={panel ? grown.left : 0} onMore={grown.more} />
     </>
   );
 }
@@ -148,14 +148,16 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
   const facts = nowFacts(run, waits);
   const waitsThere = others.filter((r) => r.waits).length;
   const n = { working: facts.working, waiting: facts.waiting + waitsThere };
-  const count = cardCount(n.working + n.waiting, SAY().count, SAY().count,{ warn: n.waiting > 0 });
+  // The number counts who works; who waits is said in words.
+  const count = cardCount(n.working, SAY().count, SAY().count);
   const busy = facts.content || waitsThere > 0;
   const free = freeMeta(team);
   return {
     facts: { content: busy || !!free, still: !busy },
     count,
-    meta: [busy || !free ? nowMeta(n, count) : "", free].filter(Boolean).join(" · "),
+    warn: n.waiting > 0,
+    meta: [busy || !free ? nowMeta(n) : "", free].filter(Boolean).join(" · "),
     head: <Faces names={[...waits, ...run.bots].map((b) => b.name)} />,
-    body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}{picture}{team &&<TeamFaces {...team} />}<Elsewhere rows={others} /></>,
+    body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}{picture}{team && <TeamFaces {...team} seeAll={{ href: divisionHref(team.team.id), label: SAY().team }} />}<Elsewhere rows={others} /></>,
   };
 }

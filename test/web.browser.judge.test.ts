@@ -99,6 +99,16 @@ describe("leftovers", () => {
     expect(idleOwn(two, 3)).toBeUndefined();
     expect(idleOwn([session(), session()], 2)).toBeUndefined();
   });
+  test("watch-only and video browsers take places: room and the way out count them like the server", () => {
+    const mine = session({ startedBy: "owner", control: "owner" } as Partial<BrowserSession>);
+    expect(browserVerdict(facts({ sessions: [mine], cap: 3, seen: 1, video: 1 }), NOW).line).toEndWith("no room for another: close one first");
+    expect(browserVerdict(facts({ cap: 3, seen: 2 }), NOW).line).toBe("Room for 1 more");
+    expect(idleOwn([mine], 2, 1)).toBe(mine);
+  });
+  test("an old list behind a failing refresh gives no verdict", () => {
+    const stale = "Last checked 5 min ago; could not refresh";
+    expect(browserVerdict(facts({ sessions: [session()], stale }), NOW)).toEqual({ level: "unknown", title: stale, line: "" });
+  });
   test("sizes add up, and say when one is unknown", () => {
     expect(leftovers([], NOW)).toEqual({ profiles: [], bytes: 0, bytesKnown: true });
     expect(leftovers([old("a"), old("b", { bytes: null }), profile("c")], NOW)).toMatchObject({ bytes: 100 * MB, bytesKnown: false });
@@ -116,6 +126,12 @@ describe("worth doing", () => {
     expect(browserAdvice(facts({ profiles: [old("a")], sessions: [session({ profile: "a", clone: "c" })] }), NONE, NOW)).toEqual([]);
     expect(browserAdvice(facts({ profiles: [old("a")], sessions: null }), NONE, NOW)).toEqual([]);
     expect(browserAdvice(facts({ profiles: [old("a")] }), new Set(["leftovers"]), NOW)).toEqual([]);
+  });
+  test("leftovers: advice from 10 MB together; below that they only stay in the list", () => {
+    const two = (second: number) => [old("a", { bytes: 4 * MB }), old("b", { bytes: second })];
+    expect(browserAdvice(facts({ profiles: two(6 * MB - 1) }), NONE, NOW)).toEqual([]);
+    expect(browserAdvice(facts({ profiles: two(6 * MB) }), NONE, NOW)).toMatchObject([{ id: "leftovers", names: ["a", "b"] }]);
+    expect(orderProfiles(two(1), [], NOW).leftovers).toHaveLength(2);
   });
   test("leftovers: says only that no login is recorded", () => {
     const why = () => browserAdvice(facts({ profiles: [old("a")] }), NONE, NOW)[0]!.why;

@@ -28,7 +28,7 @@ import { adviceOf, type Advice, type MachineFacts } from "@/lib/machine.judge.ts
 import { SMART_SAY } from "@/lib/machine.smart.words.ts";
 import { previewStop, stopOne, stopProcessText } from "@/lib/machine.stop.ts";
 import { tidyUp, undoTidy, type TidyResult } from "@/lib/machine.tidy.ts";
-import { SCAN_POLL_MS, SYSTEM_POLL_MS, emptyTrash, fmtBytes, killProcs, killSummary, machineError, restoreBatch, restoreSummary, startScan, stopAllText, stopText, usePoll, type ProcsView } from "@/lib/machine.ts";
+import { SCAN_POLL_MS, SYSTEM_POLL_MS, emptyTrash, fmtBytes, killProcs, killSummary, machineError, restoreBatch, restoreSummary, staleLine, startScan, stopAllText, stopText, trashScope, usePoll, type ProcsView } from "@/lib/machine.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { runClean, STORAGE_API } from "@/lib/storage.client.ts";
@@ -46,7 +46,7 @@ const HISTORY_POLL_MS = 60_000;
 const TRASH_DAYS = 7;
 const SECTIONS: readonly string[] = ["memory", "disk", "pictures"] satisfies Section[];
 
-const jump = (section: Section) => document.getElementById(`machine-${section}`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+const jump = (section: Section | "advice") => document.getElementById(`machine-${section}`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
 /** A source that could not be read and has nothing to show instead. */
 const failedOf = (state: { data?: unknown; error?: Error | null }, retry: () => void) =>
@@ -67,7 +67,7 @@ export function MachinePage() {
   const [historyTick, bumpHistory] = usePoll(HISTORY_POLL_MS);
   const sys = useApi<SystemView>("/api/machine/system", {}, sysTick);
   const procs = useApi<ProcsView>("/api/machine/processes", {}, sysTick);
-  const apps: { data?: AppsView; error?: Error | null } = useApps(appsTick);
+  const apps: { data?: AppsView; error?: Error | null; okAt?: number } = useApps(appsTick);
   const usage = useApi<UsageView>("/api/machine/usage", {}, usageTick);
   const trash = useApi<TrashView>("/api/machine/trash", {}, trashTick);
   const history = useApi<MachineHistory>("/api/machine/history", {}, historyTick);
@@ -117,9 +117,11 @@ export function MachinePage() {
     const r = await runClean(days, scope);
     return `${h.picturesGone(r.removed.files, fmtBytes(r.removed.bytes))}${r.keptReferenced > 0 ? ` ${h.picturesKept(r.keptReferenced)}` : ""}`;
   };
-  const emptyBatch = (batch: string, id = "") => {
-    const bytes = batch === "all" ? trash.data?.totalBytes : trash.data?.batches.find((b) => b.id === batch)?.bytes;
-    setAsk({ id, title: batch === "all" ? t.emptyTrashQuestion : t.deleteBatchQuestion, body: t.trashConfirm(fmtBytes(bytes ?? 0)), label: batch === "all" ? h.emptyTrashAsk : t.deleteBatch, run: async () => { await emptyTrash(batch); return t.trashEmptied; } });
+  // `keepProfiles` is the advice's press: it leaves the browser profiles (saved logins) where they are.
+  const emptyBatch = (batch: string, id = "", keepProfiles = false) => {
+    const scope = trashScope(trash.data, batch, keepProfiles);
+    const kept = scope.kept ? ` ${t.trashKept}` : "";
+    setAsk({ id, title: batch === "all" ? t.emptyTrashQuestion : t.deleteBatchQuestion, body: `${t.trashConfirm(fmtBytes(scope.bytes), scope.profiles)}${kept}`, label: batch === "all" ? h.emptyTrashAsk : t.deleteBatch, run: async () => { await emptyTrash(batch, keepProfiles); return `${t.trashEmptied}${kept}`; } });
   };
   const tidy = (a: Advice) => void act(async () => {
     const result = await tidyUp(a.items ?? []);
@@ -134,13 +136,14 @@ export function MachinePage() {
     else if (a.app) (close.ignored.has(a.app.asn) ? close.askForce : close.askClose)(a.app);
     else if (a.id === "tidy") tidy(a);
     else if (a.id === "deleted-pictures") emptyPictures(a.gainBytes, a.id);
-    else if (a.id === "empty-trash") emptyBatch("all", a.id);
+    else if (a.id === "empty-trash") emptyBatch("all", a.id, true);
   };
   const confirmAsk = () => { const a = ask; setAsk(null); if (a) void act(a.run, a.id); };
 
   const facts: MachineFacts = {
     sys: sys.data ?? null, procs: procs.data ? procs.data.procs ?? [] : null, apps: apps.data ?? null,
     usage: usage.data ?? null, trash: trash.data ?? null, pictures: storage.data ?? null,
+    stale: staleLine([sys, procs, apps], now),
   };
   const advice = adviceOf(facts, readDismissed(DISMISS_KEY, now));
   const settled = [procs, apps, usage, storage].every((s) => s.data !== undefined || Boolean(s.error));

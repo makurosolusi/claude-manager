@@ -23,6 +23,8 @@ export const SMART_SAY = words(
     cpuWait: "New helpers wait until it calms down.",
     diskWarn: "The disk is filling up", diskBad: "The disk is almost full",
     diskLeft: (free: string) => `${free} left.`,
+    diskOursSmall: (size: string) => `Claude and claude-manager use only ${size} of it; the rest is other files on this computer.`,
+    diskOurs: (size: string) => `Claude and claude-manager use ${size} of it.`,
     unread: { memory: "Could not read the memory", cpu: "Could not read the processor", disk: "Could not read the disk" },
     unreadLine: "The rest of this page still works.",
     // suggestions
@@ -100,6 +102,8 @@ export const SMART_SAY = words(
     cpuWait: "Helper baru menunggu sampai lebih tenang.",
     diskWarn: "Disk mulai penuh", diskBad: "Disk hampir penuh",
     diskLeft: (free) => `Tersisa ${free}.`,
+    diskOursSmall: (size) => `Claude dan claude-manager hanya memakai ${size} darinya; sisanya file lain di komputer ini.`,
+    diskOurs: (size) => `Claude dan claude-manager memakai ${size} darinya.`,
     unread: { memory: "RAM tidak bisa dibaca", cpu: "Prosesor tidak bisa dibaca", disk: "Disk tidak bisa dibaca" },
     unreadLine: "Bagian lain halaman ini tetap bisa dipakai.",
     frees: (bytes) => `mengosongkan ${bytes}`,

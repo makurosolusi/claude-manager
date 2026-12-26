@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ChangedFile, ChangeEntry } from "../src/host/shadow.types.ts";
 import { ExpandedBody } from "../src/web/components/dock.expanded.body.tsx";
+import { beside } from "../src/web/components/workspace.dock.cards.tsx";
 import { imagesCount, imagesMeta, MadeFiles } from "../src/web/components/workspace.dock.images.tsx";
 import { madeFiles } from "../src/web/lib/made.files.ts";
 
@@ -26,7 +27,7 @@ test("the card's one line: the newest file's name, else how many pictures, else 
   const page = { managerId: "m1", n: 2, more: false };
   expect(imagesMeta(page, "m1", made)).toBe("report.html");
   expect(imagesMeta(page, "m1")).toBe("2 pictures");
-  expect(imagesMeta(page, "m1", [], imagesCount(page, "m1"))).toBe("pictures");
+  expect(beside(imagesMeta(page, "m1"), imagesCount(page, "m1"))).toBe("pictures");
   expect(imagesMeta({ ...page, n: 20, more: true }, "m1")).toBe("20+ pictures");
   expect(imagesMeta(page, "m2")).toBe("Nothing yet");
   expect(imagesMeta(null, "m1")).toBe("Nothing yet");

@@ -119,10 +119,10 @@ async function restore(batch: string): Promise<RestoreResult> {
   });
 }
 
-/** Deletes one batch or all of them, for good. */
-async function empty(batch: string | "all"): Promise<TrashView> {
+/** Deletes one batch or all of them, for good. `keep`: "all" leaves the batches of that item alone. */
+async function empty(batch: string | "all", keep?: TrashItemId): Promise<TrashView> {
   return underLock(async () => {
-    const dirs = batch === "all" ? (await batches()).map((b) => b.dir) : [await batchDir(batch)];
+    const dirs = batch === "all" ? (await batches()).filter((b) => b.item !== keep).map((b) => b.dir) : [await batchDir(batch)];
     for (const d of dirs) await rm(d, { recursive: true, force: true });
     return view();
   });

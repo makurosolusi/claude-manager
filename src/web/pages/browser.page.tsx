@@ -25,6 +25,7 @@ import { GOOGLE_HOME } from "@/lib/browser.address.ts";
 import { browserAdvice, browserVerdict, idleOwn, profileChoices, recentCards, startPlaces } from "@/lib/browser.judge.ts";
 import { PROFILES, SESSIONS, trashProfiles, useBrowserData, type Outcome } from "@/lib/browser.page.data.ts";
 import { readRecentUrls } from "@/lib/browser.recent.ts";
+import { staleLine } from "@/lib/machine.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { browserName, sessionsOf, stageMode, type BrowserError, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { liveCallName } from "@/lib/browser.who.ts";
@@ -36,6 +37,8 @@ import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
 import { words } from "../../lang/lang.ts";
 
 const DISMISS_KEY = "cm-browser-dismissed";
+/** Recent pages and Profiles side by side on a wide page; a box with nothing beside it takes the whole row. */
+export const BOXES = "grid grid-cols-1 items-start gap-4 @5xl:grid-cols-2 [&>:only-child]:col-span-full";
 
 /** A refusal gets the page banner, unless the open stage, a session just ended or a detected browser's card covers it. */
 export function showsBanner(error: BrowserError | null, staged: boolean, endedId: string | null): error is BrowserError {
@@ -174,13 +177,15 @@ export function BrowserPage() {
   const sessionsFailed = fetched.error && pushed === null ? fetched.error : null;
   const loadingSessions = fetched.loading && pushed === null;
   // The cap is full: the way out is only ever one of the owner's own browsers.
-  const idle = idleOwn(sessions, facts.cap);
+  const idle = idleOwn(sessions, facts.cap, seen.length + (facts.video ?? 0));
+  // A connected feed keeps the list current whatever the reads do.
+  const stale = connected ? null : staleLine([fetched], now);
 
   const t = SAY();
   const goTab = (next: BrowserTab) => { location.hash = hashHref("/browser", next === "history" ? { tab: next } : {}); };
   return (
     <div className="@container flex flex-col gap-4">
-      <PageHeader title={t.title} icon={Globe} description={<VerdictLine verdict={browserVerdict({ ...facts, seen: seen.length }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
+      <PageHeader title={t.title} icon={Globe} description={<VerdictLine verdict={browserVerdict({ ...facts, seen: seen.length, stale }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
         tabs={<Tabs items={BROWSER_TABS} value={tab} onChange={goTab} label={t.views} idBase="browser" />} />
       {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.action}>{notice.text}</Toast>}
       {!connected && pushed !== null && <p role="status" className="text-xs text-muted-foreground">{t.reconnecting}</p>}
@@ -206,7 +211,7 @@ export function BrowserPage() {
           <ShowMore left={left} onMore={more} />
           <BrowserAdviceList advice={browserAdvice(facts, readDismissed(DISMISS_KEY, now), now)} profiles={profileList} readOnly={readOnly} busy={busy} onTrash={trash}
             onDismiss={(id) => { dismiss(DISMISS_KEY, id, Date.now()); setDismissals((n) => n + 1); }} />
-          <div className="grid grid-cols-1 items-start gap-4 @5xl:grid-cols-2">
+          <div className={BOXES}>
             <RecentCards cards={cards} readOnly={readOnly} busy={busy} onRetry={reload} onOpen={(c) => void start({ profile: c.profile, url: c.url })} />
             {profiles.error && profiles.data === undefined
               ? <LoadError what={t.profiles} message={profiles.error.message} onRetry={reload} />

@@ -5,7 +5,8 @@ import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserGrid, BrowserTile } from "../src/web/components/browser.tile.tsx";
 import { ShowMore, showMoreSlice, SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
-import { showsBanner } from "../src/web/pages/browser.page.tsx";
+import { BOXES, showsBanner } from "../src/web/pages/browser.page.tsx";
+import { RecentCards } from "../src/web/components/browser.recent.cards.tsx";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
 import { LoginDialog } from "../src/web/components/browser.new.tsx";
 import { ownerSession, session } from "./web.browser.view.test.ts";
@@ -158,6 +159,10 @@ describe("profiles panel", () => {
     expect(html).not.toContain("Move to Trash");
     expect(html).toContain("Show its history");
   });
+  test("one profile takes the full width; two or more get two columns in a wide box", () => {
+    expect(panel([p])).not.toContain("@5xl:grid-cols-2");
+    expect(panel([p, { ...p, name: "shop" }])).toContain("@5xl:grid-cols-2");
+  });
   test("search from nine profiles up, by name and note", () => {
     const nine = Array.from({ length: 9 }, (_, i) => ({ ...p, name: `p${i}`, note: i === 3 ? "Shop admin" : "" }));
     expect(panel(nine)).toContain("Search profiles");
@@ -169,6 +174,16 @@ describe("profiles panel", () => {
     expect(html).toContain("No profiles yet");
     expect(html).not.toContain("claude-manager");
     expect(html).not.toContain("`");
+  });
+});
+
+describe("recent pages and profiles", () => {
+  test("a box alone takes the whole row; two share it", () => {
+    const beside = (cards: []) => renderToStaticMarkup(
+      <div className={BOXES}><RecentCards cards={cards} readOnly={false} busy={false} onOpen={noop} onRetry={noop} /><section>profiles</section></div>);
+    // No history: the recent box renders nothing, so Profiles is the only child and spans both columns.
+    expect(beside([])).toBe(`<div class="${BOXES.replaceAll("&", "&amp;").replaceAll(">", "&gt;")}"><section>profiles</section></div>`);
+    expect(BOXES).toContain("@5xl:grid-cols-2 [&>:only-child]:col-span-full");
   });
 });
 

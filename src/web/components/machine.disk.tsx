@@ -213,7 +213,8 @@ export function TrashLine(props: TrashProps) {
 function Checked({ usage, scanning, readOnly, busy, now, onScan }: { usage: UsageView; scanning: boolean; readOnly: boolean; busy: boolean; now: number; onScan: () => void }) {
   const t = DISK_SAY();
   return (
-    <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
+    // The negative margin keeps the button from making this header taller than the Memory card's.
+    <span className="-my-1 flex items-center gap-1.5 text-xs text-muted-foreground max-sm:-my-3 pointer-coarse:-my-3">
       {scanning
         ? <span role="status">{t.checking}</span>
         : usage.scannedAt && <time dateTime={usage.scannedAt} title={fmtTime(usage.scannedAt, now)}>{t.checked(fmtRelative(usage.scannedAt, now))}</time>}

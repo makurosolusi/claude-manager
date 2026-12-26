@@ -9,6 +9,7 @@ import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { leftovers, orderProfiles, profileLine, type ProfileView } from "@/lib/browser.judge.ts";
 import { deleteBlock, type BrowserSession } from "@/lib/browser.view.ts";
+import { cn } from "@/lib/cn.ts";
 import type { ManagerFields } from "@/lib/browser.who.ts";
 import { fmtBytes } from "@/lib/machine.ts";
 import { privacyHidden } from "@/lib/privacy.ts";
@@ -104,12 +105,13 @@ export function BrowserProfiles(props: BrowserProfilesProps) {
   const found = searching ? searchProfiles([...order.main, ...order.leftovers], query) : order.main;
   const size = leftovers(order.leftovers, now);
   const list = (items: readonly ProfileView[]): ReactNode => (
-    <ul className="flex flex-col divide-y">
+    // Two columns in a wide box, unless there is only one profile; the last row then has no rule under either of its two.
+    <ul className={cn("grid grid-cols-1 divide-y", items.length > 1 && "@5xl:grid-cols-2 @5xl:gap-x-8 @5xl:[&>li:nth-last-child(2):nth-child(odd)]:border-b-0")}>
       {items.map((p) => <Row key={p.name} {...props} profile={p} onSites={setSites} />)}
     </ul>
   );
   return (
-    <div className="min-w-0">
+    <div className="@container min-w-0">
       <Panel title={t.title} count={profiles.length || undefined}>
         {profiles.length >= SEARCH_FROM && <Input type="search" value={query} onChange={(e) => setQuery(e.target.value)} aria-label={t.search} placeholder={t.search} className="max-sm:min-h-11" />}
         {profiles.length === 0 ? <Empty>{t.empty}</Empty>

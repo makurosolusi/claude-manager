@@ -6,6 +6,8 @@ import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
 import { VideoBody } from "@/components/video.widget.tsx";
 import { SITES } from "@/lib/break.site.ts";
 import { useVideo } from "@/lib/video.widget.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
+import { taskNumber } from "@/lib/tasks.smart.ts";
 import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
 import { browserCard, HerePicture, useBrowserList } from "@/components/workspace.dock.browser.tsx";
 import { useManagerNames } from "@/components/notes.author.tsx";
@@ -55,8 +57,8 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const others = useElsewhere(!off("now"), run.managerId);
   const cards: Record<DockCardId, CardView> = {
     video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
-    // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
-    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board} onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
+    // Work in progress is news also while the chat runs: Working now says who, this says which tasks.
+    work: { facts: { content: !!work && work.waiting + work.doing.length > 0 }, count: workCount(board), meta: workMeta(board), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board} onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
     requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch),
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
@@ -70,8 +72,11 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
     learning: useLearningCard(!off("learning")),
   };
   const waits = waitingBots(team);
+  // A stuck task Needs you already asks about is not counted again.
+  const asked = new Set(useNeeds().view?.items.map((i) => i.taskId));
+  const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
   return {
-    cards, prefs, brief: needs.brief,
+    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck,
     working: nowFacts(run, waits).working,
     /** How many wait for him as Working now sees it, here and in other chats. */
     waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,

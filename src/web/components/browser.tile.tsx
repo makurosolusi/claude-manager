@@ -138,7 +138,7 @@ export interface BrowserGridProps {
   connected?: boolean;
   stageId: string | null;
   onOpen: (id: string) => void;
-  /** Opens the New browser form. */
+  /** Puts the cursor in the address bar. */
   onNew: () => void;
   now?: number;
   onEnd?: (s: BrowserSession) => void;

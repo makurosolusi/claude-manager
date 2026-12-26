@@ -21,7 +21,7 @@ const SAY = words(
     startup: (share: string) => `uses ${share} of its startup budget`, noStartup: (unknown: string) => `startup use ${unknown}`,
     archived: (n: number) => `${n} archived`, tidied: (n: number) => `${n} tidied this fortnight`,
     brain: (notes: number, startup: string, kept: string) => `${plural(notes, "note")}, ${startup}${kept ? ` (${kept})` : ""}`,
-    meta: (n: number) => `${n} learned`, filling: "Fills in as you work", trend: (rose: boolean, trend: "better" | "worse") => `${rose ? "up" : "down"}, ${trend}`,
+    meta: (n: number) => `${n} learned`, filling: "Nothing yet", trend: (rose: boolean, trend: "better" | "worse") => `${rose ? "up" : "down"}, ${trend}`,
     list: "How the manager is learning", see: "See what the manager remembers", load: "load the learning numbers", loading: "Loading…",
   },
   {
@@ -32,7 +32,7 @@ const SAY = words(
     startup: (share) => `memakai ${share} dari jatah awalnya`, noStartup: (unknown) => `pemakaian awal ${unknown}`,
     archived: (n) => `${fmtInt(n)} diarsipkan`, tidied: (n) => `${fmtInt(n)} dirapikan dalam 2 minggu ini`,
     brain: (notes, startup, kept) => `${fmtInt(notes)} catatan, ${startup}${kept ? ` (${kept})` : ""}`,
-    meta: (n) => `${fmtInt(n)} dipelajari`, filling: "Terisi saat Anda bekerja", trend: (rose, trend) => `${rose ? "naik" : "turun"}, ${trend === "better" ? "membaik" : "memburuk"}`,
+    meta: (n) => `${fmtInt(n)} dipelajari`, filling: "Belum ada", trend: (rose, trend) => `${rose ? "naik" : "turun"}, ${trend === "better" ? "membaik" : "memburuk"}`,
     list: "Cara manager belajar", see: "Lihat yang diingat manager", load: "memuat angka pembelajaran", loading: "Memuat…",
   },
 );

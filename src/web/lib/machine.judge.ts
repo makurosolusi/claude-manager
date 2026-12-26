@@ -5,19 +5,22 @@ import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
 import { suggestLine } from "./machine.apps.ts";
 import { SMART_SAY } from "./machine.smart.words.ts";
-import { fmtBytes, groupProcs, pctOf } from "./machine.ts";
+import { fmtBytes, groupProcs, pctOf, trashScope } from "./machine.ts";
 import { MACHINE_SAY } from "./machine.words.ts";
 import { deletedTotals } from "./storage.totals.ts";
 
 export type Level = "good" | "warn" | "bad" | "unknown";
 export interface Gauge { id: "memory" | "cpu" | "disk"; level: Level; word: string; figure: string; pct: number | null }
-export interface Verdict { level: Level; title: string; line: string }
+/** `go` is what the button beside the headline opens; none when there is nothing to open. */
+export interface Verdict { level: Level; title: string; line: string; go?: "advice" | "disk" }
 export type AdviceId = "leftovers" | `app:${string}` | "tidy" | "deleted-pictures" | "empty-trash";
 export interface Advice { id: AdviceId; tone: ToneKey; name: string; why: string; gainBytes: number; gainText: string; action: string;
   app?: AppRow; procs?: ProcRow[]; items?: CleanupId[] }
 export interface Share { id: "managers" | "self" | "sessions" | "apps" | "system" | "free"; label: string; bytes: number; pct: number }
 export interface DiskPart { id: string; name: string; about: string; bytes: number; rows: UsageRow[]; reclaimBytes: number; cleanup: CleanupId | null }
-export interface MachineFacts { sys: SystemView | null; procs: ProcRow[] | null; apps: AppsView | null; usage: UsageView | null; trash: TrashView | null; pictures: StorageSummary | null }
+export interface MachineFacts { sys: SystemView | null; procs: ProcRow[] | null; apps: AppsView | null; usage: UsageView | null; trash: TrashView | null; pictures: StorageSummary | null;
+  /** Set when refreshes fail and the readings are too old to judge (machine.ts `staleLine`). */
+  stale?: string | null }
 export interface DiskShare { id: "ours" | "rest" | "free"; label: string; bytes: number; pct: number }
 export interface DiskVolume { mount: string; totalBytes: number; shares: DiskShare[] }
 export interface LinePoint { at: number; value: number | null }
@@ -110,9 +113,23 @@ export function hardest(f: MachineFacts): { name: string; cpu: number }[] {
 }
 
 const isMemoryRemedy = (a: Advice) => a.id === "leftovers" || a.id.startsWith("app:");
+const isDiskRemedy = (a: Advice) => a.id === "tidy" || a.id === "deleted-pictures" || a.id === "empty-trash";
+
+/** What is left on the fullest volume, and how little of it is ours once a scan says so. */
+function diskLine(f: MachineFacts): string {
+  const t = SMART_SAY();
+  const d = fullestDisk(f.sys)!;
+  const left = t.diskLeft(fmtBytes(d.freeBytes));
+  const shares = diskShares(f.sys, f.usage, f.pictures)?.find((v) => v.mount === d.mount)?.shares;
+  if (!shares) return left;
+  const bytes = (id: DiskShare["id"]) => shares.find((s) => s.id === id)!.bytes;
+  const say = bytes("ours") < bytes("rest") ? t.diskOursSmall : t.diskOurs;
+  return `${left} ${say(fmtBytes(bytes("ours")))}`;
+}
 
 export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
   const t = SMART_SAY();
+  if (f.stale) return { level: "unknown", title: f.stale, line: "" };
   // A processor that this system can't report is not a failed reading.
   const all = gauges(f).filter((g) => !(g.id === "cpu" && f.sys?.platform === "other"));
   // Order of the plan's table breaks a tie: memory, processor, disk (the sort is stable).
@@ -126,13 +143,14 @@ export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
   }
   if (worst.id === "memory") {
     const top = advice.find(isMemoryRemedy);
-    return { level, title: level === "bad" ? t.memoryBad : t.memoryWarn, line: top ? t.adviceLine(top.name, top.gainText) : t.helpersWait };
+    return { level, title: level === "bad" ? t.memoryBad : t.memoryWarn, line: top ? t.adviceLine(top.name, top.gainText) : t.helpersWait, go: top && "advice" };
   }
   if (worst.id === "cpu") {
     const who = hardest(f)[0]?.name;
-    return { level, title: t.cpuTitle, line: who ? t.cpuWho(who) : t.cpuWait };
+    return { level, title: t.cpuTitle, line: who ? t.cpuWho(who) : t.cpuWait, go: advice.some((a) => a.id === "leftovers") ? "advice" : undefined };
   }
-  return { level, title: level === "bad" ? t.diskBad : t.diskWarn, line: t.diskLeft(fmtBytes(fullestDisk(f.sys)!.freeBytes)) };
+  const top = advice.find(isDiskRemedy);
+  return { level, title: level === "bad" ? t.diskBad : t.diskWarn, line: top ? t.adviceLine(top.name, top.gainText) : diskLine(f), go: top ? "advice" : "disk" };
 }
 
 type Found = Omit<Advice, "tone" | "gainText"> & { gainText?: string; remedies: Gauge["id"][] };
@@ -174,11 +192,15 @@ function diskAdvice(f: MachineFacts, diskWarns: boolean): Found[] {
   const deleted = f.pictures ? deletedTotals(f.pictures).bytes : 0;
   if (deleted >= PICTURES_MIN_BYTES || (diskWarns && deleted > 0))
     found.push({ id: "deleted-pictures", name: t.picturesName, why: t.picturesWhy, gainBytes: deleted, action: t.deleteForGood, remedies: ["disk"] });
-  const trash = f.trash?.totalBytes ?? 0;
+  // One press must never delete saved logins: browser profiles are neither counted nor emptied here.
+  const trash = trashScope(f.trash, "all", true).bytes;
   if (diskWarns && trash >= TRASH_MIN_BYTES)
     found.push({ id: "empty-trash", name: t.trashName, why: t.trashWhy, gainBytes: trash, action: t.emptyTrash, remedies: ["disk"] });
   return found;
 }
+
+/** The order of the tones a suggestion takes; a remedy of a fuller gauge leads. */
+const URGENCY: Partial<Record<ToneKey, number>> & { danger: number; warning: number; info: number } = { danger: 2, warning: 1, info: 0 };
 
 export function adviceOf(f: MachineFacts, dismissed: ReadonlySet<string>): Advice[] {
   const levels = new Map(gauges(f).map((g) => [g.id, g.level]));
@@ -190,7 +212,7 @@ export function adviceOf(f: MachineFacts, dismissed: ReadonlySet<string>): Advic
       const tone: ToneKey = hit === "bad" ? "danger" : hit === "warn" ? "warning" : "info";
       return { ...a, tone, gainText: a.gainText ?? SMART_SAY().frees(fmtBytes(a.gainBytes)) };
     })
-    .sort((a, b) => Number(a.tone === "info") - Number(b.tone === "info") || b.gainBytes - a.gainBytes)
+    .sort((a, b) => URGENCY[b.tone] - URGENCY[a.tone] || b.gainBytes - a.gainBytes)
     .slice(0, MAX_ADVICE);
 }
 

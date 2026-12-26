@@ -1,9 +1,11 @@
+import { PROFILE_TRASH_ITEM, restoreProfiles } from "../browser/browser.profiles.trash.ts";
 import { maskHome } from "../machine/disk.walk.ts";
+import { BATCH_ID } from "../machine/trash.manifest.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import type { MachineDeps, ProjectsDep } from "./machine.api.ts";
 import { HttpError } from "./filter.params.ts";
 import { isCleanupId } from "../machine/cleanup.catalog.ts";
-import type { KillResult, KillTarget } from "./machine.types.ts";
+import type { KillResult, KillTarget, RestoreResult } from "./machine.types.ts";
 import { fail, trim } from "./policy.api.ts";
 import { checkWrite, MAX_BODY_BYTES, readCapped, type WriteSession } from "./write.guard.ts";
 
@@ -72,6 +74,13 @@ function refreshed<T>(deps: MachineDeps, ctx: ProjectsDep, result: T): T {
   return result;
 }
 
+/** A batch of browser profiles goes back through the profile restore (profiles lock, free name when taken); it takes both locks itself. */
+async function restore(batch: string, deps: MachineDeps): Promise<RestoreResult> {
+  if (BATCH_ID.exec(batch)?.[1] !== PROFILE_TRASH_ITEM) return deps.trash.restore(batch);
+  const out = await restoreProfiles(batch);
+  return { ...(await deps.trash.view()), restored: out.restored.length, kept: out.kept.length, skipped: out.skipped ?? [], renamed: out.renamed };
+}
+
 async function dispatch(path: string, body: Record<string, unknown>, deps: MachineDeps, ctx: ProjectsDep): Promise<unknown> {
   if (path === P.scan) return deps.usage.start(ctx.projects);
   if (path === P.preview) {
@@ -84,7 +93,7 @@ async function dispatch(path: string, body: Record<string, unknown>, deps: Machi
     needConfirm(body, `POST ${P.run}`);
     return refreshed(deps, ctx, await deps.run(id(body.planId, "planId"), ctx));
   }
-  if (path === P.restore) return refreshed(deps, ctx, await deps.trash.restore(id(body.batch, "batch")));
+  if (path === P.restore) return refreshed(deps, ctx, await restore(id(body.batch, "batch"), deps));
   if (path === P.kill) {
     needConfirm(body, `POST ${P.kill}`);
     const list = targets(body.targets);
@@ -102,7 +111,8 @@ async function dispatch(path: string, body: Record<string, unknown>, deps: Machi
   }
   // DELETE /trash: the only irreversible action
   needConfirm(body, `DELETE ${P.trash}`);
-  return refreshed(deps, ctx, await deps.trash.empty(body.batch === "all" ? "all" : id(body.batch, "batch")));
+  const keep = body.keepProfiles === true ? PROFILE_TRASH_ITEM : undefined;
+  return refreshed(deps, ctx, await deps.trash.empty(body.batch === "all" ? "all" : id(body.batch, "batch"), keep));
 }
 
 /** POST/DELETE under /api/machine; the Host guard ran in dashboard.api.ts, checkWrite runs here. */

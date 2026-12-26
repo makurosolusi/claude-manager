@@ -1,6 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement, type ComponentType } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
+import { forgetReads } from "../src/web/lib/api.client.ts";
 import type { Board } from "../src/board/board.types.ts";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
@@ -97,9 +101,26 @@ test("at zero there is no badge, no card and no number", async () => {
 });
 
 describe("All clear is said only when it is known", () => {
+  // Drawn in a page, not to a string: calm needs the reminders read, which a server render never does.
   test("a fresh, whole, empty list says so", async () => {
     await shows(view());
-    expect(dock()).toContain("All calm");
+    const restore = installTinyDom();
+    const real = globalThis.fetch;
+    forgetReads();
+    globalThis.fetch = ((url: string) => (String(url).includes("reminders") ? Promise.resolve(Response.json({ items: [] })) : new Promise<Response>(() => {}))) as unknown as typeof fetch;
+    const box = tinyBox();
+    const root = createRoot(box);
+    try {
+      flushSync(() => root.render(createElement(ChatDock, { docked: true, ...quiet })));
+      await Bun.sleep(50);
+      expect(markupOf(box)).toContain("All calm");
+    } finally {
+      flushSync(() => root.unmount());
+      await Bun.sleep(20); // React's own scheduled work needs the page
+      globalThis.fetch = real;
+      restore();
+      forgetReads();
+    }
   });
   test("a task of the team, or one step waiting, never makes it a lie: something waits", async () => {
     await shows(view({ items: three.slice(0, 1) }));
