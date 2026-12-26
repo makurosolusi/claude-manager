@@ -6,6 +6,7 @@ import { walkSize } from "../machine/disk.walk.ts";
 import { BATCH_ID, checkEntry, readManifest, writeManifest, type Manifest, type ManifestEntry } from "../machine/trash.manifest.ts";
 import { restoreFromManifest } from "../machine/trash.restore.ts";
 import { moveToTrash, trashDir, underLock, type MoveEntry } from "../machine/trash.store.ts";
+import { PROFILE_TRASH_ITEM } from "../server/machine.types.ts";
 import { PROFILE_NAME_RE, profileDir } from "./browser.paths.ts";
 import { forgetProfilePermissions } from "./browser.permissions.ts";
 import { inUse, META_FILE, readBack, readStore, withProfilesLock, writeStore } from "./browser.profiles.ts";
@@ -15,7 +16,7 @@ import { VIDEO_PROFILE } from "./browser.types.ts";
 // Deleting a profile = moving it into the app's trash (7 days, restorable here or on the Machine page), never for good.
 // Both directions hold the machine lock and then the profiles lock, always in that order.
 
-export const PROFILE_TRASH_ITEM = "browser-profiles";
+export { PROFILE_TRASH_ITEM };
 export const NO_SUCH_PROFILE = "no such profile";
 export const PROFILE_IN_USE = "in use: close its browser first";
 export const PANEL_PROFILE = "used by the video panel";

@@ -80,7 +80,7 @@ At most five, biggest gain first, but a problem gauge puts its own remedy first.
 | App nobody uses | server `suggest` | Close (existing dialog; Force quit only after an ignored quit) | Show it |
 | Tidy up | the junk areas below hold ≥ 20 MB, or the disk warns and they hold ≥ 1 MB | Tidy up | What goes |
 | Deleted pictures | ≥ 50 MB, or the disk warns | Delete for good (existing confirm) | |
-| Empty the Trash | the disk warns and the trash holds ≥ 50 MB | Empty (existing confirm) | |
+| Empty the Trash | the disk warns and the trash holds ≥ 50 MB, browser profiles not counted | Empty (existing confirm); browser profiles stay | |
 
 **Tidy up** is one press for what only machines wrote: shell snapshots, debug logs, legacy folders, paste cache, session metadata, old plugin versions, forgotten backup copies, crashed writes. It runs preview and run per area and then shows "Moved 340 MB to the Trash · Undo"; Undo restores those batches. It says the truth about space: "The space is free in 7 days, or now with Empty Trash." **Never part of it, and never suggested:** chat history, file history (his undo of edits), plans. Those stay in the Disk list with the existing dialog and age choice. Nothing here ever runs without his press; the daily tidy-up keeps to its own files as today.
 

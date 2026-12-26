@@ -17,7 +17,7 @@ const HISTORY = "/api/browser/history";
 /** Who drives each session: call names, animals and projects for the cards, the History rows and its filters. */
 const MANAGERS = "/api/managers";
 const NO_MANAGERS: ManagersList["managers"] = [];
-/** How often the managers list is re-read while the tab is visible. */
+/** How often the managers and browser lists are re-read while the tab is visible. */
 const MANAGERS_POLL_MS = 30_000;
 const RECENT_LIMIT = 8;
 /** The history read for the last day's suggestions. */
@@ -29,21 +29,23 @@ const readOf = <T,>(state: { data?: unknown; error?: Error | null }, pick: (data
 
 /** Everything the page reads, and the facts the judgement takes. `pushed` is the live list from the hub, when it arrived. */
 export function useBrowserData(tick: number, pushed: BrowserSession[] | null) {
-  const fetched = useApi<{ seen?: unknown; cap?: number }>(SESSIONS, {}, tick);
+  // Re-read on an interval too: a host that comes up later adds the call names the cards would otherwise lack,
+  // and a list that can no longer be refreshed is noticed and dated.
+  const [pollTick] = usePoll(MANAGERS_POLL_MS);
+  const fetched = useApi<{ sessions?: BrowserSession[]; seen?: unknown; cap?: number }>(SESSIONS, {}, tick + pollTick);
   const profiles = useApi<{ profiles: ProfileView[] }>(PROFILES, {}, tick);
   const recent = useApi<{ recent: RecentPage[]; places: UsedPlace[] }>(RECENT, { limit: RECENT_LIMIT }, tick);
   // Fixed at the first render: a moving `from` would be a new read every second.
   const [dayStart] = useState(() => Date.now() - DAY_MS);
   const history = useApi<{ sessions: HistorySession[] }>(HISTORY, { from: dayStart, limit: DAY_LIMIT }, tick);
-  // Re-read on an interval too: a host that comes up later adds the call names the cards would otherwise lack.
-  const [managersTick] = usePoll(MANAGERS_POLL_MS);
-  const managers = useApi<ManagersList>(MANAGERS, {}, tick + managersTick).data?.managers ?? NO_MANAGERS;
+  const managers = useApi<ManagersList>(MANAGERS, {}, tick + pollTick).data?.managers ?? NO_MANAGERS;
   const facts: BrowserFacts = {
     sessions: pushed ?? readOf(fetched, sessionsOf),
     profiles: readOf(profiles, (d: { profiles: ProfileView[] }) => d.profiles),
     recent: readOf(recent, (d: { recent: RecentPage[] }) => d.recent),
     history: readOf(history, (d: { sessions: HistorySession[] }) => d.sessions),
     managers, cap: fetched.data?.cap ?? null,
+    video: (fetched.data?.sessions ?? []).filter((s) => s.video).length,
   };
   return { fetched, profiles, places: recent.data?.places ?? [], managers, facts };
 }

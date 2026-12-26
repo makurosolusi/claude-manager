@@ -25,6 +25,7 @@ import { GOOGLE_HOME } from "@/lib/browser.address.ts";
 import { browserAdvice, browserVerdict, idleOwn, profileChoices, recentCards, startPlaces } from "@/lib/browser.judge.ts";
 import { PROFILES, SESSIONS, trashProfiles, useBrowserData, type Outcome } from "@/lib/browser.page.data.ts";
 import { readRecentUrls } from "@/lib/browser.recent.ts";
+import { staleLine } from "@/lib/machine.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { browserName, sessionsOf, stageMode, type BrowserError, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { liveCallName } from "@/lib/browser.who.ts";
@@ -176,13 +177,15 @@ export function BrowserPage() {
   const sessionsFailed = fetched.error && pushed === null ? fetched.error : null;
   const loadingSessions = fetched.loading && pushed === null;
   // The cap is full: the way out is only ever one of the owner's own browsers.
-  const idle = idleOwn(sessions, facts.cap);
+  const idle = idleOwn(sessions, facts.cap, seen.length + (facts.video ?? 0));
+  // A connected feed keeps the list current whatever the reads do.
+  const stale = connected ? null : staleLine([fetched], now);
 
   const t = SAY();
   const goTab = (next: BrowserTab) => { location.hash = hashHref("/browser", next === "history" ? { tab: next } : {}); };
   return (
     <div className="@container flex flex-col gap-4">
-      <PageHeader title={t.title} icon={Globe} description={<VerdictLine verdict={browserVerdict({ ...facts, seen: seen.length }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
+      <PageHeader title={t.title} icon={Globe} description={<VerdictLine verdict={browserVerdict({ ...facts, seen: seen.length, stale }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
         tabs={<Tabs items={BROWSER_TABS} value={tab} onChange={goTab} label={t.views} idBase="browser" />} />
       {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.action}>{notice.text}</Toast>}
       {!connected && pushed !== null && <p role="status" className="text-xs text-muted-foreground">{t.reconnecting}</p>}

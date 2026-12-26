@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { KILLABLE, type CleanupId, type CleanupPreview, type CleanupResult, type KillResult, type ProcRow, type RestoreResult, type TrashView, type UsageView } from "../../server/machine.types.ts";
+import { KILLABLE, PROFILE_TRASH_ITEM, type CleanupId, type CleanupPreview, type CleanupResult, type KillResult, type ProcRow, type RestoreResult, type TrashView, type UsageView } from "../../server/machine.types.ts";
 import type { MachineResponse } from "../../server/machine.api.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { fmtDuration, fmtFixed } from "./format.ts";
@@ -41,6 +41,28 @@ export const pctOf = (part: number, total: number): number => (total > 0 ? Math.
 
 /** Whole days left until `iso`, never below 0. */
 export const daysLeft = (iso: string, now: number): number => Math.max(0, Math.ceil((Date.parse(iso) - now) / MS_PER_DAY));
+
+/** A failed refresh stays silent until the last good read is this old. */
+export const STALE_AFTER_MS = 2 * 60_000;
+
+/** What to say instead of a verdict when a failing read's data is too old to judge; null while it is still good. */
+export function staleLine(reads: readonly { error?: unknown; okAt?: number }[], now: number): string | null {
+  const last = reads.flatMap((r) => (r.error && r.okAt !== undefined ? [r.okAt] : []));
+  const age = last.length ? now - Math.min(...last) : 0;
+  return age > STALE_AFTER_MS ? MACHINE_SAY().stale(Math.floor(age / 60_000)) : null;
+}
+
+/**
+ * What deleting `batch` ("all" or one id) covers. `profiles`: how many browser profiles go with it, null when none do.
+ * With `keepProfiles` their batches stay: `bytes` leaves them out and `kept` says that some stayed.
+ */
+export function trashScope(view: TrashView | null | undefined, batch: string, keepProfiles = false): { bytes: number; profiles: number | null; kept: boolean } {
+  const inScope = (view?.batches ?? []).filter((b) => batch === "all" || b.id === batch);
+  const logins = inScope.filter((b) => b.item === PROFILE_TRASH_ITEM);
+  const total = (batch === "all" ? view?.totalBytes : inScope[0]?.bytes) ?? 0;
+  if (keepProfiles) return { bytes: total - logins.reduce((n, b) => n + b.bytes, 0), profiles: null, kept: logins.length > 0 };
+  return { bytes: total, profiles: logins.length ? logins.reduce((n, b) => n + b.count, 0) : null, kept: false };
+}
 
 export interface ProcGroups { cm: ProcRow[]; managers: ProcRow[]; sessions: ProcRow[]; leftovers: ProcRow[]; zombies: ProcRow[] }
 
@@ -119,7 +141,8 @@ export const previewCleanup = (item: CleanupId, older: string) => sendJson<Clean
 export const runCleanup = (planId: string) => sendJson<CleanupResult>("POST", `${BASE}/cleanup/run`, { planId, confirm: true }, ANY);
 export const startScan = () => sendJson<UsageView>("POST", `${BASE}/scan`, {}, ANY);
 export const restoreBatch = (batch: string) => sendJson<RestoreResult>("POST", `${BASE}/trash/restore`, { batch }, ANY);
-export const emptyTrash = (batch: string) => sendJson<TrashView>("DELETE", `${BASE}/trash`, { batch, confirm: true }, ANY);
+export const emptyTrash = (batch: string, keepProfiles = false) =>
+  sendJson<TrashView>("DELETE", `${BASE}/trash`, { batch, confirm: true, ...(keepProfiles && { keepProfiles }) }, ANY);
 export const killProcs = (rows: readonly ProcRow[]) =>
   sendJson<KillResult[]>("POST", `${BASE}/kill`, { targets: rows.map((p) => ({ pid: p.pid, startedAt: p.startedAt })), confirm: true }, ANY);
 

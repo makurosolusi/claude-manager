@@ -5,7 +5,7 @@ import type { ToneKey } from "./color.tokens.ts";
 import { fmtDuration } from "./format.ts";
 import { suggestLine } from "./machine.apps.ts";
 import { SMART_SAY } from "./machine.smart.words.ts";
-import { fmtBytes, groupProcs, pctOf } from "./machine.ts";
+import { fmtBytes, groupProcs, pctOf, trashScope } from "./machine.ts";
 import { MACHINE_SAY } from "./machine.words.ts";
 import { deletedTotals } from "./storage.totals.ts";
 
@@ -18,7 +18,9 @@ export interface Advice { id: AdviceId; tone: ToneKey; name: string; why: string
   app?: AppRow; procs?: ProcRow[]; items?: CleanupId[] }
 export interface Share { id: "managers" | "self" | "sessions" | "apps" | "system" | "free"; label: string; bytes: number; pct: number }
 export interface DiskPart { id: string; name: string; about: string; bytes: number; rows: UsageRow[]; reclaimBytes: number; cleanup: CleanupId | null }
-export interface MachineFacts { sys: SystemView | null; procs: ProcRow[] | null; apps: AppsView | null; usage: UsageView | null; trash: TrashView | null; pictures: StorageSummary | null }
+export interface MachineFacts { sys: SystemView | null; procs: ProcRow[] | null; apps: AppsView | null; usage: UsageView | null; trash: TrashView | null; pictures: StorageSummary | null;
+  /** Set when refreshes fail and the readings are too old to judge (machine.ts `staleLine`). */
+  stale?: string | null }
 export interface DiskShare { id: "ours" | "rest" | "free"; label: string; bytes: number; pct: number }
 export interface DiskVolume { mount: string; totalBytes: number; shares: DiskShare[] }
 export interface LinePoint { at: number; value: number | null }
@@ -127,6 +129,7 @@ function diskLine(f: MachineFacts): string {
 
 export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
   const t = SMART_SAY();
+  if (f.stale) return { level: "unknown", title: f.stale, line: "" };
   // A processor that this system can't report is not a failed reading.
   const all = gauges(f).filter((g) => !(g.id === "cpu" && f.sys?.platform === "other"));
   // Order of the plan's table breaks a tie: memory, processor, disk (the sort is stable).
@@ -189,7 +192,8 @@ function diskAdvice(f: MachineFacts, diskWarns: boolean): Found[] {
   const deleted = f.pictures ? deletedTotals(f.pictures).bytes : 0;
   if (deleted >= PICTURES_MIN_BYTES || (diskWarns && deleted > 0))
     found.push({ id: "deleted-pictures", name: t.picturesName, why: t.picturesWhy, gainBytes: deleted, action: t.deleteForGood, remedies: ["disk"] });
-  const trash = f.trash?.totalBytes ?? 0;
+  // One press must never delete saved logins: browser profiles are neither counted nor emptied here.
+  const trash = trashScope(f.trash, "all", true).bytes;
   if (diskWarns && trash >= TRASH_MIN_BYTES)
     found.push({ id: "empty-trash", name: t.trashName, why: t.trashWhy, gainBytes: trash, action: t.emptyTrash, remedies: ["disk"] });
   return found;

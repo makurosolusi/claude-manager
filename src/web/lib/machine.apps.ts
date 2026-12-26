@@ -28,12 +28,12 @@ export async function getApps(signal?: AbortSignal): Promise<AppsView> {
 
 /** The apps view, re-read whenever `tick` changes; a refresh keeps the old data on screen. */
 export function useApps(tick: number): ApiState<AppsView> {
-  const [state, setState] = useState<{ data: AppsView | undefined; error: Error | undefined }>({ data: undefined, error: undefined });
+  const [state, setState] = useState<{ data: AppsView | undefined; error: Error | undefined; okAt?: number }>({ data: undefined, error: undefined });
   useEffect(() => {
     const ctrl = new AbortController();
     getApps(ctrl.signal).then(
-      (data) => setState({ data, error: undefined }),
-      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ data: s.data, error: error instanceof Error ? error : new Error(String(error)) })); },
+      (data) => setState({ data, error: undefined, okAt: Date.now() }),
+      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ ...s, error: error instanceof Error ? error : new Error(String(error)) })); },
     );
     return () => ctrl.abort();
   }, [tick]);

@@ -4,6 +4,8 @@ import type { StorageSummary } from "../src/attachments/storage.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { AppRow, AppsView, LoadPoint, ProcRow, SystemView, TrashView, UsageRow, UsageView } from "../src/server/machine.types.ts";
 import { adviceOf, diskParts, diskShares, gauges, historyLine, memoryShares, TIDY_ITEMS, verdict, type MachineFacts } from "../src/web/lib/machine.judge.ts";
+import { STALE_AFTER_MS, staleLine, trashScope } from "../src/web/lib/machine.ts";
+import { MACHINE_SAY } from "../src/web/lib/machine.words.ts";
 
 // test-only fixtures
 const MB = 1024 ** 2;
@@ -149,6 +151,28 @@ describe("advice", () => {
   test("empty Trash: only when the disk warns and it holds 50 MB", () => {
     const at = (bytes: number, used: number) => ids(facts({ sys: sys({ used }), trash: trash(bytes) }));
     expect([at(GB, 50), at(50 * MB - 1, 90), at(50 * MB, 90)]).toEqual([[], [], ["empty-trash"]]);
+  });
+  test("empty Trash never counts browser profiles; the owner's confirm says they are inside", () => {
+    const batch = (item: "plans" | "browser-profiles", bytes: number, count = 1) =>
+      ({ id: item, item, createdAt: "x", expiresAt: "x", count, bytes, restorable: true });
+    const view: TrashView = { batches: [batch("plans", 60 * MB), batch("browser-profiles", GB, 2)], totalBytes: GB + 60 * MB, retentionDays: 7 };
+    const full = sys({ used: 90 });
+    expect(adviceOf(facts({ sys: full, trash: view }), NONE)).toMatchObject([{ id: "empty-trash", gainBytes: 60 * MB }]);
+    expect(ids(facts({ sys: full, trash: { ...view, batches: [batch("browser-profiles", GB, 2)], totalBytes: GB } }))).toEqual([]);
+    expect(trashScope(view, "all", true)).toEqual({ bytes: 60 * MB, profiles: null, kept: true });
+    expect(trashScope(view, "all")).toEqual({ bytes: GB + 60 * MB, profiles: 2, kept: false });
+    expect(trashScope(view, "plans")).toEqual({ bytes: 60 * MB, profiles: null, kept: false });
+    expect(trashScope(view, "browser-profiles").profiles).toBe(2);
+    expect(MACHINE_SAY().trashConfirm("1 GB", 2)).toBe("Permanently delete 1 GB from the trash? Includes 2 browser profiles with their saved logins. This cannot be undone.");
+    expect(MACHINE_SAY().trashConfirm("1 GB", 1)).toContain("Includes 1 browser profile with its saved logins.");
+    expect(MACHINE_SAY().trashConfirm("1 GB", 0)).toContain("Includes browser profiles with their saved logins.");
+    expect(MACHINE_SAY().trashConfirm("1 GB")).toBe("Permanently delete 1 GB from the trash? This can't be undone.");
+  });
+  test("old readings behind a failing refresh give no verdict; a short hiccup stays silent", () => {
+    const failing = (age: number) => [{ error: new Error("down"), okAt: NOW - age }, { okAt: NOW }];
+    expect([staleLine(failing(STALE_AFTER_MS), NOW), staleLine([{ okAt: 0 }], NOW)]).toEqual([null, null]);
+    const stale = staleLine(failing(5 * 60_000), NOW);
+    expect(judge(facts({ stale }))).toEqual({ level: "unknown", title: "Last checked 5 min ago; could not refresh", line: "" });
   });
   test("a warning gauge's remedy leads, then the biggest gain; dismissed ones are left out; five at most", () => {
     const many = Array.from({ length: 6 }, (_, i) => app({ bundleId: `b${i}`, freedBytes: (i + 1) * GB }));

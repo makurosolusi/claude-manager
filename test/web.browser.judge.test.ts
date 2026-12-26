@@ -99,6 +99,16 @@ describe("leftovers", () => {
     expect(idleOwn(two, 3)).toBeUndefined();
     expect(idleOwn([session(), session()], 2)).toBeUndefined();
   });
+  test("watch-only and video browsers take places: room and the way out count them like the server", () => {
+    const mine = session({ startedBy: "owner", control: "owner" } as Partial<BrowserSession>);
+    expect(browserVerdict(facts({ sessions: [mine], cap: 3, seen: 1, video: 1 }), NOW).line).toEndWith("no room for another: close one first");
+    expect(browserVerdict(facts({ cap: 3, seen: 2 }), NOW).line).toBe("Room for 1 more");
+    expect(idleOwn([mine], 2, 1)).toBe(mine);
+  });
+  test("an old list behind a failing refresh gives no verdict", () => {
+    const stale = "Last checked 5 min ago; could not refresh";
+    expect(browserVerdict(facts({ sessions: [session()], stale }), NOW)).toEqual({ level: "unknown", title: stale, line: "" });
+  });
   test("sizes add up, and say when one is unknown", () => {
     expect(leftovers([], NOW)).toEqual({ profiles: [], bytes: 0, bytesKnown: true });
     expect(leftovers([old("a"), old("b", { bytes: null }), profile("c")], NOW)).toMatchObject({ bytes: 100 * MB, bytesKnown: false });

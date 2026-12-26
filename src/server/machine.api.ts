@@ -11,7 +11,7 @@ import type { ApiModule } from "./api.routes.ts";
 import { isMachineWriteRoute, machineError, routeMachineWrite } from "./machine.write.api.ts";
 import { createMachineScanner, type MachineScanner } from "./machine.scanner.ts";
 import { machineHistory } from "./machine.history.ts";
-import type { CleanupId, CleanupPreview, CleanupResult, KillResult, KillTarget, ProcRow, RestoreResult, SystemView, TrashView, UsageView } from "./machine.types.ts";
+import type { CleanupId, CleanupPreview, CleanupResult, KillResult, KillTarget, ProcRow, RestoreResult, SystemView, TrashItemId, TrashView, UsageView } from "./machine.types.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
 import { privateMachine } from "./machine.privacy.ts";
@@ -48,7 +48,7 @@ export interface MachineDeps {
   system: () => Promise<SystemView>;
   processes: MachineScanner;
   usage: { view(projects?: ProjectsDep["projects"]): UsageView; start(projects?: ProjectsDep["projects"]): UsageView };
-  trash: { view(): Promise<TrashView>; restore(batch: string): Promise<RestoreResult>; empty(batch: string): Promise<TrashView> };
+  trash: { view(): Promise<TrashView>; restore(batch: string): Promise<RestoreResult>; empty(batch: string, keep?: TrashItemId): Promise<TrashView> };
   /** `ctx.projects` reads the server's db (retention R needs every known project). */
   preview: (item: CleanupId, olderThanDays: number | undefined, ctx: ProjectsDep) => Promise<CleanupPreview>;
   run: (planId: string, ctx: ProjectsDep) => Promise<CleanupResult>;

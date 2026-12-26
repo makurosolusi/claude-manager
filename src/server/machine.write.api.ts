@@ -111,7 +111,8 @@ async function dispatch(path: string, body: Record<string, unknown>, deps: Machi
   }
   // DELETE /trash: the only irreversible action
   needConfirm(body, `DELETE ${P.trash}`);
-  return refreshed(deps, ctx, await deps.trash.empty(body.batch === "all" ? "all" : id(body.batch, "batch")));
+  const keep = body.keepProfiles === true ? PROFILE_TRASH_ITEM : undefined;
+  return refreshed(deps, ctx, await deps.trash.empty(body.batch === "all" ? "all" : id(body.batch, "batch"), keep));
 }
 
 /** POST/DELETE under /api/machine; the Host guard ran in dashboard.api.ts, checkWrite runs here. */
