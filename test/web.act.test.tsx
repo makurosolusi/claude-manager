@@ -21,14 +21,14 @@ describe("which act", () => {
   test("a tool", () => {
     const of = (names: string[]) => names.map(actOfTool);
     expect(of(["Edit", "Write", "MultiEdit", "NotebookEdit"])).toEqual(["write", "write", "write", "write"]);
-    expect(of(["Read", "Grep", "Glob", "LS"])).toEqual(["look", "look", "look", "look"]);
+    expect(of(["Read", "Grep", "Glob", "LS"])).toEqual(["read", "look", "look", "look"]);
     expect(of(["WebSearch", "WebFetch", "mcp__playwright__browser_click"])).toEqual(["web", "web", "web"]);
     expect(of(["Bash", "TodoWrite", "mcp__db__query"])).toEqual(["run", "run", "run"]);
     expect(of(["Agent", "AskUserQuestion", "ExitPlanMode"])).toEqual(["helpers", "you", "you"]);
     expect(actOfTool(null)).toBe("think");
   });
   test("a mood, mark, bot state and presence", () => {
-    expect([actOfMood("planning"), actOfMood("planning", "Read"), actOfMood("waiting"), actOfMood("stopped"), actOfMood("done")]).toEqual(["think", "look", "helpers", "paused", "done"]);
+    expect([actOfMood("planning"), actOfMood("planning", "Grep"), actOfMood("waiting"), actOfMood("stopped"), actOfMood("done")]).toEqual(["think", "look", "helpers", "paused", "done"]);
     expect([actOfMark("working"), actOfMark("waiting"), actOfMark("failed")]).toEqual(["think", "you", "failed"]);
     expect([actOfBotState("working", "Bash"), actOfBotState("working"), actOfBotState("idle"), actOfBotState("stopped")]).toEqual(["run", "think", "asleep", "paused"]);
     expect([actOfPresence("working"), actOfPresence("waiting"), actOfPresence("idle"), actOfPresence("offline")]).toEqual(["think", "you", "asleep", "asleep"]);
@@ -108,13 +108,30 @@ describe("the helpers waited for", () => {
     expect(h).not.toMatch(/aria-label="[^"]*\d+s/);
     expect(h).toContain('<span aria-hidden="true" class="shrink-0 text-muted-foreground tabular-nums">45s</span>');
   });
-  test("more than four fold into '+2 more', in Indonesian too", () => {
+  test("a row reads task first, then who and the step; without a task the name leads", () => {
+    const h = renderToStaticMarkup(<NowRow {...of([...two, worker("w3", "coder", 10, "", "Read")])} />);
+    expect(h.indexOf(">Fix the save button<")).toBeGreaterThan(-1);
+    expect(h.indexOf(">Fix the save button<")).toBeLessThan(h.indexOf(">Cody · Editing files<"));
+    expect(h).toMatch(/>Cody<\/span><span[^>]*>Reading files</);
+    expect(h).toContain('title="Fix the save button · Editing files"');
+  });
+  test("reading a file and searching wear different badges", () => {
+    expect([actOfTool("Read"), actOfTool("Grep")]).toEqual(["read", "look"]);
+    expect(renderToStaticMarkup(<ActMark act="read" />)).toContain("lucide-file-text");
+    expect(renderToStaticMarkup(<ActMark act="look" />)).not.toContain("lucide-file-text");
+  });
+  test("up to six all show", () => {
+    const h = renderToStaticMarkup(<NowRow {...of([1, 2, 3, 4, 5, 6].map((n) => worker(`w${n}`, "coder", 100 - n, "")))} />);
+    expect(h.match(/<li /g)).toHaveLength(6);
+    expect(h).not.toContain("<button");
+  });
+  test("more than six fold behind 'Show 2 more', in Indonesian too", () => {
     setCurrentLang("id");
-    const many = [1, 2, 3, 4, 5, 6].map((n) => worker(`w${n}`, "coder", 100 - n, ""));
+    const many = [1, 2, 3, 4, 5, 6, 7, 8].map((n) => worker(`w${n}`, "coder", 100 - n, ""));
     const h = renderToStaticMarkup(<NowRow {...of(many)} />);
-    expect(h).toContain("Menunggu 6 helper");
-    expect(h.match(/<li /g)).toHaveLength(4);
-    expect(h).toContain("+2 lagi");
+    expect(h).toContain("Menunggu 8 helper");
+    expect(h.match(/<li /g)).toHaveLength(6);
+    expect(h).toContain("Tampilkan 2 lagi");
     expect(h).toContain('aria-label="Cody, Mengubah file"');
   });
 });

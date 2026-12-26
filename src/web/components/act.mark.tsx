@@ -1,3 +1,4 @@
+import { FileText } from "lucide-react";
 import { useRef, type ReactNode } from "react";
 import { ACT_TONE, actWords, type Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
@@ -13,6 +14,7 @@ const PICTURE: Record<Act, ReactNode> = {
   think: <g fill="currentColor" stroke="none"><circle className="act-dot" cx="3" cy="8.6" r="1.6" /><circle className="act-dot" cx="8" cy="8.6" r="1.6" /><circle className="act-dot" cx="13" cy="8.6" r="1.6" /></g>,
   write: <><path d="M3 13.2h10" opacity=".55" /><g className="act-pen"><path d="M5.2 10.8l.5-2.3 5-5 1.8 1.8-5 5z" fill="currentColor" strokeWidth="1" /></g></>,
   run: <><path d="M3.2 4.8 6.6 8l-3.4 3.2" /><path className="act-cursor" d="M8.6 11.4h4.4" /></>,
+  read: <FileText x="1" y="1" width="14" height="14" strokeWidth="2.6" />,
   look: <g className="act-lens"><circle cx="7" cy="7" r="3.6" /><path d="m9.8 9.8 3.2 3.2" /></g>,
   web: <><circle cx="8" cy="8" r="6" /><g strokeWidth="1.3"><path d="M2.4 6h11.2M2.4 10h11.2" /><ellipse className="act-meridian" cx="8" cy="8" rx="2.8" ry="6" /></g></>,
   helpers: <g className="act-glass"><path d="M4.4 2.8h7.2M4.4 13.2h7.2M5.2 2.8c0 3 2.8 3.6 2.8 5.2 0-1.6 2.8-2.2 2.8-5.2M5.2 13.2c0-3 2.8-3.6 2.8-5.2 0 1.6 2.8 2.2 2.8 5.2" /><path d="M6.6 12.4h2.8L8 10.6z" fill="currentColor" strokeWidth=".8" /></g>,
@@ -33,7 +35,7 @@ export function ActMark({ act, size = 14, alone, className }: { act: Act; size?:
 }
 
 /** Keeps a robot's eyes open at night (sleep.theme.css) while it is busy or waits. */
-const LIVE: Partial<Record<Act, "working" | "waiting">> = { think: "working", write: "working", run: "working", look: "working", web: "working", helpers: "waiting", you: "waiting" };
+const LIVE: Partial<Record<Act, "working" | "waiting">> = { think: "working", write: "working", run: "working", read: "working", look: "working", web: "working", helpers: "waiting", you: "waiting" };
 
 /** A face with the activity as a badge on its lower right corner; without `act` just the face. */
 export function ActFace({ act, size, className, children }: { act?: Act; size: number; className?: string; children: ReactNode }) {
