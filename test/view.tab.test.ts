@@ -100,6 +100,13 @@ test("nothing on the never lists, no secret and no undecided path is written", (
   expect(stored().entries.map((e: { url: string }) => e.url)).toEqual(["/api/roles"]);
 });
 
+test("pages' own names: notes and global memory outlive a reload; inbox, live and other machines' never", () => {
+  for (const name of ["page:notes", "page:notes.roots", "page:notes.open", "page:brain.global"]) expect([name, ruleOf(name)]).toEqual([name, "keep"]);
+  const never = ["page:inbox", "page:inbox.thread", "page:inbox.people", "page:telegram.history", "page:central.overview", "page:home.workers", "page:budget", "page:remotes", "page:work.remotes"];
+  for (const name of never) expect([name, ruleOf(name)]).toEqual([name, "never"]);
+  expect(tabData("page:work.overview", [{ name: "Shop", board: { step: "T-1", stalled: true } }])).toEqual([{ name: "Shop", board: { step: "T-1", stalled: false } }]);
+});
+
 test("nothing old reads as running now", () => {
   const now = new Date().toISOString();
   expect(tabData("/api/live", { items: [{ last_ts: now, live: 3 }] })).toMatchObject({ items: [{ live: 0 }] });
