@@ -7,7 +7,7 @@ import { TelegramChat } from "../src/web/components/telegram.chat.tsx";
 import { TelegramComposer } from "../src/web/components/telegram.composer.tsx";
 import { inboxPartHref } from "../src/web/lib/shell.routes.ts";
 import { LIST_MAX, type ChatMsg } from "../src/web/lib/telegram.history.client.ts";
-import { composerOff, TELEGRAM_SETTINGS_HREF, TgEmpty, tgStatus } from "../src/web/pages/telegram.page.tsx";
+import { TELEGRAM_SETTINGS_HREF, TgEmpty, TgFooter, tgStatus } from "../src/web/pages/telegram.page.tsx";
 
 // test-only fixtures: local-time stamps
 const at = (d: number, h: number, mi = 0) => new Date(2026, 11, d, h, mi).toISOString();
@@ -98,13 +98,22 @@ describe("Telegram chat list", () => {
 });
 
 describe("Telegram states and composer", () => {
-  test("status line and composer reason follow the page", () => {
+  test("the status line follows the page", () => {
     expect(tgStatus(page()).text).toBe("Linked · listening");
     expect(tgStatus(page({ linked: false })).text).toBe("Not linked");
     expect(tgStatus(page({ hostDown: true })).text).toBe("Host stopped");
-    expect(composerOff(page())).toBeNull();
-    expect(composerOff(page({ linked: false }))).toContain("Link Telegram");
-    expect(composerOff(page({ hostDown: true }))).toContain("background service");
+  });
+
+  test("no composer until linked; unlinked with messages, one way to set it up", () => {
+    const footer = (p: TgHistoryPage | null, rows = 0) => html(createElement(TgFooter, { page: p, rows, onSent: noop }));
+    expect(footer(page())).toContain("<textarea");
+    expect(footer(null)).toBe("");
+    expect(footer(page({ linked: false }))).toBe("");
+    expect(footer(page({ linked: false, hostDown: true }), 3)).toBe("");
+    const kept = footer(page({ linked: false }), 3);
+    expect(kept).not.toContain("<textarea");
+    expect(kept).toContain("Set up Telegram");
+    expect(empty(page({ linked: false }), { rows: 3 })).toBe(""); // the messages stay readable
   });
 
   test("each empty state has its one action", () => {
