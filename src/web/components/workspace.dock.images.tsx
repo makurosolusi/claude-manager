@@ -90,7 +90,7 @@ export function useImagesCard(on: boolean, files: ImagesData | undefined, prefs:
     const { managerId } = files!;
     const { items, next } = await call<{ items: AttachmentItem[]; next: string | null }>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}`);
     return { managerId, n: items.length, more: next !== null };
-  }, { on: on && !!files, ms: 0, key: `${version}:${files?.managerId}:${String(files?.refresh)}` });
+  }, { on: on && !!files, ms: 0, key: files?.managerId, stamp: `${version}:${String(files?.refresh)}`, name: "card:images" });
   const pictures = (read.data?.n ?? 0) > 0;
   const made = files?.made?.length ?? 0;
   const some = pictures || made > 0;

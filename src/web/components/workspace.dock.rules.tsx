@@ -36,7 +36,7 @@ export function RulesView({ rules }: { rules: readonly OwnRule[] }) {
 /** Read when This chat is opened (`on`): the rules this chat's manager gets at its start, only the ones the owner approved. */
 export function RulesLine({ chat, on }: { chat?: string; on: boolean }) {
   const ask = on && !!chat;
-  const read = useDockRead(() => getJson<{ rules?: OwnRule[] }>("/api/habits/rules", { chat }).then((r) => r.rules ?? []), { on: ask, ms: 0, key: chat });
+  const read = useDockRead(() => getJson<{ rules?: OwnRule[] }>("/api/habits/rules", { chat }).then((r) => r.rules ?? []), { on: ask, ms: 0, key: chat, name: "card:rules" });
   if (!ask) return null;
   if (read.fail) return read.fail.offline ? null : <p role="alert" title={read.fail.message} className="text-xs text-tone-danger-fg">{SAY().failed}</p>;
   return <RulesView rules={read.data ?? []} />;

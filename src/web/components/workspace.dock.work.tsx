@@ -23,6 +23,8 @@ import { pickTask } from "@/lib/companion.focus.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { useNow } from "@/lib/now.ts";
 import { finishedIds } from "@/lib/overview.suggest.ts";
+import { useHeld } from "@/lib/held.use.ts";
+import { heldName } from "@/lib/workspace.dock.read.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
 import { setStatus } from "@/lib/tasks.client.ts";
@@ -99,7 +101,10 @@ interface WorkBodyProps {
 }
 
 export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, search }: WorkBodyProps) {
-  const [filter, setFilter] = useState<TaskSection | null>(null);
+  // Per chat, and over a reload: the chip he picked stays picked.
+  const chosen = useHeld<TaskSection | null>(heldName("ui:work.filter", board?.managerId ?? ""));
+  const filter = chosen.data ?? null;
+  const setFilter = chosen.hold;
   // The state a task had when he moved it: its button stays away until the board shows another.
   const [acting, setActing] = useState<Record<string, Step["state"]>>({});
   const [notice, setNotice] = useState<ReturnType<typeof nextNotice> | null>(null);

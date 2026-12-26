@@ -216,7 +216,7 @@ export const readSince = () => getJson<{ view?: SinceView | null }>(SINCE_PATH).
 
 /** What happened while he was away. The host keeps one absence for all his devices, so what he saw on one is seen on the others. A page that may not write cannot say he saw it, and shows none. */
 export function useSinceCard(on: boolean, readOnly: boolean): CardView {
-  const read = useDockRead(readSince, { on: on && !readOnly, ms: SINCE_POLL_MS });
+  const read = useDockRead(readSince, { on: on && !readOnly, ms: SINCE_POLL_MS, name: "card:since" });
   /** The one he has seen and still reads: the host gives it as a seen one now. */
   const [reading, setReading] = useState<SinceView | null>(null);
   const [done, setDone] = useState<number | null>(null);

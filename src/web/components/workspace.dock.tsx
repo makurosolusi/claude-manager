@@ -6,6 +6,7 @@ import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
 import { DockTile } from "@/components/workspace.dock.tile.tsx";
 import { NeedsListedTile } from "@/components/workspace.dock.needs.tile.tsx";
 import { CardControls, CardMenu, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
+import { useKeptBlocks } from "@/components/workspace.dock.kept.ts";
 import { mineCard } from "@/components/workspace.dock.mine.tsx";
 import { Headline } from "@/components/workspace.dock.headline.tsx";
 import { SessionLine } from "@/components/workspace.dock.session.tsx";
@@ -21,6 +22,7 @@ import { OverviewHeader } from "@/components/workspace.dock.customize.tsx";
 import { cn } from "@/lib/cn.ts";
 import { DOCK_PAIR } from "@/lib/workspace.dock.order.ts";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import { placeOf, serverGone, spans, weightOf, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
@@ -71,7 +73,9 @@ export const ServerGone = ({ since }: { since: number | null }) => (
 function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean; box: RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [opened, setOpened] = useState(readOpenTiles);
-  const [expanded, setExpanded] = useState<DockCardId | null>(null);
+  const layer = useHeld<DockCardId | null>("ui:dock.expanded");
+  const expanded = layer.data ?? null;
+  const setExpanded = layer.hold;
   // The card just hidden from its menu, while Undo is offered.
   const [hid, setHid] = useState<{ text: string; ids: DockCardId[]; kept: DockCardId[] } | null>(null);
   const closeHid = useCallback(() => setHid(null), []);
@@ -97,7 +101,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }, [video.asked, hidden, collapsed, show]);
   const available = order.filter((id) => (id !== "files" || !!data.files) && (id !== "video" || !!video.site));
   const visible = available.filter((id) => !hidden.includes(id));
-  const { cards, prefs, brief, due, reminders, stuck, working, waiting: waits } = useCards(data, (id) => !visible.includes(id), docked, !opened.includes("browser"));
+  const { cards, prefs, journeys, brief, due, reminders, stuck, working, waiting: waits } = useCards(data, (id) => !visible.includes(id), docked, !opened.includes("browser"));
   // The expanded layer's own search, apart from the card's behind it.
   const bigSearch = useCardSearch(expanded === "work" ? FIND_WORDS().tasks : FIND_WORDS().requests);
   const bigSearched = expanded === "requests" ? !!data.root : expanded === "work" && !!data.board?.steps.length;
@@ -108,7 +112,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const parts = (id: DockCardId): DockCardId[] => (id === lead && partner ? [id, partner] : [id]);
   const list = visible.filter((id) => id !== partner);
   const views = new Map<DockCardId, CardView>(list.map((id) => [id, DOCK_PAIR.includes(id)
-    ? mineCard(visible.includes("work") ? cards.work : undefined, visible.includes("requests") ? { ...cards.requests, journeys: data.board?.journeys } : undefined)
+    ? mineCard(visible.includes("work") ? cards.work : undefined, visible.includes("requests") ? { ...cards.requests, journeys } : undefined)
     : cards[id]]));
   const view = (id: DockCardId) => views.get(id)!;
   const titleOf = (id: DockCardId) => (id === lead && partner ? t.mine : titles[id]);
@@ -118,7 +122,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   // On Central the rail's "Today" says and lists what waits (central.today.tsx): the same question is asked once.
   const inRail = useContext(RailVerdict);
   const listed = (id: DockCardId) => inRail && id === "needs" && brief.count > 0;
-  const blocks = wanted.filter((id) => !listed(id) && weightOf(id, view(id).facts) === "block");
+  const { was, note } = useKeptBlocks(data.run.managerId);
+  const blocks = wanted.filter((id) => !listed(id) && weightOf(id, view(id).facts, was.includes(id)) === "block");
+  useEffect(() => note(list.map((id) => ({ id, facts: view(id).facts, block: blocks.includes(id) }))));
   const keep = [...kept, "video" as const, ...(partner && kept.includes(partner) ? [lead!] : [])];
   const { shown: settled, waiting, join } = useSettled(box, blocks, keep, !visible.some((id) => cards[id].facts.loading));
   const shown = list.filter((id) => settled.includes(id) && !listed(id));
@@ -140,8 +146,8 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const full = spans(tiles.map((id) => ({ id, wide: !listed(id) && isOpen(id) })));
   /** A tile's one live fact: never "nothing" while that is not known. */
   const fact = (id: DockCardId): string | undefined => {
-    const { facts, meta, count } = view(id);
-    if (facts.loading) return undefined;
+    const { facts, meta, count, unread } = view(id);
+    if (facts.loading) return unread;
     if (facts.fail && (!facts.fail.offline || !facts.content)) return t.unknown;
     return meta || (count && count.n > 0 ? `${countText(count)} ${count.n === 1 ? count.one : count.many}` : t.nothing);
   };
@@ -163,7 +169,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   };
   const states = Object.fromEntries(visible.map((id) => {
     const on = id === partner ? lead! : id;
-    return [id, widgetState(drawn.includes(on) && placeOf(cards[id].facts, id !== "needs" || kept.includes(id)) === "card", waiting.includes(on), cards[id].facts.loading)];
+    return [id, widgetState(drawn.includes(on) && placeOf(cards[id].facts, id !== "needs" || kept.includes(id)) === "card", waiting.includes(on), cards[id].facts.loading || cards[id].facts.unread)];
   }));
   // Nothing to speak of at all: no card has something to show, nothing was spent, no step on the board.
   const empty = !available.some((id) => cards[id].facts.content && !cards[id].facts.still) && !((data.session.costUsd ?? 0) > 0) && !data.board?.steps.length && !brief.foot;
@@ -191,14 +197,14 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
         <div className="grid grid-cols-1 gap-2 @min-[19rem]:grid-cols-2">
           {shown.map((id) => (
             <DockCard key={id} id={id} title={titleOf(id)} count={view(id).count} meta={view(id).meta} head={view(id).head} tool={view(id).tool} menu={menu(id)} anchor={parts(id)[1]}
-              collapsed={!isOpen(id)} onToggle={toggle} reorder={reorderFor(id, shown)}>{view(id).body}</DockCard>
+              collapsed={!isOpen(id)} onToggle={toggle} reorder={reorderFor(id, shown)} chat={data.run.managerId} unread={view(id).facts.unread}>{view(id).body}</DockCard>
           ))}
           {tiles.map((id) => {
             if (listed(id)) return <NeedsListedTile key={id} title={titleOf(id)} count={brief.count} wide={full.has(id)} controls={<CardControls><span className={cn("flex items-center gap-1", ON_HOVER)}>{menu(id)}</span></CardControls>} />;
             const open = isOpen(id);
             const tool = open ? view(id).tool : undefined;
             return (
-              <DockTile key={id} id={id} title={titleOf(id)} head={view(id).head} fact={fact(id)} warn={view(id).warn ?? view(id).count?.warn} open={open} wide={full.has(id)} onToggle={toggle} anchor={parts(id)[1]}
+              <DockTile key={id} id={id} title={titleOf(id)} head={view(id).head} fact={fact(id)} warn={view(id).warn ?? view(id).count?.warn} open={open} wide={full.has(id)} onToggle={toggle} anchor={parts(id)[1]} pending={view(id).facts.loading}
                 controls={<CardControls><span className={cn("flex items-center gap-1", !open && ON_HOVER)}>{tool}{menu(id)}</span></CardControls>}>
                 {view(id).body}
               </DockTile>

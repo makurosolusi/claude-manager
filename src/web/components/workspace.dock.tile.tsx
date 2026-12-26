@@ -5,6 +5,8 @@ import { dockCardDomId, TitleRow } from "@/components/workspace.dock.cards.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useHeld } from "@/lib/held.use.ts";
+import { heldName } from "@/lib/workspace.dock.read.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { flyFrom } from "@/lib/move.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
@@ -24,11 +26,19 @@ export interface TileProps {
   controls?: ReactNode;
   /** A second card drawn inside this one keeps its DOM id. */
   anchor?: DockCardId;
+  /** Nothing was read yet: the tile is held as tall as it was, so nothing below it jumps. */
+  pending?: boolean;
   children: ReactNode;
 }
 
-export function DockTile({ id, title, head, fact, warn, open, wide, onToggle, controls, anchor, children }: TileProps) {
+export function DockTile({ id, title, head, fact, warn, open, wide, onToggle, controls, anchor, pending, children }: TileProps) {
   const slot = useRef<HTMLDivElement>(null);
+  const height = useHeld<number>(heldName("ui:card.height", id));
+  const keepHeight = height.hold;
+  useLayoutEffect(() => {
+    const now = slot.current?.offsetHeight;
+    if (!pending && now) keepHeight(now);
+  });
   /** Where it stood when he pressed it. */
   const from = useRef<DOMRect | null>(null);
   useLayoutEffect(() => {
@@ -40,7 +50,7 @@ export function DockTile({ id, title, head, fact, warn, open, wide, onToggle, co
   }, [open, wide]);
   const Icon = ICONS[id];
   return (
-    <div ref={slot} data-widget={id} className={cn("group/slot relative min-w-0", wide && "col-span-full")}>
+    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn("group/slot relative min-w-0", wide && "col-span-full")}>
       <details id={dockCardDomId(id)} open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onToggle(id, e.currentTarget.open); }} className="group/card h-full rounded-lg bg-muted/40">
         <summary onClick={() => { from.current = slot.current?.getBoundingClientRect() ?? null; }}
           // Closed, it fills the slot, so the two tiles of a row are equally tall.

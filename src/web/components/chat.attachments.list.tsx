@@ -17,8 +17,10 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { useImagesVersion } from "@/lib/attachments.deleted.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { gridColumns, useElementWidth,type FilesPrefsApi } from "@/lib/files.view.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { restoreFocus } from "@/lib/lightbox.keys.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
+import { heldName } from "@/lib/workspace.dock.read.ts";
 
 export { senderOf } from "@/components/files.cells.tsx";
 
@@ -29,13 +31,15 @@ interface Listed extends Page { of: Chat; error: string | null; loading: boolean
 
 const readPage = (managerId: string, before: string | null) =>
   call<Page>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}${before === null ? "" : `&before=${encodeURIComponent(before)}`}`);
-const newChat = (id: string): Chat => ({ id, items: [], next: null, queue: Promise.resolve(), turn: 0, older: false });
-const unread = (of: Chat): Listed => ({ of, items: [], next: null, error: null, loading: true });
+const newChat = (id: string, kept: Page | undefined): Chat => ({ id, items: kept?.items ?? [], next: kept?.next ?? null, queue: Promise.resolve(), turn: 0, older: false });
+/** Until the first read: the pictures kept from the last one, else loading. */
+const unread = (of: Chat): Listed => ({ of, items: of.items, next: of.next, error: null, loading: !of.items.length });
 
 /** The chat's stored images, newest first; read again whenever `refresh` changes (a new message or tool result, a delete). */
 export function useChatAttachments(managerId: string, refresh: unknown) {
+  const { data: kept, restored, hold } = useHeld<Page>(heldName("card:pictures", managerId));
   const current = useRef<Chat | null>(null);
-  if (current.current?.id !== managerId) current.current = newChat(managerId);
+  if (current.current?.id !== managerId) current.current = newChat(managerId, kept);
   const chat = current.current;
   const [state, setState] = useState<Listed>(() => unread(chat));
   const view = state.of === chat ? state : unread(chat);
@@ -50,6 +54,7 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
       do {
         if (!live()) return;
         const r: Page = await readPage(chat.id, next);
+        if (next === null && live()) hold(r);
         items.push(...r.items);
         next = r.next;
       } while (next !== null && items.length < chat.items.length);
@@ -58,7 +63,7 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
       patch({ items, next, error: null, moreError: null, loading: false });
     }).catch((e: unknown) => { if (live()) patch({ error: whyOf(e), loading: false }); });
     return () => { chat.turn++; };
-  }, [chat, refresh]);
+  }, [chat, refresh, hold]);
   /** Reads older pages until `want` are loaded (else one page); answers with how many are, also after a failure. */
   const more = (want?: number): Promise<number> | undefined => {
     if (view.next === null || chat.older) return; // older ones are on their way: a second ask adds nothing
@@ -80,7 +85,7 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
     chat.queue = run;
     return run;
   };
-  return { ...view, more };
+  return { ...view, more, restored };
 }
 
 /** The Files card's refresh key: the chat's own signal plus the tab's images version. */
@@ -130,7 +135,13 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   // The image the viewer was opened on, by its key (the viewer then follows the image it shows, whatever the list does).
   const [open, setOpen] = useState<string | null>(null);
   const opener = useRef<string | null>(null);
-  const [measure, width] = useElementWidth();
+  const [measure, measured] = useElementWidth();
+  // The first draw has no width yet: it takes the card's last one, so the grid keeps its columns.
+  const { data: lastWidth, hold: holdWidth } = useHeld<number>(layer ? null : "ui:pictures.width");
+  useEffect(() => { if (measured > 0) holdWidth(measured); }, [measured, holdWidth]);
+  const width = measured || (lastWidth ?? 0);
+  // From before a reload: shown, but nothing is deleted by it.
+  const busy = flow.busy || a.restored;
   // The card pages: two rows of tiles, at most five pictures.
   const paged = usePager(a.items, prefs.view === "grid" ? Math.min(SHOW_MORE_WIDGET, 2 * gridColumns(width, prefs.size)) : SHOW_MORE_WIDGET);
   const visible = layer ? grown.visible : paged.visible;
@@ -156,7 +167,7 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   }, [flow.ask]);
   const show = (it: AttachmentItem) => onLocate && (() => { setOpen(null); layer?.close(); onLocate({ kind: it.kind, uuid: it.uuid }); });
   const rowProps = (it: AttachmentItem) => ({
-    it, canWrite, selecting: sel.on, busy: flow.busy, picked: sel.picked.has(itemKey(it)),
+    it, canWrite, selecting: sel.on, busy, picked: sel.picked.has(itemKey(it)),
     // The grid's hover checkbox starts select mode by itself.
     onToggle: () => { if (!sel.on) sel.start(); sel.toggle(itemKey(it)); },
     onOpen: () => { opener.current = itemKey(it); setOpen(itemKey(it)); }, onDelete: () => ask([it]), onLocate: show(it),
@@ -168,28 +179,28 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
     return (
       <>
         {locate && <Tooltip content={SAY().locate} side="bottom"><button type="button" className={LIGHTBOX_BTN} aria-label={SAY().locate} onClick={locate}><MessageSquareShare aria-hidden className="size-4" /></button></Tooltip>}
-        {canWrite && <Tooltip content={SAY().del} side="bottom"><button type="button" className={LIGHTBOX_BTN} aria-label={SAY().del}onClick={() => { setOpen(null); ask([it]); }}><Trash2 aria-hidden className="size-4" /></button></Tooltip>}
+        {canWrite && !a.restored && <Tooltip content={SAY().del} side="bottom"><button type="button" className={LIGHTBOX_BTN} aria-label={SAY().del}onClick={() => { setOpen(null); ask([it]); }}><Trash2 aria-hidden className="size-4" /></button></Tooltip>}
       </>
     );
   };
   const viewer = open !== null && shown.length > 0 ? <Lightbox images={shown} start={Math.max(0, shown.findIndex((s) => s.id === open))} onClose={() => setOpen(null)} actions={lightboxActions} embedded={layer !== null} /> : null;
   const t = SAY();
   const body = a.loading ? <p className="text-xs text-muted-foreground">{t.loading}</p>
-    : a.error ? <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(a.error)}</p>
+    : a.error && !a.items.length ? <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(a.error)}</p>
     : !a.items.length ? <EmptyState size="compact" icon={ImageIcon} title={t.empty} line={t.emptyLine} />
     : (
       <>
         {/* Size and Select need room: only in the large view, in the drawer (it has no large view), and once a picture is ticked. */}
         {(layer || inDrawer || sel.on) && <div className="flex flex-wrap items-center justify-between gap-2">
           {prefs.view === "grid" ? <SizeToggle size={prefs.size} onChange={prefs.setSize} /> : <span />}
-          {canWrite && <div className="min-w-0 flex-1"><SelectBar on={sel.on} count={sel.picked.size} busy={flow.busy} onStart={sel.start} onAll={() => sel.all(a.items)} onDelete={() => ask(pickedItems(a.items, sel.picked))} onCancel={sel.stop} /></div>}
+          {canWrite && <div className="min-w-0 flex-1"><SelectBar on={sel.on} count={sel.picked.size} busy={busy} onStart={sel.start} onAll={() => sel.all(a.items)} onDelete={() => ask(pickedItems(a.items, sel.picked))} onCancel={sel.stop} /></div>}
         </div>}
         {prefs.view === "grid"
           ? <ul aria-label={t.list} style={{ gridTemplateColumns: `repeat(${gridColumns(width, prefs.size)}, minmax(0, 1fr))` }} className="grid gap-2">{visible.map((it) => <GridCell key={itemKey(it)} {...rowProps(it)} />)}</ul>
           : <ul aria-label={t.list} className="flex flex-col gap-2">{visible.map((it) => <FileRow key={itemKey(it)} {...rowProps(it)} />)}</ul>}
         {!layer && <Pager {...paged.pager} onPage={turn} more={a.next !== null} label={t.list} />}
         {!layer && a.busy && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
-        {a.moreError && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(a.moreError)}</p>}
+        {(a.error ?? a.moreError) && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed((a.error ?? a.moreError)!)}</p>}
         {layer && <ShowMore left={grown.left} onMore={grown.more} />}
         {layer && a.next !== null && <button type="button" onClick={() => void a.more()} className="h-8 rounded-md border text-xs hover:bg-accent max-sm:h-11">{t.older}</button>}
       </>

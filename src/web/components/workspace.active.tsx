@@ -85,7 +85,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     hidePaths,
     // The drawer is modal: it closes before the message box can take the focus.
     onAsk: () => { if (dock.drawerOpen) flushSync(dock.close); data.fold.write(); },
-    run: { topics: board.board?.topics, speaker, live,waiting: waiting > 0, mood: facts.runMood, label: facts.runLabel, shells: facts.shells, shellInfos, ended: facts.endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
+    run: { topics: board.board?.topics, speaker, live,waiting: waiting > 0, unread: workerViews === null, mood: facts.runMood, label: facts.runLabel, shells: facts.shells, shellInfos, ended: facts.endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: leave,
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { leave(); locator.locate(t); },

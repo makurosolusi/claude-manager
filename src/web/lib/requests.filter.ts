@@ -1,7 +1,9 @@
 // Filtering "Your requests" by state: which rows there are, what matches and how many; then reading older pages for the closed ones.
 import type { RequestRow, RequestState } from "../../tasks/requests.types.ts";
+import { heldKey, hold, peek } from "./api.store.ts";
 import { sectionOf } from "./requests.smart.ts";
-import { dayOf, loadOlder, patchRequests, requestsState, type RequestsState } from "./requests.store.ts";
+import { dayOf, loadOlder, patchRequests, queryOf, requestsState, type RequestsState } from "./requests.store.ts";
+import { heldName } from "./workspace.dock.read.ts";
 
 /** In the order of the chips. */
 export const FILTERS = ["all", "open", "waiting", "checking", "working", "stuck", "idle", "held", "done", "cancelled"] as const;
@@ -78,7 +80,17 @@ export async function fillFilter(project: string, filter: SmartFilter): Promise<
   }
 }
 
+const filterName = (project: string): string => heldName("ui:requests.filter", project);
+
 export function chooseFilter(project: string, filter: SmartFilter): void {
   patchRequests(project, { filter });
+  if (!queryOf(project)) hold(filterName(project), filter); // a search ends with the page
   void fillFilter(project, filter);
+}
+
+/** The filter he had picked before a reload; a name this version does not know picks nothing. */
+export function restoreFilter(project: string): void {
+  const kept = peek(heldKey(filterName(project)))?.data;
+  const filter = SMART_FILTERS.find((f) => f === kept);
+  if (filter) patchRequests(project, { filter });
 }

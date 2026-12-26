@@ -72,7 +72,7 @@ const readHidden = (): string => {
 /** `root`: the open chat's project folder. */
 export function TokenSaverLine({ root }: { root: string | undefined }) {
   const canWrite = useWriteStatus().status === "write";
-  const read = useDockRead(() => getJson<{ saver?: Saver | null }>(SAVER_PATH, { project: root! }).then((r) => (r.saver ? { ...r.saver, project: root! } : null)), { on: canWrite && !!root, ms: SAVER_POLL_MS, key: root ?? "" });
+  const read = useDockRead(() => getJson<{ saver?: Saver | null }>(SAVER_PATH, { project: root! }).then((r) => (r.saver ? { ...r.saver, project: root! } : null)), { on: canWrite && !!root, ms: SAVER_POLL_MS, key: root ?? "", name: "card:saver" });
   const [hidden, setHidden] = useState(readHidden);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -98,5 +98,5 @@ export function TokenSaverLine({ root }: { root: string | undefined }) {
       setProblem(COULDNT()(SAY().end, failOf(e).message));
     } finally { setBusy(false); }
   };
-  return <TokenSaverView saver={s} open={open} busy={busy} problem={problem} onWhy={() => setOpen((o) => !o)} onUndo={() => void undo()} onClose={close} />;
+  return <TokenSaverView saver={s} open={open} busy={busy || read.restored} problem={problem} onWhy={() => setOpen((o) => !o)} onUndo={() => void undo()} onClose={close} />;
 }

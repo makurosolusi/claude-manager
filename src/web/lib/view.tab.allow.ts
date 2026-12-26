@@ -77,6 +77,43 @@ export function keptChat(data: unknown): HeldChat | undefined {
   return { rows: kept };
 }
 
+/** Scheme, host and port of a web address; "" for any other. */
+function siteOf(url: unknown): string {
+  try {
+    const { protocol, host } = new URL(String(url));
+    return /^https?:$/.test(protocol) ? `${protocol}//${host}` : "";
+  } catch {
+    return ""; // not an address: nothing to keep
+  }
+}
+
+/** The open browsers by site, title and whose they are: no path, query, task, step or picture, and nobody waits for him. */
+function keptBrowsers(data: unknown): unknown {
+  const { sessions, seen } = (data ?? {}) as { sessions?: Fields[]; seen?: Fields[] };
+  if (!Array.isArray(sessions) || !Array.isArray(seen)) return undefined;
+  const by = (who: unknown) => { const { callerId = null, agent = "" } = (who ?? {}) as Fields; return { callerId, agent }; };
+  return {
+    sessions: sessions.map((s) => ({
+      id: s.id, title: s.title, url: siteOf(s.url), startedBy: s.startedBy, owner: by(s.owner), attached: s.attached ? by(s.attached) : null, chat: s.chat,
+      control: s.control, headed: s.headed, createdAt: s.createdAt, attention: null, lastAction: s.lastAction ? "-" : "", // only that there was one: its line stays as tall
+    })),
+    seen: seen.map((b) => {
+      const { agentType = null, cwd } = (b.starter ?? {}) as Fields;
+      return { id: b.id, kind: b.kind, firstSeen: b.firstSeen, program: b.program, copy: b.copy, canStop: b.canStop, starter: b.starter ? { agentType, cwd: typeof cwd === "string" ? cwd.split("/").filter(Boolean).pop() ?? null : null } : null };
+    }),
+  };
+}
+
+/** A chat's newest pictures by name, size and where they stand in it; of who sent one only whether it was he here, or another device of his. */
+function keptPictures(data: unknown): unknown {
+  const { items, next = null } = (data ?? {}) as { items?: Fields[]; next?: unknown };
+  if (!Array.isArray(items) || !items.every((it) => typeof it?.key === "string" && typeof it.uuid === "string")) return undefined;
+  return {
+    items: items.map(({ key, mime, name, size, missing, uuid, idx, kind, by, at }) => ({ key, mime, name, size, missing, uuid, idx, kind, by: by === "loopback" || by === "owner" || by === "tool" ? by : "device", at })),
+    next,
+  };
+}
+
 /** Not kept, with all below them; `NEVER_OLD` (api.store.ts) is added to these. */
 export const NEVER: readonly string[] = [
   "/api/config", "/api/people-chat", "/api/peers", "/api/telegram", "/api/workspace/files", "/api/workspace/changes/diff",
@@ -109,6 +146,13 @@ const RULES: Readonly<Record<string, TabRule>> = {
   "/api/tools": "keep", "/api/tools/use": "keep", "/api/tools/toolbox": "keep",
   "/api/machine/system": "keep", "/api/machine/usage": "keep", "/api/machine/trash": "keep", "/api/machine/history": "keep", "/api/storage": "keep",
   "/api/claude/projects": "keep", "/api/claude/version": "keep",
+  // The cards beside the chat, by the name they give useDockRead and useHeld.
+  "card:since": "keep", "card:notes": "keep", "card:saver": "keep", "card:suggestion": "keep", "card:rules": "keep", "card:images": "keep",
+  "card:checked": "keep", "card:changes": "keep", "card:archived": "keep", "card:timeline.projects": "keep",
+  "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest, "card:browsers": keptBrowsers, "card:pictures": keptPictures,
+  // Held between pages only: private, running now, or his messages with a helper's steps.
+  "card:people": "never", "card:telegram": "never", "card:managers": "never", "card:now.hints": "never",
+  "card:request.detail": "never", "card:task.messages": "never",
 };
 
 const PATTERNS = Object.keys(RULES).filter((p) => p.includes("*")).map((p) => [new RegExp(`^${p.replaceAll("*", "[^/]+")}$`), RULES[p]!] as const);

@@ -90,7 +90,7 @@ export function historyText(h: TaskHistory): string {
 /** A request's description and his words on it, pictures included; until they are read (or if they cannot be), the card's quote. */
 function HisWords({ t, history }: { t: Task; history: readonly TaskHistory[] }) {
   const hidePaths = usePrivacy();
-  const messages = useDockRead(() => readDetail(t.id), { on: true, ms: 0, key: `${t.id}:${t.updatedAt}` }).data?.messages;
+  const messages = useDockRead(() => readDetail(t.id), { on: true, ms: 0, key: String(t.id), stamp: String(t.updatedAt), name: "card:task.messages" }).data?.messages;
   const same = quoteIsBody(t, history);
   return (
     <>

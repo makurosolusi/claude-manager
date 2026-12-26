@@ -4,6 +4,7 @@ import { Tabs } from "@/components/ui/tabs.tsx";
 import { cardCount, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { fmtInt } from "@/lib/format.ts";
 import { dockTitles } from "@/lib/workspace.layout.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -38,16 +39,17 @@ type TabId = "requests" | "work";
 /** His two lists under tabs; only the chosen one is mounted. */
 function MineTabs({ work, requests, progress }: { work: CardView; requests: CardView; progress?: Journey }) {
   const idBase = useId();
-  const [picked, setPicked] = useState<TabId | null>(null);
+  const chosen = useHeld<TabId>("ui:mine.tab");
+  const [settled, setSettled] = useState<TabId | null>(null);
   const first: TabId = requests.facts.content && !requests.facts.still ? "requests" : "work";
   // Settled once the requests are read, so the tabs do not switch under his pointer later.
-  if (picked === null && !requests.facts.loading) setPicked(first);
-  const active = picked ?? first;
+  if (settled === null && !requests.facts.loading) setSettled(first);
+  const active = chosen.data ?? settled ?? first;
   const part = active === "requests" ? requests : work;
   const titles = dockTitles();
   return (
     <>
-      <Tabs<TabId> label={SAY().list} idBase={idBase} value={active} onChange={setPicked} variant="segment" dense end={part.tool}
+      <Tabs<TabId> label={SAY().list} idBase={idBase} value={active} onChange={chosen.hold} variant="segment" dense end={part.tool}
         items={[{ id: "requests", label: titles.requests, count: requests.count?.n }, { id: "work", label: titles.work, count: work.count?.n }]} />
       {progress && <Progress j={progress} />}
       <div role="tabpanel" id={`${idBase}-panel-${active}`} aria-labelledby={`${idBase}-tab-${active}`} className="flex min-w-0 flex-col gap-2">{part.body}</div>
@@ -78,6 +80,7 @@ export function mineCard(work?: CardView, requests?: RequestsPart): CardView {
       content: parts.some((p) => p.facts.content),
       still: parts.every((p) => !p.facts.content || p.facts.still),
       loading: parts.some((p) => p.facts.loading),
+      unread: parts.some((p) => p.facts.unread),
       fail: failed?.facts.fail ?? null,
       okAt: failed ? failed.facts.okAt : read.length ? Math.min(...read) : null,
     },

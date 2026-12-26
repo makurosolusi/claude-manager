@@ -13,7 +13,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 
 // test-only fixtures
 const seen = (over: Partial<SeenView> = {}): SeenView => ({ id: "b-seen-1", kind: "chrome-debug-port", starter: null, firstSeen: 1000, ...over });
-const state = (s: Partial<BrowserListState>): BrowserListState => ({ list: null, fail: null, okAt: null, seenError: null, reload: async () => {}, feed: null, connected: false, ...s });
+const state = (s: Partial<BrowserListState>): BrowserListState => ({ list: null, fail: null, okAt: null, restored: false, seenError: null, reload: async () => {}, feed: null, connected: false, ...s });
 const card = (s: Partial<BrowserListState>, chat = "c1") => renderToStaticMarkup(createElement(BrowserBody, { state: state(s), chat, nameOf: (id: string) => ({ c1: "robin", c2: "parrot" })[id] }));
 const panel = (s: Partial<BrowserListState>) => renderToStaticMarkup(createElement(BrowserPanelView, { state: state(s) }));
 const owned = (id: string, over: Partial<BrowserSession> = {}) => ({ id, url: "https://example.com", title: `Page ${id}`, startedBy: "agent", owner: { callerId: "c1", agent: "manager", task: "" }, control: "agent", attention: null, headed: false, createdAt: 1, lastAction: "", ...over }) as unknown as BrowserSession;
