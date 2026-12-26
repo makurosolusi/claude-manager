@@ -75,6 +75,14 @@ Sections, each only when it has rows, in this order:
 
 **Newest first (T-1766, 2026-12-26).** The owner: "di widgetcard permintaan terbaruku tidak pernah tampil padahal aku banyak meminta (ini bug serius) harusnya ada system yang mengupdatenya". The order above filled the card's five rows with old "Needs you" and "Left lying" rows, so what he had just asked stood on page two or later. Section 0, **Newest**, now stands above the others: the three requests he wrote about last (asked, or added to by a later message), whatever their state, newest first, each saying its state as always. A row stands once: in Newest or in its own section. A pressed filter shows only that state, without Newest. A message shows as soon as it is sent, not at the next poll; while he points at the list, a button "1 new request" brings it in instead of holding it back silently.
 
+**Details in a window (T-1770, 2026-12-26).** The owner, on the narrow card: "ketika itemnya di klik akan memanjang ini ux yang kurang tepat untuk ruang yang sempit harusnya modal detailnya". A click on a request opens a window (`ReminderModal`'s pattern: centred, a sheet from the bottom on a phone); the list behind it never moves. The same in the card, the expanded card and the full page.
+
+- Top: the title (rename as now), its state sentence, steps done, when he asked and since when it is so; Close.
+- Middle, the only part that scrolls: the result first, then what he asked, the decisions, the steps.
+- Bottom, always in sight: the row's own buttons (OK / Not right yet / Ask / more). Not right yet asks what is wrong inside the window.
+- Previous and Next with "3 of 11" walk the list he came from (its section or filter), also with the arrow keys outside a text box, so eleven finished requests are checked without going back each time. After a decision the window stays, says what was decided with Undo, and Next becomes the main button. It never jumps by itself.
+- Esc, Close and a click outside close it and the focus returns to the row; written text is kept, never lost by a stray click. A request that moves to another section meanwhile stays open. The page address does not change.
+
 Five rows a page as now (T-1500); a section heading repeats on the next page. What he reads or types in does not jump (`useStill` stays).
 
 A small switch **Smart | By date** keeps the grouping he asked for in T-1275; the choice is remembered. By date uses the same rows.
