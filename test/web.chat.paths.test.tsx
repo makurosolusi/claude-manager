@@ -200,4 +200,28 @@ describe("previews", () => {
     expect(html).not.toContain("<audio");
     expect(renderToStaticMarkup(<PathPreviews infos={[]} />)).toBe("");
   });
+
+  const picture = (n: string) => info({ real: `/m/${n}`, preview: "image" });
+  const draw = (...infos: FileInfo[]) => renderToStaticMarkup(<PathPreviews infos={infos} />);
+
+  test("two pictures share one row of two equal columns, in the message's order, with a lower box", () => {
+    const html = draw(picture("before.png"), picture("after.png"));
+    expect(html).toContain("grid-cols-2");
+    expect(html).not.toContain("grid-cols-3");
+    expect(html).toContain("--picture-h:7.5rem");
+    expect(html.indexOf("Preview of before.png")).toBeLessThan(html.indexOf("Preview of after.png"));
+  });
+
+  test("three pictures: two columns when narrow, three when wide", () => {
+    expect(draw(picture("a.png"), picture("b.png"), picture("c.png"))).toContain("grid-cols-2 gap-2 [--picture-h:7.5rem] sm:[--picture-h:11rem] sm:grid-cols-3");
+  });
+
+  test("one picture stays a full card, and other files keep their own row outside the pictures'", () => {
+    expect(draw(picture("a.png"))).not.toContain("grid-cols");
+    const html = draw(info({ real: "/m/doc.pdf", preview: "pdf" }), picture("a.png"), picture("b.png"), info({ real: "/m/n.txt", preview: "text" }));
+    const row = html.indexOf("grid-cols-2");
+    expect(html.indexOf("Preview of doc.pdf")).toBeLessThan(row);
+    expect(html).toContain("Preview of b.png");
+    expect(html).toMatch(/b\.png.*<\/figure><\/div><figure[^>]*Preview of n\.txt/);
+  });
 });
