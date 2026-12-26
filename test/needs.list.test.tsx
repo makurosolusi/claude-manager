@@ -4,7 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import { backAt, ClosedLine, laterDone, runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
 import { AcceptAllButton, AcceptAllList } from "../src/web/components/needs.all.tsx";
-import { LaterList, NeedsFoot } from "../src/web/components/needs.list.tsx";
+import { LaterList, NeedsFoot, useNeedsCard, type NeedsBrief } from "../src/web/components/needs.list.tsx";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { SendBackForm } from "../src/web/components/tasks.sendback.tsx";
@@ -165,6 +168,39 @@ describe("yes to all", () => {
     expect([button(1), button(2)]).toEqual(["", "Yes to all (2)"]);
     expect(text(renderToStaticMarkup(createElement(AcceptAllList, { all, busy: false, onSend: () => {}, onCancel: () => {} }))))
       .toBe("Which colour? Blue May I start? yes 1 question has no recommendation and stays open. Send 2 answers Cancel");
+  });
+});
+
+describe("what the Overview's headline is told", () => {
+  async function brief(view?: Partial<NeedsView>): Promise<NeedsBrief> {
+    const full: NeedsView = { at: NOW, count: 0, items: [], later: 0, partial: [], closed: [], ...view };
+    const stop = subscribeNeeds({ you: "loopback#1", on: () => () => {} } as unknown as ManagersSocket, () => {}, {
+      fetch: view ? async () => full : () => new Promise<NeedsView>(() => {}), readOnly: () => false,
+      doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear: () => {} },
+    });
+    await new Promise((r) => setImmediate(r));
+    let got: NeedsBrief | undefined;
+    const Card = () => { got = useNeedsCard({}).brief; return null; };
+    renderToStaticMarkup(createElement(Card));
+    stop();
+    closeManagersSocket();
+    return got!;
+  }
+
+  test("before the first read: loading, and nothing claimed", async () => {
+    expect(await brief()).toMatchObject({ count: 0, allClear: false, loading: true, foot: undefined });
+  });
+  test("all clear: no note, and no foot without something to show", async () => {
+    expect(await brief({})).toEqual({ count: 0, allClear: true, loading: false, note: undefined, foot: undefined });
+  });
+  test("a source nobody could read: not clear, and the note says which", async () => {
+    const got = await brief({ partial: ["approval"] });
+    expect(got.allClear).toBe(false);
+    expect(got.note).toBeString();
+  });
+  test("what was put off stays reachable in the foot", async () => {
+    const got = await brief({ later: 2 });
+    expect(text(renderToStaticMarkup(createElement("div", null, got.foot)))).toBe("2 later");
   });
 });
 
