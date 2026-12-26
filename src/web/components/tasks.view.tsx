@@ -120,7 +120,10 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m) }));
   // A new task needs a folder: the open project, or on the all-projects page the one picked (first that has a chat).
   const inside = (cwd: string, folder: string) => cwd === folder || cwd.startsWith(`${folder}/`);
-  const folders = global ? (roots ?? []).filter((r) => r.kind !== "temp" && r.kind !== "missing") : [];
+  // Temp folders only when there is nothing else, so the form still has a project to offer.
+  const there = global ? (roots ?? []).filter((r) => r.kind !== "missing") : [];
+  const lasting = there.filter((r) => r.kind !== "temp");
+  const folders = lasting.length ? lasting : there;
   const [picked, setPicked] = useState("");
   const target = global ? folders.find((r) => r.id === picked) ?? folders.find((r) => recents.live.some((m) => inside(m.cwd, r.id))) ?? folders[0] : root;
   const activity = useLastActivity(managers, t.items.length);
@@ -204,7 +207,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
       <RemoteTasks rows={remote} now={now} />
       <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now} managers={chats} hidePaths={hidePaths}
         life={opened && opened.id === taskId ? <StateHistory bar={opened} now={now} /> : undefined} />
-      {(global || root) && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={target?.id ?? ""} projects={global ? folders : undefined} onProject={setPicked}
+      {(global || root) && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={target?.id ?? ""} projects={global ? folders : undefined} reading={!roots} onProject={setPicked}
         managers={here.map((m) => ({ id: m.id, label: chatTitle(m) }))} defaultManager={defaultManager}
         parents={global ? openTasks.filter((p) => t.items.some((i) => i.id === p.id && !!target && inside(i.cwd, target.id))) : openTasks} onCreated={t.reload} />}
     </div>

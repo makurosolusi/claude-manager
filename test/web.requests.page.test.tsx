@@ -126,9 +126,12 @@ describe("a row on the page", () => {
       const root = createRoot(box);
       try {
         resetSession();
+        location.hash = "#/requests"; // another file's test may have left the address on a timeline
         flushSync(() => root.render(createElement(RequestsPage)));
-        await Bun.sleep(50);
-        flushSync(() => {});
+        // Until the list is read and drawn: longer than usual when another test file ran in this process first.
+        // The rows of the last mount are held, and have buttons until this one knows it is read-only.
+        const settled = () => (write ? box.textContent.includes(label) : box.textContent.includes("Nobody was told") && !box.textContent.includes(label));
+        for (let i = 0; i < 100 && !settled(); i++) { await Bun.sleep(10); flushSync(() => {}); }
         await check(box);
       } finally {
         root.unmount();

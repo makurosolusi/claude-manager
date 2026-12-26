@@ -105,10 +105,10 @@ function DateForm({ pick, onBack }: { pick: (until: number) => void; onBack: () 
 /** The action is about to move or change the row: the focus goes to the row itself, which stays. */
 const keepFocus = (e: { currentTarget: Element }) => e.currentTarget.closest?.("li")?.querySelector?.<HTMLElement>("[aria-expanded]")?.focus();
 
-/** The row's one line of actions. It sits beside the row's toggle, never inside it, so a click neither opens nor closes the row. */
 /** The one way out of a request nobody was told about: a link to start a manager, or a write that gives it to one. */
 export type NobodyAct = { label: string; href: string } | { label: string; click: () => void };
 
+/** The row's one line of actions. It sits beside the row's toggle, never inside it, so a click neither opens nor closes the row. */
 export function RequestActions({ name, now, start, ...run }: Run & { name: string; now: number; start?: NobodyAct }) {
   const t = REQUEST_WORDS();
   const [dating, setDating] = useState(false);

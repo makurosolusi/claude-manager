@@ -78,6 +78,39 @@ test("New task is in the page header, and on all projects the form asks which pr
   }
 });
 
+test("temp folders are offered only when there is no other; missing ones never", () => {
+  spy = spyOn(client, "useTasks").mockImplementation(() => ({ items, counts: emptyCounts(), next: null, columnNext: {}, remotes: [], loading: false, error: null, reload() {}, loadMore() {}, loadMoreColumn() {} }));
+  const form = spyOn(create, "CreateTask").mockImplementation(({ projects, reading }) => createElement("p", null, `[${projects?.map((p) => p.name).join()}] ${reading}`));
+  const temp = { id: "/tmp/x", name: "scratch", path_display: "/tmp/x", kind: "temp" as const };
+  const gone = { id: "/work/gone", name: "gone", path_display: "/work/gone", kind: "missing" as const };
+  const offered = (roots: (typeof temp | typeof gone | typeof root)[] | undefined) => renderToStaticMarkup(createElement(TasksView, { params: new URLSearchParams(), root: undefined, recents, readOnly: false, global: true, roots }));
+  try {
+    expect(offered([root, temp, gone])).toContain("<p>[shop] false</p>");
+    expect(offered([temp, gone])).toContain("<p>[scratch] false</p>");
+    expect(offered([gone])).toContain("<p>[] false</p>");
+    expect(offered(undefined)).toContain("<p>[] true</p>");
+  } finally {
+    form.mockRestore();
+  }
+});
+
+test("New task with no project says so and leads to the Workspace, not while the folders are still read", () => {
+  const form = (projects: { id: string; name: string }[], reading = false) => renderToStaticMarkup(createElement(create.CreateTask, {
+    open: true, onClose() {}, cwd: projects[0]?.id ?? "", projects, reading, managers: [], defaultManager: "", parents: [], onCreated() {},
+  }));
+  const none = form([]);
+  expect(none).toContain("A task belongs to a project. Open one first.");
+  expect(none).toMatch(/<a href="#\/workspace"[^>]*>Open a project<\/a>/);
+  expect(none).toContain(">Cancel</button>");
+  expect(none).not.toContain("Create task");
+  expect(none).not.toContain("<input");
+  for (const html of [form([], true), form([{ id: "/work/shop", name: "shop" }])]) {
+    expect(html).not.toContain("Open one first");
+    expect(html).toContain("<input");
+    expect(html).toContain("Create task");
+  }
+});
+
 test("a failed read shows the error with Retry, not an empty list", () => {
   const { html } = page("", true, "host is down");
   expect(html).toContain("Could not read the tasks: host is down");
