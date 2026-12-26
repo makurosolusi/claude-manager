@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { ActMark, NowLine, Since } from "@/components/act.mark.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
@@ -8,12 +9,12 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 
-/** Rows shown before the rest folds into "+2 more". */
-const MAX_ROWS = 4;
+/** Rows shown before the rest folds behind "Show 2 more". */
+const MAX_ROWS = 6;
 
 const SAY = words(
-  { on: (who: string) => `Waiting on ${who}`, openLive: (who: string) => `${who}. Open its live view`, more: (n: number) => `+${fmtInt(n)} more`, less: "Show less" },
-  { on: (who) => `Menunggu ${who}`, openLive: (who) => `${who}. Buka tampilan langsungnya`, more: (n) => `+${fmtInt(n)} lagi`, less: "Ringkas" },
+  { on: (who: string) => `Waiting on ${who}`, openLive: (who: string) => `${who}. Open its live view`, more: (n: number) => `Show ${fmtInt(n)} more`, less: "Show less" },
+  { on: (who) => `Menunggu ${who}`, openLive: (who) => `${who}. Buka tampilan langsungnya`, more: (n) => `Tampilkan ${fmtInt(n)} lagi`, less: "Ringkas" },
 );
 
 type Open = ((taskId: string) => void) | undefined;
@@ -48,18 +49,14 @@ function Alone({ helper: h, onOpen }: { helper: NowHelper; onOpen: Open }) {
   );
 }
 
-/** Face, name, task (the main text), step and time; where it is narrow the name and the step drop under the task. */
+/** Face, the task (the name where none is known), then who and what step, then the time; narrow, who and step drop under the task. */
 function Row({ helper: h, onOpen }: { helper: NowHelper; onOpen: Open }) {
   return (
     <Line helper={h} onOpen={onOpen} className="gap-2.5 px-1 py-1">
       <Face role={h.role} size={24} act={actOfTool(h.tool)} />
-      <span className="w-24 shrink-0 truncate font-medium @max-xl:hidden">{h.name}</span>
       <span className="flex min-w-0 flex-1 flex-col @xl:flex-row @xl:items-baseline @xl:gap-3">
-        <span className="line-clamp-2 min-w-0 flex-1 break-words @xl:line-clamp-1">{h.task || h.step}</span>
-        <span className="min-w-0 shrink-0 truncate text-xs text-muted-foreground">
-          <span className="@xl:hidden">{h.name}{h.task && " · "}</span>
-          {h.task && h.step}
-        </span>
+        <span className="line-clamp-2 min-w-0 flex-1 break-words">{h.task || h.name}</span>
+        <span className="min-w-0 shrink-0 truncate text-xs text-muted-foreground">{[h.task && h.name, h.step].filter(Boolean).join(" · ")}</span>
       </span>
       <span className="flex shrink-0 justify-end text-xs @xl:w-24"><Since at={Date.parse(h.since)} /></span>
     </Line>
@@ -82,8 +79,9 @@ function Helpers({ helpers, since, onOpen }: { helpers: readonly NowHelper[]; si
         {(all ? helpers : helpers.slice(0, MAX_ROWS)).map((h) => <li key={h.taskId} className="min-w-0"><Row helper={h} onOpen={onOpen} /></li>)}
       </ul>
       {rest > 0 && (
-        <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className={cn("flex min-h-7 @xl:ml-8 items-center self-start rounded-md px-1 text-xs text-muted-foreground max-sm:min-h-11", CHIP_CLICKABLE)}>
+        <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className={cn("ml-[34px] flex min-h-7 items-center gap-1 self-start rounded-md px-1 text-xs text-muted-foreground max-sm:min-h-11 @xl:ml-[62px]", CHIP_CLICKABLE)}>
           {all ? SAY().less : SAY().more(rest)}
+          <ChevronDown aria-hidden className={cn("size-3.5 motion-safe:transition-transform", all && "rotate-180")} />
         </button>
       )}
     </div>

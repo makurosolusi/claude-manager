@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { allChips, chipCapacity, chipState, gridColumns, inlineChips, outcomeLine, splitChips, toggleLabel, turnEntries } from "../src/web/lib/activity.strip.ts";
 
 const w = (o: Partial<WorkerView> & { taskId: string }): WorkerView => ({
@@ -74,6 +75,11 @@ describe("gridColumns and chipCapacity", () => {
 });
 
 describe("toggleLabel", () => {
+  test("says helper, not Team, in Indonesian", () => {
+    setCurrentLang("id");
+    expect([toggleLabel(4, false), toggleLabel(0, false)]).toEqual(["4 helper bekerja", "Helper"]);
+    setCurrentLang("en");
+  });
   test("words for each state", () => {
     expect(toggleLabel(3, false)).toBe("Team · 3 working");
     expect(toggleLabel(0, false)).toBe("Team");

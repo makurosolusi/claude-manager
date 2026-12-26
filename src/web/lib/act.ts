@@ -15,23 +15,23 @@ import { activityOf, type Mood } from "./workspace.turn.ts";
 // What a manager, helper or chat is doing: one name per activity, drawn the same everywhere (components/act.mark.tsx).
 // docs/plans/activity-marks.md
 
-export type Act = "think" | "write" | "run" | "look" | "web" | "helpers" | "you" | "failed" | "done" | "paused" | "asleep";
+export type Act = "think" | "write" | "run" | "read" | "look" | "web" | "helpers" | "you" | "failed" | "done" | "paused" | "asleep";
 
 export const ACT_TONE: Record<Act, ToneKey> = {
-  think: "info", write: "info", run: "info", look: "info", web: "info", helpers: "neutral", you: "warning",
+  think: "info", write: "info", run: "info", read: "info", look: "info", web: "info", helpers: "neutral", you: "warning",
   failed: "danger", done: "success", paused: "neutral", asleep: "neutral",
 };
 
 const SAY = words(
   {
-    think: "Thinking", write: "Editing files", run: "Running a command", look: "Reading", web: "On the web", helpers: "Waiting for helpers",
+    think: "Thinking", write: "Editing files", run: "Running a command", read: "Reading", look: "Searching", web: "On the web", helpers: "Waiting for helpers",
     you: "Waiting for you", failed: "Failed", done: "Done", paused: "Paused", asleep: "Idle",
     helpersOf: (n: number) => `Waiting on ${plural(n, "helper")}`,
     permission: (what: string) => `permission: ${what}`, question: "an answer to its question", plan: "your OK on its plan",
     terminal: "an answer in the terminal", next: "preparing the next step",
   },
   {
-    think: "Berpikir", write: "Mengubah file", run: "Menjalankan perintah", look: "Membaca", web: "Membuka web", helpers: "Menunggu helper",
+    think: "Berpikir", write: "Mengubah file", run: "Menjalankan perintah", read: "Membaca", look: "Mencari", web: "Membuka web", helpers: "Menunggu helper",
     you: "Menunggu Anda", failed: "Gagal", done: "Selesai", paused: "Dijeda", asleep: "Menganggur",
     helpersOf: (n) => `Menunggu ${fmtInt(n)} helper`,
     permission: (what) => `izin: ${what}`, question: "jawaban atas pertanyaannya", plan: "persetujuan atas rencananya",
@@ -44,7 +44,7 @@ export const actWords = (act: Act, n?: number): string => (act === "helpers" && 
 
 const TOOL_ACT: Record<string, Act> = {
   Edit: "write", Write: "write", MultiEdit: "write", NotebookEdit: "write",
-  Read: "look", Grep: "look", Glob: "look", LS: "look", NotebookRead: "look",
+  Read: "read", NotebookRead: "read", Grep: "look", Glob: "look", LS: "look",
   WebSearch: "web", WebFetch: "web",
   Agent: "helpers", Task: "helpers",
   AskUserQuestion: "you", ExitPlanMode: "you",

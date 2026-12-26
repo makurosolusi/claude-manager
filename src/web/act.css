@@ -14,7 +14,7 @@
   .act-meridian { transform-origin: center; animation: act-meridian 1.8s ease-in-out infinite; }
   .act-glass { transform-origin: center; animation: act-glass 3s ease-in-out infinite; }
   .act-bell { transform-origin: 50% 0%; animation: act-bell 2.4s ease-in-out infinite; }
-  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="look"], [data-act="web"]) [data-eyes] {
+  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="read"], [data-act="look"], [data-act="web"]) [data-eyes] {
     animation: act-eyes 2.4s ease-in-out infinite;
   }
 }
