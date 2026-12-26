@@ -32,7 +32,7 @@ import { useJobsWithRuns, type JobsData } from "@/lib/workspace.floats.use.ts";
 
 const SAY = words(
   {
-    one: "thing due or running", many: "things due or running", due: "due", running: "running", nothing: "Empty", markDone: (text: string) => `Mark done: ${text}`,
+    one: "thing due or running", many: "things due or running", due: "due", running: "running", nothing: "Nothing planned", markDone: (text: string) => `Mark done: ${text}`,
     done: "Done", snoozeOf: (text: string) => `Snooze: ${text}`, snooze: "Snooze", tookLong: "Took too long", failed: "Failed", live: "Live:", runAgainOf: (text: string) => `Run again: ${text}`,
     runAgain: "Run again", overdue: (n: number) => `${n} overdue`, moveAll: "Move all to tomorrow", comingUp: "Reminders",
     empty: "No reminders and no scheduled jobs.", start: "start the job", takeBack: "take it back", undo: "Undo", stale: "reminders and jobs",
@@ -40,7 +40,7 @@ const SAY = words(
     openReminders: "Open Reminders", jobs: "Scheduled jobs", noJobs: "No jobs yet. A job runs an agent on a schedule, on its own.", openSchedule: "Open Schedule",
   },
   {
-    one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Kosong", markDone: (text) => `Tandai selesai: ${text}`,
+    one: "hal jatuh tempo atau berjalan", many: "hal jatuh tempo atau berjalan", due: "jatuh tempo", running: "berjalan", nothing: "Belum ada rencana", markDone: (text) => `Tandai selesai: ${text}`,
     done: "Selesai", snoozeOf: (text) => `Tunda: ${text}`, snooze: "Tunda", tookLong: "Terlalu lama", failed: "Gagal", live: "Langsung:", runAgainOf: (text) => `Jalankan lagi: ${text}`,
     runAgain: "Jalankan lagi", overdue: (n) => `${fmtInt(n)} terlambat`, moveAll: "Pindahkan semua ke besok", comingUp: "Reminders",
     empty: "Tidak ada pengingat atau jadwal otomatis.", start: "menjalankan jadwal", takeBack: "membatalkannya", undo: "Batalkan", stale: "pengingat dan jadwal",

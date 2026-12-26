@@ -79,6 +79,7 @@ describe("Reminders", () => {
   });
   test("nothing planned: one sentence, no examples for programmers", () => {
     expect(text(view(of([])))).toBe("No reminders and no scheduled jobs.");
+    expect(comingMeta(of([]), NOW)).toBe("Nothing planned");
   });
   test("more than 5 rows wait on the next page", () => {
     const jobs = Array.from({ length: 7 }, (_, i) => job(`j${i}`));

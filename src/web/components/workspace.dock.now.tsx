@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Topic } from "../../board/board.types.ts";
 import type { ShellInfo } from "../../host/shells.types.ts";
 import { TopicTag, topicOfRun } from "@/components/topic.tag.tsx";
@@ -141,8 +142,8 @@ function Faces({ names }: { names: readonly string[] }) {
   );
 }
 
-/** The Working now card: what runs and who waits, then the whole team, which is always there. `others` is one closed line in it; work there never brings the card up, somebody who waits for the owner there does. */
-export function nowCard(run: RunData, team: TeamProps | undefined, others: readonly ElsewhereRow[] = []): CardView {
+/** The Working now card: what runs and who waits, `picture` under them, then the whole team, which is always there. `others` is one closed line in it; work there never brings the card up, somebody who waits for the owner there does. */
+export function nowCard(run: RunData, team: TeamProps | undefined, others: readonly ElsewhereRow[] = [], picture?: ReactNode): CardView {
   const waits = waitingBots(team);
   const facts = nowFacts(run, waits);
   const waitsThere = others.filter((r) => r.waits).length;
@@ -155,6 +156,6 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
     count,
     meta: [busy || !free ? nowMeta(n, count) : "", free].filter(Boolean).join(" · "),
     head: <Faces names={[...waits, ...run.bots].map((b) => b.name)} />,
-    body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}{team && <TeamFaces {...team} />}<Elsewhere rows={others} /></>,
+    body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}{picture}{team &&<TeamFaces {...team} />}<Elsewhere rows={others} /></>,
   };
 }

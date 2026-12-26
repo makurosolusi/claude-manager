@@ -4,7 +4,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ChangedFile, ChangeEntry } from "../src/host/shadow.types.ts";
 import { ExpandedBody } from "../src/web/components/dock.expanded.body.tsx";
-import { MadeFiles } from "../src/web/components/workspace.dock.images.tsx";
+import { imagesCount, imagesMeta, MadeFiles } from "../src/web/components/workspace.dock.images.tsx";
 import { madeFiles } from "../src/web/lib/made.files.ts";
 
 // test-only fixtures
@@ -20,6 +20,16 @@ test("the pages, documents and pictures its turns and helpers made, newest first
 test("one that is gone, another chat's, his own save, a hidden folder's and an open turn's are not there", () => {
   expect(paths([entry("2", [file("a.md", "deleted")], { kind: "undo", managerId: null }), entry("1", [file("a.md")])])).toEqual([]);
   expect(paths([entry("1", [file("b.md")], { managerId: "m2" }), entry("2", [file("c.md")], { kind: "manual" }), entry("3", [file(".claude/x.md"), file("a/.tmp/y.md")]), entry("4", [file("d.md")], { state: "open" })])).toEqual([]);
+});
+test("the card's one line: the newest file's name, else how many pictures, else nothing yet", () => {
+  const made = madeFiles([entry("2", [file("docs/report.html")]), entry("1", [file("old.md")])], "m1");
+  const page = { managerId: "m1", n: 2, more: false };
+  expect(imagesMeta(page, "m1", made)).toBe("report.html");
+  expect(imagesMeta(page, "m1")).toBe("2 pictures");
+  expect(imagesMeta(page, "m1", [], imagesCount(page, "m1"))).toBe("pictures");
+  expect(imagesMeta({ ...page, n: 20, more: true }, "m1")).toBe("20+ pictures");
+  expect(imagesMeta(page, "m2")).toBe("Nothing yet");
+  expect(imagesMeta(null, "m1")).toBe("Nothing yet");
 });
 test("a name is text; five first; the large view has them too", () => {
   const files = madeFiles([entry("1", [file("<b>x</b>.md"), ...[1, 2, 3, 4, 5].map((n) => file(`f${n}.md`))])], "m1");

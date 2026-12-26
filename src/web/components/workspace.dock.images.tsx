@@ -4,7 +4,7 @@ import { ChatAttachments } from "@/components/chat.attachments.list.tsx";
 import { useExpandedLayer } from "@/components/dock.expand.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/components/show.more.tsx";
-import { cardCount, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, countedWords, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useImagesVersion } from "@/lib/attachments.deleted.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
@@ -38,6 +38,15 @@ export function imagesCount(page: ImagesPage | null, managerId: string | undefin
   const own = page && page.managerId === managerId ? page : null;
   const t = SAY();
   return cardCount((own?.n ?? 0) + files, files ? t.result : t.picture, files ? t.results : t.pictures, { more: own?.more });
+}
+
+/** The card's one line: the newest file it made, else how many pictures. `made` is newest first. */
+export function imagesMeta(page: ImagesPage | null, managerId: string | undefined, made: readonly MadeFile[] = [], count?: CardCount): string {
+  if (made[0]) return made[0].name;
+  const t = SAY();
+  const own = page && page.managerId === managerId ? page : null;
+  if (!own?.n) return t.none;
+  return own.more ? `${own.n}+ ${t.pictures}` : countedWords(own.n, own.n === 1 ? t.picture : t.pictures, count);
 }
 
 /** The files a chat made; a click opens one beside the chat. A name is his or a model's text. */
@@ -87,10 +96,11 @@ export function useImagesCard(on: boolean, files: ImagesData | undefined, prefs:
   const some = pictures || made > 0;
   const t = SAY();
   const note = <StaleNote what={t.stale} facts={read} onRetry={() => void read.reload()} />;
+  const count = read.fail ? undefined : imagesCount(read.data, files?.managerId, made);
   return {
     facts: { content: some, loading: on && !!files && read.data === null && !read.fail, fail: read.fail, okAt: read.okAt },
-    count: read.fail ? undefined : imagesCount(read.data, files?.managerId, made),
-    meta: some ? undefined : t.none,
+    count,
+    meta: imagesMeta(read.data, files?.managerId, files?.made, count),
     body: files && some
       ? <>{!pictures && note}<Results files={files} prefs={prefs} inDrawer={inDrawer} pictures={pictures} /></>
       : <>{note}<p className="text-xs text-muted-foreground">{t.hint}</p></>,

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Ellipsis, Globe, Square } from "lucide-react";
+import { Ellipsis, Globe } from "lucide-react";
+import { requestStop, SESSIONS, STOP_SAY, StopConfirm, StopIcon } from "@/components/workspace.dock.browser.stop.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -23,12 +24,12 @@ import { words } from "../../lang/lang.ts";
 import { lastStepText } from "@/lib/browser.activity.ts";
 import { elapsedText, liveDriverId, liveTitle } from "@/lib/browser.card.ts";
 import { browserName, needsYouReason, sessionsOf,withoutVideo, type BrowserSession } from "@/lib/browser.view.ts";
-import { call, whyOf } from "@/lib/managers.client.ts";
+import { call } from "@/lib/managers.client.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useBrowserFeed, useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
-import { COULDNT, failOf, type ReadFail } from "@/lib/workspace.dock.read.ts";
+import { failOf, type ReadFail } from "@/lib/workspace.dock.read.ts";
 import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 const SAY = words(
@@ -37,7 +38,6 @@ const SAY = words(
     yours: "Your browser", whose: (name: string) => `${name}'s browser`, attached: (name: string) => `${name} attached`,
     one:"browser", many: "browsers", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), open: "open", none: "None open",
     live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting…", blank: "Blank",
-    stopping: (name: string) => `stop ${name}`, ask: (name: string) => `Stop ${name}?`, retry: "Try again", stop: "Stop", cancel: "Cancel", stopOf: (name: string) => `Stop ${name}`,
     openFor: (age: string) => `${age} open`, waitsDot: "Waits for you", openDot: "Open", waitsBecause: (why: string) => `Waits for you: ${why}`, last: (step: string) => `Last: ${step}`,
     watchOf: (name: string) => `Watch ${name}`, watch: "Watch", takeOverOf: (name: string) => `Take over ${name}`, takeOver: "Take over",
     actionsOf: (name: string) => `Actions for ${name}`, moreOf: (name: string) => `More actions for ${name}`,
@@ -51,7 +51,6 @@ const SAY = words(
     yours: "Browser Anda", whose: (name) => `Browser ${name}`, attached: (name) => `dipakai ${name}`,
     one:"browser", many: "browser", waits: () => "menunggu Anda", open: "terbuka", none: "Tidak ada yang terbuka",
     live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu…", blank: "Kosong",
-    stopping: (name) => `menghentikan ${name}`, ask: (name) => `Hentikan ${name}?`, retry: "Coba lagi", stop: "Hentikan", cancel: "Tidak jadi", stopOf: (name) => `Hentikan ${name}`,
     openFor: (age) => `terbuka ${age}`, waitsDot: "Menunggu Anda", openDot: "Terbuka", waitsBecause: (why) => `Menunggu Anda: ${why}`, last: (step) => `Terakhir: ${step}`,
     watchOf: (name) => `Tonton ${name}`, watch: "Tonton", takeOverOf: (name) => `Ambil alih ${name}`, takeOver: "Ambil alih",
     actionsOf: (name) => `Aksi untuk ${name}`, moreOf: (name) => `Aksi lain untuk ${name}`,
@@ -62,9 +61,10 @@ const SAY = words(
   },
 );
 
+export { requestStop };
+
 /** The list is read again this often while the tab is visible. */
 export const BROWSER_POLL_MS = 5_000;
-const SESSIONS = "/api/browser/sessions";
 /** What GET /api/browser/sessions answers: the sessions we started and the browsers we only detected. */
 export interface BrowserList { sessions: BrowserSession[]; seen: SeenView[] }
 
@@ -137,47 +137,27 @@ function Thumb({ feed, session, connected }: { feed: BrowserFeed | null; session
   );
 }
 
-/** Stops one browser (ours or detected); null when it worked, else the owner's words, e.g. a 409 refusal with the server's reason. */
-export async function requestStop(id: string, name: string, send: typeof call = call): Promise<string | null> {
-  try {
-    await send("DELETE", `${SESSIONS}/${encodeURIComponent(id)}`);
-    return null;
-  } catch (e) {
-    return COULDNT()(SAY().stopping(name), whyOf(e));
-  }
-}
-
-/** The inline "Stop X?" question; a refusal (409) shows its reason as the server wrote it. */
-function StopConfirm({ id, name, onStopped, onCancel }: { id: string; name: string; onStopped: () => void; onCancel: () => void }) {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const stop = async () => {
-    setBusy(true);
-    const failed = await requestStop(id, name);
-    setBusy(false);
-    setError(failed);
-    if (!failed) onStopped();
-  };
-  const t = SAY();
-  return (
-    <div className="flex w-full flex-col gap-1.5">
-      {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-      <div className={cn("flex flex-wrap items-center gap-2 text-xs", TAP_ROW)}>
-        <span className="min-w-0 break-words">{t.ask(name)}</span>
-        <Button size="xs" variant="destructive" className={TAP} disabled={busy} onClick={() => void stop()}>{error ? t.retry : t.stop}</Button>
-        <Button size="xs" variant="ghost" className={TAP} disabled={busy} onClick={onCancel}>{t.cancel}</Button>
-      </div>
-    </div>
-  );
-}
-
 const watchHref = (id: string) => `#/browser?session=${encodeURIComponent(id)}`;
 
-/** Stop as a square icon that turns to the danger tone on hover; it opens the inline question. */
-function StopIcon({ name, onClick, className }: { name: string; onClick: () => void; className?: string }) {
+/** This chat's picture inside Working now: the first of its browsers (a waiting one first), drawn from the reading the Browser card already has. */
+export function HerePicture({ list: { list, feed, connected }, chat }: { list: Pick<BrowserListState, "list" | "feed" | "connected">; chat?: string }) {
+  const s = splitBrowsers(list, chat).here[0];
+  if (!s) return null;
+  const needs = needsYouReason(s);
+  const t = SAY();
   return (
-    <Button size="icon-xs" variant="ghost" title={SAY().stop} aria-label={SAY().stopOf(name)} onClick={onClick}
-      className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TAP)}><Square aria-hidden /></Button>
+    <div className="@container/brow min-w-0">
+      <div className="flex min-w-0 gap-2 @max-[22.5rem]/brow:flex-col">
+        <Thumb key={s.id} feed={feed} session={s} connected={connected} />
+        <div className="flex min-w-0 flex-1 flex-col gap-1 text-xs">
+          <p className="flex min-w-0 items-center gap-1.5">
+            <LiveDot tone={needs ? "warning" : "info"} label={needs ? t.waitsDot : t.openDot} />
+            <a href={watchHref(s.id)} aria-label={t.watchOf(ownedHead(s))} className={cn("focus-ring min-w-0 flex-1 rounded-sm hover:underline", TAP)}><Truncate>{ownedHead(s)}</Truncate></a>
+          </p>
+          {needs && <p className="line-clamp-2 break-words text-tone-warning-fg" title={needs}>{t.waitsBecause(needs)}</p>}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -230,7 +210,7 @@ export function OwnedRow({ session: s, feed, connected, now, call, onStopped }: 
                   trigger={(p) => <Button size="icon-xs" variant="ghost" aria-label={t.moreOf(name)} className={TAP} {...p}><Ellipsis aria-hidden /></Button>}>
                   <div role="menu" className="flex w-56 flex-col py-1">
                     <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => closeMenu(e, takeOver)}>{t.takeOver}</button>
-                    <button type="button" role="menuitem" className={cn(MENU_ITEM, "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => setAsking(true))}>{t.stop}</button>
+                    <button type="button" role="menuitem" className={cn(MENU_ITEM, "border-t text-tone-danger-fg")} onClick={(e) => closeMenu(e, () => setAsking(true))}>{STOP_SAY().stop}</button>
                   </div>
                 </Popover>
               </span>
