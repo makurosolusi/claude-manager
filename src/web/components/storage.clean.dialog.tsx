@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { ORPHAN_KEEP_DAYS, type CleanPreview, type CleanReason, type FileTotals } from "../../attachments/storage.types.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { fmtBytes, machineError } from "@/lib/machine.ts";
 import { cleanPreview } from "@/lib/storage.client.ts";
@@ -73,9 +74,9 @@ export function StorageCleanDialog({ open, busy, onConfirm, onCancel }: Props) {
       <p className="mt-2 text-sm text-muted-foreground">{t.scope(ORPHAN_KEEP_DAYS)}</p>
       <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         {t.olderThan}
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} disabled={busy} className={`h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-8 ${FOCUS}`}>
+        <Select label={t.olderThan} value={days} onChange={(e) => setDays(Number(e.target.value))} disabled={busy}>
           {CLEAN_DAYS.map((d) => <option key={d} value={d}>{t.days(d)}</option>)}
-        </select>
+        </Select>
       </label>
       <div className="mt-3 flex flex-col gap-2 text-sm" aria-live="polite">
         {!preview && !error && <p role="status" className="text-muted-foreground">{t.checking}</p>}

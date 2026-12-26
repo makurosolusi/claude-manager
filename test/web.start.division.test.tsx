@@ -20,7 +20,7 @@ describe("division select", () => {
     const html = renderToStaticMarkup(<DivisionSelect choices={choices} value="docs" onChange={() => {}} />);
     expect([...html.matchAll(/<option value="([^"]+)"/g)].map((m) => m[1])).toEqual(["default", "frontend", "docs"]);
     expect(html).toMatch(/<option value="docs" selected/);
-    expect(html).toContain("h-11 "); // 44 px tap target on phones
+    expect(html).toContain("max-sm:h-touch"); // 44 px tap target on phones
   });
   test("nothing renders without explicit divisions or before they load", () => {
     expect(renderToStaticMarkup(<DivisionSelect choices={none} value="default" onChange={() => {}} />)).toBe("");

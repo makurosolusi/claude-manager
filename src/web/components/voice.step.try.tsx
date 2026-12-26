@@ -1,6 +1,6 @@
 import { useId, useRef, useState } from "react";
 import { Check, TriangleAlert } from "lucide-react";
-import { SELECT } from "@/components/budget.panel.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { TryRealtime } from "@/components/speech.realtime.try.tsx";
 import { TryListen, TrySpeak } from "@/components/speech.try.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -8,7 +8,6 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { focusSpot } from "@/components/voice.abilities.tsx";
 import { Field, Step, useReveal } from "@/components/voice.step.tsx";
-import { cn } from "@/lib/cn.ts";
 import { addressOf, inOrder, nameOf, speechError, type SpeechRole, type SpeechView } from "@/lib/speech.client.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
 import {
@@ -25,7 +24,6 @@ import { START_PROVIDER } from "@/lib/voice.abilities.ts";
 const TRY_USES: readonly UseFilter[] = ["listen", "speak", "live", "realtime"];
 const isRole = (u: UseFilter): u is SpeechRole => u === "listen" || u === "speak";
 const SPOT: Readonly<Record<SpeechRole, string>> = { listen: "speech-try-listen", speak: "speech-try-speak" };
-const PICK = cn(SELECT, "w-full max-w-full truncate");
 
 /** What Try starts on: listening, with the provider the owner chose, else the first one that can be used. */
 export const firstTry = (view: SpeechView): TryPick => ({
@@ -124,26 +122,26 @@ export function TryView({ view, write, pick, onPick, state, onRetry, onChoice }:
       <div ref={box} className="flex flex-col gap-4 px-4 py-4">
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Provider" htmlFor={`${id}-provider`}>
-            <select id={`${id}-provider`} className={PICK} value={provider} onChange={(e) => change({ provider: e.target.value as TryPick["provider"] })}>
+            <Select id={`${id}-provider`} label="Provider" className="w-full" value={provider} onChange={(e) => change({ provider: e.target.value as TryPick["provider"] })}>
               {inOrder(view.providers).map((p) => <option key={p.id} value={p.id}>{p.name}{usableIn(view, p.id) ? "" : " · no key yet"}</option>)}
-            </select>
+            </Select>
           </Field>
           <Field label="What to try" htmlFor={`${id}-use`}>
-            <select id={`${id}-use`} className={PICK} value={use} onChange={(e) => change({ use: e.target.value as UseFilter })}>
+            <Select id={`${id}-use`} label="What to try" className="w-full" value={use} onChange={(e) => change({ use: e.target.value as UseFilter })}>
               {TRY_USES.map((u) => <option key={u} value={u}>{titleOfUse(u)}</option>)}
-            </select>
+            </Select>
           </Field>
           {role && models.length > 0 && model && (
             <Field label={`Model from ${who}`} htmlFor={`${id}-model`} className={role === "listen" || !model.voices.length ? "sm:col-span-2" : undefined}>
-              <select id={`${id}-model`} className={PICK} value={model.id} onChange={(e) => change({ model: e.target.value })}><ModelOptions models={models} role={role} lang={lang.current} /></select>
+              <Select id={`${id}-model`} label={`Model from ${who}`} className="w-full" value={model.id} onChange={(e) => change({ model: e.target.value })}><ModelOptions models={models} role={role} lang={lang.current} /></Select>
             </Field>
           )}
           {typing && <Field label="Model name" htmlFor={`${id}-model`}><Input id={`${id}-model`} value={pick.model ?? ""} placeholder="The name your server uses" autoComplete="off" spellCheck={false} className="max-sm:min-h-11" onChange={(e) => change({ model: e.target.value || null })} /></Field>}
           {role === "speak" && model && model.voices.length > 0 && (
             <Field label="Voice" htmlFor={`${id}-voice`}>
-              <select id={`${id}-voice`} className={PICK} value={voice ?? ""} onChange={(e) => change({ voice: e.target.value })}>
+              <Select id={`${id}-voice`} label="Voice" className="w-full" value={voice ?? ""} onChange={(e) => change({ voice: e.target.value })}>
                 {model.voices.map((v) => <option key={v.id} value={v.id}>{voiceWords(v)}</option>)}
-              </select>
+              </Select>
             </Field>
           )}
           {role === "speak" && a && (typing || (model && !model.voices.length)) && <Field label="Voice name" htmlFor={`${id}-voice`}><Input id={`${id}-voice`} value={pick.voice ?? ""} placeholder="The voice your server uses" autoComplete="off" spellCheck={false} className="max-sm:min-h-11" onChange={(e) => change({ voice: e.target.value || null })} /></Field>}

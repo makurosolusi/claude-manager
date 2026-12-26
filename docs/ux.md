@@ -115,7 +115,8 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 |---|---|---|
 | Pagination | `Pager` (cards), `TablePagination` (tables), both drawn by `pagination.tsx` | Previous, clickable page numbers, next; current page filled and `aria-current="page"`; "…" jumps 5 pages |
 | On/off switch | `Switch` (`ui/switch.tsx`) | Radix/shadcn Switch: `role="switch"`, busy spinner, reason when disabled, 44 px touch area |
-| Filter chips | `FilterChips` (`filter.chips.tsx`), one choice | Toggle buttons with `aria-pressed` and counts; nothing when there is nothing to filter |
+| Filter chips | `FilterChips` (`filter.chips.tsx`), one choice | Toggle buttons with `aria-pressed` and counts; nothing when there is nothing to filter. `FacetFilter` (several choices) wears the same chip |
+| Choose one in a form | `Select` (`ui/select.tsx`) | Native select with `label` as its name; never a bare `<select>` |
 | Search box | `SearchField` (`search.field.tsx`) | `type="search"` with icon and clear button; Esc clears |
 | Sort or choose one | `ChoiceMenu` (`choice.menu.tsx`) | Menu button: current choice checked, arrow keys, Esc and Tab close it |
 | Row with a "⋯" menu | `CardActions` (`card.actions.tsx`) | One main action, the rest in an overflow menu |

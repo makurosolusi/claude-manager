@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ProtectionCells } from "@/components/protection.cells.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import type { PresetDraft } from "@/lib/presets.use.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { PermissionMode, PolicyMatrix, PolicyRow } from "../../policy/policy.types.ts";
@@ -70,9 +71,9 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
         </label>
         <p id={`${id}-n`} role="status" className="-mt-2 text-xs text-tone-danger-fg empty:hidden">{tried && problem}</p>
         <label className="flex flex-col gap-1">{t.mode}
-          <select className={`${FIELD} h-11 sm:h-9`} value={d.mode} aria-invalid={!!modeProblem} aria-describedby={`${id}-m`} onChange={(e) => { set({ mode: e.target.value as PermissionMode }); setSure(false); }}>
+          <Select label={t.mode} value={d.mode} aria-invalid={!!modeProblem} aria-describedby={`${id}-m`} onChange={(e) => { set({ mode: e.target.value as PermissionMode }); setSure(false); }}>
             {MODES.map((m) => <option key={m} value={m} disabled={!!blocked[m]}>{MODE_TEXT[m].label}</option>)}
-          </select>
+          </Select>
         </label>
         <p id={`${id}-m`} role="status" className="-mt-2 text-xs text-tone-danger-fg empty:hidden">{modeProblem}</p>
         {risky && (

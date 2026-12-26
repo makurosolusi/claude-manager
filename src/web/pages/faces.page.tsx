@@ -4,6 +4,7 @@ import { BotGallery } from "@/bots/index.ts";
 import { FACES_SAY } from "@/lib/faces.words.ts";
 import { PageHeader } from "@/components/page.header.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
@@ -26,10 +27,10 @@ function UseFor({ face, dataVersion }: { face: string; dataVersion: number }) {
     <section aria-label={say.useRegion} className="flex flex-wrap items-end gap-2 rounded-lg border p-3">
       <label className="flex flex-col gap-1 text-sm">
         {say.agentFor} <code className="font-mono">{face}</code>
-        <select value={agent} onChange={(e) => setAgent(e.target.value)} className="min-h-11 rounded-md border bg-background px-2 text-sm sm:min-h-9">
+        <Select label={`${say.agentFor} ${face}`} value={agent} onChange={(e) => setAgent(e.target.value)}>
           <option value={NEW}>{say.newAgent}</option>
           {team.map((a) => <option key={a.name} value={a.name}>{a.name}</option>)}
-        </select>
+        </Select>
       </label>
       <a href={editorHref(agent, face)} className={buttonVariants()}>{say.openEditor}</a>
       {error && <p role="alert" className="w-full text-sm text-destructive">{say.loadFailed(error.message)}</p>}

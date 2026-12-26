@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { createDoc, createTask, whyFailed } from "@/lib/tasks.client.ts";
 import { DEFAULT_PRIORITY, TASK_BODY_MAX, TASK_TITLE_MAX, type TaskPriority } from "../../tasks/tasks.types.ts";
 import { priorityLabel } from "@/lib/tasks.view.ts";
@@ -80,9 +81,9 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
     <SidePanel open={open} title={t.title[kind]} description={t.help[kind]} onClose={onClose}>
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 text-sm sm:px-6">
         <label className="flex flex-col gap-1">{t.kind}
-          <select aria-label={t.kind} value={kind} onChange={(e) => setKind(e.target.value as CreateKind)} className={FIELD}>
+          <Select label={t.kind} value={kind} onChange={(e) => setKind(e.target.value as CreateKind)}>
             {KINDS.map((k) => <option key={k} value={k}>{t.option[k]}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1">{kind === "research" ? t.question : t.name}
           <input aria-label={t.name}required maxLength={TASK_TITLE_MAX} value={title} onChange={(e) => setTitle(e.target.value)} className={FIELD} />
@@ -92,21 +93,21 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
           <textarea aria-label={t.details}rows={4} maxLength={TASK_BODY_MAX} value={body} onChange={(e) => setBody(e.target.value)} className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
         </label>
         <label className="flex flex-col gap-1">{t.priority}
-          <select aria-label={t.priority}value={priority} onChange={(e) => setPriority(Number(e.target.value) as TaskPriority)} className={FIELD}>
+          <Select label={t.priority} value={priority} onChange={(e) => setPriority(Number(e.target.value) as TaskPriority)}>
             {PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(p)}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1">{t.parent}
-          <select aria-label={t.parent} value={parent} onChange={(e) => setParent(e.target.value)} className={FIELD}>
+          <Select label={t.parent} value={parent} onChange={(e) => setParent(e.target.value)}>
             <option value="">{t.none}</option>
             {parents.map((p) => <option key={p.id} value={p.id}>T-{p.id} {p.title}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="flex flex-col gap-1">{t.manager}
-          <select aria-label={t.manager} value={manager || defaultManager} onChange={(e) => setManager(e.target.value)} className={FIELD}>
+          <Select label={t.manager} value={manager || defaultManager} onChange={(e) => setManager(e.target.value)}>
             {managers.length === 0 && <option value="">{t.noManager}</option>}
             {managers.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
+          </Select>
         </label>
         </>}
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}

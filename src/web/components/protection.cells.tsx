@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { agentLabel, CAP_PLAIN, DECISION_LABEL, handSet, withCell } from "@/lib/protection.text.ts";
 import { CAPABILITIES, DECISIONS } from "../../policy/policy.presets.ts";
 import type { Capability, Decision, PolicyMatrix } from "../../policy/policy.types.ts";
@@ -20,7 +21,6 @@ const SAY = words(
 );
 /** The English sentence for no cells; the page reads it in its own language. */
 export const NO_CELLS = SAY("en").none;
-const SELECT = "h-11 max-w-full rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8";
 
 interface Props { policy: Pick<PolicyResponse, "rows" | "config" | "can_apply">; writable: boolean; busy: boolean; onSave: (next: PolicyMatrix, text: string) => void }
 
@@ -50,9 +50,9 @@ export function ProtectionCells({ policy, writable, busy, onSave }: Props) {
       )}
       {edit && (
         <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); onSave(withCell(stored, chosen, cap, decision), t.saved(`${agentLabel(chosen)} · ${CAP_PLAIN[cap]}: ${DECISION_LABEL[decision]}`)); }}>
-          <select aria-label={t.agent} className={SELECT} value={chosen} onChange={(e) => setRow(e.target.value)}>{agents.map((a) => <option key={a} value={a}>{agentLabel(a)}</option>)}</select>
-          <select aria-label={t.what} className={SELECT} value={cap} onChange={(e) => setCap(e.target.value as Capability)}>{CAPABILITIES.map((c) => <option key={c} value={c}>{CAP_PLAIN[c]}</option>)}</select>
-          <select aria-label={t.choice} className={SELECT} value={decision} onChange={(e) => setDecision(e.target.value as Decision)}>{DECISIONS.map((d) => <option key={d} value={d}>{DECISION_LABEL[d]}</option>)}</select>
+          <Select label={t.agent} className="max-w-full" value={chosen} onChange={(e) => setRow(e.target.value)}>{agents.map((a) => <option key={a} value={a}>{agentLabel(a)}</option>)}</Select>
+          <Select label={t.what} className="max-w-full" value={cap} onChange={(e) => setCap(e.target.value as Capability)}>{CAPABILITIES.map((c) => <option key={c} value={c}>{CAP_PLAIN[c]}</option>)}</Select>
+          <Select label={t.choice} className="max-w-full" value={decision} onChange={(e) => setDecision(e.target.value as Decision)}>{DECISIONS.map((d) => <option key={d} value={d}>{DECISION_LABEL[d]}</option>)}</Select>
           <Button type="submit" size="sm" variant="outline" disabled={busy}>{t.add}</Button>
           {cells.length > 0 && <Button size="sm" variant="ghost" type="button" disabled={busy} className="ml-auto" onClick={() => onSave({}, t.removedAll)}>{t.resetAll}</Button>}
         </form>

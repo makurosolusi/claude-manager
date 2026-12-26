@@ -1,3 +1,4 @@
+import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { RANGES, type Range } from "@/lib/range.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
@@ -8,16 +9,11 @@ const LABEL: Record<Range, string> = { "24h": "24h", "7d": "7d", "30d": "30d", "
 export function RangePicker({ value, onChange }: { value: Range; onChange: (r: Range) => void }) {
   return (
     <span className="inline-flex">
-      <select
-        aria-label="Time range"
-        value={value}
-        onChange={(e) => onChange(e.target.value as Range)}
-        className="h-11 rounded-md border bg-background px-2 text-xs font-medium text-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:hidden"
-      >
+      <Select label="Time range" value={value} onChange={(e) => onChange(e.target.value as Range)} className="sm:hidden">
         {(Object.keys(RANGES) as Range[]).map((r) => (
           <option key={r} value={r}>{LABEL[r]}</option>
         ))}
-      </select>
+      </Select>
     <div
       role="group"
       aria-label="Time range"

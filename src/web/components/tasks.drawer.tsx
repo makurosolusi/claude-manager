@@ -6,6 +6,8 @@ import { DocActions } from "@/components/tasks.doc.actions.tsx";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
+import { StatStrip } from "@/components/kpi.card.tsx";
 import { addComment, fetchTask, setPriority, whyFailed } from "@/lib/tasks.client.ts";
 import { byLabel, minVsEst, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText } from "@/lib/tasks.view.ts";
 import { fmtInt, fmtRelative, fmtTime } from "@/lib/format.ts";
@@ -124,11 +126,10 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
               </section>
             )}
             {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
-            <section aria-label={say.cost} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {([[say.time, minVsEst(minutes, t.estMin)], [say.tokens, tokensText(runTokens)], [say.runs, String(d.runs.length)], [say.bounces, String(d.bounces)]] as const).map(([k, v]) => (
-                <div key={k} className="rounded-md border p-2"><div className="text-xs text-muted-foreground">{k}</div><div className="font-medium">{v}</div></div>
-              ))}
-            </section>
+            <StatStrip label={say.cost} items={[
+              { label: say.time, value: minVsEst(minutes, t.estMin) }, { label: say.tokens, value: tokensText(runTokens) },
+              { label: say.runs, value: String(d.runs.length) }, { label: say.bounces, value: String(d.bounces) },
+            ]} />
             <section aria-label={say.work} className="flex flex-col gap-1">
               <h3 className={H}>{say.work}</h3>
               {t.branch && <p>{say.branch} <code className="rounded bg-muted px-1 text-xs break-all">{t.branch}</code></p>}
@@ -157,9 +158,9 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
             {!readOnly && (
               <section aria-label={say.owner} className="flex flex-col gap-2">
                 <label className="flex items-center gap-2"><span className={H}>{say.priority}</span>
-                  <select aria-label={say.priority}value={t.priority} disabled={busy} onChange={(e) => void act(() => setPriority(t.id, Number(e.target.value) as TaskPriority))} className="h-9 rounded-md border bg-background px-2 max-sm:min-h-11">
+                  <Select label={say.priority} value={t.priority} disabled={busy} onChange={(e) => void act(() => setPriority(t.id, Number(e.target.value) as TaskPriority))}>
                     {PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(p)}</option>)}
-                  </select>
+                  </Select>
                 </label>
                 <form onSubmit={submit} className="flex flex-col gap-2">
                   <textarea aria-label={say.commentLabel} value={text} maxLength={TASK_COMMENT_MAX} onChange={(e) => setText(e.target.value)} rows={2} placeholder={say.placeholder}className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
