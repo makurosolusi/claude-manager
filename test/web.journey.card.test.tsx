@@ -146,11 +146,11 @@ describe("JourneyCard", () => {
     expect(html).toMatch(/<span class="truncate" title="Working">Working<\/span>/);
     expect(renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "stuck" })]} hidePaths={false} />)).toContain(">Stuck<");
   });
-  test("waiting on you: the time left pauses until the owner answers", () => {
+  test("waiting for you: the time left pauses until the owner answers", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey({ state: "waiting", waiting: ["Approve"] })]} hidePaths={false} />);
     expect(html).toContain("Paused until you answer");
     expect(html).not.toContain("min left");
-    expect(html).toContain(">Waiting on you<");
+    expect(html).toContain(">Waiting for you<");
   });
   test("shorter on phones: the opened card caps at 30vh below sm, 45vh above", () => {
     const html = renderToStaticMarkup(<JourneyCard journeys={[journey()]} hidePaths={false} defaultOpen />);

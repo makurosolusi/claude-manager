@@ -17,6 +17,7 @@ import { ActiveHeaderActions } from "@/components/workspace.active.header.tsx";
 import { ActivityStrip, jumpToDelegation } from "@/components/workspace.activity.tsx";
 import type { ComposerInsert } from "@/components/workspace.composer.tsx";
 import { ChatDock } from "@/components/workspace.dock.tsx";
+import { CardJourneys } from "@/components/workspace.journey.incard.tsx";
 import { Appear } from "@/components/workspace.journey.presence.tsx";
 import { JourneyCard } from "@/components/workspace.journey.tsx";
 import { LeftToast } from "@/components/workspace.next.chat.tsx";
@@ -128,7 +129,9 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <div className="relative z-10 h-0">
           {catchingUp && <p role="status" className="absolute top-1 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full bg-card px-3 py-1 text-xs text-muted-foreground shadow-md"><LoaderCircle aria-hidden className="size-3 motion-safe:animate-spin" />{SAY().catching}</p>}
         </div>
-        <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
+        <CardJourneys chat={id} journeys={board.board?.journeys} team={facts.joined && <ActivityStrip {...strip!} />}>
+          <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
+        </CardJourneys>
         {!readOnly && <AddressCard key={id} answers={chat.messages.filter((x) => x.role === "assistant").length} />}
         <ActiveFoot id={id} root={root} divisions={divisions} manager={m} data={data} facts={facts} insert={insert} onBrowse={onBrowse} signInGate={signInGate} />
       </div>

@@ -9,8 +9,8 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    step: { done: "Done", now: "In progress", checking: "Being checked", next: "Up next", waiting: "Waiting on you", stuck: "Stuck" },
-    journey: { working: "Working", waiting: "Waiting on you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next" },
+    step: { done: "Done", now: "In progress", checking: "Being checked", next: "Up next", waiting: "Waiting for you", stuck: "Stuck" },
+    journey: { working: "Working", waiting: "Waiting for you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next" },
     minutes: (m: number) => `${m} min`, hours: (h: number) => `${h} h`, hoursMinutes: (h: number, m: number) => `${h} h ${m} min`,
     range: (lo: number, hi: number) => `${lo}–${hi} min`, left: (range: string, atLeast: boolean) => `${atLeast ? "At least" : "About"} ${range} left`,
     allDone: (total: number) => `All ${total} ${total === 1 ? "step" : "steps"} done`, notStarted: "Not started", progress: (done: number, total: number) => `${done} of ${total} done`,
