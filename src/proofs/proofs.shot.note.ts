@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { worktreeOf } from "../brain/brain.names.ts";
 
 // The note `browser shot` leaves beside each shot (`<shot>.json`), so a proof can find an earlier shot of the same page.
 
@@ -9,7 +10,12 @@ export interface ShotNote {
   /** `<width>x<height>` in pixels. */
   size: string;
   scheme?: "dark" | "light";
+  /** `projectHashOf` the project it was taken in; absent on an older note. */
+  project?: string;
 }
+
+/** A project key as a note holds it, never the path itself; a worker's worktree counts as its project. */
+export const projectHashOf = (key: string): string => Bun.SHA256.hash(worktreeOf(key)?.parent ?? key, "hex");
 
 /** Run in the page: its address and colour scheme (the page's own theme mark first, else the browser's preference). */
 export const PAGE_PROBE = `(()=>{const h=document.documentElement,m=[h.getAttribute("data-theme"),h.getAttribute("data-mantine-color-scheme"),h.classList.contains("dark")?"dark":h.classList.contains("light")?"light":null].find(v=>v==="dark"||v==="light");return JSON.stringify({href:location.href,scheme:m||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")})})()`;
@@ -34,12 +40,12 @@ export function pageKeyOf(href: string): string | null {
 }
 
 /** Writes the note of `shot` from the probe's answer; throws when the answer is no web page or the file cannot be written. */
-export function writeShotNote(shot: string, probed: unknown, size: string, at: number): void {
+export function writeShotNote(shot: string, probed: unknown, size: string, at: number, projectKey: string): void {
   if (typeof probed !== "string") throw new Error("the page did not say its address");
   const { href, scheme } = JSON.parse(probed) as { href?: unknown; scheme?: unknown };
   const page = typeof href === "string" ? pageKeyOf(href) : null;
   if (!page) return;
-  const note: ShotNote = { v: 1, at, page, size, ...(scheme === "dark" || scheme === "light" ? { scheme } : {}) };
+  const note: ShotNote = { v: 1, at, page, size, project: projectHashOf(projectKey), ...(scheme === "dark" || scheme === "light" ? { scheme } : {}) };
   writeFileSync(shotNotePath(shot), JSON.stringify(note), { mode: 0o600 });
 }
 

@@ -33,19 +33,19 @@ export interface ProofRow {
   part?: number | null;
 }
 
-export type StoredProof = Pick<ProofRow, "beforeFile" | "beforeAt" | "afterFile" | "afterAt" | "posterFile" | "ms" | "beforeFrom" | "part"> & { id: number };
+export type StoredProof = Pick<ProofRow, "beforeFile" | "beforeAt" | "afterFile" | "afterAt" | "posterFile" | "ms" | "beforeFrom" | "part" | "width" | "height"> & { id: number };
 
 /** The newest proof since `after` with the same task, caption and files handed in. */
 export function findProof(db: Database, r: Pick<ProofRow, "taskId" | "caption" | "source">, after: number): StoredProof | null {
   return db.query<StoredProof, [number, string, string, number]>(
-    `SELECT id, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part FROM task_proofs
+    `SELECT id, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part, width, height FROM task_proofs
      WHERE task_id = ? AND caption = ? AND source = ? AND at > ? ORDER BY id DESC LIMIT 1`,
   ).get(r.taskId, r.caption, r.source, after);
 }
 
 type SharedRow = StoredProof & Pick<ProofRow, "taskId" | "kind" | "caption" | "at">;
 
-const SHARED = `SELECT id, task_id AS taskId, kind, caption, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part, at FROM task_proofs
+const SHARED = `SELECT id, task_id AS taskId, kind, caption, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, before_from AS beforeFrom, part, width, height, at FROM task_proofs
      WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY at DESC, id DESC LIMIT ?`;
 
 const proofOf = (r: SharedRow): Proof => ({
@@ -53,6 +53,7 @@ const proofOf = (r: SharedRow): Proof => ({
   ...(r.beforeFile !== null && r.beforeAt !== null ? { before: { file: r.beforeFile, at: r.beforeAt } } : {}),
   ...(r.posterFile !== null ? { poster: r.posterFile } : {}), ...(r.ms !== null ? { ms: r.ms } : {}),
   ...(r.beforeFrom === "owner" ? { beforeFrom: r.beforeFrom } : {}), ...(r.part ? { part: true as const } : {}),
+  ...(r.width && r.height ? { width: r.width, height: r.height } : {}),
 });
 
 /** The newest proof shared on any of these tasks, as the chat shows it. */

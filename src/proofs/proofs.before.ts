@@ -6,7 +6,7 @@ import { shotsDir } from "../browser/browser.paths.ts";
 import { getTask, requestOf } from "../tasks/tasks.store.ts";
 import type { Task } from "../tasks/tasks.types.ts";
 import { SCREENSHOT_MAX_BYTES, type ScreenshotFile } from "../telegram/telegram.photo.file.ts";
-import { readShotNote } from "./proofs.shot.note.ts";
+import { projectHashOf, readShotNote } from "./proofs.shot.note.ts";
 
 // The `before` of a proof whose manager gave none: an earlier shot of the same page, else the owner's own picture.
 
@@ -41,13 +41,15 @@ function workBegan(db: Database, root: Task): number {
 function earlierShot(s: Search, root: Task): ScreenshotFile | null {
   const mine = readShotNote(s.after.real);
   const dir = shotsDir();
-  if (!mine || !existsSync(dir)) return null;
+  // Every dev server is "local" in a page key, so the project tells two apps' "/" apart.
+  const project = projectHashOf(s.task.project);
+  if (mine?.project !== project || !existsSync(dir)) return null;
   const until = workBegan(s.db, root);
   const from = s.after.mtimeMs - SHOT_REACH_MS;
   const found = readdirSync(dir).filter((f) => f.endsWith(".png")).flatMap((f) => {
     const path = join(dir, f);
     const n = readShotNote(path);
-    const fits = n && n.page === mine.page && n.size === s.size && (!mine.scheme || !n.scheme || n.scheme === mine.scheme) && n.at < until && n.at >= from;
+    const fits = n && n.project === project && n.page === mine.page && n.size === s.size && (!mine.scheme || !n.scheme || n.scheme === mine.scheme) && n.at < until && n.at >= from;
     return fits ? [{ path, at: n.at }] : [];
   }).sort((a, b) => b.at - a.at);
   for (const { path, at } of found) {

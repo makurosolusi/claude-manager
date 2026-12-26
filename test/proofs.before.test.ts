@@ -7,7 +7,7 @@ import { shotsDir } from "../src/browser/browser.paths.ts";
 import { clampArea, cropPng, pixels } from "../src/proofs/proofs.crop.ts";
 import { addProof } from "../src/proofs/proofs.host.ts";
 import { newestProof } from "../src/proofs/proofs.store.ts";
-import { pageKeyOf } from "../src/proofs/proofs.shot.note.ts";
+import { pageKeyOf, projectHashOf } from "../src/proofs/proofs.shot.note.ts";
 import { parseProof, type ProofShareArgs } from "../src/proofs/proofs.types.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
@@ -49,7 +49,7 @@ async function rig() {
   const put = (path: string, bytes: Uint8Array, at: number, note?: Record<string, unknown>) => {
     writeFileSync(path, bytes);
     utimesSync(path, at / 1000, at / 1000);
-    if (note) writeFileSync(`${path}.json`, JSON.stringify({ v: 1, at, page: "local/account", size: "100x80", scheme: "light", ...note }));
+    if (note) writeFileSync(`${path}.json`, JSON.stringify({ v: 1, at, page: "local/account", size: "100x80", scheme: "light", project: projectHashOf("p1"), ...note }));
     return path;
   };
   const shot = async (name: string, at: number, shade: number, note: Record<string, unknown> = {}) => put(join(shotsDir(), `${name}.png`), await flat(shade), at, note);
@@ -107,6 +107,29 @@ describe("a share without `before`", () => {
     // The retry gets the stored proof, even when a newer candidate has turned up.
     await r.shot("late", BEGAN - 5 * MIN, 70);
     expect(await r.share()).toEqual(proof);
+  });
+
+  test("never a shot of another project, or one whose note names none", async () => {
+    const r = await rig();
+    await r.shot("other-project", BEGAN - 10 * MIN, 20, { project: projectHashOf("p2") });
+    await r.shot("old-note", BEGAN - 5 * MIN, 30, { project: undefined });
+    expect((await r.share()).before).toBeUndefined();
+    // Both notes alike is not enough: they must name the task's project.
+    await r.shot("pair", BEGAN - MIN, 40, { project: projectHashOf("p2") });
+    const after = r.put(join(shotsDir(), "after2.png"), await flat(210), NOW - MIN, { project: projectHashOf("p2") });
+    expect((await r.share({ after, caption: "Elsewhere" })).before).toBeUndefined();
+    await r.shot("mine", BEGAN - 20 * MIN, 50, { project: projectHashOf("p1--claude-worktrees-agent-1") });
+    expect((await r.share({ caption: "Mine" })).before!.at).toBe(BEGAN - 20 * MIN);
+  });
+
+  test("the proof says its picture's size, and a bad size is no proof", async () => {
+    const r = await rig();
+    const proof = await r.share();
+    expect([proof.width, proof.height]).toEqual([100, 80]);
+    expect(newestProof(r.db, [r.step])).toEqual(proof);
+    expect(parseProof(JSON.stringify({ ...proof, width: "100" }))).toBeNull();
+    const { width: _w, height: _h, ...old } = proof;
+    expect(parseProof(JSON.stringify(old))).toEqual(old);
   });
 
   test("a shot older than a week is left alone", async () => {

@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { projectKeyOf } from "../src/host/pins.ts";
+import { projectHashOf } from "../src/proofs/proofs.shot.note.ts";
 import { useCommandRig } from "./browser/command.rig";
 
 const t = useCommandRig();
@@ -53,6 +55,9 @@ describe("browser shot", () => {
     const path = t.said[0]!.split("\n")[0]!;
     expect(JSON.parse(readFileSync(`${path}.json`, "utf8"))).toMatchObject({ v: 1, page: "local/account", size: "8x8", scheme: "light" });
     expect(statSync(`${path}.json`).mode & 0o777).toBe(0o600);
+    // The project as a hash only, never its path.
+    expect(JSON.parse(readFileSync(`${path}.json`, "utf8")).project).toBe(projectHashOf(projectKeyOf(process.cwd())));
+    expect(readFileSync(`${path}.json`, "utf8")).not.toContain("claude-manager");
   });
 
   test("a note that cannot be written does not fail the shot", async () => {

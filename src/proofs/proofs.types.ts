@@ -20,6 +20,9 @@ export interface Proof {
   caption: string;
   before?: ProofFile;
   after: ProofFile;
+  /** Pixels of `after` (a video: of its still), so its frame is sized before it loads; absent on an older proof. */
+  width?: number;
+  height?: number;
   /** `before` is a picture the owner attached, not one taken of the work. */
   beforeFrom?: "owner";
   /** `after` is cropped to a part of the screen. */
@@ -62,6 +65,8 @@ export interface ProofShareArgs {
 
 const isFile = (v: unknown): v is ProofFile => !!v && typeof (v as ProofFile).file === "string" && Number.isFinite((v as ProofFile).at);
 
+const isSide = (v: unknown): boolean => v === undefined || (typeof v === "number" && Number.isFinite(v) && v > 0);
+
 /** The proof a `proof_share` result line holds, or null for any other text (an error message, a cut line). */
 export function parseProof(text: string | undefined): Proof | null {
   if (!text?.startsWith(`{"${PROOF_MARK}":`)) return null;
@@ -73,6 +78,7 @@ export function parseProof(text: string | undefined): Proof | null {
   }
   const kindOk = v.kind === "picture" || v.kind === "video";
   const extrasOk = (v.poster === undefined || typeof v.poster === "string") && (v.ms === undefined || Number.isFinite(v.ms))
-    && (v.beforeFrom === undefined || v.beforeFrom === "owner") && (v.part === undefined || v.part === true);
+    && (v.beforeFrom === undefined || v.beforeFrom === "owner") && (v.part === undefined || v.part === true)
+    && isSide(v.width) && isSide(v.height);
   return kindOk && extrasOk && typeof v.caption === "string" && isFile(v.after) && (v.before === undefined || isFile(v.before)) ? (v as Proof) : null;
 }

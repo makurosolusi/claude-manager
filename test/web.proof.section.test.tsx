@@ -20,7 +20,7 @@ describe("proof section", () => {
   test("one proof: heading, when it was shared, the card, no pager", () => {
     const html = draw({ items: [proof(1)], total: 1 }, false);
     expect(html).toContain(">Proof</h3>");
-    expect(html).toContain("<time");
+    expect(html).toContain("Shared <time");
     expect(html).toContain("Picture 1");
     expect(html).not.toContain("From the step");
     expect(html).not.toContain('role="group"');
