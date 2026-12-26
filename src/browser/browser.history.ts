@@ -123,18 +123,64 @@ const overlaps = (s: HistorySession, f: HistoryFilter) =>
   (!f.agent || s.agent === f.agent) && (!f.profile || s.profile === f.profile) && (f.from === undefined || s.lastTs >= f.from) && (f.to === undefined || s.firstTs <= f.to) &&
   (!f.by?.length || (s.by !== undefined && f.by.includes(s.by))) && (!f.outcome || s.outcome === f.outcome);
 
+/** A session's summary and its newest picture, as cached: shared between calls, so never mutated. */
+export interface StoredSummary { session: HistorySession; thumb: string | null }
+/** Keyed by session folder; an entry holds while the ledger's mtime and size (and whether it is open) are the same. */
+const cache = new Map<string, { key: string; value: StoredSummary | null }>();
+
+async function summaryOf(id: string, live: boolean): Promise<StoredSummary | null> {
+  const dir = historySessionDir(id);
+  const st = await stat(join(dir, LEDGER_FILE)).catch((err: NodeJS.ErrnoException) => {
+    if (err.code === "ENOENT") return null;
+    throw new Error(`stat browser ledger ${id}: ${err.message}`, { cause: err });
+  });
+  if (!st) return null;
+  const key = `${st.mtimeMs}:${st.size}:${live}`;
+  const hit = cache.get(dir);
+  if (hit?.key === key) return hit.value;
+  const rows = await readSessionRows(id);
+  const thumb = rows.reduce<LedgerRow | null>((best, r) => (r.thumb && (!best || r.ts >= best.ts) ? r : best), null)?.thumb ?? null;
+  const value = rows.length ? { session: summarize(id, rows, live), thumb } : null;
+  cache.set(dir, { key, value });
+  return value;
+}
+
+/** Every session with history, newest activity first. The no-session folder is not a session. */
+export async function historySessions(live: ReadonlySet<string> = new Set()): Promise<StoredSummary[]> {
+  const folders = (await historyFolders()).filter((n) => n !== NO_SESSION_DIR);
+  const all = await Promise.all(folders.map((id) => summaryOf(id, live.has(id))));
+  return all.filter((s): s is StoredSummary => s !== null).sort((a, b) => b.session.lastTs - a.session.lastTs);
+}
+
 /**
  * Sessions with history, newest activity first, filtered by agent, profile, date, manager and outcome; `total` counts
- * them all. `live` names the open sessions (their outcome is "open"). The no-session folder is not a session.
+ * them all. `live` names the open sessions (their outcome is "open").
  */
 export async function listHistory(f: HistoryFilter, limit: number, offset: number, live: ReadonlySet<string> = new Set()): Promise<{ sessions: HistorySession[]; total: number }> {
-  const folders = (await historyFolders()).filter((n) => n !== NO_SESSION_DIR);
-  const all = (await Promise.all(folders.map(async (id) => [id, await readSessionRows(id)] as const)))
-    .filter(([, rows]) => rows.length > 0)
-    .map(([id, rows]) => summarize(id, rows, live.has(id)))
-    .filter((s) => overlaps(s, f))
-    .sort((a, b) => b.lastTs - a.lastTs);
+  const all = (await historySessions(live)).map((s) => s.session).filter((s) => overlaps(s, f));
   return { sessions: all.slice(offset, offset + limit), total: all.length };
+}
+
+export interface RecentPage { session: string; profile: string; target: string; at: number; by?: string; agent: string; outcome: HistoryOutcome; thumb: string }
+export interface UsedPlace { target: string; count: number }
+/** What a ledger holds for a blank tab, a new tab or a load error: nothing to open again. */
+const NOT_A_PAGE: ReadonlySet<string> = new Set(["", "blank", "newtab", "chromewebdata"]);
+
+/** The newest session of each place + profile that has a picture, and the places most sessions ended on. */
+export async function recentPages(limit: number, live: ReadonlySet<string> = new Set()): Promise<{ recent: RecentPage[]; places: UsedPlace[] }> {
+  const recent: RecentPage[] = [];
+  const shown = new Set<string>();
+  const counts = new Map<string, number>();
+  for (const { session: s, thumb } of await historySessions(live)) {
+    if (s.profile === VIDEO_PROFILE || NOT_A_PAGE.has(s.lastTarget)) continue;
+    counts.set(s.lastTarget, (counts.get(s.lastTarget) ?? 0) + 1);
+    const key = `${s.profile}\n${s.lastTarget}`;
+    if (!thumb || shown.has(key) || recent.length >= limit) continue;
+    shown.add(key);
+    recent.push({ session: s.id, profile: s.profile, target: s.lastTarget, at: s.lastTs, ...(s.by ? { by: s.by } : {}), agent: s.agent, outcome: s.outcome, thumb });
+  }
+  const places = [...counts].map(([target, count]) => ({ target, count })).sort((a, b) => b.count - a.count).slice(0, limit);
+  return { recent, places };
 }
 
 /** One session's rows, oldest first: the timeline the History tab draws. `n` is the row's position in the ledger file, as in the bstep frame. */
@@ -163,6 +209,7 @@ export async function purgeHistory(live: ReadonlySet<string>, now: number, days 
     });
     if (now - st.mtimeMs <= days * DAY_MS) continue;
     await rm(dir, { recursive: true, force: true });
+    cache.delete(dir);
     removed++;
   }
   return removed;

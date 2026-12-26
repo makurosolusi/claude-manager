@@ -1,0 +1,208 @@
+import { afterEach, expect, spyOn, test } from "bun:test";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { appendLedger, type LedgerRow } from "../src/browser/browser.ledger.ts";
+import { browserDir, historySessionDir, profileDir } from "../src/browser/browser.paths.ts";
+import { acquireProfile, listProfiles, META_FILE, noteProfile, setHolderCheck } from "../src/browser/browser.profiles.ts";
+import { measureStale, profileSizes, SIZE_MAX_AGE_MS, sizesSettled } from "../src/browser/browser.profiles.size.ts";
+import { PANEL_PROFILE, PROFILE_IN_USE, restoreProfiles, trashProfiles } from "../src/browser/browser.profiles.trash.ts";
+import { listHistory, recentPages } from "../src/browser/browser.history.ts";
+import { VIDEO_PROFILE } from "../src/browser/browser.types.ts";
+import { runProfiles } from "../src/commands/browser.command.profiles.ts";
+import { CLEANUP_IDS, isCleanupId, listEntries } from "../src/machine/cleanup.catalog.ts";
+import { previewCleanup } from "../src/machine/cleanup.service.ts";
+import { trash } from "../src/machine/trash.store.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { browserModule } from "../src/server/browser.api.ts";
+import { useTempHome } from "./test.home.ts";
+
+// Deleting a profile goes to the app's trash and comes back; sizes, usage, recent pages and the history cache.
+
+useTempHome();
+afterEach(async () => {
+  setHolderCheck(null);
+  await sizesSettled();
+});
+
+// test-only values
+const TOKEN = "k".repeat(64);
+const BASE = "http://127.0.0.1:4567";
+
+function seed(name: string, cookie = `cookie-of-${name}`) {
+  mkdirSync(join(profileDir(name), "Default"), { recursive: true });
+  writeFileSync(join(profileDir(name), "Default", "Cookies"), cookie);
+}
+const cookieOf = (name: string) => readFileSync(join(profileDir(name), "Default", "Cookies"), "utf8");
+const byName = (name: string) => listProfiles().find((p) => p.name === name);
+
+function row(session: string, ts: number, over: Partial<LedgerRow> = {}) {
+  expect(appendLedger({ ts, session, agent: "agent", profile: "work", target: "a.test/x", verb: "open", decision: "allow", result: "ok", ...over })).toBeNull();
+}
+
+const get = async (path: string) => (await (await browserModule.read(undefined as never, new URL(`${BASE}${path}`)))!.json()) as Record<string, any>;
+async function post(path: string, body: unknown, agent = false, method = "POST") {
+  const req = new Request(`${BASE}${path}`, { method, headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify(body) });
+  if (agent) markActor(req, "manager:abcdef123456");
+  const res = await browserModule.write(req, undefined as never, path, { token: TOKEN, readOnly: false }, 4567);
+  return { status: res.status, body: (await res.json()) as Record<string, any>, read: req.bodyUsed };
+}
+
+test("two profiles go to the trash in one batch and come back with files, note and times intact", async () => {
+  seed("work");
+  seed("shop");
+  await noteProfile("work", { note: "the shop account", lastLoginAt: "2026-01-02T00:00:00.000Z" });
+  const before = byName("work")!;
+
+  const out = await trashProfiles(["work", "shop"]);
+  expect(out).toMatchObject({ moved: ["work", "shop"], skipped: [] });
+  expect(out.bytes).toBeGreaterThan(0);
+  expect(listProfiles()).toEqual([]);
+  expect(existsSync(profileDir("work"))).toBe(false);
+  expect((await trash.view()).batches).toEqual([expect.objectContaining({ id: out.batch, item: "browser-profiles", count: 2, bytes: out.bytes, restorable: true })]);
+
+  expect((await restoreProfiles(out.batch)).restored).toEqual(["work", "shop"]);
+  expect(cookieOf("work")).toBe("cookie-of-work");
+  expect(cookieOf("shop")).toBe("cookie-of-shop");
+  expect(byName("work")).toMatchObject({ note: "the shop account", createdAt: before.createdAt, lastLoginAt: before.lastLoginAt });
+  expect(existsSync(join(profileDir("work"), META_FILE))).toBe(false);
+  expect((await trash.view()).batches).toEqual([]);
+});
+
+test("restoring on the Machine page brings the note back on the next list, and the file goes", async () => {
+  seed("work");
+  await noteProfile("work", { note: "kept" });
+  const { batch } = await trashProfiles(["work"]);
+  await trash.restore(batch);
+  expect(existsSync(join(profileDir("work"), META_FILE))).toBe(true);
+  expect(byName("work")?.note).toBe("kept");
+  expect(existsSync(join(profileDir("work"), META_FILE))).toBe(false);
+  expect(byName("work")?.note).toBe("kept");
+});
+
+test("a profile in use or with a live copy is skipped with the reason; the others still go", async () => {
+  seed("held");
+  seed("copied");
+  seed("free");
+  await acquireProfile("held", "s1");
+  const first = await acquireProfile("copied", "s2");
+  await acquireProfile("copied", "s3");
+  await first.release();
+  const out = await trashProfiles(["held", "copied", "free", "ghost"]);
+  expect(out.moved).toEqual(["free"]);
+  expect(out.skipped).toEqual([{ name: "held", reason: PROFILE_IN_USE }, { name: "copied", reason: PROFILE_IN_USE }, { name: "ghost", reason: "no such profile" }]);
+  expect(cookieOf("held")).toBe("cookie-of-held");
+});
+
+test("restoring onto a name that exists again never overwrites it", async () => {
+  seed("work", "old");
+  const { batch } = await trashProfiles(["work"]);
+  seed("work", "new");
+  expect((await restoreProfiles(batch)).restored).toEqual([]);
+  expect(cookieOf("work")).toBe("new");
+  expect((await trash.view()).batches[0]).toMatchObject({ id: batch, count: 1 });
+});
+
+test("a trashed profile is never a clean-up item: no catalogue entry, preview or listing can reach it", async () => {
+  seed("work");
+  expect(isCleanupId("browser-profiles")).toBe(false);
+  await expect(previewCleanup("browser-profiles" as never)).rejects.toThrow(/unknown cleanup item/);
+  const listed = (await Promise.all(CLEANUP_IDS.map((id) => listEntries(id)))).flat();
+  expect(listed.filter((rel) => rel.startsWith("browser"))).toEqual([]);
+});
+
+test("the trash route skips the video panel's profile; an explicit delete of that name still moves it", async () => {
+  seed(VIDEO_PROFILE);
+  const r = await post("/api/browser/profiles/trash", { names: [VIDEO_PROFILE] });
+  expect(r.body).toMatchObject({ moved: [], skipped: [{ name: VIDEO_PROFILE, reason: PANEL_PROFILE }] });
+  expect((await get("/api/browser/profiles")).profiles).toEqual([expect.objectContaining({ name: VIDEO_PROFILE, own: true })]);
+  const out: string[] = [];
+  expect(await runProfiles(["rm", VIDEO_PROFILE], { out: (s: string) => out.push(s), caller: { agent: false, id: null, by: "owner" } } as never)).toBe(0);
+  expect(out.join("")).toContain("Machine > Trash > Restore");
+  expect((await trash.view()).batches).toHaveLength(1);
+});
+
+test("an agent is refused on every profile write before its body is read", async () => {
+  seed("work");
+  for (const [path, body, method] of [
+    ["/api/browser/profiles/trash", { names: ["work"] }, "POST"],
+    ["/api/browser/profiles/restore", { batch: "x" }, "POST"],
+    ["/api/browser/profiles/work/note", { note: "n" }, "POST"],
+    ["/api/browser/profiles/work", {}, "DELETE"],
+  ] as const) {
+    expect(await post(path, body, true, method)).toMatchObject({ status: 403, read: false });
+  }
+  expect(cookieOf("work")).toBe("cookie-of-work");
+});
+
+test("note and trash routes: trimmed note, 200 at most, unknown names and paths refused", async () => {
+  seed("work");
+  expect((await post("/api/browser/profiles/work/note", { note: "  bills  " })).body.profile).toMatchObject({ name: "work", note: "bills" });
+  expect((await post("/api/browser/profiles/work/note", { note: "x".repeat(201) })).status).toBe(400);
+  expect((await post("/api/browser/profiles/nobody/note", { note: "n" })).status).toBe(404);
+  expect((await post("/api/browser/profiles/trash", { names: ["../work"] })).status).toBe(400);
+  expect((await post("/api/browser/profiles/restore", { batch: "../../x" })).status).toBe(400);
+  const moved = await post("/api/browser/profiles/trash", { names: ["work"] });
+  expect((await post("/api/browser/profiles/restore", { batch: moved.body.batch })).body).toEqual({ restored: ["work"] });
+});
+
+test("GET profiles answers before the size is measured, then keeps it for 6 h", async () => {
+  seed("work");
+  expect((await get("/api/browser/profiles")).profiles[0].bytes).toBeNull();
+  await sizesSettled();
+  const first = (await get("/api/browser/profiles")).profiles[0].bytes as number;
+  expect(first).toBeGreaterThan(0);
+  writeFileSync(join(profileDir("work"), "big"), "x".repeat(100_000));
+  const now = Date.now();
+  measureStale(["work"], now);
+  await sizesSettled();
+  expect(profileSizes().get("work")).toBe(first);
+  measureStale(["work"], now + SIZE_MAX_AGE_MS + 1_000);
+  await sizesSettled();
+  expect(profileSizes().get("work")).toBeGreaterThan(first);
+  expect(existsSync(join(browserDir(), "profiles.sizes.json"))).toBe(true);
+});
+
+test("usage per profile: sessions, who drove the newest, and whether the owner ever opened it", async () => {
+  for (const n of ["work", "mine", "bare"]) seed(n);
+  row("b-aaaa-1", 1_000, { by: "m-1" });
+  row("b-aaaa-2", 2_000, { by: "m-2" });
+  row("b-aaaa-3", 1_000, { profile: "mine", agent: "owner" });
+  row("b-aaaa-4", 2_000, { profile: "mine" });
+  const views = Object.fromEntries((await get("/api/browser/profiles")).profiles.map((p: any) => [p.name, p]));
+  expect(views.work).toMatchObject({ sessions: 2, lastBy: { by: "m-2", agent: "agent" }, ownerUsed: false, own: false });
+  expect(views.mine).toMatchObject({ sessions: 2, ownerUsed: true });
+  expect(views.bare).toMatchObject({ sessions: 0, lastBy: null, ownerUsed: false });
+});
+
+test("unreadable history marks every profile as used by the owner", async () => {
+  seed("work");
+  mkdirSync(join(historySessionDir("b-aaaa-1"), "ledger.jsonl"), { recursive: true }); // a folder where the file should be
+  const warn = spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    expect((await get("/api/browser/profiles")).profiles[0]).toMatchObject({ sessions: 0, ownerUsed: true });
+    expect(warn).toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("a changed ledger is seen on the next call", async () => {
+  row("b-aaaa-1", 1_000);
+  expect((await listHistory({}, 10, 0)).sessions[0]).toMatchObject({ actions: 1, lastTarget: "a.test/x" });
+  row("b-aaaa-1", 2_000, { verb: "click", to: "a.test/y" });
+  expect((await listHistory({}, 10, 0)).sessions[0]).toMatchObject({ actions: 2, lastTarget: "a.test/y" });
+  expect((await listHistory({}, 10, 0, new Set(["b-aaaa-1"]))).sessions[0]!.outcome).toBe("open");
+});
+
+test("recent: newest session per place and profile with a picture; no video, blank or picture-less ones", async () => {
+  row("b-aaaa-1", 1_000, { thumb: "1000000000001.jpg" });
+  row("b-aaaa-2", 2_000, { thumb: "1000000000002.jpg", by: "m-1" });
+  row("b-aaaa-3", 3_000); // same place, no picture
+  row("b-aaaa-4", 4_000, { profile: VIDEO_PROFILE, thumb: "1000000000004.jpg" });
+  row("b-aaaa-5", 5_000, { target: "blank", thumb: "1000000000005.jpg" });
+  row("b-aaaa-6", 6_000, { target: "b.test", profile: "shop" });
+  const { recent, places } = await get("/api/browser/recent");
+  expect(recent).toEqual([{ session: "b-aaaa-2", profile: "work", target: "a.test/x", at: 2_000, by: "m-1", agent: "agent", outcome: "stopped", thumb: "1000000000002.jpg" }]);
+  expect(places).toEqual([{ target: "a.test/x", count: 3 }, { target: "b.test", count: 1 }]);
+  expect((await recentPages(1)).places).toHaveLength(1);
+});

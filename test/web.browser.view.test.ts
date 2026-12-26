@@ -12,7 +12,7 @@ export const session = (over: Partial<BrowserSession> = {}): BrowserSession => (
 /** An owner-started session as the server sends it (b-owner-N, the owner holds control from the start). */
 export const ownerSession = (over: Partial<BrowserSession> = {}): BrowserSession =>
   session({ id: "b-owner-1", owner: { callerId: null, agent: "owner", task: "" }, control: "owner", startedBy: "owner", lastAction: "", ...over });
-const profile = (over: Partial<ProfileInfo> = {}): ProfileInfo => ({ name: "admin", note: "", createdAt: "2026-01-01T00:00:00Z", lastLoginAt: null, lastUsedAt: null, heldBy: null, ...over });
+const profile = (over: Partial<ProfileInfo> = {}): ProfileInfo => ({ name: "admin", note: "", createdAt: "2026-01-01T00:00:00Z", lastLoginAt: null, lastUsedAt: null, heldBy: null, bytes: null, ...over });
 
 describe("tile text", () => {
   test("status: login window beats paused beats needs you beats working", () => {

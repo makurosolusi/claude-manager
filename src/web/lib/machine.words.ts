@@ -122,7 +122,7 @@ export const MACHINE_SAY = words(
     itemLabel: {
       transcripts: "Transcripts", "file-history": "File history", "shell-snapshots": "Shell snapshots", "debug-logs": "Debug logs", "legacy-dirs": "Legacy folders",
       plans: "Plans", "paste-cache": "Paste cache", "session-env": "Session metadata", "plugin-orphans": "Superseded plugin versions",
-      "vault-forgotten": "Session vault", "cm-leftovers": "Crashed writes and corrupt state",
+      "vault-forgotten": "Session vault", "cm-leftovers": "Crashed writes and corrupt state", "browser-profiles": "Browser profiles",
     },
     keepUntil: (date: string) => `Claude Code would keep these until ${date}.`,
     olderThan: "Older than", days: (n: number) => `${n} days`, ccPeriod: "Claude Code's cleanupPeriodDays", checking: "Checking…",
@@ -207,7 +207,7 @@ export const MACHINE_SAY = words(
     itemLabel: {
       transcripts: "Transcript", "file-history": "Riwayat file", "shell-snapshots": "Snapshot shell", "debug-logs": "Log debug", "legacy-dirs": "Folder lama",
       plans: "Rencana", "paste-cache": "Cache tempelan", "session-env": "Metadata session", "plugin-orphans": "Versi plugin lama",
-      "vault-forgotten": "Vault session", "cm-leftovers": "Tulisan crash dan state rusak",
+      "vault-forgotten": "Vault session", "cm-leftovers": "Tulisan crash dan state rusak", "browser-profiles": "Profil browser",
     },
     keepUntil: (date) => `Claude Code akan menyimpannya sampai ${date}.`,
     olderThan: "Lebih tua dari", days: (n) => `${n} hari`, ccPeriod: "cleanupPeriodDays milik Claude Code", checking: "Memeriksa…",

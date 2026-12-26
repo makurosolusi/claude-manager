@@ -77,7 +77,7 @@ describe("grid", () => {
 });
 
 describe("new browser form", () => {
-  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null };
+  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null, bytes: null };
   test("offers the profiles and a new name, with an optional start page", () => {
     const html = renderToStaticMarkup(<NewBrowserDialog open profiles={[p]} loginTo={null} busy={false} error={null} onStart={noop} onCancel={noop} />);
     expect(html).toContain("New browser");
@@ -147,7 +147,7 @@ describe("stage", () => {
 });
 
 describe("profiles panel", () => {
-  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null };
+  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null, bytes: null };
   const render = (sessions = [] as ReturnType<typeof session>[]) => renderToStaticMarkup(<BrowserProfiles profiles={[p]} sessions={sessions} managers={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
   test("lists the profile with Log in and Delete", () => {
     const html = render();
