@@ -22,13 +22,13 @@ export function MarketWelcome({ local, write, etag, onNotice, onReload }: Props)
   const t = SAY();
   return (
     <>
-      <section aria-labelledby="market-welcome" className="flex flex-col items-center gap-6 rounded-2xl border bg-card px-5 py-10 text-center sm:px-10">
-        <ul aria-label={t.samplesAria} className="flex flex-wrap justify-center gap-3">
+      <section aria-labelledby="market-welcome" className="flex flex-col items-center gap-4 rounded-2xl border bg-card px-3 py-5 text-center sm:gap-6 sm:px-10 sm:py-10">
+        <ul aria-label={t.samplesAria} className="flex flex-wrap justify-center gap-2 sm:gap-3">
           {SAMPLES.map((face, i) => (
-            <li key={face} className={cn("flex w-36 flex-col items-center gap-1.5 rounded-xl border bg-background p-3 shadow-xs motion-safe:transition-transform motion-safe:hover:-translate-y-0.5", i === 1 && "sm:-translate-y-2")}>
+            <li key={face} className={cn("flex w-24 flex-col items-center gap-1.5 rounded-xl border bg-background p-2 shadow-xs motion-safe:transition-transform motion-safe:hover:-translate-y-0.5 sm:w-36 sm:p-3", i === 1 && "sm:-translate-y-2")}>
               <AgentAvatar role={face} size={56} decorative />
               <span className="text-sm font-medium">{t.samples[face].title}</span>
-              <span className="text-xs text-muted-foreground">{t.samples[face].line}</span>
+              <span className="text-xs text-muted-foreground max-sm:sr-only">{t.samples[face].line}</span>
             </li>
           ))}
         </ul>
@@ -41,10 +41,10 @@ export function MarketWelcome({ local, write, etag, onNotice, onReload }: Props)
           <div className="flex w-full max-w-md flex-col items-center gap-2">
             {found ? (
               <>
-                <Button size="lg" className="w-full" onClick={() => setDialog("local")}><Laptop aria-hidden />{t.connectLocal(host)}</Button>
+                <Button size="lg" className="max-sm:w-full" onClick={() => setDialog("local")}><Laptop aria-hidden />{t.connectLocal(host)}</Button>
                 <p className="text-xs text-muted-foreground">{t.found(found.name)}{agentCountText(found.agents, found.agentsMore) && ` · ${agentCountText(found.agents, found.agentsMore)}`}. <Button variant="link" className="h-auto p-0 text-xs" onClick={() => setDialog("add")}>{t.addAnother}</Button></p>
               </>
-            ) : <Button size="lg" className="w-full" onClick={() => setDialog("add")}>{t.addMarket}</Button>}
+            ) : <Button size="lg" className="max-sm:w-full" onClick={() => setDialog("add")}>{t.addMarket}</Button>}
           </div>
         ) : <p className="text-sm text-muted-foreground">{t.readOnlyAdd} <code className="font-mono">claude-manager market add &lt;url&gt;</code>.</p>}
         <ol aria-label={t.how} className="flex flex-col gap-1 text-left text-sm text-muted-foreground sm:flex-row sm:gap-5">

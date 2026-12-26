@@ -51,7 +51,7 @@ export function ToolsSummary({ rows, use, since, useFailed, onRetryUse, filter, 
   const labels = { all: say.all, fresh: say.fresh, unused: say.unused, risky: say.risky };
   return (
     <div className="flex flex-col gap-3">
-      <StatStrip label={say.summary} empty={stats.all === 0 && !isFiltering(filter) ? say.noTools : undefined} items={TILES.map(({ show, key, icon }) => {
+      <StatStrip label={say.summary} empty={stats.all === 0 && !isFiltering(filter) ? say.noTools : undefined} items={TILES.filter(({ show }) => show !== "new" || stats.fresh > 0 || filter.show === "new").map(({ show, key, icon }) => {
         const n = stats[key], on = show !== "" && filter.show === show;
         return {
           label: labels[key], icon, value: n === undefined ? "…" : fmtInt(n), disabled: n === undefined, pressed: show === "" ? undefined : on,

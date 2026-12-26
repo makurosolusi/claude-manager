@@ -61,7 +61,7 @@ function Row({ row, hrefOf, ...use }: { row: ToolRow } & Omit<Props, "rows">) {
   );
 }
 
-function Section({ section, open, onToggle, ...rest }: { section: ToolSection; open: boolean; onToggle: () => void } & Omit<Props, "rows">) {
+function Section({ section, open, of, onToggle, ...rest }: { section: ToolSection; open: boolean; /** Tools in the group before the search and filters. */ of?: number; onToggle: () => void } & Omit<Props, "rows">) {
   const say = TOOLS_SAY();
   const [title, what] = section.id === "undescribed" ? [say.notDescribedTitle, say.notDescribedWhat] : say.groups[section.id];
   const id = `tools-${section.id}`;
@@ -72,7 +72,7 @@ function Section({ section, open, onToggle, ...rest }: { section: ToolSection; o
           className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left outline-hidden hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring">
           <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
           <span className="flex min-w-0 flex-1 flex-col">
-            <span>{title} <span className="ml-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground tabular-nums">{fmtInt(section.rows.length)}</span></span>
+            <span>{title} <span className="ml-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground tabular-nums">{of === undefined ? fmtInt(section.rows.length) : say.shownOf(section.rows.length, of)}</span></span>
             <span className="text-xs font-normal text-muted-foreground">{what}</span>
           </span>
         </button>
@@ -94,12 +94,13 @@ const flip = (set: ReadonlySet<string>, id: string): ReadonlySet<string> => {
  * The tools by what they are for. Sections start closed; while a search or filter narrows the list the rows are the matches, so
  * their sections start open. What is opened by hand is kept apart from what is closed during a search.
  */
-export function ToolsList({ rows, filtering = false, ...rest }: Props & { filtering?: boolean }) {
+export function ToolsList({ rows, filtering = false, all = rows, ...rest }: Props & { filtering?: boolean; /** Every tool, so a narrowed group says "8 of 12". */ all?: ToolRow[] }) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [shut, setShut] = useState<ReadonlySet<string>>(new Set());
+  const totals = new Map(toolSections(all).map((s) => [s.id, s.rows.length]));
   return (
     <div className="@container flex min-w-0 flex-col gap-3">
-      {toolSections(rows).map((s) => <Section key={s.id} section={s} open={filtering ? !shut.has(s.id) : opened.has(s.id)}
+      {toolSections(rows).map((s) => <Section key={s.id} section={s} of={filtering ? totals.get(s.id) : undefined} open={filtering ? !shut.has(s.id) : opened.has(s.id)}
         onToggle={() => (filtering ? setShut : setOpened)((set) => flip(set, s.id))} {...rest} />)}
     </div>
   );

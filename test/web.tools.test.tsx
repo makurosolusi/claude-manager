@@ -89,6 +89,12 @@ describe("tool groups", () => {
     expect(draw(false)).toMatch(/rounded-full bg-muted[^>]*>\d+</);
     expect(draw(true)).not.toContain('aria-expanded="false"');
   });
+  test("a narrowed group says how many of its tools match", () => {
+    const read = ROWS.find((r) => r.name === "Read")!;
+    const all = [read, { ...read, name: "Write" }];
+    const html = renderToStaticMarkup(createElement(ToolsList, { rows: [read], all, use: USE, useFailed: false, now: NOW, filtering: true, hrefOf: () => "#/tools" }));
+    expect(html).toContain("1 of 2");
+  });
 });
 
 describe("ToolsSummary", () => {
@@ -100,6 +106,13 @@ describe("ToolsSummary", () => {
     expect(html).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*>New</);
     expect(html).toContain("Use is recorded since Oct 14.");
     expect(html.match(/aria-pressed=/g)).toHaveLength(3);
+  });
+  test("a zero New tile is left out", () => {
+    const html = renderToStaticMarkup(createElement(ToolsSummary, {
+      rows: ROWS.map((r) => ({ ...r, isNew: false })), use: USE, since: null, useFailed: false, onRetryUse: () => {}, filter: filter(""), onFilter: () => {},
+    }));
+    expect(html).not.toMatch(/>New</);
+    expect(html.match(/aria-pressed=/g)).toHaveLength(2);
   });
   test("unused waits for use", () => {
     expect(summary(undefined)).toMatch(/disabled=""[^>]*>(?:(?!<\/button>).)*>…</);
