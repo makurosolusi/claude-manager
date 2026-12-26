@@ -119,11 +119,21 @@ describe("a thin brief for a smaller model is refused", () => {
     expect(launch("**1.** Goal: x\nOwn · files: y\nDone when:\nz\n3. Cases:\na → b\nc → d")).toBeNull();
   });
 
+  test("labels: a long note before the colon, as real briefs write it", () => {
+    coder();
+    for (const cases of [
+      "Cases (each is a test; the agent files are written by the test into its temp home and a temp project):",
+      "Cases (1-7 each get a test on the rendered markup, 8-10 are looked at):",
+    ]) {
+      expect(launch(`Goal: x\nOwn: y\n${cases}\n- empty → nothing\n- broken → nothing\nDone when: z`)).toBeNull();
+    }
+  });
+
   test("labels: a longer word, or the word mid-sentence, is not the label", () => {
     coder();
     expect(launch(GOOD.replace("Own: src/a.ts", "Owner: Malik"))?.reason).toBe(missing("Own"));
     expect(launch(GOOD.replace("Goal: fix login", "the Goal: x"))?.reason).toBe(missing("Goal"));
-    expect(launch(GOOD.replace("Goal: fix login", `Goal ${"x".repeat(61)}: y`))?.reason).toBe(missing("Goal"));
+    expect(launch(GOOD.replace("Goal: fix login", `Goal ${"x".repeat(201)}: y`))?.reason).toBe(missing("Goal"));
   });
 
   test("Cases with one arrow: the message names two lines with an arrow, and both limits stay under 500", () => {

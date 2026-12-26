@@ -23,8 +23,8 @@ const UNCHECKED_AGENT = "steward";
 const MARKS = "[ \\t#*>-]*";
 /** What may open a label's line: marks, and a number as in "1." or "2)". */
 const LEAD = `${MARKS}(?:\\d{1,3}[.)]${MARKS})?`;
-/** A label at the start of a line: a colon within 60 characters ("Done when (must pass):"), or alone on its line (a heading). Group 1 is what follows. */
-const label = (name: string) => new RegExp(`^${LEAD}(?:${name})(?!\\w)(?:[^:\\n]{0,60}:\\**|\\**[ \\t]*$)(.*)$`, "i");
+/** A label at the start of a line: a colon within 200 characters ("Done when (must pass):"), or alone on its line (a heading). Group 1 is what follows. */
+const label = (name: string) => new RegExp(`^${LEAD}(?:${name})(?!\\w)(?:[^:\\n]{0,200}:\\**|\\**[ \\t]*$)(.*)$`, "i");
 /** The labels of the brief's shape: a line that is one of these is not the text of the label above it. Strict, so a sentence opening with such a word stays text. */
 const ANY_LABEL_RE = new RegExp(`^${LEAD}(?:Task|Goal|Context|Own|Don't touch|Decided|Cases|Wrong if|User's part|Constraints|Done when|Report)\\**[ \\t]*(?::|$)`, "i");
 const CASES_RE = label("Cases");
