@@ -80,11 +80,11 @@ describe("list", () => {
     const all = list({ items: rows });
     expect(all).toContain("Rusa · Nabila&#x27;s computer");
     expect(all).toContain('data-animal="rusa"');
-    expect(all).toContain("Baru + Kambing");
+    expect(all).toContain("Baru and Kambing");
     expect(all).toContain('aria-label="Search conversations and messages"');
     const friends = list({ items: rows, show: "friends" });
     expect(friends).toContain("fix the login page");
-    expect(friends).not.toContain("Baru + Kambing");
+    expect(friends).not.toContain("Baru and Kambing");
     expect(list({ items: [] })).toContain("No conversations yet.");
     expect(list({ items: [], show: "needs" })).toContain("Nothing needs you.");
   });

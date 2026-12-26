@@ -1,7 +1,8 @@
 import { botName, CLAUDE_SPEAKER, managerPersona } from "./bot.persona.ts";
 import { isCentralRow } from "./central.ts";
 import { isTeamAgent } from "./workspace.hero.ts";
-import type { ChatLine, ProjectNode } from "./workspace.sidebar.model.ts";
+import type { ChatLine, ProjectNode, SidebarModel } from "./workspace.sidebar.model.ts";
+import { inSight } from "./workspace.sidebar.others.ts";
 import { markOf, MARKS } from "./workspace.sidebar.words.ts";
 
 // Which managers a project row names (face, name, state). A plain Claude chat has no name of its own; Central has its own row on top.
@@ -25,6 +26,10 @@ export const managersOf = (n: ProjectNode, folded: boolean): NamedChat[] =>
     const name = chat.call ?? (isTeamAgent(chat.agent) ? managerPersona(chat.agent!).nickname : "");
     return name && !isCentralRow({ agent: chat.agent }) ? [{ root: p.root.id, chat, name }] : [];
   }));
+
+/** Every manager of the project list, in the list's order (what is folded there too), each with the name its project has there. */
+export const listedManagers = (m: SidebarModel): (NamedChat & { project: string })[] =>
+  [...inSight(m, () => true, undefined), ...m.temp].flatMap((p) => managersOf(p, true).map((n) => ({ ...n, project: p.root.name })));
 
 /** Who waits for the owner, then who stopped with an error, then who works: what needs him is never behind "+2 more". */
 export const busyManagers = (list: readonly NamedChat[]): NamedChat[] => MARKS.flatMap((mark) => list.filter((m) => markOf(m.chat.state) === mark));

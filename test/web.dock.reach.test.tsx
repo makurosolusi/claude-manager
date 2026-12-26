@@ -7,7 +7,14 @@ import { ReachList } from "../src/web/components/workspace.dock.reach.tsx";
 import { peopleFacts } from "../src/web/components/workspace.dock.people.tsx";
 import { placeOf } from "../src/web/lib/workspace.dock.rule.ts";
 import type { PeerContact, PeerManager, PeersOverview } from "../src/web/lib/peers.client.ts";
-import { reachRows } from "../src/web/lib/workspace.dock.reach.ts";
+import { ownRows, reachRows } from "../src/web/lib/workspace.dock.reach.ts";
+import { listedManagers } from "../src/web/lib/workspace.sidebar.managers.ts";
+import { buildSidebar, NO_FILTERS, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
+import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
+import { revealed, rowsOf } from "../src/web/lib/workspace.sidebar.reveal.ts";
+import { chatsKey, TEMP_OPEN } from "../src/web/lib/workspace.sidebar.pane.ts";
+import { DEFAULT_PREFS } from "../src/web/lib/workspace.sidebar.use.ts";
+import { chatTitle } from "../src/web/lib/workspace.use.ts";
 
 // T-1146: the People card is always there and names every manager that can be reached, on this computer and on the linked ones.
 
@@ -19,16 +26,19 @@ const contact = (name: string, managers: PeerManager[], over: Partial<PeerContac
   projects: managers.length ? [{ project: "shop", managers }] : [], ...over,
 });
 const overview = (contacts: PeerContact[], mine: PeerManager[] = []): PeersOverview => ({ me: { deviceId: "me", tag: "0", name: "Mac", hidden: [], projects: mine.length ? [{ project: "api", managers: mine }] : [] }, contacts, invites: [], linking: [] });
-const row = (name: string, over: object = {}): ManagerRow => ({ id: `id-${name}`, label: `api · ${name}`, cwd: "/p/api", status: "waiting", exit: null, createdAt: "", lastEventAt: null, ...over }) as unknown as ManagerRow;
-const names = (o: PeersOverview, local: ManagerRow[] = []) => reachRows(o, local, NOW).map((r) => `${r.choice.name}: ${r.words}`);
-const list = (o: PeersOverview, local: ManagerRow[] = [], canMention = true) => renderToStaticMarkup(createElement(ReachList, { peers: o, local, now: NOW, canMention, conversations: [] }));
+const row = (name: string, over: object = {}): ManagerRow => ({ id: `id-${name}`, label: `api · ${name}`, cwd: "/p/api", title: `Chat of ${name}`, callName: name, animal: "koala", agent: "manager", status: "waiting", exit: null, createdAt: "", lastEventAt: null, ...over }) as unknown as ManagerRow;
+const project = (id: string) => ({ id, name: id.split("/").pop()!, path_display: id });
+const sidebar = (managers: ManagerRow[], over: Partial<ModelInput> = {}) => buildSidebar({ roots: [project("/p/api")], doc: emptySidebar(), managers, titleOf: chatTitle, git: {}, sort: "manual", filters: NO_FILTERS, query: "", now: NOW, ...over });
+const own = (managers: ManagerRow[], over?: Partial<ModelInput>) => ownRows(sidebar(managers, over), managers, NOW);
+const names = (o: PeersOverview, local: ManagerRow[] = []) => [...own(local), ...reachRows(o, NOW)].map((r) => `${r.choice.name}: ${r.words}`);
+const list = (o: PeersOverview, local: ManagerRow[] = [], canMention = true) => renderToStaticMarkup(createElement(ReachList, { peers: o, own: own(local), now: NOW, canMention, conversations: [] }));
 const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ");
 afterEach(() => setCurrentLang("en"));
 
 describe("who can be reached", () => {
-  test("the busy ones first, this computer's with the state its own rows have; an offline device's last word is not told as now", () => {
+  test("this computer's first, with the state its own rows have, then the busy ones of others; an offline device's last word is not told as now", () => {
     const o = overview([contact("Office", [mgr("Office", "lynx"), mgr("Office", "otter", "working")]), contact("Laptop", [mgr("Laptop", "panda", "working")], { online: false })], [mgr("me", "koala"), mgr("me", "rhino")]);
-    expect(names(o, [row("koala"), row("rhino", { status: "needs_you" })])).toEqual(["Rhino: Waiting on you", "Otter: Working", "Koala: Idle", "Lynx: Idle", "Panda: Offline"]);
+    expect(names(o, [row("Koala"), row("Rhino", { status: "needs_you", lastEventAt: "2027-01-01" })])).toEqual(["Koala: Idle", "Rhino: Waiting on you", "Otter: Working", "Lynx: Idle", "Panda: Offline"]);
   });
   test("what another device waits for is never said to wait for him", () => {
     expect(names(overview([contact("Budi", [mgr("Budi", "lynx", "needs_you")], { trust: "contact" })]))).toEqual(["Lynx: Waiting for an answer"]);
@@ -38,22 +48,62 @@ describe("who can be reached", () => {
   });
 });
 
+describe("this computer's managers are those of the project list (T-1826)", () => {
+  const roots = [project("/p/api"), project("/p/web")];
+  const chats = [row("Koala"), row("Owl", { cwd: "/p/web" }), row("Lynx", { cwd: "/gone/app" }), row("plain", { callName: undefined, agent: undefined })];
+  const over = { roots, doc: { ...emptySidebar(), alias: { "/p/web": "Shop" }, order: ["/p/web", "/p/api"] } };
+
+  test("the same managers in the same order under the same project names; a chat without a listed project stays, under Temporary & removed", () => {
+    const model = sidebar(chats, over);
+    expect(model.temp.map((p) => p.root.id)).toEqual(["/gone/app"]);
+    expect(own(chats, over).map((r) => [r.choice.project, r.choice.name])).toEqual(listedManagers(model).map((x) => [x.project, x.name]));
+    expect(own(chats, over).map((r) => `${r.choice.project}/${r.choice.name}`).sort()).toEqual(["Shop/Owl", "api/Koala", "app/Lynx"]);
+  });
+  test("a folder taken off the list keeps its chat in sight; before the projects were read nothing is called removed", () => {
+    expect(sidebar([row("Koala")], { roots, doc: { ...emptySidebar(), removed: ["/p/api"] } }).temp.map((p) => [p.root.id, p.chats.length])).toEqual([["/p/api", 1]]);
+    expect(sidebar([row("Koala")], { roots: [] }).temp).toEqual([]);
+  });
+  test("Central is one row without a project title, in no project", () => {
+    const all = [row("Koala"), row("Central", { central: true, agent: "central", cwd: "/data/central" })];
+    expect(own(all).map((r) => [r.choice.name, r.choice.project, r.chat?.href.startsWith("#/central")])).toEqual([["Central", "", true], ["Koala", "api", false]]);
+    expect(list(overview([]), all)).not.toMatch(/title="central"/i);
+  });
+  test("one that sleeps says since when", () => {
+    const sleeps = row("Owl", { status: "suspended", lastEventAt: new Date(NOW - 6 * 3_600_000).toISOString() });
+    expect(names(overview([]), [sleeps])).toEqual(["Owl: Asleep · 6h ago"]);
+    setCurrentLang("id");
+    expect(names(overview([]), [sleeps])[0]).toStartWith("Owl: Tidur · 6 ");
+  });
+  test("showing a chat opens what is folded over it, and only that; the filters go when they hide it", () => {
+    const group = { id: "g", name: "G", color: "blue" as const };
+    const doc = { ...emptySidebar(), groups: [group], member: { "/p/web": "g" } };
+    const prefs = { ...DEFAULT_PREFS, folded: ["g", "", chatsKey("/p/web", false)] };
+    const model = sidebar(chats, { roots, doc });
+    expect(rowsOf(model, "id-Owl").slice(0, 2)).toEqual(["chat:id-Owl", "/p/web"]);
+    expect(revealed(prefs, model, "id-Owl").folded).toEqual(["", chatsKey("/p/web", true)]);
+    expect(revealed(prefs, model, "id-Lynx").folded).toContain(TEMP_OPEN);
+    expect(revealed(prefs, model, "nobody")).toBe(prefs);
+    const filters = { ...NO_FILTERS, status: ["working" as const] };
+    expect(revealed({ ...prefs, filters }, sidebar(chats, { roots, doc, filters }), "id-Owl").filters).toEqual(NO_FILTERS);
+  });
+});
+
 describe("the list", () => {
   const o = overview([contact("Office", [mgr("Office", "otter", "working")]), contact("Laptop", [mgr("Laptop", "panda")], { online: false })], [mgr("me", "koala")]);
   test("by device and project, with face, name and state; an offline device says so", () => {
-    const html = list(o, [row("koala")]);
-    expect(text(html)).toMatch(/This computer.*api.*Koala.*Idle/);
+    const html = list(o, [row("Koala")]);
+    expect(text(html)).toMatch(/This computer.*api.*Koala.*Chat of Koala.*Idle/);
     expect(text(html)).toMatch(/Office.*shop.*Otter.*Working/);
     expect(text(html)).toMatch(/Laptop Offline · Seen 3h ago/);
     expect(html.match(/data-animal="koala"/g)).toHaveLength(3);
     setCurrentLang("id");
-    expect(text(list(o, [row("koala")]))).toMatch(/Komputer ini.*Koala.*Menganggur.*Laptop Offline/);
+    expect(text(list(o, [row("Koala")]))).toMatch(/Komputer ini.*Koala.*Menganggur.*Laptop Offline/);
   });
   test("one click: this computer's manager opens its chat, another one goes into the message box; without a box a new message", () => {
-    const html = list(o, [row("koala")]);
-    expect(html).toMatch(/<a href="#\/workspace\?chat=id-koala"[^>]*aria-label="Open the chat of Koala, api, Idle"/);
+    const html = list(o, [row("Koala")]);
+    expect(html).toMatch(/<a href="#\/workspace\?root=%2Fp%2Fapi&amp;chat=id-Koala"[^>]*aria-label="Open the chat of Koala, api, Chat of Koala, Idle"/);
     expect(html).toMatch(/<button type="button"[^>]*aria-label="Message Otter, shop, Office, Working"/);
-    expect(list(o, [row("koala")], false)).toMatch(/<a href="#\/inbox\?new=Office%2Fotter"/);
+    expect(list(o, [row("Koala")], false)).toMatch(/<a href="#\/inbox\?new=Office%2Fotter"/);
   });
   test("eight a page with the pager, and a search only when there are more than eight", () => {
     const many = (n: number) => overview([contact("Office", Array.from({ length: n }, (_, i) => mgr("Office", `m${i}`)))]);

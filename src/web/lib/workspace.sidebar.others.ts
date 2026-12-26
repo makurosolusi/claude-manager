@@ -43,8 +43,8 @@ export const tidyDue = (t: Tidy | null, now: number): boolean => !t || now - t.a
 /** The offer shows: due, or made less than a day ago and not answered. */
 export const tidyShown = (t: Tidy | null, now: number): boolean => tidyDue(t, now) || (!t!.done && now - t!.at < DAY_MS);
 
-/** Temporary and removed projects nobody needs right now; empty when they are too few to offer. */
-export function leftovers(m: SidebarModel, selected: string | undefined): ProjectNode[] {
-  const list = m.temp.filter((p) => !p.pinned && !holds(p, selected) && !isLoud(p));
+/** Temporary and removed projects nobody needs right now; empty when they are too few to offer. `removed`: already off the list, there only for their chats. */
+export function leftovers(m: SidebarModel, selected: string | undefined, removed: readonly string[] = []): ProjectNode[] {
+  const list = m.temp.filter((p) => !p.pinned && !removed.includes(p.root.id) && !holds(p, selected) && !isLoud(p));
   return list.length < TIDY_MIN ? [] : list;
 }
