@@ -30,20 +30,21 @@ const PRIORITIES: TaskPriority[] = [0, 1, 2, 3];
 
 const SAY = words(
   {
-    ran: "Run started", ranAuto: "Run started automatically", created: "Created", comment: (text: string) => `Comment: ${text}`, status: (from: string, to: string) => `Status: ${from} → ${to}`, value: (s: string) => s, field: "Field", bounced: " (bounced back)",
+    ran: "Run started", ranAuto: "Run started automatically", created: "Created", comment: (text: string) => `Comment: ${text}`, status: (from: string, to: string) => `Status: ${from} → ${to}`, field: "Field", bounced: " (bounced back)",
     task: "Task", loading: "Loading…", links: "Kind and links", cost: "Cost", time: "Time", tokens: "Tokens", runs: "Runs", bounces: "Bounces", work: "Work", branch: "Branch",
     chat: "Open the manager's chat", removed: "The manager was removed.", noChat: "No chat linked.", evidence: "Evidence", resolved: (how: string) => `resolved: ${how}`,
     commits: (list: string) => `Commits: ${list}`, files: (n: number, list: string) => `${n} file${n === 1 ? "" : "s"}: ${list}`, subtasks: "Subtasks", owner: "Owner actions", priority: "Priority",
     commentLabel: "Comment", placeholder: "Comment for the manager", note: "Priority changes and comments reach the manager as a note. They are not orders to push or deploy.",
     history: "History", older: "Older history", nothingRan: "Nothing has run for this task yet.", unblocked: "Unblocked.", moved: "Moved to To do.", accepted: "Accepted.",
   },
+  //
   {
-    ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, value: (s) => (STATUS_LABEL("id") as Record<string, string>)[s] ?? s, field: "Isian", bounced: " (dikirim balik)",
+    ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, field: "Isian", bounced: " (dikirim balik)",
     task: "Tugas", loading: "Memuat…", links: "Jenis dan link", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Dikirim balik", work: "Pekerjaan", branch: "Branch",
     chat: "Buka chat manager", removed: "Managernya sudah dihapus.", noChat: "Belum ada chat tertaut.", evidence: "Bukti", resolved: (how) => `diselesaikan: ${how}`,
     commits: (list) => `Commit: ${list}`, files: (n, list) => `${fmtInt(n)} file: ${list}`, subtasks: "Subtugas", owner: "Tindakan pemilik", priority: "Prioritas",
     commentLabel: "Komentar", placeholder: "Komentar untuk manager", note: "Perubahan prioritas dan komentar sampai ke manager sebagai catatan. Itu bukan perintah untuk push atau deploy.",
-    history: "Riwayat", older: "Riwayat lebih lama", nothingRan: "Belum ada yang dijalankan untuk tugas ini.", unblocked: "Hambatan dibuka.", moved: "Dipindahkan ke To do.", accepted: "Diterima.",
+    history: "Riwayat", older: "Riwayat lebih lama", nothingRan: "Belum ada yang dijalankan untuk tugas ini.", unblocked: "Blokir dibuka.", moved: "Dipindahkan ke To do.", accepted: "Diterima.",
   },
 );
 
@@ -69,7 +70,8 @@ export function historyText(h: TaskHistory): string {
     const by = h.by.startsWith("owner:") ? "owner" : h.by.startsWith("manager:") ? "manager" : "host";
     return decisionText({ act: h.new as DecisionAct | "undo", by, until: untilOf(h.ref), why: h.why ?? undefined });
   }
-  const what = h.kind === "status" ? t.status(t.value(h.old ?? "—"), t.value(h.new ?? "—")) : h.kind === "field" ? `${h.field ?? t.field}: ${h.old ?? "—"} → ${h.new ?? "—"}` : `${h.kind}${h.new ? `: ${h.new}` : ""}`;
+  const label = (s: string) => (STATUS_LABEL() as Record<string, string>)[s] ?? s;
+  const what = h.kind === "status" ? t.status(label(h.old ?? "—"), label(h.new ?? "—")) : h.kind === "field" ? `${h.field ?? t.field}: ${h.old ?? "—"} → ${h.new ?? "—"}` : `${h.kind}${h.new ? `: ${h.new}` : ""}`;
   return h.why ? `${what}${h.why === BOUNCE_WHY ? t.bounced : ` (${h.why})`}` : what;
 }
 

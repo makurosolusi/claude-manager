@@ -77,14 +77,14 @@ function Happening({ r, p, now, hidePaths, clamp }: { r: UnifiedRow; p: ManagerL
   const under: Reason | null = !own ? { ...reason, text: taskText(reason.text, hidePaths) }
     : unsaid || reason?.action ? { tone: r.status.tone === "warning" ? "warning" : "muted", ...reason, text: taskText(unsaid, hidePaths) } : null;
   const more = sentenceMore(r, s.rule);
-  const line = <span className={cn("text-sm break-words", LEVEL_TEXT[s.level], clamp && "line-clamp-2")}>{text}</span>;
+  const line = <span title={clamp ? text : undefined} className={cn("text-sm [overflow-wrap:anywhere]",LEVEL_TEXT[s.level], clamp && "line-clamp-2")}>{text}</span>;
   return (
     <span className="flex min-w-0 items-start gap-1.5">
       <span role="img" aria-label={r.status.label} className={cn("mt-1.5 size-2 shrink-0 rounded-full", TONE_CLASSES[r.status.tone].dot)} />
       <span className="flex min-w-0 flex-col items-start gap-0.5">
         {clamp ? <Tooltip content={more ? `${text} · ${more}` : text} focusable>{line}</Tooltip> : line}
         {s.rule === "waits" && m && p.canWrite && <a href={hashHref(r.href)} onClick={stop} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-h-11")}>{SENTENCE_SAY().answerButton}</a>}
-        <ReasonLine r={under} canWrite={p.canWrite} busy={!!m && p.ctl.busyId === m.id} onAction={(a) => m && p.ctl.health(m, a)} />
+        <ReasonLine r={under} clamp={clamp} canWrite={p.canWrite} busy={!!m && p.ctl.busyId === m.id} onAction={(a) => m && p.ctl.health(m, a)} />
       </span>
     </span>
   );

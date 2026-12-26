@@ -26,19 +26,22 @@ export const UNDO_MS = 10_000;
 const SAY = words(
   {
     failed: (what: string, ref: string, why: string) => `Could not ${what} ${ref}: ${why}`, verb: { accept: "accept", nudge: "nudge the manager of", back: "send back", undo: "undo", give: "give" },
-    accept: "Accept", back: "Send back", nudged: "Manager nudged", nudge: "Nudge manager", open: "Open", undo: "Undo", accepted: (ref: string) => `Accepted ${ref}.`,
+    accept: "Accept", back: "Send back", nudged: "Manager nudged", nudge: "Nudge manager", open: "Open", undo: "Undo", accepted: (title: string) => `Accepted "${title}".`,
     team: "For the team", seeAll: (n: number) => `See all ${n}`,
     told: (who: string) => `${who} was told.`, already: (who: string) => `Someone already gave this to ${who}.`, another: "another manager",
   },
   {
     failed: (what, ref, why) => `Tidak bisa ${what} ${ref}: ${why}`, verb: { accept: "menerima", nudge: "mengingatkan manager untuk", back: "mengirim balik", undo: "membatalkan", give: "menyerahkan" },
-    accept: "Terima", back: "Kirim balik", nudged: "Manager sudah diingatkan", nudge: "Ingatkan manager", open: "Buka", undo: "Batalkan", accepted: (ref) => `${ref} diterima.`,
+    accept: "Terima", back: "Kirim balik", nudged: "Manager sudah diingatkan", nudge: "Ingatkan manager", open: "Buka", undo: "Batalkan", accepted: (title) => `"${title}" diterima.`,
     team: "Untuk tim", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
     told: (who) => `${who} sudah diberi tahu.`, already: (who) => `Sudah diserahkan ke ${who}.`, another: "manajer lain",
   },
 );
 
 const CONFLICT = 409;
+/** Longest task title a toast quotes. */
+const TOAST_TITLE_MAX = 40;
+const toastTitle = (title: string) => (title.length > TOAST_TITLE_MAX ? `${title.slice(0, TOAST_TITLE_MAX - 1).trimEnd()}…` : title);
 
 /** What a change did, said in a toast; `undo` takes it back. */
 export interface TaskNotice { ref: string; tone: "success" | "danger"; text: string; undo?: () => Promise<unknown> }
@@ -183,7 +186,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, limit, allH
   const say = SAY();
   const cap = useShowMore(signals);
   const shown = limit == null ? cap.visible : signals.slice(0, limit);
-  const accepted = (t: TaskListItem) => show({ ref: taskRef(t.id), tone: "success", text: say.accepted(taskRef(t.id)), undo: () => setStatus(t.id, "review", "done", true) });
+  const accepted = (t: TaskListItem) => show({ ref: taskRef(t.id), tone: "success", text: say.accepted(toastTitle(cardTitle(t))), undo: () => setStatus(t.id, "review", "done", true) });
   if (signals.length === 0) return toasts;
   return (
     <section aria-label={say.team} className="@container flex flex-col gap-2">

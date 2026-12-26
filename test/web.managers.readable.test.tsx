@@ -122,6 +122,13 @@ describe("saved managers table at 1280 px", () => {
     expect(html).toMatch(/<button[^>]*class="[^"]*whitespace-normal/);
   });
 
+  test("a long path wraps in at most three lines, whole in the title, and the button stays outside the cut", () => {
+    const text = `Claude Code not readable at /opt/${"a".repeat(200)}`;
+    const html = renderToStaticMarkup(<ReasonLine r={{ text, tone: "warning", action: { label: "Re-check" } as never }} canWrite busy={false} onAction={noop} clamp />);
+    expect(html).toMatch(new RegExp(`<span title="${text}" class="[^"]*\\[overflow-wrap:anywhere\\][^"]*line-clamp-3`));
+    expect(html).toMatch(/<\/span><button[^>]*>Re-check</);
+  });
+
   test("below xl the source sits under the name instead of in its own column", () => {
     const table = list().split("</table>")[0]!;
     // Not `max-xl:hidden`: Chrome matches it and `xl:` both at exactly 1280 px, which hid the source in both places.

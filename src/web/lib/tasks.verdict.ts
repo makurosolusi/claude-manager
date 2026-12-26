@@ -7,12 +7,14 @@ import type { VerdictLevel } from "@/components/verdict.line.tsx";
 import { fmtInt } from "./format.ts";
 import { taskWhy } from "./host.words.ts";
 import { callNameOf } from "./manager.callname.ts";
+import { managerStatus } from "./managers.status.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
     done: (on: string) => `Done on ${on}`, cancelled: (on: string) => `Cancelled on ${on}`,
-    blocked: (on: string, why: string) => `Blocked since ${on}: ${why}`, lastNote: (note: string) => `Last note: ${note}`, noReason: "no reason was written",
+    blocked: (on: string, why: string) => `Blocked since ${on}: ${why}`, blockedNote: (on: string, note: string) => `Blocked since ${on}. Last note: ${note}`,
+    blockedNoReason: (on: string) => `Blocked since ${on}, no reason was written`, halted: (who: string) => `${who} has stopped`,
     review: "Ready for your check", nobody: "Nobody was told about this yet", gone: "Its manager no longer exists",
     stuck: (span: string) => `No progress for ${span}`, hours: (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`, days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
     working: (who: string) => `${who} is working on it`, notStarted: (who: string) => `${who} has it, not started yet`, backlog: "Not planned yet",
@@ -22,11 +24,12 @@ const SAY = words(
   },
   {
     done: (on) => `Selesai ${on}`, cancelled: (on) => `Dibatalkan ${on}`,
-    blocked: (on, why) => `Terhambat sejak ${on}: ${why}`, lastNote: (note) => `Catatan terakhir: ${note}`, noReason: "alasannya tidak ditulis",
+    blocked: (on, why) => `Diblokir sejak ${on}: ${why}`, blockedNote: (on, note) => `Diblokir sejak ${on}. Catatan terakhir: ${note}`,
+    blockedNoReason: (on) => `Diblokir sejak ${on}, alasannya tidak ditulis`, halted: (who) => `${who} berhenti`,
     review: "Siap Anda periksa", nobody: "Belum ada yang diberi tahu", gone: "Manajernya sudah tidak ada",
     stuck: (span) => `Tidak ada kemajuan ${span}`, hours: (n) => `${fmtInt(n)} jam`, days: (n) => `${fmtInt(n)} hari`,
     working: (who) => `${who} sedang mengerjakannya`, notStarted: (who) => `Sudah di ${who}, belum dimulai`, backlog: "Belum direncanakan",
-    unblock: "Buka hambatan", accept: "Terima", sendBack: "Kirim balik", give: (who) => `Serahkan ke ${who}`, start: "Mulai manager",
+    unblock: "Buka blokir", accept: "Terima", sendBack: "Kirim balik", give: (who) => `Serahkan ke ${who}`, start: "Mulai manager",
     askAgain: (who) => `Tanya ${who} lagi`, chat: "Buka chat", askStart: (who) => `Minta ${who} mulai`, move: "Pindahkan ke To do",
     itsManager: "Manajernya",
   },
@@ -50,10 +53,17 @@ function day(at: number, now: number): string {
   return new Intl.DateTimeFormat(currentLang() === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year }).format(at);
 }
 
-function reasonOf(t: Task, history: readonly TaskHistory[]): string {
-  if (t.why) return taskWhy(t.why);
+/** The blocked sentence: the written reason, else the newest comment as a note, else that none was written. */
+function blockedWords(t: Task, history: readonly TaskHistory[], on: string): string {
+  if (t.why) return SAY().blocked(on, taskWhy(t.why));
   const note = history.filter((h) => h.kind === "comment" && h.new).sort((a, b) => b.at - a.at || b.id - a.id)[0];
-  return note ? SAY().lastNote(note.new!) : SAY().noReason;
+  return note ? SAY().blockedNote(on, note.new!) : SAY().blockedNoReason(on);
+}
+
+/** The manager's chat is stopped, in error or exited: nothing works on the task. */
+function halted(m: ManagerRow, now: number): boolean {
+  const s = managerStatus(m, now);
+  return s.tone === "danger" || s.key === "stopped" || s.key === "ended";
 }
 
 /** How long an in-progress task has had no progress, or null while it moves. */
@@ -77,7 +87,7 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
   if (t.status === "cancelled") return of("unknown", say.cancelled(day(t.updatedAt, now)));
   if (t.status === "blocked") {
     const moved = history.filter((h) => h.kind === "status" && h.new === "blocked").sort((a, b) => b.at - a.at)[0];
-    return of("bad", say.blocked(day(moved?.at ?? t.updatedAt, now), reasonOf(t, history)), { act: "unblock", label: say.unblock });
+    return of("bad", blockedWords(t, history, day(moved?.at ?? t.updatedAt, now)),{ act: "unblock", label: say.unblock });
   }
   if (t.status === "review") return of("warn", say.review, { act: "accept", label: say.accept }, { act: "sendBack", label: say.sendBack });
   // Before the manager rules: a backlog card without a manager is normal, not a warning.
@@ -93,5 +103,6 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
   if (t.status === "todo") return of("unknown", say.notStarted(who), to("askStart", say.askStart(who)));
   const idle = stalled(t, runs, now);
   if (idle) return of("bad", say.stuck(idle), to("askAgain", say.askAgain(who)));
+  if (mine && halted(mine, now)) return of("warn", say.halted(who), to("chat", say.chat));
   return of("good", say.working(who), to("chat", say.chat));
 }

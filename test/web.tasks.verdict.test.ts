@@ -10,7 +10,7 @@ const task = (over: Partial<Task> = {}): Task => ({
   id: 2, parentId: null, project: "-p", cwd: "/p", managerId: "m1", scope: "-p", title: "Send welcome mail", body: "", status: "todo", why: null, priority: 2, source: "owner", extId: null,
   assigneeName: null, assigneeRole: null, assigneeModel: null, estMin: null, estTokens: null, branch: null, unverified: false, createdAt: 0, updatedAt: NOW - 60_000, startedAt: null, doneAt: null, ...over,
 });
-const row = (id: string, callName: string, over: Partial<ManagerRow> = {}) => ({ id, callName, agent: "manager", projectKey: "-p", cwd: "/p", status: "idle", createdAt: "2026-12-01", ...over }) as ManagerRow;
+const row = (id: string, callName: string, over: Partial<ManagerRow> = {}) => ({ id, callName, agent: "manager", projectKey: "-p", cwd: "/p", status: "waiting", createdAt: "2026-12-01", ...over }) as ManagerRow;
 const rafi = [row("m1", "Rafi")];
 const detail = (t: Partial<Task>, history: TaskHistory[] = []): Pick<TaskDetail, "task" | "history" | "runs"> => ({ task: task(t), history, runs: [] });
 const say = (t: Partial<Task>, managers: ManagerRow[] | undefined = rafi, history: TaskHistory[] = []) => {
@@ -39,13 +39,24 @@ test("Indonesian says the same", () => {
   expect(say({ status: "done", doneAt: DEC_26 })).toEqual(["Selesai 26 Des"]);
   expect(say({ status: "todo", managerId: null })).toEqual(["Belum ada yang diberi tahu", "Serahkan ke Rafi"]);
   expect(say({ status: "todo" })).toEqual(["Sudah di Rafi, belum dimulai", "Minta Rafi mulai"]);
-  expect(say({ status: "blocked", updatedAt: DEC_26 })).toEqual(["Terhambat sejak 26 Des: alasannya tidak ditulis", "Buka hambatan"]);
+  expect(say({ status: "blocked", updatedAt: DEC_26 })).toEqual(["Diblokir sejak 26 Des, alasannya tidak ditulis", "Buka blokir"]);
+});
+
+test("an in-progress task whose manager chat is stopped, in error or exited says so", () => {
+  const exit = (reason: string) => ({ reason, at: "2026-12-28T00:00:00Z" });
+  for (const over of [{ status: "suspended", exit: exit("owner") }, { status: "suspended", exit: exit("crash") }, { status: "exited", exit: exit("owner") }, { status: "waiting", lastTurnOk: false, lastError: { class: "auth", message: "no", at: "2026-12-28T00:00:00Z", next: "owner" } }]) {
+    const list = [row("m1", "Rafi", over as Partial<ManagerRow>)];
+    expect(say({ status: "in_progress" }, list)).toEqual(["Rafi has stopped", "Open chat"]);
+    expect(taskVerdict(detail({ status: "in_progress" }), list, NOW).level).toBe("warn");
+  }
+  setCurrentLang("id");
+  expect(say({ status: "in_progress" }, [row("m1", "Rafi", { status: "exited" })])[0]).toBe("Rafi berhenti");
 });
 
 test("a blocked task without a reason quotes the newest comment as a note, else says none was written", () => {
   const history = [comment(1, "old"), comment(3, "asked the provider")];
-  expect(say({ status: "blocked", updatedAt: DEC_26 }, rafi, history)[0]).toBe("Blocked since 26 Dec: Last note: asked the provider");
-  expect(say({ status: "blocked", updatedAt: DEC_26 })[0]).toBe("Blocked since 26 Dec: no reason was written");
+  expect(say({ status: "blocked", updatedAt: DEC_26 }, rafi, history)[0]).toBe("Blocked since 26 Dec. Last note: asked the provider");
+  expect(say({ status: "blocked", updatedAt: DEC_26 })[0]).toBe("Blocked since 26 Dec, no reason was written");
 });
 
 test("without a manager in the project the button starts one; an unread list claims nothing", () => {

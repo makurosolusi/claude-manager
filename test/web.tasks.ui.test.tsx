@@ -95,7 +95,7 @@ test("remote rows say open only, name the machine and link out; none renders not
 
 test("history rows read in words, and a bounce says so", () => {
   const h = (over: Partial<TaskHistory>): TaskHistory => ({ id: 1, taskId: 1, at: 0, by: "host", kind: "status", field: null, old: "review", new: "in_progress", why: null, ref: null, ...over });
-  expect(historyText(h({}))).toBe("Status: review → in_progress");
+  expect(historyText(h({}))).toBe("Status: Review → In progress");
   expect(historyText(h({ why: "bounce" }))).toContain("bounced back");
   expect(historyText(h({ kind: "comment", new: "hello" }))).toBe("Comment: hello");
   expect(historyText(h({ kind: "created" }))).toBe("Created");
