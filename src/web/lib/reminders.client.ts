@@ -27,12 +27,12 @@ export const isDueNow = (r: Reminder, now: number) => isLive(r) && r.due !== NEX
 
 const SAY = words(
   {
-    atNext: "At the start of your next session", owner: "Owner", system: "System", global: "Global",
+    atNext: "At the start of your next session", owner: "Owner", system: "System", global: "Global", byYou: "by you", by: (who: string) => `by ${who}`,
     op: { add: "Added", edit: "Edited", snooze: "Snoozed", done: "Marked done", rm: "Deleted", due: "Came due" } satisfies Record<HistoryLine["op"], string>,
     text: "Text", time: "Time", scope: "Scope", status: "Status",
   },
   {
-    atNext: "Saat sesi Anda berikutnya dimulai", owner: "Pemilik", system: "Sistem", global: "Global",
+    atNext: "Saat sesi Anda berikutnya dimulai", owner: "Pemilik", system: "Sistem", global: "Global", byYou: "oleh Anda", by: (who) => `oleh ${who}`,
     op: { add: "Ditambahkan", edit: "Diubah", snooze: "Ditunda", done: "Ditandai selesai", rm: "Dihapus", due: "Jatuh tempo" },
     text: "Teks", time: "Waktu", scope: "Cakupan", status: "Status",
   },
@@ -46,7 +46,9 @@ export function whoLabel(by: string, manager: ManagerLabel = managerName): strin
   if (by === "owner") return SAY().owner;
   return by.startsWith("manager:") ? manager(by.slice("manager:".length)) : SAY().system;
 }
-export const scopeLabel = (r: Pick<Reminder, "scope" | "project">) => (r.scope === "global" ? SAY().global : fmtProject(r.project));
+/** Who made a change, said to the owner: "by you", not "by Owner". */
+export const byLine = (by: string, manager: ManagerLabel = managerName): string => (by === "owner" ? SAY().byYou : SAY().by(whoLabel(by, manager)));
+export const scopeLabel =(r: Pick<Reminder, "scope" | "project">) => (r.scope === "global" ? SAY().global : fmtProject(r.project));
 
 /** One history line in words: a title and the changed fields as "before → after" (only "after" for an add). */
 export function describeChange(h: HistoryLine): { title: string; changes: string[] } {

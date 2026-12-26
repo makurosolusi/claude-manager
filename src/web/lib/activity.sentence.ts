@@ -5,19 +5,22 @@ import type { WorkItem } from "../../work/work.types.ts";
 import type { FeedItem, FeedRow } from "./activity.feed.ts";
 import type { AnswerRow } from "./answer.detail.ts";
 import { botName } from "./bot.persona.ts";
+import { settingLabel } from "./claude.settings.catalog.ts";
 import type { DecisionRecord } from "./decisions.client.ts";
 import { managerLabel } from "./decisions.client.ts";
 import { fmtProject, fmtUsd } from "./format.ts";
 import { actionSentence, whoOf } from "./notice.detail.ts";
 import { type ManagerLabel, startCap } from "./plain.names.ts";
-import { describeChange, whoLabel } from "./reminders.client.ts";
+import { byLine, describeChange } from "./reminders.client.ts";
+import { ENTRIES, keysOf } from "./settings.registry.ts";
 import { gapSentence } from "./windows.rows.ts";
 import { countsLine, type WorkRowItem } from "./work.client.ts";
 
 const SAY = words(
   {
     session: "Session", sessionIn: (project: string) => `Session in ${project}`, times: (n: number) => `${n} times`, failed: (n: number) => `${n} failed`,
-    model: "Background AI call", problem: "A background step failed", otherPurpose: "Other AI work",
+    model: "Background AI call", problem: "A background step failed", otherPurpose: "Other AI work", shortChat: "Short chat, no files or commands",
+    cause: (text: string) => `Failed: ${text}`, where: { dashboard: "Dashboard", host: "Background app" },
     modelSays: { ok: (p: string) => p, running: (p: string) => `${p}, still running`, failed: (p: string, why: string) => `${p} failed: ${why}`, unknown: (p: string) => `${p}, result unknown` },
     purpose: {
       memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
@@ -39,11 +42,12 @@ const SAY = words(
       granted: (m: string) => `${m} allowed it`, declined: (m: string) => `${m} refused it`, "did-it-myself": (m: string) => `${m} did it itself`,
       "escalated-to-owner": (m: string) => `${m} passed it to you`,
     } satisfies Record<DecisionRecord["decision"], (m: string) => string>,
-    risk: { medium: "Medium risk", high: "High risk" }, by: (who: string) => `by ${who}`,
+    risk: { medium: "Medium risk", high: "High risk" },
   },
   {
     session: "Sesi", sessionIn: (project) => `Sesi di ${project}`, times: (n) => `${n} kali`, failed: (n) => `${n} gagal`,
-    model: "Panggilan AI di latar", problem: "Satu langkah di latar gagal", otherPurpose: "Pekerjaan AI lain",
+    model: "Panggilan AI di latar", problem: "Satu langkah di latar gagal", otherPurpose: "Pekerjaan AI lain", shortChat: "Chat singkat, tanpa file atau perintah",
+    cause: (text) => `Gagal: ${text}`, where: { dashboard: "Dashboard", host: "Aplikasi latar" },
     modelSays: { ok: (p) => p, running: (p) => `${p}, masih berjalan`, failed: (p, why) => `${p} gagal: ${why}`, unknown: (p) => `${p}, hasil tidak diketahui` },
     purpose: {
       memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
@@ -65,7 +69,7 @@ const SAY = words(
       granted: (m) => `${m} mengizinkan`, declined: (m) => `${m} menolak`, "did-it-myself": (m) => `${m} mengerjakannya sendiri`,
       "escalated-to-owner": (m) => `${m} meneruskannya ke Anda`,
     },
-    risk: { medium: "Risiko sedang", high: "Risiko tinggi" }, by: (who) => `oleh ${who}`,
+    risk: { medium: "Risiko sedang", high: "Risiko tinggi" },
   },
 );
 
@@ -79,9 +83,23 @@ export const whyWords = (why: string): string => SAY().why[why as AiWhy] ?? SAY(
 
 export interface RowText { name?: string; what: string; meta: string[] }
 
+/** Longest failure cause a row carries; the opened row has all of it. */
+const CAUSE_MAX = 90;
+const short = (s: string): string => (s.length > CAUSE_MAX ? `${s.slice(0, CAUSE_MAX - 1)}…` : s);
+
+/** The row already shows `name`, so a sentence that opens with it starts at its verb. */
+const afterName = (what: string, name: string): string => (what.startsWith(`${name} `) ? startCap(what.slice(name.length + 1)) : what);
+
+/** A changed setting is called what Settings calls it, not by its config key. */
+function namedSetting(what: string, rule: string): string {
+  const key = /^manager-change:config\.(.+)$/.exec(rule)?.[1];
+  return key ? what.replace(key, ENTRIES.find((e) => keysOf(e).includes(key))?.label ?? settingLabel(key)) : what;
+}
+
 function workText(w: WorkItem): RowText {
   const t = SAY();
-  if (w.kind === "problem") return { what: t.problem, meta: [] };
+  // The recorded text is already cleaned of paths and secrets (work.problems.ts); it names the step and why.
+  if (w.kind === "problem") return { name: t.where[w.where], what: w.text ? t.cause(short(w.text)) : t.problem, meta: [] };
   if (w.kind === "model") {
     const p = purposeWords(w.purpose);
     return { name: t.model, what: w.state === "failed" ? t.modelSays.failed(p, whyWords(w.why ?? "other")) : t.modelSays[w.state](p), meta: [] };
@@ -90,7 +108,8 @@ function workText(w: WorkItem): RowText {
   const manager = !w.agentId && !!w.managerId;
   return {
     name: plain ? sessionName(w.project) : (w as WorkRowItem).callName ??botName(manager && w.who === "main" ? "manager" : w.who),
-    what: w.title || countsLine(w.counts),
+    // "No tools used" says nothing about a chat that only talked.
+    what: w.title || (Object.values(w.counts).some(Boolean) ? countsLine(w.counts) : t.shortChat),
     meta: [...(plain || !w.project ? [] : [w.project]), ...(w.failed ? [t.failed(w.failed)] : [])],
   };
 }
@@ -118,8 +137,9 @@ function itemText(item: FeedItem, manager: ManagerLabel): RowText {
       const r = item.group.row;
       const end = r.decision === "ask" ? t.notice.ask : r.decision === "deny" ? (r.rule.startsWith("to-manager:") ? t.notice.toManager : t.notice.deny)
         : r.decision === "block" ? t.notice.block : r.decision === "error" ? t.notice.error : "";
-      const what = actionSentence(r).replaceAll("`", "");
-      return { name: whoOf(r).name, what: end ? `${what}; ${end}` : what, meta: [] };
+      const { name } = whoOf(r);
+      const what = afterName(namedSetting(actionSentence(r).replaceAll("`", ""), r.rule), name);
+      return { name, what: end ? `${what}; ${end}` : what, meta: [] };
     }
     case "decisions": {
       const d = item.record;
@@ -131,7 +151,7 @@ function itemText(item: FeedItem, manager: ManagerLabel): RowText {
     }
     case "reminders": {
       const h = item.line;
-      return { name: describeChange(h).title, what: h.after?.text ?? h.id, meta: [t.by(whoLabel(h.by, manager))] };
+      return { name: describeChange(h).title, what: h.after?.text ?? h.id, meta: [byLine(h.by, manager)] };
     }
   }
 }

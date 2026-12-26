@@ -58,7 +58,7 @@ export function foldKey(i: FeedItem): string | undefined {
       return JSON.stringify(["n", r.role, r.decision, r.rule, r.cap, r.session_id, r.detail?.agent, r.detail?.target, r.detail?.command, r.detail?.tool]);
     }
     case "decisions": { const d = i.record; return JSON.stringify(["d", d.worker, d.managerId, d.decision, d.summary, d.project]); }
-    case "answers": { const a = i.answer; return JSON.stringify(["a", a.who.name, a.managerId, a.what, a.answer, a.scope]); }
+    case "answers": { const a = i.answer; return JSON.stringify(["a", a.who.name, a.managerId, a.what, a.answer, a.scope, a.decidedBy]); }
     case "reminders": return `r:${i.line.id}`;
   }
 }
@@ -99,9 +99,9 @@ export const fromDecisions = (records: readonly DecisionRecord[]): FeedItem[] =>
   records.map((record) => ({ key: `d:${record.id}`, at: record.at, source: "decisions", record }));
 export const fromReminders = (lines: readonly HistoryLine[]): FeedItem[] =>
   lines.map((line, i) => ({ key: `r:${line.at}-${line.id}-${i}`, at: line.at, source: "reminders", line }));
-/** Answers without a time are left out; they still show in the Answers view. */
-export const fromAnswers = (rows: readonly AnswerRow[]): FeedItem[] =>
-  rows.flatMap((answer) => (answer.at ? [{ key: `a:${answer.kind}:${answer.id}`, at: answer.at, source: "answers" as const, answer }] : []));
+/** Answers without a time are left out of the mixed feed; the Answers view asks for them `undated`, under "Time unknown". */
+export const fromAnswers = (rows: readonly AnswerRow[], undated = false): FeedItem[] =>
+  rows.flatMap((answer) => (answer.at || undated ? [{ key: `a:${answer.kind}:${answer.id}`, at: answer.at ?? "", source: "answers" as const, answer }] : []));
 
 const time = (at: string) => Date.parse(at) || 0;
 

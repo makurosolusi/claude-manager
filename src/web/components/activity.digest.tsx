@@ -86,7 +86,7 @@ export function ActivityDigest({ rows, since, tick = 0, card = false }: { rows: 
                     <ActivityRow {...rowText(row, manager)} icon={icon(first)} at={row.at} open={open.has(row.key)} onToggle={() => toggle(row.key)}>
                       {row.items.map((item) => (
                         <div key={item.key} className="flex flex-col gap-1">
-                          {row.items.length > 1 && <time dateTime={item.at} className="text-xs font-medium tabular-nums">{fmtTime(item.at)}</time>}
+                          {row.items.length > 1 && item.at && <time dateTime={item.at} className="text-xs font-medium tabular-nums">{fmtTime(item.at)}</time>}
                           <Details item={item} onSteps={setSteps} />
                         </div>
                       ))}

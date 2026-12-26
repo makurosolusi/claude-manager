@@ -25,7 +25,8 @@ export function ActivityRow({ icon, name, what, meta, at, open, onToggle, childr
         <span className="flex size-5 shrink-0 items-center justify-center">{icon}</span>
         <span className="flex min-w-0 flex-1 flex-col sm:flex-row sm:items-baseline sm:gap-2">
           {name && <span className={cn("font-medium sm:max-w-[30%] sm:shrink-0", clip)}>{name}</span>}
-          <span className={cn("min-w-0", clip)}>{what}</span>
+          {/* On a phone one line holds too little of the sentence, so it gets two. */}
+          <span className={cn("min-w-0", open ? clip : "max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere] sm:truncate")}>{what}</span>
           {meta.length > 0 && <span className={cn("text-xs text-muted-foreground tabular-nums sm:max-w-[35%] sm:shrink-0", clip)}>{meta.join(" · ")}</span>}
         </span>
         <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={at || null} /></span>

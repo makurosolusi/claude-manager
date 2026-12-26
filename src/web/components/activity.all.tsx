@@ -26,12 +26,14 @@ const SAY = words(
     load: (source: string) => `load ${source.toLowerCase()}`, skipped: "Skipped here.", retry: "Try again", loading: "Loading…", more: "Show more",
     quiet: "All quiet", quietLine: "What agents did, managers' decisions, your answers and reminder changes show here.",
     workLine: "What each manager and helper did shows here.",
+    answersLine: "No answered items yet. Replies you send show here.", remindersLine: "No reminder changes yet.",
   },
   {
     source: { work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
     load: (source) => `memuat ${source.toLowerCase()}`, skipped: "Dilewati di sini.", retry: "Coba lagi", loading: "Memuat…", more: "Tampilkan lebih banyak",
     quiet: "Sedang tenang", quietLine: "Yang dilakukan agent, keputusan manager, jawaban Anda, dan perubahan pengingat muncul di sini.",
     workLine: "Yang dikerjakan setiap manager dan helper muncul di sini.",
+    answersLine: "Belum ada yang dijawab. Balasan yang Anda kirim muncul di sini.", remindersLine: "Belum ada perubahan pengingat.",
   },
 );
 
@@ -72,7 +74,7 @@ const ADAPT: Record<Net, (items: unknown[]) => FeedItem[]> = {
 
 /**
  * Logs › All: work done, what happened, manager decisions, your answers and reminder changes in one newest-first digest.
- * `only` shows one source (Logs › Work). `since` = the last look, which draws the "Earlier" line and feeds `onVerdict`.
+ * `only` shows one source (Logs › Work, Your answers, Reminders). `since` = the last look, which draws the "Earlier" line and feeds `onVerdict`.
  * Not tied to the time-range picker.
  */
 export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; only?: FeedSource; since?: string | null; onVerdict?: (v: Verdict) => void }) {
@@ -135,7 +137,7 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
   }, [showKey]);
 
   const states: Partial<Record<FeedSource, SourceState>> = {
-    answers: { items: fromAnswers(answers.rows), done: true, error: answers.error ?? undefined },
+    answers: { items: fromAnswers(answers.rows, only === "answers"), done: true, error: answers.error ?? undefined },
   };
   for (const src of NET) {
     const s = slots[src];
@@ -149,7 +151,8 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
   const loading = merged.items.length === 0 && merged.more.some((src) => src !== "answers" && !slots[src]);
   const errors = shown.filter((src) => states[src]?.error);
 
-  const verdict = loading ? undefined : activityVerdict(merged.items, since ?? null, Date.now(), { more: merged.more.length > 0, failed: errors.length > 0 });
+  // Only the page's "All" asks for the sentence; a single source may hold items without a time.
+  const verdict = loading || !onVerdict ? undefined : activityVerdict(merged.items, since ?? null, Date.now(), { more: merged.more.length > 0, failed: errors.length > 0 });
   useEffect(() => { if (verdict) onVerdict?.(verdict); }, [verdict?.level, verdict?.title]);
 
   const retry = (src: FeedSource) => {
@@ -174,7 +177,7 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
       ))}
       {loading && <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>}
       {!loading && merged.items.length === 0 && merged.more.length === 0 && (
-        <EmptyState size="compact" bot="manager" title={SAY().quiet} line={only === "work" ? SAY().workLine : SAY().quietLine} />
+        <EmptyState size="compact" bot="manager" title={SAY().quiet} line={only === "work" ? SAY().workLine : only === "answers" ? SAY().answersLine : only === "reminders" ? SAY().remindersLine : SAY().quietLine} />
       )}
       <ActivityDigest rows={list.visible} since={since} tick={tick} card />
       {list.left > 0 && <ShowMore left={list.left} onMore={list.more} />}

@@ -38,7 +38,9 @@ test("nothing new, first visit and a failed source, in both languages", () => {
 
 test("each kind of row reads as a sentence", () => {
   expect(text(fromWork([chat("a", 3), chat("b", 4)]))).toEqual({ name: "Session in api", what: "Fix the cart", meta: ["2 times", "$1.00"] });
-  expect(text(fromWork([problem])).what).toBe("A background step failed");
+  expect(text(fromWork([problem]))).toEqual({ name: "Background app", what: "Failed: disk slow", meta: [] });
+  expect(text(fromWork([{ ...problem, text: "" }])).what).toBe("A background step failed");
+  expect(text(fromWork([{ ...problem, text: "x".repeat(200) }])).what).toHaveLength("Failed: ".length + 90);
   expect(text(fromWork([{ kind: "model", id: "m", at: at(1), purpose: "memory_tidy", model: "m", costUsd: null, state: "failed", why: "limit" }])).what)
     .toBe("Tidying the project's memory failed: A usage limit was reached");
   expect(text(fromReminders([{ at: at(1), by: "owner", op: "add", id: "r1" }])).what).toBe("r1");
@@ -50,14 +52,32 @@ test("each kind of row reads as a sentence", () => {
   expect(text([{ key: "n:n", at: at(1), source: "notices", group: { row: row as never, count: 3, ids: [] } }]).meta).toEqual(["3 times"]);
   setCurrentLang("id");
   expect(text(fromWork([chat("a", 3)])).name).toBe("Sesi di api");
-  expect(text(fromWork([problem])).what).toBe("Satu langkah di latar gagal");
+  expect(text(fromWork([problem])).what).toBe("Gagal: disk slow");
+  expect(text(fromReminders([{ at: at(1), by: "owner", op: "add", id: "r1" }])).meta).toEqual(["oleh Anda"]);
+});
+
+test("a name is said once, a setting by its label, you as you, and an empty chat says what it was", () => {
+  const change = (rule: string) => text([{ key: "n:c", at: at(1), source: "notices", group: { row: { id: "c", ts: at(1), role: "main", decision: "notice", rule, cap: "control", detail: { agent: "manager" } } as never, count: 1, ids: [] } }]);
+  const resumed = change("manager-change:managers.resume");
+  expect(resumed.what).toBe("Resumed a manager");
+  expect(resumed.name).toContain("Max");
+  expect(change("manager-change:config.ownerLanguage").what).toBe("Changed the setting Managers write to me in");
+  expect(text(fromReminders([{ at: at(1), by: "owner", op: "add", id: "r1" }])).meta).toEqual(["by you"]);
+  const empty = { ...chat("e", 1), title: "", counts: { commands: 0, files: 0, web: 0, helpers: 0, other: 0 } };
+  expect(text(fromWork([empty])).what).toBe("Short chat, no files or commands");
+  expect(text(fromWork([{ ...empty, counts: { ...empty.counts, commands: 2 } }])).what).toBe("2 commands");
+});
+
+test("a sentence gets two lines on a phone", () => {
+  const out = renderToStaticMarkup(createElement(ActivityDigest, { rows: foldDays(items, NOW) }));
+  expect(out).toContain("max-sm:line-clamp-2");
 });
 
 test("a row is a closed button, and the Earlier line divides new from seen", () => {
   const out = renderToStaticMarkup(createElement(ActivityDigest, { rows: foldDays(items, NOW), since: at(2) }));
   expect(out).toContain('aria-expanded="false"');
   expect(out).toContain("2 times");
-  expect(out.indexOf("A background step failed")).toBeLessThan(out.indexOf("Earlier"));
+  expect(out.indexOf("Failed: disk slow")).toBeLessThan(out.indexOf("Earlier"));
   expect(out.indexOf("Earlier")).toBeLessThan(out.indexOf("Fix the cart"));
-  expect(out).not.toContain("disk slow");
+  expect(out).not.toContain("Technical note");
 });

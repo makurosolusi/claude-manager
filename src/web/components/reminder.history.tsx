@@ -7,11 +7,11 @@ import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { words } from "../../lang/lang.ts";
-import { describeChange, REMINDER_HISTORY_PATH, whoLabel, type HistoryLine, type ReminderHistory } from "@/lib/reminders.client.ts";
+import { byLine, describeChange, REMINDER_HISTORY_PATH, type HistoryLine, type ReminderHistory } from "@/lib/reminders.client.ts";
 
 const SAY = words(
-  { none: "No reminder changes yet.", by: "by", older: "load older changes", load: "load the history", loading: "Loading…", more: "Load more", history: "History", close: "Close", open: "Open reminders", couldnt: (what: string, why: string) => couldnt(what, why) },
-  { none: "Belum ada perubahan pengingat.", by: "oleh", older: "memuat perubahan lama", load: "memuat riwayat", loading: "Memuat…", more: "Muat lagi", history: "Riwayat", close: "Tutup", open: "Buka Reminders", couldnt: (what, why) => COULDNT("id")(what, why) },
+  { none: "No reminder changes yet.", older:"load older changes", load: "load the history", loading: "Loading…", more: "Load more", history: "History", close: "Close", open: "Open reminders", couldnt: (what: string, why: string) => couldnt(what, why) },
+  { none: "Belum ada perubahan pengingat.", older:"memuat perubahan lama", load: "memuat riwayat", loading: "Memuat…", more: "Muat lagi", history: "Riwayat", close: "Tutup", open: "Buka Reminders", couldnt: (what, why) => COULDNT("id")(what, why) },
 );
 
 /** One reminder change: what happened, to which reminder, when and by whom. */
@@ -24,7 +24,7 @@ export function ReminderChangeItem({ h, footer }: { h: HistoryLine; footer?: Rea
         <span className="font-medium">{title}</span>
         <span title={h.id} className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{h.after?.text}</span>
       </div>
-      <div className="text-xs text-muted-foreground"><time dateTime={h.at}>{fmtTime(h.at)}</time> {SAY().by} {whoLabel(h.by, manager)}</div>
+      <div className="text-xs text-muted-foreground"><time dateTime={h.at}>{fmtTime(h.at)}</time> {byLine(h.by, manager)}</div>
       {changes.map((c) => <div key={c} className="break-words text-xs">{c}</div>)}
       {footer}
     </li>

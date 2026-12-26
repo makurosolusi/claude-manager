@@ -88,6 +88,8 @@ test("background calls fold by purpose, state and reason", () => {
 test("answers without a time are left out", () => {
   const row = { id: "a", kind: "policy", at: undefined } as never;
   expect(fromAnswers([row, { id: "b", kind: "approval", at: T(9) } as never]).map((i) => i.key)).toEqual(["a:approval:b"]);
+  // The Answers view keeps them, under their own heading.
+  expect(daySections(fromAnswers([row], true), Date.parse(T(9))).map((d) => d.label)).toEqual(["Time unknown"]);
 });
 
 test("daySections cuts by local day with Today and Yesterday labels", () => {
