@@ -20,6 +20,10 @@ export interface Proof {
   caption: string;
   before?: ProofFile;
   after: ProofFile;
+  /** `before` is a picture the owner attached, not one taken of the work. */
+  beforeFrom?: "owner";
+  /** `after` is cropped to a part of the screen. */
+  part?: true;
   /** A video's still picture and length, when ffmpeg could read them. */
   poster?: string;
   ms?: number;
@@ -41,14 +45,19 @@ export interface ProofList {
   total: number;
 }
 
+/** A rectangle in pixels of a picture. */
+export interface ProofArea { x: number; y: number; width: number; height: number }
+
 export interface ProofShareArgs {
   managerId: string;
   task: number;
   /** Absolute or `~/` path of the picture or video. */
   after: string;
-  /** Absolute or `~/` path of the earlier picture. */
+  /** Absolute or `~/` path of the earlier picture; absent: one is looked for (proofs.before.ts); `"none"`: share without. */
   before?: string;
   caption: string;
+  /** The part of `after` to show. */
+  area?: ProofArea;
 }
 
 const isFile = (v: unknown): v is ProofFile => !!v && typeof (v as ProofFile).file === "string" && Number.isFinite((v as ProofFile).at);
@@ -63,6 +72,7 @@ export function parseProof(text: string | undefined): Proof | null {
     return null; // a cut or edited line is no proof; the step row still shows the text
   }
   const kindOk = v.kind === "picture" || v.kind === "video";
-  const extrasOk = (v.poster === undefined || typeof v.poster === "string") && (v.ms === undefined || Number.isFinite(v.ms));
+  const extrasOk = (v.poster === undefined || typeof v.poster === "string") && (v.ms === undefined || Number.isFinite(v.ms))
+    && (v.beforeFrom === undefined || v.beforeFrom === "owner") && (v.part === undefined || v.part === true);
   return kindOk && extrasOk && typeof v.caption === "string" && isFile(v.after) && (v.before === undefined || isFile(v.before)) ? (v as Proof) : null;
 }

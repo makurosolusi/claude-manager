@@ -13,8 +13,8 @@ import { stampOf } from "@/lib/stamp.ts";
 import type { Proof, ProofFile } from "../../proofs/proofs.types.ts";
 
 const SAY = words(
-  { proof: "Proof of the work", before: "Before", after: "After", video: "Video", play: "Play", noBefore: "No earlier picture",loading: "Loading…", gone: "This file is no longer on this computer.", allGone: "The pictures are no longer on this computer.", pictureGone: "The picture is no longer on this computer.", videoGone: "The video is no longer on this computer.",failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
-  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", video: "Video", play: "Putar", noBefore: "Tidak ada gambar sebelumnya",loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", allGone: "Gambarnya sudah tidak ada di komputer ini.", pictureGone: "Gambarnya sudah tidak ada di komputer ini.", videoGone: "Videonya sudah tidak ada di komputer ini.",failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
+  { proof: "Proof of the work", before: "Before", after: "After", yours: "Your picture", part: "After · part of the screen",video: "Video", play: "Play", noBefore: "No earlier picture",loading: "Loading…", gone: "This file is no longer on this computer.", allGone: "The pictures are no longer on this computer.", pictureGone: "The picture is no longer on this computer.", videoGone: "The video is no longer on this computer.",failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
+  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", yours: "Gambar Anda", part: "Sesudah · bagian layar",video: "Video", play: "Putar", noBefore: "Tidak ada gambar sebelumnya",loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", allGone: "Gambarnya sudah tidak ada di komputer ini.", pictureGone: "Gambarnya sudah tidak ada di komputer ini.", videoGone: "Videonya sudah tidak ada di komputer ini.",failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
 );
 
 const iso = (at: number) => new Date(at).toISOString();
@@ -82,22 +82,24 @@ function Side({ label, at, timeless, loaded, retry, onOpen }: { label: string; a
   );
 }
 
-function Pictures({ before, after, near }: { before?: ProofFile; after: ProofFile; near: boolean }) {
+function Pictures({ before, after, beforeFrom, part, near }: Pick<Proof, "before" | "after" | "beforeFrom" | "part"> & { near: boolean }) {
+  const wasLabel = beforeFrom === "owner" ? SAY().yours : SAY().before;
+  const nowLabel = part ? SAY().part : SAY().after;
   const [was, retryWas] = useProofFile(near ? before?.file : undefined);
   const [now, retryNow] = useProofFile(near ? after.file : undefined);
   const [open, setOpen] = useState<string | null>(null);
   const wasBlob = was.state === "ready" ? was.blob : null;
   const nowBlob = now.state === "ready" ? now.blob : null;
   const pictures = useMemo(() => [
-    ...(before && wasBlob ? [{ key: before.file, blob: wasBlob, label: named(SAY().before, before.at) }] : []),
-    ...(nowBlob ? [{ key: after.file, blob: nowBlob, label: named(SAY().after, after.at) }] : []),
-  ], [before?.file, after.file, wasBlob, nowBlob]);
+    ...(before && wasBlob ? [{ key: before.file, blob: wasBlob, label: named(wasLabel, before.at) }] : []),
+    ...(nowBlob ? [{ key: after.file, blob: nowBlob, label: named(nowLabel, after.at) }] : []),
+  ], [before?.file, after.file, wasBlob, nowBlob, wasLabel, nowLabel]);
   if (now.state === "gone" && (!before || was.state === "gone")) return <GoneLine>{before ? SAY().allGone : SAY().pictureGone}</GoneLine>;
   return (
     <>
       <div className={pictureRow(before ? 2 : 1)}>
-        {before && <Side label={SAY().before} at={before.at} timeless={minuteOf(before.at) === minuteOf(after.at)} loaded={was} retry={retryWas} onOpen={() => setOpen(before.file)} />}
-        <Side label={SAY().after} at={after.at} loaded={now} retry={retryNow} onOpen={() => setOpen(after.file)} />
+        {before && <Side label={wasLabel} at={before.at} timeless={beforeFrom !== "owner" && minuteOf(before.at) === minuteOf(after.at)} loaded={was} retry={retryWas} onOpen={() => setOpen(before.file)} />}
+        <Side label={nowLabel}at={after.at} loaded={now} retry={retryNow} onOpen={() => setOpen(after.file)} />
       </div>
       {!before && <p className="text-xs text-muted-foreground">{SAY().noBefore}</p>}
       {open !== null && <BlobLightbox pictures={pictures} start={open} onClose={() => setOpen(null)} />}
@@ -147,7 +149,7 @@ export function ProofCard({ proof }: { proof: Proof }) {
   const [ref, near] = useNearScreen<HTMLElement>();
   return (
     <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl bg-foreground/[0.04] p-2", proof.before ? pictureRoom(2) : "w-full sm:max-w-sm")}>
-      {proof.kind === "video" ? <Video after={proof.after} poster={proof.poster} ms={proof.ms} near={near} /> : <Pictures before={proof.before} after={proof.after} near={near} />}
+      {proof.kind === "video" ? <Video after={proof.after} poster={proof.poster} ms={proof.ms} near={near} /> : <Pictures before={proof.before} after={proof.after} beforeFrom={proof.beforeFrom} part={proof.part} near={near} />}
       <figcaption className="text-sm break-words">{proof.caption}</figcaption>
     </figure>
   );

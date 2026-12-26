@@ -5,6 +5,7 @@ import { closeSession, DAEMON_MARK, sweepLeftovers } from "./browser.close.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { sweepDownloads } from "./browser.downloads.ts";
 import { purgeHistory } from "./browser.history.ts";
+import { shotNotePath } from "../proofs/proofs.shot.note.ts";
 import { binDir, browserDir, shotsDir } from "./browser.paths.ts";
 import { hasSession, readSessions, type StoredSession } from "./browser.registry.ts";
 
@@ -37,7 +38,7 @@ export async function reapReason(rec: StoredSession, deps: BrowserDeps): Promise
   return null;
 }
 
-/** Deletes screenshots older than 7 days; returns how many. */
+/** Deletes screenshots older than 7 days, each with its note (proofs.shot.note.ts); returns how many. */
 function sweepShots(deps: BrowserDeps): number {
   if (!existsSync(shotsDir())) return 0;
   let n = 0;
@@ -46,6 +47,7 @@ function sweepShots(deps: BrowserDeps): number {
     const st = statSync(file, { throwIfNoEntry: false });
     if (st?.isFile() && deps.now() - st.mtimeMs > SHOT_MAX_AGE_MS) {
       rmSync(file, { force: true });
+      rmSync(shotNotePath(file), { force: true });
       n++;
     }
   }

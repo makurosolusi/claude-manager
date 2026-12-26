@@ -25,6 +25,12 @@ describe("proof card", () => {
     expect(html).toContain("sm:max-w-sm");
     expect(html).not.toContain("grid-cols-2");
   });
+  test("the owner's own picture and a part of the screen are named so", () => {
+    const html = renderToStaticMarkup(<ProofCard proof={{ ...proof, beforeFrom: "owner", part: true }} />);
+    expect(html).toContain(">Your picture<");
+    expect(html).toContain(">After · part of the screen<");
+    expect(html).not.toContain(">Before<");
+  });
   test("a video is labelled as one", () => {
     const html = renderToStaticMarkup(<ProofCard proof={{ ...proof, kind: "video", before: undefined }} />);
     expect(html).toContain(">Video<");
