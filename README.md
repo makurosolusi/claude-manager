@@ -60,10 +60,13 @@ The sidebar has three groups, with **Settings** at the foot:
 
 | Group | Pages |
 |---|---|
-| Work | **Workspace**: chat with Claude or a manager, with Files, Editor, Changes, Terminal and Browser beside it. **Central**: one partner across all projects. **Tasks** and **My requests**: what is being done and what you asked for. **Browser**: every browser your agents have open. **Inbox**: managers, friends, your other devices and Telegram. |
-| Manage | **Team**: managers, agents, divisions and tools. **Schedule**: reminders and scheduled jobs. **Knowledge**: notes and what managers remember. |
+| Work | **Workspace**: chat with Claude or a manager, with Files, Editor, Changes, Terminal and Browser beside it. **Central**: one partner across all projects; opens on what waits for you today. **Tasks** and **My requests**: what is being done and what you asked for. **Browser**: every browser your agents have open. **Inbox**: managers, friends, your other devices and Telegram. |
+| Manage | **Team**: managers, live sessions, agents, divisions and tools. **Schedule**: reminders and scheduled jobs. **Knowledge**: notes and what managers remember. |
 | Insight | **Activity**: what happened. **Usage**: estimated cost, projects and sessions. **Devices**: this machine and your remotes. |
 
+- **Each recent request has a live card** in the chat: who is on it and since when, what waits for you, then the result ([details](docs/dashboard.md#following-a-request-in-its-chat)).
+- **Proof, not promises.** Finished work can come with before and after pictures or a video. A manager can also put two to four designs side by side; one click picks one.
+- **Reports in blocks.** One block per request, and you can answer each one: Done, Not right yet or Put off, with Undo.
 - **Needs you** puts questions, approvals and finished work in one list, with their buttons.
 - **Cmd+K** (Ctrl+K) finds chats by what was said, tasks, notes, reminders, files and pages.
 - **Undo** brings back a file, a whole reply or your own edit (needs git).
@@ -104,7 +107,7 @@ A job never pushes or deploys. See [Divisions](docs/divisions.md), [Jobs](docs/j
 - **Watches spending.** You get a notice; pausing at a limit is off until you turn it on ([details](docs/managers.md#smart-routing-and-budgets)).
 - **Uses a real browser.** Agents browse in Chrome with saved logins; you can take over ([Browser](docs/browser.md)).
 - **Reaches you.** Sounds ([sounds](docs/cli.md#sounds)), your own Telegram bot ([Telegram](docs/telegram.md)) and, with a speech key, voice ([voice](docs/configuration.md#manager-voice)).
-- **Looks after the machine.** See load and disk use and clean up, with a trash to restore from (not on Windows, [details](docs/dashboard.md#the-machine-page)).
+- **Looks after the machine.** It says whether your computer is fine and what is worth doing, one button each, with a trash to restore from (not on Windows, [details](docs/dashboard.md#the-machine-page)).
 
 ## Permissions and protection
 
