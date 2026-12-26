@@ -3,7 +3,6 @@ import { useEffect, useId, useRef, type KeyboardEvent, type MouseEvent, type Rea
 import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
-import { focusInitial } from "@/lib/dialog.focus.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -59,7 +58,8 @@ export function DetailWindow({ open, onClose, title, state, children, footer, wa
     if (open && !d.open) {
       before.current = document.activeElement as HTMLElement | null;
       d.showModal();
-      focusInitial(d);
+      // A field that asks for something takes the focus; else the window itself, so no link or button lights up unasked.
+      (d.querySelector?.<HTMLElement>("textarea, input:not([type=hidden])") ?? d).focus();
     } else if (!open && d.open) {
       d.close();
       (back.current?.() ?? before.current)?.focus();
@@ -85,9 +85,9 @@ export function DetailWindow({ open, onClose, title, state, children, footer, wa
   };
   const onClick = (e: MouseEvent) => { if (pressedOutside.current && e.target === ref.current && !guard) onClose(); };
   return (
-    <dialog ref={ref} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={onKeyDown}
+    <dialog ref={ref} tabIndex={-1} aria-labelledby={id} onCancel={(e) => { e.preventDefault(); onClose(); }} onKeyDown={onKeyDown}
       onMouseDown={(e) => { pressedOutside.current = e.target === ref.current; }} onClick={onClick}
-      className="m-auto max-h-[min(90dvh,48rem)] flex-col overflow-hidden rounded-lg border border-border bg-card p-0 text-card-foreground shadow-lg backdrop:bg-black/50 open:flex max-sm:mb-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:transition-transform motion-safe:max-sm:starting:open:translate-y-full sm:w-[min(40rem,calc(100vw-1.5rem))]">
+      className="m-auto max-h-[min(90dvh,48rem)] flex-col overflow-hidden rounded-lg border border-border bg-card p-0 text-card-foreground shadow-lg outline-hidden backdrop:bg-black/50 open:flex max-sm:mb-0 max-sm:max-h-[92dvh] max-sm:w-full max-sm:max-w-none max-sm:rounded-b-none motion-safe:max-sm:transition-transform motion-safe:max-sm:starting:open:translate-y-full sm:w-[min(40rem,calc(100vw-1.5rem))]">
       {open && (
         <>
           <header className="flex shrink-0 items-start gap-2 border-b px-4 py-3">
