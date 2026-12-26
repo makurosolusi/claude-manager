@@ -52,6 +52,8 @@ export interface RequestsViewProps {
   askFor?: RowContext["askFor"];
   /** The board's requests, for the time still left on a row. */
   journeys?: readonly Journey[];
+  /** What "Needs you" on the same screen lists; see RowContext. */
+  listed?: RowContext["listed"];
 }
 
 /** The list with the box of the header's search above it, for the card and the expanded view. A search has its own copy (searchKey). */
@@ -71,7 +73,7 @@ export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?
  * Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages.
  * `project` is a store key, so it may be a search's.
  */
-export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll, onClear }: RequestsViewProps & { scroll?: boolean; onClear?: () => void }) {
+export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, listed, scroll, onClear }: RequestsViewProps & { scroll?: boolean; onClear?: () => void }) {
   const s = useRequestsState(project);
   const { restored } = useHeld(heldName("card:requests", project));
   const q = queryOf(project);
@@ -88,7 +90,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   const write = !readOnly && !noWrite;
   const [opened, setOpened] = useState<Opened | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, open: setOpened, stale: restored };
+  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, open: setOpened, stale: restored, listed };
   const filtered = s.filter !== "all";
   const earlier = filtered ? [] : openFromEarlier(s);
   const matched = filtered ? shownRows(s, s.filter) : [];

@@ -1,5 +1,8 @@
 // What the Overview reads: every widget's card, and what the headline counts.
+import { useContext } from "react";
 import type { Board } from "../../board/board.types.ts";
+import { RailVerdict } from "@/components/central.today.tsx";
+import { needTaskIds } from "@/components/needs.row.tsx";
 import { StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useKeptBoard } from "@/components/workspace.dock.kept.ts";
 import { nowCard, nowFacts, waitingBots, type RunData } from "@/components/workspace.dock.now.tsx";
@@ -61,7 +64,11 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   // One list and one live socket for the Browser tile and Working now's picture.
   const browsers = useBrowserList(!off("browser"));
   const others = useElsewhere(!off("now"), run.managerId);
-  const requests = useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch);
+  // What "Needs you" lists, here or in Central's rail: the request rows leave those buttons to it.
+  const inRail = useContext(RailVerdict);
+  const needItems = useNeeds().view?.items ?? [];
+  const listed = inRail || !off("needs") ? new Map(needItems.flatMap((i) => needTaskIds(i).map((id) => [id, i.key] as const))) : undefined;
+  const requests = useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk, listed }, requestsSearch);
   const cards: Record<DockCardId, CardView> = {
     video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
     // Work in progress is news also while the chat runs: Working now says who, this says which tasks.
@@ -89,7 +96,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   };
   const waits = waitingBots(team);
   // A stuck task Needs you already asks about is not counted again.
-  const asked = new Set(useNeeds().view?.items.map((i) => i.taskId));
+  const asked = new Set(needItems.map((i) => i.taskId));
   const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
   return {
     cards, prefs, journeys: plan?.journeys, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck,

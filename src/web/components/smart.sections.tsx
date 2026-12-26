@@ -45,11 +45,15 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
       {p.label} <span className="tabular-nums">{fmtInt(p.count)}</span>
     </button>
   );
+  const segments = shown.filter((p) => p.count > 0);
   return (
     <div className="@container flex min-w-0 flex-col gap-1.5">
-      <div aria-hidden className="flex h-1 min-w-0 gap-px overflow-hidden rounded-full bg-muted">
-        {shown.filter((p) => p.count > 0).map((p) => <span key={p.key} className={TONE_CLASSES[p.tone].dot} style={{ flexGrow: p.count }} />)}
-      </div>
+      {/* One segment compares nothing and reads as a stray thick line. */}
+      {segments.length > 1 && (
+        <div aria-hidden className="flex h-1 min-w-0 gap-px overflow-hidden rounded-full bg-muted">
+          {segments.map((p) => <span key={p.key} className={TONE_CLASSES[p.tone].dot} style={{ flexGrow: p.count }} />)}
+        </div>
+      )}
       <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", TAP_ROW, NO_ROOM)}>
         <div role="group" aria-label={label} className={cn("flex min-w-0 flex-wrap gap-1.5", TAP_ROW, NO_ROOM)}>
           {there(shown).map(button)}

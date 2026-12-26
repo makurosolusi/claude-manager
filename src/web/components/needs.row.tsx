@@ -113,6 +113,13 @@ function putOffItems(item: NeedItem, now: number, busy: boolean, onPick: (until:
   return dismiss ? [...times, entry(t.dismiss, "dismiss")] : times;
 }
 
+/** The tasks an item's row stands for: its own, and those its keys name ("task:76", "finished:76:<at>"). */
+export const needTaskIds = (item: NeedItem): number[] =>
+  [...(item.taskId === null ? [] : [item.taskId]), ...item.keys.flatMap((k) => { const id = /^(?:task|finished):(\d+)/.exec(k)?.[1]; return id ? [Number(id)] : []; })];
+
+/** `data-spot` of an item's row, for spotlight(). */
+export const needSpot = (key: string): string => `need-row:${key}`;
+
 /** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
 export function NeedRowView({ row, who, animal, now, readOnly, actions, requests, onLeave, fold, chats = [], open }: NeedRowProps) {
   const { item, link, field, tasks } = row;
@@ -207,5 +214,5 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
       </div>
     </div>
   );
-  return <li className="@container min-w-0 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>{readOnly ? body : <SwipeRow acts={swipe}>{body}</SwipeRow>}</li>;
+  return <li data-spot={needSpot(item.key)} className="@container min-w-0 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>{readOnly ? body : <SwipeRow acts={swipe}>{body}</SwipeRow>}</li>;
 }
