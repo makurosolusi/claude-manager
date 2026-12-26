@@ -11,6 +11,7 @@ import { defaultProfile, readLastProfile, rememberStart } from "@/lib/browser.re
 import type { ProfileChoice, StartPlace } from "@/lib/browser.judge.ts";
 import { openRequest, type OpenRequest } from "@/lib/browser.view.ts";
 import { cn } from "@/lib/cn.ts";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -111,7 +112,7 @@ export function StartBar({ choices, places, busy, error, wayOut, onStart }: Star
         <ul aria-label={t.places} className="flex min-w-0 flex-wrap gap-1.5">
           {places.map((p) => (
             <li key={p.url} className="max-w-full">
-              <button type="button" disabled={busy} title={p.label} onClick={() => open(p.url)} className="focus-ring block max-w-full truncate rounded-full border px-3 py-1 text-xs text-muted-foreground hover:bg-accent hover:text-accent-foreground disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11">{p.label}</button>
+              <button type="button" disabled={busy} title={p.label} onClick={() => open(p.url)} className={cn("focus-ring block max-w-full truncate rounded-full px-3 py-1 text-xs text-muted-foreground hover:text-accent-foreground disabled:opacity-50 max-sm:min-h-11 pointer-coarse:min-h-11", CHIP_FILL)}>{p.label}</button>
             </li>
           ))}
         </ul>

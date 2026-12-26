@@ -5,6 +5,7 @@ import { Popover } from "@/components/ui/popover.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { Elapsed } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { words } from "../../lang/lang.ts";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { plainTaskTitle } from "@/lib/worker.title.ts";
@@ -64,7 +65,7 @@ function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId
         <dt className="text-muted-foreground">{t.started}</dt><dd>{fmtTime(c.startedAt)}</dd>
       </dl>
       {c.result && <p className={cn("overflow-auto rounded-md bg-muted p-2 text-xs whitespace-pre-wrap", RESULT_MAX_H)}>{c.result}</p>}
-      {onOpenWorker && <button type="button" onClick={() => onOpenWorker(c.taskId)} className={cn("self-start rounded-md border px-2 py-1 text-xs max-sm:min-h-11", CHIP_CLICKABLE)}>{t.live}</button>}
+      {onOpenWorker && <button type="button" onClick={() => onOpenWorker(c.taskId)} className={cn("self-start rounded-md px-2 py-1 text-xs max-sm:min-h-11", CHIP_CLICKABLE, CHIP_FILL)}>{t.live}</button>}
     </div>
   );
 }
@@ -75,7 +76,7 @@ export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?
   return (
     <Popover label={`${c.nick}: ${plainTaskTitle(c.title)}`} trigger={(p) => (
       <button type="button" aria-haspopup="dialog" aria-label={`${c.nick}, ${plainTaskTitle(c.title)}, ${word}`}{...p} title={c.title}
-        className={cn("@container/chip flex min-h-8 min-w-0 items-center gap-1.5 rounded-full border bg-background px-2 py-0.5 text-xs aria-expanded:bg-accent max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE)}>
+        className={cn("@container/chip flex min-h-8 min-w-0 items-center gap-1.5 rounded-full px-2 py-0.5 text-xs max-sm:min-h-11", row ? "w-full rounded-md" : "w-full", CHIP_CLICKABLE, CHIP_FILL)}>
         <StateIcon chip={c} />
         <span className="shrink-0 font-medium">{c.nick}</span>
         <span className="min-w-0 flex-1 truncate text-left text-muted-foreground">{plainTaskTitle(c.title)}</span>
@@ -93,6 +94,6 @@ export function WorkerPopover({ chip: c, row, onOpenWorker }: { chip: Chip; row?
 export function MoreChip({ count, expanded, controls, onClick }: { count: number; expanded: boolean; controls: string; onClick: () => void }) {
   return (
     <button type="button" aria-label={SAY().moreHelpers(count)} aria-expanded={expanded} aria-controls={controls} onClick={onClick}
-      className={cn("flex min-h-8 w-full items-center justify-center rounded-full border bg-background px-2.5 text-xs font-medium aria-expanded:bg-accent max-sm:min-h-11", CHIP_CLICKABLE)}>{SAY().more(count)}</button>
+      className={cn("flex min-h-8 w-full items-center justify-center rounded-full px-2.5 text-xs font-medium max-sm:min-h-11", CHIP_CLICKABLE, CHIP_FILL)}>{SAY().more(count)}</button>
   );
 }

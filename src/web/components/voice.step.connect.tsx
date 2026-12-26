@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Step, useReveal } from "@/components/voice.step.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { healthWords, inOrder, removeSpeechKey, speechError, type ProviderView, type SpeechProviderId, type SpeechView } from "@/lib/speech.client.ts";
 import { usableIn } from "@/lib/speech.gallery.ts";
 import { START_PROVIDER } from "@/lib/voice.abilities.ts";
@@ -71,9 +72,9 @@ export function ConnectStep({ view, write, checking, now, onView, onReload }: {
             const on = p.id === tab;
             return (
               <button key={p.id} id={`${base}-tab-${p.id}`} type="button" role="tab" aria-selected={on} aria-controls={`${base}-panel-${p.id}`} tabIndex={on ? 0 : -1} onClick={() => setTab(p.id)}
-                className={cn("-mb-px flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 border-b-2 px-1 py-2 transition-colors focus-ring-inset sm:items-start sm:px-4",
-                  on ? "border-tone-info-fg bg-tone-info-bg/40" : "border-transparent hover:bg-muted/50")}>
-                <span className={cn("max-w-full truncate text-sm font-medium", on ? "text-foreground" : "text-muted-foreground")}>{p.name}</span>
+                className={cn("flex min-h-14 min-w-0 flex-col items-center justify-center gap-0.5 rounded-t-md px-1 py-2 transition-colors focus-ring-inset sm:items-start sm:px-4",
+                  on ? SELECTED_FILL : "hover:bg-muted/50")}>
+                <span className={cn("max-w-full truncate text-sm", on ? "font-semibold" : "font-medium text-muted-foreground")}>{p.name}</span>
                 <span className={cn("flex max-w-full items-center gap-1 text-xs", w.tone === "neutral" || w.tone === "info" ? "text-muted-foreground" : TONE_CLASSES[w.tone].text)}>
                   <Icon aria-hidden className={cn("size-3 shrink-0", w.tone === "info" && "motion-safe:animate-spin")} /><span className="truncate">{w.text}</span>
                 </span>

@@ -3,6 +3,8 @@ import { EmptyState } from "@/components/empty.state.tsx";
 import { PanelSection } from "@/components/panel.section.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { CHIP_FILL, CHIP_PRESSED } from "@/lib/chip.style.ts";
+import { cn } from "@/lib/cn.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { NOW_TICK_MS, SECOND_TICK_MS, useNow } from "@/lib/now.ts";
@@ -22,7 +24,7 @@ const SAY = words(
     earlier: "Hari ini sebelumnya", done: "Selesai", due: "Jatuh tempo", at: "pukul", load: (why) => COULDNT("id")("memuat pengingat hari ini", why),
   },
 );
-const CHIP ="focus-ring inline-flex items-center rounded-full border bg-background px-3 text-meta text-muted-foreground hover:bg-accent hover:text-accent-foreground min-h-7 max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)";
+const CHIP = cn("focus-ring inline-flex items-center rounded-full px-3 text-meta text-muted-foreground hover:text-accent-foreground min-h-7 max-sm:min-h-touch motion-safe:transition-colors motion-safe:duration-(--motion-press)", CHIP_FILL, CHIP_PRESSED);
 
 /** One-tap times for the add form ("In 1 hour", "Tonight", "Tomorrow 9:00"); `onPick` gets the phrase to put in "When". */
 export function QuickTimes({ presets, active, onPick }: { presets: readonly TimePreset[]; active: string; onPick: (phrase: string) => void }) {
@@ -30,7 +32,7 @@ export function QuickTimes({ presets, active, onPick }: { presets: readonly Time
     <ul aria-label={SAY().quick} className="flex flex-wrap gap-1.5">
       {presets.map((p) => (
         <li key={p.id}>
-          <button type="button" aria-pressed={active.trim().toLowerCase() === p.phrase} onClick={() => onPick(p.phrase)} className={`${CHIP} aria-pressed:border-primary aria-pressed:text-foreground`}>{p.label}</button>
+          <button type="button" aria-pressed={active.trim().toLowerCase() === p.phrase} onClick={() => onPick(p.phrase)} className={CHIP}>{p.label}</button>
         </li>
       ))}
     </ul>

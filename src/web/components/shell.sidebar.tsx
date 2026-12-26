@@ -41,7 +41,7 @@ function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live,
     >
       <item.icon aria-hidden className="size-4 shrink-0" />
       <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
-      {hint && !rail && <kbd aria-hidden className="ml-auto max-lg:hidden font-sans text-[11px] text-fg-subtle">{hint}</kbd>}
+      {hint && !rail && <kbd aria-hidden className={cn("ml-auto max-lg:hidden font-sans text-[11px]", active ? "text-muted-foreground" : "text-fg-subtle")}>{hint}</kbd>}
       {live && <NavLiveBadge live={live} rail={rail} className={rail ? "absolute right-1.5 bottom-1.5" : "ml-auto"} />}
       {item.badge === "needs" &&<NeedsBadge className={badge} />}
       {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}

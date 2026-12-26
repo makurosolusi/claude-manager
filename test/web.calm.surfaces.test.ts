@@ -46,7 +46,6 @@ const KEPT: Record<string, string> = {
   "components/drive.pointer.tsx": "the driver's name tag beside the pointer, floating over any content",
   "components/files.toolbar.tsx": "segmented controls: their buttons share one outline",
   "components/gantt.history.tsx": "bars and markers on the time axis: data marks",
-  "components/journey.timeline.view.tsx": "a state mark of the legend, dashed for unknown: a data mark",
   "components/people.menu.tsx": "a floating menu",
   "components/screenshot.editor.tsx": "the text input drawn on the picture",
   "components/session.row.tsx": "the hollow dot of an ended session: a data mark",
@@ -83,6 +82,23 @@ test("no new frames around content in src/web", async () => {
   }
   expect(found.filter((file) => !FRAMED.includes(file) && !KEPT[file])).toEqual([]);
   expect([...FRAMED, ...Object.keys(KEPT)].filter((file) => !found.includes(file))).toEqual([]);
+});
+
+/** Files whose chips, tabs and toolbar buttons are fills: no outline on a rounded control and no underlined tab. */
+const FILLED = `
+activity.chips activity.team.compact agent.card agent.hero agent.peek browser.start claude.list.toolbar empty.state filter.chips
+gantt.frame job.form.what journey.timeline.view notes.author reminders.recent repeat.chip voice.step.connect workspace.hero
+`.trim().split(/\s+/);
+const OUTLINE = /(?<![\w:-])border(?![\w-])[^\n]*(?<![\w-])rounded(?![\w])|(?<![\w-])rounded(?![\w])[^\n]*(?<![\w:-])border(?![\w-])|border-b-2/;
+
+test("the chips, tabs and timeline buttons have no outline", async () => {
+  for (const bad of ["rounded-full border px-2", "border rounded", "border-b-2 px-1"]) expect(OUTLINE.test(bad)).toBe(true);
+  for (const fine of ["rounded-full px-2", "rounded-t-md border-t"]) expect(OUTLINE.test(fine)).toBe(false);
+  const found: string[] = [];
+  for (const name of FILLED) {
+    for (const line of (await Bun.file(join(WEB, "components", `${name}.tsx`)).text()).split("\n")) if (OUTLINE.test(line)) found.push(`${name}: ${line.trim().slice(0, 120)}`);
+  }
+  expect(found).toEqual([]);
 });
 
 /** A lost space joins two classes into one unknown name, so both are dropped: `py-2text-sm`, `text-[13px]text-muted`. */

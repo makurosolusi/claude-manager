@@ -1,7 +1,7 @@
 // The one row of single-choice filter chips (Material filter chips): each a toggle button with `aria-pressed` and, if known, its count.
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
+import { CHIP_FILL, CHIP_ON } from "@/lib/chip.style.ts";
 
 export interface FilterChip<T extends string> { value: T; label: string; /** Items behind this chip; a chip at 0 is left out. */ count?: number }
 
@@ -16,10 +16,10 @@ export interface FilterChipsProps<T extends string> {
   className?: string;
 }
 
-const CHIP = "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs max-sm:min-h-11 max-sm:px-3 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
+const CHIP = "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-xs max-sm:min-h-11 max-sm:px-3 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
 /** The chip's look, on or off: also worn by the multi-choice facet button. */
-export const chipClass = (on: boolean): string => cn(CHIP, on ? SELECTED : "text-muted-foreground hover:bg-surface-hover");
+export const chipClass = (on: boolean): string => cn(CHIP, on ? CHIP_ON : cn("text-muted-foreground", CHIP_FILL));
 
 /** Renders nothing when there is nothing to filter: fewer than two chips left. */
 export function FilterChips<T extends string>({ label, options, value, onChange, allValue, className }: FilterChipsProps<T>) {
