@@ -10,6 +10,9 @@ import { RerouteChip } from "@/components/reroute.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { RoleBadge } from "@/components/role.badge.tsx";
 import { SessionStatusBadge } from "@/components/status.badge.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { SESSION_SAY } from "@/lib/session.sentence.ts";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
 import { fmtSpan } from "@/lib/detail.format.ts";
 import { cacheHitRate, fmtInt, fmtPct, fmtProject, fmtTime, fmtTokens } from "@/lib/format.ts";
@@ -85,6 +88,19 @@ export function SessionHeader({ session: s, models, roles }: Pick<SessionDetailF
         <CopyId id={s.id} />
       </div>
     </header>
+  );
+}
+
+/** The page's plain sentence, with the way into a dashboard chat; a skeleton line while its facts load, nothing when there are none. */
+export function SessionLine({ text, loading, chatHref }: { text: string; loading: boolean; chatHref?: string }) {
+  const t = SESSION_SAY();
+  if (loading) return <div role="status" aria-busy aria-label={t.loading} className="h-5 w-2/3 animate-pulse rounded-sm bg-muted" />;
+  if (!text) return null;
+  return (
+    <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <p className="min-w-0 text-sm break-words">{text}</p>
+      {chatHref && <a href={chatHref} className={cn(buttonVariants({ size: "sm" }), "shrink-0 max-sm:min-h-11")}>{t.openChat}</a>}
+    </div>
   );
 }
 

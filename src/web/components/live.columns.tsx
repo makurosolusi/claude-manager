@@ -35,14 +35,15 @@ function ContextCell({ s }: { s: LiveSession }) {
   );
 }
 
-/** Live sessions table columns; `now` drives the status badge, `hidden` are the columns the View menu turned off. */
-export function liveColumns(now: number, hidden: readonly string[] = []): Column<LiveSession>[] {
+/** Live sessions table columns; `now` drives the status badge, `hidden` are the columns the View menu turned off, `line` is a row's second line. */
+export function liveColumns(now: number, hidden: readonly string[] = [], line?: (s: LiveSession) => string | undefined): Column<LiveSession>[] {
   const t = LIVE_SAY();
   const session = (s: LiveSession) => (
     <>
       <SessionCell id={s.id} title={s.title} projectCwd={s.project_cwd} lastTs={s.last_ts} now={now} />
       {/* From sm to 2xl the model column would squeeze the title: it sits under it. */}
       {!hidden.includes("model") && <span className="flex text-xs max-sm:hidden 2xl:hidden"><ModelBadge model={s.model} /></span>}
+      {line?.(s) && <span className="block text-xs break-words whitespace-normal text-muted-foreground">{line(s)}</span>}
     </>
   );
   return [

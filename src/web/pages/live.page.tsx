@@ -13,6 +13,9 @@ import { StatusPill } from "@/components/status.pill.tsx";
 import type { Column } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { useApi } from "@/lib/api.client.ts";
+import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
+import { liveLine } from "@/lib/session.sentence.ts";
 import { fmtInt, fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { FAMILY_ICON, LEVEL_ICON, NAV_ICON, STATUS_ICON, UI_ICON } from "@/lib/icon.map.ts";
@@ -60,10 +63,14 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
   const result = useMemo(() => (data ? runClientTable(data, state, opts) : undefined), [data, opts, JSON.stringify(state)]);
   const outside = useOutside(dataVersion + retry);
   const hasOutside = outside.rows.length > 0;
+  // The list the whole app already polls: no read per row.
+  const managers = useManagerRows();
+  const hidePaths = usePrivacy();
+  const lines = useMemo(() => new Map((data ?? []).map((s) => [s.id, liveLine(s, managers?.find((m) => m.id === s.id), outside.byId.get(s.id), now, hidePaths)])), [data, managers, outside.rows, now, hidePaths]);
   const columns = useMemo<Column<LiveSession>[]>(() => [
-    ...liveColumns(now, view.hidden).map((c) => (c.id === "status" ? { ...c, cell: (s: LiveSession) => { const st = sessionStatus(s.last_ts, now); return <StatusPill status={PRESENCE_OF[st]} pending={t.status[st]} variant="dot" />; } } : c)),
-    ...(hasOutside ? [{ id: "continue", header: <span className="sr-only">{t.actions}</span>, cell: (s: LiveSession) => <ContinueCell id={s.id} outside={outside} />, align: "right" as const, hideable: false, hideBelow: "sm" as const, width: "w-48" }] : []),
-  ], [t, now, hasOutside, outside.cont.busyId, outside.canWrite, outside.rows, view.hidden]);
+    ...liveColumns(now, view.hidden, (s) => lines.get(s.id)?.text).map((c) => (c.id === "status" ? { ...c, cell: (s: LiveSession) => { const st = sessionStatus(s.last_ts, now); return <StatusPill status={PRESENCE_OF[st]} pending={t.status[st]} variant="dot" />; } } : c)),
+    ...(hasOutside ? [{ id: "continue", header: <span className="sr-only">{t.actions}</span>, cell: (s: LiveSession) => <ContinueCell id={s.id} outside={outside} primary={lines.get(s.id)?.primary} />, align: "right" as const, hideable: false, hideBelow: "sm" as const, width: "w-48" }] : []),
+  ], [t, now, hasOutside, outside.cont.busyId, outside.canWrite, outside.rows, view.hidden, lines]);
   const tableIds = useMemo(() => new Set((data ?? []).map((s) => s.id)), [data]);
   const set = (id: string) => (next: string[]) => view.go({ filters: { ...state.filters, [id]: next } });
 

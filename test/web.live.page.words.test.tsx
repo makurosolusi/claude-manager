@@ -10,10 +10,14 @@ import { SessionStatusBadge } from "../src/web/components/status.badge.tsx";
 import { OverviewTable, WorkOverviewPage } from "../src/web/components/work.overview.page.tsx";
 import { mergeOverview, type OverviewRow } from "../src/web/lib/work.overview.ts";
 import { levelLabel } from "../src/web/lib/live.table.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { LivePage } from "../src/web/pages/live.page.tsx";
 import { shownStrings } from "./shown.strings.ts";
 
-afterEach(() => setCurrentLang("en"));
+afterEach(() => {
+  setCurrentLang("en");
+  closeManagersSocket(); // a static render of Live opens it and runs no effect that would close it
+});
 
 const NOW = Date.parse("2026-12-25T12:00:00Z");
 const session = (min: number, used: number): LiveSession => ({
