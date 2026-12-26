@@ -115,7 +115,7 @@ describe("Remind me… in one line (W7)", () => {
     id: "coming", title: "Reminders", menu: createElement(CardMenu, { id: "coming", title: "Reminders", action: remindAction(onAdded) }), collapsed,onToggle: noop, children: createElement(RemindLine, { onAdded: noop }),
   }));
   test("the card's title stays on one line, cut with the full name on hover", () => {
-    expect(card(noop, true)).toContain('<span title="Reminders" class="min-w-0 truncate text-sm font-semibold">Reminders</span>');
+    expect(card(noop, true)).toContain('<span title="Reminders" class="max-w-full min-w-0 truncate leading-5 text-sm font-semibold">Reminders</span>');
   });
   test("the card's menu has the action, open or closed, outside the line that toggles; none on a page that may not write", () => {
     for (const collapsed of [true, false]) {
@@ -160,8 +160,8 @@ describe("Working now: other projects (W19)", () => {
   test("work there never brings the card up in a quiet chat; somebody who waits for him does", () => {
     const working = rows.filter((r) => !r.waits);
     expect(nowCard(quiet, undefined, working).facts.content).toBe(false);
-    expect(nowCard(quiet, undefined, rows)).toMatchObject({ facts: { content: true }, count: { n: 1, warn: true }, meta: "waits for you" });
-    expect(nowCard({ ...quiet, live: true, mood: "planning" }, undefined, working)).toMatchObject({ facts: { content: true }, count: { n: 1 }, meta: "working" });
+    expect(nowCard(quiet, undefined, rows)).toMatchObject({ facts: { content: true }, warn: true, meta: "1 waits for you" });
+    expect(nowCard({ ...quiet, live: true, mood: "planning" }, undefined, working)).toMatchObject({ facts: { content: true }, count: { n: 1 }, meta: "1 working" });
   });
 });
 

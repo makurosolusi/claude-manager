@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
-import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { countText, DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
 import { DockTile } from "@/components/workspace.dock.tile.tsx";
 import { CardControls, CardMenu, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
@@ -134,7 +134,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     const { facts, meta, count } = view(id);
     if (facts.loading) return undefined;
     if (facts.fail && (!facts.fail.offline || !facts.content)) return t.unknown;
-    return meta || (count && count.n > 0 ? `${count.n} ${count.n === 1 ? count.one : count.many}` : t.nothing);
+    return meta || (count && count.n > 0 ? `${countText(count)} ${count.n === 1 ? count.one : count.many}` : t.nothing);
   };
   const menu = (id: DockCardId) => (
     <CardMenu id={id} title={titleOf(id)} action={view(id).action}
@@ -168,7 +168,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {/* The Needs you card gone at zero leaves what it still has to offer. */}
       {!gone && visible.includes("needs") && !drawn.includes("needs") && brief.foot}
       <div className="@container">
-        <div className="grid grid-cols-1 items-start gap-2 @min-[19rem]:grid-cols-2">
+        <div className="grid grid-cols-1 gap-2 @min-[19rem]:grid-cols-2">
           {shown.map((id) => (
             <DockCard key={id} id={id} title={titleOf(id)} count={view(id).count} meta={view(id).meta} head={view(id).head} tool={view(id).tool} menu={menu(id)} anchor={parts(id)[1]}
               collapsed={!isOpen(id)} onToggle={toggle} reorder={reorderFor(id, shown)}>{view(id).body}</DockCard>
@@ -177,7 +177,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
             const open = isOpen(id);
             const tool = open ? view(id).tool : undefined;
             return (
-              <DockTile key={id} id={id} title={titleOf(id)} count={view(id).count} head={view(id).head} fact={fact(id)} open={open} wide={full.has(id)} onToggle={toggle} anchor={parts(id)[1]}
+              <DockTile key={id} id={id} title={titleOf(id)} head={view(id).head} fact={fact(id)} warn={view(id).warn ?? view(id).count?.warn} open={open} wide={full.has(id)} onToggle={toggle} anchor={parts(id)[1]}
                 controls={<CardControls><span className={cn("flex items-center gap-1", !open && ON_HOVER)}>{tool}{menu(id)}</span></CardControls>}>
                 {view(id).body}
               </DockTile>

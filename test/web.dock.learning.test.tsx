@@ -51,7 +51,7 @@ describe("the Learning widget", () => {
 
   test("the header counts what was learned, says it fills in by itself with nothing new, and is empty while unread", () => {
     expect(learningMeta(stats())).toBe("4 learned");
-    expect(learningMeta(stats({ owner: { captured: 0 } }))).toBe("Fills in as you work");
+    expect(learningMeta(stats({ owner: { captured: 0 } }))).toBe("Nothing yet");
     expect(learningMeta(undefined)).toBe("");
   });
 

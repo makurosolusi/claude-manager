@@ -12,7 +12,7 @@ import { SmartHead, SmartHeading } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { topicOfStep } from "@/components/topic.tag.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { cardCount, countedWords, type CardCount } from "@/components/workspace.dock.cards.tsx";
+import { cardCount } from "@/components/workspace.dock.cards.tsx";
 import { TaskRow } from "@/components/workspace.dock.work.row.tsx";
 import { type DoneRow, useDoneTasks } from "@/components/workspace.dock.work.tabs.ts";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
@@ -48,12 +48,12 @@ export function workSummary(board: Pick<Board, "steps">) {
 
 export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, TASK_WORDS().one, TASK_WORDS().many);
 
-/** The one line of the card while closed ("21 waiting for the team · 2 in progress"), beside `count`. */
-export function workMeta(board: Board | null, count?: CardCount): string {
+/** The one line of the card while closed ("21 waiting for the team · 2 in progress"). */
+export function workMeta(board: Board | null): string {
   if (!board) return "";
   const w = workSummary(board);
   const t = TASK_WORDS();
-  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
+  return [w.waiting && `${w.waiting} ${t.waiting}`,w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
 }
 
 /** Every status that is not finished. */

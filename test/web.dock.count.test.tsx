@@ -5,7 +5,7 @@ import type { Board, Step } from "../src/board/board.types.ts";
 import type { NoteMeta } from "../src/notes/notes.types.ts";
 import type { SinceView } from "../src/since/since.types.ts";
 import { BrowserBody, browserCount, browserMeta, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
-import { cardCount, CountMark, DockCard, StaleNote, type CardCount } from "../src/web/components/workspace.dock.cards.tsx";
+import { beside, cardCount, CountMark,DockCard, StaleNote, type CardCount } from "../src/web/components/workspace.dock.cards.tsx";
 import { comingCount, comingMeta, comingOf, ComingView } from "../src/web/components/workspace.dock.coming.tsx";
 import { imagesCount } from "../src/web/components/workspace.dock.images.tsx";
 import { noteNews, notesCount, notesMeta, NotesView } from "../src/web/components/workspace.dock.notes.tsx";
@@ -55,9 +55,10 @@ describe("each card counts the rows of its list", () => {
     const view: SinceView = { span: { from: NOW - 7_200_000, to: NOW }, finished: { count: 2, items: [item(1), item(2)] }, stuck: { count: 1, items: [item(3)] }, newNeeds: 0, cost: null };
     const count = sinceCount(view);
     expect(count?.n).toBe(html(SinceLines, { view, now: NOW, onOpen: noop }).match(/<li/g)!.length);
-    expect(sinceMeta(view, count)).toBe("2 finished · 1 stuck or failed");
+    expect(beside(sinceMeta(view), count)).toBe("2 finished · 1 stuck or failed");
     const onlyDone = { ...view, stuck: { count: 0, items: [] } };
-    expect(sinceMeta(onlyDone, sinceCount(onlyDone))).toBe("finished");
+    expect(sinceMeta(onlyDone)).toBe("2 finished"); // a tile's fact carries its own number
+    expect(beside(sinceMeta(onlyDone), sinceCount(onlyDone))).toBe("finished"); // a block's mark says it
     expect(sinceCount({ ...view, finished: { count: 0, items: [] }, stuck: { count: 0, items: [] } })).toBeUndefined();
     expect(sinceCount(null)).toBeUndefined();
   });
@@ -66,7 +67,8 @@ describe("each card counts the rows of its list", () => {
     const board: Board = { managerId: "m1", at: ISO, now: [], card: null, debt: [], steps: [step("T-1", "next"), step("T-2", "review"), step("T-3", "blocked"), step("T-4", "doing")] };
     const chips = [...html(WorkBody, { board }).matchAll(/>(?:Stuck|To check|Up next) <span class="tabular-nums">(\d+)</g)].map((m) => Number(m[1]));
     expect(workCount(board)?.n).toBe(chips.reduce((a, b) => a + b, 0));
-    expect(workMeta(board, workCount(board))).toBe("waiting for the team · 1 in progress");
+    expect(workMeta(board)).toBe("3 waiting for the team · 1 in progress");
+    expect(beside(workMeta(board), workCount(board))).toBe("waiting for the team · 1 in progress");
     expect(workCount({ ...board, steps: [] })).toBeUndefined();
     expect(workCount(null)).toBeUndefined();
   });
@@ -77,10 +79,11 @@ describe("each card counts the rows of its list", () => {
     const card = nowCard(run, undefined);
     const body = html(NowBody, { run });
     expect(card.count?.n).toBe(rows(body, "Working now") + 1); // and the manager's own line
-    expect(card.meta).toBe("working");
-    expect(card.count?.warn).toBeFalsy();
+    expect(card.meta).toBe("3 working");
+    expect(card.warn).toBeFalsy();
     const waits = nowCard({ ...run, waiting: true }, undefined);
-    expect([waits.count?.n, waits.count?.warn, waits.meta]).toEqual([3, true, "1 waits for you · 2 working"]);
+    // The number counts who works; who waits is said in words.
+    expect([waits.count?.n, waits.warn, waits.meta]).toEqual([2, true, "2 working · 1 waits for you"]);
     expect(nowCard({ ...run, live: false, bots: [] }, undefined).count).toBeUndefined();
   });
   test("Coming up: due plus running; the next thing alone has no number", () => {
@@ -88,7 +91,8 @@ describe("each card counts the rows of its list", () => {
     const c = comingOf([rem("r1", ISO), rem("r2", ISO)], [], () => undefined, NOW);
     const count = comingCount(c);
     expect(count?.n).toBe(rows(html(ComingView, { c, now: NOW, busy: false, onDone: noop, onSnooze: noop, onMoveAll: noop }), "Reminders"));
-    expect(comingMeta(c, NOW, count)).toBe("due");
+    expect(comingMeta(c, NOW)).toBe("2 due");
+    expect(beside(comingMeta(c, NOW), count)).toBe("due");
     const later = comingOf([rem("r3", new Date(NOW + 3_600_000).toISOString())], [], () => undefined, NOW);
     expect(comingCount(later)).toBeUndefined();
   });
@@ -98,10 +102,10 @@ describe("each card counts the rows of its list", () => {
     const count = peopleCount(talks, []);
     expect(count?.n).toBe(rows(html(TalkRows, { talks }), "Conversations"));
     expect(count?.warn).toBe(true);
-    expect(peopleMeta(talks, [], count)).toBe("1 waits for you · 5 unread");
+    expect(peopleMeta(talks, [])).toBe("1 waits for you · 5 unread");
     const pending = { state: "pending", trust: "contact", online: false, blocked: false, name: "Sari" } as PeerContact;
     expect(peopleCount(talks, [pending])?.n).toBe(3);
-    expect(peopleMeta([], [pending], peopleCount([], [pending]))).toBe("waits for you");
+    expect(peopleMeta([], [pending])).toBe("1 waits for you");
     expect(peopleCount([], [])).toBeUndefined();
   });
   test("Browser: every open one", () => {
@@ -111,7 +115,7 @@ describe("each card counts the rows of its list", () => {
     const count = browserCount(state.list);
     expect(count?.n).toBe(2);
     expect(rows(html(BrowserBody, { state: { ...state, list: { sessions: [], seen: [] } } }), "Browsers")).toBe(0);
-    expect(browserMeta(state.list, count)).toBe("open");
+    expect(browserMeta(state.list)).toBe("2 open");
     expect(browserCount({ sessions: [], seen: [] })).toBeUndefined();
   });
   test("Results: with files it made, both count", () => {
@@ -148,7 +152,7 @@ describe("each card counts the rows of its list", () => {
     const failed = [msg(1), msg(2)];
     const count = telegramCount(failed);
     expect(count?.n).toBe(rows(html(UnsentView, { rows: failed }), "Telegram messages that could not be sent"));
-    expect(unsentText(2, count)).toBe("could not be sent");
+    expect(unsentText(2)).toBe("2 messages could not be sent");
     expect(telegramCount([])).toBeUndefined();
   });
 });

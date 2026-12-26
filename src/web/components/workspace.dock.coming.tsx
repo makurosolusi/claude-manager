@@ -11,7 +11,7 @@ import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, useShowMore } from "@/comp
 import { Toast } from "@/components/toaster.tsx";
 import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -83,9 +83,9 @@ export const hasComing = (c: Coming): boolean => c.due.length + c.running.length
 export const comingCount =(c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
 
 /** The closed card: "2 due · 1 running", else what comes next. */
-export function comingMeta(c: Coming, now: number, count?: CardCount): string {
+export function comingMeta(c: Coming, now: number): string {
   const t = SAY();
-  const parts = [c.due.length ? countedWords(c.due.length, t.due, count) : "", c.running.length ? countedWords(c.running.length, t.running, count) : ""].filter(Boolean);
+  const parts = [c.due.length ? `${c.due.length} ${t.due}` : "", c.running.length ? `${c.running.length} ${t.running}` : ""].filter(Boolean);
   return parts.join(" · ") || (c.next ? nextWords(c.next, now) : t.nothing);
 }
 
@@ -252,7 +252,7 @@ export function useComingCard(on: boolean): CardView {
   const s = useComing(on);
   const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);
   return {
-    facts: s.facts, count, meta: comingMeta(s.c, s.now, count), toast: s.toast,
+    facts: s.facts,count, meta: comingMeta(s.c, s.now), toast: s.toast,
     action: remindAction(s.onAdded),
     body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
   };

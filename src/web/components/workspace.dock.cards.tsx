@@ -29,8 +29,11 @@ const COUNT_MAX = 999;
 /** Nothing at zero: never "0". */
 export const cardCount = (n: number, one: string, many: string, how: Pick<CardCount, "more" | "warn"> = {}): CardCount | undefined => (n > 0 ? { n, one, many, ...how } : undefined);
 
-/** A part of the closed line: without its number when the title says that number already. */
-export const countedWords = (n: number, words: string, count?: CardCount): string => (count && n === count.n && !count.more && n <= COUNT_MAX ? words : `${n} ${words}`);
+/** A block's closed line beside its number: without the number it starts with, when the title says that one already. A tile keeps it. */
+export const beside = (meta: string, count?: CardCount): string => (count && !count.more && count.n <= COUNT_MAX && meta.startsWith(`${count.n} `) ? meta.slice(`${count.n} `.length) : meta);
+
+/** The number as text, for a tile's fact and its mark. */
+export const countText = ({ n, more }: CardCount): string => (n > COUNT_MAX ? `${COUNT_MAX}+` : `${n}${more ? "+" : ""}`);
 
 /** The number as seen; a screen reader hears what it counts. */
 export function CountMark({ count }: { count?: CardCount }) {
@@ -39,7 +42,7 @@ export function CountMark({ count }: { count?: CardCount }) {
   const over = n > COUNT_MAX;
   return (
     <span className={cn("shrink-0 text-sm tabular-nums", warn ? "font-semibold text-tone-warning-fg" : "text-muted-foreground")}>
-      <span aria-hidden>{over ? `${COUNT_MAX}+` : `${n}${more ? "+" : ""}`}</span>
+      <span aria-hidden>{countText(count)}</span>
       <span className="sr-only">, {over ? SAY().over(COUNT_MAX, many) : more ? SAY().orMore(n, many) : `${n} ${n === 1 ? one : many}`}</span>
     </span>
   );
@@ -52,6 +55,8 @@ export interface CardView {
   count?: CardCount;
   /** One line beside the title while the card is closed. */
   meta?: string;
+  /** Somebody waits for him though the count does not say so: a tile's fact takes the warning tone. */
+  warn?: boolean;
   /** Beside the title, open or closed (the faces of Working now). */
   head?: ReactNode;
   /** A button in the card's header, open or closed. */
@@ -98,6 +103,17 @@ function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
   );
 }
 
+/**
+ * A card's title and what stands beside it, on one line: what has no room wraps out of sight, the last first (faces, then the number),
+ * so the title is cut only when it has no room by itself.
+ */
+export const TitleRow = ({ title, className, children }: { title: string; className?: string; children?: ReactNode }) => (
+  <span className="flex h-5 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden">
+    <span title={title} className={cn("max-w-full min-w-0 truncate leading-5", className)}>{title}</span>
+    {children}
+  </span>
+);
+
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
 export function DockCard({ id, title, count, meta, head, tool, menu, anchor, collapsed, onToggle, reorder, children }: {
   id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
@@ -113,10 +129,8 @@ export function DockCard({ id, title, count, meta, head, tool, menu, anchor, col
     <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
       <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length], FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
-        <span title={title} className="min-w-0 truncate text-sm font-semibold">{title}</span>
-        <CountMark count={count} />
-        {head}
-        {meta && <span title={meta} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{meta}</span>}
+        <TitleRow title={title} className="text-sm font-semibold"><CountMark count={count} />{head}</TitleRow>
+        {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{beside(meta, count)}</span>}
       </summary>
       <div className="flex flex-col gap-2 border-t p-3">{anchor && <span id={dockCardDomId(anchor)} />}{children}</div>
     </details>

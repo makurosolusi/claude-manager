@@ -56,7 +56,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const cards: Record<DockCardId, CardView> = {
     video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
     // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
-    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board} onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
+    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board} onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
     requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch),
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
