@@ -79,7 +79,7 @@ describe("tasks.requests", () => {
     const old = s.ask("add the export button", NOW - 40 * DAY);
     for (let day = 0; day < 4; day++) for (let i = 0; i < 9; i++) s.ask(`request ${day} number ${i}`, NOW - day * DAY - i * 60_000);
     const later = s.say("and a csv export too", NOW + 1000);
-    fileRows({ db: s.db, now: () => NOW + 1000 }, { ids: [later], action: "merge", task: old.id, by: "manager:test" });
+    fileRows({ db: s.db, now: () => NOW + 1000 }, { ids: [later], action: "merge", into: old.id, by: "manager:test" });
     s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [old.id]);
     const first = await s.page();
     expect(keys(first)).not.toContain(`T:${old.id}`);
