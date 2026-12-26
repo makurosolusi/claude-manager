@@ -30,8 +30,8 @@ const sys = (): SystemView => ({
 const usage = (over: Partial<UsageView> = {}): UsageView => ({
   status: "idle", scannedAt: "2026-11-29T11:00:00Z", tookMs: 5, totalBytes: 2048, error: null, partialReason: null,
   rows: [
-    { id: "projects", group: "claude", label: "Transcripts", path_display: "~/.claude/projects", bytes: 2048, files: 3, partial: false, cleanup: "transcripts", note: null },
-    { id: "history", group: "claude", label: "History", path_display: "~/.claude/history.jsonl", bytes: 10, files: 1, partial: false, cleanup: null, note: null },
+    { id: "projects", group: "claude", label: "Transcripts", path_display: "~/.claude/projects", bytes: 2048, files: 3, partial: false, cleanup: "transcripts", note: null, reclaimBytes: null, reclaimCount: null },
+    { id: "history", group: "claude", label: "History", path_display: "~/.claude/history.jsonl", bytes: 10, files: 1, partial: false, cleanup: null, note: null, reclaimBytes: null, reclaimCount: null },
   ],
   projects: [{ slug: "a", path_display: "~/work/a", bytes: 1024, sessions: 2, oldestAt: null, newestAt: "2026-11-28T00:00:00Z" }],
   ...over,
@@ -199,7 +199,7 @@ describe("machine disk use", () => {
     expect(count(out, ">Clean up<")).toBe(1);
     expect(out).toContain("Scanned 1h ago");
     expect(out).toContain("By project (1)");
-    const hinted = panel(usage({ rows: [{ id: "hint-caches", group: "temp", label: "Other caches", path_display: "", bytes: 0, files: 0, partial: false, cleanup: null, note: "bun pm cache rm" }] }));
+    const hinted = panel(usage({ rows: [{ id: "hint-caches", group: "temp", label: "Other caches", path_display: "", bytes: 0, files: 0, partial: false, cleanup: null, note: "bun pm cache rm", reclaimBytes: null, reclaimCount: null }] }));
     expect(hinted).toContain("bun pm cache rm");
     expect(hinted).not.toContain("0 B");
     expect(out).toContain(">Rescan<");

@@ -106,6 +106,7 @@ const MACHINE: Op[] = [
   { id: "windows.list", method: "GET", path: "/api/windows", summary: "When no dashboard window was connected (the owner's voice, video and recording stop then)", fields: [text("since", { hint: "7d|24h|date" })] },
   { id: "machine.processes", method: "GET", path: `${X}/processes`, summary: "Claude and claude-manager processes" },
   { id: "machine.apps", method: "GET", path: `${X}/apps`, text: appsText, summary: "Apps using the memory and which idle ones could be closed (read-only)" },
+  { id: "machine.history", method: "GET", path: `${X}/history`, summary: "Load over the last 24 h and the last automatic tidy-up" },
   { id: "machine.usage", method: "GET", path: `${X}/usage`, summary: "Disk use at the last scan (cold: starts one)" },
   { id: "machine.scan", method: "POST", path: `${X}/scan`, summary: "Measure disk use now", run: scan },
   { id: "machine.trash", method: "GET", path: `${X}/trash`, summary: "Cleanup batches that can be restored" },

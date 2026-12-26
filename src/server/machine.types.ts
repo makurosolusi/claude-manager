@@ -19,7 +19,13 @@ export type CleanupId = "transcripts" | "file-history" | "shell-snapshots" | "de
   | "session-env" | "plugin-orphans" | "vault-forgotten" | "cm-leftovers";
 /** One measured area. `cleanup` is null when the area is shown only. */
 export interface UsageRow { id: string; group: "claude" | "claude-manager" | "temp"; label: string; path_display: string; bytes: number;
-  files: number; partial: boolean; cleanup: CleanupId | null; note: string | null }
+  files: number; partial: boolean; cleanup: CleanupId | null; note: string | null;
+  /** What its clean-up would move now; null = not known or no clean-up. */
+  reclaimBytes: number | null; reclaimCount: number | null }
+/** One 5-minute bucket: the worst moment in it. */
+export interface LoadPoint { at: number; memUsedPct: number | null; loadPct: number | null; diskFreeBytes: number | null }
+/** GET /api/machine/history. */
+export interface MachineHistory { points: LoadPoint[] /* oldest first, ≤ 288 */; tidied: { at: string; text: string } | null }
 /** Transcripts per `~/.claude/projects/<slug>`, the 50 largest. */
 export interface ProjectUsage { slug: string; path_display: string; bytes: number; sessions: number; oldestAt: string | null; newestAt: string | null }
 /** GET /api/machine/usage. */

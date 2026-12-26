@@ -67,13 +67,13 @@ async function deleteBody(req: Request): Promise<Record<string, unknown>> {
 }
 
 /** After a run, restore or empty the disk numbers changed: start a rescan, then answer with `result`. */
-function refreshed<T>(deps: MachineDeps, result: T): T {
-  deps.usage.start();
+function refreshed<T>(deps: MachineDeps, ctx: ProjectsDep, result: T): T {
+  deps.usage.start(ctx.projects);
   return result;
 }
 
 async function dispatch(path: string, body: Record<string, unknown>, deps: MachineDeps, ctx: ProjectsDep): Promise<unknown> {
-  if (path === P.scan) return deps.usage.start();
+  if (path === P.scan) return deps.usage.start(ctx.projects);
   if (path === P.preview) {
     if (!isCleanupId(body.item)) throw bad("item: unknown cleanup item");
     const days = body.olderThanDays;
@@ -82,9 +82,9 @@ async function dispatch(path: string, body: Record<string, unknown>, deps: Machi
   }
   if (path === P.run) {
     needConfirm(body, `POST ${P.run}`);
-    return refreshed(deps, await deps.run(id(body.planId, "planId"), ctx));
+    return refreshed(deps, ctx, await deps.run(id(body.planId, "planId"), ctx));
   }
-  if (path === P.restore) return refreshed(deps, await deps.trash.restore(id(body.batch, "batch")));
+  if (path === P.restore) return refreshed(deps, ctx, await deps.trash.restore(id(body.batch, "batch")));
   if (path === P.kill) {
     needConfirm(body, `POST ${P.kill}`);
     const list = targets(body.targets);
@@ -102,7 +102,7 @@ async function dispatch(path: string, body: Record<string, unknown>, deps: Machi
   }
   // DELETE /trash: the only irreversible action
   needConfirm(body, `DELETE ${P.trash}`);
-  return refreshed(deps, await deps.trash.empty(body.batch === "all" ? "all" : id(body.batch, "batch")));
+  return refreshed(deps, ctx, await deps.trash.empty(body.batch === "all" ? "all" : id(body.batch, "batch")));
 }
 
 /** POST/DELETE under /api/machine; the Host guard ran in dashboard.api.ts, checkWrite runs here. */
