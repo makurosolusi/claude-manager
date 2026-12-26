@@ -4,7 +4,7 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import { leadHref, leadLine } from "@/components/division.card.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { StatStrip } from "@/components/kpi.card.tsx";
+import { StatStrip, type StatItem } from "@/components/kpi.card.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
@@ -33,6 +33,26 @@ const LINK = "rounded-sm underline-offset-4 outline-hidden hover:underline focus
 export function rosterNote(n: number, limits: { warn: number; max: number }): string | undefined {
   if (n > limits.warn) return DIV_SAY().overRecommend(limits.warn);
   return n >= Math.ceil(limits.max * LIMIT_NEAR) ? DIV_SAY().upTo(limits.max) : undefined;
+}
+
+/** Days without a manager event after which the Overview says the division did no work. */
+export const QUIET_DAYS = 30;
+
+/** True when none of the division's managers did anything in the last QUIET_DAYS days. */
+export const quietSince = (mine: readonly Pick<ManagerRow, "lastEventAt" | "createdAt">[], now: number): boolean =>
+  mine.every((m) => Date.parse(m.lastEventAt ?? m.createdAt) < now - QUIET_DAYS * 86_400_000);
+
+/** The facts of a division that say something: a zero is left out. The team's size shows on its panel, so it is a tile only with a limit note. */
+export function overviewStats({ division: d, limits, managers, working, tabHref }: Props & { working: readonly string[] }): StatItem[] {
+  const say = DIV_SAY();
+  const running = managers?.filter((m) => m.agent === d.agent && isRunning(m)).length;
+  const note = rosterNote(d.roster.length, limits);
+  return [
+    ...(note ? [{ label: say.agentsStat, icon: NAV_ICON.roles, value: d.roster.length, hint: note, href: tabHref("team"), tone: d.roster.length > limits.warn ? "warning" as const : undefined }] : []),
+    ...(working.length ? [{ label: say.workingNow, icon: NAV_ICON.agents, value: working.length, tone: "info" as const, hint: working.map((n) => botName(n)).join(", ") }] : []),
+    ...(running !== 0 ? [{ label: say.runningStat, icon: NAV_ICON.managers, value: managers === null ? "—" : running ?? "…", hint: managers === null ? say.unreadable : undefined }] : []),
+    ...(d.projects.length ? [{ label: say.usingIt, icon: UI_ICON.project, value: d.projects.length, href: tabHref("projects") }] : []),
+  ];
 }
 
 interface Props {
@@ -80,6 +100,7 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
   const live = useLiveBots(managers);
   const working = d.roster.filter((n) => live.get(n)?.presence === "working");
   const say = DIV_SAY();
+  const stats = overviewStats({ division: d, limits, managers, tabHref, working });
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {(d.scope_missing || d.warning) && (
@@ -89,12 +110,8 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
         </div>
       )}
       <OrgRow d={d} live={live} tabHref={tabHref} />
-      <StatStrip label={say.glance(d.name)} empty={!d.roster.length && !d.projects.length && managers && !running.length ? say.noNumbers : undefined} items={[
-        { label: say.agentsStat,icon: NAV_ICON.roles, value: d.roster.length, hint: rosterNote(d.roster.length, limits), href: tabHref("team"), tone: d.roster.length > limits.warn ? "warning" : undefined },
-        { label: say.workingNow,icon: NAV_ICON.agents, value: working.length, tone: working.length ? "info" : undefined, hint: working.length ? working.map((n) => botName(n)).join(", ") : undefined },
-        { label: say.runningStat, icon: NAV_ICON.managers, value: managers === null ? "—" : managers === undefined ? "…" : running.length, hint: managers === null ? say.unreadable : undefined },
-        { label: say.usingIt,icon: UI_ICON.project, value: d.projects.length, href: tabHref("projects") },
-      ]} />
+      {stats.length > 0 && <StatStrip label={say.glance(d.name)} items={stats} />}
+      {managers && !running.length && !working.length && quietSince(mine, Date.now()) && <p className="text-sm text-muted-foreground">{say.noWork(QUIET_DAYS)}</p>}
       {running.length > 0 && (
         <Panel title={say.runningPanel}count={running.length}>
           <ul className="flex flex-col">
