@@ -69,6 +69,11 @@ export const managersFailed = (): boolean => failed;
 export const useManagersFailed = (): boolean =>
   useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, managersFailed, managersFailed);
 
+const managersUnread = (): boolean => rows === null || managersFailed();
+/** True while no read on this visit says how the managers are now: still reading, or the last one failed. */
+export const useManagersUnread = (): boolean =>
+  useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, managersUnread, managersUnread);
+
 /** The shared managers list; mounting it starts the single poll, the last unmount stops it. */
 export function useManagerRows(): StoreRows {
   const socket = useManagersSocket();
