@@ -18,8 +18,8 @@ import { PEERS_PATH } from "@/lib/peers.client.ts";
 import { apiJson } from "@/lib/workspace.files.ts";
 
 const SEARCH_DEBOUNCE_MS = 300;
-/** A row of the list pane; the open one is tinted with a bar on its left edge. */
-export const INBOX_ROW = "focus-ring-inset relative flex min-h-11 items-center gap-3 px-3 py-2 hover:bg-accent/50 aria-[current=true]:bg-tone-info-bg aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-0 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:bg-tone-info-fg";
+/** A row of the list pane; the open one is tinted and in stronger text. */
+export const INBOX_ROW = "focus-ring-inset relative flex min-h-11 items-center gap-3 px-3 py-2 hover:bg-accent/50 aria-[current=true]:bg-tone-info-bg aria-[current=true]:font-semibold aria-[current=true]:hover:bg-tone-info-bg";
 
 /** `#/inbox?show=&c=`; "all" and no conversation are left out of the address. */
 export const listHref = (show: InboxFilter, c?: string): string => hashHref("/inbox", { show: show === "all" ? undefined : show, c });

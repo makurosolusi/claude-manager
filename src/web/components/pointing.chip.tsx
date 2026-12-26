@@ -98,20 +98,23 @@ export function PointingChip({ onRemoved, onAsk }: { onRemoved?: () => void; onA
 /** The part of the chat a question is about. On a chat page it is a button to that place, looked for above the message it stands in. */
 function QuoteBack({ quote, find }: { quote: string; find: string }) {
   const body = <span className="line-clamp-3">{quote}</span>;
-  const look = "mb-1.5 block w-full border-l-2 pl-2.5 text-left text-sm text-muted-foreground";
+  const look = QUOTE_LOOK;
   if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span className={look}>{body}</span>;
   const go = (e: MouseEvent) => {
     const asked = e.currentTarget.closest("li")?.id.replace(/^msg-/, "");
     if (asked) askLocate({ kind: "quote", asked, words: find });
   };
-  return <button type="button" onClick={go} aria-label={SAY().quoted(quote)} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
+  return <button type="button" onClick={go} aria-label={SAY().quoted(quote)} className={`${look} hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
+
+/** What is quoted over his words: its own quiet ground. */
+const QUOTE_LOOK = "mb-1.5 block w-full rounded-md bg-foreground/[0.04] px-2.5 py-1 text-left text-sm text-muted-foreground";
 
 /** The message he replied to and the task it is about, over his own words; on a chat page a button to it, or to the part he replied to. */
 function RepliedTo({ reply, topic }: { reply: ReplyQuote; topic: Topic | undefined }) {
   const { task } = reply;
   const t = SAY();
-  const look = "mb-1.5 block w-full border-l-2 pl-2.5 text-left text-sm text-muted-foreground";
+  const look = QUOTE_LOOK;
   const body = (
     <>
       <span className="block text-xs font-medium">{reply.mine ? t.ownMessage : t.managerMessage}</span>
@@ -122,7 +125,7 @@ function RepliedTo({ reply, topic }: { reply: ReplyQuote; topic: Topic | undefin
   if (typeof location === "undefined" || !isChatPath(parseHash(location.hash).path)) return <span data-reply-to={reply.id} className={look}>{body}</span>;
   const go = () => askLocate({ kind: "msg", id: reply.id, words: reply.quote, ...(reply.part && task !== null && { task }) });
   const name = `${task === null ? "" : `${replyTaskName(task, topic)}: `}${previewWords(reply.quote).slice(0, NAMED_CHARS)}`;
-  return <button type="button" data-reply-to={reply.id} onClick={go} aria-label={t.toMessage(name)} className={`${look} rounded-r-sm hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
+  return <button type="button" data-reply-to={reply.id} onClick={go} aria-label={t.toMessage(name)} className={`${look} hover:text-foreground focus-ring max-sm:min-h-11`}>{body}</button>;
 }
 
 /**
