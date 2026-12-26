@@ -44,8 +44,12 @@ function stillRow({ workers: _w, stalledWorkers: _s, outside: _o, closing: _c, b
   return { ...row, status: ENDED.includes(row.status) ? row.status : "waiting", pid: null, transcriptPath: null, restarts: [] };
 }
 
-/** Rows whose host does not answer: they stay, but none says it works. */
-export const calmRow = (row: ManagerRow): ManagerRow => (row.status === "working" || row.status === "starting" ? { ...row, status: "waiting", workers: 0 } : row);
+/** A row whose host does not answer: it stays, but does not say that it works, needs him, or has helpers at work. */
+export function calmRow(row: ManagerRow): ManagerRow {
+  if (ENDED.includes(row.status)) return row;
+  const { stalledWorkers: _s, outside: _o, ...rest } = row;
+  return { ...rest, status: "waiting", workers: 0 };
+}
 
 /** Kept as it is, but only in the shape view.allow.ts knows for the path. */
 const shaped = (path: string, to: (data: unknown) => unknown = (data) => data) => (data: unknown): unknown => (keptData(path, data) === undefined ? undefined : to(data));

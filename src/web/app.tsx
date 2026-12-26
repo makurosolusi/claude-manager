@@ -23,7 +23,7 @@ import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { restoreScroll } from "@/lib/scroll.keep.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
-import { clearView } from "@/lib/view.store.ts";
+import { useViewClear } from "@/lib/view.clear.use.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { isChatPath, useHashRoute } from "@/lib/hash.route.ts";
@@ -121,9 +121,7 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [canToggle, sidebar.toggle]);
 
-  // A removed device keeps nothing.
-  const socket = useManagersSocket();
-  useEffect(() => socket.on("revoked", () => void clearView()), [socket]);
+  useViewClear(useManagersSocket(), !!meta?.privacy);
   useLayoutEffect(restoreScroll, []); // after a reload, before the first paint
 
   return (

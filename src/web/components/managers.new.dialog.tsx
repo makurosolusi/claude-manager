@@ -7,6 +7,7 @@ import { managerHref, ManagerExistsInline } from "@/components/manager.exists.di
 import { cwdOf, NewManagerFields, type NewValues } from "@/components/managers.new.form.tsx";
 import { NEW_SAY } from "@/components/managers.new.words.ts";
 import { DivisionSelect } from "@/components/division.select.tsx";
+import { RereadNote } from "@/components/reread.note.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { rememberDivision, startTarget, useDivision } from "@/lib/division.choice.ts";
@@ -78,8 +79,9 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
       {fail?.existing ? <ManagerExistsInline existing={fail.existing} busy={busy} onOpen={() => { onClose(); location.hash = managerHref(fail.existing!.id); }} onAnother={() => void run(null, true)} />
         : fail && <FailurePanel fail={fail} busy={busy} onSuspend={(id) => void run(id)} />}
       <div className="flex justify-end gap-2">
+        <RereadNote show={div.waits} />
         <Button type="button" variant="outline" onClick={onClose} className="min-h-11 sm:min-h-0">{t.cancel}</Button>
-        <Button type="submit" disabled={busy || cwd === "" || !!div.restored} className="min-h-11 sm:min-h-0">
+        <Button type="submit" disabled={busy || cwd === "" || div.waits} className="min-h-11 sm:min-h-0">
           {busy ? t.working : pinned && !separate ? t.continuePinned : t.start}
         </Button>
       </div>

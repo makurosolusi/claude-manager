@@ -51,6 +51,9 @@ export function dropTab(): void {
   attempt("marking the clear", () => store("localStorage")?.setItem(CLEARED_KEY, String(Date.now())));
 }
 
+/** Whether a copy kept from `since` on was cleared after that, by any tab. */
+const clearedAfter = (since: number): boolean => !(since > Number(store("localStorage")?.getItem(CLEARED_KEY) ?? 0));
+
 /** An entry of the copy that may still be shown, in the shape its page can draw. */
 function usable(e: Partial<Kept> | null, now: number): Entry[] {
   if (typeof e?.url !== "string" || typeof e.okAt !== "number" || !(e.okAt <= now && now - e.okAt < TAB_MAX_AGE_MS)) return [];
@@ -73,8 +76,7 @@ export function readTab(boot: Pick<ViewBoot, "viewer" | "privacy">): Entry[] {
     const text = store("sessionStorage")?.getItem(TAB_KEY);
     if (!text) return [];
     const copy = JSON.parse(text) as Partial<Copy> | null;
-    const cleared = Number(store("localStorage")?.getItem(CLEARED_KEY) ?? 0);
-    if (copy?.v !== TAB_VERSION || copy.viewer !== boot.viewer || !Array.isArray(copy.entries) || !((copy.since ?? 0) > cleared)) return undefined;
+    if (copy?.v !== TAB_VERSION || copy.viewer !== boot.viewer || !Array.isArray(copy.entries) || clearedAfter(copy.since ?? 0)) return undefined;
     return copy.entries.flatMap((e) => usable(e, now));
   });
   if (!entries) discardTab();
@@ -93,6 +95,11 @@ export function noteTab(url: string, data: unknown, okAt: number): void {
 export function writeTab(): void {
   const mine = owner;
   if (!mine) return;
+  // A tab that slept through a clear must not bring back what was cleared; one that cannot tell keeps nothing either.
+  if (attempt("reading the clear mark", () => clearedAfter(mine.since)) ?? true) {
+    owner = undefined;
+    return discardTab();
+  }
   const now = Date.now();
   const inStore = heldEntries().sort((a, b) => Number(b.onScreen) - Number(a.onScreen) || b.usedAt - a.usedAt).map(({ entry }) => entry);
   const seen = new Set<string>();

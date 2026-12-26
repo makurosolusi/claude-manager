@@ -4,7 +4,8 @@ import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { Field, Modal } from "@/components/managers.dialog.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { useApi } from "@/lib/api.client.ts";
+import { RereadNote } from "@/components/reread.note.tsx";
+import { rereading, useApi } from "@/lib/api.client.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
 import { managerHref, ManagerExistsInline } from "@/components/manager.exists.dialog.tsx";
 import { ManagersApiError, startManager, whyOf } from "@/lib/managers.client.ts";
@@ -49,7 +50,10 @@ function StartForm({ agent, projects, onClose }: { agent: string; projects: read
   const [error, setError] = useState<string | null>(null);
   const [existing, setExisting] = useState<ExistingManager | null>(null);
 
+  const waits = rereading(recent);
+
   async function start(confirmNew = false) {
+    if (waits) return;
     setBusy(true);
     setError(null);
     setExisting(null);
@@ -74,8 +78,9 @@ function StartForm({ agent, projects, onClose }: { agent: string; projects: read
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       {existing && <ManagerExistsInline existing={existing} busy={busy} onOpen={() => { onClose(); location.hash = managerHref(existing.id); }} onAnother={() => void start(true)} />}
       <div className="flex justify-end gap-2">
+        <RereadNote show={waits} />
         <Button type="button" variant="outline" onClick={onClose}>{say.cancel}</Button>
-        <Button type="submit" disabled={busy || !cwd.trim()}>{busy ? say.starting : say.start}</Button>
+        <Button type="submit" disabled={busy || !cwd.trim() || waits}>{busy ? say.starting : say.start}</Button>
       </div>
     </form>
   );

@@ -192,7 +192,7 @@ let seededAt = 0;
 export function lateSince(now = Date.now()): number | null {
   let oldest: number | null = null;
   for (const { entry: e, listeners, flight } of slots.values()) {
-    if (!listeners.size || !e?.okAt || e.error || now - e.okAt <= OLD_MS) continue;
+    if (!listeners.size || !e?.okAt || e.error || now - e.okAt <= OLD_MS || /^(ui|chat):/.test(e.path)) continue; // those two have no read that could be late
     const asked = flight?.at ?? (e.restored ? seededAt : now);
     if (now - asked >= LATE_MS) oldest = Math.min(oldest ?? e.okAt, e.okAt);
   }

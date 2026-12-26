@@ -61,7 +61,8 @@ test("a response in flight when the last subscriber leaves does not publish stal
 });
 
 test("a failed read keeps the rows but none at work, says so once, and a good read ends it", async () => {
-  const t = setup([row("a"), row("b", "exited")]);
+  const asks = { ...row("c", "needs_you"), workers: 2, stalledWorkers: 1, outside: {} } as unknown as ManagerRow;
+  const t = setup([row("a"), row("b", "exited"), asks]);
   let told = 0;
   const off = subscribeManagerRows(t.socket, () => { told++; }, t.deps);
   await settle();
@@ -69,7 +70,8 @@ test("a failed read keeps the rows but none at work, says so once, and a good re
   t.deps.fetchRows = async () => { throw new Error("host down"); };
   told = 0;
   for (let i = 0; i < 2; i++) { t.handlers.get("connection")!({ up: true }); await settle(); }
-  expect(getManagerRows()?.map((r) => [r.id, r.status])).toEqual([["a", "waiting"], ["b", "exited"]]);
+  expect(getManagerRows()?.map((r) => [r.id, r.status])).toEqual([["a", "waiting"], ["b", "exited"], ["c", "waiting"]]);
+  expect(getManagerRows()?.[2] as object).toEqual({ id: "c", status: "waiting", workers: 0 });
   expect([managersFailed(), told]).toEqual([true, 1]);
   t.deps.fetchRows = good;
   t.handlers.get("connection")!({ up: true });

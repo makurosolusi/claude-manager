@@ -8,7 +8,8 @@ import { DivisionChoice, divisionsBody, installLabel, pickableDivisions } from "
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { holdNotice, toFailure, type Notice } from "@/lib/agent.write.ts";
-import { useApi } from "@/lib/api.client.ts";
+import { RereadNote } from "@/components/reread.note.tsx";
+import { rereading, useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -102,11 +103,12 @@ export function HireButton({ row, ref_, etag, onNotice, onReload }: Props) {
   return (
     <>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void open()}><UserPlus aria-hidden />{busy && !preview ? SAY().checking : SAY().install}<span className="sr-only"> {row.name}</span></Button>
-      <ConfirmDialog open={!!preview} busy={busy} confirmDisabled={!!teams.restored} title={SAY().title(row.name)} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
+      <ConfirmDialog open={!!preview} busy={busy} confirmDisabled={rereading(teams)} title={SAY().title(row.name)} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
         body={preview ? (
           <div className="flex flex-col gap-4">
             <HirePreviewBody preview={preview} />
             <DivisionChoice divisions={teams.error ?? (teams.data ? pickableDivisions(teams.data.items) : null)} picked={picked} onChange={setPicked} />
+            <RereadNote show={rereading(teams)} />
           </div>
         ) : null} />
     </>

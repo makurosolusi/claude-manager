@@ -80,6 +80,15 @@ test("another viewer, copy version, privacy mode, a clear elsewhere, or 24 hours
   expect(readTab(me)).toEqual([]);
 });
 
+test("a tab that missed a clear made elsewhere writes nothing when it is left, and drops what it had written", () => {
+  give("/api/roles", { a: 1 });
+  writeTab();
+  expect(stored().entries).toHaveLength(1);
+  boxes.localStorage.set(CLEARED_KEY, String(Date.now() + 1));
+  writeTab();
+  expect(stored()).toBeNull();
+});
+
 test("nothing on the never lists, no secret and no undecided path is written", () => {
   const never = [...NEVER_OLD, ...NEVER, ...SECRET_PATHS, "/api/not-decided"];
   expect(never.filter((p) => tabData(p, { x: 1 }) !== undefined)).toEqual([]);

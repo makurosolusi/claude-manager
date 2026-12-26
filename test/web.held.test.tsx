@@ -71,6 +71,14 @@ test("null holds nothing, and what must never be old is not kept", () => {
   expect(peek(heldKey("/api/approvals"))).toBeUndefined();
 });
 
+test("a kept chat or card has no read of its own, so it is never late", () => {
+  const now = Date.now();
+  seed(["chat:m1", "ui:x"].map((path) => ({ url: `cm:${path}`, path, data: {}, okAt: now - OLD_MS - 1000 })));
+  const offs = ["chat:m1", "ui:x"].map((name) => subscribe(heldKey(name), () => {}));
+  expect(lateSince(now + LATE_MS + 50)).toBeNull();
+  for (const off of offs) off();
+});
+
 test("the age shows only for old data whose read is late, or when the service is off", () => {
   const box = tinyBox();
   root = createRoot(box);

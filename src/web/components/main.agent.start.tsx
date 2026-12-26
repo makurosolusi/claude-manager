@@ -3,7 +3,8 @@ import type { ProjectRow, ProjectsResponse } from "../../server/dashboard.types.
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import { Toast } from "@/components/toaster.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { useApi } from "@/lib/api.client.ts";
+import { RereadNote } from "@/components/reread.note.tsx";
+import { rereading, useApi } from "@/lib/api.client.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { andList, botName } from "@/lib/bot.persona.ts";
 import { changeProjects, divisionFailure } from "@/lib/divisions.client.ts";
@@ -82,11 +83,12 @@ export function MainAgentStart({ write }: { write: boolean }) {
       {write && (
         <div className="flex flex-wrap items-center gap-3">
           {target && etag !== null && (
-            <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left max-sm:min-h-11" disabled={busy || !!divisions.restored} onClick={() => void send(target, { add: target.project }, etag)}>
+            <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left max-sm:min-h-11" disabled={busy || rereading(divisions)}onClick={() => void send(target, { add: target.project }, etag)}>
               {busy ? t.starting : t.start(target.name, name)}
             </Button>
           )}
           <a href={TEAM_HREF} className="rounded-sm underline underline-offset-2 focus-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{t.choose}</a>
+          <RereadNote show={!!target && etag !== null && rereading(divisions)} />
         </div>
       )}
       {write && readError && (

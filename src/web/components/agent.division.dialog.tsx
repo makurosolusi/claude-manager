@@ -1,7 +1,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { useApi } from "@/lib/api.client.ts";
+import { RereadNote } from "@/components/reread.note.tsx";
+import { rereading, useApi } from "@/lib/api.client.ts";
 import { rosterPlan } from "@/lib/agents.facets.ts";
 import { defaultFirst } from "@/lib/divisions.view.ts";
 import { plural } from "@/lib/format.ts";
@@ -73,7 +74,9 @@ export function AgentDivisionDialog({ names, onCancel, onSave }: Props) {
   const open = names.length > 0;
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const { data, error, restored } = useApi<DivisionsResponse>(open ? "/api/divisions" : null);
+  const divisions = useApi<DivisionsResponse>(open ? "/api/divisions" : null);
+  const { data, error } = divisions;
+  const waits = rereading(divisions);
   const [want, setWant] = useState<Map<string, boolean>>(new Map());
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -98,8 +101,9 @@ export function AgentDivisionDialog({ names, onCancel, onSave }: Props) {
           : <DivisionChecklist divisions={data.items} names={names} want={want} onToggle={(d, on) => setWant((w) => new Map(w).set(d, on))} />}
       </div>
       <div className="mt-5 flex justify-end gap-2">
+        <RereadNote show={waits} />
         <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className="max-sm:min-h-11">{t.cancel}</Button>
-        <Button type="button" disabled={busy || !plan.length || !!restored} onClick={() => void save()} className="max-sm:min-h-11">{busy ? t.saving : t.save}</Button>
+        <Button type="button" disabled={busy || !plan.length || waits} onClick={() => void save()} className="max-sm:min-h-11">{busy ? t.saving : t.save}</Button>
       </div>
     </dialog>
   );
