@@ -1,4 +1,4 @@
-Root is `/Users/bip/Projects/claude-manager`. Shorthand: `c/` = src/web/components, `l/` = src/web/lib, `p/` = src/web/pages.
+Paths are from the repository root. Shorthand: `c/` = src/web/components, `l/` = src/web/lib, `p/` = src/web/pages.
 
 # Round 2: daily pages that judge and help (T-1662)
 
