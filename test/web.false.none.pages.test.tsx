@@ -8,6 +8,7 @@ import type { CentralProject, ManagerRecord } from "../src/host/host.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { CentralProjects } from "../src/web/components/central.projects.tsx";
+import { InboxList } from "../src/web/components/inbox.list.tsx";
 import { comingMeta, comingOf } from "../src/web/components/workspace.dock.coming.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { RETRY_WAITS_MS } from "../src/web/lib/read.retry.ts";
@@ -73,6 +74,13 @@ test("Central: a chat that could not be found or started is asked for again by i
   expect(asks).toBe(2);
   expect(box.textContent).toBe("chat c-new");
 }, 10_000);
+
+test("Inbox list: beside a failed read an empty list is not checked, not empty", () => {
+  const list = (unread: boolean) => renderToStaticMarkup(<InboxList items={[]} show="all" unread={unread} />);
+  expect(list(true)).toContain("Not checked yet");
+  expect(list(true)).not.toContain("No conversations yet");
+  expect(list(false)).toContain("No conversations yet");
+});
 
 const draw = async (node: ReactNode) => {
   const box = tinyBox();

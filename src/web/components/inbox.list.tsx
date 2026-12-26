@@ -7,6 +7,7 @@ import { ManagerAvatar, animalOf } from "@/components/manager.avatar.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -166,10 +167,10 @@ function useMessageSearch(query: string): { hits: MessageHit[] | null; error: st
   return q && state.query === q ? state : { hits: null, error: null };
 }
 
-interface Props { items: readonly Conversation[]; show: InboxFilter; current?: string; feedbackNew?: number; searchRef?: Ref<HTMLInputElement> }
+interface Props { items: readonly Conversation[]; show: InboxFilter; current?: string; feedbackNew?: number; searchRef?: Ref<HTMLInputElement>; /** A read failed: an empty list is not known to be empty. */ unread?: boolean }
 
 /** The list pane: search on top, the filter chips, then the conversations. Names filter at once, message text comes from the server. */
-export function InboxList({ items, show, current, feedbackNew, searchRef }: Props) {
+export function InboxList({ items, show, current, feedbackNew, searchRef, unread }: Props) {
   const [query, setQuery] = useState("");
   const { hits, error } = useMessageSearch(query);
   const rows = searchRows(filterRows(items, show), query);
@@ -181,7 +182,7 @@ export function InboxList({ items, show, current, feedbackNew, searchRef }: Prop
       <InboxChips items={items} show={show} feedbackNew={feedbackNew} />
       <div className="min-h-0 flex-1 overflow-y-auto max-md:pb-20">
         {rows.length > 0 ? <InboxRows items={rows} show={show} current={current} />
-          : <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{query.trim() ? LIST_SAY().noName : show === "needs" ? LIST_SAY().nothingNeeds : items.length ? LIST_SAY().nothingHere : LIST_SAY().noConversations}</p>}
+          : <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{query.trim() ? LIST_SAY().noName : unread ? notChecked() : show === "needs" ? LIST_SAY().nothingNeeds : items.length ? LIST_SAY().nothingHere : LIST_SAY().noConversations}</p>}
         {error && <p role="alert" className="px-3 py-2 text-sm text-tone-danger-fg">{error}</p>}
         {hits && <MessageHits hits={hits} show={show} query={query} />}
       </div>
