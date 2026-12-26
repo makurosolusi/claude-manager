@@ -9,6 +9,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { CentralProjects } from "../src/web/components/central.projects.tsx";
 import { InboxList } from "../src/web/components/inbox.list.tsx";
+import { OverviewTable } from "../src/web/components/work.overview.page.tsx";
+import type { OverviewRow } from "../src/web/lib/work.overview.ts";
 import { comingMeta, comingOf } from "../src/web/components/workspace.dock.coming.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { RETRY_WAITS_MS } from "../src/web/lib/read.retry.ts";
@@ -80,6 +82,13 @@ test("Inbox list: beside a failed read an empty list is not checked, not empty",
   expect(list(true)).toContain("Not checked yet");
   expect(list(true)).not.toContain("No conversations yet");
   expect(list(false)).toContain("No conversations yet");
+});
+
+test("work overview: Not checked yet stays on one line, and the Machine column is reserved", () => {
+  const row = { key: "a", machine: "This machine", remote: false, managerId: "a", name: "Asep", project: "web", board: { stalled: false, debt: 0, done: 0, total: 0 }, href: null } as unknown as OverviewRow;
+  const out = renderToStaticMarkup(<OverviewTable rows={[row]} unchecked several />);
+  expect(out).toContain('<span class="whitespace-nowrap text-muted-foreground">Not checked yet</span>');
+  expect(out).toContain("Machine");
 });
 
 const draw = async (node: ReactNode) => {

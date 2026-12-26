@@ -29,29 +29,37 @@ async function loadRemotes(): Promise<RemoteBoards[]> {
 const LOCAL_HELD = "page:work.overview";
 const REMOTE_HELD = "page:work.remotes";
 
+/** Held, also across a reload: rows from other machines were there, so their column is reserved until a read says otherwise. */
+const SEVERAL_HELD = "ui:work.machines";
+
 /** This machine's and every remote's boards, read on mount and every 60 s while the tab is visible. */
 function useOverview() {
   const place = useDashboardPlace(); // other machines are listed from the laptop only
   const local = useHeld<OverviewRow[]>(LOCAL_HELD);
   const remote = useHeld<OverviewRow[]>(REMOTE_HELD);
   const [error, setError] = useState<string | null>(null);
-  const holdLocal = local.hold, holdRemote = remote.hold;
+  const several = useHeld<boolean>(SEVERAL_HELD);
+  const holdLocal = local.hold, holdRemote = remote.hold, holdSeveral = several.hold;
   const load = useCallback(async () => {
     try {
       // A node list that cannot be read leaves the other machines as they were.
       const [mine, remotes, roots] = await Promise.all([listManagers(), place.local === true ? loadRemotes().catch(() => null) : Promise.resolve(null), listRoots().catch(() => [])]);
       holdLocal(mergeOverview(mine.managers, [], roots));
-      if (remotes) holdRemote(mergeOverview([], remotes));
+      if (remotes) {
+        const theirs = mergeOverview([], remotes);
+        holdRemote(theirs);
+        holdSeveral(theirs.length > 0);
+      }
       setError(null);
     } catch (e) {
       setError(whyOf(e));
     }
-  }, [place.local, holdLocal, holdRemote]);
+  }, [place.local, holdLocal, holdRemote, holdSeveral]);
   useEffect(() => {
     void load();
     return startVisiblePoll(load, OVERVIEW_REFRESH_MS);
   }, [load]);
-  return { rows: stalledFirst([...(local.data ?? []), ...(remote.data ?? [])]), error, loading: !local.data && !error, restored: local.restored };
+  return { rows: stalledFirst([...(local.data ?? []), ...(remote.data ?? [])]), error, loading: !local.data && !error, restored: local.restored, several: !!several.data };
 }
 
 /** Long text takes two lines at most, then an ellipsis; the full text is in the title. */
@@ -73,7 +81,7 @@ function cellsOf(row: OverviewRow, unchecked = false) {
     project: row.project ? clamp(row.project, "lg:min-w-34") : gapMark(t.unknown),
     step: b?.step ? clamp(b.step) : gap,
     done: done ? nowrap(done) : gap,
-    stalled: unchecked && !row.remote && b ? <span className="text-muted-foreground">{t.unchecked}</span> : b?.stalled ? <ToneBadge tone="danger">{t.stalledBadge}</ToneBadge> : b ? nowrap(t.notStalled) : gap,
+    stalled: unchecked && !row.remote && b ? <span className="whitespace-nowrap text-muted-foreground">{t.unchecked}</span> : b?.stalled ? <ToneBadge tone="danger">{t.stalledBadge}</ToneBadge> : b ? nowrap(t.notStalled) : gap,
     debt: b ? nowrap(String(b.debt)) : gap,
     card: card ? <ToneBadge tone={card.tone}>{card.title}</ToneBadge> : gap,
   };
@@ -133,11 +141,11 @@ function DebtHelp() {
   );
 }
 
-/** The overview's table: one row per manager, sortable by each column; the machine only shows when some row is on another one. */
-export function OverviewTable({ rows, unchecked = false }: { rows: readonly OverviewRow[]; unchecked?: boolean }) {
+/** The overview's table: one row per manager, sortable by each column; the machine only shows when some row is on another one, or one was (`several`). */
+export function OverviewTable({ rows, unchecked = false, several = false }: { rows: readonly OverviewRow[]; unchecked?: boolean; several?: boolean }) {
   const t = WORK_SAY();
   const [sort, setSort] = useState<Sort>();
-  const machines = rows.some((r) => r.remote);
+  const machines = several || rows.some((r) => r.remote);
   const columns = [
     column("name", t.manager, { primary: true, hideBelow: undefined, cell: (r) => <ManagerCell row={r} machines={machines} unchecked={unchecked} /> }),
     column("project", t.project),
@@ -158,7 +166,7 @@ export function OverviewTable({ rows, unchecked = false }: { rows: readonly Over
 
 /** `#/managers/work`: what every manager on every machine is doing, in one table. */
 export function WorkOverviewPage() {
-  const { rows, error, loading, restored } = useOverview();
+  const { rows, error, loading, restored, several } = useOverview();
   const t = WORK_SAY();
   return (
     <div className="flex flex-col gap-4">
@@ -168,7 +176,7 @@ export function WorkOverviewPage() {
         {loading && !rows.length && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
         {/* That no manager runs is only known from a fresh read. */}
         {!loading && !error && rows.length === 0 && <p className="text-sm text-muted-foreground">{restored ? t.unchecked : t.none}</p>}
-        {rows.length > 0 && <OverviewTable rows={rows} unchecked={restored} />}
+        {rows.length > 0 && <OverviewTable rows={rows} unchecked={restored} several={several} />}
       </div>
     </div>
   );
