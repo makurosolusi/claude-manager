@@ -1,4 +1,5 @@
 import { getUrl, identityOf, keepRef } from "./api.client.ts";
+import { createRetry, isPassing, type Retry } from "./read.retry.ts";
 
 /** One resource held for every component that reads it. Replaced (never edited, `okAt` aside) when what is shown changes. */
 export interface Entry {
@@ -44,6 +45,8 @@ interface Slot {
   flight?: Flight;
   listeners: Set<() => void>;
   release?: ReturnType<typeof setTimeout>;
+  /** Set while the last read failed and somebody still shows it: one for all its readers. */
+  retry?: Retry;
   /** A write or a failure happened since the last good read: the next mount reads again however young the data. */
   dirty: boolean;
   bytes: number;
@@ -56,10 +59,16 @@ let epoch = 0;
 let revs = 0;
 let held = 0;
 
+function endRetry(s: Slot): void {
+  s.retry?.done();
+  s.retry = undefined;
+}
+
 function drop(key: string): void {
   const s = slots.get(key);
   if (!s) return;
   clearTimeout(s.release);
+  endRetry(s);
   s.flight?.ctrl.abort();
   s.flight = undefined; // a settling answer must not land in a dropped slot
   held -= s.bytes;
@@ -113,6 +122,7 @@ export function hold(name: string, data: unknown): void {
 /** After the last listener is gone: stop the read, forget the failure, and forget what must not be shown again. */
 function release(key: string, s: Slot): void {
   s.release = undefined;
+  endRetry(s);
   s.flight?.ctrl.abort();
   s.flight = undefined;
   if (!s.entry || s.entry.data === undefined || neverOld(s.entry.path)) return drop(key);
@@ -145,6 +155,7 @@ export function read(url: string, o: { force: boolean }): void {
   const running = s.flight;
   if (running && running.url === url && running.epoch === epoch && (!o.force || running.young)) return;
   running?.ctrl.abort();
+  s.retry?.busy();
   const flight: Flight = { url, at: Date.now(), ctrl: new AbortController(), epoch, young: true };
   s.flight = flight;
   queueMicrotask(() => (flight.young = false));
@@ -160,6 +171,7 @@ export function read(url: string, o: { force: boolean }): void {
       const prev = s.entry;
       const data = keepRef(prev?.data, value);
       s.dirty = flight.epoch !== epoch;
+      endRetry(s);
       if (prev && data === prev.data && !prev.error && !prev.restored) {
         prev.url = url;
         prev.okAt = Date.now();
@@ -169,6 +181,8 @@ export function read(url: string, o: { force: boolean }): void {
     (cause: unknown) => settle(() => {
       const error = cause instanceof Error ? cause : new Error(`GET ${path} failed: ${String(cause)}`, { cause });
       put(s, { ...s.entry, url, path, error });
+      s.retry ??= createRetry(() => read(s.entry?.url ?? url, { force: true }));
+      s.retry.failed(isPassing(error) && s.listeners.size > 0);
     }),
   );
 }
@@ -260,6 +274,7 @@ export function resetStore(): void {
       drop(key);
       continue;
     }
+    endRetry(s);
     s.flight?.ctrl.abort();
     s.flight = undefined;
     held -= s.bytes;

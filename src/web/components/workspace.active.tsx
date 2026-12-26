@@ -71,7 +71,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
   if (s.load.state === "not-found" || s.load.state === "outside") return <Gone root={root} />;
   if (s.load.state === "host-down") return <HostDownCard cause={s.load.cause} stoppedByOwner={s.load.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
-  if (s.load.state === "error") return <ProblemCard problem="other" detail={s.load.message} onRetry={s.reload} />;
+  if (s.load.state === "error") return <ProblemCard problem="other" detail={s.load.message} passing={s.load.passing} onRetry={s.reload} />;
   const m = s.manager!;
   const facts = chatFacts(data, m, changes, { onOpenChanges, onOpenFile });
   const { team, pool, speaker, activity, live, strip, crew } = facts;

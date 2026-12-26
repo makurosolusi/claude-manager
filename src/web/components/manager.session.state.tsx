@@ -9,7 +9,8 @@ import { emptyView, GONE_BY,isWire, mergeSnapshot, rebase, reduceView, resolveAp
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
 import { createBatch } from "@/lib/draw.batch.ts";
 import type { WireEvent } from "@/lib/managers.model.ts";
-import { BACKOFF_BASE_MS, BACKOFF_MAX_MS, onWake } from "@/lib/managers.socket.ts";
+import { onWake } from "@/lib/managers.socket.ts";
+import { isPassing, useRetry } from "@/lib/read.retry.ts";
 import { refreshInbox, useManagersSocket } from "@/lib/use.managers.ts";
 
 /** What the page shows before (or instead of) the chat. `outside` = not host-owned: the transcript, read-only. */
@@ -19,12 +20,13 @@ export type Load =
   | { state: "not-found" }
   | { state: "outside" }
   | { state: "host-down"; cause: string; stoppedByOwner?: boolean }
-  | { state: "error"; message: string };
+  /** `passing`: the server is away for a moment, and the chat is read again by itself. */
+  | { state: "error"; message: string; passing: boolean };
 
 async function classify(id: string, err: unknown): Promise<Load> {
   if (err instanceof ManagersApiError && err.startHost) return { state: "host-down", cause: err.serverMessage, stoppedByOwner: err.stoppedByOwner };
   if (err instanceof ManagersApiError && err.status === 404) return (await fetchTranscript(id, null, 1).then(() => true, () => false)) ? { state: "outside" } : { state: "not-found" };
-  return { state: "error", message: (err as Error).message };
+  return { state: "error", message: (err as Error).message, passing: isPassing(err) };
 }
 
 export interface SessionData {
@@ -81,10 +83,9 @@ export function useManagerSession(id: string): SessionData {
   const failed = useRef(false);
   /** The number of the newest read, and the approval frames that came while it was out (its answer is older than they are). */
   const reading = useRef<{ n: number; since: ((list: Approval[]) => Approval[])[] }>({ n: 0, since: [] });
-  /** A failed read of a chat on the page is asked again by itself, later each time. */
-  const again = useRef<{ timer?: ReturnType<typeof setTimeout>; tries: number }>({ tries: 0 });
+  const retry = useRetry(() => read());
   const read = useCallback(() => {
-    clearTimeout(again.current.timer);
+    retry.busy();
     const n = ++reading.current.n;
     reading.current.since = [];
     getManager(id).then(
@@ -101,7 +102,7 @@ export function useManagerSession(id: string): SessionData {
         setApprovals((held) => since.reduce((list, change) => change(list), replaceApprovals(held, d.approvals as Approval[])));
         setView((v) => withWorkerViews(withStatus((check ? takeSnapshot : mergeSnapshot)(v, d.events), status), d));
         setLoad({ state: "ready" });
-        again.current.tries = 0;
+        retry.done();
         failed.current = false;
         setProblem(null);
         setFresh(true);
@@ -114,21 +115,24 @@ export function useManagerSession(id: string): SessionData {
           failed.current = true;
           setFresh(false);
           setProblem(next);
-          again.current.timer = setTimeout(read, Math.min(BACKOFF_BASE_MS * 2 ** again.current.tries++, BACKOFF_MAX_MS));
-        } else setLoad(next);
+          retry.failed(true); // the rows on the page are old until a read works, whatever the reason
+        } else {
+          setLoad(next);
+          retry.failed(isPassing(err));
+        }
       },
     );
-  }, [id, events]);
+  }, [id, events, retry]);
 
   useEffect(() => {
     read();
     return () => {
-      clearTimeout(again.current.timer);
+      retry.done();
       reading.current.n++;
       away.current = true;
       setFresh(false);
     };
-  }, [read, tick]);
+  }, [read, tick, retry]);
 
   const setWorkers = useCallback((list: WorkerView[]) => setView((v) => setWorkerViews(v, list)), []);
   // The ev handler is bound once per id; it reads the newest tools and connection state through refs.
@@ -168,7 +172,7 @@ export function useManagerSession(id: string): SessionData {
       // A first read still out is kept: nothing else would ask for the chat again.
       if (!wasRead.current) return;
       joined = true;
-      clearTimeout(again.current.timer);
+      retry.done();
       reading.current.n++;
       setFresh(false);
     };
@@ -199,7 +203,7 @@ export function useManagerSession(id: string): SessionData {
       offs.forEach((off) => off());
       socket.unsubscribe(id);
     };
-  }, [socket, id, setWorkers, events, read]);
+  }, [socket, id, setWorkers, events, read, retry]);
 
   // After a sleep or a lost network the link can look alive and be dead: the chat is read once more, over what is on the page.
   useEffect(() => onWake(() => {
