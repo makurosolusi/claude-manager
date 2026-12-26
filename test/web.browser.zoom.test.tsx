@@ -65,8 +65,8 @@ function page() {
       await Bun.sleep(20);
     },
     dialogs: () => all("DIALOG").length,
-    /** Who answers a click, inside and around the large view. */
-    clickHandlers: () => ["BUTTON", "DIALOG", "DIV", "P"].flatMap((tag) => all(tag).filter((n) => props(n).onClick).map((n) => ("data-zoom-picture" in props(n) ? "data-zoom-picture" : tag))),
+    /** The elements that are not buttons or links and answer a click: a click on a title bubbles up to these. */
+    clickAreas: () => ["DIALOG", "DIV", "P"].flatMap((tag) => all(tag).filter((n) => props(n).onClick).map((n) => ("data-zoom-picture" in props(n) ? "data-zoom-picture" : tag))),
     markup: () => markupOf(box),
     async end() {
       flushSync(() => root.unmount());
@@ -149,8 +149,7 @@ describe("a browser's picture, large", () => {
   test("only the picture closes on a click: the dialog, its header and title do not", async () => {
     const { p } = await drawn();
     await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
-    expect(p.clickHandlers()).toEqual(["BUTTON", "BUTTON", "data-zoom-picture"]); // the small picture, ×, the large picture
-    expect(p.dialogs()).toBe(1);
+    expect(p.clickAreas()).toEqual(["data-zoom-picture"]);
   });
 
   test("it closes by itself when the browser is closed, and the stream stops", async () => {
