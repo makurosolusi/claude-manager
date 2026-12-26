@@ -11,7 +11,7 @@ import { useTelegramHistory } from "../src/web/lib/telegram.history.client.ts";
 import { useNotesList } from "../src/web/lib/notes.list.use.ts";
 import { useOpenNote } from "../src/web/lib/notes.open.use.ts";
 import { dropTab, readTab, TAB_KEY, writeTab } from "../src/web/lib/view.tab.ts";
-import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
 const names = ["sessionStorage", "localStorage", "fetch", "WebSocket"] as const;
 const real = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const);
@@ -239,6 +239,27 @@ test("a conversation is there on the first draw when he comes back, and never in
   expect(box.textContent).toContain("private words");
   close();
   expect(tabCopy()).not.toContain("private");
+});
+
+test("a held request keeps its buttons in place, but they wait for the first read of this visit", async () => {
+  const review = { id: "THEM:1", state: "waiting", ask: "fix the login page", expiresAt: Date.now() + 1e6 };
+  const asks = { ...THREAD, messages: [{ ...THREAD.messages[0], who: { name: "Ana", animal: null, device: "Ana's", project: null }, review }] };
+  const routes = (url: string) => (url.includes("/threads/t1") ? Response.json(asks) : inboxRoutes(url));
+  const open = () => <InboxThread id="t1" onChanged={() => {}} />;
+  const no = () => /<BUTTON[^>]*>No<\/>/.exec(markupOf(box as unknown as HTMLElement))![0];
+  answer = routes;
+  show(open);
+  await settle();
+  expect(no()).not.toContain("disabled=");
+  close();
+  answer = (url) => (url.includes("/threads/t1") ? routes(url) : undefined); // half of the read is still on its way
+  show(open);
+  expect(no()).toContain("disabled=");
+  await settle();
+  expect(no()).toContain("disabled=");
+  for (const w of waiting.splice(0)) w.resolve(routes(w.url)!);
+  await settle();
+  expect(no()).not.toContain("disabled=");
 });
 
 test("Telegram messages stay between pages and over a stopped host, and are not in the tab's copy", async () => {
