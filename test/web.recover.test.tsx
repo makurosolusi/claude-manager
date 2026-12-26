@@ -139,7 +139,12 @@ test("an edit made while unread keeps the held rows and is saved on the stored d
   server.down = false;
   now().apply(togglePin("/p/web"));
   await settle();
-  expect(server.doc.pins).toEqual(["/stored", "/p/web"]);
+  expect(server.puts).toEqual([]); // both wait behind the retry of the first
+  for (const fn of listeners.online ?? []) fn(); // the network is back: no need to sit out the wait
+  await settle();
+  expect(server.doc.pins).toEqual(["/stored", "/p/api", "/p/web"]);
+  expect(now().doc.pins).toEqual(["/stored", "/p/api", "/p/web"]);
+  expect(now().error).toBeNull();
 });
 
 test("Working now says it could not check after a failed read, and not checked while it waits", () => {
