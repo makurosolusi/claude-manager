@@ -24,7 +24,7 @@ import { longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } fr
 import type { RequestFilter } from "@/lib/requests.filter.ts";
 import { timeZone } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS, requestChips } from "@/lib/requests.words.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
+import { CHIP_FILL, CHIP_ON } from "@/lib/chip.style.ts";
 
 /** The chart's "now" moves once a minute, so a redraw for anything else leaves the memoised rows alone. */
 export const chartNow = (): number => Math.ceil(Date.now() / 60_000) * 60_000;
@@ -60,7 +60,7 @@ export function Legend({ states }: { states: readonly TimelineState[] }) {
       {states.map((state) => {
         const Icon = STATE_ICON[state];
         return (
-          <li key={state} className={cn("inline-flex items-center gap-1 rounded border px-1.5 text-[11px] leading-5", state === "unknown" && "border-dashed", TONE_CLASSES[timelineTone(state)].badge)}>
+          <li key={state} className={cn("inline-flex items-center gap-1 rounded px-1.5 text-[11px] leading-5", TONE_CLASSES[timelineTone(state)].badge)}>
             <Icon aria-hidden className="size-3" />{timelineStateWord(state)}
           </li>
         );
@@ -84,12 +84,12 @@ export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" 
       <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
         {SCALES.map((s) => (
           <button key={s} type="button" aria-pressed={s === range.scale} onClick={() => onRange({ scale: s, at: range.at })}
-            className={cn("min-h-6 cursor-pointer rounded-md border px-2 text-xs max-sm:min-h-11 max-sm:px-3", s === range.scale ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{t.scale[s]}</button>
+            className={cn("min-h-6 cursor-pointer rounded-md px-2 text-xs max-sm:min-h-11 max-sm:px-3", s === range.scale ? CHIP_ON : cn("text-muted-foreground", CHIP_FILL), FOCUS)}>{t.scale[s]}</button>
         ))}
       </div>
-      <Button ref={previous} type="button" size="xs" variant="outline" className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
-      <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={(e) => { const to = step(range, 1, now, tz); if (spanOf(to, now, tz).to > now) keepFocus(e.currentTarget); onRange(to); }}><ChevronRight aria-hidden /></Button>
-      {range.at !== null && <Button type="button" size="xs" variant="outline" className={nav} onClick={(e) => { keepFocus(e.currentTarget); onRange({ scale: range.scale, at: null }); }}>{t.today}</Button>}
+      <Button ref={previous} type="button" size="xs" variant="secondary"className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
+      <Button type="button" size="xs" variant="secondary" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={(e) => { const to = step(range, 1, now, tz); if (spanOf(to, now, tz).to > now) keepFocus(e.currentTarget); onRange(to); }}><ChevronRight aria-hidden /></Button>
+      {range.at !== null && <Button type="button" size="xs" variant="secondary"className={nav} onClick={(e) => { keepFocus(e.currentTarget); onRange({ scale: range.scale, at: null }); }}>{t.today}</Button>}
       <span className="text-xs text-muted-foreground tabular-nums">{range.scale === "hour" ? longDay(span.from) : `${shortDay(span.from)} – ${shortDay(span.to - 1)}`}</span>
     </div>
   );
