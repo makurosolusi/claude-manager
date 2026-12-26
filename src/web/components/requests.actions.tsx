@@ -9,7 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { atNine, atNineOn, decide, doFirst, stepDone, stepNotYet, type Act, type Outcome } from "@/lib/requests.act.ts";
-import { mainAction } from "@/lib/requests.smart.ts";
+import { atManager, mainAction } from "@/lib/requests.smart.ts";
 import { dateText, REQUEST_WORDS } from "@/lib/requests.words.ts";
 
 /** The line shown after a click. */
@@ -22,10 +22,11 @@ export interface Notice {
 /** A notice to show, numbered so that one saying the same as the last still gets its own full time. */
 export const nextNotice = (shown: (Notice & { n: number }) | null, notice: Notice): Notice & { n: number } => ({ ...notice, n: (shown?.n ?? 0) + 1 });
 
-/** Every decision the server takes for this row, apart from "accept", which is only ever a main button. */
-export function validActs({ status, state }: Pick<RequestRow, "status" | "state">): Act[] {
+/** Every decision the server takes for this row. "accept" is listed only while the manager checks it; else it is a main button. */
+export function validActs({ status, state, yourCheck }: Pick<RequestRow, "status" | "state" | "yourCheck">): Act[] {
   if (!status) return [];
-  return (["first", "continue", "keep", "drop", "reopen", "later"] as const).filter((a) => {
+  return (["accept", "first", "continue", "keep", "drop", "reopen", "later"] as const).filter((a) => {
+    if (a === "accept") return status === "review" && atManager({ state, yourCheck });
     if (a === "reopen") return status === "done" || status === "review";
     if (a === "continue") return status !== "done";
     return isOpen(status) && !(a === "keep" && state === "kept");

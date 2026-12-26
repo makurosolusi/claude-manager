@@ -44,14 +44,15 @@ test("attention lists reviews, inbox, stuck, over estimate and unassigned, most 
 test("a review row says who checks it: his own request is his, stale or not; other work is the manager's", () => {
   const said = (over: Partial<TaskListItem>) => attention([item(1, { status: "review", ...over })], [], NOW)[0]!.reason;
   const stale = NOW - REVIEW_STALE_MS - 1;
-  expect(said({ source: "owner" })).toBe("Ready for your check");
-  expect(said({ source: "owner", kind: "request", updatedAt: stale, assigneeName: "ann" })).toBe("Ready for your check");
+  expect(said({ source: "owner", managerId: null })).toBe("Ready for your check");
+  expect(said({ source: "owner", managerId: null, kind: "request", updatedAt: stale, assigneeName: "ann" })).toBe("Ready for your check");
+  expect(said({ source: "owner", updatedAt: stale })).toBe("Finished. The manager checks it.");
   expect(said({})).toBe("Finished. The manager checks it.");
   expect(said({ source: "owner", parentId: 9, assigneeName: "ann" })).toBe("Ann finished. The manager checks it.");
   expect(said({ updatedAt: stale })).toContain("merge was not seen");
   setCurrentLang("id");
   try {
-    expect(said({ source: "owner" })).toBe("Siap Anda periksa");
+    expect(said({ source: "owner", managerId: null })).toBe("Siap Anda periksa");
     expect(said({})).toBe("Selesai. Manager sedang memeriksanya.");
   } finally {
     setCurrentLang("en");

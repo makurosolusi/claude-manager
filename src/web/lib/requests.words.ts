@@ -33,7 +33,7 @@ export const REQUEST_WORDS = words(
     checked: "done, checked", unchecked: "done, not double-checked", beingChecked: "Being checked",
     resultLine: (what: string) => `Result: ${what}`,
     span: (n: number, unit: "d" | "h" | "m") => (unit === "d" ? `${fmtInt(n)} ${n === 1 ? "day" : "days"}` : `${fmtInt(n)} ${unit === "h" ? "h" : "min"}`),
-    stillFor: (span: string) => `No movement for ${span}`, took: (span: string) => `in ${span}`, tookLabel: (span: string) => `Took ${span}`,
+    stillFor: (span: string) => `No movement for ${span}`, took: (span: string) => `took ${span}`, tookLabel: (span: string) => `Took ${span}`,
     askedAgo: (span: string) => `Asked ${span} ago`, askedYesterday: (time: string) => `Asked yesterday ${time}`,
     askedOn: (date: string, ago: string) => `Asked ${date} · ${ago} ago`, askedAt: (date: string) => `Asked ${date}`,
     sentence: {
@@ -105,7 +105,7 @@ export const REQUEST_WORDS = words(
     checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang", beingChecked: "Sedang diperiksa",
     resultLine: (what) => `Hasil: ${what}`,
     span: (n, unit) => `${fmtInt(n)} ${unit === "d" ? "hari" : unit === "h" ? "jam" : "mnt"}`,
-    stillFor: (span) => `Diam ${span}`, took: (span) => `dalam ${span}`, tookLabel: (span) => `Selesai dalam ${span}`,
+    stillFor: (span) => `Diam ${span}`, took: (span) => `butuh ${span}`, tookLabel: (span) => `Selesai dalam ${span}`,
     askedAgo: (span) => `Diminta ${span} lalu`, askedYesterday: (time) => `Diminta kemarin ${time}`,
     askedOn: (date, ago) => `Diminta ${date} · ${ago} lalu`, askedAt: (date) => `Diminta ${date}`,
     sentence: {
@@ -179,7 +179,7 @@ export const REQUEST_TONE: Record<RequestState, ToneKey> = {
   paused: "neutral", next: "neutral", received: "neutral", cancelled: "neutral", later: "neutral", kept: "neutral",
 };
 
-export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked"> & Partial<Pick<RequestRow, "status">>): string => {
+export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked" | "yourCheck">): string => {
   const t = REQUEST_WORDS();
   if (atManager(r)) return t.beingChecked;
   if (r.state !== "done") return t.state[r.state];

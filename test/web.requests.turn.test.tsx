@@ -50,7 +50,7 @@ describe("whose turn an open request is", () => {
 });
 
 const row = (over: Partial<RequestRow> = {}): RequestRow => ({
-  key: "T:1", id: 1, managerId: "m1", chatOpen: true, title: "Add a login page", label: null, state: "checking", status: "review",
+  key: "T:1", id: 1, managerId: "m1", chatOpen: true, title: "Add a login page", label: null, state: "checking", status: "review", yourCheck: true,
   askedAt: NOW, updatedAt: NOW, closedAt: null, done: 3, total: 4, waiting: 0, unverified: false, checked: false,
   last: { at: NOW, text: "Done: Form", tone: "success", say: { key: "done", what: "Form" } }, ...over,
 });

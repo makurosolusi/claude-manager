@@ -20,11 +20,17 @@ describe("still-time", () => {
   });
   test("work under way and held rows stay neutral however old; waiting and checking do not", () => {
     for (const state of ["working", "later", "kept"] as const) expect(tone({ state, ...moved(9 * DAY_MS) })).toBe("neutral");
-    for (const state of ["waiting", "checking", "stuck"] as const) expect(tone({ state, status: "review", ...moved(9 * DAY_MS) })).toBe("danger");
+    for (const state of ["waiting", "checking", "stuck"] as const) expect(tone({ state, status: "review", yourCheck: true, ...moved(9 * DAY_MS) })).toBe("danger");
   });
-  test("steps done but not in review: it runs with the manager, never to check", () => {
-    const theirs = row(1, { state: "checking", status: "in_progress", ...moved(9 * DAY_MS) });
-    expect([sectionOf(theirs, NOW), sentenceOf(theirs, NOW), tone(theirs), mainAction(theirs, NOW)]).toEqual(["running", "reviewing", "neutral", null]);
+  test("finished with a manager to check it, in review or not: it runs, never to check", () => {
+    for (const status of ["in_progress", "review"] as const) {
+      const theirs = row(1, { state: "checking", status, ...moved(9 * DAY_MS) });
+      expect([sectionOf(theirs, NOW), sentenceOf(theirs, NOW), tone(theirs), mainAction(theirs, NOW)]).toEqual(["running", "reviewing", "neutral", null]);
+    }
+  });
+  test("in review with no manager left: his to check, with Done", () => {
+    const his = row(1, { state: "checking", status: "review", yourCheck: true });
+    expect([sectionOf(his, NOW), sentenceOf(his, NOW), mainAction(his, NOW)]).toEqual(["check", "checking", "accept"]);
   });
   test("an older host sends no movedAt: nothing is shown, the order counts it as moved at updatedAt", () => {
     const old = row(1, { movedAt: undefined, updatedAt: NOW - 2 * DAY_MS });
@@ -54,8 +60,8 @@ describe("sections and order", () => {
       row(6, { priority: 2, askedAt: NOW - 5 * DAY_MS }),
       row(7, { priority: 0, askedAt: NOW - DAY_MS }),
       row(8, { priority: 2, askedAt: NOW - 9 * DAY_MS }),
-      row(9, { state: "checking", status: "review", ...moved(2 * DAY_MS) }),
-      row(10, { state: "checking", status: "review", ...moved(HOUR) }),
+      row(9, { state: "checking", status: "review", yourCheck: true, ...moved(2 * DAY_MS) }),
+      row(10, { state: "checking", status: "review", yourCheck: true, ...moved(HOUR) }),
       row(11, { state: "working", ...moved(2 * HOUR) }),
       row(12, { state: "working", ...moved(HOUR) }),
       row(13, { ...moved(9 * DAY_MS) }),
@@ -83,7 +89,7 @@ describe("sentence and main action", () => {
     expect(act({ state: "stuck" })).toBe("continue");
     expect(act(moved(2 * DAY_MS))).toBe("continue");
     expect(act({ state: "later", status: "backlog" })).toBe("continue");
-    expect(act({ state: "checking", status: "review" })).toBe("accept");
+    expect(act({ state: "checking", status: "review", yourCheck: true })).toBe("accept");
     for (const over of [{ state: "working" }, { state: "checking", status: "in_progress" }, moved(HOUR), { state: "done", status: "done" }, { state: "waiting", id: null, status: null }] as Partial<RequestRow>[]) expect(act(over)).toBeNull();
   });
 });
