@@ -21,10 +21,21 @@ describe("People card: talks between managers", () => {
   test("people and managers are apart, and an empty part has no label", () => {
     const friend = talk("f", { group: "friend" });
     expect(splitTalks([friend, talk("a"), talk("m", { group: "mine" })]).between.map((c) => c.id)).toEqual(["t:a", "t:m"]);
-    expect(text(parts([friend]))).toContain("People");
-    expect(text(parts([friend]))).not.toContain("Between managers");
-    expect(text(parts([talk("a")]))).toContain("Between managers");
-    expect(text(parts([talk("a")]))).not.toContain("People");
+    expect(text(parts([friend]))).toContain("Talks with people");
+    expect(text(parts([friend]))).not.toContain("Talks between managers");
+    expect(text(parts([talk("a")]))).toContain("Talks between managers");
+    expect(text(parts([talk("a")]))).not.toContain("Talks with people");
+    expect(parts([])).toBe("");
+  });
+  test("contacts belong to the talks with people: who asks first, the others after", () => {
+    const out = text(renderToStaticMarkup(createElement(TalkParts, { talks: [talk("f", { group: "friend", title: "Stock" })], now: NOW, asking: "ASKS", others: "OTHERS" })));
+    expect(out).toMatch(/Talks with people ASKS .*machine sentence.*OTHERS/);
+    expect(text(renderToStaticMarkup(createElement(TalkParts, { talks: [], now: NOW, others: "OTHERS" })))).toContain("Talks with people OTHERS");
+  });
+  test("headings, rows and the older link share one left edge", () => {
+    const out = parts([talk("f", { group: "friend" }), talk("old", { lastAt: NOW - 30 * HOUR })]);
+    expect(out).toMatch(/<ul aria-label="Conversations" class="-mx-2 /);
+    expect(out).toMatch(/<a href="#\/inbox\?show=managers" class="focus-ring -mx-2 [^"]*self-start[^"]*px-2/);
   });
   test("a row is the subject, the names and the state, never the message", () => {
     const out = text(parts([talk("Fix the login", { desk: "running" })]));
@@ -62,7 +73,7 @@ describe("People card: talks between managers", () => {
   });
   test("only old talks: the label and the link stay", () => {
     const out = text(parts([talk("old", { lastAt: NOW - 30 * HOUR })]));
-    expect(out).toContain("Between managers");
+    expect(out).toContain("Talks between managers");
     expect(out).toContain("1 older talk");
   });
 });

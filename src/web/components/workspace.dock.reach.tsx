@@ -19,6 +19,9 @@ import { words } from "../../lang/lang.ts";
 /** Managers a page; with more there is a search too. */
 export const REACH_PAGE = 8;
 
+/** The heading of a part of the People card, as in "Coming up". */
+export const PART = "text-sm font-semibold";
+
 const SAY = words(
   {
     managers: "Managers", find: "Find a manager", none: "Nothing by that name", offline: (seen: string) => `Offline · ${seen}`,
@@ -67,15 +70,15 @@ function ReachPage({ rows, ...how }: { rows: readonly Reach[] } & Pick<Props, "c
     <>
       {sections(visible.map((r) => r.choice), REACH_PAGE).map((d) => (
         <div key={d.key} role="group" aria-label={d.device} className="flex min-w-0 flex-col">
-          <p className="flex min-w-0 items-baseline gap-1.5 px-1 text-xs">
+          <p className="flex min-w-0 items-baseline gap-1.5 text-xs">
             <span title={d.device} className="min-w-0 truncate font-medium">{d.device}</span>
             {!d.online && <span className="flex-none text-muted-foreground">{SAY().offline(d.presence ?? "")}</span>}
           </p>
-          {d.waiting && <p className="px-1 text-xs text-muted-foreground">{d.waiting}</p>}
+          {d.waiting && <p className="text-xs text-muted-foreground">{d.waiting}</p>}
           {d.projects.map((p) => (
             <div key={p.project} className="flex min-w-0 flex-col">
-              {p.project && <p title={p.project} className="truncate px-1 pt-0.5 text-[11px] text-muted-foreground">{p.project}</p>}
-              <ul aria-label={p.project || d.device} className="flex min-w-0 flex-col">
+              {p.project && <p title={p.project} className="truncate pt-0.5 text-[11px] text-muted-foreground">{p.project}</p>}
+              <ul aria-label={p.project || d.device} className="-mx-1 flex min-w-0 flex-col">
                 {p.items.map((c) => <li key={c.handle} className="min-w-0"><ReachRow r={of.get(c.handle)!} {...how} /></li>)}
               </ul>
             </div>
@@ -97,11 +100,12 @@ export function ReachList({ peers, own, now, ...how }: Props) {
   const query = rows.length > REACH_PAGE ? q.trim() : "";
   const found = new Set(filterChoices(rows.map((r) => r.choice), query));
   return (
-    <section ref={box} aria-label={t.managers} className="flex min-w-0 flex-col gap-1.5">
+    <section ref={box} aria-label={t.managers} className="flex min-w-0 flex-col gap-1">
+      <h3 className={PART}>{t.managers}</h3>
       {rows.length > REACH_PAGE && <Input type="search" aria-label={t.find} placeholder={t.find} value={q} onChange={(e) => setQ(e.target.value)} className="h-7 px-2 text-sm" />}
       {/* A new search starts at its first page. */}
       <ReachPage key={query} rows={rows.filter((r) => found.has(r.choice))} {...how} />
-      {!found.size && <p role="status" className="px-1 text-xs text-muted-foreground">{t.none}</p>}
+      {!found.size && <p role="status" className="text-xs text-muted-foreground">{t.none}</p>}
     </section>
   );
 }
