@@ -65,7 +65,7 @@ export function emptyActions(f: TaskFilters, go: (next: TaskFilters) => void, on
 }
 
 interface Props {
-  params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean;
+  params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents & { outage?: Error }; readOnly: boolean;
   /** The `#/tasks` page: every visible project, each item named, links stay on that page. */
   global?: boolean;
   /** The known project folders: the all-projects timeline links to them. */
@@ -128,6 +128,8 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   const needs = f.tab === "needs";
   const remote = f.allMachines && local === true && !needs && f.tab !== "docs" ? remoteRows(t.remotes, f) : [];
   const toggle = (s: TaskStatus) => go({ ...f, statuses: f.statuses.includes(s) ? f.statuses.filter((x) => x !== s) : [...f.statuses, s] });
+  // Every project's chats, once read: a list that could not be read must not call a manager gone.
+  const chats = recents.loaded && !recents.outage ? recents.all ?? recents.live : undefined;
   const chatHref = (x: Task) => (x.managerId && x.why !== "manager removed" ? workspaceHref(x.cwd, x.managerId) : null);
   const reload = () => { inbox.reload(); t.reload(); };
   const empty = !needs && !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
@@ -167,7 +169,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
         : <JourneyProjects {...shared} projectHref={projectHref} />)}
       {!timeline && f.tab !== "docs" && <NeedsSection q={f.q} readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
       {!timeline && f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
-        <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
+        <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} managers={chats} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}
       {!timeline && !needs && f.tab !== "docs" && t.items.length > 0 && (
         // A click (or Enter) on the summary arrives before the browser flips it, so what is remembered is the opposite of now.
@@ -190,7 +192,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
         ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} showProject={global} />
         : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} showProject={global} />)}
       <RemoteTasks rows={remote} now={now} />
-      <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now}
+      <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now} managers={chats}
         life={opened && opened.id === taskId ? <StateHistory bar={opened} now={now} /> : undefined} />
       {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}
         parents={openTasks} onCreated={t.reload} />}

@@ -5,40 +5,94 @@ import { InboxRow } from "@/components/tasks.inbox.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { cn } from "@/lib/cn.ts";
 import { reviewKey } from "@/lib/tasks.board.keys.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
-import { addComment, sendBack, setStatus, whyFailed } from "@/lib/tasks.client.ts";
+import { ApiWriteError } from "@/lib/api.write.ts";
+import { addComment, assignTask, fetchTask, sendBack, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import type { Attention } from "@/lib/tasks.signals.ts";
-import { taskRef, type TaskListItem } from "../../tasks/tasks.types.ts";
+import { taskVerdict, type VerdictButton } from "@/lib/tasks.verdict.ts";
+import { callNameOf } from "@/lib/manager.callname.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import { taskRef, type Task, type TaskListItem } from "../../tasks/tasks.types.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { NUDGE_TEXT } from "@/lib/tasks.nudge.ts";
 import { words } from "../../lang/lang.ts";
 
-/** How long the Undo of an Accept stays offered. */
+/** How long the Undo of a change stays offered. */
 export const UNDO_MS = 10_000;
 
 const SAY = words(
   {
-    failed: (what: string, ref: string, why: string) => `Could not ${what} ${ref}: ${why}`, verb: { accept: "accept", nudge: "nudge the manager of", back: "send back", undo: "undo" },
+    failed: (what: string, ref: string, why: string) => `Could not ${what} ${ref}: ${why}`, verb: { accept: "accept", nudge: "nudge the manager of", back: "send back", undo: "undo", give: "give" },
     accept: "Accept", back: "Send back", nudged: "Manager nudged", nudge: "Nudge manager", open: "Open", undo: "Undo", accepted: (ref: string) => `Accepted ${ref}.`,
     team: "For the team", seeAll: (n: number) => `See all ${n}`,
+    told: (who: string) => `${who} was told.`, already: (who: string) => `Someone already gave this to ${who}.`, another: "another manager",
   },
   {
-    failed: (what, ref, why) => `Tidak bisa ${what} ${ref}: ${why}`, verb: { accept: "menerima", nudge: "mengingatkan manager untuk", back: "mengirim balik", undo: "membatalkan" },
+    failed: (what, ref, why) => `Tidak bisa ${what} ${ref}: ${why}`, verb: { accept: "menerima", nudge: "mengingatkan manager untuk", back: "mengirim balik", undo: "membatalkan", give: "menyerahkan" },
     accept: "Terima", back: "Kirim balik", nudged: "Manager sudah diingatkan", nudge: "Ingatkan manager", open: "Buka", undo: "Batalkan", accepted: (ref) => `${ref} diterima.`,
     team: "Untuk tim", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
+    told: (who) => `${who} sudah diberi tahu.`, already: (who) => `Sudah diserahkan ke ${who}.`, another: "manajer lain",
   },
 );
+
+const CONFLICT = 409;
+
+/** What a change did, said in a toast; `undo` takes it back. */
+export interface TaskNotice { ref: string; tone: "success" | "danger"; text: string; undo?: () => Promise<unknown> }
+
+/** The toast of the last change. `onChanged` runs after an Undo; a failed Undo shows its own error toast. */
+export function useTaskNotice(onChanged: () => void) {
+  const [notice, setNotice] = useState<TaskNotice | null>(null);
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const close = useCallback(() => setNotice(null), []);
+  const closeError = useCallback(() => setUndoError(null), []);
+  const show = useCallback((n: TaskNotice) => { setUndoError(null); setNotice(n); }, []);
+  const undo = async (n: TaskNotice) => {
+    try { await n.undo!(); onChanged(); } catch (e) { setUndoError(SAY().failed(SAY().verb.undo, n.ref, whyFailed(e))); }
+  };
+  const toasts = <>
+    {notice && (
+      <Toast tone={notice.tone} onClose={close} autoDismissMs={UNDO_MS} action={notice.undo ? { label: SAY().undo, onClick: () => void undo(notice) } : undefined}>
+        {notice.text}
+      </Toast>
+    )}
+    {undoError && <Toast tone="danger" onClose={closeError}>{undoError}</Toast>}
+  </>;
+  return { show, toasts };
+}
+
+/**
+ * Gives the task to manager `to` (`from` is the one the page showed; the same one again is told again) and says what happened.
+ * Someone else giving it first is an answer, not a failure: it names who has it.
+ */
+export async function giveTask(t: Pick<Task, "id">, to: string, from: string | null, managers: readonly ManagerRow[]): Promise<TaskNotice> {
+  const ref = taskRef(t.id);
+  const nameOf = (id: string) => { const m = managers.find((x) => x.id === id); return m ? callNameOf(m) : SAY().another; };
+  try {
+    const { was } = await assignTask(t.id, to, from);
+    return { ref, tone: "success", text: SAY().told(nameOf(to)), undo: to === from ? undefined : () => assignTask(t.id, null, to, was?.status) };
+  } catch (e) {
+    if (!(e instanceof ApiWriteError) || e.status !== CONFLICT) throw e;
+    const has = (await fetchTask(t.id)).task.managerId;
+    if (!has || has === from) throw e;
+    return { ref, tone: "danger", text: SAY().already(nameOf(has)) };
+  }
+}
 
 const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
   inbox: "text-tone-info-fg", review: "text-tone-warning-fg", stuck: "text-tone-danger-fg", over: "text-tone-warning-fg", unassigned: "text-tone-neutral-fg",
 };
 
-interface CardProps { a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void }
+interface CardProps {
+  a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void;
+  managers: readonly ManagerRow[] | undefined; onNotice: (n: TaskNotice) => void; now: number;
+}
 
-/** One task that needs the owner: its reason, its title, and the main action (Accept / Send back, Nudge manager, or Open). */
-function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) {
+/** One task that needs the owner: its reason, its title, and the main action (Accept / Send back, Nudge manager, or Give to a manager and Open). */
+function TaskAttention({ a, href, readOnly, onChanged, onAccepted, managers, onNotice, now }: CardProps) {
   const t = a.task;
   const say = SAY();
   const [busy, setBusy] = useState(false);
@@ -50,6 +104,8 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
   const refocus = useRef(false);
   useEffect(() => { if (back === null && refocus.current) { refocus.current = false; backButton.current?.focus(); } }, [back]);
   const [nudged, setNudged] = useState(false);
+  // The same button, in the same words, as the drawer's.
+  const give: VerdictButton | undefined = a.kind === "unassigned" ? taskVerdict({ task: t, history: [], runs: [] }, managers, now).buttons[0] : undefined;
   const act = async (what: string, run: () => Promise<unknown>, then?: () => void) => {
     setBusy(true);
     setError(null);
@@ -83,6 +139,10 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted }: CardProps) 
               <BellRing aria-hidden />{nudged ? say.nudged : say.nudge}
             </Button>
           )}
+          {give?.act === "give" && (
+            <Button size="xs" disabled={busy} onClick={() => void act(say.verb.give, async () => onNotice(await giveTask(t, give.managerId!, t.managerId, managers!)))}>{give.label}</Button>
+          )}
+          {give?.act === "start" && <a href={workspaceHref(t.cwd)} className={buttonVariants({ size: "xs" })}>{give.label}</a>}
           {a.kind === "unassigned" && <a href={href} className={buttonVariants({ size: "xs", variant: "outline" })}>{say.open}</a>}
         </div>
       )}
@@ -109,32 +169,21 @@ interface Props {
   limit?: number;
   allHref?: string;
   onChanged: () => void;
+  /** Every chat of every project; absent while not read, and no row then offers to give a task away. */
+  managers?: readonly ManagerRow[];
 }
 
 /**
  * The "For the team" strip: work that stands still, most urgent first, each with one reason and one main action. It is never part of
  * the count of what waits on the owner (`useNeeds()`), and with nothing in it, it takes no room (but for an Undo toast).
  */
-export function AttentionStrip({ signals, now, readOnly, href, open, limit, allHref, onChanged }: Props) {
-  // The Accept just made, offered for Undo in a toast; an Undo that failed shows its own error toast.
-  const [accepted, setAccepted] = useState<TaskListItem | null>(null);
+export function AttentionStrip({ signals, now, readOnly, href, open, limit, allHref, onChanged, managers }: Props) {
+  // The change just made, offered for Undo in a toast.
+  const { show, toasts } = useTaskNotice(onChanged);
   const say = SAY();
-  const [undoError, setUndoError] = useState<string | null>(null);
-  const closeAccepted = useCallback(() => setAccepted(null), []);
-  const closeError = useCallback(() => setUndoError(null), []);
-  const undoAccept = async (t: TaskListItem) => {
-    try { await setStatus(t.id, "review", "done", true); onChanged(); } catch (e) { setUndoError(say.failed(say.verb.undo, taskRef(t.id), whyFailed(e))); }
-  };
   const cap = useShowMore(signals);
   const shown = limit == null ? cap.visible : signals.slice(0, limit);
-  const toasts = <>
-    {accepted && (
-      <Toast tone="success" onClose={closeAccepted} autoDismissMs={UNDO_MS} action={{ label: say.undo, onClick: () => void undoAccept(accepted) }}>
-        {say.accepted(taskRef(accepted.id))}
-      </Toast>
-    )}
-    {undoError && <Toast tone="danger" onClose={closeError}>{undoError}</Toast>}
-  </>;
+  const accepted = (t: TaskListItem) => show({ ref: taskRef(t.id), tone: "success", text: say.accepted(taskRef(t.id)), undo: () => setStatus(t.id, "review", "done", true) });
   if (signals.length === 0) return toasts;
   return (
     <section aria-label={say.team} className="@container flex flex-col gap-2">
@@ -145,7 +194,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, limit, allH
       <ul className="flex min-w-0 flex-col divide-y rounded-md border bg-card p-3">
         {shown.map((a) => a.kind === "inbox"
           ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
-          : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={(t) => { setUndoError(null); setAccepted(t); }} />)}
+          : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={accepted} managers={managers} onNotice={show} now={now} />)}
       </ul>
       {limit == null && <ShowMore left={cap.left} onMore={cap.more} />}
     </section>

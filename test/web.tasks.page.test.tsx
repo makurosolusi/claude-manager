@@ -52,7 +52,8 @@ test("row names its project, on the board and in the list", () => {
     expect(html).toContain(">shop</span>");
     expect(html).toContain(">blog</span>");
     expect(html).toContain('href="#/tasks?');
-    expect(html).not.toContain("#/workspace?");
+    // Task links stay on this page; only "Start a manager" leaves it, for the project's own chat.
+    expect(html).not.toMatch(/#\/workspace\?[^"]*task=/);
   }
 });
 

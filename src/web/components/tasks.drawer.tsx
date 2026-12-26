@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { SidePanel } from "@/components/side.panel.tsx";
+import { giveTask, useTaskNotice } from "@/components/tasks.attention.tsx";
+import { SendBackForm } from "@/components/tasks.sendback.tsx";
+import { VerdictLine } from "@/components/verdict.line.tsx";
+import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
 import { DocActions } from "@/components/tasks.doc.actions.tsx";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { StatStrip } from "@/components/kpi.card.tsx";
-import { addComment, fetchTask, setPriority, whyFailed } from "@/lib/tasks.client.ts";
+import { addComment, fetchTask, sendBack, setPriority, setStatus, whyFailed } from "@/lib/tasks.client.ts";
+import { taskVerdict, type VerdictButton } from "@/lib/tasks.verdict.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
 import { byLabel, minVsEst, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText } from "@/lib/tasks.view.ts";
 import { fmtInt, fmtRelative, fmtTime } from "@/lib/format.ts";
 import { RUN_SAY } from "@/components/tasks.card.run.tsx";
@@ -29,7 +35,7 @@ const SAY = words(
     chat: "Open the manager's chat", removed: "The manager was removed.", noChat: "No chat linked.", evidence: "Evidence", resolved: (how: string) => `resolved: ${how}`,
     commits: (list: string) => `Commits: ${list}`, files: (n: number, list: string) => `${n} file${n === 1 ? "" : "s"}: ${list}`, subtasks: "Subtasks", owner: "Owner actions", priority: "Priority",
     commentLabel: "Comment", placeholder: "Comment for the manager", note: "Priority changes and comments reach the manager as a note. They are not orders to push or deploy.",
-    history: "History", older: "Older history",
+    history: "History", older: "Older history", nothingRan: "Nothing has run for this task yet.", unblocked: "Unblocked.", moved: "Moved to To do.", accepted: "Accepted.",
   },
   {
     ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, value: (s) => (STATUS_LABEL("id") as Record<string, string>)[s] ?? s, field: "Isian", bounced: " (dikirim balik)",
@@ -37,7 +43,7 @@ const SAY = words(
     chat: "Buka chat manager", removed: "Managernya sudah dihapus.", noChat: "Belum ada chat tertaut.", evidence: "Bukti", resolved: (how) => `diselesaikan: ${how}`,
     commits: (list) => `Commit: ${list}`, files: (n, list) => `${fmtInt(n)} file: ${list}`, subtasks: "Subtugas", owner: "Tindakan pemilik", priority: "Prioritas",
     commentLabel: "Komentar", placeholder: "Komentar untuk manager", note: "Perubahan prioritas dan komentar sampai ke manager sebagai catatan. Itu bukan perintah untuk push atau deploy.",
-    history: "Riwayat", older: "Riwayat lebih lama",
+    history: "Riwayat", older: "Riwayat lebih lama", nothingRan: "Belum ada yang dijalankan untuk tugas ini.", unblocked: "Hambatan dibuka.", moved: "Dipindahkan ke To do.", accepted: "Diterima.",
   },
 );
 
@@ -80,10 +86,12 @@ interface Props {
   now: number;
   /** The task's life over time, when it was opened from a bar of the timeline. */
   life?: ReactNode;
+  /** Every chat of every project; absent while not read, and the verdict then offers nothing that needs one. */
+  managers?: readonly ManagerRow[];
 }
 
 /** The task drawer: what it is, who works on it and what it cost, the evidence, and its history; the owner can change priority and comment. */
-export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onChanged, now, life }: Props) {
+export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onChanged, now, life, managers }: Props) {
   const [d, setD] = useState<TaskDetail | null>(null);
   const [history, setHistory] = useState<TaskHistory[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -93,7 +101,11 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
     if (taskId == null) return;
     fetchTask(taskId).then((r) => { setD(r); setHistory(r.history); setError(null); }, (e: unknown) => setError(whyFailed(e)));
   }, [taskId]);
-  useEffect(() => { setD(null); setHistory([]); setError(null); setText(""); load(); }, [load]);
+  /** The note of an open "Send back" box; null when it is closed. */
+  const [back, setBack] = useState<string | null>(null);
+  const changed = () => { load(); onChanged(); };
+  const { show, toasts } = useTaskNotice(changed);
+  useEffect(() => { setD(null); setHistory([]); setError(null); setText(""); setBack(null); load(); }, [load]);
   const act = async (run: () => Promise<unknown>, then?: () => void) => {
     setBusy(true);
     setError(null);
@@ -107,15 +119,42 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
   const runTokens = d?.runs.some((r) => r.tokens != null) ? d.runs.reduce((n, r) => n + (r.tokens ?? 0), 0) : null;
   const say = SAY();
   const status = STATUS_LABEL();
+  const verdict = d && taskVerdict({ task: d.task, history, runs: d.runs }, managers, now);
+  const press = (b: VerdictButton) => {
+    const task = d!.task;
+    const ref = taskRef(task.id);
+    const done = (textSaid: string, undo: () => Promise<unknown>) => () => show({ ref, tone: "success", text: textSaid, undo });
+    if (b.act === "unblock") void act(() => setStatus(task.id, "todo", "blocked"), done(say.unblocked, () => setStatus(task.id, "blocked", "todo", true)));
+    else if (b.act === "move") void act(() => setStatus(task.id, "todo", "backlog"), done(say.moved, () => setStatus(task.id, "backlog", "todo", true)));
+    else if (b.act === "accept") void act(() => setStatus(task.id, "done", "review"), done(say.accepted, () => setStatus(task.id, "review", "done", true)));
+    else if (b.act === "sendBack") setBack("");
+    else void act(async () => show(await giveTask(task, b.managerId!, task.managerId, managers!)));
+  };
+  const verdictButton = (b: VerdictButton, i: number) => {
+    const style = { size: "sm", variant: i === 0 ? "default" : "outline" } as const;
+    // Open chat and Start a manager only go somewhere else; the rest write, so a read-only dashboard has none of them.
+    if (b.act === "chat") return chat && <a key={b.act} href={chat} className={buttonVariants(style)}>{b.label}</a>;
+    if (readOnly) return null;
+    if (b.act === "start") return <a key={b.act} href={workspaceHref(d!.task.cwd)} className={buttonVariants(style)}>{b.label}</a>;
+    return <Button key={b.act} {...style} disabled={busy} onClick={() => press(b)}>{b.label}</Button>;
+  };
   return (
+    <>
+    {toasts}
     <SidePanel open={taskId != null} title={t ? `${taskRef(t.id)} ${cardTitle(t)}` : taskId != null ? taskRef(taskId) : say.task} description={t && <span className="flex flex-wrap items-center gap-1"><ToneBadge tone={STATUS_TONE[t.status]}>{status[t.status]}</ToneBadge><TaskChips t={t} now={now} /></span>} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 text-sm sm:px-6">
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-        {!d && !error && <p role="status" className="text-muted-foreground">{say.loading}</p>}
-        {t && d && (
+        {!d && !error && <div role="status" aria-label={say.loading} className="h-5 w-2/3 animate-pulse rounded bg-muted motion-reduce:animate-none" />}
+        {t && d && verdict && (
           <>
-            {/* The host's own text stays in the history below. */}
-            {t.why && <p className="text-tone-danger-fg">{taskWhy(t.why)}</p>}
+            <VerdictLine level={verdict.level} title={verdict.title} line=""
+              action={back === null && <span className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row">{verdict.buttons.map(verdictButton)}</span>} />
+            {back !== null && (
+              <SendBackForm note={back} onNote={setBack} busy={busy} onCancel={() => setBack(null)} onEsc={() => setBack(null)}
+                onSend={(note) => void act(() => sendBack(t.id, note), () => setBack(null))} />
+            )}
+            {/* A blocked task's reason is in its verdict; the host's own text stays in the history below. */}
+            {t.why && t.status !== "blocked" && <p className="text-tone-danger-fg">{taskWhy(t.why)}</p>}
             {life}
             {(t.kind || t.parentId != null) && (
               <section aria-label={say.links}className="flex flex-col gap-2">
@@ -126,10 +165,6 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
               </section>
             )}
             {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
-            <StatStrip label={say.cost} items={[
-              { label: say.time, value: minVsEst(minutes, t.estMin) }, { label: say.tokens, value: tokensText(runTokens) },
-              { label: say.runs, value: String(d.runs.length) }, { label: say.bounces, value: String(d.bounces) },
-            ]} />
             <section aria-label={say.work} className="flex flex-col gap-1">
               <h3 className={H}>{say.work}</h3>
               {t.branch && <p>{say.branch} <code className="rounded bg-muted px-1 text-xs break-all">{t.branch}</code></p>}
@@ -178,9 +213,16 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
               </ol>
               {d.historyNext != null && <Button variant="outline" size="sm" onClick={older} className="self-start">{say.older}</Button>}
             </section>
+            {d.runs.length === 0 && d.bounces === 0 && t.estMin == null ? <p className="text-muted-foreground">{say.nothingRan}</p> : (
+              <StatStrip label={say.cost} items={[
+                { label: say.time, value: minVsEst(minutes, t.estMin) }, { label: say.tokens, value: tokensText(runTokens) },
+                { label: say.runs, value: String(d.runs.length) }, { label: say.bounces, value: String(d.bounces) },
+              ]} />
+            )}
           </>
         )}
       </div>
     </SidePanel>
+    </>
   );
 }
