@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { PillNav } from "../src/web/components/ui/tabs.tsx";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 
 // QC batch 9 (main 1232224d), T-592 navigation, run in a real browser on an isolated dashboard. Each test pins one measured failure and
@@ -17,9 +20,10 @@ test("the old name 'nodes' finds Remotes under Devices", () => {
 // strip in the new navigation scrolls inside its own box.
 test("the Market sections nav scrolls inside its box on a narrow screen", async () => {
   const src = await Bun.file(new URL("../src/web/pages/market.page.tsx", import.meta.url)).text();
-  // The label comes from market.words.ts since 705affe2 (English "Market sections").
-  const nav = src.match(/<nav aria-label=\{SAY\(\)\.sections\}\s*className="([^"]*)"/);
-  expect(nav?.[1]).toMatch(/overflow-x-auto/);
+  // The label comes from market.words.ts since 705affe2 (English "Market sections"); the row is the shared PillNav.
+  expect(src).toMatch(/<PillNav label=\{SAY\(\)\.sections\}/);
+  const html = renderToStaticMarkup(createElement(PillNav, { label: "Market sections", current: "browse", children: createElement("a", { href: "#/market" }, "Installed") }));
+  expect(html).toMatch(/^<nav aria-label="Market sections" class="[^"]*\bmin-w-0\b[^"]*\bmax-w-full\b[^"]*"><div[^>]*class="[^"]*\boverflow-x-auto\b[^"]*"><a href="#\/market">Installed/);
 });
 
 // The top bar's chips (Search, range, status) ended at x=303 in a 280 px window on /logs and /analytics: the chip group was `shrink-0`.
