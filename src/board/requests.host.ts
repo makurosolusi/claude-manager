@@ -173,7 +173,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
     const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
     return {
       key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
-      priority: task.priority, movedAt, askedAt: e.at, saidAt: saidIn(e),updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
+      priority: task.priority, movedAt, askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
       ...resultOf(task), ...(next ? { next } : {}),
     };

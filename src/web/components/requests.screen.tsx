@@ -11,7 +11,7 @@ import { RequestDetails } from "@/components/requests.details.tsx";
 import { REQUESTS_NAME, REQUESTS_REGION_ID } from "@/components/requests.toggle.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { REQUESTS_POLL_MS, RequestsList, useReadOnWork }from "@/components/workspace.dock.requests.tsx";
+import { REQUESTS_POLL_MS, RequestsList, useReadOnWork } from "@/components/workspace.dock.requests.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { usePrivacy } from "@/lib/privacy.ts";

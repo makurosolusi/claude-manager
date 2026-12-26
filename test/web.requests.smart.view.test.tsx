@@ -5,8 +5,10 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { RequestRow, RequestState } from "../src/tasks/requests.types.ts";
 import { acceptAll, type Notice } from "../src/web/components/requests.actions.tsx";
-import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
+import { RequestsView, useRequestsCard } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { dayOf, patchRequests, requestsState, resetRequests, searchKey, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { SMART_PAGE_ROWS } from "../src/web/components/requests.smart.list.tsx";
 import { REQUEST_WORDS, sentenceText } from "../src/web/lib/requests.words.ts";
@@ -171,6 +173,28 @@ describe("what he asked last (T-1766)", () => {
       expect(box.textContent).not.toContain("1 new request");
     } finally { proto.querySelector = query; delete proto.matches; globalThis.matchMedia = media; }
   });
+});
+
+test("the card reads again when the host says work changed, not only at the next poll", async () => {
+  const work: ((f: unknown) => void)[] = [];
+  const socket = { you: "test#1", on: (e: string, fn: (f: unknown) => void) => { if (e === "work") work.push(fn); return () => {}; } } as unknown as ManagersSocket;
+  const stop = subscribeNeeds(socket, () => {}, { fetch: () => Promise.resolve({ at: 1, count: 0, items: [], later: 0, partial: [], closed: [] }), doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear: () => {} }, readOnly: () => false });
+  let reads = 0;
+  globalThis.fetch = (async (url: string) => {
+    if (String(url).startsWith("/api/session")) return Response.json({ token: "tok", write: true }); // test-only token
+    reads++;
+    return Response.json({ days: [], next: null });
+  }) as unknown as typeof fetch;
+  const Card = () => useRequestsCard(true, undefined, props).body;
+  try {
+    root = createRoot(tinyBox());
+    flushSync(() => root!.render(createElement(Card)));
+    await Bun.sleep(30);
+    expect(reads).toBe(1);
+    work.forEach((fn) => fn({ managerIds: ["m1"] }));
+    await Bun.sleep(30);
+    expect(reads).toBe(2);
+  } finally { stop(); }
 });
 
 describe("a step named like its request", () => {

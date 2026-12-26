@@ -9,7 +9,7 @@ import type { ToneKey } from "@/lib/color.tokens.ts";
 import { mainAction, saidOf, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
 import { taskVerdict } from "@/lib/tasks.verdict.ts";
 import type { Task } from "../../tasks/tasks.types.ts";
-import { addedText, askedText, fullDate,REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
+import { addedText, askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
 import { etaText, rowName } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
