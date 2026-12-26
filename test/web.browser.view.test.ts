@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { ProfileInfo } from "../src/browser/browser.profiles.ts";
-import { browserName, deleteBlock, needsYouReason, handBackText, lastLoginText, mouseInput, openRequest, pasteInput, profileLabel, profilesOf, scalePoint, sessionsOf, stageMode, startedByText, statusOf, wheelInput, whoOf, type BrowserSession } from "../src/web/lib/browser.view.ts";
+import { browserName, deleteBlock, needsYouReason, handBackText, mouseInput, openRequest, pasteInput, profileLabel,scalePoint, sessionsOf, stageMode, startedByText, statusOf, wheelInput, whoOf, type BrowserSession } from "../src/web/lib/browser.view.ts";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import type { SocketLike } from "../src/web/lib/managers.socket.ts";
 
@@ -70,8 +70,6 @@ describe("tile text", () => {
     expect(sessionsOf([session()])).toHaveLength(1);
     expect(sessionsOf({ sessions: [session()] })).toHaveLength(1);
     expect(sessionsOf({})).toEqual([]);
-    expect(profilesOf({ profiles: [profile()] })).toHaveLength(1);
-    expect(profilesOf(null)).toEqual([]);
   });
 });
 
@@ -82,11 +80,6 @@ describe("profiles", () => {
     expect(deleteBlock(profile(), [session()])).not.toContain("b-ab12cd34-1"); // no raw session id
     expect(deleteBlock(profile({ heldBy: "ab12cd34" }), [])).toContain("In use by ab12cd34");
     expect(deleteBlock(profile({ name: "other" }), [session()])).toBeNull();
-  });
-  test("last login text", () => {
-    const now = Date.parse("2026-01-01T01:00:00Z");
-    expect(lastLoginText(profile(), now)).toBe("Never logged in");
-    expect(lastLoginText(profile({ lastLoginAt: "2026-01-01T00:00:00Z" }), now)).toMatch(/^Last login /);
   });
 });
 

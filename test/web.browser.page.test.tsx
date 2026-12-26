@@ -1,13 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserProfiles } from "../src/web/components/browser.profiles.tsx";
+import { BrowserProfiles, searchProfiles } from "../src/web/components/browser.profiles.tsx";
 import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserGrid, BrowserTile, livePageSummary } from "../src/web/components/browser.tile.tsx";
 import { ShowMore, showMoreSlice, SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
 import { showsBanner } from "../src/web/pages/browser.page.tsx";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
-import { NewBrowserDialog } from "../src/web/components/browser.new.tsx";
+import { LoginDialog } from "../src/web/components/browser.new.tsx";
 import { ownerSession, session } from "./web.browser.view.test.ts";
 
 const noop = () => {};
@@ -76,18 +76,9 @@ describe("grid", () => {
   });
 });
 
-describe("new browser form", () => {
-  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null, bytes: null };
-  test("offers the profiles and a new name, with an optional start page", () => {
-    const html = renderToStaticMarkup(<NewBrowserDialog open profiles={[p]} loginTo={null} busy={false} error={null} onStart={noop} onCancel={noop} />);
-    expect(html).toContain("New browser");
-    expect(html).toContain('<option value="admin"');
-    expect(html).toContain("New profile…");
-    expect(html).toContain("Start page (optional)");
-    expect(html).toContain(">Start<");
-  });
+describe("log in form", () => {
   test("log in to a profile: fixed profile, Open, a refusal shown", () => {
-    const html = renderToStaticMarkup(<NewBrowserDialog open profiles={[p]} loginTo="admin" busy={false} error="profile admin is in use" onStart={noop} onCancel={noop} />);
+    const html = renderToStaticMarkup(<LoginDialog profile="admin" busy={false} error="profile admin is in use" onStart={noop} onCancel={noop} />);
     expect(html).toContain("Log in to admin");
     expect(html).toContain("press Done");
     expect(html).not.toContain("<select");
@@ -147,22 +138,35 @@ describe("stage", () => {
 });
 
 describe("profiles panel", () => {
-  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null, bytes: null };
-  const render = (sessions = [] as ReturnType<typeof session>[]) => renderToStaticMarkup(<BrowserProfiles profiles={[p]} sessions={sessions} managers={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
-  test("lists the profile with Log in and Delete", () => {
-    const html = render();
-    expect(html).toContain("admin");
-    expect(html).toContain("Never logged in");
-    expect(html).toContain("Log in");
-    expect(html).not.toMatch(/Delete[^<]*<\/button>[^]*disabled/);
+  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null, bytes: null, sessions: 0, lastBy: null, own: false, ownerUsed: false };
+  const panel = (profiles = [p], over: { sessions?: ReturnType<typeof session>[]; readOnly?: boolean } = {}) => renderToStaticMarkup(
+    <BrowserProfiles profiles={profiles} sessions={over.sessions ?? []} managers={[]} now={0} busy={false} readOnly={over.readOnly ?? false} onOpen={noop} onLogin={noop} onTrash={noop} onNote={noop} />);
+  test("a row has Open and a menu with Log in, permissions, note, history and Trash", () => {
+    const html = panel();
+    for (const text of ["admin", ">Open<", "Log in", "Site permissions", "Edit note", "Move to Trash", "#/browser?tab=history&amp;profile=admin"]) expect(html).toContain(text);
+    expect(html).not.toContain("Never logged in");
+    expect(html).not.toContain("Search profiles");
   });
-  test("delete is disabled and the reason shown while a session uses it", () => {
-    const html = render([session()]);
-    expect(html).toContain("In use by Otto");
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Delete admin"/);
+  test("Trash is disabled with the reason while a session uses it; the video panel's own has none", () => {
+    const html = panel([p], { sessions: [session()] });
+    expect(html).toContain("In use by Otto. End that session on the Live tab first.");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Move to Trash</);
+    expect(panel([{ ...p, own: true }])).not.toContain("Move to Trash");
+  });
+  test("read-only: no open, log in or Trash", () => {
+    const html = panel([p], { readOnly: true });
+    expect(html).not.toContain(">Open<");
+    expect(html).not.toContain("Move to Trash");
+    expect(html).toContain("Show its history");
+  });
+  test("search from nine profiles up, by name and note", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => ({ ...p, name: `p${i}`, note: i === 3 ? "Shop admin" : "" }));
+    expect(panel(nine)).toContain("Search profiles");
+    expect(searchProfiles(nine, "shop").map((x) => x.name)).toEqual(["p3"]);
+    expect(searchProfiles(nine, "nothing")).toEqual([]);
   });
   test("no profiles: says how to make one, with no command line", () => {
-    const html = renderToStaticMarkup(<BrowserProfiles profiles={[]} sessions={[]} managers={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
+    const html = panel([]);
     expect(html).toContain("No profiles yet");
     expect(html).not.toContain("claude-manager");
     expect(html).not.toContain("`");

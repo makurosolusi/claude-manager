@@ -4,7 +4,6 @@ import type { ProfileInfo } from "../../browser/browser.profiles.ts";
 import type { BrowserKeyCommand } from "../../server/managers.types.ts";
 import type { RowStatus } from "./managers.status.ts";
 import { activityStatus } from "./browser.activity.ts";
-import { fmtRelative } from "./format.ts";
 import { liveCallName, type ManagerFields } from "./browser.who.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -20,7 +19,6 @@ const SAY = words(
     copyHint: "This is a copy of a profile that was in use. Logins made in the last minute or so may be missing.",
     inUseLive: (who: string | null) => `In use by ${who ?? "you"}. End that session on the Live tab first.`,
     inUse: (who: string) => `In use by ${who}. End that session first.`,
-    lastLogin: (ago: string) => `Last login ${ago}`, neverLoggedIn: "Never logged in",
   },
   {
     loginWindow: "Jendela login", loggingIn: "Sedang login", yours: "Milik Anda", needsYou: "Menunggu Anda", paused: "Dijeda", working: "Bekerja",
@@ -33,7 +31,6 @@ const SAY = words(
     copyHint: "Ini salinan dari profil yang sedang dipakai. Login sekitar semenit terakhir mungkin belum ikut.",
     inUseLive: (who) => `Sedang dipakai ${who ?? "Anda"}. Akhiri dulu sesi itu di tab Live.`,
     inUse: (who) => `Sedang dipakai ${who}. Akhiri dulu sesi itu.`,
-    lastLogin: (ago) => `Login terakhir ${ago}`, neverLoggedIn: "Belum pernah login",
   },
 );
 
@@ -126,7 +123,6 @@ function listOf<T>(body: unknown, key: string): T[] {
 /** The sessions that are browsers to the owner: all but the panel's video. */
 export const withoutVideo = (sessions: readonly BrowserSession[]): BrowserSession[] => sessions.filter((s) => !s.video);
 export const sessionsOf = (body: unknown): BrowserSession[] => withoutVideo(listOf<BrowserSession>(body, "sessions"));
-export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(body, "profiles");
 
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
 export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals">>, now?: number): RowStatus {
@@ -189,9 +185,6 @@ export function deleteBlock(p: ProfileInfo, sessions: readonly BrowserSession[],
   if (live) return SAY().inUseLive(liveCallName(live, managers) ?? null);
   return p.heldBy ? SAY().inUse(p.heldBy) : null;
 }
-
-/** "Last login 5m ago", or "Never logged in" for a profile nobody has logged into yet. */
-export const lastLoginText = (p: Pick<ProfileInfo, "lastLoginAt">, now: number): string => (p.lastLoginAt ? SAY().lastLogin(fmtRelative(p.lastLoginAt, now)) : SAY().neverLoggedIn);
 
 /** The stage image is shown at another size than the page frame: map a point on the image to the frame's w×h. */
 export function scalePoint(client: { x: number; y: number }, rect: { left: number; top: number; width: number; height: number }, frame: { w: number; h: number }): { x: number; y: number } {
