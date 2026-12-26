@@ -124,7 +124,7 @@ describe("Customize widgets panel", () => {
     const out = panel();
     expect(out).toMatch(/aria-label="Move Working now up" disabled=""/);
     expect(out).not.toMatch(/aria-label="Move Working now down" disabled=""/);
-    expect(out).toMatch(/aria-label="Move Work down" disabled=""/);
+    expect(out).toMatch(/aria-label="Move Tasks down" disabled=""/);
   });
   test("Reset to default is disabled until something changed; touch targets grow on narrow screens", () => {
     expect(panel()).toMatch(/<button type="button" disabled=""[^>]*>Reset to default/);

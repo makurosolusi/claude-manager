@@ -111,7 +111,7 @@ async function reloadAfter(given: Given = BEFORE): Promise<string[]> {
   return was;
 }
 
-test("My work stays open with its rows, and claims nothing as running, until the board is read", async () => {
+test("Tasks stays open with its rows, and claims nothing as running, until the board is read", async () => {
   const was = await reloadAfter();
   expect(was).toContain("dock-work");
   const after = draw(UNREAD);

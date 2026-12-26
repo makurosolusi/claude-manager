@@ -144,11 +144,10 @@ export const WidgetHead = ({ title, children }: { title: string; children?: Reac
 );
 
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, head, tool, menu, anchor, collapsed, onToggle, reorder, chat, unread, children }: {
+export function DockCard({ id, title, count, meta, head, tool, menu, collapsed, onToggle, reorder, chat, unread, children }: {
   id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
   /** The "⋯" menu. */ menu?: ReactNode;
-  /** A second card drawn inside this one keeps its DOM id. */ anchor?: DockCardId;
   /** Whose column it is in, and whether the card was not read yet: until then it is as tall as it was. */ chat?: string; unread?: boolean;
   children: ReactNode;
 }) {
@@ -163,7 +162,7 @@ export function DockCard({ id, title, count, meta, head, tool, menu, anchor, col
         <WidgetHead title={title}><CountMark count={count} />{head}</WidgetHead>
         {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{beside(meta, count)}</span>}
       </summary>
-      <div className={WIDGET_BODY}>{anchor && <span id={dockCardDomId(anchor)} />}{children}</div>
+      <div className={WIDGET_BODY}>{children}</div>
     </details>
     {(tool || reorder || menu) && (
       <CardControls>

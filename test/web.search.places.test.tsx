@@ -24,7 +24,7 @@ const found = (q: string): CardSearch => ({ q, button: null, field: null, clear:
 
 describe("the header button of a dock card", () => {
   const card = (collapsed: boolean, tool?: string) => renderToStaticMarkup(createElement(DockCard, {
-    id: "work", title: "Tasks", collapsed, onToggle: () => {}, menu: createElement(CardMenu, { id: "work", title: "Tasks", expand: [{ title: "Tasks", open: () => {} }] }), tool: tool && createElement("button", null, tool), children: "BODY",
+    id: "work", title: "Tasks", collapsed, onToggle: () => {}, menu: createElement(CardMenu, { id: "work", title: "Tasks", onExpand: () => {} }), tool: tool && createElement("button", null, tool), children: "BODY",
   }));
 
   test("sits in the title bar before the menu with Expand, not in the card's body", () => {
