@@ -230,6 +230,17 @@ for (const wait of [true, false]) test(`leaving ${wait ? "during a conflict" : "
   expect(sent).toEqual(["e1", "e1", "*"]);
 });
 
+test("back before the leaving save answered: the read waits for it, and its conflict shows on this opening", async () => {
+  await typeAndLeave(opened("bread", "e2")); // the save stays open, a read would be answered
+  const b = draw(() => useOpenNote("n1"));
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk and eggs", save: "saved", unread: true });
+  answer = host("bread", "e2");
+  waiting.find((w) => w.url.endsWith("/api/notes/n1"))!.resolve(Response.json({ error: "changed since it was read" }, { status: 409 }));
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk and eggs", save: "conflict", unread: false });
+});
+
 test("a save failed and the note changed elsewhere: his words are back with the choice; the latest can still be loaded", async () => {
   await typeAndLeave(broken);
   answer = host("bread", "e2");

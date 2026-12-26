@@ -102,6 +102,26 @@ export async function leaveNote(auto: Pick<Autosave, "flush" | "state" | "dispos
   auto.dispose();
 }
 
+/** The longest a note that opens again waits for the save of its last visit, so a hung save never blocks reading. */
+const LEAVING_WAIT_MS = 10_000;
+/** The saves still running for closed notes, by note id. */
+const leaving = new Map<string, Promise<void>>();
+/** `leaveNote`, remembered until it is done when there is something to save. */
+function leave(key: string, auto: Autosave, words: () => Unstored & { key: string }): void {
+  const saving = auto.state() !== "saved";
+  const done = leaveNote(auto, words);
+  if (!saving) return;
+  leaving.set(key, done);
+  void done.finally(() => { if (leaving.get(key) === done) leaving.delete(key); });
+}
+/** Reads note `id` once the save of its last visit is done, so what that save could not store is given back on this opening. */
+async function readAfterLeaving(id: string, before: Promise<void>): Promise<NoteReply> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  await Promise.race([before, new Promise<void>((resolve) => { timer = setTimeout(resolve, LEAVING_WAIT_MS); })]);
+  clearTimeout(timer);
+  return getNote(id);
+}
+
 /** How often a note shown from an earlier visit is read again until the host answers. */
 const REREAD_MS = 5_000;
 /** A note as it was last read, held between visits. */
@@ -175,7 +195,7 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
       text.current = { title: back?.title ?? "", body: back?.body ?? "" };
       setBody(text.current.body); setTitle(text.current.title); setNote(blankNote(draftProject)); setRev((n) => n + 1);
       if (back) { mine.edit(text.current); void mine.flush(); }
-      return () => { alive = false; const words = text.current; void leaveNote(mine, () => ({ key: at, ...words, etag: on.etag })); };
+      return () => { alive = false; const words = text.current; leave(at, mine, () => ({ key: at, ...words, etag: on.etag })); };
     }
     if (!id) return;
     let alive = true;
@@ -214,7 +234,8 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
       if (was) { hold(heldName(id), null); setNote(null); }
       setLoadError(whyFailed(e)); setLoadGone(gone);
     };
-    reading.current = getNote(id).then(landed, failed).finally(() => alive && setLoading(false));
+    const before = leaving.get(id);
+    reading.current = (before ? readAfterLeaving(id, before) : getNote(id)).then(landed, failed).finally(() => alive && setLoading(false));
     // Leaving the note (another note, another page) saves what is pending first, then stops the autosave.
     return () => {
       alive = false; stop?.();
@@ -222,7 +243,7 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
       const cur = heldNote(id), left = text.current;
       // What he typed stands there when he comes back at once, while the save is still on its way.
       if (cur) holdNote(id, { note: { ...cur.note, ...left }, etag: cur.etag });
-      void leaveNote(mine, () => ({ key: id, ...left, etag: on.etag }));
+      leave(id, mine, () => ({ key: id, ...left, etag: on.etag }));
     };
   }, [id, take, draftProject, tries]);
 
