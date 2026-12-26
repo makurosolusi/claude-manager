@@ -1,1 +1,0 @@
-**Scheduled jobs say how each one stands.** Every job has one sentence about its state and what comes next, with Resume, Run now or Open right on the row, and Undo after Pause or Resume where it puts things back. [Open Scheduled jobs](#/jobs)

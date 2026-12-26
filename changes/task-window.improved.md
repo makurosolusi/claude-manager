@@ -1,1 +1,0 @@
-In the Workspace, a click on a task opens its details in a window over the page you are on; "Open in Tasks" in that window still leads to the Tasks page. The window looks and speaks like a request's window ("Done" and "Not right yet"), and asks nothing of you while the manager is still checking. A request's words appear once, and technical notes wait under "Details".

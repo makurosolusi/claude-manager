@@ -6,6 +6,147 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [3.33.0] - 2026-12-26
+
+### Added
+- A new Critic agent looks at finished work (a screen, a report, a document, a plan) the way you would and sends it back before you have to. [Open Agents](#/agents)
+- The critic learns across projects: when it misses something or wrongly sends work back, the rule it learns is used in every project, and its page shows its track record and what it has learned.
+- Rest your cursor on a link, source, file, request or helper in a chat to see a small card saying what it is.
+- Each request now has one live card in the chat, under your message that started it; later messages about it say "Added to" and lead to the card.
+- A manager can show you two to four designs side by side in the chat; one click on a picture picks it, and the card folds with a moment to change your mind.
+- A proof picture shared without an earlier one now finds the earlier screenshot of the same page, or your own attached picture, by itself, and can show only the part that changed.
+- **Proof in the chat.** A manager can show finished work as before and after pictures side by side (one above the other on a phone), or a video, on one card that is still there days later. Tap a picture to zoom.
+- Pictures and videos a manager names in a report are now kept with the request they belong to, so its history shows the proof without anyone saving it by hand.
+- A task and a request now keep the before and after pictures that were shared for them, in a Proof section of their details.
+- Answer a result right under it in a report: Done, Not right yet with what is wrong, or Put off, each with Undo.
+
+### Changed
+- **Activity reads at a glance.** It says what is new since you last looked, shows one line per event, and folds repeats into one row you can open. [Open Activity](#/logs)
+- Agents has one "Add agent" button for a new agent, the market, a plugin or an agent file. [Open Agents](#/agents)
+- Agents says in one sentence how many are on your team, how many worked this week and who cost the most; cards are quieter. [Open Agents](#/agents)
+- Approval cards now share one heading, an action that cannot be undone is no longer the bright main button, and the Workspace board, project list, banners and new chat drop their decorative frames.
+- An approval now says the worst step first, including stopped compose services and their deleted data, and says when a step cannot be summed up.
+- Dragging a project card on the Workspace board now shows where it will land and keeps it there, with Undo; Alt+arrows move it too.
+- A project's brain page shows the sections with notes first and the empty ones on one line; pick a word there to write the first note.
+- **One click enlarges a browser picture.** Click the small live picture to see it large and click the large picture to close it; the Stop icon beside it is now a filled square.
+- A deleted browser profile now goes to the Trash with its saved logins and can be restored for 7 days from [Open Machine](#/machine).
+- The cards in the Workspace's right panel and in the chat are easier on the eyes: a soft change of background tells them apart instead of borders and lines.
+- Calmer chat notices, Tasks, My requests and Work: soft backgrounds instead of outlines, and a request waiting for you stands out in amber. [Open Tasks](#/tasks)
+- **Calmer chips and tabs.** Filter chips, voice provider tabs and the timeline are told apart by a soft background instead of outlines, and a plugin list that fails to load now offers Retry.
+- Overview, Projects, Agents, Browser, Machine, Notes, Reminders, Jobs and Inbox look calmer: cards and lists are told apart by a soft background instead of outlines.
+- Settings, Claude, team, Sessions, Remotes, Devices, Files, Activity, Timeline, Recording and Feedback pages now tell cards and rows apart by background instead of outlines, like the rest of the dashboard.
+- Calmer screens: project groups, the report card, notes and the selected chat are now told apart by soft backgrounds instead of frames and coloured lines. In the project list, a busy, waiting or stopped project now shows a clear coloured icon, group headers stand on their own band, and project names get more room. Paused work has its own amber pause icon, a closed group counts what is waiting and working inside, and unread chats show as a number.
+- The cards beside the chat now keep what they showed when you change page or reload, and only what changed is updated. [Open the chat](#/workspace)
+- Central now opens on "Today": what waits for you over all projects first, then what runs and the news, each said once. [Open Central](#/central)
+- Coming back to the chat from another page now shows it at once, as you left it: your place, the open card, and the text you were typing. [Open the chat](#/workspace)
+- Every report, answer and message of yours in the chat now shows when it came out and how long ago, and repeated "not double-checked" notes read as one.
+- **A file named in a chat shows right there.** Its picture or preview sits where it is mentioned, and the name opens it on any device, phone included. [Open Workspace](#/workspace)
+- **Pictures in a chat message sit side by side.** Two or three pictures share one row, so a before and after compare at a glance (one above the other on a phone); click one to enlarge and zoom. [Open Workspace](#/workspace)
+- **Shorter Claude Code version card.** Version, auto-updates and the last check are on one line, with quiet buttons under it. [Open Claude Code](#/settings/claude-code)
+- The critic and the tester now judge screens with data as rough as yours (attached pictures, long text, deleted items), and nothing you attached may be missing from a screen.
+- A division's page leaves out tiles that read zero and says "No work in 30 days" when that is so. [Open Divisions](#/divisions)
+- On Bot faces, clicking a face lists your agents: pick one and it wears that face, with Undo. [Open Bot faces](#/faces)
+- The dashboard downloads less when first opened; the picture editor, request details and recorder follow right after.
+- With nobody to write to yet, New message in the Inbox takes you to connect someone instead of opening an empty box. [Open Inbox](#/inbox)
+- Learning says in one sentence whether your manager is getting better, with the numbers under Details. [Open Memory](#/memory)
+- **Each recent request keeps track of itself in its chat.** Who is on it, since when, and the newest proof are read for its live card.
+- **A live card for each request.** Under your message in the chat you see who is on it, since when, what waits for you and the result.
+- Live sessions and a session's page now say in one plain sentence what is going on. [Open Live sessions](#/live)
+- **Managers says what each one is doing.** Every row has one plain sentence, such as waiting for your answer (with an Answer button), how far the work is, or what comes next. [Open Managers](#/managers)
+- Memory opens on the project you worked in last, with the explanation behind "What is this?". [Open Memory](#/memory)
+- **Models in plain words.** See who runs on which model, and start chats in your last project as your manager with one button and Undo. [Open Models](#/settings/models)
+- With only the Default team, Divisions shows one "New division" card instead of a large empty block. [Open Divisions](#/divisions)
+- Notes opens your last note at once on a wide screen and names each project in plain words. [Open Notes](#/notes)
+- Every time in the dashboard now reads the same way, on a 24-hour clock (18:28), instead of a mix of 24-hour and AM/PM.
+- Numbers at the top of pages now use one compact tile, and where there is nothing to count you read a short sentence instead of a row of zeros.
+- Drop-down lists and filter buttons now look the same across the dashboard.
+- Every page now has one calm header with a single row of tabs, so what you came for starts higher; [Open Live sessions](#/live) and Work overview are tabs of Team.
+- Machine and Browser say how things are in the same way, and their tabs and pick lists look like the ones on other pages.
+- The Overview beside the chat now shows what has news as wide blocks and everything quiet as small tiles with one fact each, readable even in a narrow column; its headline says when a reminder is due or a task is stuck, it shows the open chat's question briefly with a way to it, and a card can be hidden from its ⋯ menu with Undo.
+- The People card lists your managers first, then talks with people and between managers, and marks a name that is no longer here.
+- Choosing between pictures in the chat is clearer: every tile says Choose, nothing covers the options any more, and Needs you leads you to the pictures.
+- **Pictures say what they show.** Pictures under a reply carry a title and a short explanation instead of a file name; name, size and path are in the ... menu.
+- Many dashboard lists and new scheduled job notices now show names (managers, chats, scheduled jobs, projects) instead of ids, and each background notice is one sentence with one button.
+- A project's list of scheduled jobs now names each job as a title, like the other job lists.
+- **Project list is easier to read.** Each group is its own box, projects are separated by a line, chats hang under their project, only what you are in is highlighted, and Central says what it is for.
+- The spend tile on Projects also says what hidden temporary folders cost, and pressing it shows them; cache hit is coloured only when it is low. [Open Projects](#/projects)
+- Before and after pictures of finished work are large enough to read, also phone screens on a phone, and each says when it was taken.
+- Protection now says your current choice in one line, keeps the other choices short, and offers a Set up button when claude-manager is not set up. [Open Protection](#/settings/protection)
+- Question cards are tidier: Send answer sits beside your own-answer field, and on phones a chat notice keeps its close button at the top right.
+- Reloading the dashboard, or updating it, now shows most lists on the page again at once instead of grey blocks, at the place you had scrolled to, and the open chat with its last messages where you were reading, or the new-chat box with its team; a quiet "as of 14:02" appears only when what you see is old or the dashboard is offline. [Open the dashboard](#/)
+- **Pick a remote instead of typing it.** "Add a remote" lists the machines named in your SSH config; press one to test the connection. [Open Remotes](#/remotes)
+- The numbers on top of Remotes now filter the list when clicked, and empty trouble counts are left out. [Open Remotes](#/remotes)
+- Reports in the chat read as separate blocks: the summary on top, then one block per request with its name, how it stands now and Reply, and technical detail small at the foot.
+- Reports, live request cards and request rows are tidier: every report block has Reply, cards say things once, long names show on phones, and a few words are plainer.
+- In the chat, a request's name over a report or note is now a button: one click opens its details right there, also for finished ones.
+- My requests shows up to three of your attached pictures on each row, large enough to recognise, click one to enlarge it; the row's buttons stay on one line. [Open My requests](#/requests)
+- **My requests reads like Tasks.** Search and List or Timeline share one row, the times line up, and a request nobody was told about now says so and can be given to a manager, or start one, right there. [Open My requests](#/requests)
+- In the Timeline of My requests, a click opens the request in the same window as the list, with Previous, Next and Ask; nothing stretches. [Open My requests](#/requests)
+- A click on a request in "My requests" opens its details in a window, and "Not right yet" asks what is wrong and tells the manager.
+- The Results card now lists what the manager showed you, with readable titles (a picture is named by the words next to it); your own pictures and other files sit under From you and Other.
+- Every role has a face and a readable name, like "General helper", with its raw name beside it. [Open Roles](#/roles)
+- **Scheduled jobs say how each one stands.** Every job has one sentence about its state and what comes next, with Resume, Run now or Open right on the row, and Undo after Pause or Resume where it puts things back. [Open Scheduled jobs](#/jobs)
+- **Sign-in no longer covers the first screen.** When Claude is signed out, the steps show above the message box and what you typed stays there. [Open Workspace](#/workspace)
+- The [Browser page](#/browser) now opens a page from one field, shows where your browsers stopped with pictures, and clears leftover profiles in one press with Undo.
+- The Machine page now says whether your computer is fine, lists what is worth doing with one button each, and can tidy leftovers with Undo: [Open Machine](#/machine).
+- **Sources in one chip.** Several source links at the end of a sentence in a reply are now one small chip that opens the full list.
+- Request and task rows now start with a coloured state icon instead of a side line: work in progress turns, what waits for you nudges, and the filter buttons show the same icons.
+- A chat that stopped mid-step now says so in plain words, and question cards stack neatly in narrow columns.
+- The arrow on a request above the chat now takes you to its card in the chat and opens its steps there. [Open Workspace](#/workspace)
+- In the Workspace, a click on a task opens its details in a window over the page you are on; "Open in Tasks" in that window still leads to the Tasks page. The window looks and speaks like a request's window ("Done" and "Not right yet"), and asks nothing of you while the manager is still checking. A request's words appear once, and technical notes wait under "Details".
+- **Every task says where it stands.** Open a task to read it in one sentence, with the button that moves it on; give a waiting task to a manager in one press, and an empty Backlog no longer takes a whole column. [Open Tasks](#/tasks) <!-- highlight -->
+- Telegram in the Inbox shows the message box only once it is linked; until then one button sets it up. [Open Telegram](#/inbox?c=telegram)
+- Reports, events and states across the dashboard now say when they happened and how long ago, including how old an outdated card is.
+- **Tools says how many match.** While you search or filter, each group shows "8 of 12", and an empty New tile is left out. [Open Tools](#/tools)
+- Usage and Budget now say whether today's spend is fine, who used the most and what is worth doing. [Open Usage](#/analytics)
+- The line at the bottom of a chat now lists each helper by its task first, then who is on it, the step and the time, and opens its live view in the Workspace.
+- What's new now says what changed since your last visit, shows highlights first and folds the rest, and opening it counts as seen. [Open What's new](#/whatsnew)
+- Overview widget cards now stand out from the page, with a header band clearly separate from the body, also on the dark theme.
+- The Workspace board now opens on Status: which project waits for you, which is working and what it is doing, and what to open first. Tags are one click away.
+
+### Fixed
+- Activity, Usage and What's new say what is true: an unanswered or manager-answered question no longer reads as yours, a used-up weekly limit is named, costs are grouped by your local day, and only the All tab marks Activity as seen. [Open Usage](#/analytics)
+- A chat you come back to after it was out of sight or offline now fills in the turns you missed, without anything on screen blinking or jumping; if that takes more than a second, open approvals wait until they are checked and "working" is no longer shown, nor "finished" or Retry for what may still run.
+- The daily pages say what is true: an older time shows its day, a task you hand over reads "Given to", Try again reloads what failed, and privacy mode also hides folders in a blocked task's reason. [Open Tasks](#/tasks)
+- The red error line no longer stays over a chat that runs again after Resume; the restart stays noted in the chat.
+- Memory, Central, Inbox and the work overview no longer say "nothing" or "idle" about what they have not read yet, Central's chat retries by itself, and a failed Inbox or overview read is explained in plain words.
+- Notes and Inbox show what they showed before the moment you come back to them, instead of loading again from empty.
+- Tasks, My requests and Work show their last content at once when you come back to them or reload, instead of turning empty; Central, Managers, Budget, Remotes and the global memory do so when you come back to them. [Open Tasks](#/tasks)
+- **Add a market is on the first screen of a phone.** On Hire the sample cards are smaller there, and on a computer the button has a normal width. [Open Hire](#/market)
+- Feedback in the Inbox, chat details, a session from outside, running shells and the apps on the Machine page show what they last had when you come back, and their buttons wait for the fresh read.
+- The "Link previews" setting can now only be changed by you, and browser screenshots are a little quicker.
+- [Open Live sessions](#/live) says plainly when a session's memory is nearly full, under the title on phones, and no longer repeats the session count below a short list.
+- [Open Live sessions](#/live) shows just the empty message when nothing is running, and a session's summary no longer ends a quote with a double full stop.
+- The dashboard you are running is no longer counted as a leftover or suggested for stopping on the [Machine page](#/machine).
+- On [Managers](#/managers), everything counted under "Needs you" is now listed there with its reason and its button, such as Resume.
+- Coming back to the Managers page no longer says there are no managers when the list was just there.
+- Words you typed in a note are still there when you come back, also when the note changed somewhere else meanwhile: you choose which version to keep.
+- Small notices now show at the bottom right (along the bottom on phones) instead of over page titles and buttons; summary figures and the notices over the message box line up, and the Activity search hint is no longer cut off.
+- Old or short addresses such as `#/budget`, `#/protection` and `#/models` now open the right Settings page. [Open Budget](#/settings/budget)
+- When a request closes, the steps of it that waited on you close too, Undo brings them back, and "Needs you" lists each matter once; tell the manager there that something is settled and it closes that item.
+- Beside a chat, something listed under "Needs you" now has its buttons there only; its row in "My work" links up to it instead of repeating them.
+- The People card lists the same managers as your project list, each with its chat title; a click shows where the chat lives, no chat is lost when its folder is spelled another way, and two managers that stopped by themselves no longer wait for you. [Open Workspace](#/workspace)
+- On a phone, role names on the Roles page show whole, the spend change and the daily cost title no longer break oddly, and Activity says in words when the Claude Code version could not be read. [Open Roles](#/roles)
+- After the server restarts, the chat page now recovers by itself and says in plain words what it could not read.
+- **Request cards are back.** The Workspace shows your request cards again, and one detail that cannot be read no longer hides them all. [Open Workspace](#/workspace)
+- A request your manager is still checking now says so and counts as working, not as yours to check. [Open My requests](#/requests)
+- Pictures you attached to a request now show in its window and its task window; click one to open it large. [Open My requests](#/requests)
+- **What you asked last is on top.** My requests now starts with **Newest**, the three you wrote about last, and shows a message as soon as you send it. [Open My requests](#/requests)
+- A resumed chat no longer asks you to resume it again, and labels on Managers, Reminders and the top bar now say what is really there ([Open Managers](#/managers)).
+- A broken-off answer stays visible on its chat, a note that fails to load offers Try again, search keeps what you type while it opens, and a note you are adding in Memory is not lost on refresh.
+- Search shows each page's own icon, Activity says a request was closed because its chat stopped instead of refused, and a floating note that fails to load offers Try again.
+- When the app's background service is stopped, Central, Activity and Notes now say so once, with one button to start it, and Activity no longer says "All quiet" when it could not check. [Open Central](#/central)
+- **Set-up button says what it does.** On Protection it now reads "Show the set-up command" instead of promising to set up by itself. [Open Protection](#/settings/protection)
+- **Moves are kept through a restart.** A card or project you move while the dashboard restarts stays where you put it and is saved by itself.
+- **Clearer stopped times and job names.** A stopped or paused manager says the day when it was not today, and job names start with a capital in the job panel and in search. [Open Schedule](#/jobs)
+- A finished task that is not yours to check now says the manager is checking it, in its details as on its row, instead of "Ready for your check".
+- Opening one of your requests from a task link no longer freezes the page.
+- **New task always has a way forward.** With no project open it says so and takes you to open one, and temporary folders are offered when they are all you have. [Open Tasks](#/tasks)
+- When something waits for you to try or check it, answer in one click with "It's done" or "Not yet" (words optional, with Undo), in "Needs you" and in My requests.
+- Home and the page header no longer say no bots are working or managers are idle before that has been checked.
+- What's new now shows every sentence whole, with its links where they were written, and the Usage page no longer scrolls sideways on a phone.
+- Coming back to a chat from another page no longer shows everyone as free for a moment while someone is working: it keeps what it showed until the chat is read again, and after a reload it says Not checked yet instead of claiming anyone is free. [Open the chat](#/workspace)
+
 ## [3.32.0] - 2026-12-25
 
 ### Added

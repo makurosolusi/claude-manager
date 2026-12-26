@@ -1,1 +1,0 @@
-**Managers says what each one is doing.** Every row has one plain sentence, such as waiting for your answer (with an Answer button), how far the work is, or what comes next. [Open Managers](#/managers)
