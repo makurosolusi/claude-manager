@@ -12,7 +12,7 @@ import { sortManagers } from "@/lib/managers.list.ts";
 import { useManagersLive } from "@/lib/managers.live.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useBudget, useBudgetCtl } from "@/lib/smart.client.ts";
-import { useManagersSocket }from "@/lib/use.managers.ts";
+import { useManagersSocket } from "@/lib/use.managers.ts";
 
 const open = (id: string) => { location.hash = hashHref(`/managers/${encodeURIComponent(id)}`); };
 
