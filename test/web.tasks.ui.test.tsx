@@ -165,6 +165,16 @@ test("the For the team strip gives each card a reason and one main action, and n
   expect(capped).not.toContain("Nobody was told");
 });
 
+test("only a row the manager checks is quiet: info tone and an outline Done", () => {
+  const look = (over: Parameters<typeof item>[1]) => {
+    const html = strip(attention([item(1, { status: "review", updatedAt: NOW, ...over })], [], NOW));
+    return [/text-tone-(\w+)-fg/.exec(html)![1], /<button[^>]*data-variant="(\w+)"[^>]*>Done</.exec(html)![1]];
+  };
+  expect(look({})).toEqual(["info", "outline"]);
+  expect(look({ source: "owner" })).toEqual(["warning", "default"]);
+  expect(look({ updatedAt: NOW - REVIEW_STALE_MS - 1 })).toEqual(["warning", "default"]);
+});
+
 test("an empty strip takes no room so the list moves up", () => {
   expect(strip([])).toBe("");
 });

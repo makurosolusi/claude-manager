@@ -114,7 +114,7 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
     // The same decision as on a request, so the same words.
     const { act } = REQUEST_WORDS();
     const buttons: VerdictButton[] = [{ act: "accept", label: act.accept }, { act: "sendBack", label: act.reopen }];
-    return his || isOwnRequest(t) ? of("warn", yourCheckText(), ...buttons) :{ ...of("info", checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), ...buttons), quiet: true };
+    return his || isOwnRequest(t) ? of("warn", yourCheckText(), ...buttons) : { ...of("info", checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), ...buttons), quiet: true };
   }
   // Before the manager rules: a backlog card without a manager is normal, not a warning.
   if (t.status === "backlog") return of("unknown", say.backlog, { act: "move", label: say.move });

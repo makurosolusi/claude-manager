@@ -134,13 +134,13 @@ function TaskAttention({ a, href, readOnly, stale, onChanged, onAccepted, manage
     <li tabIndex={a.kind === "review" && !readOnly ? 0 : undefined} aria-keyshortcuts={a.kind === "review" && !readOnly ? "a b" : undefined} onKeyDown={onKey}
       className="flex min-w-0 flex-col gap-1.5 py-2 text-sm focus-ring first:pt-0 last:pb-0 @2xl:flex-row @2xl:flex-wrap @2xl:items-center @2xl:gap-x-3">
       <p className="min-w-0 [overflow-wrap:anywhere] @2xl:flex-1">
-        <span className={cn("mr-2 text-xs font-medium", REASON_TONE[a.kind])}>{a.reason}</span>
+        <span className={cn("mr-2 text-xs font-medium", a.quiet ? "text-tone-info-fg" : REASON_TONE[a.kind])}>{a.reason}</span>
         <a href={href} className="hover:underline focus-ring max-sm:inline-block max-sm:py-3"><span className="font-mono text-xs text-muted-foreground">{taskRef(t.id)}</span> {cardTitle(t)}</a>
       </p>
       {!readOnly && back === null && (
         <div className="flex shrink-0 flex-wrap gap-2">
           {a.kind === "review" && <>
-            <Button size="xs" disabled={busy} onClick={() => void act(say.verb.accept, () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{REQUEST_WORDS().act.accept}</Button>
+            <Button size="xs" variant={a.quiet ? "outline" : "default"} disabled={busy} onClick={() => void act(say.verb.accept,() => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{REQUEST_WORDS().act.accept}</Button>
             <Button ref={backButton} size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{REQUEST_WORDS().act.reopen}</Button>
           </>}
           {(a.kind === "stuck" || a.kind === "over") && t.managerId && (

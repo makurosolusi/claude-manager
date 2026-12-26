@@ -51,7 +51,7 @@ export function inboxSuggestion(text: string, open: readonly Task[]): InboxSugge
 /** One card of the "For the team" strip: what it is about, the reason in one line, and its main action. */
 export type Attention =
   | { kind: "inbox"; key: string; reason: string; item: InboxItem; suggest: InboxSuggestion }
-  | { kind: "review" | "stuck" | "over" | "unassigned"; key: string; reason: string; task: TaskListItem };
+  | { kind: "review" | "stuck" | "over" | "unassigned"; key: string; reason: string; task: TaskListItem; /** The manager checks it: nothing is asked of the owner. */ quiet?: true };
 
 /** Whether a task is real work on the board (not a research/plan document or a plan step). */
 const isWork = (t: Pick<TaskListItem, "kind">) => !isDocCard(t) && t.kind !== "step";
@@ -61,9 +61,10 @@ export const elapsedMin = (t: Pick<TaskListItem, "startedAt">, now: number): num
   (t.startedAt == null ? null : Math.max(0, Math.floor((now - t.startedAt) / MINUTE_MS)));
 
 /** Who checks a task in review, as its details say it; only work that is not his request can be a missed merge. */
-function reviewReason(t: TaskListItem, now: number): string {
-  if (isOwnRequest(t)) return yourCheckText();
-  return mergeNotDetected(t, now) ? SAY().notSeen : checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why);
+function reviewSays(t: TaskListItem, now: number): { reason: string; quiet?: true } {
+  if (isOwnRequest(t)) return { reason: yourCheckText() };
+  if (mergeNotDetected(t, now)) return { reason: SAY().notSeen };
+  return { reason: checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), quiet: true };
 }
 
 /**
@@ -77,7 +78,7 @@ export function attention(items: readonly TaskListItem[], inbox: readonly InboxI
   const out: Attention[] = [];
   // One parked on him waits in "Needs you", with the same buttons.
   for (const t of work.filter((x) => x.status === "review" && x.assigneeName !== OWNER_ASSIGNEE).sort(byAge)) {
-    out.push({ kind: "review", key: `review:${t.id}`, task: t, reason: reviewReason(t, now) });
+    out.push({ kind: "review", key: `review:${t.id}`, task: t, ...reviewSays(t, now) });
   }
   for (const item of unfiled(inbox)) {
     const suggest = inboxSuggestion(item.text, open);
