@@ -33,7 +33,7 @@ export function RunningSection({ rows, onNew, ...p }: Base & { rows: readonly Un
     <section aria-labelledby="running-h" className="flex flex-col gap-3">
       <h2 id="running-h" className="flex items-baseline gap-2 text-base font-semibold">{t.runningNow}<span className="text-sm font-normal text-muted-foreground tabular-nums">{rows.length}</span></h2>
       {rows.length === 0 ? (
-        <EmptyState bot="manager" title={t.nothingRunning} line={t.runningEmpty} action={p.canWrite ? { label: t.newManager, onClick: onNew } : undefined} size="compact" className="rounded-lg border border-dashed" />
+        <EmptyState bot="manager" title={t.nothingRunning} line={t.runningEmpty} action={p.canWrite ? { label: t.newManager, onClick: onNew } : undefined} size="compact" className="rounded-lg bg-card" />
       ) : (
         <>
           <TableToolbar
@@ -43,7 +43,7 @@ export function RunningSection({ rows, onNew, ...p }: Base & { rows: readonly Un
             summary={isFiltered(f) ? t.shown(shown.length, rows.length) : undefined}
           />
           {shown.length === 0
-            ? <EmptyState icon={SearchX} title={t.noMatch} action={{ label: t.clear, onClick: () => setF(NO_FILTERS) }} size="compact" className="rounded-lg border border-dashed" />
+            ? <EmptyState icon={SearchX} title={t.noMatch} action={{ label: t.clear, onClick: () => setF(NO_FILTERS) }} size="compact" className="rounded-lg bg-card" />
             : <ManagerList {...p} rows={shown} caption={t.running} />}
         </>
       )}
@@ -56,7 +56,7 @@ export function SavedSection({ rows, ...p }: Base & { rows: readonly UnifiedRow[
   if (rows.length === 0) return null;
   const t = SECTIONS_SAY();
   return (
-    <details className="group flex flex-col rounded-lg border bg-card/50">
+    <details className="group flex flex-col rounded-lg bg-card">
       <summary className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-4 transition-transform group-open:rotate-90" />
         {t.savedTitle}

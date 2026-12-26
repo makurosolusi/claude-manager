@@ -48,7 +48,7 @@ export function AnswerDetails({ r, full = false }: { r: AnswerRow; full?: boolea
   const readOnly = useWriteMode() === false;
   const labels = answerLabels();
   return (
-    <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3 text-sm">
+    <div className="flex flex-col gap-3 rounded-md bg-foreground/[0.04] p-3 text-sm">
       {full && (
         <>
           <p className="break-words">{r.what}</p>

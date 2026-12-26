@@ -20,7 +20,7 @@ export function PackCardView({ card, market, onHire }: { card: PackCard; market:
   return (
     <article className="group relative flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground transition-shadow focus-within:ring-2 focus-within:ring-ring hover:shadow-md">
       <div className="flex items-start gap-3">
-        <span className="relative shrink-0"><AgentAvatar role="manager" manager size={52} decorative /><span aria-hidden className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full border bg-card text-muted-foreground"><Layers className="size-3.5" /></span></span>
+        <span className="relative shrink-0"><AgentAvatar role="manager" manager size={52} decorative /><span aria-hidden className="absolute -right-1 -bottom-1 flex size-6 items-center justify-center rounded-full bg-card text-muted-foreground"><Layers className="size-3.5" /></span></span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <h3 className="truncate text-base font-semibold">
             <a href={hashHref(MARKET_PATH, { tab: "divisions", market, pack: card.id })} className="outline-hidden after:absolute after:inset-0 after:rounded-xl after:content-[''] max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{card.name}</a>
@@ -93,7 +93,7 @@ interface ViewProps {
 /** What the Divisions tab shows for a list state: skeletons, the "no divisions yet" state of an older market, errors, grid and Load more. */
 export function PacksView({ state: first, items, next, busy, moreError, q, market, onHire, onMore, onSearch }: ViewProps) {
   if (first.error && !first.data && isNotFound(first.error)) {
-    return <p role="status" className="rounded-xl border border-dashed p-10 text-center text-sm text-muted-foreground">{PACK_SAY().noOffer}. {PACK_SAY().stillBrowse}</p>;
+    return <p role="status" className="rounded-xl bg-card p-10 text-center text-sm text-muted-foreground">{PACK_SAY().noOffer}. {PACK_SAY().stillBrowse}</p>;
   }
   return (
     <div className="flex flex-col gap-4">

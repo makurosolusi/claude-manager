@@ -43,8 +43,8 @@ describe("protection choices", () => {
     const b = BUILTINS[0]!;
     const view = { id: b.id, name: b.name, ...builtinDef(b), ready: true, bestFor: b.bestFor, ...MODE_TEXT[b.mode], disabled: null } as never;
     const out = renderToStaticMarkup(<PresetCards presets={[view]} active={null} writable canApply busy={false} onPick={noop} onEdit={noop} onDuplicate={noop} onDelete={noop} />);
-    // Details sits in the same bordered box, after the radio and not inside it, with a chevron.
-    expect(out).toMatch(/<div class="[^"]*rounded-md border[^"]*"><button type="button" role="radio"/);
+    // Details sits in the same filled box, after the radio and not inside it, with a chevron.
+    expect(out).toMatch(/<div class="[^"]*rounded-md bg-foreground[^"]*"><button type="button" role="radio"/);
     expect(out).toMatch(/<\/button><div[^>]*><button[^>]*aria-label="Details of [^>]*>Details<svg[^>]*chevron-down/);
   });
 });

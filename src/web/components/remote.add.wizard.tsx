@@ -52,7 +52,7 @@ export function RemoteAddWizard({ notify, onAdded, onClose, hosts = [] }: { noti
   const reset = (v: string) => { setAlias(v); if (step !== "alias") { setStep("alias"); setResult(null); } };
   const st = result?.status;
   return (
-    <section aria-label={t.addTitle} className="flex flex-col gap-3 rounded-lg border bg-card p-3">
+    <section aria-label={t.addTitle} className="flex flex-col gap-3 rounded-lg bg-card p-3">
       <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">{t.addTitle}</h2><Button size="sm" variant="ghost" onClick={onClose}>{t.close}</Button></div>
       {hosts.length > 0 && (
         <div role="group" aria-label={t.hosts} className="flex flex-col gap-1">
@@ -71,7 +71,7 @@ export function RemoteAddWizard({ notify, onAdded, onClose, hosts = [] }: { noti
       <div aria-live="polite">
         {testing && <p className="text-sm text-muted-foreground">{t.connecting}</p>}
         {step === "failed" && result && (
-          <div role="alert" className="flex flex-col gap-1 rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 text-sm text-tone-danger-fg">
+          <div role="alert" className="flex flex-col gap-1 rounded-md bg-tone-danger-bg p-2 text-sm text-tone-danger-fg">
             <p className="flex items-center gap-1.5 font-medium"><CircleX aria-hidden className="size-4" />{result.title}</p>
             {result.fix && <p>{result.fix}</p>}
             {result.detail && <p className="break-words font-mono text-xs opacity-80">{result.detail}</p>}

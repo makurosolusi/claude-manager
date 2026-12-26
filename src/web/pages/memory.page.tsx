@@ -68,7 +68,7 @@ function MemoryAbout() {
     <>
       <p>{t.about}</p>
       <p>{t.writes}</p>
-      <p className="text-xs">{t.keys} <kbd className="rounded border px-1 font-mono">/</kbd> {t.keySearch} · <kbd className="rounded border px-1 font-mono">↑</kbd><kbd className="rounded border px-1 font-mono">↓</kbd> {t.keyMove} · <kbd className="rounded border px-1 font-mono">n</kbd> {t.keyNew}</p>
+      <p className="text-xs">{t.keys} <kbd className="rounded bg-foreground/[0.06] px-1 font-mono">/</kbd> {t.keySearch} · <kbd className="rounded bg-foreground/[0.06] px-1 font-mono">↑</kbd><kbd className="rounded bg-foreground/[0.06] px-1 font-mono">↓</kbd> {t.keyMove} · <kbd className="rounded bg-foreground/[0.06] px-1 font-mono">n</kbd> {t.keyNew}</p>
     </>
   );
 }
@@ -147,7 +147,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
           ) : shownId ? (
             <MemoryDetail key={shownId} brainKey={shownId} row={row} readOnly={readOnly} params={params} refresh={dataVersion} onListChanged={() => setTick((n) => n + 1)} />
           ) : list.data && all.length === 0 && (
-            <div className="flex max-w-prose flex-col gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+            <div className="flex max-w-prose flex-col gap-3 rounded-lg bg-card p-6 text-sm text-muted-foreground">
               <h2 className="text-base font-semibold text-foreground">{t.emptyTitle}</h2>
               <MemoryAbout />
             </div>

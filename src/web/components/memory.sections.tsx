@@ -109,7 +109,7 @@ export function MemoryArchive({ items, total, more, q }: { items: readonly Archi
   if (!items?.length) return null;
   const t = SAY();
   return (
-    <section aria-label={t.archive} className="rounded-lg border border-dashed px-3 py-2 sm:px-4">
+    <section aria-label={t.archive} className="rounded-lg bg-card px-3 py-2 sm:px-4">
       <button type="button" aria-expanded={open} aria-controls="memory-archive" onClick={() => setOpen(!open)}
         className="flex min-h-11 w-full items-center gap-2 rounded-md px-2 text-left text-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring sm:min-h-8">
         <Archive aria-hidden className="size-4" />
@@ -117,7 +117,7 @@ export function MemoryArchive({ items, total, more, q }: { items: readonly Archi
         <ChevronDown aria-hidden className={`size-4 transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <ul id="memory-archive" className="mt-1 flex flex-col divide-y">
+        <ul id="memory-archive" className="mt-1 flex flex-col gap-1">
           <PaginatedList items={items} pageSize={ARCHIVE_STEP} noun={t.notes} inList {...(more && total !== undefined ? { more, hasMore: total > items.length, total } : {})} render={(i) => (
             <li key={i.id} className="flex min-w-0 flex-col gap-0.5 px-2 py-2 text-sm text-muted-foreground">
               <span className="break-words"><Marked text={i.text} q={q} /></span>

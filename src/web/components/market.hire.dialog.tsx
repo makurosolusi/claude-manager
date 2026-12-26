@@ -25,7 +25,7 @@ export function PromptDiff({ current, next }: { current: string | null; next: st
   const changed = lines.filter((l) => l.op !== " ");
   if (changed.length === 0) return <p className="text-muted-foreground">{SAY().promptSame}</p>;
   return (
-    <pre aria-label={SAY().promptChanges} className="max-h-56 overflow-auto rounded-md border p-2 font-mono text-xs whitespace-pre-wrap">
+    <pre aria-label={SAY().promptChanges} className="max-h-56 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs whitespace-pre-wrap">
       {changed.map((l, i) => <span key={i} className={`block ${DIFF_CLASS[l.op]}`}>{l.op} {l.text}{"\n"}</span>)}
     </pre>
   );
@@ -37,7 +37,7 @@ interface UpdateProps { preview: UpdatePreview; action: UpdateAction | null; onA
 /** What an update changes; new tools need an explicit tick, an edited copy needs Keep mine or Take update. */
 export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccept, codeOk = false, onCodeOk, error, versionText = (v) => `v${v}` }: UpdateProps) {
   const choice = (a: UpdateAction, label: string, hint: string) => (
-    <label className="flex min-h-11 items-start gap-2 rounded-md border p-2">
+    <label className="flex min-h-11 items-start gap-2 rounded-md bg-foreground/[0.04] p-2">
       <input type="radio" name="update-action" className="mt-1" checked={action === a} onChange={() => onAction(a)} />
       <span><span className="font-medium text-foreground">{label}</span><span className="block text-xs">{hint}</span></span>
     </label>
@@ -47,7 +47,7 @@ export function MarketUpdateBody({ preview: p, action, onAction, accept, onAccep
       <p><strong className="font-semibold">{p.name}</strong>: {SAY().versions(versionText(p.from), versionText(p.to))}</p>
       <PromptDiff current={p.prompt.current} next={p.prompt.next} />
       {p.toolsAdded.length > 0 && (
-        <div role="alert" className="rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 text-tone-danger-fg">
+        <div role="alert" className="rounded-md bg-tone-danger-bg p-2 text-tone-danger-fg">
           <p className="font-semibold">{SAY().addsTools(p.toolsAdded.join(", "))}</p>
           <label className="mt-1 flex min-h-11 items-center gap-2"><input type="checkbox" checked={accept} onChange={(e) => onAccept(e.target.checked)} />{SAY().acceptTools}</label>
         </div>

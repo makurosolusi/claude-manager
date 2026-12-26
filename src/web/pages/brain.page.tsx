@@ -58,21 +58,21 @@ export function BrainBody({ view, history, readOnly, stale, error, busy, actions
         </div>
       </header>
       {failure && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
           <TriangleAlert aria-hidden className="size-4 shrink-0" />
           <span className="min-w-0 flex-1 break-words">Last checkpoint failed: {failure.cause}</span>
           {!readOnly && <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={actions.retry}>Retry</Button>}
         </div>
       )}
       {stale && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
           <span className="min-w-0 flex-1">Changed elsewhere</span>
           <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={actions.reload}>Reload</Button>
         </div>
       )}
       {error && !stale && <p role="alert" className="text-sm break-words text-tone-danger-fg">{error}</p>}
       {isEmptyBrain(view.sections) && (
-        <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+        <p className="rounded-lg bg-card p-4 text-sm text-muted-foreground">
           This brain is empty. It fills in as managers work on this project{readOnly ? "." : ", or write the first goal yourself."}
         </p>
       )}
@@ -118,7 +118,7 @@ function ProjectBrain({ brainKey, params, api, globalApi }: { brainKey: string; 
 
   if (load.state === "loading") return <SessionSkeleton />;
   if (load.state === "host-down") return <HostDown cause={load.message} stoppedByOwner={load.stoppedByOwner} canStart={!readOnly} onStarted={reload} />;
-  if (load.state === "none") return <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">There is no brain with this key. Open it from a manager or the managers list.</p>;
+  if (load.state === "none") return <p className="rounded-lg bg-card p-4 text-sm text-muted-foreground">There is no brain with this key. Open it from a manager or the managers list.</p>;
   if (load.state === "error") return <p role="alert" className="text-sm break-words text-tone-danger-fg">Couldn't load this brain. {load.message}</p>;
   const { view, history } = load;
   const actions: BrainActions = {

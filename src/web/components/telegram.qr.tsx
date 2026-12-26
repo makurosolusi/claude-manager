@@ -22,7 +22,7 @@ export function TelegramQr({ link, label, open = SAY().open }: { link: string; l
   const qr = useMemo(() => qrPath(link), [link]);
   return (
     <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center">
-      <svg role="img" aria-label={label} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-36 shrink-0 rounded-md border bg-white">
+      <svg role="img" aria-label={label} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-36 shrink-0 rounded-md bg-white">
         <path d={qr.d} fill="#000" />
       </svg>
       <div className="flex min-w-0 flex-col gap-1">

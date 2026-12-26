@@ -11,7 +11,7 @@ export function ListSkeleton() {
   return (
     <div role="status" className="flex flex-col gap-2">
       <span className="sr-only">{STATES_SAY().loading}</span>
-      {[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-lg border bg-muted/40" />)}
+      {[0, 1, 2].map((i) => <div key={i} className="h-14 animate-pulse rounded-lg bg-muted/40" />)}
     </div>
   );
 }
@@ -20,7 +20,7 @@ export function ListSkeleton() {
 export function HostDownPanel({ cause, canWrite, busy, onStart, stoppedByOwner = false }: { cause: string; canWrite: boolean; busy: boolean; onStart: () => void; stoppedByOwner?: boolean }) {
   const t = STATES_SAY();
   return (
-    <div role="alert" className="flex flex-col items-start gap-3 rounded-lg border border-tone-danger-border bg-tone-danger-bg p-4 text-tone-danger-fg">
+    <div role="alert" className="flex flex-col items-start gap-3 rounded-lg bg-tone-danger-bg p-4 text-tone-danger-fg">
       <span className="flex items-center gap-2 font-medium"><ServerOff aria-hidden className="size-4" />{stoppedByOwner ? t.stoppedByYou : t.notRunning}</span>
       <p className="text-sm">{stoppedByOwner ? t.stayDown : cause}</p>
       {canWrite && (
@@ -38,7 +38,7 @@ export function HostDownPanel({ cause, canWrite, busy, onStart, stoppedByOwner =
 /** Thin banner while the live socket reconnects. */
 export function ReconnectBanner() {
   return (
-    <div role="status" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-1 text-xs text-tone-warning-fg">
+    <div role="status" className="flex items-center gap-2 rounded-md bg-tone-warning-bg px-3 py-1 text-xs text-tone-warning-fg">
       <WifiOff aria-hidden className="size-3.5" />{STATES_SAY().reconnecting}
     </div>
   );

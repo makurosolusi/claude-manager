@@ -17,10 +17,10 @@ const DIFF_NAME = { "+": "Added", "-": "Removed", " ": "Unchanged" };
 
 function DiffPane({ before, after }: { before: string; after: string }) {
   const rows = diffLines(before, after);
-  if (!rows) return <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">{TOO_LARGE_TEXT}</p>;
-  if (!rows.some((r) => r.op !== " ")) return <p role="status" className="rounded-md border p-3 text-sm text-muted-foreground">No changes yet.</p>;
+  if (!rows) return <p role="status" className="rounded-md bg-foreground/[0.04] p-3 text-sm text-muted-foreground">{TOO_LARGE_TEXT}</p>;
+  if (!rows.some((r) => r.op !== " ")) return <p role="status" className="rounded-md bg-foreground/[0.04] p-3 text-sm text-muted-foreground">No changes yet.</p>;
   return (
-    <pre aria-label="Changes" className="max-h-[32rem] min-h-64 overflow-auto rounded-md border p-2 font-mono text-xs">
+    <pre aria-label="Changes" className="max-h-[32rem] min-h-64 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs">
       {rows.map((r, i) => <div key={i} className={`whitespace-pre-wrap break-words ${DIFF_CLASS[r.op]}`}><span aria-hidden>{r.op} </span><span className="sr-only">{DIFF_NAME[r.op]}: </span>{r.text}</div>)}
     </pre>
   );
@@ -49,7 +49,7 @@ export function MdCard({ file, text, canEdit, busy, kept, onText, onSave, onDisc
   };
   return (
     <div className="grid gap-4 min-[1280px]:grid-cols-[minmax(0,1fr)_14rem]">
-      <div className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
+      <div className="flex min-w-0 flex-col gap-2 rounded-lg bg-card p-3">
         {file.reason && <p role="note" className="flex items-center gap-1 text-xs text-muted-foreground"><UI_ICON.lock aria-hidden className="size-3.5 shrink-0" />{file.reason}</p>}
         <div className="flex flex-wrap items-center gap-2">
           <div role="group" aria-label="View" className="flex gap-1">

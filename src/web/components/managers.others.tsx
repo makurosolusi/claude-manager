@@ -37,7 +37,7 @@ export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue
     <section aria-labelledby="others-h" className="flex flex-col gap-2">
       <h2 id="others-h" className="text-sm font-semibold">{t.title}</h2>
       {fail && <FailurePanel fail={fail} busy={busyId !== null} onSuspend={(id) => failed && onContinue(failed, { suspend: id })} onFork={failed && (() => onContinue(failed, { forceFork: true }))} />}
-      <ul className="divide-y rounded-lg border">
+      <ul className="flex flex-col gap-1 rounded-lg bg-card">
         {others.map((o) => {
           const act = continueOf(o);
           return (

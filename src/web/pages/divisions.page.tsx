@@ -97,7 +97,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
       </div>
       {loading && !data && (
         <div role="status" aria-busy aria-label={t.loading}className={GRID}>
-          {[0, 1, 2].map((i) => <div key={i} className="h-40 rounded-lg border bg-muted/50 motion-safe:animate-pulse" />)}
+          {[0, 1, 2].map((i) => <div key={i} className="h-40 rounded-lg bg-muted/50 motion-safe:animate-pulse" />)}
         </div>
       )}
       {error && !data && (
@@ -113,7 +113,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
               {onlyDefault && <li className="min-w-0"><NewDivisionCard onClick={() => setCreating(true)} /></li>}
             </ul>
           ) : (
-            <div className="rounded-lg border bg-card [--table-bg:var(--card)]">
+            <div className="rounded-lg bg-card [--table-bg:var(--card)]">
               <DataTable<DivisionRow>
                 label="Divisions" columns={divisionColumns()} rowKey={(r) => r.d.id} rowHref={(r) => divisionHref(r.d.id)}
                 rows={shown.map((d) => ({ d, running: rows ? runningFor(rows, d.agent) : undefined, active: active.get(d.agent) ?? null, menu: menuOf(d), live }))}

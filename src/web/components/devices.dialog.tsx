@@ -115,9 +115,9 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
       {devices === null && !error && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {devices?.length === 0 && <p className="text-sm text-muted-foreground">{t.none}</p>}
       {devices && devices.length > 0 && (
-        <ul className="divide-y rounded-md border">
+        <ul className="flex flex-col gap-1">
           {devices.map((d) => (
-            <li key={d.id} className="flex items-center justify-between gap-3 p-3">
+            <li key={d.id} className="flex items-center justify-between gap-3 rounded-md bg-foreground/[0.04] p-3">
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-sm font-medium">{d.name}</span>
                 <span className="text-xs text-muted-foreground">{t.lastSeen} <RelativeTime iso={d.lastSeenAt} clock /></span>

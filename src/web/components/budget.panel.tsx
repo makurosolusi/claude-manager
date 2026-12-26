@@ -9,7 +9,7 @@ const SAY = words({ saved: "Saved" }, { saved: "Tersimpan" });
 export function Panel({ title, hint, saved, children }: { title: string; hint?: ReactNode; saved?: boolean; children: ReactNode }) {
   const id = useId();
   return (
-    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
+    <section aria-labelledby={id} className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4">
       <div className="flex flex-col gap-0.5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 id={id} className="text-sm font-semibold">{title}</h2>

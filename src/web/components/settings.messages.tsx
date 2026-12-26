@@ -47,9 +47,9 @@ export function AuditRows({ entries }: { entries: AuditEntry[] }) {
   const actors: Record<string, string> = t.actors;
   if (!entries.length) return <EmptyState icon={UI_ICON.empty} title={t.emptyTitle} line={t.emptyLine} />;
   return (
-    <ul className="flex flex-col divide-y rounded-lg border text-sm">
+    <ul className="flex flex-col gap-1 rounded-lg bg-card text-sm">
       {entries.map((e) => (
-        <li key={e.seq} className="flex flex-wrap gap-x-3 gap-y-0.5 px-3 py-2">
+        <li key={e.seq} className="flex flex-wrap gap-x-3 gap-y-0.5 px-3 py-2 hover:bg-foreground/[0.04]">
           <span className="text-muted-foreground tabular-nums">{when(e.at)}</span>
           <span>{actors[e.actor] ?? e.actor}</span>
           <span className="font-medium">{actionText(e.action)}</span>
@@ -97,7 +97,7 @@ function StopAll({ settings, manageHint, busy, onSave }: { settings: MessageSett
   const off = busy || manageHint !== undefined;
   if (!settings.stopAll) return <Button size="sm" variant="destructive" className="self-start max-sm:min-h-11" disabled={off} onClick={() => onSave({ stopAll: true })}>{SAY().stopAll}</Button>;
   return (
-    <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+    <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
       {SAY().stopped}
       <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={off} onClick={() => onSave({ stopAll: false })}>{SAY().resume}</Button>
     </div>
@@ -127,7 +127,7 @@ export function MessagesSettingsView({ data, manageHint, busy, dataVersion, onSa
       </SettingGroup>
       <SettingGroup>
         <SettingBlock entry={entry("messages-audit")} stack>
-          <Fold title={SAY().showAudit}className="rounded-md border"><div className="p-3"><AuditTab dataVersion={dataVersion} /></div></Fold>
+          <Fold title={SAY().showAudit}className="rounded-md bg-card"><div className="p-3"><AuditTab dataVersion={dataVersion} /></div></Fold>
         </SettingBlock>
       </SettingGroup>
     </>
@@ -173,7 +173,7 @@ export function MessagesSettings({ write, dataVersion }: { write: boolean; dataV
       <PageHeader title={s.label} description={s.description} />
       {refused ? <RemoteOnly what="Messages" /> : <>
         {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">{error}<Button size="sm" variant="outline" onClick={() => void load()}>{SAY().retry}</Button></div>}
-        {manageHint && <p role="status" className="rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground">{manageHint}</p>}
+        {manageHint && <p role="status" className="rounded-md bg-foreground/[0.04] px-3 py-2 text-sm text-muted-foreground">{manageHint}</p>}
         <MessagesSettingsView data={data} manageHint={manageHint} busy={busy} dataVersion={dataVersion}
           onSave={(p) => void run(SAY().saveSettings, () => saveSettings(p))} onTurnOn={(l) => void run(SAY().turnOn,() => turnOn(l.device, l.on))} />
       </>}

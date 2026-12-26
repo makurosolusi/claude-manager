@@ -14,7 +14,7 @@ export function PrincipalThread({ now }: { now: number }) {
   }, []);
   if (principal === null) return null;
   return (
-    <section aria-label={THREAD_SAY().withName(principal)} className="flex flex-col gap-2 rounded-md border p-3">
+    <section aria-label={THREAD_SAY().withName(principal)} className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
       <h3 className="text-sm font-medium">{THREAD_SAY().withName(principal)}</h3>
       <NodeThreadView name={principal} unread={0} now={now} pager={(q) => fetchPrincipalThread(q)} peer={principal} />
     </section>

@@ -83,7 +83,7 @@ export function useMarketChange({ installed, edited, etag, onNotice, onReload }:
       body={dialog?.kind === "update" ? (
         <>
           {dialog.downgrade && (
-            <label className="mb-3 flex min-h-11 items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 text-tone-danger-fg">
+            <label className="mb-3 flex min-h-11 items-center gap-2 rounded-md bg-tone-danger-bg p-2 text-tone-danger-fg">
               <input type="checkbox" checked={olderOk} onChange={(e) => setOlderOk(e.target.checked)} />{SAY().older(dialog.preview.to, dialog.preview.from)}
             </label>
           )}

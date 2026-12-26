@@ -130,7 +130,7 @@ function Row({ r, p, now, hidePaths, divisions }: RowProps & { divisions: boolea
 
 function Card({ r, p, now, hidePaths }: RowProps) {
   return (
-    <li className="flex items-start gap-1 rounded-lg border bg-card p-3 text-card-foreground">
+    <li className="flex items-start gap-1 rounded-lg bg-card p-3 text-card-foreground">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <a href={hashHref(r.href)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><ManagerCell r={r} teams={p.teams ?? []} /></a>
         <Happening r={r} p={p} now={now} hidePaths={hidePaths} />
@@ -150,7 +150,7 @@ export function ManagerList(p: ManagerListProps) {
   const divisions = p.rows.some((r) => r.division);
   return (
     <>
-      <div className="hidden overflow-x-auto rounded-lg border bg-card md:block">
+      <div className="hidden overflow-x-auto rounded-lg bg-card md:block">
         <Table aria-label={p.caption}>
           <TableHeader>
             <TableRow>

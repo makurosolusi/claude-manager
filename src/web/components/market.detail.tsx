@@ -12,7 +12,7 @@ import { SAY } from "@/lib/market.hire.words.ts";
 /** Red banner for a revoked agent or version; the market's reason is shown as plain text. */
 export function RevokedBanner({ reason, at, what }: { reason: string; at: string; what: string }) {
   return (
-    <div role="alert" className="flex items-start gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">
+    <div role="alert" className="flex items-start gap-2 rounded-md bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">
       <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
       <div className="min-w-0">
         <p className="font-semibold">{SAY().revokedTitle(what)}</p>
@@ -40,9 +40,9 @@ const Section = ({ title, children }: { title: string; children: ReactNode }) =>
 
 /** Every tool with its risk explained; an agent that names none gets every tool, which is said plainly. */
 export function Permissions({ tools }: { tools: readonly string[] }) {
-  if (tools.length === 0) return <p role="note" className="rounded-md border border-tone-danger-border bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">{SAY().noTools}</p>;
+  if (tools.length === 0) return <p role="note" className="rounded-md bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">{SAY().noTools}</p>;
   return (
-    <ul aria-label={SAY().permissions} className="flex flex-col divide-y rounded-lg border">
+    <ul aria-label={SAY().permissions} className="flex flex-col gap-1 rounded-lg bg-foreground/[0.04]">
       {tools.map(toolRiskOf).map((t) => (
         <li key={t.name} className="flex flex-wrap items-start gap-x-3 gap-y-1 p-3 text-sm">
           <code className="min-w-28 font-mono font-medium">{t.name}</code>
@@ -61,7 +61,7 @@ export function TrustPanel({ detail, market }: { detail: DetailResponse; market:
     <div className="flex flex-col gap-0.5"><dt className="flex items-center gap-1.5 text-xs text-muted-foreground">{icon}{label}</dt><dd className="min-w-0 text-sm break-words">{value}</dd></div>
   );
   return (
-    <aside aria-label={SAY().trustPanel} className="flex flex-col gap-3 rounded-xl border bg-card p-4">
+    <aside aria-label={SAY().trustPanel} className="flex flex-col gap-3 rounded-xl bg-card p-4">
       <h2 className="flex items-center gap-2 text-sm font-semibold"><ShieldCheck aria-hidden className="size-4 text-tone-success-fg" />{SAY().signed}</h2>
       <p className="text-xs text-muted-foreground">{SAY().signedLine}</p>
       <dl className="flex flex-col gap-2.5">
@@ -98,7 +98,7 @@ function Overview({ detail }: { detail: DetailResponse }) {
 const Versions = ({ detail }: { detail: DetailResponse }) => (
   <ol aria-label="Versions" className="flex flex-col gap-2 text-sm">
     {detail.agent.versions.map((v) => (
-      <li key={v.version} className="rounded-lg border p-3">
+      <li key={v.version} className="rounded-lg bg-foreground/[0.04] p-3">
         <p className="flex flex-wrap items-center gap-2"><span className="font-semibold">v{v.version}</span><span className="text-muted-foreground">{fmtTime(v.createdAt)}</span>
           {v.version === detail.agent.latestVersion && <ToneBadge tone="info">{SAY().latest}</ToneBadge>}
           {v.yanked && <><ToneBadge tone="danger">{SAY().withdrawn}</ToneBadge><span className="text-tone-danger-fg">{v.yanked.reason}</span></>}</p>
@@ -112,7 +112,7 @@ const Reviews = ({ detail }: { detail: DetailResponse }) => !detail.reviews || d
   ? <p className="text-sm text-muted-foreground">{SAY().noReviews}</p>
   : (
       <ul aria-label="Reviews" className="flex flex-col gap-2 text-sm">{detail.reviews.items.map((r) => (
-        <li key={r.id} className="rounded-lg border p-3">
+        <li key={r.id} className="rounded-lg bg-foreground/[0.04] p-3">
           <p className="flex flex-wrap items-center gap-2"><span className="font-medium">{r.handle}</span><span aria-label={SAY().outOf(r.rating)}>{"★".repeat(Math.round(r.rating))}<span className="text-muted-foreground">{"★".repeat(5 - Math.round(r.rating))}</span></span><span className="text-xs text-muted-foreground">{fmtTime(r.createdAt)}{r.version && ` · v${r.version}`}</span></p>
           <p className="mt-1 whitespace-pre-wrap break-words">{r.body}</p>
         </li>

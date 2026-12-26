@@ -38,7 +38,7 @@ export function SpeechUsagePanel({ data }: { data: SpeechUsage | undefined }) {
   const t = SAY();
   return (
     <Panel title={t.title} action={<span className="text-xs tabular-nums text-muted-foreground">{t.total(fmtUsd(data.totalUsd))}</span>}>
-      <ul className="flex flex-col divide-y text-sm">
+      <ul className="flex flex-col gap-1 text-sm">
         {data.providers.map((p) => (
           <li key={p.id} className="flex items-center justify-between gap-3 py-2 first:pt-0 last:pb-0">
             <span className="min-w-0">

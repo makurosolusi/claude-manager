@@ -29,7 +29,7 @@ export function ManagerExistsDialog({ existing, busy, onOpen, onAnother, onCance
 export function ManagerExistsInline({ existing, busy, onOpen, onAnother }: Omit<Props, "existing" | "onCancel"> & { existing: ExistingManager }) {
   const t = SAY();
   return (
-    <div role="alert" className="flex flex-col items-start gap-2 rounded-md border border-border bg-muted/40 p-3 text-sm">
+    <div role="alert" className="flex flex-col items-start gap-2 rounded-md bg-foreground/[0.04] p-3 text-sm">
       <p>{t.body(existing.label)}</p>
       <div className="flex flex-wrap gap-2">
         <Button type="button" size="sm" disabled={busy} onClick={onOpen} className="min-h-11 sm:min-h-0">{t.open(existing.label)}</Button>

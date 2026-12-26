@@ -147,7 +147,7 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
       for (i += 2; i < lines.length && lines[i]!.includes("|") && lines[i]!.trim(); i++) rows.push(cells(lines[i]!));
       out.push(
         // The fade is the sign that a wide table goes on; its scroll bar stays, for a mouse.
-        <div key={out.length} className="max-w-full rounded-md border">
+        <div key={out.length} className="max-w-full rounded-md bg-foreground/[0.04]">
           <FullPathContext.Provider value><ScrollFade className="[scrollbar-width:auto] [&::-webkit-scrollbar]:block"><table className="w-full border-collapse text-sm">
             <thead className="bg-muted/60"><tr>{head.map((c, j) => <th key={j} className="border-b px-3 py-1.5 text-left font-semibold">{renderInline(c, 0, links)}</th>)}</tr></thead>
             <tbody>{rows.map((r, j) => <tr key={j} className="border-b last:border-0">{head.map((_, k) => <td key={k} className="px-3 py-1.5 align-top">{renderInline(r[k] ?? "", 0, links)}</td>)}</tr>)}</tbody>
@@ -197,5 +197,5 @@ export const Markdown = ({ text, links = true, jump }: { text: string; links?: b
 
 /** Rendered view of a markdown text; scrollable, so the outline can scroll it to a heading. */
 export function Preview({ text, id }: { text: string; id?: string }) {
-  return <div id={id} aria-label={SAY().preview} className="flex max-h-[32rem] min-h-64 flex-col gap-2 overflow-auto rounded-md border p-3 text-sm break-words"><Markdown text={text} /></div>;
+  return <div id={id} aria-label={SAY().preview} className="flex max-h-[32rem] min-h-64 flex-col gap-2 overflow-auto rounded-md bg-foreground/[0.04] p-3 text-sm break-words"><Markdown text={text} /></div>;
 }

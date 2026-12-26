@@ -17,7 +17,7 @@ export function failureOf(err: unknown): Failure {
 
 export function FailurePanel({ fail, busy, onSuspend, onFork }: { fail: Failure; busy: boolean; onSuspend: (id: string) => void; onFork?: () => void }) {
   return (
-    <div role="alert" className="flex flex-col items-start gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">
+    <div role="alert" className="flex flex-col items-start gap-2 rounded-md bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">
       <p>{fail.text}</p>
       {fail.cap && fail.idleId && (
         <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => onSuspend(fail.idleId!)} className="min-h-11 sm:min-h-0">

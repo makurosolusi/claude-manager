@@ -86,14 +86,14 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
           <textarea className={`${FIELD} min-h-16 py-1.5`} value={d.notes} maxLength={NOTES_MAX} onChange={(e) => set({ notes: e.target.value })} />
         </label>
       </form>
-      <details className="mt-3 rounded-md border">
+      <details className="mt-3 rounded-md bg-foreground/[0.04]">
         <summary className={`min-h-11 cursor-pointer px-3 py-3 text-[13px] text-muted-foreground ${FOCUS}`}>{t.byHand}</summary>
         <div className="px-3 pb-3">
           <ProtectionCells policy={{ rows: withCells(policy.rows, d.overrides), config: { enabled: true, scope: "user", protect: policy.config?.protect ?? "off", overrides: d.overrides }, can_apply: true }}
             writable busy={busy} onSave={(overrides) => set({ overrides })} />
         </div>
       </details>
-      <div aria-live="polite" className="mt-3 rounded-md border p-3 text-xs">
+      <div aria-live="polite" className="mt-3 rounded-md bg-foreground/[0.04] p-3 text-xs">
         <p className="font-medium">{t.does}</p>
         <ul className="mt-1 flex flex-col gap-0.5">{previewText(d).map((l) => <li key={l}>{l}</li>)}</ul>
       </div>

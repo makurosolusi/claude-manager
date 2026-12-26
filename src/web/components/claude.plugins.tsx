@@ -28,7 +28,7 @@ export function BuiltinPlugins({ rows, items }: { rows: PluginsView["installed"]
   if (!rows.length) return null;
   const t = PLUGIN_SAY();
   return (
-    <details className="min-w-0 rounded-md border p-3">
+    <details className="min-w-0 rounded-md bg-foreground/[0.04] p-3">
       <summary className="flex min-h-11 cursor-pointer flex-wrap items-center gap-x-2 text-sm md:min-h-0">
         <span className="font-medium">{builtinTitle(rows.length)}</span>
         <span className="text-xs text-muted-foreground">{t.builtinNote}</span>

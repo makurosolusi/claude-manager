@@ -19,7 +19,7 @@ import { REPLIES_SAY, useVoiceReplies, VOICE_KEY_HREF } from "@/lib/voice.replie
 /** Notes that only say voice was never set up: one calm line takes their place. */
 const NOT_SET_UP: ReadonlySet<string> = new Set([CONV_SAY.noKeys, CONV_SAY.noListenKey, CONV_SAY.noSpeakKey, MIC_SAY.noKey]);
 const LINK = "underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
-const CHIP = "max-w-44 truncate rounded-full max-sm:max-w-24 border px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground";
+const CHIP = "max-w-44 truncate rounded-full max-sm:max-w-24 bg-foreground/[0.06] px-2 py-0.5 text-xs whitespace-nowrap text-muted-foreground";
 
 const SAY = words(
   {
@@ -143,7 +143,7 @@ export function VoiceButton({ managerId, canConverse, canSwitch, working, send, 
       {conv.state === "paused" && <ResumeButton onResume={conv.resume} />}
       {conv.resumable && (
         <button type="button" title={CONV_BUTTON_SAY().resumeTip} disabled={micBusy} onClick={conv.start}
-          className={`${SELECTED} rounded-full border px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{CONV_BUTTON_SAY().resume}</button>
+          className={`${SELECTED} rounded-full px-2 py-0.5 text-xs whitespace-nowrap hover:opacity-90 max-sm:min-h-11`}>{CONV_BUTTON_SAY().resume}</button>
       )}
       <span className="inline-flex items-center">
         {on ? (
