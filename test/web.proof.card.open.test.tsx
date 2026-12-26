@@ -98,6 +98,13 @@ test("when both pictures are gone one line says so, with no boxes and no retry",
   expect(inBox("BUTTON")).toHaveLength(0);
 });
 
+test("a video that is gone with its still says so in one line", async () => {
+  missing = true;
+  await draw({ ...video, poster: "/p.webp", ms: 4200 });
+  expect(box.textContent).toBe("The video is no longer on this computer.Run");
+  expect(inBox("BUTTON")).toHaveLength(0);
+});
+
 test("when one picture is gone only its box says so", async () => {
   gone = ["/b.webp"];
   await draw(picture);

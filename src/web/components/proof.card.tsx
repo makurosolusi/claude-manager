@@ -112,7 +112,18 @@ function Video({ after, poster, ms, near }: { after: ProofFile; poster?: string;
   const [loaded, retry] = useProofFile(asked ? after.file : undefined);
   const name = named(SAY().video, after.at);
   const stillUrl = still.state === "ready" ? still.url : undefined;
-  if (loaded.state === "gone") return <GoneLine>{SAY().videoGone}</GoneLine>;
+  const [vanished, setVanished] = useState(false);
+  // A still that is gone usually means the video is too: one byte of it answers that without a download.
+  useEffect(() => {
+    if (still.state !== "gone") return;
+    let live = true;
+    authedFetch(serveUrl(after.file), { headers: { Range: "bytes=0-0" } }).then(
+      (res) => { if (live && res.status === 404) setVanished(true); },
+      (err: unknown) => console.warn(`proof: could not check ${after.file}: ${(err as Error).message}`),
+    );
+    return () => { live = false; };
+  }, [still.state, after.file]);
+  if (vanished || loaded.state === "gone") return <GoneLine>{SAY().videoGone}</GoneLine>;
   return (
     <div className="flex flex-col gap-1">
       <Label label={SAY().video} at={after.at} />
