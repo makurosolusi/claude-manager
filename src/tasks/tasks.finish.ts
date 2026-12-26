@@ -7,7 +7,7 @@ import { completeGuard, type GuardFail, type GuardRun } from "./tasks.machine.ts
 import { heldSql } from "./tasks.decide.ts";
 import { statusNote } from "./tasks.owner.ts";
 import { answerIn, changeInMain, countedFiles, lastSaid, projectFiles, readTurns, type Turn } from "./tasks.proof.ts";
-import { applyStep, getTask, runsOf, subtasksOf } from "./tasks.store.ts";
+import { applyStep, getTask, runsOf, subtasksOf, WITH } from "./tasks.store.ts";
 import { guardRuns, isOwnerRequest, settleOutcomes, type SyncCtx } from "./tasks.sync.ts";
 import { HOST_FILER } from "./tasks.autofile.ts";
 import { RENAMED } from "./tasks.inbox.ts";
@@ -54,7 +54,7 @@ const HIS = "(by LIKE 'owner:%' OR by LIKE 'telegram:%')";
  * SQL: he said it is not finished, by any move of his but to done or cancelled, a comment, or a message of his that the manager merged
  * into it (`fileRows` in tasks.inbox.ts writes that `why`). Taking back his own close says nothing about the work.
  */
-const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS} AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') NOT IN ('decide:later','decide:keep','decide:continue') AND COALESCE(ref, '') NOT LIKE 'decide:undo%') OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
+const SENT_BACK = `((kind = 'status' AND new NOT IN ('done','cancelled') AND ${HIS} AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') NOT LIKE '${WITH}%' AND COALESCE(ref, '') NOT IN ('decide:later','decide:keep','decide:continue') AND COALESCE(ref, '') NOT LIKE 'decide:undo%') OR (kind = 'comment' AND (${HIS} OR why = 'owner request merged')))`;
 
 /** Why a request is not proven; `not looked` = the check itself broke. */
 type Unproven = GuardFail | "a step without a run" | "the last report is not a finished one" | "no change in the main branch yet" | "no answer in the chat yet" | "not looked";
@@ -164,7 +164,7 @@ export function startFinish(s: SyncCtx): Finish {
     const asked = waitsOnAnswer(db, ids, [...chats], s.now() - ASK_QUIET_MS);
     return {
       t, steps: family.slice(1), runs,
-      moved: Math.max(num(`SELECT MAX(at) AS n FROM task_history WHERE kind <> 'held' AND COALESCE(ref, '') NOT LIKE '${ASKED}%' AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') <> '${RENAMED}' AND task_id IN (${marks(ids.length)})`, ...ids) ?? t.updatedAt, ...flat.map((r) => Math.max(r.startedAt, r.endedAt ?? 0))),
+      moved: Math.max(num(`SELECT MAX(at) AS n FROM task_history WHERE kind <> 'held' AND COALESCE(ref, '') NOT LIKE '${ASKED}%' AND COALESCE(ref, '') NOT LIKE '${TAKEN_BACK}%' AND COALESCE(ref, '') NOT LIKE '${WITH}%' AND COALESCE(ref, '') <> '${RENAMED}' AND task_id IN (${marks(ids.length)})`, ...ids) ?? t.updatedAt, ...flat.map((r) => Math.max(r.startedAt, r.endedAt ?? 0))),
       held: asked || flat.some((r) => r.endedAt === null) || family.some((x) => isOpen(x.status) && x.assigneeName === "owner") || [...chats].some((c) => s.host.workNow?.(c).working === true),
       takenBackAt: num(`SELECT MAX(at) AS n FROM task_history WHERE task_id = ? AND ref LIKE '${TAKEN_BACK}%'`, t.id) ?? 0,
       unread: num(`SELECT 1 AS n FROM task_inbox WHERE manager_id IN (${marks(chats.size)}) AND (state = 'open' OR filed_by = '${HOST_FILER}') AND at > ? LIMIT 1`, ...chats, s.now() - UNREAD_MS) !== null,
@@ -398,7 +398,7 @@ export function startFinish(s: SyncCtx): Finish {
     if (s.now() - rows[0]!.at > FINISH_UNDO_MS) throw conflict("Undo is over after 24 hours; move the request on the Tasks page");
     const tasks = db.transaction(() => rows.flatMap((r) => {
       const t = getTask(db, r.taskId)!;
-      const back = { status: r.old, why: whyBefore(r), history: [{ kind: "status" as const, field: "status", old: "done", new: r.old, why: "closing undone", ...(r.ref.startsWith(ASKED) ? { ref: TAKEN_BACK + batch } : {}) }] };
+      const back = { status: r.old, why: whyBefore(r), undo: true, history: [{ kind: "status" as const, field: "status", old: "done", new: r.old, why: "closing undone", ...(r.ref.startsWith(ASKED) ? { ref: TAKEN_BACK + batch } : {}) }] };
       return r.latest === r.id && t.status === "done" && applyStep(db, t, back, by, s.now()) ? [getTask(db, t.id)!] : [];
     })).immediate();
     if (!tasks.length) throw conflict("already undone or moved on");

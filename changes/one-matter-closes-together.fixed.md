@@ -1,0 +1,1 @@
+When a request closes, the steps of it that waited on you close too, Undo brings them back, and "Needs you" lists each matter once; tell the manager there that something is settled and it closes that item.

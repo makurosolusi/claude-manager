@@ -16,7 +16,8 @@ import { listReview } from "../peers/peers.review.ts";
 import { readRequests } from "../policy/policy.requests.store.ts";
 import { BY_RE, type Finish, type FinishAsk } from "../tasks/tasks.finish.ts";
 import { openQuestions } from "../tasks/questions.store.ts";
-import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import { requestOf } from "../tasks/tasks.store.ts";
+import { isOpen, OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import { browserName, needsYouReason } from "../web/lib/browser.view.ts";
 import { storedAsks } from "./needs.ask.host.ts";
 import { buildNeeds, DISMISSED, PUT_OFF, type NeedsSources } from "./needs.build.ts";
@@ -165,6 +166,19 @@ export function startNeeds(d: NeedsDeps): Needs {
     WHERE assignee_name = 'owner' AND status IN (${marks(OPEN_STATUSES.length)})
       AND NOT EXISTS (SELECT 1 FROM owner_questions q WHERE q.task_id = t.id AND (q.state = 'open' OR (q.state = 'answered' AND q.closed_at >= t.updated_at)))`).all(...OPEN_STATUSES);
 
+  /** One matter is one item: a step left over from a closed request is gone, and a request is left out while a step of it is listed (`shown`). */
+  function matters(tasks: Database, put: ReadonlyMap<string, number>): { parked: NeedsSources["parked"]; shown: ReadonlySet<number> } {
+    const shown = new Set<number>();
+    const all = parked(tasks).filter((p) => {
+      const request = requestOf(tasks, p.id);
+      if (!request || request.id === p.id) return true;
+      if (!isOpen(request.status)) return false;
+      if (put.get(`task:${p.id}`) !== DISMISSED) shown.add(request.id); // a dismissed step is not seen, so its request must be
+      return true;
+    });
+    return { parked: all.filter((p) => !shown.has(p.id)), shown };
+  }
+
   const snoozes = (): Map<string, number> => new Map(db ? db.query<{ key: string; until: number }, []>("SELECT key, until FROM needs_snooze").all().map((r) => [r.key, r.until]) : []);
 
   async function view(): Promise<NeedsView> {
@@ -178,17 +192,19 @@ export function startNeeds(d: NeedsDeps): Needs {
       if (!state) partial.add("crash").add("budget");
       return state ? [{ id: m.id, view: state, resumes: epoch(m.resumeAt ?? "") > t }] : [];
     });
+    const put = await read("question", partial, new Map<string, number>(), snoozes);
+    const steps = await read("question", partial, { parked: [], shown: new Set<number>() }, () => (db ? matters(db, put) : noDb()));
     return buildNeeds({
       approvals: await read("approval", partial, [], d.approvals),
       requests: await read("approval", partial, [], () => readRequests().filter((r) => r.status === "pending")),
       questions: await read("question", partial, [], () => (db ? managers.flatMap((m) => openQuestions(db, m.id)) : noDb())),
-      parked: await read("question", partial, [], () => (db ? parked(db) : noDb())),
+      parked: steps.parked,
       chats, ...slow!,
-      finished: await read("finished", partial, [], () => stillOpen(slow!.finished)),
+      finished: await read("finished", partial, [], () => stillOpen(slow!.finished).filter((f) => !steps.shown.has(f.id))),
       closed: await read("finished", partial, [], () => d.finish.closed()),
       asks: await read("question", partial, [], () => (db ? storedAsks(db) : noDb())),
       partial: [...partial],
-    },await read("question", partial, new Map<string, number>(), snoozes), t);
+    }, put, t);
   }
 
   function changed(managerIds: readonly string[]): void {
