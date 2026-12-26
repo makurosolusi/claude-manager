@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { SessionDetail } from "../../server/dashboard.types.ts";
 import type { DivisionsResponse, DivisionView, PoolAgent } from "../../server/divisions.types.ts";
 import type { WorkerStatus, WorkerView } from "../../host/workers.types.ts";
-import { getJson, isNotFound } from "./api.client.ts";
+import { getJson, isNotFound, useApi } from "./api.client.ts";
 import { modelChip } from "./divisions.team.ts";
 import { jobOf } from "./divisions.view.ts";
 import { botName } from "./bot.persona.ts";
@@ -134,14 +134,9 @@ export function startSpendPoll(sessionId: string, onDetail: (d: SessionDetail) =
 
 /** The divisions snapshot and this chat's synced session detail (spend per bot); the detail is polled while the page is visible. */
 export function useTeamData(sessionId: string | undefined, enabled: boolean): { divisions?: DivisionsResponse; spend: ReturnType<typeof spendByType> } {
-  const [divisions, setDivisions] = useState<DivisionsResponse>();
+  const { data: divisions, error } = useApi<DivisionsResponse>(enabled ? "/api/divisions" : null);
   const [detail, setDetail] = useState<SessionDetail>();
-  useEffect(() => {
-    if (!enabled) return;
-    let alive = true;
-    getJson<DivisionsResponse>("/api/divisions").then((d) => alive && setDivisions(d), (e: unknown) => console.warn(`team unavailable: ${(e as Error).message}`));
-    return () => { alive = false; };
-  }, [enabled]);
+  useEffect(() => { if (error) console.warn(`team unavailable: ${error.message}`); }, [error]);
   useEffect(() => {
     if (!enabled || !sessionId) return;
     return startSpendPoll(sessionId, setDetail);
