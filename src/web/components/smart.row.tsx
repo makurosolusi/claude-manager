@@ -2,6 +2,7 @@
 // was asked and the actions, each always in the same place. It knows nothing of requests or tasks.
 import type { ReactNode } from "react";
 import { Clock3, type LucideIcon } from "lucide-react";
+import { StateBadge, type StateMotion } from "@/components/state.badge.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
@@ -15,8 +16,8 @@ interface SmartRowProps {
   sub?: ReactNode;
   /** The fixed slot; `label` says it in words. */
   still?: SmartTime & { label: string; tone: ToneKey };
-  /** `quiet`: muted text, only the icon keeps the tone (tinted text can read as a link). */
-  sentence: { text: string; tone: ToneKey; Icon: LucideIcon; quiet?: boolean };
+  /** Tone, icon and motion go to the badge before the name. `quiet`: muted text (tinted text can read as a link). */
+  sentence: { text: string; tone: ToneKey; Icon: LucideIcon; motion?: StateMotion; quiet?: boolean };
   /** Only for more than one step. */
   progress?: { done: number; total: number; text: string };
   asked?: SmartTime;
@@ -33,17 +34,24 @@ const Stamp = ({ at, full, children }: { at: number; full: string; children: Rea
   <time dateTime={new Date(at).toISOString()} title={full}>{children}</time>
 );
 
+/** The line between rows of a list: it starts at the text column (the badge and its gap), not under the badge. */
+export const ROW_RULE = "relative not-first:before:absolute not-first:before:top-0 not-first:before:right-1 not-first:before:left-10 not-first:before:h-px not-first:before:bg-border";
+
+/** A first action without a border (Ask, "⋯") is pulled out by its padding, so what is seen starts under the name. */
+const AT_TEXT = "[&>div>span:first-child]:-ml-1.5 @[54rem]:[&>div>span:first-child]:ml-0";
+
 /**
  * Wide only from 54rem, where the name keeps about 20rem: ages in fixed columns at the right so they line up, the sentence under all of
  * them, and no progress column in a row without progress. Stacked below that.
  */
 export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, href, actions, lone }: SmartRowProps) {
-  const { Icon } = sentence;
   // Keeps the lower lines clear of the corner button.
   const clear = lone && "max-sm:pr-11";
   const body = (
     <>
-      <span aria-hidden className={cn("col-start-1 col-end-2 row-start-1 row-end-5 w-0.5 self-stretch rounded-full @[54rem]:row-end-3", TONE_CLASSES[sentence.tone].dot)} />
+      <span className="col-start-1 row-start-1 row-end-3 mt-0.5 flex self-start">
+        <StateBadge tone={sentence.tone} Icon={sentence.Icon} motion={sentence.motion} />
+      </span>
       <span className="col-start-2 row-start-1 flex min-w-0 flex-col">
         <span title={name} className="line-clamp-2 text-sm font-medium break-words">{name}</span>
         {sub && <span className="truncate text-xs text-muted-foreground">{sub}</span>}
@@ -60,13 +68,12 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
           </Stamp>
         )}
       </span>
-      <span title={sentence.text} className={cn("col-start-2 col-end-4 flex min-w-0 items-start gap-1 text-xs @[54rem]:col-end-6 @[54rem]:row-start-2", sentence.tone === "neutral" || sentence.quiet ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text, clear)}>
-        <Icon aria-hidden className={cn("mt-0.5 size-3 shrink-0", sentence.quiet && TONE_CLASSES[sentence.tone].text)} />
+      <span title={sentence.text} className={cn("col-start-2 col-end-4 flex min-w-0 text-xs @[54rem]:col-end-6 @[54rem]:row-start-2", sentence.tone === "neutral" || sentence.quiet ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text, clear)}>
         <span className="line-clamp-2 min-w-0 break-words">{sentence.text}</span>
       </span>
       {progress && (
         <span className={cn("col-start-2 col-end-4 flex min-w-0 flex-wrap items-center gap-1.5 text-xs text-muted-foreground tabular-nums @[54rem]:col-start-3 @[54rem]:row-start-1", clear)}>
-          <span aria-hidden className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted"><span className="block h-full bg-primary" style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></span>
+          <span aria-hidden className="h-1.5 w-16 shrink-0 overflow-hidden rounded-full bg-muted"><span className={cn("block h-full", TONE_CLASSES[sentence.tone].dot)} style={{ width: `${Math.round((progress.done / progress.total) * 100)}%` }} /></span>
           {progress.text}
         </span>
       )}
@@ -86,7 +93,7 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
         ? <a href={href} className={cn(box, "hover:bg-surface-hover", FOCUS)}>{body}</a>
         : <div className={box}>{body}</div>}
       {/* A form opened from the menu needs the full line again. */}
-      {actions && <div className={cn("flex min-w-0 px-2 pb-1 @[54rem]:w-44 @[54rem]:shrink-0 @[54rem]:justify-end @[54rem]:pb-0 @[60rem]:w-60", lone && "max-sm:not-has-[form]:absolute max-sm:not-has-[form]:right-0 max-sm:not-has-[form]:bottom-0 max-sm:not-has-[form]:pb-0 max-sm:[&>div]:py-0")}>{actions}</div>}
+      {actions && <div className={cn("flex min-w-0 pr-2 pb-1 pl-10 has-[form]:pl-2 @[54rem]:w-44 @[54rem]:shrink-0 @[54rem]:justify-end @[54rem]:pb-0 @[54rem]:pl-2 @[60rem]:w-60", AT_TEXT, lone && "max-sm:not-has-[form]:absolute max-sm:not-has-[form]:right-0 max-sm:not-has-[form]:bottom-0 max-sm:not-has-[form]:pb-0 max-sm:not-has-[form]:pl-0 max-sm:[&>div]:py-0")}>{actions}</div>}
     </div>
   );
 }

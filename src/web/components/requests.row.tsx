@@ -1,11 +1,13 @@
 import { createContext, useContext } from "react";
-import { CalendarClock, CircleAlert, CircleCheck, CircleSlash, Eye, Hourglass, Loader, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ban, CalendarClock, Check, CircleAlert, ClockAlert, Eye, Hammer, Hourglass, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { RequestActions, type NobodyAct, type Notice } from "@/components/requests.actions.tsx";
-import { SmartRow } from "@/components/smart.row.tsx";
+import { ROW_RULE, SmartRow } from "@/components/smart.row.tsx";
+import type { StateMotion } from "@/components/state.badge.tsx";
+import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
-import { mainAction, saidOf, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
+import { mainAction, saidOf, sectionOf, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
 import { taskVerdict } from "@/lib/tasks.verdict.ts";
 import type { Task } from "../../tasks/tasks.types.ts";
 import { addedText, askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
@@ -39,10 +41,11 @@ export interface RowContext {
 /** The keys of the rows that have a window: a message not filed yet has none. */
 export const keysOf = (rows: readonly (RequestRow | null)[]): string[] => rows.flatMap((r) => (r && r.id !== null ? [r.key] : []));
 
-const SENTENCE: Record<Sentence, [ToneKey, LucideIcon]> = {
-  waiting: ["warning", MessageCircleWarning], stuck: ["danger", TriangleAlert], working: ["info", Loader], still: ["warning", CircleAlert],
-  checking: ["info", Eye], turn: ["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
-  kept: ["neutral", CalendarClock], done: ["success", CircleCheck], cancelled: ["neutral", CircleSlash],
+/** Tone, icon and motion of each state; the tone is that of the filter the row is counted under. */
+export const SENTENCE: Record<Sentence, [ToneKey, LucideIcon, StateMotion?]> = {
+  waiting: ["warning", MessageCircleWarning, "nudge"], stuck: ["danger", TriangleAlert], working: ["info", Hammer, "work"], still: ["danger", ClockAlert],
+  checking: ["success", Eye], turn: ["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
+  kept: ["neutral", CalendarClock], done: ["success", Check], cancelled: ["neutral", Ban],
 };
 
 /** The button for a request nobody was told about, where the page can tell there is one to offer. */
@@ -59,13 +62,15 @@ function nobodyText(row: RequestRow, kind: Sentence, now: number): string | null
 export function rowFacts(row: RequestRow, now: number, hidePaths: boolean | undefined, journeys?: readonly Journey[]) {
   const t = REQUEST_WORDS();
   const kind = sentenceOf(row, now);
-  const [tone, Icon] = SENTENCE[kind];
+  const [look, Icon, motion] = SENTENCE[kind];
+  // A row paused for days is counted as lying, so its colour says so too.
+  const tone = sectionOf(row, now) === "lying" ? "danger" : look;
   const nobody = nobodyText(row, kind, now);
   const left = row.state === "working" ? etaText(journeys?.find((j) => j.requestId === row.id)?.eta ?? null) : null;
   return {
     name: taskText(rowName(row.title, row.label ?? undefined), hidePaths),
     nobody,
-    sentence: nobody ? { text: nobody, tone: "warning" as const, Icon: CircleAlert } : { text: taskText(sentenceText(row, kind), hidePaths), tone, Icon },
+    sentence: nobody ? { text: nobody, tone: "warning" as const, Icon: CircleAlert } : { text: taskText(sentenceText(row, kind), hidePaths), tone, Icon, motion },
     still: stillOf(row, now),
     steps: row.total > 1 ? (left ? `${t.stepsOf(row.done, row.total)} · ${left}` : t.stepsOf(row.done, row.total)) : undefined,
   };
@@ -85,7 +90,7 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
   // A still-time that only repeats the age in "Asked … ago" stays in the label and title.
   const twice = !added && still?.kind === "still" && spanText(still.ms) === spanText(ctx.now - row.askedAt);
   return (
-    <li data-row={row.key} className="flex min-w-0 flex-col border-t first:border-t-0">
+    <li data-row={row.key} className={cn("flex min-w-0 flex-col", ROW_RULE)}>
       <SmartRow
         name={name}
         sub={row.place?.name}
