@@ -29,6 +29,9 @@ export function seedManagers(entries: Entry[]): Entry[] {
 /** The newest list read; before the first one after a reload, the list kept from the last visit. */
 export const rememberedManagers = (): ManagersList | undefined => remembered;
 
+/** A list a page read on its own and shows: a return starts with it. */
+export const keepManagers = (list: ManagersList): void => { remembered = list; };
+
 /** The list as it is now: always a request, which the next poll may use too. */
 export function readManagers(read: () => Promise<ManagersList> = listManagers): Promise<ManagersList> {
   const seq = ++sent;

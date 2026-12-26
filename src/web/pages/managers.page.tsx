@@ -9,6 +9,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { HomeSeen, useHomeDetail } from "@/lib/home.workers.ts";
 import { shouldAutoStart, startHostThen } from "@/lib/host.autostart.ts";
 import { dismissHostWarning, ManagersApiError, startHost } from "@/lib/managers.client.ts";
+import { keepManagers } from "@/lib/managers.list.shared.ts";
 import { sortManagers } from "@/lib/managers.list.ts";
 import { useManagersLive } from "@/lib/managers.live.ts";
 import type { PageProps } from "@/lib/page.props.ts";
@@ -21,6 +22,7 @@ const open = (id: string) => { location.hash = hashHref(`/managers/${encodeURICo
 export function ManagersPage({ since, range }: PageProps) {
   const socket = useManagersSocket();
   const live = useManagersLive(socket);
+  useEffect(() => { if (live.read && live.data) keepManagers(live.data); }, [live.read, live.data]);
   // Workers of every running host manager, refetched on its events: the faces in rows, the summary and the peek.
   const up = sortManagers(live.data?.managers ?? []).filter((m) => m.status !== "suspended" && m.status !== "exited");
   const detail = useHomeDetail(socket, up, { workersOnly: true });
