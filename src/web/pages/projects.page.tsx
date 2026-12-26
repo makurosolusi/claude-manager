@@ -80,6 +80,7 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
   const tempCount = useMemo(() => items?.filter(isAside).length ?? 0, [items]);
   const real = useMemo(() => items?.filter((r) => !isAside(r)), [items]);
   const rows = showTemp ? items : real;
+  const aside = useMemo(() => (showTemp ? undefined : { count: tempCount, cost: items?.filter(isAside).reduce((a, r) => a + r.cost_usd, 0) ?? 0 }), [items, showTemp, tempCount]);
   const home = useMemo(() => homeOf(items ?? []), [items]);
   const paths = useMemo(() => items?.map((r) => r.project) ?? [], [items]);
   const flow = useHiddenFlow({ projects: paths, home, tick: dataVersion + retry, onWritten: () => { setWrites((n) => n + 1); selection.clear(); } });
@@ -171,7 +172,8 @@ export function ProjectsPage({ since, range, dataVersion, params }: PageProps) {
       {!mode.hidden && (
         <ProjectsSummaryStrip summary={error ? undefined : summary} period={periodLabel(range)} poorCache={poorCache}
           liveOn={(state.filters.status ?? []).join() === "live"} costOn={state.sort === "cost"} poorOn={(state.filters.cache ?? []).join() === "poor"}
-          onLive={() => toggleFilter("status", "live")} onCost={() => view.go({ sort: "cost", dir: "desc" })} onTop={(p) => { location.hash = openHref(p).slice(1); }} onPoor={() => toggleFilter("cache", "poor")} />
+          onLive={() => toggleFilter("status", "live")} onCost={() => view.go({ sort: "cost", dir: "desc" })} onTop={(p) => { location.hash = openHref(p).slice(1); }} onPoor={() => toggleFilter("cache", "poor")}
+          aside={error ? undefined : aside} onShowAside={() => onMode({ temp: true })} />
       )}
       <ProjectsModeBar mode={mode} onMode={onMode} sort={state.sort} onSort={(sort, dir) => view.go({ sort, dir })} tempCount={tempCount} hiddenCount={data?.hidden_count} status={status}
         onExpandAll={mode.view === "tree" ? exp.expandAll : undefined} onCollapseAll={mode.view === "tree" ? exp.collapseAll : undefined} />

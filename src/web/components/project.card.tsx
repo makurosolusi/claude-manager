@@ -39,9 +39,10 @@ export const cacheExplainer = (): string => SAY().explain(fmtPct(CACHE_GOOD), fm
 
 /** Cache-hit ratio as a small badge with an explainer; red when poor. */
 export function CacheBadge({ ratio }: { ratio: number }) {
+  const tone = cacheLevel(ratio);
   return (
     <Tooltip content={cacheExplainer()} focusable side="top">
-      <ToneBadge tone={cacheLevel(ratio)}><span className="sr-only">{SAY().cacheHit}</span><span aria-hidden>Cache </span>{fmtPct(ratio)}</ToneBadge>
+      <ToneBadge tone={tone === "success" ? "neutral" : tone}><span className="sr-only">{SAY().cacheHit}</span><span aria-hidden>Cache </span>{fmtPct(ratio)}</ToneBadge>
     </Tooltip>
   );
 }
