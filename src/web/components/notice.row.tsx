@@ -26,7 +26,7 @@ export function NoticeDetails({ group, full = false }: { group: NoticeGroup; ful
   const f = t.field;
   const role = whoOf(r).role;
   return (
-    <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3 text-sm">
+    <div className="flex flex-col gap-3 rounded-md bg-foreground/[0.04] p-3 text-sm">
       {full && (
         <span className="flex flex-wrap items-center gap-1.5">
           <Badges group={group} />

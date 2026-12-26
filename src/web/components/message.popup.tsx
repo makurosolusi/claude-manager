@@ -92,7 +92,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
       className={cn("pointer-events-auto flex w-full min-w-0 flex-col gap-2 rounded-xl border bg-card p-3 text-sm text-card-foreground shadow-lg", "motion-safe:transition motion-safe:duration-200 motion-safe:starting:-translate-y-3 motion-safe:starting:opacity-0", needs && "border-2 border-tone-warning")}>
       <header className="flex items-start gap-2">
         {animalOf(d.animal) ? <ManagerAvatar animal={d.animal} call={d.name} size={36} />
-          : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted font-semibold text-muted-foreground">{d.name.charAt(0).toUpperCase()}</span>}
+          : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted font-semibold text-muted-foreground">{d.name.charAt(0).toUpperCase()}</span>}
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold [overflow-wrap:anywhere]">{title}</h2>
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
@@ -124,7 +124,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
       )}
       {p.error && <p role="alert" className="text-xs text-tone-danger-fg">{p.error}</p>}
       {p.offer && !p.done && (
-        <p className="flex flex-wrap items-center gap-x-2 border-t pt-2 text-xs text-muted-foreground">
+        <p className="flex flex-wrap items-center gap-x-2 pt-2 text-xs text-muted-foreground">
           {p.offer.note ?? OFFER_LINE}
           {p.offer.onAsk && <Button type="button" size="sm" variant="link" className="min-h-11 px-0 sm:min-h-6" onClick={p.offer.onAsk}>Turn on</Button>}
         </p>

@@ -35,7 +35,7 @@ export function StatusPill({ status, pending, variant = "pill", mark = true, cla
   // `act: null`: not a robot's activity (the owner's own browser, the engine), so a plain dot.
   const own = typeof status === "string" ? undefined : status.act;
   return (
-    <span className={cn("inline-flex w-fit items-center gap-1.5 text-sm font-medium whitespace-nowrap", variant === "pill" && cn("h-6 rounded-full border px-2 text-xs", TONE_CLASSES[s.tone].badge), className)}>
+    <span className={cn("inline-flex w-fit items-center gap-1.5 text-sm font-medium whitespace-nowrap", variant === "pill" && cn("h-6 rounded-full px-2 text-xs", TONE_CLASSES[s.tone].badge), className)}>
       {mark && (own === null
         ? <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[s.tone].dot)} />
         : <ActMark act={own ?? actOfStatus(status)} size={12} />)}

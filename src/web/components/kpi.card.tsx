@@ -93,7 +93,7 @@ export interface StatStripProps {
   empty?: string;
 }
 
-const CELL = "relative -mt-px -ml-px flex min-w-0 items-start gap-2 border-t border-l p-2.5 text-left sm:p-3";
+const CELL = "relative flex min-w-0 items-start gap-2 p-2.5 text-left sm:p-3";
 const PRESSABLE = "cursor-pointer outline-hidden hover:bg-surface-hover/40 active:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 disabled:cursor-default disabled:hover:bg-transparent";
 
 function Tile({ s }: { s: StatItem }) {
@@ -117,16 +117,16 @@ function Tile({ s }: { s: StatItem }) {
 }
 
 /**
- * The one fact tile: a compact row of stats (one bordered strip, cells split by rules).
+ * The one fact tile: a compact row of stats (one card strip, cells split by space).
  * Phones show 2 per row; a strip with period changes is one swipeable row instead, so the list under it stays on the first screen.
  */
 export function StatStrip({ items, label, empty }: StatStripProps) {
-  if (empty) return <section aria-label={label}><p className="rounded-lg border bg-card p-3 text-sm text-muted-foreground shadow-raised">{empty}</p></section>;
+  if (empty) return <section aria-label={label}><p className="rounded-lg bg-card p-3 text-sm text-muted-foreground shadow-raised">{empty}</p></section>;
   const swipe = items.some((s) => s.delta);
   const wide = swipe || items.some((s) => s.extra);
   return (
     // `relative` (strip and tile) keeps the change's absolute sr-only text inside the swiping row; without it the whole page scrolls sideways.
-    <section aria-label={label} className={cn("relative grid grid-cols-2 overflow-hidden rounded-lg border bg-card shadow-raised",
+    <section aria-label={label} className={cn("relative grid grid-cols-2 overflow-hidden rounded-lg bg-card shadow-raised",
       wide ? "sm:max-lg:grid-cols-2 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none" : "sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none",
       swipe && "max-sm:flex max-sm:snap-x max-sm:overflow-x-auto")}>
       {items.map((s) => {
