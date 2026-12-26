@@ -2,7 +2,8 @@ import { useEffect, useState } from "react";
 import type { Page, RoleRow } from "../../server/dashboard.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { getJson, rereading, useApi } from "./api.client.ts";
+import { getJson, rereading } from "./api.client.ts";
+import { useRetriedApi } from "./workspace.agent.use.ts";
 import { listManagers, whyOf } from "./managers.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { listWorkers } from "./workers.client.ts";
@@ -46,7 +47,7 @@ export interface HeroData { snap?: DivisionsResponse; waits: boolean; busy: Read
 
 /** The divisions snapshot, kept over a reload, then who is busy and today's spend per role, polled while the page is visible. */
 export function useHeroData(): HeroData {
-  const teams = useApi<DivisionsResponse>("/api/divisions");
+  const teams = useRetriedApi<DivisionsResponse>("/api/divisions");
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [roles, setRoles] = useState<RoleRow[]>([]);
   useEffect(() => { if (teams.error) console.warn(`teams unavailable: ${whyOf(teams.error)}`); }, [teams.error]);

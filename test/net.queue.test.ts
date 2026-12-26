@@ -26,6 +26,11 @@ describe("the read queue", () => {
     for (const path of ["/api/managers/m1/workers", "/api/workspace/history?root=p", "/api/divisions/web/stats"]) expect(priorityOf(path)).toBe("high");
   });
 
+  test("the slow list of outside sessions gets no turn ahead of others", () => {
+    for (const path of ["/api/managers/outside", "/api/managers/outside?x=1"]) expect(priorityOf(path)).toBe("high");
+    expect(priorityOf("/api/managers/outsider")).toBe("next");
+  });
+
   test("the page's own reads pass those that waited longer, and slow ones hold two turns at most", async () => {
     const { get, sent, urls } = setup();
     void get("/api/projects?a");

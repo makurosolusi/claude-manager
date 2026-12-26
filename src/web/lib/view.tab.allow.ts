@@ -39,8 +39,8 @@ const noWorkingRequest = still((r) => (r.state === "working" ? { ...r, state: "n
 
 const ENDED: readonly string[] = ["suspended", "exited"];
 
-/** A chat row that claims nothing about now. */
-export function stillRow({ workers: _w, stalledWorkers: _s, outside: _o, closing: _c, board: _b, ...row }: ManagerRow): ManagerRow {
+/** A chat row that claims nothing about now; a message of his that still waits comes back with the read. */
+export function stillRow({ workers: _w, stalledWorkers: _s, outside: _o, closing: _c, board: _b, line: _l, waitsBefore: _a, waiting: _q, unread: _u, ...row }: ManagerRow): ManagerRow {
   return { ...row, status: ENDED.includes(row.status) ? row.status : "waiting", pid: null, transcriptPath: null, restarts: [] };
 }
 

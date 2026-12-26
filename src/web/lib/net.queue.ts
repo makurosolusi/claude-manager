@@ -14,7 +14,7 @@ export const LOW_WAIT_MS = 5_000;
 /** What the rest of the Workspace hangs on: each is one short read. */
 const FIRST = ["/api/workspace/roots", "/api/workspace/sidebar"];
 /** Then the chats, the open one, and the teams that Send of a new chat waits for. */
-const NEXT = /^\/api\/(divisions|managers(\/[^/]+(\/transcript)?)?)$/;
+const NEXT = /^\/api\/(divisions|managers(\/(?!outside$)[^/]+(\/transcript)?)?)$/;
 /** Background news, and slow counts over every project: they can wait for what is on screen. */
 const LOW = ["/api/whatsnew", "/api/feedback", "/api/update", "/api/companion", "/api/usage", "/api/projects", "/api/workspace/git"];
 /** A write waits for the token, the sync tick keeps the page current, and the events stream never ends. */
