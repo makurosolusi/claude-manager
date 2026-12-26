@@ -6,7 +6,7 @@ import type { FileInfo } from "./chat.paths.lookup.ts";
 import { isResultFile } from "./made.files.ts";
 import { heldName } from "./workspace.dock.read.ts";
 
-/** A file named in a reply (or opened by him), as written there; `caption` is the link or alt text around it. */
+/** A file named in a reply (or opened by him), as written there; `caption` is the link or alt text around it, or for a picture or recording the words beside it. */
 export interface Mention { path: string; at?: number; caption?: string }
 
 /** One row of the card: the file as the server knows it, and its title in words. */
@@ -18,6 +18,35 @@ const OPENED_MAX = 50;
 /** The text between `[` and `](` right before a path, when the reply linked or embedded it. */
 const captionBefore = (before: string): string | undefined => (before.endsWith("](") ? before.slice(before.lastIndexOf("[") + 1, -2).trim() || undefined : undefined);
 
+/** A picture or recording has no title of its own, so the words around it in the reply name it. */
+const MEDIA = /\.(?:png|jpe?g|gif|webp|avif|svg|mp4|webm|mp3|wav)$/i;
+/** A caption taken from a line is cut here, on a word. */
+const CAPTION_MAX = 80;
+
+/** One line of a reply (its paths already left out) as plain words; "" when nothing readable is left. */
+function lineWords(line: string): string {
+  const plain = line
+    .replace(/^\s*```.*$/, "")
+    .replace(/^\s*(?:(?:[-*+>]|#{1,6}|\d+[.)])\s+)+/, "")
+    .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
+    .replace(/\*\*|__|[*`~|]|\(\s*\)|\[\s*\]/g, " ")
+    .replace(/\s+/g, " ")
+    .replace(/^[\s:;,.\-–—]+|[\s:;,.\-–—]+$/g, "");
+  if (!/[\p{L}\p{N}]/u.test(plain)) return "";
+  if (plain.length <= CAPTION_MAX) return plain;
+  const cut = plain.slice(0, CAPTION_MAX + 1);
+  return `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : CAPTION_MAX)}…`;
+}
+
+/** The words of the path's own line, else of the nearest line above that has any. */
+function captionAt(lines: readonly string[], at: number): string | undefined {
+  for (let i = at; i >= 0; i--) {
+    const found = lineWords(lines[i]!);
+    if (found) return found;
+  }
+  return undefined;
+}
+
 type Reply = Pick<ChatMessage, "role" | "text" | "at">;
 /** Each message's files, so a finished one is parsed once however often the chat draws. */
 const parsed = new WeakMap<Reply, { text: string; mentions: Mention[] }>();
@@ -26,10 +55,13 @@ function mentionsOf(m: Reply): Mention[] {
   const had = parsed.get(m);
   if (had?.text === m.text) return had.mentions;
   const parts = splitPaths(m.text);
+  const lines = parts.map((p) => (p.kind === "text" ? p.text : "")).join("").split("\n");
+  let line = 0;
   const mentions = parts.flatMap((p, n) => {
+    if (p.kind === "text") line += p.text.split("\n").length - 1;
     if (p.kind !== "path" || !isResultFile(p.path)) return [];
     const prev = parts[n - 1];
-    const caption = prev?.kind === "text" ? captionBefore(prev.text) : undefined;
+    const caption = (prev?.kind === "text" ? captionBefore(prev.text) : undefined) ?? (MEDIA.test(p.path) ? captionAt(lines, line) : undefined);
     return [{ path: p.path, ...(m.at ? { at: m.at } : {}), ...(caption ? { caption } : {}) }];
   });
   parsed.set(m, { text: m.text, mentions });
@@ -78,6 +110,13 @@ export function readableName(path: string): string {
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#39": "'" };
 const plainText = (s: string): string => s.replace(/<[^>]*>/g, "").replace(/&(amp|lt|gt|quot|#39);/g, (_, e: string) => ENTITIES[e]!).replace(/\s+/g, " ").trim();
+
+/** A name that is mostly numbers and ids (a screenshot's stamp) says nothing to him. */
+export function machineMade(path: string): boolean {
+  const words = readableName(path).split(/\s+/);
+  const ids = words.filter((w) => /\d/.test(w) || /^[a-f]{6,}$/i.test(w));
+  return ids.join("").length * 2 >= words.join("").length;
+}
 
 /** A document's own title from its first bytes: an HTML `<title>` or first heading, a Markdown first heading. */
 export function documentTitle(path: string, head: string): string | null {

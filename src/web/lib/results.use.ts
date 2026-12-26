@@ -2,8 +2,11 @@
 import { useEffect, useMemo } from "react";
 import { fetchServed, lookupPath, type FileInfo } from "./chat.paths.lookup.ts";
 import { useHeld } from "./held.use.ts";
-import { documentTitle, mergeShown, openedName, readableName, withOpened, type Mention, type ShownResult } from "./results.shown.ts";
+import { documentTitle, machineMade, mergeShown, openedName, readableName, withOpened, type Mention, type ShownResult } from "./results.shown.ts";
 import { heldName } from "./workspace.dock.read.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words({ picture: "Picture", recording: "Recording" }, { picture: "Gambar", recording: "Rekaman" });
 
 /** A title is read from this many bytes at the start of a document. */
 const TITLE_BYTES = 8 * 1024;
@@ -37,7 +40,9 @@ export async function resolveMention(m: Mention, root: string | undefined): Prom
     return undefined; // the lookup logs why
   }
   if (!info || info.dir || (info.rel !== null && HIDDEN.test(info.rel))) return null;
-  const title = (info.preview === "image" && m.caption) || (await titleOf(info)) || readableName(info.real);
+  const media = info.preview === "image" || info.preview === "video" || info.preview === "audio";
+  const title = (media && m.caption) || (await titleOf(info))
+    || (media && machineMade(info.real) ? SAY()[info.preview === "image" ? "picture" : "recording"] : readableName(info.real));
   return { path: m.path, info, title, ...(m.at ? { at: m.at } : {}) };
 }
 
