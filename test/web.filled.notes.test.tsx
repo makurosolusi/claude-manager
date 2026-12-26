@@ -246,7 +246,7 @@ test("a held request keeps its buttons in place, but they wait for the first rea
   const asks = { ...THREAD, messages: [{ ...THREAD.messages[0], who: { name: "Ana", animal: null, device: "Ana's", project: null }, review }] };
   const routes = (url: string) => (url.includes("/threads/t1") ? Response.json(asks) : inboxRoutes(url));
   const open = () => <InboxThread id="t1" onChanged={() => {}} />;
-  const no = () => /<BUTTON[^>]*>No<\/>/.exec(markupOf(box as unknown as HTMLElement))![0];
+  const no = () => /<BUTTON[^<]*>No<\/>/.exec(markupOf(box as unknown as HTMLElement))![0];
   answer = routes;
   show(open);
   await settle();
