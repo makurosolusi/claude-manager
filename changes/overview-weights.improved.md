@@ -1,0 +1,1 @@
+The Overview beside the chat now shows what has news as wide blocks and everything quiet as small tiles with one fact each, so you see at a glance what needs you.

@@ -26,6 +26,27 @@ export function placeOf(f: DockFacts, stays: boolean): DockPlace {
   return stays ? "line" : "none";
 }
 
+/** A card with news is a full-width block, open; every other one is a tile: a title and one live fact. */
+export type Weight = "block" | "tile";
+const BLOCKS: readonly DockCardId[] = ["video", "needs", "since", "now", "work", "requests"];
+
+/** The video is `still` (it never ends the quiet) and yet a block: he asked for it and watches it. */
+export const weightOf = (id: DockCardId, f: DockFacts): Weight => (BLOCKS.includes(id) && f.content && (!f.still || id === "video") ? "block" : "tile");
+
+/** Which cards of a two-column grid take a whole row: the wide ones (blocks, opened tiles) and a tile left alone in its row. */
+export function spans(cards: readonly { id: DockCardId; wide: boolean }[]): Set<DockCardId> {
+  const full = new Set<DockCardId>();
+  let alone: DockCardId | null = null;
+  for (const c of cards) {
+    if (!c.wide) { alone = alone ? null : c.id; continue; }
+    if (alone) full.add(alone);
+    alone = null;
+    full.add(c.id);
+  }
+  if (alone) full.add(alone);
+  return full;
+}
+
 /** What a ticked card does now: a whole card, joining when he looks away, or a line with nothing to say. */
 export type WidgetState = "shown" | "soon" | "empty";
 

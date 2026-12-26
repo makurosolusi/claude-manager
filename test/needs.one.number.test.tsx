@@ -99,7 +99,7 @@ test("at zero there is no badge, no card and no number", async () => {
 describe("All clear is said only when it is known", () => {
   test("a fresh, whole, empty list says so", async () => {
     await shows(view());
-    expect(dock()).toContain("All clear");
+    expect(dock()).toContain("All calm");
   });
   test("a task of the team, or one step waiting, never makes it a lie: something waits", async () => {
     await shows(view({ items: three.slice(0, 1) }));

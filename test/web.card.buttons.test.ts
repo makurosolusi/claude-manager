@@ -16,6 +16,7 @@ const ALLOWED: { file: string; has: string; why: string }[] = [
   { file: "empty.state.tsx", has: 'page ? "sm" : "xs"', why: "the empty state of a whole page" },
   { file: "empty.state.tsx", has: 'page ? "px-3 py-1 max-sm:min-h-touch"', why: "the empty state of a whole page" },
   { file: "workspace.dock.cards.tsx", has: "rounded text-muted-foreground hover:bg-accent max-sm:size-11", why: "the card header's icons: no border or fill, inside a 44 px header row" },
+  { file: "workspace.dock.menu.tsx", has: "rounded text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11", why: "the card header's menu: no border or fill, inside a 44 px header row" },
 ];
 
 const CARD_FILES = [

@@ -11,13 +11,13 @@ const SAY = words(
   {
     overview: "Overview", news: (n: number) => `${n} new`, customize: "Customize widgets", states: { shown: "shown", soon: "shown soon", empty: "empty now" },
     counts: (shown: number, empty: number, off: number) => [shown && `${shown} shown`, empty && `${empty} empty now`, off && `${off} off`].filter(Boolean).join(", "),
-    lineAbove: "line above", hint: "Empty ones stay as one line.",
+    lineAbove: "line above", hint: "Quiet ones become small tiles.",
     up: (title: string) => `Move ${title} up`, down: (title: string) => `Move ${title} down`, reset: "Reset to default", done: "Done",
   },
   {
     overview: "Overview", news: (n) => `${fmtInt(n)} baru`, customize: "Atur widget", states: { shown: "tampil", soon: "segera tampil", empty: "kosong" },
     counts: (shown, empty, off) => [shown && `${shown} tampil`, empty && `${empty} kosong`, off && `${off} nonaktif`].filter(Boolean).join(", "),
-    lineAbove: "baris di atas", hint: "Yang kosong tetap ada sebagai satu baris.",
+    lineAbove: "baris di atas", hint: "Yang sepi menjadi kotak kecil.",
     up: (title) => `Naikkan ${title}`, down: (title) => `Turunkan ${title}`, reset: "Kembalikan ke bawaan", done: "Selesai",
   },
 );

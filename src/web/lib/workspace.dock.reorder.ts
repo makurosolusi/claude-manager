@@ -1,7 +1,7 @@
 import { useRef, useState, type DragEvent } from "react";
 import type { CardReorder } from "@/components/workspace.dock.cards.tsx";
 import { scrollParent, useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
-import { isDefaultOrder, moveCard, readHidden, readKept, readOrder, setShown, writeHidden, writeKept, writeOrder } from "@/lib/workspace.dock.order.ts";
+import { DOCK_PAIR, isDefaultOrder, moveBlock, pairUp, readHidden, readKept, readOrder, setShown, writeHidden, writeKept, writeOrder } from "@/lib/workspace.dock.order.ts";
 import { DOCK_CARD_IDS, dockTitles, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -23,7 +23,7 @@ export const movedText = (id: DockCardId, order: readonly DockCardId[], among: r
  * (`kept`: nobody suggests hiding them), all persisted and reset together. `said`: the last move, for screen readers.
  */
 export function useDockOrder() {
-  const [order, setOrder] = useState<DockCardId[]>(readOrder);
+  const [order, setOrder] = useState<DockCardId[]>(() => pairUp(readOrder()));
   const [hidden, setHidden] = useState<DockItemId[]>(readHidden);
   const [kept, setKept] = useState<DockCardId[]>(readKept);
   const [said, setSaid] = useState("");
@@ -40,10 +40,14 @@ export function useDockOrder() {
     commit(next);
     setSaid(movedText(id, next, among));
   };
-  /** Moves `id` one step among `among` (the widgets on screen, or every widget Customize lists); the ends stay put. */
+  /** Moves `id` one step past its neighbour in `among` (the cards of its own weight, or every widget Customize lists); the ends stay put. */
   const step = (id: DockCardId, delta: -1 | 1, among: readonly DockCardId[]) => {
-    const next = among[among.indexOf(id) + delta];
-    if (next) place(id, delta < 0 ? moveCard(order, id, { before: next }) : moveCard(order, next, { before: id }), among);
+    // The pair is one step: its second card is no neighbour of its own.
+    const [first, second] = among.filter((x) => DOCK_PAIR.includes(x));
+    const row = second ? among.filter((x) => x !== second) : among;
+    const from = id === second ? first! : id;
+    const next = row[row.indexOf(from) + delta];
+    if (next) place(from, moveBlock(order, from, delta < 0 ? { before: next } : { after: next }), among);
   };
   /** Shows (`on`) or hides the widget `id`. `stay`: false for an Undo, which puts it back as it was and is no choice of his. */
   const show = (id: DockItemId, on: boolean, stay = on) => {
@@ -63,7 +67,7 @@ export function useDockOrder() {
     onDrop: (e: DragEvent) => {
       if (!dragging) return;
       e.preventDefault();
-      if (dragging !== id) place(dragging, moveCard(order, dragging, order.indexOf(dragging) < order.indexOf(id) ? { after: id } : { before: id }), shown); // lands where the card it was dropped on was
+      if (dragging !== id) place(dragging, moveBlock(order, dragging,order.indexOf(dragging) < order.indexOf(id) ? { after: id } : { before: id }), shown); // lands where the card it was dropped on was
       end();
     },
   });
