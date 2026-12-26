@@ -203,8 +203,8 @@ describe("sidebar rendering and keys", () => {
     expect(html).toContain('role="tree" aria-label="Projects"');
     expect(html).toMatch(/role="treeitem" aria-level="1" aria-expanded="true" aria-label="Work, 2 projects, waiting on you"/);
     expect(html).toMatch(/aria-level="1" aria-expanded="false" aria-label="Ungrouped, 1 project"/); // folded
-    expect(html).toMatch(/aria-label="api, 1 working"[^>]*aria-current="page"/);
-    expect(html).toContain('aria-label="web, Waiting on you"');
+    expect(html).toMatch(/aria-label="api, 1 working, \d+ chats? in api, folded"[^>]*aria-current="page"/);
+    expect(html).toMatch(/aria-label="web, Waiting on you, \d+ chats? in web, folded"/);
     expect(html).toContain('aria-label="Group name"'); // inline rename
     expect(html).toContain('draggable="true"');
     const strip = renderToStaticMarkup(createElement(ProjectsStrip, { model, projects: model.flat, selected: "/p/web", onOpen: noop, onExpand: noop, onInbox: noop }));
@@ -292,7 +292,7 @@ describe("review fixes", () => {
       handlers: { onOpen: noop, onMenu: noop },
     }));
     expect(html).not.toContain('role="none"');
-    expect(html).toMatch(/<li role="treeitem" aria-level="1"[^>]*aria-label="Work[^>]*><div[^]*?<ul role="group"[^]*?<li role="treeitem" aria-level="2"[^>]*aria-label="api, 1 working"[^>]*><div[^]*?<ul role="group"[^]*?aria-level="3"/);
+    expect(html).toMatch(/<li role="treeitem" aria-level="1"[^>]*aria-label="Work[^>]*><div[^]*?<ul role="group"[^]*?<li role="treeitem" aria-level="2"[^>]*aria-label="api, 1 working, \d+ chats? in api, folded"[^>]*><div[^]*?<ul role="group"[^]*?aria-level="3"/);
     expect(html).toMatch(/aria-label="Play, 0 projects" aria-describedby="group:play-hint"/);
     expect(html).toContain('<p id="group:play-hint"');
   });

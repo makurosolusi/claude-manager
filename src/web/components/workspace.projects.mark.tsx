@@ -1,4 +1,4 @@
-import { Fragment } from "react";
+import { Fragment, type ReactElement } from "react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
@@ -35,12 +35,32 @@ export const UnreadDot = () => <span role="img" aria-label={SAY().unread} classN
 /** A project with a chat at hand and nothing to say about it. */
 export const ReadyDot = () => <span role="img" aria-label={SAY().connected} title={SAY().connected} className="size-2 flex-none rounded-full bg-tone-success" />;
 
+type Who = { animal?: string; name: string; /** Draws the face where no animal is known. */ role?: string };
+
+/** Whose a row is: face and name. */
+export const WhoMark = ({ who }: { who: Who }) => <span data-slot="who" className="flex max-w-full flex-none">{who.role && !animalOf(who.animal) && <AgentAvatar role={who.role} icon={botIcon(who.role)} size={16} decorative className="mr-1.5" />}<ManagerAvatar animal={who.animal} call={who.name} size={16} name className="min-w-0 truncate text-foreground" /></span>;
+/** What goes on, in words, with its mark. */
+export const StateWords = ({ mark, words }: { mark: Mark | null; words: string }) => <span className={cn("flex min-w-0 items-center gap-1", mark && MARK_TEXT[mark])}>{mark && <StateMark mark={mark} />}<span className="truncate">{words}</span></span>;
+
+/** Parts of one line with a "·" between them, wrapping without ever leaving a dot dangling: each part carries its dot in front, and the dot of a part that wraps falls outside the box. */
+export function DotLine({ slot, parts }: { slot: string; parts: readonly (ReactElement | undefined | null | false | "" | 0)[] }) {
+  const shown = parts.filter((p): p is ReactElement => !!p);
+  if (!shown.length) return null;
+  return (
+    <span data-slot={slot} className="block min-w-0 overflow-hidden text-xs text-muted-foreground">
+      <span className="-ml-3 flex flex-wrap items-center">
+        {shown.map((p, n) => <span key={p.key ?? n} className="flex min-w-0 max-w-full items-center"><span aria-hidden className="w-3 flex-none text-center">{n > 0 && "·"}</span>{p}</span>)}
+      </span>
+    </span>
+  );
+}
+
 /** The small second line of a row: whose it is, what it does now, a few facts, and how long ago. What does not fit goes on a second line; the name is never cut. */
-export function RowMeta({ who, mark, words, facts = [], at }: { who?: { animal?: string; name: string; /** Draws the face where no animal is known. */ role?: string }; mark: Mark | null; words: string; facts?: readonly (string | undefined | null | false)[]; at: string | null }) {
+export function RowMeta({ who, mark, words, facts = [], at }: { who?: Who; mark: Mark | null; words: string; facts?: readonly (string | undefined | null | false)[]; at: string | null }) {
   const rest = facts.filter((f): f is string => !!f).join(" · ");
   const parts = [
-    who && <span key="who" data-slot="who" className="flex max-w-full flex-none">{who.role && !animalOf(who.animal) && <AgentAvatar role={who.role} icon={botIcon(who.role)} size={16} decorative className="mr-1.5" />}<ManagerAvatar animal={who.animal} call={who.name} size={16} name className="min-w-0 truncate text-foreground" /></span>,
-    words && <span key="state" className={cn("flex min-w-0 items-center gap-1", mark && MARK_TEXT[mark])}>{mark && <StateMark mark={mark} />}<span className="truncate">{words}</span></span>,
+    who && <WhoMark key="who" who={who} />,
+    words && <StateWords key="state" mark={mark} words={words} />,
     rest && <span key="facts" className="min-w-0 shrink-[9999] truncate">{rest}</span>,
     at && <span key="at" className="flex-none"><RelativeTime iso={at} /></span>,
   ].filter(Boolean);

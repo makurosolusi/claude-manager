@@ -66,8 +66,8 @@ describe("projects header title", () => {
     onFilters: noop, onSort: noop, onOpenItem: noop, onNewGroup: noop, onNavigate: noop,
   }));
 
-  test("the Projects heading is screen-reader only at every width, so it never truncates to a lone P", () => {
-    expect(header).toMatch(/<h2 class="sr-only">Projects<\/h2>/);
+  test("the header holds no Projects heading (it stands above the search), so it never truncates to a lone P", () => {
+    expect(header).not.toContain("<h2");
     expect(header).not.toMatch(/<h2[^>]*truncate/);
     expect(header).toContain('<div class="ml-auto flex items-center">'); // the bell and More stay right-aligned, always
   });
@@ -86,9 +86,10 @@ describe("project row layout", () => {
     }));
   };
 
-  test("the branch gives way on its own line under the age; hovering tells path, branch and changes", () => {
+  test("the branch gives way on the one line it shares with changes and age; hovering tells path, branch and changes", () => {
     const html = rows(true, 0);
-    expect(html).toMatch(/>api<\/span>.*<span data-slot="meta".*<span class="flex-none"><time .*<span data-slot="folder".*<span class="min-w-0 truncate">feature\/a-very-long-branch-name<\/span>.*Uncommitted/);
+    expect(html).toMatch(/>api<\/span>.*<span data-slot="folder".*<span class="min-w-0 truncate">feature\/a-very-long-branch-name<\/span>.*Uncommitted.*<span class="flex-none"><time /);
+    expect(html).not.toContain('data-slot="meta"');
     expect(html).toContain('title="api\n/p/api\nBranch feature/a-very-long-branch-name, uncommitted changes"');
     expect(html).toContain("min-w-0 flex-1 flex-col"); // name and small line share one shrinking column
   });
