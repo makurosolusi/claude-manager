@@ -62,14 +62,14 @@ const MENU_ROOM = "max-sm:pr-9 sm:[@media(hover:none)]:pr-6";
 export const FoldArrow = ({ open }: { open: boolean }) => <ChevronRight aria-hidden className={cn("size-3 flex-none motion-safe:transition-transform", open && "rotate-90")} />;
 
 /** The bar at the left edge of what he is in. */
-const AccentBar = () => <span aria-hidden data-accent="" className="pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand" />;
+const AccentBar = () => <span aria-hidden data-accent="" className="pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand [@media(hover:hover)]:[*:hover:has(>[data-drag-handle])>&]:opacity-0" />;
 
 /** Drop line drawn above or below a row while dragging. */
 export const DropLine = ({ edge }: { edge: "before" | "after" | null }) =>
   edge && <span aria-hidden className={cn("pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary", edge === "before" ? "-top-px" : "-bottom-px")} />;
 
 /** The drag handle a draggable row shows on hover (the whole row drags; Alt+↑/↓ or the menu's Move up/down do the same by keyboard). */
-export const DragHandle = () => <GripVertical aria-hidden data-drag-handle="" className="pointer-events-none absolute -left-1 top-1/2 size-3 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 group-hover/row:opacity-100" />;
+export const DragHandle = () => <GripVertical aria-hidden data-drag-handle="" className="pointer-events-none absolute -left-[3px] top-1/2 size-3 -translate-y-1/2 cursor-grab text-muted-foreground opacity-0 group-hover/row:opacity-100" />;
 
 export interface RowHandlers {
   focusId: string | null;
