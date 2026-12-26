@@ -53,7 +53,7 @@ describe("row wording", () => {
 
   test("names: the person and place, two local managers joined", () => {
     expect(rowName(row())).toBe("Rusa · Nabila");
-    expect(rowName(row({ kind: "local", people: [person("Baru", "laptop"), person("Kambing", "laptop")] }))).toBe("Baru + Kambing");
+    expect(rowName(row({ kind: "local", people: [person("Baru", "laptop"), person("Kambing", "laptop")] }))).toBe("Baru and Kambing");
     expect(rowName(row({ people: [] }))).toBe("Thread T");
     expect(rowName(buildConversations({ threads: [], waiting: [], telegram: tg })[0]!)).toBe("Telegram");
   });
@@ -65,7 +65,8 @@ describe("needs you, sorting, filters, search, counts", () => {
       thread("new", { lastAt: NOW }),
       thread("asks", { lastAt: NOW - 3000, waiting: 1 }),
       thread("failed", { lastAt: NOW - 4000, desk: "failed" }),
-      thread("paused", { lastAt: NOW - 5000, paused: true, kind: "local", people: [person("Baru", "laptop")] }),
+      thread("paused", { lastAt: NOW - 5000, paused: true, kind: "mine", people: [person("Baru", "desk-pc")] }),
+      thread("stopped", { lastAt: NOW - 6000, paused: true, kind: "local", people: [person("Koala", "laptop")] }),
       thread("mine", { lastAt: NOW - 1000, kind: "mine", people: [person("Kambing", "desk-pc")] }),
     ],
     waiting: [item("asks", NOW - 3000, "fix it")], telegram: { ...tg, messages: [{ ...tg.messages[0]!, at: new Date(NOW - 2000).toISOString() }] },
@@ -79,13 +80,18 @@ describe("needs you, sorting, filters, search, counts", () => {
     const [gone] = buildConversations({ threads: [], waiting: [item("GONE", NOW, null)], telegram: null });
     expect(needsYou(gone!)).toBe(false);
   });
-  test("Needs you: a request, a failed reply or a stop", () => {
+  test("two managers here that stopped by themselves need nothing from him, and the row says they stopped", () => {
+    const here = row({ kind: "local", why: "loop" });
+    expect([needsYou(here), rowText(here)]).toEqual([false, "Stopped"]);
+    expect(needsYou(row({ kind: "local", waiting: 1 }, [item("T", NOW, "fix it")]))).toBe(true);
+  });
+  test("Needs you: a request, a failed reply or a stop with another device", () => {
     expect(ids(list.filter(needsYou))).toEqual(["t:asks", "t:failed", "t:paused"]);
     expect(needsCount(list)).toBe(3);
   });
 
   test("Needs you sorts first, then newest", () => {
-    expect(ids(sortRows(list))).toEqual(["t:asks", "t:failed", "t:paused", "t:new", "t:mine", "telegram"]);
+    expect(ids(sortRows(list))).toEqual(["t:asks", "t:failed", "t:paused", "t:new", "t:mine", "telegram", "t:stopped"]);
   });
 
   test("filters", () => {
@@ -93,7 +99,7 @@ describe("needs you, sorting, filters, search, counts", () => {
     expect(ids(filterRows(list, "all"))).toEqual(ids(list));
     expect(ids(filterRows(list, "needs"))).toEqual(["t:asks", "t:failed", "t:paused"]);
     expect(ids(filterRows(list, "friends"))).toEqual(["t:new", "t:asks", "t:failed"]);
-    expect(ids(filterRows(list, "managers"))).toEqual(["t:mine", "t:paused"]);
+    expect(ids(filterRows(list, "managers"))).toEqual(["t:mine", "t:paused", "t:stopped"]);
     expect(ids(filterRows(list, "telegram"))).toEqual(["telegram"]);
     expect(filterRows(list, "feedback")).toEqual([]);
   });

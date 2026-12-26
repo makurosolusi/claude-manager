@@ -175,14 +175,22 @@ export function parsePrefs(text: string | null | undefined): SidebarPrefs {
   };
 }
 
+/** The copies of the prefs on this page (the projects pane's, the People card's): a choice made in one shows in the others. */
+const prefCopies = new Set<(p: SidebarPrefs) => void>();
+
 /** Prefs read after mount (never during render: there may be no localStorage there), written on every change. */
 export function useSidebarPrefs(): [SidebarPrefs, (fn: (p: SidebarPrefs) => SidebarPrefs) => void] {
   const [prefs, setPrefs] = useState<SidebarPrefs>(DEFAULT_PREFS);
+  const chosen = useRef<SidebarPrefs | null>(null); // the last choice made through this copy
   useEffect(() => {
     try { setPrefs(parsePrefs(localStorage.getItem(PREFS_KEY))); } catch { /* storage blocked: defaults for this page view */ }
+    prefCopies.add(setPrefs);
+    return () => void prefCopies.delete(setPrefs);
   }, []);
+  useEffect(() => { if (prefs === chosen.current) for (const copy of prefCopies) if (copy !== setPrefs) copy(prefs); }, [prefs]);
   const update = useCallback((fn: (p: SidebarPrefs) => SidebarPrefs) => setPrefs((p) => {
     const next = fn(p);
+    chosen.current = next;
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* storage blocked: the choice holds for this page view */ }
     return next;
   }), []);

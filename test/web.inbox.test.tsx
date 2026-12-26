@@ -57,7 +57,7 @@ describe("buildConversations", () => {
 describe("InboxList", () => {
   const html = renderToStaticMarkup(createElement(InboxList, {
     current: "t:T1", show: "all",
-    items: buildConversations({ threads: [thread("T1", { unread: 2, mutedUntil: NOW + 1 }), thread("T2", { paused: true })], waiting: [waiting("T1", NOW)], telegram: null }),
+    items: buildConversations({ threads: [thread("T1", { unread: 2, mutedUntil: NOW + 1 }), thread("T2", { paused: true, kind: "friend" })], waiting: [waiting("T1", NOW)], telegram: null }),
   }));
 
   test("rows link to ?c=, mark the open one, and carry unread, muted and paused marks under Needs you", () => {

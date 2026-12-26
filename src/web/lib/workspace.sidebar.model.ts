@@ -217,11 +217,31 @@ function keep(n: ProjectNode, i: ModelInput): boolean {
   return matches(n.root, i.query) || n.worktrees.some((w) => matches(w.root, i.query));
 }
 
+/**
+ * A folder for every chat that is in no listed project (taken off the list, or never on it), so the chat stays in sight: in
+ * "Temporary & removed". Central has its own row; before the list was read nothing can be told.
+ */
+function strayRoots(i: ModelInput, listed: readonly WorkspaceRoot[]): WorkspaceRoot[] {
+  if (!i.roots.length) return [];
+  const out = new Map<string, WorkspaceRoot>();
+  const folders = [...i.managers.filter((m) => !isCentralRow(m)).map((m) => m.cwd), ...(i.terminal ?? []).flatMap((o) => (o.cwd ? [o.cwd] : []))];
+  for (const cwd of folders) {
+    if (ownerOf(cwd, listed)) continue;
+    const off = i.doc.removed.filter((p) => cwd === p || cwd.startsWith(`${p}/`)).sort((a, b) => b.length - a.length)[0];
+    const id = off ?? cwd;
+    const was = i.roots.find((r) => r.id === id);
+    out.set(id, { ...(was ?? { id, name: id.slice(id.lastIndexOf("/") + 1) || id, path_display: id }), kind: "temp" });
+  }
+  return [...out.values()];
+}
+
 /** Builds the sidebar: groups in the owner's order then Ungrouped, each sorted (pinned first), filtered and searched. */
 export function buildSidebar(input: ModelInput): SidebarModel {
   // The roots list is read once per page load, so a project removed since is still in it: the doc's `removed` list hides it at once (the server filters the same list on the next read).
   const removed = new Set(input.doc.removed);
-  const i: ModelInput = removed.size ? { ...input, roots: input.roots.filter((r) => !removed.has(r.id)) } : input;
+  const listed = input.roots.filter((r) => !removed.has(r.id));
+  const strays = strayRoots(input, listed);
+  const i: ModelInput = removed.size || strays.length ? { ...input, roots: [...listed, ...strays] } : input;
   const byRoot = new Map<string, ManagerRow[]>();
   for (const m of i.managers) {
     const r = ownerOf(m.cwd, i.roots);
@@ -274,7 +294,7 @@ export function buildSidebar(input: ModelInput): SidebarModel {
     // While searching or filtering, empty groups step aside; otherwise an empty group still shows (a drop target).
     .filter((g) => g.count > 0 || (g.group !== null && !i.query && !i.filters.status.length));
   const flat = groups.flatMap((g) => g.projects);
-  return { groups, flat, all, attention: attentionOf([...nodes.values(), ...temp]), total: i.roots.length, temp: i.query ? [] : temp };
+  return { groups, flat, all, attention: attentionOf([...nodes.values(), ...temp]), total: listed.length, temp: i.query ? [] : temp };
 }
 
 /** The bell: chats waiting for the owner, then chats that finished while away, newest first. Derived, so an item leaves when its state resolves. */

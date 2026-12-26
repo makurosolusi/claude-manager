@@ -115,7 +115,9 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const [wtOpen, setWtOpen] = useState(true); // the "N worktrees" row folds all of them (per project, in memory only)
   const [allBusy, setAllBusy] = useState(false); // "+2 more" opened the lines of every busy manager
   const [allChats, setAllChats] = useState(false); // "+2 more" opened every chat
-  const { fresh, old } = splitWorktrees(node.worktrees, now);
+  // The worktree in view is never folded away, however old.
+  const inView = node.worktrees.filter((w) => w.root.id === selected);
+  const { old } = splitWorktrees(node.worktrees.filter((w) => !inView.includes(w)), now);
   const worktreeRow = (w: ProjectNode) => <ProjectRow key={w.root.id} node={w} level={level + 1} selected={selected} now={now} h={h} worktree />;
   const d = h.drag;
   const dragProps = d && !worktree && !node.synthetic ? {
@@ -195,7 +197,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
       {chatsOpen && (hiddenChats > 0 || allChats) && <Item id={`chats-more:${id}`} level={level + 1} label={allChats ? t.fewerChats(name) : t.moreChats(hiddenChats, name)} expanded={allChats} h={h} onActivate={() => setAllChats((s) => !s)} className={FOLD_ROW}>{allChats ? t.fewer : t.moreBusy(hiddenChats)}</Item>}
       {node.worktrees.length > 0 && <Item id={`wt:${id}`} level={level + 1} label={t.group(node.worktrees.length, root.name, wtOpen)} expanded={wtOpen} h={h} onActivate={() => setWtOpen((s) => !s)}
         className={FOLD_ROW}><FoldArrow open={wtOpen} />{t.count(node.worktrees.length)}</Item>}
-      {wtOpen && fresh.map(worktreeRow)}
+      {(wtOpen ? node.worktrees.filter((w) => !old.includes(w)) : inView).map(worktreeRow)}
       {wtOpen && old.length > 0 && (
         <Item id={`old:${id}`} level={level + 1} label={t.oldGroup(old.length, root.name, showOld)} expanded={showOld} h={h} onActivate={() => setShowOld((s) => !s)}
           className={FOLD_ROW}><FoldArrow open={showOld} />{t.old(old.length)}</Item>

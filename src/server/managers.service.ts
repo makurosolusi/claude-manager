@@ -21,6 +21,8 @@ import { LIVE_LIMIT, LIVE_WINDOW_MIN } from "./dashboard.types.ts";
 import { HttpError } from "./filter.params.ts";
 import type { Warning } from "../host/health.ts";
 import type { HostCall, PingResult } from "../host/host.types.ts";
+import { knownFolders } from "../claude/claude.projects.ts";
+import { listedSpelling } from "./folder.spelling.ts";
 import { hostDownResponse, stoppedFlag } from "./host.down.ts";
 import type { HealthItem, HealthLink, ManagerRow } from "./managers.types.ts";
 import { isPrivacy, maskPaths, maskTitle, privatePath } from "./privacy.state.ts";
@@ -237,9 +239,10 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<(Outsi
   const ids = [...new Set([...live.map((s) => s.id), ...(list ?? []).flatMap((a) => (typeof a?.sessionId === "string" && a.sessionId ? [a.sessionId] : []))])];
   const known = Object.fromEntries(knownSessions(db, ids, dayStart(new Date(now))).map((k) => [k.id, k]));
   const { mains, divisionOf } = await managerAgents();
+  const spelled = listedSpelling(knownFolders(db), now);
   return outsideSessions(live, list, Object.keys(readOwned()), now, mains, readForgotten(), known)
     .map((o) => {
       const division = o.mainAgent ? divisionOf.get(o.mainAgent) : undefined;
-      return { ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(o.cwd), ...(division ? { division } : {}), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now), bots: botsOf(o.sessionId, now) };
+      return { ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(spelled(o.cwd)), ...(division ? { division } : {}), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now), bots: botsOf(o.sessionId, now) };
     });
 }

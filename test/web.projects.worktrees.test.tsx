@@ -79,6 +79,7 @@ test("the monthly offer: only from three leftovers on, never one that is in view
   expect(ids({ doc: { ...emptySidebar(), pins: ["/private/tmp/a"] } })).toEqual(["b", "c", "d"]);
   expect(ids({ managers: [{ id: "c1", cwd: "/private/tmp/b", status: "working", createdAt: ago(0), lastEventAt: ago(0) } as never] })).toEqual(["a", "c", "d"]);
   expect(ids({ roots: roots.slice(0, 2) })).toEqual([]);
+  expect(leftovers(model({ roots, git: {}, lastActive }), undefined, ["/private/tmp/a"]).map((p) => p.root.name)).toEqual(["b", "c", "d"]); // off the list already
 });
 
 test("the offer comes once a month: answered it is gone, unanswered it goes after a day", () => {

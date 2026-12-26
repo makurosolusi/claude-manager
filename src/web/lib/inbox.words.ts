@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 export const LIST_SAY = words(
   {
     all: "All", needs: "Needs you", friends: "Friends", recent: "Recent", inMessages: "In messages", conversations: "Conversations",
-    replying: "Replying…", reading: "Reading…", paused: "Paused", notAnswered: "Not answered", waiting: "Waiting",
+    replying: "Replying…", reading: "Reading…", paused: "Paused", stopped: "Stopped", names: (list: readonly string[]) => list.join(" and "), notAnswered: "Not answered", waiting: "Waiting",
     asks: (what: string) => `Asks: ${what}`, readsLater: "Reads it when it is done", sentFile: "sent a file", noMessages: "No messages yet", you: "You",
     members: (n: number) => `${n} ${n === 1 ? "member" : "members"}`, friendMessage: "A friend's message", yourBot: "Your bot",
     private: "Private: your managers don't see this", muted: "Muted", unread: (n: number) => `${n} unread`,
@@ -14,7 +14,7 @@ export const LIST_SAY = words(
   },
   {
     all: "Semua", needs: "Perlu Anda", friends: "Teman", recent: "Terbaru", inMessages: "Di dalam pesan", conversations: "Percakapan",
-    replying: "Membalas…", reading: "Membaca…", paused: "Dijeda", notAnswered: "Belum dijawab", waiting: "Menunggu",
+    replying: "Membalas…", reading: "Membaca…", paused: "Dijeda", stopped: "Berhenti", names: (list) => list.join(" dan "), notAnswered: "Belum dijawab", waiting: "Menunggu",
     asks: (what) => `Meminta: ${what}`, readsLater: "Dibaca setelah selesai bekerja", sentFile: "mengirim file", noMessages: "Belum ada pesan", you: "Anda",
     members: (n) => `${n} anggota`, friendMessage: "Pesan dari teman", yourBot: "Bot Anda",
     private: "Pribadi: manager Anda tidak melihat ini", muted: "Disenyapkan", unread: (n) => `${n} belum dibaca`,

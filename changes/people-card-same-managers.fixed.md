@@ -1,0 +1,1 @@
+The People card lists the same managers as your project list, each with its chat title; a click shows where the chat lives, no chat is lost when its folder is spelled another way, and two managers that stopped by themselves no longer wait for you. [Open Workspace](#/workspace)

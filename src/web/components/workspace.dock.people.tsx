@@ -17,9 +17,9 @@ import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { words } from "../../lang/lang.ts";
 import { buildConversations, conversationHref, INVITE_HREF, peopleRows, personOf, type Conversation } from "@/lib/inbox.conversations.ts";
+import { LOOP_STOP } from "@/lib/inbox.thread.view.ts";
 import { needsYou, rowName, sortRows } from "@/lib/inbox.view.ts";
 import { whyOf } from "@/lib/managers.client.ts";
-import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { fetchPeers, fetchThreads, type PeerContact, type PeersOverview } from "@/lib/peers.client.ts";
@@ -28,7 +28,9 @@ import { isLocalOnly } from "@/lib/remote.only.ts";
 import { INBOX_PATH } from "@/lib/shell.routes.ts";
 import { onPeerDirectory } from "@/lib/use.managers.ts";
 import { COULDNT, useDockRead } from "@/lib/workspace.dock.read.ts";
+import { ownRows } from "@/lib/workspace.dock.reach.ts";
 import type { DockFacts } from "@/lib/workspace.dock.rule.ts";
+import { useSidebarModel } from "@/lib/workspace.sidebar.mine.ts";
 
 /** The card is read again this often while the tab is visible. */
 export const PEOPLE_POLL_MS = 30_000;
@@ -37,13 +39,13 @@ const SAY = words(
   {
     count: "unread or waiting", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), unread: "unread", nothing: "Nothing new",
     online: (name: string) => `${name} online`, onlineCount: (n: number) => `${n} online`, list: "Conversations", unreadOf: (n: number) => `${n} unread`,
-    paused: "Paused. Open to go on.", stale: "people", unchecked: "Not checked yet", noPeople: "No people yet", how: "Send someone a code. Once they join, you can write to each other.",
+    paused: "Stopped. Continue?", loop: (n: number) => `Stopped after ${n} automatic messages. Continue?`,stale: "people", unchecked: "Not checked yet", noPeople: "No people yet", how: "Send someone a code. Once they join, you can write to each other.",
     connect: "Connect someone", noPeopleShort: "No people yet.", inbox: "Open Inbox",
   },
   {
     count: "belum dibaca atau menunggu", waits: () => "menunggu Anda", unread: "belum dibaca", nothing: "Tidak ada yang baru",
     online: (name) => `${name} online`, onlineCount: (n) => `${fmtInt(n)} online`, list: "Percakapan", unreadOf: (n) => `${fmtInt(n)} belum dibaca`,
-    paused: "Dijeda. Buka untuk melanjutkan.", stale: "orang", unchecked: "Belum dicek", noPeople: "Belum ada orang", how: "Kirim kode ke seseorang. Setelah bergabung, kalian bisa saling berkirim pesan.",
+    paused: "Berhenti. Lanjutkan?", loop: (n) => `Berhenti setelah ${fmtInt(n)} pesan otomatis. Lanjutkan?`,stale: "orang", unchecked: "Belum dicek", noPeople: "Belum ada orang", how: "Kirim kode ke seseorang. Setelah bergabung, kalian bisa saling berkirim pesan.",
     connect: "Hubungkan seseorang", noPeopleShort: "Belum ada orang.", inbox: "Buka Inbox",
   },
 );
@@ -101,7 +103,7 @@ export function TalkRows({ talks, panel = false }: { talks: readonly Conversatio
                 <span title={rowName(c)} className={cn("min-w-0 flex-1 truncate", c.unread > 0 && "font-semibold")}>{rowName(c)}</span>
                 {c.lastAt !== null && <span className="shrink-0 text-[11px] text-muted-foreground"><RelativeTime iso={new Date(c.lastAt).toISOString()} /></span>}
               </span>
-              <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>{c.paused ? SAY().paused : rowLine(c)}</span>
+              <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>{c.paused && needsYou(c) ? (c.why === "loop" ? SAY().loop(LOOP_STOP) : SAY().paused) : rowLine(c)}</span>
             </>
           );
           return (
@@ -138,8 +140,11 @@ function usePeople(on: boolean) {
   return { read, talks, chatsRead: chats !== null, contacts: read.data?.peers?.contacts ?? [], busy, problem, act };
 }
 
-/** Every manager that can be reached; this computer's own say what the rest of the page says of them. */
-const Managers = (p: Omit<Parameters<typeof ReachList>[0], "local">) => <ReachList {...p} local={useManagerRows() ?? []} />;
+/** Every manager that can be reached; this computer's own are the ones the project list shows. */
+function Managers(p: Omit<Parameters<typeof ReachList>[0], "own">) {
+  const { model, rows } = useSidebarModel(p.now);
+  return <ReachList {...p} own={ownRows(model, rows, p.now)} />;
+}
 
 /** The latest talks (what needs a look first) and who asks to join, then the managers, then the people. `panel`: longer pages and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {

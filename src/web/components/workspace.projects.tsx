@@ -34,6 +34,7 @@ import { inSight, leftovers, tidyDue, tidyShown } from "@/lib/workspace.sidebar.
 import { placeOf, SIDEBAR_ATTR, sidebarKey } from "@/lib/workspace.sidebar.keys.ts";
 import { useProjectFacts, useSidebarDoc, useSidebarPrefs } from "@/lib/workspace.sidebar.use.ts";
 import { prefActions, useHeldModel } from "@/lib/workspace.sidebar.pane.ts";
+import { revealed, useReveal } from "@/lib/workspace.sidebar.reveal.ts";
 import { chatDropEdit, chatHome, moveChatBy } from "@/lib/workspace.sidebar.order.ts";
 import { useWide } from "@/lib/workspace.use.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
@@ -85,7 +86,7 @@ function LiveStatus({ onStatus }: { onStatus: (m: ManagerRecord) => void }) {
 
 /** A row with a fresher status frame over it. The host's own word (`board.state`) was made for the older facts: once the frame changes them, the facts speak until the next list. */
 export const patched = (m: ManagerRow, frame: ManagerRecord): ManagerRow => {
-  const row = { ...m, ...frame };
+  const row = { ...m, ...frame, cwd: m.cwd }; // the list writes the folder the way the projects do, the frame as the chat was started
   const same = row.status === m.status && row.exit?.at === m.exit?.at && row.lastTurnOk === m.lastTurnOk;
   return same || !m.board ? row : { ...row, board: { ...m.board, state: undefined } };
 };
@@ -149,6 +150,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const latest = useRef({ model, inOrder, collapsed: wanted, chatId, chats, rail });
   latest.current = { model, inOrder, collapsed: wanted, chatId, chats, rail };
   const collapsed = wanted && wide;
+  useReveal(model, chatId, (chat) => { if (collapsed) collapse(false); setQ(""); setPrefs((p) => revealed(p, model, chat)); });
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const k = sidebarKey(e, placeOf(e.target as HTMLElement | null, document.body));
@@ -205,7 +207,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   };
 
   // Leftover projects: one offer a month. It is dated when it first shows, so it goes by itself after a day without an answer.
-  const spare = editable && loaded && facts.known ? leftovers(model, root?.id).map((p) => p.root.id) : [];
+  const spare = editable && loaded && facts.known ? leftovers(model, root?.id, doc.removed).map((p) => p.root.id) : [];
   const offering = spare.length > 0 && tidyShown(prefs.tidy, now);
   useEffect(() => { if (offering) setPrefs((p) => (tidyDue(p.tidy, Date.now()) ? { ...p, tidy: { at: Date.now(), done: false } } : p)); }, [offering]);
   const answered = () => setPrefs((p) => ({ ...p, tidy: { at: p.tidy?.at ?? Date.now(), done: true } }));
