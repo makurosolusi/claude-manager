@@ -39,6 +39,8 @@ export interface Answer {
   only?: number;
   /** Draws the Reply button at the end of each part about a task; absent for an answer about fewer than two. */
   replyPart?: ReplyPart;
+  /** The Reply button on the head of each block of a report, also when it is about one task. */
+  replyHead?: ReplyPart;
   /** What a picture mark in the text opens. */
   pictures: Pictures;
   /** When this message came out: on its report and on the turn's first note. */
@@ -80,7 +82,7 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
         text = kept.map((s) => s.text).join("\n\n");
       }
     }
-    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} reply={a.replyPart} at={a.at} />;
+    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} reply={a.replyPart} headReply={a.replyHead} at={a.at} />;
   };
   return (
     <>

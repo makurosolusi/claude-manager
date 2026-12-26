@@ -201,15 +201,15 @@ describe("sidebar rendering and keys", () => {
       handlers: { onOpen: noop, onMenu: noop },
     }));
     expect(html).toContain('role="tree" aria-label="Projects"');
-    expect(html).toMatch(/role="treeitem" aria-level="1" aria-expanded="true" aria-label="Work, 2 projects, waiting on you"/);
+    expect(html).toMatch(/role="treeitem" aria-level="1" aria-expanded="true" aria-label="Work, 2 projects, waiting for you"/);
     expect(html).toMatch(/aria-level="1" aria-expanded="false" aria-label="Ungrouped, 1 project"/); // folded
     expect(html).toMatch(/aria-label="api, 1 working, \d+ chats? in api, folded"[^>]*aria-current="page"/);
-    expect(html).toMatch(/aria-label="web, Waiting on you, \d+ chats? in web, folded"/);
+    expect(html).toMatch(/aria-label="web, Waiting for you, \d+ chats? in web, folded"/);
     expect(html).toContain('aria-label="Group name"'); // inline rename
     expect(html).toContain('draggable="true"');
     const strip = renderToStaticMarkup(createElement(ProjectsStrip, { model, projects: model.flat, selected: "/p/web", onOpen: noop, onExpand: noop, onInbox: noop }));
     expect(strip).toContain('aria-label="api, working"');
-    expect(strip).toMatch(/aria-label="web, waiting on you" aria-current="page"/);
+    expect(strip).toMatch(/aria-label="web, waiting for you" aria-current="page"/);
     expect(strip).toContain('aria-label="Needs you: nothing"'); // the one number (useNeeds), not the chats this list counts itself
   });
 

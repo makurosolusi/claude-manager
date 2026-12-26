@@ -61,7 +61,7 @@ Beside **Board** and **List**, **Timeline** shows every top-level task in the sa
 
 ## What a manager is doing now
 
-Open the **Work board** from a chat (**Open Work board** in **More**, or `?board=1` in the chat link) to see what runs (the manager, workers, background commands, with time against the expected time), its tasks, what is still owed (unverified claims, unpushed commits, skipped checks, questions waiting on you) and the last closing card. When a turn ends, a card under the last reply says **Done**, **Done, N questions for you** or **Still open: N**. **Team › Work overview** (`#/managers/work`) lists every manager on this machine and on your remotes. `GET /api/managers/:id/board` returns the board.
+Open the **Work board** from a chat (**Open Work board** in **More**, or `?board=1` in the chat link) to see what runs (the manager, workers, background commands, with time against the expected time), its tasks, what is still owed (unverified claims, unpushed commits, skipped checks, questions waiting for you) and the last closing card. When a turn ends, a card under the last reply says **Done**, **Done, N questions for you** or **Still open: N**. **Team › Work overview** (`#/managers/work`) lists every manager on this machine and on your remotes. `GET /api/managers/:id/board` returns the board.
 
 ## Background commands
 

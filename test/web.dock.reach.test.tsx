@@ -38,7 +38,7 @@ afterEach(() => setCurrentLang("en"));
 describe("who can be reached", () => {
   test("this computer's first, with the state its own rows have, then the busy ones of others; an offline device's last word is not told as now", () => {
     const o = overview([contact("Office", [mgr("Office", "lynx"), mgr("Office", "otter", "working")]), contact("Laptop", [mgr("Laptop", "panda", "working")], { online: false })], [mgr("me", "koala"), mgr("me", "rhino")]);
-    expect(names(o, [row("Koala"), row("Rhino", { status: "needs_you", lastEventAt: "2027-01-01" })])).toEqual(["Koala: Idle", "Rhino: Waiting on you", "Otter: Working", "Lynx: Idle", "Panda: Offline"]);
+    expect(names(o, [row("Koala"), row("Rhino", { status: "needs_you", lastEventAt: "2027-01-01" })])).toEqual(["Koala: Idle", "Rhino: Waiting for you", "Otter: Working", "Lynx: Idle", "Panda: Offline"]);
   });
   test("what another device waits for is never said to wait for him", () => {
     expect(names(overview([contact("Budi", [mgr("Budi", "lynx", "needs_you")], { trust: "contact" })]))).toEqual(["Lynx: Waiting for an answer"]);

@@ -63,8 +63,8 @@ function TopicNotes({ voice, parts, hidePaths, reply, at }: { voice: Voice; part
   ));
 }
 
-/** One text of an answer: a quiet note between work steps, the report that closes the work, or plain prose. `parts`: the same text cut by task; `reply` ends each of a task's. */
-export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at }: { voice?: Voice; text: string; parts?: readonly TopicPart[]; hidePaths?: boolean; reply?: ReplyPart; at?: string | null }) {
+/** One text of an answer: a quiet note between work steps, the report that closes the work, or plain prose. `parts`: the same text cut by task; `reply` ends each of a task's, `headReply` stands on each block of a report. */
+export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, headReply, at }: { voice?: Voice; text: string; parts?: readonly TopicPart[]; hidePaths?: boolean; reply?: ReplyPart; headReply?: ReplyPart; at?: string | null }) {
   const tasks = parts?.some((p) => p.topic) ? parts : undefined;
   if (tasks && voice !== "report") return <TopicNotes voice={voice} parts={tasks} hidePaths={hidePaths} reply={reply} at={at} />;
   if (voice === "plain") return <Prose text={text} />;
@@ -74,7 +74,7 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at 
       // No frame (T-1800): the report is a step off the page, its header one step further.
       <div data-voice="report" className="my-2 min-w-0 rounded-xl bg-card">
         <p className="flex items-center gap-2 rounded-t-xl bg-surface-hover px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{requests > 1 ? SAY().reportOf(requests) : SAY().report}<Stamp at={at} className="ml-auto min-w-0 truncate pl-2" /></p>
-        {tasks ? <ReportBlocks parts={tasks} hidePaths={hidePaths} reply={reply} /> : <div className={cn("px-4 py-3", REPORT_HEADINGS)}><Prose text={text} /></div>}
+        {tasks ? <ReportBlocks parts={tasks} hidePaths={hidePaths} reply={headReply} /> : <div className={cn("px-4 py-3", REPORT_HEADINGS)}><Prose text={text} /></div>}
       </div>
     );
   }

@@ -333,12 +333,14 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   // waits for his message to be confirmed: it belongs under it.
   const headless = running && (last ? last.role === "user" : shownPending.length === 0);
   const speakerHead = <SpeakerLine speaker={crew.speaker} bots={[]} pool={crew.pool} />;
-  /** An answer about one task carries it; one about more has a button on each part instead (`replyPart`). */
+  /** An answer about one task carries it, unless its report's block does; one about more has a button on each part instead (`replyPart`). */
   const replyTo = (m: Source, mine: boolean, line?: ReactNode) => {
     const tasks = tasksSaid(about.get(m.id));
-    return chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} topic={tasks.length === 1 ? tasks[0] : undefined} /> : line;
+    const inBlock = !mine && tasks.length === 1 && !!about.get(m.id)?.texts.some((parts, k) => voices.get(m.id)?.[k] === "report" && parts.some((p) => p.topic));
+    return chatId ? <ReplyButton chat={chatId} message={m} mine={mine} line={line} topic={tasks.length === 1 ? tasks[0] : undefined} elsewhere={inBlock} /> : line;
   };
-  const replyPart = (m: Source): ReplyPart | undefined => (chatId && tasksSaid(about.get(m.id)).length > 1 ? (topic, text) => <ReplyPartButton chat={chatId} message={m} topic={topic} text={text} /> : undefined);
+  const replyButton = (m: Source, worded: boolean): ReplyPart | undefined => (chatId ? (topic, text) => <ReplyPartButton chat={chatId} message={m} topic={topic} text={text} worded={worded} /> : undefined);
+  const replyPart = (m: Source) => (tasksSaid(about.get(m.id)).length > 1 ? replyButton(m, false) : undefined);
   /** His message's words, live or loaded from before. */
   const hisText = (uuid: string) => byId.get(uuid)?.text ?? older.find((m) => m.id === uuid)?.text;
   const linesTo = (to: ReturnType<typeof answersTo>) => answerLine(to, hisText);
@@ -386,7 +388,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const to = answersTo(m, fates);
         const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, stamp, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), pictures: pictures.at.get(m.id)!, at: timeOf(m), stamp }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), replyHead: replyButton(m, true), pictures: pictures.at.get(m.id)!, at: timeOf(m), stamp }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
@@ -448,7 +450,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
             ) : m.role === "user" ? his(m, m.text) : (<>
               <AnswerBody crew={ctx} groups={view.workers} answer={{
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
-                voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, live, error: m.error, answered: answeredWords(answeredAt.get(m.id)), at, stamp,
+                voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), replyHead: replyButton(m, true), pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, live, error: m.error, answered: answeredWords(answeredAt.get(m.id)), at, stamp,
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,
                 ends: end && {
                   proof, look, risk, recap, card, summary: summaryOf(bots.length, ms, foot.costUsd),

@@ -23,11 +23,11 @@ const SAY = words(
 );
 
 /** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). Its markdown is read again only when the text changes (or the page's language, for the buttons on code). */
-export const Prose = memo(({ text, caret = false, quiet = false }: { text: string; caret?: boolean; quiet?: boolean }) => {
+export const Prose = memo(({ text, caret = false, quiet = false, noPreviews = false }: { text: string; caret?: boolean; quiet?: boolean; noPreviews?: boolean }) => {
   useLang();
   return (
     <div className={`flex min-w-0 flex-col break-words ${quiet ? "gap-2 text-sm leading-6 text-muted-foreground" : "gap-3 text-[15px] leading-[1.7]"} [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0`}>
-      <PathsProvider text={text} caret={caret}><Markdown text={plainMarkers(text)} /></PathsProvider>
+      <PathsProvider text={text} caret={caret} noPreviews={noPreviews}><Markdown text={plainMarkers(text)} /></PathsProvider>
       {caret && <p className="-mt-3"><StreamCaret /></p>}
     </div>
   );

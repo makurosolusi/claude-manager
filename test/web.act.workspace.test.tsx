@@ -26,7 +26,7 @@ describe("activity pictures in the workspace", () => {
   });
 
   test("a mark that stands alone keeps its name", () => {
-    expect(renderToStaticMarkup(<StateMark mark="waiting" alone />)).toContain('aria-label="Waiting on you"');
+    expect(renderToStaticMarkup(<StateMark mark="waiting" alone />)).toContain('aria-label="Waiting for you"');
   });
 
   test("a helper editing a file carries `write` on its face, once", () => {

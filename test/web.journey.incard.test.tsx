@@ -91,6 +91,16 @@ describe("a request's card and the strip", () => {
     expect(card()).not.toContain("Build 1");
   });
 
+  test("the card's details say nothing its head says, and are not offered when nothing is left", () => {
+    const quiet: Journey = { ...journey(1, "Add a login page"), steps: [], total: 0 };
+    draw(true, [{ ...quiet, events: [{ at: NOW, text: "Started the build", tone: "info" }] }]);
+    click(toggle()!);
+    expect(card()).toContain("Started the build");
+    for (const said of ["Add a login page", "Nobody is working on it", "Asked "]) expect(card()).not.toContain(said);
+    draw(true, [quiet]);
+    expect(toggle()).toBeUndefined();
+  });
+
   test("the strip's chevron leads to a card that is drawn, else opens details in the strip", async () => {
     draw(false);
     expect(button("Details of Add a login page")).toBeDefined();

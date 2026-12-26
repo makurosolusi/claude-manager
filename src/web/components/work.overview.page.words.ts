@@ -8,7 +8,7 @@ export const WORK_SAY = words(
     thisMachine: "This machine", machine: "Machine", manager: "Manager", project: "Project", step: "Step", done: "Done", stalled: "Stalled", stalledBadge: "stalled", debt: "Debt", card: "Card",
     notStalled: "No", empty: "None", unknown: "Unknown", unchecked: "Not checked yet",
     debtAsk: "What is Debt?",
-    debtHelp: "Work left open: reports nobody checked, work not pushed or released, skipped checks, TODOs left and questions waiting on you.",
+    debtHelp: "Work left open: reports nobody checked, work not pushed or released, skipped checks, TODOs left and questions waiting for you.",
   },
   {
     title: "Work overview", description: "Yang sedang dikerjakan tiap manager, di mesin ini dan di mesin lain Anda.",

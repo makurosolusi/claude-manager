@@ -124,10 +124,10 @@ export function placedBlocks(nodes: ReactNode[], sources: readonly string[], inf
   ));
 }
 
-/** Looks up the paths of a markdown reply once, lets its text link them (PathText) and shows each preview where the file is named. A streaming reply is not looked up. */
-export function PathsProvider({ text, caret = false, children }: { text: string; caret?: boolean; children: ReactNode }) {
+/** Looks up the paths of a markdown reply once, lets its text link them (PathText) and shows each preview where the file is named (not with `noPreviews`). A streaming reply is not looked up. */
+export function PathsProvider({ text, caret = false, noPreviews = false, children }: { text: string; caret?: boolean; noPreviews?: boolean; children: ReactNode }) {
   const infos = useFileInfos(splitPaths(text), useContext(PathContext).root, !caret);
-  const place = infos.size ? { alone: (line: string) => standsAlone(line, infos), wrap: (nodes: ReactNode[], sources: string[]) => placedBlocks(nodes, sources, infos) } : undefined;
+  const place = infos.size && !noPreviews ? { alone: (line: string) => standsAlone(line, infos), wrap: (nodes: ReactNode[], sources: string[]) => placedBlocks(nodes, sources, infos) } : undefined;
   return (
     <PathInfosContext.Provider value={infos}>
       <MarkdownPlaceContext.Provider value={place}>{children}</MarkdownPlaceContext.Provider>
