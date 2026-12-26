@@ -1,9 +1,15 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FeedbackView, InboxItem, InboxRow, QueueStatus, TestCode } from "../src/feedback/feedback.view.types.ts";
 import { FeedbackBannerBar } from "../src/web/components/feedback.banner.tsx";
-import { DetailView, fixOf, InboxRow as InboxRowView, NoReader, ReportPlace } from "../src/web/components/feedback.inbox.tsx";
+import { DetailView, fixOf, InboxRow as InboxRowView, NoReader, ReportPlace, useReports } from "../src/web/components/feedback.inbox.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { heldName } from "../src/web/lib/workspace.dock.read.ts";
+import { ruleOf } from "../src/web/lib/view.tab.allow.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 import { FeedbackSettings, QueueCard, TokenField } from "../src/web/components/settings.feedback.tsx";
 import { saveTokenField } from "../src/web/components/telegram.steps.tsx";
 import { ApiWriteError, resetSession } from "../src/web/lib/api.write.ts";
@@ -276,4 +282,39 @@ describe("inbox render", () => {
     const post = calls.find((c) => c.url === ASK_API)!;
     expect(JSON.parse(post.init?.body as string)).toEqual({ id: 7 });
   });
+});
+
+test("coming back, the reports of a status are there before the read; another status' rows never are; a reload keeps none", async () => {
+  const restore = installTinyDom();
+  let holds = false;
+  const open: (() => void)[] = [];
+  globalThis.fetch = (async (url: string) => {
+    if (url === "/api/session") return Response.json({ token: "page-tok" });
+    if (holds) await new Promise<void>((done) => open.push(done));
+    return Response.json([item({ title: "first report" })]);
+  }) as typeof fetch;
+  let seen!: ReturnType<typeof useReports>;
+  const Probe = () => { seen = useReports(true); return null; };
+  const visit = () => { const root = createRoot(tinyBox()); flushSync(() => root.render(createElement(Probe))); return root; };
+  const titles = () => seen.items?.map((i) => i.title);
+  try {
+    const first = visit();
+    await Bun.sleep(25);
+    expect(titles()).toEqual(["first report"]);
+    flushSync(() => first.unmount());
+    holds = true;
+    const again = visit();
+    expect(titles()).toEqual(["first report"]);
+    flushSync(() => seen.setStatus("claimed"));
+    expect(titles()).toBeUndefined();
+    flushSync(() => seen.setStatus("new"));
+    expect(titles()).toEqual(["first report"]);
+    expect(ruleOf(heldName("page:inbox.feedback", "new"))).toBe("never");
+    flushSync(() => again.unmount());
+  } finally {
+    open.forEach((done) => done());
+    await Bun.sleep(5);
+    resetStore();
+    restore();
+  }
 });
