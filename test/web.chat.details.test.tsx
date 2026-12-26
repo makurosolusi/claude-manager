@@ -12,6 +12,8 @@ import { ChatMenuItems } from "../src/web/components/workspace.chat.menu.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { forgetManagers } from "../src/web/lib/managers.list.shared.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { ruleOf } from "../src/web/lib/view.tab.allow.ts";
+import { heldName } from "../src/web/lib/workspace.dock.read.ts";
 import { CentralPage } from "../src/web/pages/central.page.tsx";
 import { WorkspacePage } from "../src/web/pages/workspace.page.tsx";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
@@ -31,6 +33,8 @@ let server: {
   chatDown: boolean;
   switchRefused: boolean;
   asked: string[];
+  /** While set, the chat's own read waits for it. */
+  wait?: Promise<void>;
 };
 const fresh = (): typeof server => ({ chat: record("c1"), reads: "full", chatDown: false, switchRefused: false, asked: [] });
 
@@ -86,7 +90,10 @@ beforeAll(async () => {
   proto.getClientRects = () => [];
   Object.defineProperty(proto, "children", { configurable: true, get(this: { childNodes: { nodeType: number }[] }) { return this.childNodes.filter((c) => c.nodeType === 1); } });
   globalThis.MutationObserver = window.ResizeObserver as unknown as typeof MutationObserver;
-  globalThis.fetch = ((input: string | URL | Request, init?: RequestInit) => Promise.resolve(answer(String(input), init?.method ?? "GET"))) as typeof fetch;
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    if (String(input).split("?")[0] === `/api/managers/${server.chat.id as string}`) await server.wait;
+    return answer(String(input), init?.method ?? "GET");
+  }) as typeof fetch;
   globalThis.WebSocket = QuietSocket as unknown as typeof WebSocket;
   await LazyChatDetails.preload();
 });
@@ -146,6 +153,26 @@ describe("Chat details", () => {
     await tap(" Checkpoint now");
     expect(server.asked).toContain("POST /api/managers/c1/checkpoint");
     expect(text()).toContain("Queued");
+  });
+
+  test("reopening draws what it showed at once; changes and working wait for this read; a reload keeps none", async () => {
+    server.chat = record("k1", { status: "working" });
+    await draw(dialog());
+    const working = section("Where it runs").textContent;
+    await draw(null);
+    let release = () => {};
+    server.wait = new Promise<void>((done) => { release = done; });
+    flushSync(() => root.render(dialog()));
+    const lock = () => named("FIELDSET")[0]!.getAttribute!("disabled");
+    expect(section("Overview").textContent).toContain("Copy resume command");
+    expect(section("Where it runs").textContent).not.toBe(working);
+    expect(text()).toContain("Take off the list, keep the conversation");
+    expect(lock()).not.toBeNull();
+    release();
+    await settle();
+    expect(lock()).toBeNull();
+    expect(section("Where it runs").textContent).toBe(working);
+    expect(ruleOf(heldName("card:chat.details", "k1")) ?? "never").toBe("never");
   });
 
   test("a section with nothing says so", async () => {

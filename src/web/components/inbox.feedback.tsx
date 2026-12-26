@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, type ReactNode } from "react";
 import { ArrowLeft } from "lucide-react";
 import { InboxRow as ReportDetail, NoReader, ReportPlace, StatusFilter, useReports } from "@/components/feedback.inbox.tsx";
 import { INBOX_ROW } from "@/components/inbox.list.tsx";
@@ -6,8 +6,10 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { failureText, useFeedback, type InboxRow } from "@/lib/feedback.client.ts";
+import { failureText, type FeedbackView, type InboxRow } from "@/lib/feedback.client.ts";
+import { useFeedback } from "@/lib/feedback.use.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { REPORTS_SAY } from "@/lib/inbox.words.ts";
 
 /** A report's id as `?c=` carries it. */
@@ -52,9 +54,13 @@ interface Props {
 /** Feedback inside the Inbox: the reports in the list pane, the chosen one with its actions beside it. */
 export function InboxFeedback({ current, chips, listClass, paneClass }: Props) {
   const view = useFeedback(0);
-  const readerSet = view.data?.reader.set === true;
+  const { data: held, hold } = useHeld<FeedbackView>("page:inbox.feedback.view");
+  useEffect(() => { if (view.data) hold(view.data); }, [view.data, hold]);
+  const data = view.data ?? held;
+  const readerSet = data?.reader.set === true;
   const reports = useReports(readerSet);
-  const { items, error, busyId, note, setNote, act, refresh } = reports;
+  const { error, busyId, note, setNote, act, refresh } = reports;
+  const items = readerSet ? reports.items : undefined;
   const picked = items?.find((i) => reportConversation(i.id) === current);
   return (
     <>
@@ -62,10 +68,9 @@ export function InboxFeedback({ current, chips, listClass, paneClass }: Props) {
         {chips}
         {readerSet && <div className="px-3 pb-2"><StatusFilter {...reports} /></div>}
         <div className="min-h-0 flex-1 overflow-y-auto">
-          {!view.data && (view.error
-            ? <p role="alert" className="p-3 text-sm text-tone-danger-fg">{REPORTS_SAY().loadFeedback(failureText(view.error))}</p>
-            : <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().loading}</p>)}
-          {view.data && !readerSet && <div className="p-3"><NoReader /></div>}
+          {!view.data && view.error && <p role="alert" className="p-3 text-sm text-tone-danger-fg">{REPORTS_SAY().loadFeedback(failureText(view.error))}</p>}
+          {!data && !view.error && <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().loading}</p>}
+          {data && !readerSet && <div className="p-3"><NoReader /></div>}
           {error && <p role="alert" className="p-3 text-sm text-tone-danger-fg">{REPORTS_SAY().loadInbox(error)}</p>}
           {readerSet && !items && !error && <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().loading}</p>}
           {items && items.length === 0 && <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().none}</p>}

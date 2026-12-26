@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { LIST_SAY, PAGE_SAY } from "@/lib/inbox.words.ts";
-import { useNewCount } from "@/lib/feedback.client.ts";
+import { useNewCount } from "@/lib/feedback.use.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { CODE_HREF, INVITE_HREF, loadConversations, peopleRows, personHref, personOf, type InboxLoad } from "@/lib/inbox.conversations.ts";

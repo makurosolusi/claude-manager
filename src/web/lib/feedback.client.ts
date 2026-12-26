@@ -1,6 +1,5 @@
 import type { FeedbackView, InboxDetail, InboxItem, InboxRow, QueueReason, SendNowResult, TestResult, TestWhich } from "../../feedback/feedback.view.types.ts";
 import type { UrlResult } from "../../feedback/feedback.remotes.ts";
-import { useEffect, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { fmtDuration } from "@/lib/format.ts";
@@ -61,23 +60,6 @@ export const getItem = (id: number, signal?: AbortSignal, io: ReadIo = pageIo): 
 
 /** POST /api/feedback/ask: sends one report to the manager of its project. A 409 `no-manager` carries the folder. */
 export const askManager = (id: number) => sendJson<{ managerId: string; managerName: string | null; uuid: string }>("POST", ASK_API, { id }, ANY);
-
-/** The feedback view, re-read whenever `tick` changes. */
-export function useFeedback(tick: number): { data: FeedbackView | undefined; error: Error | undefined } {
-  const [state, setState] = useState<{ data: FeedbackView | undefined; error: Error | undefined }>({ data: undefined, error: undefined });
-  useEffect(() => {
-    const ctrl = new AbortController();
-    getFeedback(ctrl.signal).then(
-      (data) => setState({ data, error: undefined }),
-      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ data: s.data, error: error instanceof Error ? error : new Error(String(error)) })); },
-    );
-    return () => ctrl.abort();
-  }, [tick]);
-  return state;
-}
-
-/** How many reports are new, re-read whenever `tick` changes; undefined until the first answer. */
-export const useNewCount = (tick: number): number | undefined => useFeedback(tick).data?.newCount;
 
 export const putReaderToken = (token: string) => sendJson<{ saved: boolean }>("PUT", `${FEEDBACK_API}/token`, { which: "reader", token }, ANY);
 export const removeReaderToken = () => sendJson<{ removed: boolean }>("DELETE", `${FEEDBACK_API}/token?which=reader`, undefined, ANY);

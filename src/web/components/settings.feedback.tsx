@@ -7,8 +7,9 @@ import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import {
   failureText, nextRetryText, putReaderToken, READER_CLI, REASON_FIX, REASON_TEXT, removeReaderToken, runFeedbackTest, sendQueuedNow, testText,
-  useFeedback, type FeedbackView, type TestWhich,
+  type FeedbackView, type TestWhich,
 } from "@/lib/feedback.client.ts";
+import { useFeedback } from "@/lib/feedback.use.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { ENTRIES, type SettingEntry } from "@/lib/settings.registry.ts";
 import { words } from "../../lang/lang.ts";

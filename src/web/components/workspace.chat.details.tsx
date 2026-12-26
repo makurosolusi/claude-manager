@@ -17,6 +17,9 @@ import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { parseHash, withParams } from "@/lib/hash.route.ts";
 import { getManager, whyOf } from "@/lib/managers.client.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
+import { heldKey, peek } from "@/lib/api.store.ts";
+import { useHeld } from "@/lib/held.use.ts";
+import { heldName } from "@/lib/workspace.dock.read.ts";
 import { readLastChat, readLastRoot, rememberChat } from "@/lib/workspace.restore.ts";
 
 interface Detail { manager: ManagerRecord; view: ChatView; approvals: Approval[] }
@@ -28,7 +31,10 @@ interface Detail { manager: ManagerRecord; view: ChatView; approvals: Approval[]
  */
 function useDetail(id: string) {
   const socket = useManagersSocket();
-  const [detail, setDetail] = useState<Detail>();
+  // Held per chat, so reopening draws at once; not in view.tab.allow.ts, so a reload keeps none of the record.
+  const name = heldName("card:chat.details", id);
+  const { data: detail, hold } = useHeld<Detail>(name);
+  const [readOf, setReadOf] = useState<string>();
   const [failure, setFailure] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const order = useRef({ asked: 0, shown: 0 });
@@ -39,14 +45,15 @@ function useDetail(id: string) {
       (d) => {
         if (late()) return;
         setFailure(null);
-        setDetail({ manager: d.manager, approvals: d.approvals as Approval[], view: withWorkerViews(mergeSnapshot(emptyView(), d.events), d) });
+        setReadOf(id);
+        hold({ manager: d.manager, approvals: d.approvals as Approval[], view: withWorkerViews(mergeSnapshot(emptyView(), d.events), d) });
       },
       (e: unknown) => {
         console.warn(`chat details ${id}: reading the chat failed: ${(e as Error).message}`);
         if (!late()) setFailure(whyOf(e));
       },
     );
-  }, [id]);
+  }, [id, hold]);
   useEffect(() => { void read(); }, [read, tick]);
   const waiting = useHeldSwitch(id)?.name === "waiting";
   const unsettled = waiting || (!!detail && stateOf(detail.manager).working);
@@ -58,9 +65,10 @@ function useDetail(id: string) {
     waited.current = waiting;
   }, [waiting]);
   useEffect(() => socket.on("status", (f: { managerId?: string; manager: ManagerRecord }) => {
-    if (f.managerId === id) setDetail((d) => d && { ...d, manager: f.manager });
-  }), [socket, id]);
-  return { detail, failure, tick, read, reload: () => setTick((n) => n + 1) };
+    const d = peek(heldKey(name))?.data as Detail | undefined;
+    if (f.managerId === id && d) hold({ ...d, manager: f.manager });
+  }), [socket, id, name, hold]);
+  return { detail, fresh: readOf === id, failure, tick, read, reload: () => setTick((n) => n + 1) };
 }
 
 /** A chat taken off the list: stay on this page (a new chat of the same project) when it was the one on screen. */
@@ -98,7 +106,7 @@ export interface ChatDetailsProps {
 /** "Chat details": everything about one chat that the old manager page has. Drawn only while open, so nothing is read before. */
 export function ChatDetails({ id, onClose, onForgot }: ChatDetailsProps) {
   const t = SAY();
-  const { detail, failure, tick, read, reload } = useDetail(id);
+  const { detail, fresh, failure, tick, read, reload } = useDetail(id);
   const act = useSessionActions(id, () => { cancelSwitch(id); leaveForgottenChat(id); onForgot?.(); onClose(); }, read);
   const readOnly = useWriteMode() === false;
   const was = useRef(act.busy);
@@ -119,7 +127,12 @@ export function ChatDetails({ id, onClose, onForgot }: ChatDetailsProps) {
               <Button size="sm" variant="outline" onClick={reload} className="max-sm:min-h-11">{t.retry}</Button>
             </div>
           )}
-          {detail ? <ChatDetailsSections {...detail} readOnly={readOnly} tick={tick} onChanged={reload} act={act} where={<Where manager={detail.manager} act={act} />} /> : !failure && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{t.loading}</p>}
+          {detail ? (
+            // Before this visit's read nothing can be changed, and an old "working" is not said.
+            <fieldset disabled={!fresh} className="min-w-0">
+              <ChatDetailsSections {...detail} readOnly={readOnly} tick={tick} onChanged={reload} act={act} where={<Where manager={fresh ? detail.manager : { ...detail.manager, status: "waiting", waitingOn: undefined }} act={act} />} />
+            </fieldset>
+          ) : !failure && <p role="status" className="px-4 py-3 text-sm text-muted-foreground">{t.loading}</p>}
           <a href={managerHash(id)} className="flex min-h-11 items-center px-4 text-xs text-muted-foreground underline underline-offset-4 outline-hidden focus-ring-inset">{t.old}</a>
         </div>
       </SidePanel>

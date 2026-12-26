@@ -13,6 +13,8 @@ import {
 import { fmtDuration } from "@/lib/format.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { settingsHref } from "@/lib/settings.routes.ts";
+import { useHeld } from "@/lib/held.use.ts";
+import { heldName } from "@/lib/workspace.dock.read.ts";
 
 // Inbox › Feedback: the reports for the projects of this computer (the server filters them by the reader token and adds the
 // folder, its manager and any ask). Ask manager comes first: the owner talks it over with the manager before anything is taken.
@@ -175,7 +177,8 @@ export function ReportPlace({ item }: { item: FeedbackRow }) {
 /** The reports of one status, re-read while the tab is visible, with the take, release and resolve actions. */
 export function useReports(readerSet: boolean) {
   const [status, setStatus] = useState<string>(DEFAULT_STATUS);
-  const [items, setItems] = useState<FeedbackRow[] | undefined>(undefined);
+  // Held per status; take, release and resolve on an old row are rechecked by the server.
+  const { data: items, hold } = useHeld<FeedbackRow[]>(heldName("page:inbox.feedback", status));
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
   const [note, setNote] = useState<Note>(null);
@@ -184,13 +187,13 @@ export function useReports(readerSet: boolean) {
     if (!readerSet) return;
     const ctrl = new AbortController();
     const load = () => getInbox(status, ctrl.signal).then(
-      (list) => { setItems(list); setError(null); },
+      (list) => { hold(list); setError(null); },
       (err: unknown) => { if (!ctrl.signal.aborted) setError(inboxFailureText(err)); },
     );
     void load();
     const stop = startVisiblePoll(load, FEEDBACK_POLL_MS);
     return () => { stop(); ctrl.abort(); };
-  }, [readerSet, status, tick]);
+  }, [readerSet, status, tick, hold]);
   const refresh = useCallback(() => setTick((t) => t + 1), []);
   const act = useCallback(async (item: InboxItem, action: InboxAction, text?: string) => {
     setBusyId(item.id);

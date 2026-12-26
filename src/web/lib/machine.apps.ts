@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { AppQuitResult, AppQuitTarget, AppRow, AppsView } from "../../server/machine.types.ts";
 import type { ApiState } from "./api.client.ts";
 import { getSession, loadSession, sendJson } from "./api.write.ts";
+import { useHeld } from "./held.use.ts";
 import { fmtBytes } from "./machine.ts";
 import { MACHINE_SAY } from "./machine.words.ts";
 
@@ -26,18 +27,20 @@ export async function getApps(signal?: AbortSignal): Promise<AppsView> {
   return (await res.json()) as AppsView;
 }
 
-/** The apps view, re-read whenever `tick` changes; a refresh keeps the old data on screen. */
+/** The apps view, re-read whenever `tick` changes; a refresh or a return keeps the old data on screen. */
 export function useApps(tick: number): ApiState<AppsView> {
-  const [state, setState] = useState<{ data: AppsView | undefined; error: Error | undefined; okAt?: number }>({ data: undefined, error: undefined });
+  // Held with the time it was read; not in view.tab.allow.ts, since a reload must not show the apps of another moment.
+  const { data, okAt, hold } = useHeld<AppsView>("card:machine.apps");
+  const [error, setError] = useState<Error>();
   useEffect(() => {
     const ctrl = new AbortController();
     getApps(ctrl.signal).then(
-      (data) => setState({ data, error: undefined, okAt: Date.now() }),
-      (error: unknown) => { if (!ctrl.signal.aborted) setState((s) => ({ ...s, error: error instanceof Error ? error : new Error(String(error)) })); },
+      (view) => { hold(view); setError(undefined); },
+      (e: unknown) => { if (!ctrl.signal.aborted) setError(e instanceof Error ? e : new Error(String(e))); },
     );
     return () => ctrl.abort();
-  }, [tick]);
-  return { ...state, loading: state.data === undefined && state.error === undefined, stale: false };
+  }, [tick, hold]);
+  return { data, error, okAt, loading: data === undefined && error === undefined, stale: false };
 }
 
 /** The app list is refetched this often; the server caches a scan for 30 s. */
