@@ -1,5 +1,5 @@
 import type { Topic } from "../../board/board.types.ts";
-import type { TopicMark } from "../../managers/topic.mark.ts";
+import { sectionsOf, type TopicMark } from "../../managers/topic.mark.ts";
 import { splitReply } from "../../tasks/reply.line.ts";
 import { explicitRef } from "../../tasks/tasks.link.ts";
 import { parentOf } from "../../tasks/tasks.mirror.ts";
@@ -9,6 +9,8 @@ import type { Voice } from "./answer.voice.ts";
 import { replySegments } from "./workspace.model.ts";
 
 // Which of the owner's requests each text of an answer is about (docs/plans/task-markers.md, job D). Pure.
+
+export { sectionsOf };
 
 /** A piece of one text about one request (`topic` absent: none known); `named`: the request changes here, so its name shows. */
 export interface TopicPart { topic?: Topic; text: string; named: boolean }
@@ -37,15 +39,6 @@ export interface TopicItem {
   toolAt?: Record<string, number>;
   steps?: readonly (Called & { id: string })[];
   agents?: readonly (Called & { id: string })[];
-}
-
-/** `text` cut where each marked task's part begins; what stands before the first mark has no `id`. Empty parts are left out. */
-export function sectionsOf(text: string, marks: readonly TopicMark[]): { id?: number; text: string }[] {
-  const cuts: { at: number; id?: number }[] = [{ at: 0 }, ...marks];
-  return cuts.flatMap((c, i) => {
-    const part = text.slice(c.at, cuts[i + 1]?.at).trim();
-    return part ? [{ ...(c.id === undefined ? {} : { id: c.id }), text: part }] : [];
-  });
 }
 
 /** A text that asks him something: a line that ends with a question mark. */

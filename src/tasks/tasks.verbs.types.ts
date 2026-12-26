@@ -76,8 +76,11 @@ export interface TasksVerbs {
   /** Creates the plan file of a research card and marks the research promoted. */
   "tasks.doc.promote": { args: { id: number }; result: { task: Task } };
   "tasks.doc.close": { args: { id: number; reason: string }; result: { task: Task } };
-  /** A manager closes open tasks of its own project (tasks.close.ts); all or nothing, 409 naming each task it refused. */
-  "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string; result?: string }; result: { tasks: Task[] } };
+  /**
+   * A manager closes open tasks of its own project (tasks.close.ts); all or nothing, 409 naming each task it refused.
+   * `unpictured`: requests closed as done that changed a screen and keep no picture, each named once.
+   */
+  "tasks.close": { args: { managerId: string; ids: number[]; as: "done" | "cancelled"; reason: string; evidence?: string; result?: string }; result: { tasks: Task[]; unpictured?: number[] } };
   /**
    * A decision about one owner request (tasks.decide.ts). `from` is the status the caller saw: 409 when it moved since. `until`
    * (epoch ms) only with `later`. `by` = `owner:<…>` or `manager:<id>`; a manager needs `why` and cannot override the owner.

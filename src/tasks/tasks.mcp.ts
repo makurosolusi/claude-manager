@@ -153,8 +153,10 @@ export function requestTools(d: RequestDeps): McpTool[] {
             const asked = await ownerRequests(d, args.ids);
             if (asked.length) return toolError(`${asked.map((id) => `T-${id}`).join(", ")}: the owner asked for this. ${RESULT_HELP}. Nothing was closed.`);
           }
-          const r = (await d.call({ verb: "tasks.close", args })) as { tasks: { id: number }[] };
-          return toolOk(`Closed as ${args.as}: ${r.tasks.map((t) => `T-${t.id}`).join(", ")}.`);
+          const r = (await d.call({ verb: "tasks.close", args })) as TasksVerbs["tasks.close"]["result"];
+          const bare = r.unpictured?.map((id) => `T-${id}`).join(", ");
+          const ask = bare ? ` No picture yet of a changed screen for ${bare}: a picture line under its heading in your report is enough.` : "";
+          return toolOk(`Closed as ${args.as}: ${r.tasks.map((t) => `T-${t.id}`).join(", ")}.${ask}`);
         } catch (err) {
           if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was closed.`);
           return toolError(`tasks_close failed: ${err.message}`);

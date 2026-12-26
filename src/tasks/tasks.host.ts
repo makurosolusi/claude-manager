@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { markTick } from "../host/host.lag.ts";
 import { addProof } from "../proofs/proofs.host.ts";
+import { unpictured } from "../proofs/proofs.missing.ts";
 import { detailProofs } from "../proofs/proofs.store.ts";
 import type { ProofShareArgs } from "../proofs/proofs.types.ts";
 import { CliError } from "../cli.error.ts";
@@ -282,7 +283,11 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.doc.new": (a) => docNew(db, a, now(), d.log),
     "tasks.doc.promote": (a) => docPromote(db, a, now(), d.log),
     "tasks.doc.close": (a) => docClose(db, a, now(), d.log),
-    "tasks.close": (a) => closeTasks({ db, host: d.reg, now }, a),
+    "tasks.close": (a) => {
+      const closed = closeTasks({ db, host: d.reg, now }, a);
+      const bare = a.as === "done" ? unpictured({ db, record: s.record, log }, closed.tasks) : [];
+      return bare.length ? { ...closed, unpictured: bare } : closed;
+    },
     "tasks.rename": (a) => renameVerb({ db, host: d.reg, now }, a),
     "tasks.decide": holds.decide,
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
