@@ -9,7 +9,8 @@ import { useCommandRig } from "./browser/command.rig";
 const t = useCommandRig();
 const ID = "b-abcdef12-1";
 const clicks = () => t.rig.fake.clicks(ID).length;
-const readdirShots = () => readdirSync(join(process.env.CLAUDE_MANAGER_HOME!, "browser", "shots")).length;
+// Pictures only: each has a page note beside it (`.png.json`).
+const readdirShots = () => readdirSync(join(process.env.CLAUDE_MANAGER_HOME!, "browser", "shots")).filter((f) => f.endsWith(".png")).length;
 
 describe("loop detector", () => {
   test("the incident: a click, then shot x4: the 4th is refused with a Next: and a deny row with reason loop", async () => {
