@@ -56,6 +56,6 @@ export function StopConfirm({ id, name, onStopped, onCancel }: { id: string; nam
 export function StopIcon({ name, onClick, className }: { name: string; onClick: () => void; className?: string }) {
   return (
     <Button size="icon-xs" variant="ghost" title={STOP_SAY().stop} aria-label={STOP_SAY().stopOf(name)} onClick={onClick}
-      className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TAP)}><Square aria-hidden /></Button>
+      className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TAP)}><Square aria-hidden className="size-3 fill-current" /></Button>
   );
 }
