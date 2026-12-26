@@ -1,10 +1,11 @@
 // One verdict: is it fine, in one title and one line, and what to press.
 import type { ReactNode } from "react";
-import { CircleCheck, CircleDashed, CircleHelp, OctagonAlert, TriangleAlert } from "lucide-react";
+import { CircleCheck, CircleDashed, CircleHelp, Eye, OctagonAlert, TriangleAlert } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 
-export type VerdictLevel = "good" | "warn" | "bad" | "unknown";
+/** `info`: somebody else is looking at it; nothing is asked of the reader. */
+export type VerdictLevel = "good" | "info" | "warn" | "bad" | "unknown";
 
 export interface VerdictLineProps {
   level: VerdictLevel;
@@ -17,8 +18,8 @@ export interface VerdictLineProps {
   size?: "line" | "card";
 }
 
-const TONE = { good: "success", warn: "warning", bad: "danger", unknown: "neutral" } as const;
-const ICON = { good: CircleCheck, warn: TriangleAlert, bad: OctagonAlert, unknown: CircleDashed };
+const TONE = { good: "success", info: "info", warn: "warning", bad: "danger", unknown: "neutral" } as const;
+const ICON = { good: CircleCheck, info: Eye, warn: TriangleAlert, bad: OctagonAlert, unknown: CircleDashed };
 
 export function VerdictLine({ level, title, line, action, size = "line" }: VerdictLineProps) {
   if (size === "card") {
