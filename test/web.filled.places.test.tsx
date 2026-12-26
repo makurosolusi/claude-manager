@@ -22,6 +22,10 @@ import { BudgetPage } from "../src/web/pages/budget.page.tsx";
 import { ManagersPage } from "../src/web/pages/managers.page.tsx";
 import { RemotesPage } from "../src/web/pages/remotes.page.tsx";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { OutsideSessionView } from "../src/web/components/manager.session.outside.tsx";
+import { continueOf } from "../src/web/lib/managers.list.ts";
+import { ruleOf } from "../src/web/lib/view.tab.allow.ts";
+import { heldName } from "../src/web/lib/workspace.dock.read.ts";
 
 const LONG = `${"a-very-long-project-name-".repeat(6)}end`;
 const ISO = "2026-12-24T12:00:00.000Z";
@@ -353,4 +357,42 @@ test("Budget: a failed read keeps the settings, locked, with Retry", async () =>
   expect(text()).toContain("Couldn't load the budget");
   expect(named("Save").every(off)).toBe(true);
   expect(off(named("Retry")[0]!)).toBe(false);
+});
+
+const said = (id: string, words: string) => ({ id, role: "user", ts: ISO, text: words, tools: [] });
+const outsideRow = { sessionId: "s-out", title: "Shop work", cwd: "/p/shop", source: "live", alive: false, status: "idle", agentId: null, lastTs: ISO, continueOptions: ["resume"], agent: null };
+const PAGE = "/api/managers/s-out/transcript";
+
+test("Outside session: held with its earlier pages; Continue waits for this visit's read; a reload keeps none", async () => {
+  ANSWERS[PAGE] = { items: [said("u2", "ship the shop")], before: 100, skipped: 0 };
+  ANSWERS["/api/managers/outside"] = { items: [outsideRow] };
+  const page = <OutsideSessionView id="s-out" readOnly={false} />;
+  const go = continueOf({ continueOptions: ["resume"] }).label;
+  open(page);
+  await tick();
+  ANSWERS[PAGE] = { items: [said("u1", "open the shop")], before: null, skipped: 0 };
+  press("Load earlier");
+  await tick();
+  await leave();
+  ANSWERS[PAGE] = { items: [said("u2", "ship the shop")], before: 100, skipped: 0 };
+  mode = "holds";
+  open(page);
+  expect(text()).toContain("open the shop");
+  expect(text()).toContain("ship the shop");
+  expect(text()).toContain("Shop work");
+  expect(text()).not.toContain("Load earlier");
+  expect(off(named(go)[0]!)).toBe(true);
+  await tick();
+  await land();
+  expect(off(named(go)[0]!)).toBe(false);
+  expect(ruleOf(heldName("card:outside.session", "s-out")) ?? "never").toBe("never");
+
+  // More was said while away than one page holds: no silent gap, the list starts over with its "Load earlier".
+  await leave();
+  ANSWERS[PAGE] = { items: [said("u9", "much later")], before: 900, skipped: 0 };
+  open(page);
+  await tick();
+  expect(text()).toContain("much later");
+  expect(text()).not.toContain("open the shop");
+  expect(text()).toContain("Load earlier");
 });
