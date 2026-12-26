@@ -88,8 +88,9 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
   const shown = dragId || !onView ? "tag" : view;
   const lang = useLang(); // the board names its Untagged column
   const t = SAY();
-  const needs = useNeeds().view?.items;
-  const cards = projects.map((n) => cardFacts(n, feed, needs ?? []));
+  const needs = useNeeds().view;
+  const known = feed.fresh && needs?.partial.length === 0;
+  const cards = projects.map((n) => cardFacts(n, feed, needs?.items ?? []));
   const factsOf = new Map(cards.map((c) => [c.node.root.id, c]));
   const board = useMemo(() => buildBoard(tags, projects, query), [tags, projects, query, lang]);
   const columns = shown === "status" ? statusColumns(cards, query) : [];
@@ -132,16 +133,16 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
       onMouseDown={(e) => { if (e.target === e.currentTarget && !dragId) onClose(); }}>
       <div className="flex max-h-full w-full flex-col gap-4 rounded-2xl border bg-background p-4 text-foreground shadow-2xl sm:p-5" style={{ maxWidth: `${width}rem` }}>
         <header className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2">
-          <h2 className="flex-none whitespace-nowrap text-lg font-semibold tracking-tight">{t.board}</h2>
+          <h2 className="flex-none whitespace-nowrap text-lg font-semibold tracking-tight max-sm:basis-[calc(100%-3.75rem)]">{t.board}</h2>
           {onView && !dragId && <div className="max-sm:order-1"><Tabs items={views} value={view} onChange={onView} label={t.view} idBase="board" variant="segment" /></div>}
-          <label className="relative ml-auto flex w-full min-w-0 max-w-72 flex-1 items-center max-sm:order-2 max-sm:max-w-none max-sm:basis-full">
+          <label className="relative ml-auto flex w-full min-w-0 max-w-72 flex-1 items-center max-sm:order-2 max-sm:max-w-none max-sm:basis-0">
             <Search aria-hidden className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
             <input ref={search} type="search" autoFocus={!dragId} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={searchKeys} placeholder={t.search} aria-label={t.search}
               className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm max-sm:h-11" />
           </label>
           <button type="button" onClick={onClose} aria-label={t.close} className="flex size-8 flex-none items-center justify-center rounded-md hover:bg-surface-hover max-sm:ml-auto max-sm:size-11"><X aria-hidden className="size-4" /></button>
         </header>
-        {onAct && feed.fresh && projects.length > 0 && <BoardBrief brief={boardBrief(cards)} now={now} onOpen={open} onAct={onAct} />}
+        {onAct && projects.length > 0 && <BoardBrief brief={boardBrief(cards)} known={known} now={now} onOpen={open} onAct={onAct} />}
         {shown === "tag" && (board.pinned.length > 0 || drag !== null) && (
           <PinnedStrip active={drag !== null} onDrop={dropped(onPin)}>{board.pinned.map((n) => tagged(n, true))}</PinnedStrip>
         )}

@@ -18,7 +18,7 @@ export function BoardPicker({ tag, projects, onPick, onClose }: { tag: string; p
   useEffect(() => input.current?.focus({ preventScroll: true }), []);
   const list = pickerCandidates(projects, tag, q);
   return (
-    <div role="group" aria-label={t.add} data-board-picker="" className="mx-2 mb-2 flex max-h-56 flex-none flex-col gap-1 rounded-lg bg-muted p-1.5">
+    <div role="group" aria-label={t.add} data-board-picker="" className="mx-2 mb-2 flex max-h-56 flex-none flex-col gap-1 rounded-lg bg-surface-hover p-1.5">
       <label className="relative flex items-center">
         <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
         <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t.placeholder} aria-label={t.search}

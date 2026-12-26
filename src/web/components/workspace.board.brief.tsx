@@ -19,31 +19,36 @@ const SAY = words(
   },
 );
 
-/** "2 are working, 1 waits for you." Counts of zero are left out; with nothing waiting that is said on its own. */
-export function briefSentence({ working, needs, ready }: { working: number; needs: number; ready: number }): string {
+/**
+ * "2 are working, 1 waits for you." Counts of zero are left out; with nothing waiting that is said on its own, but only when
+ * `known`: the managers list and the "Needs you" list have both been read.
+ */
+export function briefSentence({ working, needs, ready }: { working: number; needs: number; ready: number }, known: boolean): string {
   const t = SAY();
   const counts = [working > 0 && t.working(working), needs > 0 && t.waits(needs), ready > 0 && t.ready(ready)].filter(Boolean).join(", ");
-  return [counts && `${counts}.`, needs === 0 && t.nothing].filter(Boolean).join(" ");
+  return [counts && `${counts}.`, known && needs === 0 && t.nothing].filter(Boolean).join(" ");
 }
 
-/** The sentence on top of the board, with the first thing to open. */
-export function BoardBrief({ brief, now, onOpen, onAct }: { brief: ReturnType<typeof boardBrief>; now: number; onOpen: (project: string) => void; onAct: (act: BoardAct) => void }) {
+/** The sentence on top of the board, with the first thing to open. The row keeps its height while there is nothing to say yet. */
+export function BoardBrief({ brief, known, now, onOpen, onAct }: { brief: ReturnType<typeof boardBrief>; known: boolean; now: number; onOpen: (project: string) => void; onAct: (act: BoardAct) => void }) {
   const t = SAY();
   const { first } = brief;
   const look = STATUS_LOOK[first?.status ?? "quiet"];
   const name = first?.node.root.name ?? "";
-  const subject = first?.act?.need ? sayOf(first.act.need).title : name;
   const idle = first?.status === "quiet";
+  // Which project the button is about, and what it asks.
+  const about = first?.act && [name, first.act.need && sayOf(first.act.need).title].filter(Boolean).join(" · ");
   return (
-    <div data-board-brief="" className="flex flex-none flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-card px-4 py-3">
+    <div data-board-brief="" className="flex min-h-16 flex-none flex-wrap items-center gap-x-4 gap-y-2 rounded-xl bg-card px-4 py-3">
       <StateBadge tone={look.tone} Icon={look.Icon} motion={look.motion} />
       <div className="flex min-w-48 flex-1 flex-col">
-        <p className="text-base font-medium leading-6">{briefSentence(brief)}</p>
-        {first && idle && first.at && <p className="text-xs text-muted-foreground">{t.lastUsed(name, fmtRelative(first.at, now))}</p>}
+        <p className="text-base font-medium leading-6">{briefSentence(brief, known)}</p>
+        {about && <p className="truncate text-xs text-muted-foreground">{about}</p>}
+        {first && idle && first.at &&<p className="text-xs text-muted-foreground">{t.lastUsed(name, fmtRelative(first.at, now))}</p>}
       </div>
       {first && (
         <Button type="button" variant={first.act ? "default" : "outline"} onClick={() => (first.act ? onAct(first.act) : onOpen(first.node.root.id))} className="min-w-0 max-w-full max-sm:w-full sm:max-w-80">
-          <span className="truncate">{first.act ? `${t.act[first.act.kind]}: ${subject}` : idle ? t.act.open : `${t.act.open}: ${name}`}</span>
+          <span className="truncate">{first.act ? t.act[first.act.kind] : idle ? t.act.open : `${t.act.open}: ${name}`}</span>
         </Button>
       )}
     </div>

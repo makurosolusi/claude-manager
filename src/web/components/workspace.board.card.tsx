@@ -62,22 +62,25 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
   const menu = onMenu && ((e: { currentTarget: HTMLElement }) => { const r = e.currentTarget.getBoundingClientRect(); onMenu({ x: r.left, y: r.bottom + 4 }, node); });
   const chip = tag && (
     <button type="button" disabled={!menu} onClick={menu} aria-label={t.tag(node.root.name, tag.name)}
-      className={cn(RAISED, "inline-flex h-6 min-w-0 max-w-40 items-center gap-1.5 rounded-full bg-background/60 px-2 text-xs text-muted-foreground enabled:hover:bg-surface-hover enabled:hover:text-foreground max-sm:h-11 max-sm:px-3")}>
-      <span aria-hidden className={cn("size-2 flex-none rounded-full", SWATCH[tag.color])} />
-      <span className="truncate">{tag.name}</span>
+      className={cn(RAISED, "group/chip inline-flex h-6 min-w-0 max-w-40 items-center text-xs text-muted-foreground enabled:hover:text-foreground max-sm:h-11")}>
+      {/* The pill stays small on a phone; the button around it is the 44px target. */}
+      <span className="flex h-6 min-w-0 items-center gap-1.5 rounded-full bg-background/60 px-2 group-enabled/chip:group-hover/chip:bg-surface-hover">
+        <span aria-hidden className={cn("size-2 flex-none rounded-full", SWATCH[tag.color])} />
+        <span className="truncate">{tag.name}</span>
+      </span>
     </button>
   );
   return (
     <div data-board-card={id} data-status={status} draggable={editable && !!onDragStart} title={node.root.path_display}
       onDragStart={(e) => { e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; onDragStart?.(id); }} onDragEnd={onDragEnd}
       onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }, node); })}
-      className={cn("group relative flex min-w-0 flex-col rounded-lg bg-muted text-sm hover:bg-surface-hover has-[[data-board-open]:focus-visible]:outline-2 has-[[data-board-open]:focus-visible]:outline-ring motion-safe:transition-colors",
-        rich ? "gap-3 p-4" : "gap-1.5 px-3.5 py-2.5", selected && "outline-2 outline-primary", compact && "w-60 flex-none")}>
+      className={cn("group relative flex min-w-0 flex-col rounded-lg bg-surface-hover text-sm hover:bg-[color-mix(in_oklab,var(--surface-hover)_94%,var(--foreground))] has-[[data-board-open]:focus-visible]:outline-2 has-[[data-board-open]:focus-visible]:outline-ring motion-safe:transition-colors",
+        rich ? "gap-3 p-4" : "gap-1.5 px-3.5 py-2.5", selected && "outline-1 outline-foreground/30", compact && "w-60 flex-none")}>
       <div className="flex min-w-0 items-start gap-2.5">
         {rich && <StateBadge tone={look.tone} Icon={look.Icon} motion={look.motion} />}
         <div className="flex min-w-0 flex-1 flex-col">
           <button type="button" data-board-open="" onClick={() => onOpen(id)}
-            className={cn("min-w-0 cursor-pointer truncate text-left font-semibold outline-none after:absolute after:inset-0 after:rounded-xl", rich && "text-base leading-6")}>{node.root.name}</button>
+            className={cn("min-w-0 cursor-pointer text-left font-semibold outline-none after:absolute after:inset-0 after:rounded-lg", rich ? "line-clamp-2 text-base leading-6 [overflow-wrap:anywhere]" : "truncate")}>{node.root.name}</button>
           {rich && (
             <span data-slot="headline" className="text-xs text-muted-foreground">
               {headline}{facts.since !== null && <span className="tabular-nums"> · {fmtDuration(Math.max(0, now - facts.since))}</span>}
@@ -96,7 +99,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       {rich && (
         <div className="flex min-w-0 flex-col gap-1.5">
           {who && <span className="flex min-w-0 text-xs"><WhoMark who={who} /></span>}
-          <p data-slot="doing" className="line-clamp-3 break-words leading-5">{doing}</p>
+          {doing !== headline && <p data-slot="doing" className="line-clamp-3 break-words leading-5">{doing}</p>}
           <DotLine slot="facts" parts={[
             facts.helpers > 0 && <span key="helpers">{t.helpers(facts.helpers)}</span>,
             facts.open > 0 && <span key="tasks">{t.tasks(facts.open)}</span>,
@@ -104,16 +107,17 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
           ]} />
         </div>
       )}
-      {!rich && (who || state) && (
+      {!rich && (who || state || chip) && (
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           {who && <WhoMark who={who} />}
           {state && <span className="min-w-0 truncate">{state}</span>}
+          {chip && <span className="ml-auto flex max-w-[50%] flex-none">{chip}</span>}
         </div>
       )}
-      {(chip || (rich && act && onAct)) && (
+      {rich && (chip || (act && onAct)) && (
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           {chip}
-          {rich && act && onAct && <Button type="button" size="sm" onClick={() => onAct(act)} className={cn(RAISED, "ml-auto")}>{t.act[act.kind]}</Button>}
+          {act && onAct && <Button type="button" size="sm" onClick={() => onAct(act)} className={cn(RAISED, "ml-auto")}>{t.act[act.kind]}</Button>}
         </div>
       )}
     </div>

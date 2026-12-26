@@ -26,6 +26,11 @@ describe("board card", () => {
     expect(html).not.toContain("open task");
     expect(html).not.toContain("to check");
   });
+  test("a stopped card says why only once", () => {
+    const lead = { id: "c", state: { state: "failed", reason: "turn", since: null, workers: 0, asks: 0 } };
+    const html = card({ status: "needs", failed: true, lead: lead as CardFacts["lead"], act: { kind: "open", chat: "c" } });
+    expect(html.match(/Stopped by an error/g)).toHaveLength(1);
+  });
   test("a quiet card is compact: no badge, no button to act", () => {
     const html = card({});
     expect(html).not.toContain("state-badge");
@@ -53,15 +58,22 @@ describe("board card", () => {
 
 describe("brief", () => {
   test("leaves zero counts out and says when nothing waits", () => {
-    expect(briefSentence({ working: 2, needs: 1, ready: 0 })).toBe("2 are working, 1 waits for you.");
-    expect(briefSentence({ working: 0, needs: 0, ready: 1 })).toBe("1 is ready to check. Nothing waits for you.");
-    expect(briefSentence({ working: 0, needs: 0, ready: 0 })).toBe("Nothing waits for you.");
+    expect(briefSentence({ working: 2, needs: 1, ready: 0 }, true)).toBe("2 are working, 1 waits for you.");
+    expect(briefSentence({ working: 0, needs: 0, ready: 1 }, true)).toBe("1 is ready to check. Nothing waits for you.");
+    expect(briefSentence({ working: 0, needs: 0, ready: 0 }, true)).toBe("Nothing waits for you.");
     setLang("id");
-    expect(briefSentence({ working: 2, needs: 1, ready: 0 })).toBe("2 sedang bekerja, 1 menunggu Anda.");
+    expect(briefSentence({ working: 2, needs: 1, ready: 0 }, true)).toBe("2 sedang bekerja, 1 menunggu Anda.");
+  });
+  test("claims nothing about waiting before both lists were read, and keeps its row", () => {
+    expect(briefSentence({ working: 0, needs: 0, ready: 0 }, false)).toBe("");
+    expect(briefSentence({ working: 0, needs: 1, ready: 0 }, false)).toBe("1 waits for you.");
+    const html = renderToStaticMarkup(<BoardBrief brief={{ working: 0, needs: 0, ready: 0, first: null }} known={false} now={NOW} onOpen={noop} onAct={noop} />);
+    expect(html).toContain("min-h-16");
+    expect(html).not.toContain("Nothing waits");
   });
   test("offers the last used project when nothing goes on", () => {
     const first = facts({ at: "2026-05-30T00:00:00Z" });
-    const html = renderToStaticMarkup(<BoardBrief brief={{ working: 0, needs: 0, ready: 0, first }} now={NOW} onOpen={noop} onAct={noop} />);
+    const html = renderToStaticMarkup(<BoardBrief brief={{ working: 0, needs: 0, ready: 0, first }} known now={NOW} onOpen={noop} onAct={noop} />);
     expect(html).toContain("Last used: shop");
     expect(html).toContain(">Open</span>");
   });

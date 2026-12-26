@@ -53,7 +53,8 @@ export function cardFacts(node: ProjectNode, feed: BoardFeed, needs: readonly Ne
   let act: BoardAct | null = null;
   if (status === "needs") {
     const need = asks[0];
-    const kind = need ? askKind(need) : lead!.state.state !== "waiting" ? "open" : lead!.state.reason === "approval" ? "allow" : "answer";
+    // A manager's own question reaches the needs list as an approval; the chat's reason tells the two apart.
+    const kind = need ? (need.kind === "approval" && lead!.state.reason === "question" ? "answer" : askKind(need)) : lead!.state.state !== "waiting" ? "open" : lead!.state.reason === "approval" ? "allow" : "answer";
     act = { kind, chat: lead!.id, ...(need && { need }) };
   } else if (status === "ready") {
     const need = finished.find((n) => n.managerId === lead!.id);

@@ -26,6 +26,11 @@ describe("cardFacts", () => {
     expect([failed.status, failed.failed, failed.act?.kind]).toEqual(["needs", true, "open"]);
     expect(facts(node("x", [chat("a", "idle")]), feed(), [need("a", "approval")]).act?.kind).toBe("allow");
   });
+  test("an approval for a chat that asked a question is answered, not allowed", () => {
+    const asked = chat("a", "waiting");
+    asked.state.reason = "question";
+    expect(facts(node("x", [asked]), feed(), [need("a", "approval")]).act?.kind).toBe("answer");
+  });
   test("a finished need or an unread chat is ready to check", () => {
     expect(facts(node("x", [chat("u", "idle", { unread: true })])).act).toEqual({ kind: "check", chat: "u" });
     const done = facts(node("x", [chat("a", "idle")]), feed(), [need("a", "finished")]);
