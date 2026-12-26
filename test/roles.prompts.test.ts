@@ -62,7 +62,7 @@ describe("preset set", () => {
     expect(renderRole(role("critic"), PRESET_ROLES)).toContain("\nmodel: opus\n");
     expect(role("critic").prompt).toContain("## Report contents");
     expect(role("critic").prompt).toContain("differs in theme, size, language or data, is alone a SEND BACK");
-    for (const needle of ["→ critic", "with his words verbatim, his theme, the pictures (max 6)", "SendMessage only those points; two rounds at most", "`lessons add --role critic \"<rule>\"`", "Skip changes he can't notice"]) {
+    for (const needle of ["→ critic", "with his words verbatim, his theme, the data shown, the pictures (max 6)", "SendMessage only those points; two rounds at most", "`lessons add --role critic \"<rule>\"`", "Skip changes he can't notice"]) {
       expect([needle, role("manager").prompt.includes(needle)]).toEqual([needle, true]);
     }
   });
@@ -192,10 +192,11 @@ describe("prompt size", () => {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       // the reviewer also judges shared tools (T-1434, +58); the screen lines (T-1522): reviewer +20, tester +22, coder +3 over the 900
       // the critic's prompt is the owner-approved text used as is (T-1749): 1138
-      const most = ({ reviewer: 980, tester: 922, coder: 903, critic: 1138 } as Record<string, number>)[r.name] ?? 900;
+      // rough sample data (T-1804): critic +67, tester +22, coder +16
+      const most = ({ reviewer: 980, tester: 944, coder: 919, critic: 1205 } as Record<string, number>)[r.name] ?? 900;
       expect([r.name, n >= 300 && n <= most]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(2210); // was 2189 before the screen line (T-1522, +21); was 2180 before the toolsmith line (T-1434, +9); was 2167 before the reply-about-a-task words (T-1421, +13); was 2155 before the message-mark line (T-1381, +12); was 2138 before the reply-quote line (T-1368, +17); was 2008 before talking by moment and the neutral form of address (T-1212, +130); was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(2231); // was 2210 before rough sample data (T-1804, +21); was 2189 before the screen line (T-1522, +21); was 2180 before the toolsmith line (T-1434, +9); was 2167 before the reply-about-a-task words (T-1421, +13); was 2155 before the message-mark line (T-1381, +12); was 2138 before the reply-quote line (T-1368, +17); was 2008 before talking by moment and the neutral form of address (T-1212, +130); was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
     expect(words(WORKER_RULES)).toBeLessThan(550); // was 520 before the targeted-tests rule; was 500 before the worktree rule (+17 words)
   });
 
@@ -223,7 +224,8 @@ describe("prompt size", () => {
     // manager was 17420 and reviewer 5948 before the toolsmith and its reviews (T-1434, +275 and +248)
     // manager was 17695 and reviewer 6196 before the screen lines (T-1522, +102 and +138)
     // manager was 17797 before the critic lines and its roster row (T-1749, +343); critic is new: its cap is its size when added
-    const caps: Record<string, number> = { manager: 18140, critic: 6782, toolsmith: 5301, architect: 5696, researcher: 4634, coder: 5754, reviewer: 6334, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 4265 };
+    // rough sample data (T-1804): manager +127, critic +372, coder +87, tester +90
+    const caps: Record<string, number> = { manager: 18267, critic: 7154, toolsmith: 5301, architect: 5696, researcher: 4634, coder: 5841, reviewer: 6334, writer: 4808, steward: 4844, releaser: 5214, tester: 6086, debugger: 5718, seo: 5900, central: 4265 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 

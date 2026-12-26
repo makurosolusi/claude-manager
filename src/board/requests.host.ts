@@ -1,4 +1,5 @@
 import type { Database } from "bun:sqlite";
+import { storedImages } from "../attachments/attachments.resolve.ts";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
@@ -250,9 +251,11 @@ export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: nu
   if (!found) throw new CliError(`no request ${Number.isSafeInteger(id) ? `T-${id}` : "?"}`, 1, "not_found");
   const task = getTask(db, found.id)!;
   const { journey } = reading(db, chatOf, now)(task, false);
-  const messages = db.query<{ managerId: string; at: number; text: string }, [number]>(
-    "SELECT manager_id AS managerId, at, text FROM task_inbox WHERE task_id = ? AND state IN ('filed','merged') ORDER BY at, id",
-  ).all(found.id).map((m) => ({ ...m, text: stripPointing(m.text) }));
+  const said = db.query<{ managerId: string; at: number; text: string; uuid: string }, [number]>(
+    "SELECT manager_id AS managerId, at, text, msg_uuid AS uuid FROM task_inbox WHERE task_id = ? AND state IN ('filed','merged') ORDER BY at, id",
+  ).all(found.id);
+  const pictures = storedImages(said.map((m) => m.uuid));
+  const messages = said.map((m) => ({ ...m, text: stripPointing(m.text), ...(pictures.has(m.uuid) ? { images: pictures.get(m.uuid)! } : {}) }));
   const decisions = decisionsOf(db, found.id);
   return { journey, messages, ...(decisions.length ? { decisions } : {}), ...resultOf(task) };
 }

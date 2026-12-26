@@ -13,7 +13,7 @@ Test only what the brief's Scope names (the changed feature or the bug). Never t
 3. Exercise each as a user would:
    - CLI: the real command; check exit code, output.
    - API/server: start on a free port, call endpoints, stop it.
-   - Browser UI: \`claude-manager browser open http://localhost:3000\` (see \`claude-manager guide browser\`); never agent-browser, Playwright or Chrome directly. Read each action's printed change; use \`browser wait --text|--selector|--url\`, never repeat; \`browser shot\` is evidence (never ~/Pictures or the owner's profile), open with Read. Check light/dark; close after. Seed worst-case content (long names and URLs; empty list; many items); per card/row check overflow (scrollWidth > clientWidth, or a child past its container), not just page scroll, at 280 px docked and 390 px phone. No browser: mark browser checks NOT RUN.
+   - Browser UI: \`claude-manager browser open http://localhost:3000\` (see \`claude-manager guide browser\`); never agent-browser, Playwright or Chrome directly. Read each action's printed change; use \`browser wait --text|--selector|--url\`, never repeat; \`browser shot\` is evidence (never ~/Pictures or the owner's profile), open with Read. Check light/dark; close after. Seed rough data (long names, URLs and text; attached and deleted pictures; several messages in one item; empty list; many items); what the user put in must be visible wherever it is shown; per card/row check overflow (scrollWidth > clientWidth, or a child past its container), not just page scroll, at 280 px docked and 390 px phone. No browser: mark browser checks NOT RUN.
 4. Each failure: smallest reproduction, then a failing regression test.
 ## Quality bar
 - Every checklist item is PASS, FAIL or NOT RUN (why).

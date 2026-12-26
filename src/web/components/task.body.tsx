@@ -24,6 +24,11 @@ import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { finishedIds } from "@/lib/overview.suggest.ts";
 import { decisionText } from "@/lib/requests.words.ts";
+import { Asked } from "@/components/requests.details.tsx";
+import { readDetail } from "@/lib/requests.store.ts";
+import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
+import { withoutMarks } from "../../attachments/picture.marks.ts";
 import { FilesError } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -67,7 +72,8 @@ function untilOf(ref: string | null | undefined): number | undefined {
 export function historyText(h: TaskHistory): string {
   const t = SAY();
   if (h.kind === "created") return t.created;
-  if (h.kind === "comment") return t.comment(h.new ?? "");
+  // His words here go without their marks: the pictures show with the words above.
+  if (h.kind === "comment") return t.comment(h.why?.startsWith("owner request") ? withoutMarks(h.new ?? "") : h.new ?? "");
   // A run's value is the tool call's id: nothing a person reads.
   if (h.kind === "run") return h.why === "auto" ? t.ranAuto : t.ran;
   if (h.kind === "field" && h.field === "decision" && h.new) {
@@ -79,6 +85,21 @@ export function historyText(h: TaskHistory): string {
   // The host bounces work too (a failed review), so "you" only for his own move.
   const bounce = /^(owner|telegram):/.test(h.by) ? t.yourBounce : t.bounced;
   return h.why ? `${what}${h.why === BOUNCE_WHY ? bounce : ` (${h.why})`}` : what;
+}
+
+/** A request's description and his words on it, pictures included; until they are read (or if they cannot be), the card's quote. */
+function HisWords({ t, history }: { t: Task; history: readonly TaskHistory[] }) {
+  const hidePaths = usePrivacy();
+  const messages = useDockRead(() => readDetail(t.id), { on: true, ms: 0, key: `${t.id}:${t.updatedAt}` }).data?.messages;
+  const same = quoteIsBody(t, history);
+  return (
+    <>
+      {t.body && !same && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
+      {messages?.length
+        ? <div className="-mx-3 -mt-3"><Asked messages={messages} title={t.title} hidePaths={hidePaths} /></div>
+        : same ? <p className="break-words whitespace-pre-wrap">{withoutMarks(t.body)}</p> : <OwnerQuote t={t} history={history} />}
+    </>
+  );
 }
 
 /** What the owner has typed for one task and not sent: kept while another task is looked at. */
@@ -280,11 +301,15 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
         <section aria-label={say.links}className="flex flex-col gap-2">
           <span className="flex flex-wrap items-center gap-2"><KindChip t={t} />{parent && <ParentChip t={t} href={taskHref} name={parentName} />}</span>
           <PlanProgress t={{ kind: t.kind, subtasks: d.subtasks.length, subtasksDone: d.subtasks.filter((s) => s.status === "done").length }} />
-          {!quoteIsBody(t, c.history) && <OwnerQuote t={t} history={c.history} />}
           {!readOnly && <DocActions t={t} act={c.act} busy={c.busy} />}
         </section>
       )}
-      {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
+      {t.kind === "request" && t.source === "owner" && t.parentId == null
+        ? <HisWords key={t.id} t={t} history={c.history} />
+        : <>
+          {t.kind && !quoteIsBody(t, c.history) && <OwnerQuote t={t} history={c.history} />}
+          {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
+        </>}
       {folded ? (
         <>
           {subtasks}
