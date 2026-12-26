@@ -6,7 +6,7 @@ import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
 import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
 import { markOfAll, spoken, StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { DragHandle, DropLine, SWATCH, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
-import { GROUP_BOX, LIST } from "@/components/workspace.projects.box.ts";
+import { GROUP_BOX, GROUP_HEAD, GROUP_HEAD_HOVER, LIST } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -80,12 +80,12 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
       }}
       className={cn(TREE_ITEM, GROUP_BOX, st.into && "bg-primary/10 ring-2 ring-primary/50")}>
       {/* The box's top strip stays in sight while its projects scroll; opaque, so they pass under it. */}
-      <div className={cn("sticky top-0 z-[5] rounded-lg bg-muted", open && "rounded-b-none")}>
+      <div className={cn("sticky top-0 z-[5]", GROUP_HEAD, open && "rounded-b-none")}>
         <div draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
           onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
           onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
           onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
-          style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "rounded-lg font-semibold",open && "rounded-b-none", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
+          style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, GROUP_HEAD_HOVER, "rounded-lg font-semibold", open && "rounded-b-none", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
           {drag?.draggable && g.group && !renaming && <DragHandle />}
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
           {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}
