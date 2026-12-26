@@ -48,6 +48,8 @@ interface Props {
   costFailed?: boolean;
   /** Workers running now across every manager (faces in the "Working now" cell); the host's own state lives in the sidebar. */
   working?: readonly StackBot[];
+  /** Helpers the manager rows count, for when none of them is known by face yet. */
+  helpers?: number;
 }
 
 /** "Live · refreshes every 10 s" while the host answers; "Live updates paused" otherwise. */
@@ -62,7 +64,7 @@ function LiveNote({ host }: { host: HostState }) {
 }
 
 /** One strip: managers running now, today's budget, the bots working right now and what needs the owner (each item links to it). "None" is said only once it was read on this visit. */
-export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd, costFailed, working = [] }: Props) {
+export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd, costFailed, working = [], helpers = 0 }: Props) {
   const t = SUMMARY_SAY();
   const { stale, helpersOpen } = useContext(HomeSeen);
   const items: StatItem[] = [
@@ -81,7 +83,7 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
       label: t.working, icon: Users,
       extra: working.length
         ? <span className="flex items-center gap-2"><FaceStack bots={working} label={t.working} size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
-        : <span className="py-1 text-sm text-muted-foreground">{stale || helpersOpen ? notChecked() : t.noBots}</span>,
+        : <span className="py-1 text-sm text-muted-foreground">{stale || helpersOpen || helpers > 0 ? notChecked() : t.noBots}</span>,
     },
     {
       label: t.attention, icon: CircleCheck,

@@ -84,6 +84,8 @@ export function ManagersView(p: ManagersViewState) {
   const peeked = [...running, ...saved].find((r) => r.key === peek) ?? null;
   const working = running.flatMap((r) => (r.m ? liveWorkers(p.workersOf?.[r.m.id] as WorkerView[] | undefined) : []))
     .filter((w) => w.status === "running").map((w) => ({ name: w.type, presence: "working" as const }));
+  // Helpers a row counts whose list was not read: the tile has no face for them, so it must not say nobody works.
+  const helpers = running.reduce((n, r) => n + (r.m && p.workersOf?.[r.m.id] ? 0 : r.workers ?? 0), 0);
   const failed = p.otherFail ? others.find((o) => o.sessionId === p.otherFail!.sessionId) : undefined;
   const t = VIEW_SAY();
 
@@ -99,7 +101,7 @@ export function ManagersView(p: ManagersViewState) {
         {p.readOnly && <ReadOnlyHint />}
         {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
         {/* Spend comes from the database, so the budget shows even while the host is down. */}
-        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} costUsd={p.spentToday} costFailed={p.spendFailed}{...(live.data && !hostDown ? { running: running.length } : {})} />}
+        {!live.loading && <SummaryStrip host={hostOf(live)} budget={p.budget} attention={attention} canWrite={canWrite} working={working} helpers={helpers} costUsd={p.spentToday} costFailed={p.spendFailed}{...(live.data && !hostDown ? { running: running.length } : {})} />}
         {!live.connected && !live.error && <ReconnectBanner />}
         {hostDown && (!p.idle || byOwner) && <HostDownPanel cause={p.startError ?? live.error!.message} canWrite={canWrite} busy={p.hostBusy} onStart={p.onStartHost} stoppedByOwner={byOwner} />}
         {hostDown && p.idle && !byOwner && (

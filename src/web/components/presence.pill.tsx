@@ -12,8 +12,9 @@ import { botIcon, type Presence } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
-import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { useManagerRows, useManagersUnread } from "@/lib/managers.list.store.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
+import { notChecked } from "@/components/workspace.team.tsx";
 
 const ORDER: Presence[] = ["working", "waiting", "idle"];
 /** Faces the phone pill shows (no "+N" there: the whole pill is the link). */
@@ -31,8 +32,8 @@ const SAY = words(
   },
 );
 
-/** What the pill shows: the managers that are on (working first), the sentence, and whether anything works right now. */
-export function presenceSummary(managers: readonly ManagerRow[], now: number): { bots: StackBot[]; text: string; live: boolean } {
+/** What the pill shows: the managers that are on (working first), the sentence, and whether anything works right now. `unread`: the rows are not from a read that worked, so it does not say they are idle or that none runs. */
+export function presenceSummary(managers: readonly ManagerRow[], now: number, unread = false): { bots: StackBot[]; text: string; live: boolean } {
   const on = managers
     .map((m) => ({ m, presence: livePresence(m, now), running: isRunning(m, now) }))
     .filter((x) => x.presence !== "offline")
@@ -43,7 +44,7 @@ export function presenceSummary(managers: readonly ManagerRow[], now: number): {
   const t = SAY();
   // With none on, one stopped by an error still asks for him.
   const stopped = () => managers.some((m) => ["crashed", "crash-loop"].includes(managerStatus(m, now).key));
-  const head = working ? t.working(working) : on.some((x) => x.presence === "waiting") ? t.needs : on.length ? t.idle(on.length) : stopped() ? t.needs : t.none;
+  const head = working ? t.working(working) : on.some((x) => x.presence === "waiting") ? t.needs : on.length ? (unread ? notChecked() : t.idle(on.length)) : stopped() ? t.needs : unread ? notChecked() : t.none;
   return {
     bots: on.map((x) => ({ name: x.m.agent || "manager", manager: true, presence: x.running && x.presence !== "waiting" ? "working" : x.presence })),
     text: workers ? t.helpers(head, workers) : head,
@@ -60,7 +61,7 @@ const SHORTCUT = workingShortcutLabel(typeof navigator !== "undefined" && /Mac|i
  */
 export function PresencePill() {
   const managers = useManagerRows() ?? [];
-  const s = presenceSummary(managers, Date.now());
+  const s = presenceSummary(managers, Date.now(), useManagersUnread());
   // While the companion is minimized the pill stays (even with no manager on) and carries a dot: Central's row in its menu brings it back.
   const minimized = useCompanionMode() === "min";
   if (!s.bots.length && !minimized) return null;
