@@ -6,6 +6,8 @@ import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { CodeScroll } from "@/components/code.scroll.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { inlineTokens } from "@/lib/markdown.inline.ts";
+import { splitSources } from "@/lib/markdown.sources.ts";
+import { SourcesChip } from "@/components/sources.chip.tsx";
 import { words } from "../../lang/lang.ts";
 
 /** Deepest bold/italic/link nesting parsed; deeper text is shown as it is. */
@@ -35,6 +37,15 @@ export function renderInline(s: string, depth = 0, links = true, jump = false): 
     if (t.href.startsWith("#/")) return <JumpLink key={k} href={t.href}>{renderInline(t.v, depth + 1)}</JumpLink>;
     return <a key={k} href={t.href} target="_blank" rel="noopener noreferrer" className="underline">{renderInline(t.v, depth + 1)}</a>;
   });
+}
+
+/** A paragraph's or list item's text; with `sources`, a run of source links ending it becomes one chip (`chipped`: it then holds a
+ *  panel, so its box must not be a `<p>` or `<span>`). */
+function ending(s: string, links: boolean, jump: boolean, sources: boolean): { nodes: ReactNode[]; chipped: boolean } {
+  const run = sources && links ? splitSources(s) : null;
+  if (!run) return { nodes: renderInline(s, 0, links, jump), chipped: false };
+  const head = renderInline(run.head, 0, links, jump);
+  return { nodes: [...head, run.head ? " " : "", <SourcesChip key="sources" sources={run.sources} />, run.tail], chipped: true };
 }
 
 /** How long the code-block Copy button shows "Copied", in ms. */
@@ -97,15 +108,16 @@ const startsBlock = (lines: string[], i: number) => {
   return HEAD.test(l) || BULLET.test(l) || NUMBER.test(l) || FENCE.test(l) || QUOTE.test(l) || RULE.test(l) || isTable(lines, i);
 };
 
-function listItem(text: string, indent: number, key: number, links: boolean, jump: boolean): ReactNode {
+function listItem(text: string, indent: number, key: number, links: boolean, jump: boolean, sources: boolean): ReactNode {
   const task = TASK.exec(text);
   const style = indent ? { marginLeft: `${Math.min(indent, 8) * 0.5}rem` } : undefined;
-  if (!task) return <li key={key} style={style}>{renderInline(text, 0, links, jump)}</li>;
+  if (!task) return <li key={key} style={style}>{ending(text, links, jump, sources).nodes}</li>;
   const done = task[1] !== " ";
+  const said = ending(task[2]!, links, false, sources);
   return (
     <li key={key} style={style} className="flex list-none items-start gap-2 -ml-5">
       <input type="checkbox" checked={done} disabled readOnly aria-label={done ? SAY().done : SAY().notDone} className="mt-1.5 size-3.5 shrink-0 accent-primary" />
-      <span className={done ? "text-muted-foreground line-through" : undefined}>{renderInline(task[2]!, 0, links)}</span>
+      {createElement(said.chipped ? "div" : "span", { className: done ? "text-muted-foreground line-through" : undefined }, ...said.nodes)}
     </li>
   );
 }
@@ -114,10 +126,12 @@ function listItem(text: string, indent: number, key: number, links: boolean, jum
  *  `links: false` shows `text (url)` as plain text instead of an `<a>`, for text that is not ours (a remote's report).
  *  `jump` links `[text](#/page)` in paragraphs and list items.
  *  `place` puts file previews between the blocks.
+ *  `sources` turns a run of source links ending a paragraph or list item into one chip; not for a streaming text.
  *  ponytail: nested lists are indented items, not nested lists; table alignment is ignored. */
-export function renderMarkdown(text: string, opts: { links?: boolean; depth?: number; jump?: boolean; place?: MarkdownPlace } = {}): ReactNode[] {
+export function renderMarkdown(text: string, opts: { links?: boolean; depth?: number; jump?: boolean; place?: MarkdownPlace; sources?: boolean } = {}): ReactNode[] {
   const links = opts.links ?? true;
   const jump = opts.jump ?? false;
+  const chip = opts.sources ?? false;
   const depth = opts.depth ?? 0;
   const lines = text.split("\n");
   const out: ReactNode[] = [];
@@ -158,14 +172,14 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
       const items: ReactNode[] = [];
       for (; i < lines.length && list.test(lines[i]!); i++) {
         const m = list.exec(lines[i]!)!;
-        items.push(listItem(m[2]!, m[1]!.length, items.length, links, jump));
+        items.push(listItem(m[2]!, m[1]!.length, items.length, links, jump, chip));
       }
       out.push(createElement(list === BULLET ? "ul" : "ol", { key: out.length, className: `${list === BULLET ? "list-disc" : "list-decimal"} pl-5` }, ...items));
     } else if (QUOTE.test(line)) {
       const quote: string[] = [];
       for (; i < lines.length && QUOTE.test(lines[i]!); i++) quote.push(QUOTE.exec(lines[i]!)![1]!);
       const inner = quote.join("\n");
-      out.push(<blockquote key={out.length} className="flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground">{depth + 1 < QUOTE_DEPTH ? renderMarkdown(inner, { links, depth: depth + 1 }) : <p className="whitespace-pre-wrap">{inner}</p>}</blockquote>);
+      out.push(<blockquote key={out.length} className="flex flex-col gap-2 border-l-2 pl-3 text-muted-foreground">{depth + 1 < QUOTE_DEPTH ? renderMarkdown(inner, { links, depth: depth + 1, sources: chip }) :<p className="whitespace-pre-wrap">{inner}</p>}</blockquote>);
     } else if (RULE.test(line)) {
       out.push(<hr key={out.length} className="border-border" />);
       i++;
@@ -174,7 +188,8 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
       const para: string[] = [];
       const solo = alone(line);
       for (; i < lines.length && lines[i]!.trim() && (para.length === 0 || (!startsBlock(lines, i) && alone(lines[i]!) === solo)); i++) para.push(lines[i]!.trim());
-      out.push(<p key={out.length}>{renderInline(para.join(" "), 0, links, jump)}</p>);
+      const said = ending(para.join(" "), links, jump, chip);
+      out.push(createElement(said.chipped ? "div" : "p", { key: out.length }, ...said.nodes));
     }
     if (out.length > sources.length) sources.push(lines.slice(from, i).join("\n"));
   }
@@ -190,10 +205,10 @@ export class MarkdownBoundary extends Component<{ text: string; children: ReactN
   override render() { return this.state.failed ? <pre className="font-sans whitespace-pre-wrap">{this.props.text}</pre> : this.props.children; }
 }
 
-const Rendered = ({ text, links, jump }: { text: string; links: boolean; jump?: boolean }) => <>{renderMarkdown(text, { links, jump, place: useContext(MarkdownPlaceContext) })}</>;
+const Rendered = ({ text, links, jump, sources }: { text: string; links: boolean; jump?: boolean; sources?: boolean }) => <>{renderMarkdown(text, { links, jump, sources, place: useContext(MarkdownPlaceContext) })}</>;
 
 /** Markdown rendered inside an error boundary (the way every view should show markdown); `links={false}` for text that is not ours. */
-export const Markdown = ({ text, links = true, jump }: { text: string; links?: boolean; jump?: boolean }) => <MarkdownBoundary text={text}><Rendered text={text} links={links} jump={jump} /></MarkdownBoundary>;
+export const Markdown = ({ text, links = true, jump, sources }: { text: string; links?: boolean; jump?: boolean; sources?: boolean }) => <MarkdownBoundary text={text}><Rendered text={text} links={links} jump={jump} sources={sources} /></MarkdownBoundary>;
 
 /** Rendered view of a markdown text; scrollable, so the outline can scroll it to a heading. */
 export function Preview({ text, id }: { text: string; id?: string }) {
