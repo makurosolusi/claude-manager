@@ -12,10 +12,11 @@ import { taskRef } from "../tasks/tasks.types.ts";
 import { expandHome, readScreenshot, type ScreenshotFile } from "../telegram/telegram.photo.file.ts";
 import { insertProof, proofsDir } from "./proofs.store.ts";
 import { CAPTION_MAX, type Proof, type ProofShareArgs } from "./proofs.types.ts";
+import { stripVideo } from "./proofs.video.ts";
 
 // `tasks.proof.add`: copies a manager's picture or video into the proofs folder and notes it on the task. The source is read
 // by the same checked reader as `telegram photo` (allowed folders only, no links, no secret paths, content checked). A picture
-// is re-encoded, which drops its EXIF data; a video is copied as it is.
+// is re-encoded, which drops its EXIF data; a video is remuxed without its metadata when ffmpeg is there.
 
 const VIDEO_EXT = new Set([".mp4", ".webm", ".gif"]);
 const DIR_MODE = 0o700;
@@ -69,7 +70,14 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
   const isVideo = typeof a.after === "string" && VIDEO_EXT.has(extname(a.after).toLowerCase());
   if (isVideo && a.before !== undefined) throw new CliError("`before` goes with a picture, not with a video. Nothing was shared.");
   const source = read(a.after, isVideo);
-  const after: Ready = isVideo ? { bytes: source.bytes, ext: extname(source.real).toLowerCase(), at: Math.round(source.mtimeMs), width: null, height: null } : await picture(source);
+  let note: string | undefined;
+  const video = async (): Promise<Ready> => {
+    const ext = extname(source.real).toLowerCase();
+    const clean = await stripVideo(source.bytes, ext, d.log);
+    if (clean.why) note = `The video was stored as it is, its location and device metadata not removed (${clean.why}).`;
+    return { bytes: clean.bytes ?? source.bytes, ext, at: Math.round(source.mtimeMs), width: null, height: null };
+  };
+  const after: Ready = isVideo ? await video() : await picture(source);
   const before = a.before === undefined ? null : await picture(read(a.before, false));
   const kind = isVideo ? "video" : "picture";
   return store(task.id, before ? [after, before] : [after], ([afterFile, beforeFile]) => {
@@ -77,6 +85,6 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
       taskId: task.id, managerId: m.id, kind, caption, beforeFile: beforeFile ?? null, beforeAt: before?.at ?? null, afterFile: afterFile!, afterAt: after.at,
       width: after.width, height: after.height, bytes: after.bytes.length + (before?.bytes.length ?? 0), at: d.now(),
     });
-    return { cmProof: id, task: task.id, kind, caption, ...(before ? { before: { file: beforeFile!, at: before.at } } : {}), after: { file: afterFile!, at: after.at } };
+    return { cmProof: id, task: task.id, kind, caption, ...(before ? { before: { file: beforeFile!, at: before.at } } : {}), after: { file: afterFile!, at: after.at }, ...(note ? { note } : {}) };
   });
 }

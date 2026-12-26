@@ -66,13 +66,26 @@ describe("tasks.proof.add", () => {
     expect(await new Bun.Image(stored).metadata()).toMatchObject({ width: 1, height: 2, format: "webp" });
   });
 
-  test("copies a video as it is, and takes no `before` for one", async () => {
+  test("a video that cannot be cleaned is stored as it is and says so; it takes no `before`", async () => {
     const { proj, share } = rig();
     writeFileSync(join(proj, "run.mp4"), MP4);
     const proof = await share({ after: join(proj, "run.mp4") });
     expect(proof.kind).toBe("video");
     expect(new Uint8Array(readFileSync(proof.after.file))).toEqual(MP4);
+    expect(proof.note).toContain("not removed");
     await expect(share({ after: join(proj, "run.mp4"), before: join(proj, "before.png") })).rejects.toThrow("not with a video");
+  });
+
+  test.skipIf(!Bun.which("ffmpeg"))("a video loses its location and device metadata", async () => {
+    const { proj, share } = rig();
+    const path = join(proj, "phone.mp4");
+    const made = Bun.spawnSync(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=32x32:d=0.2", "-metadata", "location=+12.3456+065.4321/", "-metadata", "title=SECRET-PHONE", "-pix_fmt", "yuv420p", path]);
+    expect(made.exitCode).toBe(0);
+    // ffmpeg writes the location into a binary `loci` box.
+    for (const tag of ["loci", "SECRET-PHONE"]) expect(readFileSync(path).toString("latin1")).toContain(tag);
+    const proof = await share({ after: path });
+    expect(readFileSync(proof.after.file).toString("latin1")).not.toMatch(/loci|SECRET-PHONE/);
+    expect(proof.note).toBeUndefined();
   });
 
   test("the caption is redacted", async () => {

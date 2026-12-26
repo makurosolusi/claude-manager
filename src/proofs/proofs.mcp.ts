@@ -12,6 +12,7 @@ export function proofTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[] {
       name: "proof_share",
       description:
         "Show the owner proof of finished work as one card in this chat: `after` = a picture (png, jpg, webp) or video (mp4, webm, gif) file, `before` = the earlier picture of the same screen. " +
+        "Take pictures in the owner's theme (dark if he uses dark); `before` and `after` share theme, size, language and data. " +
         "Open each picture yourself first: no secrets or personal data. Files must be in the project folder, the browser's shots or ~/.claude-manager/screenshots.",
       inputSchema: {
         type: "object",

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { ToolGroup } from "../src/web/components/chat.tool.group.tsx";
-import { ProofCard, proofTime } from "../src/web/components/proof.card.tsx";
+import { ProofCard } from "../src/web/components/proof.card.tsx";
 import type { ToolCall } from "../src/web/lib/managers.model.ts";
 import { PROOF_TOOL, type Proof } from "../src/proofs/proofs.types.ts";
 
@@ -10,13 +10,11 @@ const proof: Proof = { cmProof: 1, task: 2, kind: "picture", caption: "The page 
 const call = (over: Partial<ToolCall> = {}): ToolCall => ({ id: "t1", name: PROOF_TOOL, input: {}, status: "done", preview: JSON.stringify(proof), ...over });
 
 describe("proof card", () => {
-  test("the time alone today, with the day otherwise", () => {
-    expect(proofTime(at, at + 60_000)).toStartWith("11:22");
-    expect(proofTime(at, at + 3 * 86_400_000)).toStartWith("Dec 20, 11:22");
-  });
-  test("before and after stand side by side at every width, with the caption once", () => {
+  test("before and after stand side by side, one above the other on a phone, with the caption once", () => {
     const html = renderToStaticMarkup(<ProofCard proof={proof} />);
-    expect(html).toContain('class="grid grid-cols-2 gap-2"');
+    expect(html).toContain("grid grid-cols-1 gap-2");
+    expect(html).toContain("sm:grid-cols-2");
+    expect(html).toContain("<time");
     expect(html.indexOf(">Before<")).toBeLessThan(html.indexOf(">After<"));
     expect(html.match(/The page is tidy/g)).toHaveLength(1);
     expect(html).not.toContain("No earlier picture");

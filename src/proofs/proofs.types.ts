@@ -20,6 +20,8 @@ export interface Proof {
   caption: string;
   before?: ProofFile;
   after: ProofFile;
+  /** For the manager only (the card ignores it): what could not be done to the file. */
+  note?: string;
 }
 
 export interface ProofShareArgs {

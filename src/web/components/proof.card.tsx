@@ -2,10 +2,12 @@ import { useEffect, useMemo, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { ImagePlaceholder, loadFailed } from "@/components/chat.images.tsx";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
+import { PICTURE_H, pictureRoom, pictureRow, useNearScreen } from "@/components/chat.preview.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
+import { Stamp } from "@/components/stamp.tsx";
 import { authedFetch, serveUrl } from "@/lib/chat.paths.lookup.ts";
 import { cn } from "@/lib/cn.ts";
-import { fmtTime } from "@/lib/format.ts";
+import { stampOf } from "@/lib/stamp.ts";
 import type { Proof, ProofFile } from "../../proofs/proofs.types.ts";
 
 const SAY = words(
@@ -13,10 +15,13 @@ const SAY = words(
   { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", video: "Video", noBefore: "Tidak ada gambar sebelumnya", loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
 );
 
-/** "11:22" today, with the day otherwise. */
-export function proofTime(at: number, now: number = Date.now()): string {
-  const full = fmtTime(new Date(at).toISOString(), now);
-  return new Date(at).toDateString() === new Date(now).toDateString() ? full.slice(full.lastIndexOf(", ") + 2) : full;
+const iso = (at: number) => new Date(at).toISOString();
+/** A side's name for the viewer and screen readers: the word and the time, never a file name. */
+const named = (label: string, at: number) => `${label} · ${stampOf(iso(at), Date.now())!.when}`;
+
+/** The one line above a picture or video. */
+function Label({ label, at }: { label: string; at: number }) {
+  return <p className="truncate text-xs text-muted-foreground"><span className="font-medium text-foreground">{label}</span> · <Stamp at={iso(at)} /></p>;
 }
 
 type Loaded = { state: "loading" } | { state: "ready"; url: string; blob: Blob } | { state: "gone" } | { state: "failed"; why: string };
@@ -43,7 +48,7 @@ function useProofFile(file: string | undefined): [Loaded, () => void] {
 }
 
 /** Every picture box has one height, loading or loaded, so nothing below jumps. */
-const BOX = "h-40 w-full rounded-md border bg-muted/30 sm:h-48";
+const BOX = cn(PICTURE_H, "w-full rounded-md border bg-muted/30");
 const NOTE = "flex items-center justify-center gap-2 px-2 text-center text-xs text-muted-foreground";
 
 function Missing({ loaded, name, retry }: { loaded: Exclude<Loaded, { state: "ready" }>; name: string; retry: () => void }) {
@@ -60,10 +65,10 @@ function Missing({ loaded, name, retry }: { loaded: Exclude<Loaded, { state: "re
 /** One side: its label and time on one line, then the whole picture. */
 function Side({ label, at, loaded, retry, onOpen }: { label: string; at: number; loaded: Loaded; retry: () => void; onOpen: () => void }) {
   const [broken, setBroken] = useState(false);
-  const name = `${label} · ${proofTime(at)}`;
+  const name = named(label, at);
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <p className="truncate text-xs text-muted-foreground tabular-nums"><span className="font-medium text-foreground">{label}</span> · {proofTime(at)}</p>
+      <Label label={label} at={at} />
       {loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
         : broken ? <ImagePlaceholder label={name} why={loadFailed()} className={BOX} />
         : <PictureButton name={name} onOpen={onOpen} className={BOX}><img src={loaded.url} alt={name} onError={() => setBroken(true)} className="max-h-full max-w-full object-contain" /></PictureButton>}
@@ -71,19 +76,19 @@ function Side({ label, at, loaded, retry, onOpen }: { label: string; at: number;
   );
 }
 
-function Pictures({ before, after }: { before?: ProofFile; after: ProofFile }) {
-  const [was, retryWas] = useProofFile(before?.file);
-  const [now, retryNow] = useProofFile(after.file);
+function Pictures({ before, after, near }: { before?: ProofFile; after: ProofFile; near: boolean }) {
+  const [was, retryWas] = useProofFile(near ? before?.file : undefined);
+  const [now, retryNow] = useProofFile(near ? after.file : undefined);
   const [open, setOpen] = useState<string | null>(null);
   const wasBlob = was.state === "ready" ? was.blob : null;
   const nowBlob = now.state === "ready" ? now.blob : null;
   const pictures = useMemo(() => [
-    ...(before && wasBlob ? [{ key: before.file, blob: wasBlob, label: `${SAY().before} · ${proofTime(before.at)}` }] : []),
-    ...(nowBlob ? [{ key: after.file, blob: nowBlob, label: `${SAY().after} · ${proofTime(after.at)}` }] : []),
+    ...(before && wasBlob ? [{ key: before.file, blob: wasBlob, label: named(SAY().before, before.at) }] : []),
+    ...(nowBlob ? [{ key: after.file, blob: nowBlob, label: named(SAY().after, after.at) }] : []),
   ], [before?.file, after.file, wasBlob, nowBlob]);
   return (
     <>
-      <div className={before ? "grid grid-cols-2 gap-2" : "grid grid-cols-1"}>
+      <div className={pictureRow(before ? 2 : 1)}>
         {before && <Side label={SAY().before} at={before.at} loaded={was} retry={retryWas} onOpen={() => setOpen(before.file)} />}
         <Side label={SAY().after} at={after.at} loaded={now} retry={retryNow} onOpen={() => setOpen(after.file)} />
       </div>
@@ -93,12 +98,12 @@ function Pictures({ before, after }: { before?: ProofFile; after: ProofFile }) {
   );
 }
 
-function Video({ after }: { after: ProofFile }) {
-  const [loaded, retry] = useProofFile(after.file);
-  const name = `${SAY().video} · ${proofTime(after.at)}`;
+function Video({ after, near }: { after: ProofFile; near: boolean }) {
+  const [loaded, retry] = useProofFile(near ? after.file : undefined);
+  const name = named(SAY().video, after.at);
   return (
     <div className="flex flex-col gap-1">
-      <p className="text-xs text-muted-foreground tabular-nums"><span className="font-medium text-foreground">{SAY().video}</span> · {proofTime(after.at)}</p>
+      <Label label={SAY().video} at={after.at} />
       {loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
         // A gif is a moving picture, which a video element cannot play.
         : after.file.endsWith(".gif") ? <img src={loaded.url} alt={name} className={cn(BOX, "object-contain")} />
@@ -107,11 +112,13 @@ function Video({ after }: { after: ProofFile }) {
   );
 }
 
-/** A shared proof as one card: before and after side by side (a tap opens the viewer), a single picture, or a video. */
+/** A shared proof as one card: before and after side by side, one above the other on a phone (a tap opens the viewer), a
+ * single picture, or a video. Its files load when it scrolls near. */
 export function ProofCard({ proof }: { proof: Proof }) {
+  const [ref, near] = useNearScreen<HTMLElement>();
   return (
-    <figure aria-label={SAY().proof} className={cn("flex w-full min-w-0 flex-col gap-2 rounded-xl border p-2", proof.before ? "sm:max-w-2xl" : "sm:max-w-sm")}>
-      {proof.kind === "video" ? <Video after={proof.after} /> : <Pictures before={proof.before} after={proof.after} />}
+    <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-2", proof.before ? pictureRoom(2) : "w-full sm:max-w-sm")}>
+      {proof.kind === "video" ? <Video after={proof.after} near={near} /> : <Pictures before={proof.before} after={proof.after} near={near} />}
       <figcaption className="text-sm break-words">{proof.caption}</figcaption>
     </figure>
   );
