@@ -44,7 +44,7 @@ export function TeamChip({ name, team, className }: { name: string | null; team?
   if (!name) return <span className="text-xs text-muted-foreground">—</span>;
   const Icon = team ? iconOf(team) : null;
   return (
-    <span className={cn("inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full border px-2 text-xs font-medium", team ? colorOf(team) : "bg-muted", className)}>
+    <span className={cn("inline-flex h-6 max-w-full min-w-0 items-center gap-1 rounded-full px-2 text-xs font-medium", team ? colorOf(team) : "bg-muted", className)}>
       {Icon && <Icon aria-hidden className="size-3.5 shrink-0" />}<span className="truncate">{name}</span>
     </span>
   );
@@ -58,7 +58,7 @@ export function SourceBadge({ source }: { source: Source }) {
   const Icon = source === "terminal" ? SquareTerminal : MessageSquare;
   return (
     <Tooltip content={source === "terminal" ? CELLS_SAY().terminalTip : CELLS_SAY().dashboardTip} focusable>
-      <span className="inline-flex h-5 items-center gap-1 rounded-md border px-1.5 text-xs whitespace-nowrap text-muted-foreground"><Icon aria-hidden className="size-3.5" />{SOURCE_LABEL[source]}</span>
+      <span className="inline-flex h-5 items-center gap-1 rounded-md bg-foreground/[0.06] px-1.5 text-xs whitespace-nowrap text-muted-foreground"><Icon aria-hidden className="size-3.5" />{SOURCE_LABEL[source]}</span>
     </Tooltip>
   );
 }

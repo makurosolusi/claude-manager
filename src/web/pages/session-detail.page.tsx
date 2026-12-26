@@ -81,7 +81,7 @@ export function SessionDetailPage({ id, dataVersion, roles, params }: Props) {
         {isNotFound(error) ? (
           <EmptyState icon={NAV_ICON.sessions} title="Session not found" line="It may have been forgotten, or the link is wrong." action={{ label: "Back to sessions", href: "#/sessions" }} />
         ) : (
-          <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
+          <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm">
             <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
             <span className="min-w-0 break-words">Couldn't load this session. {error.message}</span>
             <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button>

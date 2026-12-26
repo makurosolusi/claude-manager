@@ -36,7 +36,9 @@ const BOX_FRAME = (line: string): boolean =>
 
 /** file → why it keeps an outline. It may only shrink: an entry with no frame left fails. */
 const KEPT: Record<string, string> = {
-  "components/telegram.wizard.tsx": "the numbered step ring of a progress line: a data mark",
+  "components/division.look.tsx": "a colour swatch: a data mark",
+  "components/manager.avatar.tsx": "the manager's identity ring in its own hue: a data mark",
+  "components/telegram.wizard.tsx":"the numbered step ring of a progress line: a data mark",
   "components/ui/switch.tsx": "the switch is a control; its outline is its off state (WCAG 1.4.11)",
   "components/voice.cues.tsx": "the icon button that plays a sound",
 };
@@ -49,34 +51,22 @@ const KEPT: Record<string, string> = {
  */
 const FRAMED = `
 bots/bot.gallery.tsx activity.digest.tsx agentfile.body.tsx
-answers.log.tsx bgshell.drawer.tsx brain.global.tsx brain.history.tsx brain.item.tsx brain.note.row.tsx
-brain.sections.tsx chat.attachments.select.tsx claude.connection.tsx
-claude.connections.backups.tsx claude.connections.history.tsx claude.hooks.group.tsx claude.list.tsx claude.marketplaces.tsx claude.mcp.tsx claude.md.card.tsx claude.md.preview.tsx
-claude.md.tab.tsx claude.memory.tsx claude.plugins.tsx claude.setting.chips.tsx claude.settings.group.tsx claude.settings.raw.tsx claude.statusline.tsx claude.version.card.tsx
+answers.log.tsx bgshell.drawer.tsx chat.attachments.select.tsx
 column.menu.tsx command.palette.body.tsx command.palette.tsx companion.layer.tsx companion.menu.tsx conversation.button.tsx devices.dialog.tsx devices.pair.tsx
-division.look.tsx
 drive.layer.tsx drive.pointer.tsx feedback.inbox.tsx files.info.panel.tsx
 files.toolbar.tsx gantt.frame.tsx gantt.history.tsx handoff.menu.tsx install.app.tsx journey.timeline.view.tsx
-manager.avatar.tsx
-manager.exists.dialog.tsx manager.timeline.tsx managers.failure.tsx managers.list.tsx managers.others.tsx managers.profile.tsx managers.sections.tsx
-managers.states.tsx managers.unified.cells.tsx managers.view.tsx market.actions.tsx market.add.dialog.tsx market.browse.tsx market.card.tsx market.code.consent.tsx market.detail.tsx
-market.hire.dialog.tsx market.installed.tab.tsx market.markets.tab.tsx market.pack.detail.tsx market.pack.plan.tsx market.packs.tab.tsx market.publish.review.tsx market.welcome.tsx
-memory.detail.tsx memory.note.tsx memory.sections.tsx memory.worktrees.tsx
 nodes.thread.principal.tsx nodes.thread.tsx peers.chat.file.tsx peers.invite.list.tsx peers.invite.tsx
-people.menu.tsx pointing.chip.tsx policy.authority.overlays.tsx policy.request.card.tsx policy.request.group.tsx policy.sleep.report.tsx
-policy.sleep.status.tsx privacy.control.tsx
-protection.cells.tsx readonly.chip.tsx recording.panel.tsx
+people.menu.tsx pointing.chip.tsx privacy.control.tsx
+readonly.chip.tsx recording.panel.tsx
 recording.wave.tsx remote.add.wizard.tsx
-remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.tsx remotes.empty.tsx roles.view.switch.tsx screenshot.editor.tsx
+remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.tsx remotes.empty.tsx screenshot.editor.tsx
 session.archive.bar.tsx session.panels.tsx session.row.tsx session.side.panel.tsx session.side.sections.tsx session.tabs.tsx sessions.summary.strip.tsx
 shortcuts.sheet.tsx subtitle.bar.tsx timeline.view.tsx
-tools.chips.tsx tools.detail.tsx tools.list.tsx tools.toolbox.tsx ui/fold.tsx ui/input.tsx
+ui/fold.tsx ui/input.tsx
 video.widget.tsx view.age.tsx
 workspace.board.picker.tsx workspace.board.tsx
 workspace.projects.menus.tsx workspace.recents.parts.tsx workspace.reopen.tsx
 workspace.tree.create.tsx workspace.worker.relay.tsx
-pages/agent-detail.page.tsx pages/brain.page.tsx pages/browser.page.tsx pages/divisions.page.tsx pages/memory.page.tsx pages/policy.page.tsx pages/reminders.page.tsx
-pages/session-detail.page.tsx
 `.trim().split(/\s+/).map((f) => (/^(?:bots|pages)\//.test(f) ? f : `components/${f}`));
 
 test("the frame pattern catches a framed box and divided rows, and leaves controls and floating layers alone", () => {

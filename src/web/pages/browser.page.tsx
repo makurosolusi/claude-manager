@@ -215,7 +215,7 @@ export function BrowserPage() {
             <RecentCards cards={cards} readOnly={readOnly} busy={busy} onRetry={reload} onOpen={(c) => void start({ profile: c.profile, url: c.url })} />
             {profiles.error && profiles.data === undefined
               ? <LoadError what={t.profiles} message={profiles.error.message} onRetry={reload} />
-              : profiles.data === undefined ? <Skeleton label={t.loadingProfiles} rows={3} className="rounded-lg border" />
+              : profiles.data === undefined ? <Skeleton label={t.loadingProfiles} rows={3} className="rounded-lg bg-card" />
               : <BrowserProfiles profiles={profileList} sessions={sessions} managers={managers} now={now} busy={busy} readOnly={readOnly} privacy={privacy}
                   onOpen={(name) => void start({ profile: name, url: GOOGLE_HOME })} onLogin={(name) => { setStartError(null); setLoginTo(name); }} onTrash={(name) => trash([name], true)} onNote={saveNote} />}
           </div>

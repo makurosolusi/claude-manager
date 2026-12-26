@@ -67,7 +67,7 @@ function Section({ section, open, of, onToggle, ...rest }: { section: ToolSectio
   const facts = groupFacts(section.rows, rest.use);
   const id = `tools-${section.id}`;
   return (
-    <section aria-labelledby={`${id}-h`} className="overflow-clip rounded-lg border bg-card">
+    <section aria-labelledby={`${id}-h`} className="overflow-clip rounded-lg bg-card">
       <h2 id={`${id}-h`} className="text-sm font-semibold">
         <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle}
           className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left outline-hidden hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring">
@@ -81,7 +81,7 @@ function Section({ section, open, of, onToggle, ...rest }: { section: ToolSectio
           </span>
         </button>
       </h2>
-      <ul id={id} hidden={!open} className="divide-y border-t">
+      <ul id={id} hidden={!open} className="flex flex-col gap-1">
         {section.rows.map((r) => <Row key={toolKey(r)} row={r} {...rest} />)}
       </ul>
     </section>

@@ -51,7 +51,7 @@ const BackLink = () => <a href={BACK} className="inline-flex w-fit items-center 
 function Skeleton() {
   return (
     <div aria-busy role="status" aria-label={SAY().loading} className="flex flex-col gap-4">
-      <div className="flex items-center gap-4 rounded-xl border p-4"><div className="size-14 shrink-0 animate-pulse rounded-full bg-muted sm:size-24" /><div className="flex flex-1 flex-col gap-2"><div className="h-7 w-1/3 animate-pulse rounded-sm bg-muted" /><div className="h-4 w-1/2 animate-pulse rounded-sm bg-muted" /></div></div>
+      <div className="flex items-center gap-4 rounded-xl bg-card p-4"><div className="size-14 shrink-0 animate-pulse rounded-full bg-muted sm:size-24" /><div className="flex flex-1 flex-col gap-2"><div className="h-7 w-1/3 animate-pulse rounded-sm bg-muted" /><div className="h-4 w-1/2 animate-pulse rounded-sm bg-muted" /></div></div>
       <div className="h-11 animate-pulse rounded-sm bg-muted" />
       <div className="grid gap-4 lg:grid-cols-2">{[0, 1, 2, 3].map((i) => <div key={i} className="h-36 animate-pulse rounded-lg bg-muted" />)}</div>
     </div>
@@ -64,7 +64,7 @@ function Failure({ name, error, onRetry }: { name: string; error: Error; onRetry
     return <p className="p-6 text-center text-sm text-muted-foreground">{t.notFound(name)} <a href={BACK} className="underline max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{t.back}</a></p>;
   }
   return (
-    <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
+    <div role="alert" className="flex items-center gap-2 rounded-md bg-destructive/10 p-3 text-sm">
       <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
       <span className="min-w-0 break-words">{t.failed(error.message)}</span>
       <Button size="xs" variant="outline" onClick={onRetry}>{t.retry}</Button>

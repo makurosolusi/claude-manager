@@ -59,7 +59,7 @@ export function SleepActive({ s, writable, busy, onWake }: { s: SleepView; writa
 export function SleepEnded({ s, onRead }: { s: SleepView; onRead: () => void }) {
   const t = SAY();
   return (
-    <div className="flex flex-col gap-3 rounded-md border p-3 sm:flex-row sm:items-center">
+    <div className="flex flex-col gap-3 rounded-md bg-foreground/[0.04] p-3 sm:flex-row sm:items-center">
       <p className="min-w-0 flex-1 text-sm">
         <span className="font-medium">{t.slept(clockOf(s.since), clockOf(s.endedAt ?? s.until))} {saved(s)}</span>
         <span className="mt-1 block break-words text-muted-foreground">{managerDecisionsLine(s)} · {t.wrote(s.sessions.length)}</span>

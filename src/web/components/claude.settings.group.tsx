@@ -152,7 +152,7 @@ function LockedFold({ locked, more, readOnly }: { locked: EffectiveKey[]; more: 
         <span className="underline underline-offset-2 group-open/fold:hidden">{SETTINGS_SAY().show}</span>
         <span className="hidden underline underline-offset-2 group-open/fold:inline">{SETTINGS_SAY().hide}</span>
       </summary>
-      <ul className="flex flex-col divide-y">{locked.map((k) => <LockedRow key={k.key} k={k} readOnly={readOnly} />)}</ul>
+      <ul className="flex flex-col gap-1">{locked.map((k) => <LockedRow key={k.key} k={k} readOnly={readOnly} />)}</ul>
     </details>
   );
 }
@@ -181,7 +181,7 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
         const add = group === "Environment" ? envAdd : null;
         if (!shown.length && !locked.length && !elsewhere.length && !add) return null;
         return (
-          <details key={group} open className="group rounded-md border">
+          <details key={group} open className="group rounded-md bg-card">
             <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
               <h3 className="text-sm font-semibold">{t.groups[group]}</h3>
             </summary>
@@ -199,7 +199,7 @@ export function SettingsGroups({ view, readOnly, pending, onSave, envAdd, onChan
         );
       })}
       {quiet.length > 0 && (
-        <details key={searching ? "found" : "idle"} open={searching} className="group rounded-md border">
+        <details key={searching ? "found" : "idle"} open={searching} className="group rounded-md bg-card">
           <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 sm:min-h-9">
             <UI_ICON.collapsed aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />
             <h3 className="text-sm font-semibold">{moreSettingsTitle(quiet.length)}</h3>

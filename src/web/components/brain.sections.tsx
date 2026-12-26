@@ -50,13 +50,13 @@ export function BrainSectionsList({ sections, readOnly, onEdit, onPin, onMove }:
   return (
     <div className="flex flex-col gap-4">
       {[...rows.filter((r) => r.items.length && r !== writing), ...(writing ? [writing] : [])].map((row) => (
-        <section key={row.id} aria-labelledby={`brain-${row.id}`} className="rounded-lg border bg-card p-4">
+        <section key={row.id} aria-labelledby={`brain-${row.id}`} className="rounded-lg bg-card p-4">
           <h2 id={`brain-${row.id}`} className="flex items-baseline justify-between gap-2 text-sm font-semibold">
             {row.title}
             {row.items.length >= row.cap * NEARLY_FULL && <span className="text-xs font-normal text-muted-foreground tabular-nums">{row.items.length}/{row.cap}</span>}
           </h2>
           {row.items.length > 0 && (
-            <ul className="mt-1 flex flex-col divide-y">
+            <ul className="mt-1 flex flex-col gap-1">
               {row.items.map((item) => (
                 <BrainItemRow
                   key={item.id}

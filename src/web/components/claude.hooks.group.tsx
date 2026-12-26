@@ -154,7 +154,7 @@ export function ManagedHooks({ hooks }: { hooks: HookRow[] }) {
   });
   const t = HOOK_SAY();
   return (
-    <details className="group min-w-0 rounded-md border p-3">
+    <details className="group min-w-0 rounded-md bg-foreground/[0.04] p-3">
       <summary className="flex min-h-11 cursor-pointer items-center gap-1.5 text-sm font-medium md:min-h-0">
         <UI_ICON.collapsed aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90" />{t.managedTitle} ({hooks.length})
       </summary>

@@ -48,7 +48,7 @@ export function SleepReportView({ since, refresh }: { since: string; refresh: un
         return (
           <section key={s.id} className="flex min-w-0 flex-col gap-1.5">
             <h4 className="font-mono text-xs break-all text-muted-foreground">{t.session} {s.id}</h4>
-            <pre className="max-h-96 overflow-auto rounded-md border bg-muted/40 p-3 text-xs break-words whitespace-pre-wrap">{s.text}</pre>
+            <pre className="max-h-96 overflow-auto rounded-md bg-foreground/[0.04] p-3 text-xs break-words whitespace-pre-wrap">{s.text}</pre>
             {s.bytes > shown && <p className="text-xs text-muted-foreground">{t.cut(fmtInt(shown), fmtInt(s.bytes))}</p>}
           </section>
         );

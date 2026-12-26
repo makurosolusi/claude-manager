@@ -124,7 +124,7 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTu
         {auto && <> · {auto.text}</>}
         <span className="text-muted-foreground"> · {checkedText(s.checkedAt)}</span>
       </p>
-      {verdict && <p className={cn("rounded-md border px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
+      {verdict && <p className={cn("rounded-md px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
       <div className="flex flex-wrap items-center gap-2">
         {auto?.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn} className={TAP}>{t.turnOn}</Button>}
         <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck} className={TAP}>{busy ? t.checking : t.recheck}</Button>

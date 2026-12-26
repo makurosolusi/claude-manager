@@ -54,11 +54,11 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
         </NoticeBar>
       )}
       {s.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{s.error}</p>}
-      <section aria-labelledby="brain-global" className="rounded-lg border bg-card p-4">
+      <section aria-labelledby="brain-global" className="rounded-lg bg-card p-4">
         <h2 id="brain-global" className="text-sm font-semibold">{SAY().title}</h2>
         {v && !v.items.length && <p className="py-2 text-sm text-muted-foreground">{GLOBAL_EMPTY_TEXT}</p>}
         {v && v.items.length > 0 && (
-          <ul className="mt-1 flex flex-col divide-y">
+          <ul className="mt-1 flex flex-col gap-1">
             <PaginatedList items={v.items} noun={SAY().noun} inList render={(item) => (
               <Fragment key={item.id}>
                 <NoteRow item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
@@ -81,9 +81,9 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
         ))}
       </section>
       {v && v.candidates.length > 0 && (
-        <section aria-labelledby="brain-suggested" className="rounded-lg border bg-card p-4">
+        <section aria-labelledby="brain-suggested" className="rounded-lg bg-card p-4">
           <h2 id="brain-suggested" className="text-sm font-semibold">{SUGGESTED_TITLE}</h2>
-          <ul className="mt-1 flex flex-col divide-y">
+          <ul className="mt-1 flex flex-col gap-1">
             {v.candidates.map((c) => (
               <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
                 <span className="min-w-0 basis-full text-sm break-words sm:basis-0 sm:flex-1">{c.text}</span>
@@ -113,11 +113,11 @@ function ProfileDigest({ candidates, expired }: { candidates: number; expired: M
   const line = digestLine(candidates, expired.length);
   if (!line) return null;
   return (
-    <section aria-labelledby="brain-digest" className="rounded-lg border bg-card p-4">
+    <section aria-labelledby="brain-digest" className="rounded-lg bg-card p-4">
       <h2 id="brain-digest" className="text-sm font-semibold">{DIGEST_TITLE}</h2>
       <p className="mt-1 text-xs text-muted-foreground">{line}</p>
       {expired.length > 0 && (
-        <ul className="mt-1 flex flex-col divide-y">
+        <ul className="mt-1 flex flex-col gap-1">
           {expired.map((c) => (
             <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-sm">
               <span className="min-w-0 basis-full break-words text-muted-foreground sm:basis-0 sm:flex-1">{c.text}</span>
