@@ -3,7 +3,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { InboxThread } from "../src/web/components/inbox.thread.tsx";
+import { NoteBody, NoteTitle } from "../src/web/components/notes.body.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { useTelegramHistory } from "../src/web/lib/telegram.history.client.ts";
 import { useNotesList } from "../src/web/lib/notes.list.use.ts";
@@ -68,6 +70,7 @@ const tabCopy = () => { writeTab(); return boxes.get(TAB_KEY) ?? ""; };
 const FILTER = { scope: "all", kind: null, tag: null, by: null, author: null, q: "" } as never;
 const META = { id: "n1", project: "_global", title: "Shopping", tags: [], pinned: false };
 const note = (body: string, etag: string) => ({ note: { ...META, path: "a.md", template: "none", created: "", updated: "", body, etag, spoken: [{ at: 1, text: "spoken words" }] }, etag });
+const NO_REC = { detail: null, error: null, busy: false, refresh: () => {}, act: () => {}, fix: async () => {} };
 const listed = (url: string) => (url.includes("/api/notes?") ? Response.json({ items: [META], total: 1, authors: [] }) : undefined);
 const opened = (body: string, etag: string) => (url: string, init?: RequestInit) => (url.endsWith("/api/notes/n1") && (init?.method ?? "GET") === "GET" ? Response.json(note(body, etag)) : undefined);
 
@@ -113,27 +116,91 @@ test("a failed read of a held note leaves it on screen; a note that is gone does
   expect(c.now()).toMatchObject({ note: null, loadGone: true });
 });
 
-test("words typed on a held note stay, and are saved only against the version they were written on", async () => {
+/** Leaves note n1 held with the text "milk" (version e1), and opens it again while its read is on the way. */
+async function comeBack() {
   answer = opened("milk", "e1");
   draw(() => useOpenNote("n1"));
   await settle();
   close();
   answer = () => undefined;
-  const b = draw(() => useOpenNote("n1"));
+  return draw(() => useOpenNote("n1"));
+}
+const land = (body: string, etag: string) => waiting.find((w) => w.url.endsWith("/api/notes/n1"))!.resolve(Response.json(note(body, etag)));
+
+test("a held note takes no typing until its read landed, and saves on the version that was read right after it", async () => {
+  const b = await comeBack();
+  expect(b.first.unread).toBe(true);
+  b.now().edit({ body: "milk and eggs", title: "Other", tags: ["x"], pinned: true });
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk", title: "Shopping", save: "saved", unread: true });
   const sent: (string | null)[] = [];
-  b.now().edit({ body: "milk and eggs" });
-  const saved = b.now().flush();
+  answer = (_url, init) => { sent.push(new Headers(init?.headers).get("If-Match")); return Response.json(note("bread and eggs", "e3")); };
+  land("bread", "e2");
   await settle();
-  expect(sent).toEqual([]);
-  answer = (_url, init) => {
-    sent.push(new Headers(init?.headers).get("If-Match"));
-    return Response.json({ error: "conflict" }, { status: 409 });
-  };
-  waiting.find((w) => w.url.endsWith("/api/notes/n1"))!.resolve(Response.json(note("bread", "e2")));
-  expect(await saved).toBe(false);
+  expect(b.now()).toMatchObject({ body: "bread", unread: false });
+  b.now().edit({ body: "bread and eggs" });
+  expect(await b.now().flush()).toBe(true);
+  expect(sent).toEqual(["e2"]);
+});
+
+test("the editor is not loaded again when the read brings the same words", async () => {
+  const b = await comeBack();
   await settle();
-  expect(sent).toEqual(["e1"]);
-  expect(b.now()).toMatchObject({ body: "milk and eggs", save: "conflict" });
+  const { rev } = b.now();
+  land("milk", "e2");
+  await settle();
+  expect(b.now()).toMatchObject({ unread: false, rev });
+});
+
+test("leaving a held note before its read landed saves nothing and holds what was there", async () => {
+  await comeBack();
+  const asked: string[] = [];
+  close();
+  answer = (url, init) => { asked.push(init?.method ?? "GET"); return opened("bread", "e2")(url, init); };
+  land("bread", "e2");
+  await settle();
+  expect(asked).toEqual([]);
+  expect(draw(() => useOpenNote("n1")).first.body).toBe("milk");
+});
+
+test("words that could not be stored come back without loading the editor twice, also when he left before the read landed", async () => {
+  answer = opened("milk", "e1");
+  const a = draw(() => useOpenNote("n1"));
+  await settle();
+  answer = () => Response.json({ error: "broken" }, { status: 500 });
+  a.now().edit({ body: "milk and eggs" });
+  close();
+  await settle();
+  answer = () => undefined;
+  draw(() => useOpenNote("n1"));
+  close();
+  land("milk", "e1");
+  await settle();
+  waiting.length = 0;
+  const b = draw(() => useOpenNote("n1"));
+  expect(b.first).toMatchObject({ body: "milk and eggs", unread: true });
+  await settle();
+  const { rev } = b.now();
+  const sent: unknown[] = [];
+  answer = (_url, init) => { sent.push(JSON.parse(String(init?.body))); return Response.json(note("milk and eggs", "e2")); };
+  land("milk", "e1");
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk and eggs", unread: false, rev });
+  expect(await b.now().flush()).toBe(true);
+  expect(sent).toMatchObject([{ body: "milk and eggs" }]);
+});
+
+test("with the host away a held note stays readable, says so, and cannot be changed", async () => {
+  await comeBack();
+  close();
+  answer = () => { throw new TypeError("fetch failed"); };
+  const b = draw(() => useOpenNote("n1"));
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk", loadError: null, unread: true, away: "Can't connect to the app. Trying again…" });
+  const html = renderToStaticMarkup(<><NoteTitle open={b.now()} readOnly={false} /><NoteBody open={b.now()} note={b.now().note!} rec={NO_REC} privacy={false} onProblem={() => {}} /></>);
+  expect(html).toContain("Can&#x27;t connect to the app. Trying again…</p>");
+  expect(html).toMatch(/<textarea[^>]*readOnly=""/);
+  expect(html).toMatch(/<fieldset disabled=""[^>]*>.*data-talk="idle"/);
 });
 
 test("a fresh answer replaces a held note he did not touch", async () => {

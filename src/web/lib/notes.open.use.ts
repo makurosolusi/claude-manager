@@ -5,6 +5,7 @@ import type { Note, SpokenPassage } from "../../notes/notes.types.ts";
 import { createAutosave, type Autosave, type NotePatch, type SaveState } from "./notes.autosave.ts";
 import { addSpoken, ANY_VERSION, createNote, getNote, isConflict, saveNote, type NoteReply } from "./notes.client.ts";
 import { heldKey, hold, peek } from "./api.store.ts";
+import { listError } from "./notes.list.use.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { FilesError, whyFailed } from "./workspace.files.ts";
 
@@ -21,6 +22,10 @@ export interface OpenNote {
   loadGone?: boolean;
   /** Reads the note again after a failed load. */
   retry?: () => void;
+  /** The note is shown from an earlier visit and its read has not landed: it can be read, not changed. */
+  unread?: boolean;
+  /** Why that read has not landed yet, in the owner's words; it is tried again. */
+  away?: string | null;
   save: SaveState;
   saveError: string | null;
   /** Changes whenever the editor must load `body` again (another version came in); the page keys the editor on it. */
@@ -121,8 +126,8 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
   const auto = useRef<Autosave | null>(null);
   const idRef = useRef<string | null>(null);
   const text = useRef({ title: "", body: "" }); // the text as he has it now, for when the note closes before it is stored
-  /** Edits made on a held note before its read landed: nothing is saved without the version the host has. */
-  const early = useRef<{ patch: NotePatch | null }>({ patch: null });
+  const [unread, setUnread] = useState(!!first);
+  const [away, setAway] = useState<string | null>(null);
   const reading = useRef<Promise<void>>(undefined);
 
   /** `read`: a full read of the note, which also says what it no longer has (privacy mode takes the spoken words away). */
@@ -141,7 +146,7 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
     idRef.current = id;
     auto.current = null;
     const was = heldNote(id);
-    const unread = (early.current = { patch: null as NotePatch | null });
+    setUnread(!!was); setAway(null);
     reading.current = undefined;
     text.current = { title: was?.note.title ?? "", body: was?.note.body ?? "" };
     setNote(was?.note ?? null); setLoadError(null); setLoadGone(false); setSave("saved"); setSaveError(null);
@@ -169,39 +174,31 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
     if (!id) return;
     let alive = true;
     let mine: Autosave | null = null;
-    let version = was?.etag ?? "";
-    let left = text.current;
+    let version = "";
     let stop: (() => void) | undefined;
-    const leave = (auto: Autosave) => void leaveNote(auto, () => ({ key: id, ...left, etag: version }));
     setLoading(!was);
     const landed = (r: NoteReply) => {
+      if (!alive) return;
       stop?.();
-      const patch = unread.patch;
-      // Words he typed on the held copy were written on its version: a note changed since answers with a conflict, not an overwrite.
-      version = patch ? was!.etag : r.etag;
+      version = r.etag;
       mine = createAutosave(version, {
         save: async (patch, etag) => { const out = await saveNote(id, patch, etag); version = out.etag; holdNote(id, out); if (alive) setNote((cur) => keepRecording(cur, out.note)); return { etag: out.etag }; },
         isConflict, anyVersion: ANY_VERSION,
         onState: (s, error) => { if (alive) { setSave(s); setSaveError(error ?? null); } },
       });
-      const back = takeUnstored(id, r.etag);
-      if (!alive) { if (patch) { mine.edit(back ? { ...left, ...patch } : patch); leave(mine); } return; }
       auto.current = mine;
-      if (patch) {
-        const { body: _b, title: _t, ...rest } = patch;
-        setNote({ ...r.note, ...rest });
-        mine.edit(back ? { ...text.current, ...patch } : patch);
-        return;
-      }
+      const back = takeUnstored(id, r.etag);
+      const { title, body } = back ?? r.note;
       // The same words stay as they stand: the editor is not loaded again.
-      if (was && r.note.body === was.note.body && r.note.title === was.note.title) { setNote(r.note); holdNote(id, r); }
+      if (was && body === text.current.body && title === text.current.title) { setNote(r.note); holdNote(id, r); }
       else take(r, true);
-      if (back) { const { title, body } = back; setTitle(title); setBody(body); text.current = { title, body }; mine.edit(text.current); }
+      setUnread(false); setAway(null);
+      if (back) { setTitle(title); setBody(body); text.current = { title, body }; mine.edit(text.current); }
     };
     const failed = (e: unknown) => {
+      if (!alive) return;
       const gone = e instanceof FilesError && e.status === 404;
-      if (!alive) { if (unread.patch) unstored.set(id, { ...left, etag: version }); return; }
-      if (was && !gone) return void (stop ??= startVisiblePoll(() => getNote(id).then((r) => { if (alive && !mine) landed(r); }, failed), REREAD_MS));
+      if (was && !gone) { setAway(listError(e, false)); stop ??= startVisiblePoll(() => getNote(id).then((r) => { if (!mine) landed(r); }, failed), REREAD_MS); return; }
       stop?.();
       if (was) { hold(heldName(id), null); setNote(null); }
       setLoadError(whyFailed(e)); setLoadGone(gone);
@@ -209,19 +206,20 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
     reading.current = getNote(id).then(landed, failed).finally(() => alive && setLoading(false));
     // Leaving the note (another note, another page) saves what is pending first, then stops the autosave.
     return () => {
-      alive = false; stop?.(); left = text.current;
-      const cur = heldNote(id);
+      alive = false; stop?.();
+      if (!mine) return; // never read this time: nothing could be typed
+      const cur = heldNote(id), left = text.current;
       // What he typed stands there when he comes back at once, while the save is still on its way.
-      if (cur && mine?.state() !== "conflict") holdNote(id, { note: { ...cur.note, ...left }, etag: cur.etag });
-      if (mine) leave(mine);
+      if (cur && mine.state() !== "conflict") holdNote(id, { note: { ...cur.note, ...left }, etag: cur.etag });
+      void leaveNote(mine, () => ({ key: id, ...left, etag: version }));
     };
   }, [id, take, draftProject, tries]);
 
   const edit = useCallback((patch: NotePatch) => {
+    if (idRef.current && !auto.current) return; // not read yet: there is no version to save on
     if (patch.body !== undefined) setBody(patch.body);
     if (patch.title !== undefined) setTitle(patch.title);
     text.current = { title: patch.title ?? text.current.title, body: patch.body ?? text.current.body };
-    if (idRef.current && !auto.current) { early.current.patch = { ...early.current.patch, ...patch }; setSave("dirty"); return; }
     if (!idRef.current && !hasText(patch) && auto.current?.state() === "saved") return; // nothing written yet: nothing to store
     auto.current?.edit(patch);
     if (!idRef.current) void auto.current?.flush(); // a draft is stored from its first letter
@@ -237,5 +235,5 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
     setNote((cur) => (cur?.id === at ? withSpoken(cur, { at: Date.now(), text }) : cur));
   }, [flush, draftProject]);
 
-  return { note, body, title, loading, loadError, loadGone, retry, save, saveError, rev, edit, flush, adopt, reload, keepMine, keepSpoken };
+  return { note, body, title, loading, loadError, loadGone, retry, unread, away, save,saveError, rev, edit, flush, adopt, reload, keepMine, keepSpoken };
 }

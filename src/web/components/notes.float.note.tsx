@@ -78,7 +78,7 @@ export function FloatNote({ id, draft, at, onTitle }: Props) {
     // The padding is inside the scroll box: a sticky row stops at the padding of the box it scrolls in, and text would show above it.
     <div className="min-h-0 flex-1 overflow-y-auto"><article aria-label={t.note(open.title)} className="flex min-w-0 flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="outline" disabled={readOnly || !note.id} aria-pressed={note.pinned} onClick={() => open.edit({ pinned: !note.pinned })}><Pin aria-hidden className={note.pinned ? "fill-current" : ""} />{note.pinned ? t.pinned : t.pin}</Button>
+        <Button size="sm" variant="outline" disabled={readOnly || open.unread || !note.id} aria-pressed={note.pinned} onClick={() => open.edit({ pinned: !note.pinned })}><Pin aria-hidden className={note.pinned ? "fill-current" : ""} />{note.pinned ? t.pinned : t.pin}</Button>
         <Button size="sm" variant="outline" onClick={send}><Quote aria-hidden />{t.send}</Button>
         <p role="status" aria-live="polite" className="ml-auto text-meta text-muted-foreground">{said}</p>
       </div>
