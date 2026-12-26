@@ -74,7 +74,8 @@ export function PresencePill() {
       {minimized && (
         <button type="button" {...dock} aria-label={SAY().show} title={SAY().show} onClick={() => setCompanionMinimized(false)}
           className={cn("relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full sm:hidden", LINK)}>
-          <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />{dot}
+          {/* The dot sits on the face's corner: on the 44 px button's corner the scrolling top bar cuts it off. */}
+          <span className="relative inline-flex"><AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />{dot}</span>
         </button>
       )}
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}

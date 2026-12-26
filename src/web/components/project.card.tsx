@@ -3,6 +3,7 @@ import { GitBranch } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ClaudeRowMenu, type RowMenuItem } from "@/components/claude.row.menu.tsx";
+import { STACK_FACE, stackOverlap } from "@/components/face.stack.tsx";
 import { KindBadge } from "@/components/project.cells.tsx";
 import { Spark } from "@/components/project.spark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -62,8 +63,12 @@ export function Activity({ lastTs, now }: { lastTs: string | null; now: number }
 export function Faces({ faces }: { faces: { name: string; manager: boolean }[] }) {
   if (!faces.length) return <span className="text-xs text-fg-subtle">{SAY().noAgents}</span>;
   return (
-    <span role="img" aria-label={SAY().agents(faces.map((f) => f.name).join(", "))}title={faces.map((f) => f.name).join(", ")} className="flex -space-x-1.5">
-      {faces.map((f) => <AgentAvatar key={f.name} role={f.name} manager={f.manager} size={22} decorative className="rounded-full ring-2 ring-card" />)}
+    <span role="img" aria-label={SAY().agents(faces.map((f) => f.name).join(", "))}title={faces.map((f) => f.name).join(", ")} className="flex">
+      {faces.map((f, i) => (
+        <span key={f.name} style={{ marginLeft: i > 0 ? stackOverlap(22) : undefined }} className={cn("relative inline-flex ring-card", STACK_FACE)}>
+          <AgentAvatar role={f.name} manager={f.manager} size={22} decorative />
+        </span>
+      ))}
     </span>
   );
 }

@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
 import { DIV_SAY } from "@/lib/divisions.words.ts";
+import { SELECTED_BUTTON } from "@/lib/selected.style.ts";
 import type { Layout } from "@/lib/use.layout.pref.ts";
 
 export { menuStep } from "@/components/ui/popover.tsx";
@@ -33,11 +34,11 @@ export function DivisionMenu({ name, items, className }: { name: string; items: 
   );
 }
 
-/** Grid | List switch as two pressed-state buttons (the Agents page's Cards | Table pattern). */
+/** Grid | List switch as two pressed-state buttons in a bordered track (the same look as on the Agents page). */
 export function LayoutToggle({ value, onChange }: { value: Layout; onChange: (l: Layout) => void }) {
   const btn = (l: Layout, Icon: typeof List, label: string) => (
-    <Button size="sm" variant={value === l ? "secondary" : "ghost"} aria-pressed={value === l} className="max-sm:min-h-11" onClick={() => onChange(l)}><Icon aria-hidden />{label}</Button>
+    <Button size="sm" variant="ghost" aria-pressed={value === l} className={cn("h-7 max-sm:min-h-11", value === l && SELECTED_BUTTON)} onClick={() => onChange(l)}><Icon aria-hidden />{label}</Button>
   );
   const say = DIV_SAY();
-  return <div role="group" aria-label={say.layout} className="flex shrink-0 gap-1">{btn("grid", LayoutGrid, say.grid)}{btn("list", List, say.list)}</div>;
+  return <div role="group" aria-label={say.layout} className="flex shrink-0 rounded-md border p-0.5">{btn("grid", LayoutGrid, say.grid)}{btn("list", List, say.list)}</div>;
 }

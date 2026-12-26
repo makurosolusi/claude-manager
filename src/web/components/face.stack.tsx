@@ -40,6 +40,11 @@ export interface FaceStackProps {
 
 const stackAct = ({ act, presence: p }: StackBot) => act ?? (p === "working" || p === "waiting" ? actOfPresence(p) : undefined);
 
+/** A stacked face sits on an opaque disc, so the face behind does not show through the drawing; the caller picks the ring colour. */
+export const STACK_FACE = "rounded-full bg-muted ring-2";
+/** How far a stacked face covers the one before it: a quarter of its width. */
+export const stackOverlap = (size: number): number => -Math.round(size / 4);
+
 /** Overlapping faces with a "+N" button that lists everyone; the group is named "Label: Cody, Rita and 2 more". */
 export function FaceStack({ bots, label, max = 4, size = 24, className }: FaceStackProps) {
   if (!bots.length) return null;
@@ -53,7 +58,7 @@ export function FaceStack({ bots, label, max = 4, size = 24, className }: FaceSt
       {/* Earlier faces lie on top, so the next one does not cover their badge. */}
       <span className="relative isolate flex items-center">
         {shown.map((b, i) => (
-          <span key={`${b.name}-${i}`} style={{ zIndex: shown.length - i }} className={cn("relative inline-flex rounded-full ring-2 ring-background", i > 0 && "-ml-2")} title={names[i]}>
+          <span key={`${b.name}-${i}`} style={{ zIndex: shown.length - i, marginLeft: i > 0 ? stackOverlap(size) : undefined }} className={cn("relative inline-flex ring-background", STACK_FACE)} title={names[i]}>
             <ActFace act={stackAct(b)} size={size}>
               <AgentAvatar role={b.name} icon={b.icon ?? botIcon(b.name)} manager={b.manager} size={size} decorative />
             </ActFace>
@@ -62,8 +67,8 @@ export function FaceStack({ bots, label, max = 4, size = 24, className }: FaceSt
       </span>
       {rest > 0 && (
         <Popover label={label} trigger={(t) => (
-          <button type="button" {...t} aria-label={say.all(bots.length)}
-            className={cn("group/more relative inline-flex items-center rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2.5 max-sm:min-h-11 max-sm:min-w-11", stackAct(shown.at(-1)!) ? "ml-1" : "-ml-2")}>
+          <button type="button" {...t} aria-label={say.all(bots.length)} style={{ marginLeft: stackAct(shown.at(-1)!) ? undefined : stackOverlap(size) }}
+            className={cn("group/more relative inline-flex items-center rounded-full outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2.5 max-sm:min-h-11 max-sm:min-w-11", stackAct(shown.at(-1)!) && "ml-1")}>
             {/* The chip keeps the face size; on a phone the button around it is the 44 px tap target (the negative margin keeps the row height). */}
             <span style={{ height: size, minWidth: size }}
               className="inline-flex items-center justify-center rounded-full bg-muted px-1.5 text-[11px] font-medium tabular-nums text-muted-foreground ring-2 ring-background group-hover/more:text-foreground">

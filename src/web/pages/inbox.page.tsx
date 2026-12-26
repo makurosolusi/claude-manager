@@ -15,6 +15,7 @@ import { COULDNT } from "@/lib/error.copy.ts";
 import { LIST_SAY, PAGE_SAY } from "@/lib/inbox.words.ts";
 import { useNewCount } from "@/lib/feedback.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { NAV_ICON } from "@/lib/icon.map.ts";
 import { CODE_HREF, INVITE_HREF, loadConversations, peopleRows, personHref, personOf, type InboxLoad } from "@/lib/inbox.conversations.ts";
 import { FILTERS, needsCount, needsYou, rowName, sortRows, type InboxFilter } from "@/lib/inbox.view.ts";
 import { isTyping } from "@/lib/memory.model.ts";
@@ -120,7 +121,7 @@ export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: P
     );
   }
   if (isFirstRun(data, peers)) {
-    return <EmptyState title={PAGE_SAY().noPeople} size="compact" icon={Users} line={PAGE_SAY().noPeopleLine}
+    return <EmptyState title={PAGE_SAY().noPeople} size="compact" icon={Users} line={PAGE_SAY().noPeopleLine} className="max-sm:[&_a]:min-h-11"
       action={{ label: PAGE_SAY().connect, href: INVITE_HREF }} secondary={{ label: PAGE_SAY().haveCode, href: CODE_HREF }} />;
   }
   return <EmptyState title={PAGE_SAY().allClear} size="compact" icon={Check} line={PAGE_SAY().allClearLine} action={{ label: PAGE_SAY().newMessage, href: newMessageHref(peers, show) }} />;
@@ -217,7 +218,10 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   return (
     <div ref={root} data-companion-clear="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className={cn("flex shrink-0 items-center gap-2 border-b px-3 py-2", (at.c || at.compose) && "max-md:hidden")}>
-        <h1 className="min-w-0 flex-1 truncate text-title font-semibold">Inbox</h1>
+        <h1 className="flex min-w-0 flex-1 items-center gap-2 text-title font-semibold">
+          <NAV_ICON.messages aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+          <span className="truncate">Inbox</span>
+        </h1>
         <Button ref={peopleRef} type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-haspopup="dialog" onClick={() => go(peopleHref(at.show, at.c ?? undefined))}><Users aria-hidden />{PAGE_SAY().people}</Button>
         <Button type="button" variant={headerIsSecondary(data, peers) ? "outline" : "default"} size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label={PAGE_SAY().newMessage} title={PAGE_SAY().newMessageKey} onClick={() => go(newHref)}>
           <PenSquare aria-hidden /><span className="max-sm:sr-only">{PAGE_SAY().newMessage}</span>
