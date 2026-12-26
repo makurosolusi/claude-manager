@@ -18,7 +18,7 @@ export function RangePicker({ value, onChange }: { value: Range; onChange: (r: R
     <div
       role="group"
       aria-label="Time range"
-      className="hidden shrink-0 rounded-md border p-0.5 sm:inline-flex"
+      className="hidden shrink-0 rounded-md bg-foreground/[0.04] p-0.5 sm:inline-flex"
     >
       {(Object.keys(RANGES) as Range[]).map((r) => (
         <button

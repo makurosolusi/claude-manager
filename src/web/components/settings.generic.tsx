@@ -75,7 +75,7 @@ export function SettingGroup({ title, children }: { title?: string; children: Re
   return (
     <section className="flex flex-col gap-2">
       {title && <h2 className="px-1 text-[13px] font-medium text-muted-foreground">{title}</h2>}
-      <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">{children}</div>
+      <div className="flex flex-col gap-1 overflow-hidden rounded-lg bg-card">{children}</div>
     </section>
   );
 }
@@ -83,7 +83,7 @@ export function SettingGroup({ title, children }: { title?: string; children: Re
 /** Rare settings of a section, collapsed. A link to a row inside opens it (see useFocusEntry). */
 export function AdvancedFold({ children }: { children: ReactNode }) {
   return (
-    <Fold title={SAY().advanced} className="overflow-hidden rounded-lg border bg-card">{children}</Fold>
+    <Fold title={SAY().advanced} className="overflow-hidden rounded-lg bg-card">{children}</Fold>
   );
 }
 

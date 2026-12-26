@@ -111,7 +111,7 @@ export function TestResult({ p, result }: { p: Pick<ProviderView, "id" | "name">
   return (
     <div className="flex flex-col gap-2">
       <p className="flex items-center gap-2 text-sm font-medium text-foreground"><CircleCheck aria-hidden className="size-4 shrink-0 text-tone-success-fg" />Connected{fmtMs(result.ms) && ` in ${fmtMs(result.ms)}`}. Models found:</p>
-      <dl className="grid grid-cols-1 gap-x-4 max-sm:divide-y sm:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]">
+      <dl className="grid grid-cols-1 gap-x-4 max-sm:gap-y-1 sm:grid-cols-[repeat(auto-fit,minmax(6.5rem,1fr))]">
         {shown.map((u) => (
           <div key={u} className="flex items-center justify-between gap-3 py-1.5 sm:flex-col-reverse sm:items-start sm:justify-end sm:gap-0">
             <dt className="flex min-w-0 flex-col text-sm text-foreground">{USE_LABEL[u]}<span className="text-xs text-muted-foreground">{USE_HINT[u]}</span></dt>

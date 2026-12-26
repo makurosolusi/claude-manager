@@ -40,7 +40,7 @@ export function CheckResult({ reads, state }: { reads: readonly TrialRead[]; sta
       </p>
       {s.missed.length > 0 && (
         <ul aria-label="Not read word for word" className="flex flex-col gap-2">
-          {s.missed.map((r) => <li key={r.text} className="flex min-w-0 flex-col items-start gap-2 rounded-md border bg-card px-3 py-2"><SameBadge read={r} /><BothTexts read={r} /></li>)}
+          {s.missed.map((r) => <li key={r.text} className="flex min-w-0 flex-col items-start gap-2 rounded-md bg-foreground/[0.04] px-3 py-2"><SameBadge read={r} /><BothTexts read={r} /></li>)}
         </ul>
       )}
     </div>
@@ -105,7 +105,7 @@ export function TryRealtime({ saved, lang, disabled, own }: {
         {heard && <Button type="button" variant="outline" className={ACTION} disabled={busy === "one"} onClick={() => void play(heard.url)}><Play aria-hidden />Play again, free</Button>}
       </div>
       {heard && (
-        <div role="status" className="flex min-w-0 flex-col items-start gap-2 rounded-md border bg-card px-3 py-2">
+        <div role="status" className="flex min-w-0 flex-col items-start gap-2 rounded-md bg-foreground/[0.04] px-3 py-2">
           <SameBadge read={heard} />
           <BothTexts read={heard} />
           <span className="text-xs tabular-nums text-muted-foreground">{fmtMs(heard.ms)} · {usdWords(heard.usd)}</span>

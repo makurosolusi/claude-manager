@@ -116,8 +116,8 @@ export function MiniPlayer({ preview, compare, onUse, usingKey, write, lang, onR
           <span className="flex shrink-0 items-center gap-1.5 text-xs font-medium text-muted-foreground"><ListMusic aria-hidden className="size-3.5" />Compare</span>
           <ul aria-label="Voices to compare" className="-mx-1 flex min-w-0 flex-1 gap-1.5 overflow-x-auto px-1 py-0.5">
             {compare.map((c, i) => (
-              <li key={c.key} className={cn("inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-full border bg-background pr-0.5 pl-1 text-sm sm:min-h-9",
-                (preview.playingKey === c.key || preview.loadingKey === c.key) && "border-tone-info-border bg-tone-info-bg text-tone-info-fg")}>
+              <li key={c.key} className={cn("inline-flex min-h-11 shrink-0 items-center gap-0.5 rounded-full bg-foreground/[0.06] pr-0.5 pl-1 text-sm sm:min-h-9",
+                (preview.playingKey === c.key || preview.loadingKey === c.key) && "bg-tone-info-bg text-tone-info-fg")}>
                 <Button type="button" variant="ghost" size="sm" className="h-auto min-h-10 rounded-full px-2 sm:min-h-8" aria-label={`Play ${c.name} (${i + 1} of ${compare.length})`}
                   onClick={() => preview.play(c)}>
                   <Play aria-hidden className="size-3.5" /><span className="max-w-32 truncate">{c.name}</span>

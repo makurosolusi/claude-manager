@@ -72,7 +72,7 @@ export function PairStep({ status, disabled, onChange }: { status: TelegramStatu
         </>
       )}
       {pair?.candidate && (
-        <div role="group" aria-live="assertive" aria-labelledby="tg-confirm-title" className="flex flex-col gap-3 rounded-md border bg-muted/40 p-3">
+        <div role="group" aria-live="assertive" aria-labelledby="tg-confirm-title" className="flex flex-col gap-3 rounded-md bg-foreground/[0.04] p-3">
           <p id="tg-confirm-title" className="text-sm font-medium text-foreground">{t.pairWith(who(pair.candidate))}</p>
           <p className="text-xs text-muted-foreground">{t.only}</p>
           <div className="flex flex-wrap gap-2">

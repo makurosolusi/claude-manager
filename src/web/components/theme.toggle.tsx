@@ -80,7 +80,7 @@ export function ThemeToggle({ compact, tooltipSide = "top" }: { compact?: boolea
     );
   }
   return (
-    <div role="group" aria-label={t.theme} className="inline-flex shrink-0 rounded-md border p-0.5">
+    <div role="group" aria-label={t.theme} className="inline-flex shrink-0 rounded-md bg-foreground/[0.04] p-0.5">
       {OPTIONS.map(({ value, Icon }) => (
         <button
           key={value}

@@ -65,7 +65,7 @@ export function ModelsSection({ write }: { write: boolean }) {
         </NoticeBar>
       )}
       <div id="setting-models" className={`flex flex-col gap-4 ${ANCHOR}`}>
-        <div data-spot="models-check" className={`flex flex-wrap items-center gap-2 rounded-lg border px-4 py-2 ${ANCHOR}`}>
+        <div data-spot="models-check" className={`flex flex-wrap items-center gap-2 rounded-lg bg-card px-4 py-2 ${ANCHOR}`}>
           <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">
             {tiers.data ? catalogLine(catalog, Date.now(), fmtRelative) : tiers.error ? SAY().failed(tiers.error.message) : SAY().loading}
           </p>

@@ -65,7 +65,7 @@ export function TelegramBubble({ msg, tight, tail, q, flash, onQuote, compact, b
       status={statusOf(msg)} note={msg.viaDashboard ? TG_SAY().fromDashboard : undefined} tight={tight} tail={tail} q={q} flash={flash} compact={compact} action={action}
       footer={msg.buttons.length > 0 && !compact && (
         <div className="mt-1.5 flex flex-wrap gap-1">
-          {msg.buttons.map((b) => <span key={b} title={TG_SAY().answerThere} aria-disabled className="max-w-full rounded-md border border-current/30 px-2 py-0.5 text-xs opacity-70 [overflow-wrap:anywhere]">{b}</span>)}
+          {msg.buttons.map((b) => <span key={b} title={TG_SAY().answerThere} aria-disabled className="max-w-full rounded-md bg-current/10 px-2 py-0.5 text-xs opacity-70 [overflow-wrap:anywhere]">{b}</span>)}
         </div>
       )}>
       {msg.forwarded && <p className="text-xs italic opacity-80">{TG_SAY().forwarded}</p>}

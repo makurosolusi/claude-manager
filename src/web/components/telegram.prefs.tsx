@@ -77,7 +77,7 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
   const t = SAY();
   const kinds = KIND_LABELS();
   return (
-    <div className="flex flex-col divide-y">
+    <div className="flex flex-col gap-1">
       {error && <div className="pb-2"><NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar></div>}
       <Row label={t.target} id={ids.target}>
         <Select id={ids.target} label={t.target} className="max-w-full" disabled={disabled} value={settings.managerId ?? ""}

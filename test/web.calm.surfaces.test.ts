@@ -34,6 +34,13 @@ const BOX_FRAME = (line: string): boolean =>
   !/^\s*(?:\/\/|\/?\*)/.test(line) && !/focus|FOCUS|CHIP_CLICKABLE|shadow-(?:md|lg|xl)|<(?:input|select|textarea|button|Button)\b/.test(line) &&
   (/(?<![\w-])divide-[xy](?![\w-])/.test(line) || (/(?<![\w:-])border(?![\w-])/.test(line) && /(?<![\w-])rounded(?![\w])/.test(line)));
 
+/** file → why it keeps an outline. It may only shrink: an entry with no frame left fails. */
+const KEPT: Record<string, string> = {
+  "components/telegram.wizard.tsx": "the numbered step ring of a progress line: a data mark",
+  "components/ui/switch.tsx": "the switch is a control; its outline is its off state (WCAG 1.4.11)",
+  "components/voice.cues.tsx": "the icon button that plays a sound",
+};
+
 /**
  * Files not yet cleaned of frames (a name without a folder is in components/). It may only shrink: a listed file with no
  * frame left fails, and so does a frame in a file that is not listed.
@@ -43,7 +50,7 @@ const BOX_FRAME = (line: string): boolean =>
 const FRAMED = `
 bots/bot.gallery.tsx activity.digest.tsx agentfile.body.tsx
 answers.log.tsx bgshell.drawer.tsx brain.global.tsx brain.history.tsx brain.item.tsx brain.note.row.tsx
-brain.sections.tsx budget.panel.tsx chat.attachments.select.tsx claude.connection.tsx
+brain.sections.tsx chat.attachments.select.tsx claude.connection.tsx
 claude.connections.backups.tsx claude.connections.history.tsx claude.hooks.group.tsx claude.list.tsx claude.marketplaces.tsx claude.mcp.tsx claude.md.card.tsx claude.md.preview.tsx
 claude.md.tab.tsx claude.memory.tsx claude.plugins.tsx claude.setting.chips.tsx claude.settings.group.tsx claude.settings.raw.tsx claude.statusline.tsx claude.version.card.tsx
 column.menu.tsx command.palette.body.tsx command.palette.tsx companion.layer.tsx companion.menu.tsx conversation.button.tsx devices.dialog.tsx devices.pair.tsx
@@ -57,18 +64,14 @@ market.hire.dialog.tsx market.installed.tab.tsx market.markets.tab.tsx market.pa
 memory.detail.tsx memory.note.tsx memory.sections.tsx memory.worktrees.tsx
 nodes.thread.principal.tsx nodes.thread.tsx peers.chat.file.tsx peers.invite.list.tsx peers.invite.tsx
 people.menu.tsx pointing.chip.tsx policy.authority.overlays.tsx policy.request.card.tsx policy.request.group.tsx policy.sleep.report.tsx
-policy.sleep.status.tsx preset.cards.tsx preset.editor.tsx privacy.control.tsx
-protection.cells.tsx range.picker.tsx readonly.chip.tsx recording.panel.tsx
+policy.sleep.status.tsx privacy.control.tsx
+protection.cells.tsx readonly.chip.tsx recording.panel.tsx
 recording.wave.tsx remote.add.wizard.tsx
 remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.tsx remotes.empty.tsx roles.view.switch.tsx screenshot.editor.tsx
-service.card.tsx session.archive.bar.tsx session.panels.tsx session.row.tsx session.side.panel.tsx session.side.sections.tsx session.tabs.tsx sessions.summary.strip.tsx
-settings.bind.open.tsx settings.feedback.tsx settings.generic.tsx settings.messages.tsx settings.models.tsx settings.sections.tsx
-shortcuts.sheet.tsx speech.gallery.tsx speech.order.tsx speech.player.tsx speech.providers.tsx
-speech.realtime.try.tsx speech.role.tsx speech.try.tsx speech.usage.tsx speech.voice.card.tsx speech.voice.hero.tsx
-subtitle.bar.tsx telegram.bubble.tsx
-telegram.pair.tsx telegram.prefs.tsx telegram.qr.tsx telegram.remotes.tsx telegram.steps.tsx telegram.wizard.tsx theme.toggle.tsx tier.card.tsx tier.editor.tsx timeline.view.tsx
-tools.chips.tsx tools.detail.tsx tools.list.tsx tools.toolbox.tsx ui/card.tsx ui/fold.tsx ui/input.tsx ui/switch.tsx
-video.widget.tsx view.age.tsx voice.abilities.tsx voice.button.tsx voice.cues.tsx voice.status.tsx voice.step.tsx
+session.archive.bar.tsx session.panels.tsx session.row.tsx session.side.panel.tsx session.side.sections.tsx session.tabs.tsx sessions.summary.strip.tsx
+shortcuts.sheet.tsx subtitle.bar.tsx timeline.view.tsx
+tools.chips.tsx tools.detail.tsx tools.list.tsx tools.toolbox.tsx ui/fold.tsx ui/input.tsx
+video.widget.tsx view.age.tsx
 workspace.board.picker.tsx workspace.board.tsx
 workspace.projects.menus.tsx workspace.recents.parts.tsx workspace.reopen.tsx
 workspace.tree.create.tsx workspace.worker.relay.tsx
@@ -86,8 +89,8 @@ test("no new frames around content in src/web", async () => {
   for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(WEB)) {
     if ((await Bun.file(join(WEB, file)).text()).split("\n").some(BOX_FRAME)) found.push(file);
   }
-  expect(found.filter((file) => !FRAMED.includes(file))).toEqual([]);
-  expect(FRAMED.filter((file) => !found.includes(file))).toEqual([]);
+  expect(found.filter((file) => !FRAMED.includes(file) && !KEPT[file])).toEqual([]);
+  expect([...FRAMED, ...Object.keys(KEPT)].filter((file) => !found.includes(file))).toEqual([]);
 });
 
 /** A lost space joins two classes into one unknown name, so both are dropped: `py-2text-sm`, `text-[13px]text-muted`. */
