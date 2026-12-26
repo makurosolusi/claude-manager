@@ -62,9 +62,9 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus, showProje
       className={cn("flex min-h-16 flex-col gap-2 rounded-lg bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
         draggable && "cursor-grab active:cursor-grabbing")}>
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
-        <span className="font-mono">{taskRef(t.id)}</span>
+        <span className="shrink-0 font-mono whitespace-nowrap">{taskRef(t.id)}</span>
         {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
-        <span className="ml-auto"><RelativeTime iso={new Date(t.updatedAt).toISOString()} clock /></span>
+        <span className="ml-auto min-w-0 truncate"><RelativeTime iso={new Date(t.updatedAt).toISOString()} clock /></span>
       </span>
       <span className="font-medium break-words" title={title === t.title ? undefined : t.title}>{title}</span>
       {project && <span className="truncate text-xs text-muted-foreground" title={t.cwd}>{project}</span>}
