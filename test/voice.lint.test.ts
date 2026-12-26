@@ -126,5 +126,25 @@ describe("Indonesian replies after rows the owner never typed", () => {
 
 test("the nudges fit one alert", () => {
   expect(voiceNudge(lintVoice(BEFORE)).length).toBeLessThanOrEqual(ALERT_TEXT_MAX);
-  expect(voiceNudge({ fires: true, hard: [], jargon: [], drift: "en" }).length).toBeLessThanOrEqual(ALERT_TEXT_MAX);
+  expect(voiceNudge({ fires: true, hard: [], jargon: [], drift: "en", bare: false }).length).toBeLessThanOrEqual(ALERT_TEXT_MAX);
+});
+
+test("a picture path with no words of its own fires and says what to write (T-1863)", () => {
+  const found = lintVoice("Here it is.\n\n/tmp/shots/a.png\n/tmp/shots/b.png");
+  expect(found).toMatchObject({ fires: true, bare: true });
+  expect(voiceNudge(found)).toContain("`Title - explanation: path`");
+  expect(voiceNudge(found).length).toBeLessThanOrEqual(ALERT_TEXT_MAX);
+  expect(lintVoice("Three screens:\n/tmp/a.png\n/tmp/b.png").bare).toBe(true); // one item for two pictures
+});
+
+test("a picture with words on its line, a link, or a lead line that lists them does not fire", () => {
+  for (const reply of [
+    "Report, after - each request has its own block: /tmp/a.png",
+    "/tmp/a.png - Report after",
+    "![Board view](/tmp/a.png)",
+    "Before and after:\n\n- /tmp/a.png\n- /tmp/b.png",
+    "The new icon is in /tmp/a.png and it is sharper.",
+    "```\n/tmp/a.png\n```",
+    "The notes are here.\n/tmp/notes.md",
+  ]) expect([reply, lintVoice(reply).bare]).toEqual([reply, false]);
 });

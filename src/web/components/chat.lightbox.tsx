@@ -10,7 +10,7 @@ import { lightboxAct, shownIndex, stepIndex } from "@/lib/lightbox.keys.ts";
 import { doubleZoom, pinch, readZoom, settle, wheelFactor, ZOOM, zoomAbout, type Point, type View } from "@/lib/lightbox.zoom.ts";
 
 /** One image the lightbox can show. */
-export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string; /** A remote http(s) address to show instead of the stored attachment `key` names. */ src?: string; /** Its address lives only as long as the viewer, so there is no "Open original". */ noOriginal?: boolean }
+export interface LightboxImage { key: string; mime: string; label: string; size?: number; /** Names this image in its list (two entries can share a file); the viewer follows it when the list changes. Default: `key`. */ id?: string; /** A remote http(s) address to show instead of the stored attachment `key` names. */ src?: string; /** Its address lives only as long as the viewer, so there is no "Open original". */ noOriginal?: boolean; /** The name Download saves under, when `label` is words about the picture. */ file?: string }
 
 const SAY = words(
   {
@@ -186,7 +186,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
         <span className="w-12 text-center text-xs tabular-nums max-sm:hidden" aria-label={t.level}>{Math.round(zoom * 100)}%</span>
         <button type="button" className={BTN} aria-label={t.in}onClick={zoomIn} disabled={zoom >= ZOOM.max}><Plus aria-hidden className="size-4" /></button>
         <button type="button" className={BTN} aria-label={t.fit} onClick={fit}><RotateCcw aria-hidden className="size-4" /></button>
-        <a className={BTN} href={url} download={image.label} aria-label={t.download}><Download aria-hidden className="size-4" /></a>
+        <a className={BTN} href={url} download={image.file ?? image.label} aria-label={t.download}><Download aria-hidden className="size-4" /></a>
         <button type="button" className={BTN} aria-label={t.copy} onClick={copy}><Copy aria-hidden className="size-4" /></button>
         {!image.noOriginal && <a className={BTN} href={url} target="_blank" rel="noopener noreferrer" aria-label={t.original}><ExternalLink aria-hidden className="size-4" /></a>}
         <button ref={closeRef} type="button" className={BTN} aria-label={t.close}onClick={onClose}><X aria-hidden className="size-5" /></button>
@@ -208,7 +208,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
 }
 
 /** A picture already in memory. */
-export interface BlobPicture { key: string; blob: Blob; label: string; size?: number }
+export interface BlobPicture { key: string; blob: Blob; label: string; size?: number; file?: string }
 
 /**
  * The viewer over pictures held in memory. It makes its own addresses, so it keeps working when the preview that loaded a picture
@@ -217,7 +217,7 @@ export interface BlobPicture { key: string; blob: Blob; label: string; size?: nu
 export function BlobLightbox({ pictures, start, onClose }: { pictures: readonly BlobPicture[]; start: string; onClose: () => void }) {
   const [images, setImages] = useState<readonly LightboxImage[]>([]);
   useEffect(() => {
-    const made = pictures.map(({ key, blob, label, size }) => ({ key, label, size, mime: blob.type, noOriginal: true, src: URL.createObjectURL(blob) }));
+    const made = pictures.map(({ key, blob, label, size, file }) => ({ key, label, size, file, mime: blob.type, noOriginal: true, src: URL.createObjectURL(blob) }));
     setImages(made);
     return () => made.forEach((i) => URL.revokeObjectURL(i.src));
   }, [pictures]);

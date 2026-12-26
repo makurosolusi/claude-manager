@@ -34,12 +34,12 @@ describe("a remote page (not this computer)", () => {
 
   test("a screenshot outside the project, alone on its line, becomes its preview there, with a clickable name", () => {
     const html = markdown(`Before the picture.\n${SHOT}\nAfter the picture.`);
-    const card = html.indexOf("Preview of face-dark.png");
+    const card = html.indexOf('aria-label="Preview of Picture"');
     expect(card).toBeGreaterThan(html.indexOf("Before the picture."));
     expect(card).toBeLessThan(html.indexOf("After the picture."));
     expect(html.match(/<figure/g)).toHaveLength(1);
-    expect(html).toMatch(new RegExp(`<button[^>]*title="${SHOT}"[^>]*>face-dark.png</button>`));
-    expect(html).not.toContain(`>${SHOT}<`);
+    expect(html).toContain('aria-label="More about face-dark.png"');
+    expect(html).not.toContain(">face-dark.png</button>");
   });
 
   test("paths on their own in a row, lines or paragraphs or a list, share one row", () => {
@@ -55,7 +55,7 @@ describe("a remote page (not this computer)", () => {
   test("a path in a sentence shows its name and its preview follows that paragraph", () => {
     const html = markdown(`Look at /s/b.png now.\n\nThe last paragraph.`);
     expect(html).toContain('aria-label="Enlarge b.png"');
-    const card = html.indexOf("Preview of b.png");
+    const card = html.indexOf("Preview of Picture");
     expect(card).toBeGreaterThan(html.indexOf("now."));
     expect(card).toBeLessThan(html.indexOf("The last paragraph."));
   });
@@ -63,7 +63,7 @@ describe("a remote page (not this computer)", () => {
   test("a table keeps the path as written, its preview after the table", () => {
     const html = markdown(`| file |\n|---|\n| /s/b.png |\n\nend`);
     expect(html).toContain(">/s/b.png</button>");
-    expect(html.indexOf("Preview of b.png")).toBeGreaterThan(html.indexOf("</table>"));
+    expect(html.indexOf("Preview of Picture")).toBeGreaterThan(html.indexOf("</table>"));
   });
 
   test("a fourth file keeps its clickable name", () => {
@@ -82,6 +82,79 @@ describe("a remote page (not this computer)", () => {
     const name = renderToStaticMarkup(<PathedText parts={splitPaths("/s/a.zip")} infos={new Map([["/s/a.zip", zip]])} />);
     expect(name).toContain(">a.zip</button>");
     expect(renderToStaticMarkup(<PathMenu info={zip} label="a.zip" line={null} />)).toContain("Download");
+  });
+});
+
+describe("words on a picture's card", () => {
+  const A = "/s/b-5fcd1234-2026-12-26T08-10-00.png";
+  const B = "/s/b-9ab03c77-2026-12-26T08-11-00.png";
+  const shots = new Map([A, B, "/s/c.png"].map((p) => [p, file(p)] as const));
+  const draw = (text: string) => renderToStaticMarkup(
+    <PathInfosContext.Provider value={shots}>
+      {renderMarkdown(text, { place: { alone: (l) => standsAlone(l, shots), wrap: (nodes, sources) => placedBlocks(nodes, sources, shots) } })}
+    </PathInfosContext.Provider>,
+  );
+  // The words of each card's head, without its "..." menu.
+  const heads = (html: string) => [...html.matchAll(/<figcaption[^>]*><div[^>]*>(.*?)<\/div>/g)].map((m) => m[1]!.replace(/<[^>]+>/g, "|").split("|").filter(Boolean));
+
+  test("the words on the picture's line become title and explanation, said once", () => {
+    const html = draw(`Report, after: each request has its own block: ${A}\n${B} - Report before`);
+    expect(heads(html)).toEqual([["Report, after", "Each request has its own block"], ["Report before"]]);
+    expect(html).not.toContain("<p>");
+    expect(html).toContain('aria-label="Preview of Report, after — Each request has its own block"');
+  });
+
+  test("a link or alt text is the title", () => {
+    expect(heads(draw(`![Board view](${A})`))).toEqual([["Board view"]]);
+    expect(heads(draw(`[Board view - the new column](${A})`))).toEqual([["Board view", "The new column"]]);
+  });
+
+  test("a long title is cut on a word and nothing is lost", () => {
+    const long = "The settings page now keeps every choice after a reload of the whole browser window";
+    const [head] = heads(draw(`${long}: ${A}`));
+    expect(head![0]).toBe("The settings page now keeps every choice after a reload of…");
+    expect(head![1]).toBe(long);
+  });
+
+  test("a lead line that lists as many things as there are pictures names each, and is not repeated", () => {
+    const html = draw(`Before and after:\n\n${A}\n${B}`);
+    expect(heads(html)).toEqual([["Before"], ["After"]]);
+    expect(html).not.toContain("Before and after:");
+    expect(heads(draw(`Laporan sebelum, laporan sesudah, dan kartu kerja hidup:\n- ${A}\n- ${B}\n- /s/c.png`))).toEqual([["Laporan sebelum"], ["Laporan sesudah"], ["Kartu kerja hidup"]]);
+  });
+
+  test("two machine-named pictures side by side are numbered with their time, under the lead line, with equal heads", () => {
+    const html = draw(`Here is what changed:\n\n${A}\n${B}`);
+    expect(html).toContain("Here is what changed:");
+    const [first, second] = heads(html);
+    expect(first![0]).toBe("Picture 1 of 2");
+    expect(second![0]).toBe("Picture 2 of 2");
+    expect(first).toHaveLength(2);
+    expect(html).toContain('dateTime="');
+    expect(html).toContain("[--head-h:3.5625rem]");
+    expect(html.match(/aria-label="Preview of Picture 1 of 2 · [^"]+"/g)).toHaveLength(1);
+  });
+
+  test("a document keeps a readable name, never a machine-made one", () => {
+    const docs = new Map([["/s/release-plan.md", file("/s/release-plan.md", "markdown")], ["/s/20261226-0815.md", file("/s/20261226-0815.md", "markdown")]]);
+    const html = renderToStaticMarkup(<>{placedBlocks([null], ["/s/release-plan.md\n/s/20261226-0815.md"], docs)}</>);
+    expect(heads(html)).toEqual([["Release plan"], ["Document"]]);
+  });
+
+  test("a machine-made name in a sentence reads as its title, else as picture", () => {
+    const name = (text: string) => renderToStaticMarkup(<PathedText parts={splitPaths(text)} infos={shots} />);
+    expect(name(`see ${A} now`)).toContain(">picture</button>");
+    expect(name(`The new board: ${A}`)).toContain(">The new board</button>");
+    expect(name("see /s/c.png now")).toContain(">c.png</button>");
+  });
+
+  test("plain messages get the same, their caption lines set apart", () => {
+    const text = `Done.\nReport, after - one block each: ${A}\n`;
+    const blocks = textBlocks(text, (l) => standsAlone(l, shots));
+    expect(blocks).toHaveLength(2);
+    const [, at] = planPreviews(blocks, shots);
+    expect(at!.hidden).toBe(true);
+    expect(at!.words!.get(A)).toEqual({ title: "Report, after", explain: "One block each" });
   });
 });
 

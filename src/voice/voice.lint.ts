@@ -2,6 +2,8 @@
 // Regex only, no I/O: it runs on the synchronous Stop hook, which must stay fast and sqlite-free. Fenced code, inline code,
 // quoted lines and quoted labels are skipped.
 
+import { replyPictures } from "../web/lib/picture.words.ts";
+
 /** Different unexplained jargon terms that make a reply fire on their own. */
 export const JARGON_MIN = 3;
 /** The reply needs this many prose words, and this many words of the other language, before a language drift counts. */
@@ -76,6 +78,8 @@ export interface VoiceFinding {
   jargon: string[];
   /** The language the reply is written in when it is not the owner's. */
   drift: "id" | "en" | null;
+  /** A picture path is shown without words saying what it is. */
+  bare: boolean;
 }
 
 /** Fires on one hard hit, on JARGON_MIN or more different unexplained jargon terms, or on a reply not in the owner's language. */
@@ -84,11 +88,15 @@ export function lintVoice(text: string, ownerText = "", configured: "id" | "en" 
   const hard = HARD.filter(([, re]) => re.test(t)).map(([name]) => name);
   const jargon = JARGON.filter(([, re]) => [...t.matchAll(re)].some((m) => !EXPLAINED.test(t.slice(m.index + m[0].length, m.index + m[0].length + EXPLAIN_WINDOW + 1)))).map(([name]) => name);
   const drift = languageDrift(text, ownerText, configured);
-  return { fires: hard.length > 0 || jargon.length >= JARGON_MIN || drift !== null, hard, jargon, drift };
+  const bare = replyPictures(text).bare.length > 0;
+  return { fires: hard.length > 0 || jargon.length >= JARGON_MIN || drift !== null || bare, hard, jargon, drift, bare };
 }
+
+const BARE_NUDGE = "A picture in your last reply had no words: put each picture path on its own line after its title and what to look at, `Title - explanation: path`.";
 
 /** The one-line nudge for the manager's next prompt (at most ALERT_TEXT_MAX characters). */
 export function voiceNudge(f: VoiceFinding): string {
+  if (f.bare && !f.drift && !f.hard.length && f.jargon.length < JARGON_MIN) return BARE_NUDGE;
   if (f.drift && !f.hard.length && f.jargon.length < JARGON_MIN) return "Plain-words check: your last reply was not in the owner's language. Write to him in the language he writes in (claude-manager guide plain-words).";
   return "Plain-words check on your last reply: it held ids, hashes or jargon (sha, worktree, merged, QC, r-…). Say what it means for the owner in plain words, no ids (claude-manager guide plain-words).";
 }

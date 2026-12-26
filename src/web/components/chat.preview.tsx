@@ -2,15 +2,42 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { fmtBytes } from "@/components/chat.images.tsx";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
-import { PathCaption } from "@/components/chat.path.tsx";
+import { PathMore } from "@/components/chat.path.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
+import { Stamp } from "@/components/stamp.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fetchServed, type FileInfo } from "@/lib/chat.paths.lookup.ts";
+import { fmtInt } from "@/lib/format.ts";
+import { machineMade, nameStamp, readableName, type PictureWords } from "@/lib/picture.words.ts";
+import { stampOf } from "@/lib/stamp.ts";
 
 const SAY = words(
-  { tooLarge: (size: string) => `Too large to preview (${size}). Open it from its path.`, loading: "Loading preview…", failed: (why: string) => `No preview: ${why}`, of: (file: string) => `Preview of ${file}` },
-  { tooLarge: (size) => `Terlalu besar untuk preview (${size}). Buka dari path-nya.`, loading: "Memuat preview…", failed: (why) => `Tidak ada preview: ${why}`, of: (file) => `Preview ${file}` },
+  {
+    tooLarge: (size: string) => `Too large to preview (${size}). Open it from its path.`, loading: "Loading preview…", failed: (why: string) => `No preview: ${why}`, of: (file: string) => `Preview of ${file}`,
+    picture: "Picture", recording: "Recording", video: "Video", document: "Document", nth: (kind: string, at: number, all: number) => `${kind} ${at} of ${all}`,
+  },
+  {
+    tooLarge: (size) => `Terlalu besar untuk preview (${size}). Buka dari path-nya.`, loading: "Memuat preview…", failed: (why) => `Tidak ada preview: ${why}`, of: (file) => `Preview ${file}`,
+    picture: "Gambar", recording: "Rekaman", video: "Video", document: "Dokumen", nth: (kind, at, all) => `${kind} ${fmtInt(at)} dari ${fmtInt(all)}`,
+  },
 );
+
+/** What a card says above its file. `full` is the same in one string, for the viewer and screen readers. */
+export interface Heading { title: string; explain?: string; at?: string; full: string }
+
+/** The reply's words for a file, else what kind of thing it is (with when it was taken); never a machine-made name. */
+export function headingOf(info: FileInfo, said?: PictureWords): Heading {
+  const media = info.preview === "image" || info.preview === "video" || info.preview === "audio";
+  if (said?.title) return { title: said.title, explain: said.explain, full: said.explain ? `${said.title} — ${said.explain}` : said.title };
+  if (!media) {
+    const title = machineMade(info.real) ? SAY().document : readableName(info.real);
+    return { title, full: title };
+  }
+  const kind = info.preview === "image" ? SAY().picture : info.preview === "video" ? SAY().video : SAY().recording;
+  const title = said?.of ? SAY().nth(kind, ...said.of) : kind;
+  const at = nameStamp(info.real);
+  return { title, at, full: at ? `${title} · ${stampOf(at, Date.now())!.when}` : title };
+}
 
 const MB = 1024 * 1024;
 /** Largest file each kind loads for a preview; a bigger one says so and leaves it to Open. */
@@ -90,7 +117,7 @@ function Picture({ url, name, onOpen }: { url: string; name: string; onOpen?: ()
   return onOpen ? <PictureButton name={name} onOpen={onOpen} className={cn(PICTURE_H, "w-full")}>{img}</PictureButton> : <div className={cn(PICTURE_H, "flex items-center justify-center")}>{img}</div>;
 }
 
-function Body({ info, loaded, onOpen }: { info: FileInfo; loaded: Loaded; onOpen?: () => void }) {
+function Body({ info, loaded, label, onOpen }: { info: FileInfo; loaded: Loaded; label: string; onOpen?: () => void }) {
   if (tooBig(info)) return <p className={NOTE}>{SAY().tooLarge(fmtBytes(info.size))}</p>;
   const note = info.preview === "image" ? cn(NOTE, PICTURE_H, "flex items-center justify-center") : NOTE;
   if (!loaded) return <p className={note} aria-busy="true">{SAY().loading}</p>;
@@ -100,20 +127,21 @@ function Body({ info, loaded, onOpen }: { info: FileInfo; loaded: Loaded; onOpen
       <pre className="max-h-64 overflow-auto px-3 py-2 font-mono text-xs leading-relaxed whitespace-pre-wrap break-words">{loaded.text}{loaded.cut ? "\n…" : ""}</pre>
     );
   }
-  const n = name(info);
   switch (info.preview) {
-    case "image": return <Picture url={loaded.url} name={n} onOpen={onOpen} />;
-    case "pdf": return <iframe src={loaded.url} title={n} className="h-64 w-full" />;
-    case "audio": return <audio controls preload="metadata" src={loaded.url} aria-label={n} className="w-full" />;
-    default: return <video controls preload="metadata" src={loaded.url} aria-label={n} className="max-h-72 w-full" />;
+    case "image": return <Picture url={loaded.url} name={label} onOpen={onOpen} />;
+    case "pdf": return <iframe src={loaded.url} title={label} className="h-64 w-full" />;
+    case "audio": return <audio controls preload="metadata" src={loaded.url} aria-label={label} className="w-full" />;
+    default: return <video controls preload="metadata" src={loaded.url} aria-label={label} className="max-h-72 w-full" />;
   }
 }
 
 /** One file's preview: a card that loads when it scrolls near (pdf in a viewer, audio and video with controls, text as its first lines, images). */
-export function PathPreview({ info, load = false, onPicture, onOpen, plainName = false }: {
+export function PathPreview({ info, said, load = false, onPicture, onOpen, menu = true }: {
   info: FileInfo;
-  /** The name is text only (the card is already inside the path's own popover). */
-  plainName?: boolean;
+  /** The reply's words for this file. */
+  said?: PictureWords;
+  /** Off where the card is already inside the path's own popover, which holds the menu. */
+  menu?: boolean;
   /** Load now, near the screen or not (the viewer wants it). */
   load?: boolean;
   /** A picture's bytes, once loaded. */
@@ -124,31 +152,38 @@ export function PathPreview({ info, load = false, onPicture, onOpen, plainName =
   const [ref, near] = useNearScreen<HTMLElement>();
   const loaded = useLoaded(info, near || load);
   useEffect(() => { if (info.preview === "image" && loaded?.kind === "url") onPicture?.(info.real, loaded.blob); }, [loaded]);
+  const head = headingOf(info, said);
   return (
-    <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md bg-foreground/[0.04] whitespace-normal sm:max-w-xl">
-      <figcaption className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-        {plainName ? <span className="truncate font-mono" title={info.real}>{name(info)}</span> : <PathCaption info={info} onOpen={onOpen} />}<span className="shrink-0">{fmtBytes(info.size)}</span>
+    <figure ref={ref} aria-label={SAY().of(head.full)} className="max-w-full overflow-hidden rounded-md bg-foreground/[0.04] whitespace-normal sm:max-w-xl">
+      {/* One line of title and two of explanation at most; a row of pictures gives every head that height (--head-h). */}
+      <figcaption className="flex min-h-[var(--head-h,0px)] items-start justify-between gap-2 border-b px-3 py-1 text-xs">
+        <div className="min-w-0 flex-1 break-words">
+          <p className="truncate leading-4 font-medium text-foreground" title={head.title}>{head.title}</p>
+          {head.explain ? <p className="line-clamp-2 leading-4 text-muted-foreground" title={head.explain}>{head.explain}</p> : head.at && <p className="leading-4"><Stamp at={head.at} /></p>}
+        </div>
+        {menu && <PathMore info={info} />}
       </figcaption>
-      <Body info={info} loaded={loaded} onOpen={onOpen} />
+      <Body info={info} loaded={loaded} label={head.full} onOpen={onOpen} />
     </figure>
   );
 }
 
 /** The previews under a message (the caller keeps it to a few). Its pictures open in one viewer that steps through them. */
-export function PathPreviews({ infos }: { infos: readonly FileInfo[] }) {
+export function PathPreviews({ infos, words: said }: { infos: readonly FileInfo[]; words?: ReadonlyMap<string, PictureWords> }) {
   const [open, setOpen] = useState<string | null>(null);
   const [blobs, setBlobs] = useState<ReadonlyMap<string, Blob>>(new Map());
   const keep = useCallback((real: string, blob: Blob) => setBlobs((m) => (m.get(real) === blob ? m : new Map(m).set(real, blob))), []);
   // The caller makes a new list on every render; the viewer's pictures change only with the files themselves.
   const files = infos.map((i) => i.real).join("\n");
-  const pictures = useMemo(() => infos.flatMap((i) => { const blob = blobs.get(i.real); return blob ? [{ key: i.real, blob, label: name(i), size: i.size }] : []; }), [files, blobs]);
+  const labels = infos.map((i) => headingOf(i, said?.get(i.real)).full);
+  const pictures = useMemo(() => infos.flatMap((i, n) => { const blob = blobs.get(i.real); return blob ? [{ key: i.real, blob, label: labels[n]!, file: name(i), size: i.size }] : []; }), [files, blobs, labels.join("\n")]);
   if (!infos.length) return null;
   const images = infos.filter((i) => i.preview === "image");
-  const card = (i: FileInfo) => <PathPreview key={i.real} info={i} load={open !== null && i.preview === "image"} onPicture={keep} onOpen={i.preview === "image" ? () => setOpen(i.real) : undefined} />;
+  const card = (i: FileInfo) => <PathPreview key={i.real} info={i} said={said?.get(i.real)} load={open !== null && i.preview === "image"} onPicture={keep} onOpen={i.preview === "image" ? () => setOpen(i.real) : undefined} />;
   return (
     <div className="mt-2 flex flex-col gap-2">
       {/* All pictures sit where the first one is; the wrapper is there for one too, so a second never remounts it. */}
-      {infos.map((i) => i.preview !== "image" ? card(i) : i === images[0] ? <div key="pictures" className={pictureRoom(images.length)}><div className={pictureRow(images.length)}>{images.map(card)}</div></div> : null)}
+      {infos.map((i) => i.preview !== "image" ? card(i) : i === images[0] ? <div key="pictures" className={pictureRoom(images.length)}><div className={cn(pictureRow(images.length), images.length > 1 && "[--head-h:3.5625rem]")}>{images.map(card)}</div></div> : null)}
       {open !== null && <BlobLightbox pictures={pictures} start={open} onClose={() => setOpen(null)} />}
     </div>
   );
