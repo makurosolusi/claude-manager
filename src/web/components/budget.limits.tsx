@@ -11,15 +11,17 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     title: "Limits",
-    hint: "Off by default: spend is counted and a notice appears once a day past the daily amount, but nothing is paused. Turn the switch on and the limits pause managers: at 100% a manager stops after its turn, at 150% it is interrupted. Models are never downgraded for cost. Spend is counted per local day; the weekly window is the last 7 days.",
-    pause: "Pause managers at these limits", daily: "Daily limit (USD)", weekly: "Weekly limit (USD)", none: "none",
+    hintOn: "At the limit a manager stops after its turn; at 150% it is interrupted.", hintOff: "Nothing is paused. You get one notice a day past the daily amount.",
+    how: "How it counts", counts: "Only managers' chats count. Spend is counted per local day; the weekly window is the last 7 days. Models are never downgraded for cost.",
+    pause: "Pause managers at these limits", daily: "Daily limit (USD)", amount: "Daily amount (USD)", weekly: "Weekly limit (USD)", none: "none",
     byDefault: (usd: number) => `${usd} (default)`, table: "Limit per manager", who: "Chat", day: "Daily", week: "Weekly",
     dayOf: (name: string) => `${name} daily limit`, weekOf: (name: string) => `${name} weekly limit`, gone: "Closed chat", save: "Save limits",
   },
   {
     title: "Batas",
-    hint: "Awalnya mati: biaya dihitung dan satu pemberitahuan muncul sehari sekali bila melewati batas harian, tetapi tidak ada yang dijeda. Nyalakan switch dan batas menjeda manager: pada 100% manager berhenti setelah giliran itu, pada 150% langsung dihentikan. Model tidak pernah diturunkan demi biaya. Biaya dihitung per hari setempat; jendela mingguan adalah 7 hari terakhir.",
-    pause: "Jeda manager pada batas ini", daily: "Batas harian (USD)", weekly: "Batas mingguan (USD)", none: "tanpa batas",
+    hintOn: "Pada batas, manager berhenti setelah giliran itu; pada 150% langsung dihentikan.", hintOff: "Tidak ada yang dijeda. Anda mendapat satu pemberitahuan sehari bila lewat jumlah harian.",
+    how: "Cara menghitungnya", counts: "Hanya chat manager yang dihitung. Biaya dihitung per hari setempat; jendela mingguan adalah 7 hari terakhir. Model tidak pernah diturunkan demi biaya.",
+    pause: "Jeda manager pada batas ini", daily: "Batas harian (USD)", amount: "Jumlah harian (USD)", weekly: "Batas mingguan (USD)", none: "tanpa batas",
     byDefault: (usd) => `${usd} (bawaan)`, table: "Batas per manager", who: "Chat", day: "Harian", week: "Mingguan",
     dayOf: (name) => `Batas harian ${name}`, weekOf: (name) => `Batas mingguan ${name}`, gone: "Chat yang sudah ditutup", save: "Simpan batas",
   },
@@ -60,11 +62,15 @@ export function BudgetLimits({ budget, managers, readOnly, busy, saved, onSave }
     void onSave(patch);
   };
   return (
-    <Panel title={t.title} hint={t.hint} saved={saved}>
+    <Panel title={t.title} hint={budget.enabled ? t.hintOn : t.hintOff} saved={saved}>
+      <details className="text-xs text-muted-foreground">
+        <summary className="w-fit cursor-pointer rounded-sm focus-ring max-sm:min-h-11 max-sm:content-center">{t.how}</summary>
+        <p>{t.counts}</p>
+      </details>
       <Switch showLabel label={t.pause} checked={budget.enabled} disabled={readOnly} busy={busy} onCheckedChange={(on) => void onSave({ budget: on ? turnOn() : { enabled: false } })} />
       <form onSubmit={submit} className="flex flex-col gap-3">
         <div className="flex flex-wrap gap-x-6 gap-y-2">
-          <label className="flex flex-col gap-1 text-sm">{t.daily}<Input {...num} placeholder={budget.enabled && budget.dailyUsd > 0 ? t.byDefault(budget.dailyUsd) : t.none} value={draft.dailyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} /></label>
+          <label className="flex flex-col gap-1 text-sm">{budget.enabled ? t.daily : t.amount}<Input {...num} placeholder={budget.enabled && budget.dailyUsd > 0 ? t.byDefault(budget.dailyUsd) : t.none} value={draft.dailyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, dailyUsd: e.target.value })} /></label>
           <label className="flex flex-col gap-1 text-sm">{t.weekly}<Input {...num} placeholder={t.none} value={draft.weeklyUsd} disabled={off} className={NUM} onChange={(e) => setDraft({ ...draft, weeklyUsd: e.target.value })} /></label>
         </div>
         {rows.length > 0 && (

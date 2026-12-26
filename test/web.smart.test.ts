@@ -142,12 +142,12 @@ describe("budget page", () => {
     expect(out).toContain("Routing mode");
     expect(out).toContain("Keeps plan mode on the manager&#x27;s model (stops a hidden Sonnet switch)");
     expect(out).not.toContain("Triage");
-    expect(out).toContain("Today $4.20 of $20.00");
+    expect(out).toContain('aria-label="Spent today: $4.20 of $20.00"');
   });
 
   test("read-only: everything shows, controls are disabled, no Save button", () => {
     const out = page(true);
-    expect(out).toContain("Daily limit (USD)");
+    expect(out).toContain("Daily amount (USD)"); // the switch is off: no limit
     expect(out).not.toContain("Save limits");
     expect(out).toMatch(/<select[^>]*disabled/);
   });

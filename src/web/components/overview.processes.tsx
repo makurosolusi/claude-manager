@@ -1,4 +1,3 @@
-import { NoticeBar } from "@/components/notice.bar.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { fmtMb } from "@/lib/machine.ts";
@@ -17,12 +16,9 @@ export function leftoverLine(data: Pick<MachineResponse, "supported" | "privacy"
   return n ? SAY().line(n, fmtMb(data.totals.orphanRssMb)) : null;
 }
 
-/** One-line warning on Usage when processes were left behind; the list and the Stop buttons live on Machine. Renders nothing otherwise. */
-export function ProcessesCard({ tick }: { tick: number }) {
+/** Usage's leftover-process suggestion: the sentence and its link's label; the list and the Stop buttons live on Machine. */
+export function useLeftover(tick: number): { line: string; action: string } | null {
   const { data } = useApi<MachineResponse>("/api/machine/processes", {}, tick);
   const line = leftoverLine(data);
-  if (!line) return null;
-  return (
-    <NoticeBar tone="warning" action={{ label: SAY().review, href: "#/machine" }}>{line}</NoticeBar>
-  );
+  return line ? { line, action: SAY().review } : null;
 }

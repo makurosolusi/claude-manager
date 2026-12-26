@@ -1,7 +1,12 @@
 import { useState, type ReactNode } from "react";
 import type { PageProps } from "@/lib/page.props.ts";
 import { OverviewEmpty, OverviewFailed } from "@/components/overview.empty.tsx";
-import { ProcessesCard } from "@/components/overview.processes.tsx";
+import { useLeftover } from "@/components/overview.processes.tsx";
+import { UsageAdvice, UsageVerdict } from "@/components/usage.answer.tsx";
+import { BUDGET_ROUTE } from "@/lib/budget.model.ts";
+import { useBudget, useBudgetCtl } from "@/lib/smart.client.ts";
+import { useWriteStatus } from "@/lib/agent.write.ts";
+import { causeText, suggestions } from "@/lib/usage.verdict.ts";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { ModelDot } from "@/components/model.badge.tsx";
 import { NAV_ICON, KPI_ICON } from "@/lib/icon.map.ts";
@@ -81,7 +86,7 @@ export const ViewAll = ({ href }: { href: string }) => (
 );
 const Skeleton = ({ className }: { className: string }) => <div aria-hidden className={`animate-pulse rounded-sm bg-muted ${className}`} />;
 
-/** `#/analytics`: 4 KPIs with deltas, a leftover-process warning, stacked daily cost by model family, spend by team, top projects/sessions, cost by tier. */
+/** `#/analytics`: today's verdict and the main cause, 4 KPIs with deltas, what is worth doing, stacked daily cost by model family, spend by team, top projects/sessions, cost by tier. */
 export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const [retry, setRetry] = useState(0);
   const now = useNow(SECOND_TICK_MS);
@@ -97,8 +102,15 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const allTime = useApi<Overview>(emptyRange && range !== "all" ? "/api/overview" : null, { since: sinceFor("all"), range: "all" }, tick);
   const stale = ov.stale || projects.stale || sessions.stale || teams.stale;
   const rangeParam = range === DEFAULT_RANGE ? undefined : range;
+  const budget = useBudget();
+  const ctl = useBudgetCtl(budget);
+  const readOnly = useWriteStatus().status !== "write";
+  const leftover = useLeftover(tick);
   const t = SAY();
-  const header = <PageHeader icon={NAV_ICON.overview} title={t.title} description={range === "all" ? t.period.all : t.allProjects(t.period[range])} />;
+  const period = range === "all" ? t.period.all : t.allProjects(t.period[range]);
+  const header = <PageHeader icon={NAV_ICON.overview} title={t.title} description={
+    <UsageVerdict view={budget.view} error={budget.error} onRetry={budget.reload} ctl={ctl} readOnly={readOnly} cause={teams.stale ? "" : causeText(teams.data, range)} loading={period} />
+  } />;
 
   if (ov.error && !ov.data) return <OverviewFailed header={header} message={ov.error.message} onRetry={onRetry} />;
   const d = ov.data;
@@ -111,6 +123,11 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const startDay = range === "all" ? (d?.byDayModel.reduce((m, r) => (r.day < m ? r.day : m), today) ?? today) : since.slice(0, 10);
   const chart = d ? pivotCostByDay(d.byDayModel, startDay, today) : undefined;
   const totalCost = d?.total.cost_usd ?? 0;
+  const limits = budget.view?.settings;
+  const advice = d && chart ? suggestions({
+    budget: limits, rows: d.byDayModel, days: chart.points.length, teams: teams.data, leftover, budgetHref: hashHref(BUDGET_ROUTE, {}),
+    agentHref: (agent) => hashHref(`/agents/${encodeURIComponent(agent)}`, {}),
+  }) : [];
   const projectCols: Column<ProjectRow>[] = [
     { id: "project", header: t.project, cell: (r) => <span className="font-mono text-xs" title={r.project}>{fmtProject(r.project)}</span> },
     { id: "cost", header: t.cost, align: "right", width: "w-24", cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} /> },
@@ -142,9 +159,9 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
         { icon: KPI_ICON.sessions, label: t.sessions, value: kpi(fmtInt(d?.total.sessions ?? 0)), delta: delta(deltas?.sessions, "pct") },
         { icon: KPI_ICON.cache, tone: d ? cacheLevel(cacheHitRate(d.total)) : undefined, label: t.cacheRate, value: kpi(d ? fmtPct(cacheHitRate(d.total)) : ""), delta: delta(deltas?.cacheHit, "pt") },
       ]} />
-      <ProcessesCard tick={tick} />
+      <UsageAdvice items={advice} />
       <Panel title={t.perDay}action={chart && <CostLegend series={chart.series} />}>
-        {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} /> : <Skeleton className="h-56 w-full" />}
+        {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} today={today} limitUsd={limits?.enabled && limits.dailyUsd > 0 ? limits.dailyUsd : undefined} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
       <TeamSpendPanel data={teams.data} loading={teams.loading} error={teams.error} range={rangeParam} />
       <SpeechUsagePanel data={speech.data} />

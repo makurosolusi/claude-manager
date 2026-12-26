@@ -1,4 +1,4 @@
-import { Bar, BarChart, CartesianGrid, Tooltip, XAxis, YAxis } from "recharts";
+import { Bar, BarChart, CartesianGrid, ReferenceArea, ReferenceLine, Tooltip, XAxis, YAxis } from "recharts";
 import { FAMILIES, type DayModelRow } from "../../server/dashboard.types.ts";
 import { ChartContainer, type ChartConfig } from "@/components/ui/chart.tsx";
 import { fmtInt, fmtModel, fmtUsd, fmtUsdAxis, plural } from "@/lib/format.ts";
@@ -43,11 +43,11 @@ export function pivotCostByDay(rows: DayModelRow[], startDay: string, endDay: st
 
 const SAY = words(
   {
-    locale: "en-US", total: "Total",
+    locale: "en-US", total: "Total", limit: (usd: string) => `Daily limit ${usd}`,
     summary: (total: string, days: number, peak: { day: string; usd: string } | null) => `Cost per day: ${total} over ${plural(days, "day")}${peak ? `, highest on ${peak.day} at ${peak.usd}` : ""}.`,
   },
   {
-    locale: "id-ID", total: "Total",
+    locale: "id-ID", total: "Total", limit: (usd) => `Batas harian ${usd}`,
     summary: (total, days, peak) => `Perkiraan biaya per hari: ${total} selama ${fmtInt(days)} hari${peak ? `, tertinggi ${peak.day} sebesar ${peak.usd}` : ""}.`,
   },
 );
@@ -123,19 +123,28 @@ export function chartSummary(series: readonly Series[], points: readonly DayPoin
   return SAY().summary(fmtUsd(total), totals.length, peak && { day: fmtDay(peak.day), usd: fmtUsd(peak.usd) });
 }
 
-/** Stacked daily cost bars, one series per model family; hover or tap a day for its models and total; no animation. */
-export function CostChart({ series, points, models }: { series: Series[]; points: DayPoint[]; models: DayModels }) {
+/** The limit line's label, also read out with the chart's summary. */
+export const limitLabel = (usd: number): string => SAY().limit(fmtUsd(usd));
+
+/**
+ * Stacked daily cost bars, one series per model family; hover or tap a day for its models and total; no animation.
+ * `limitUsd` draws a dashed line when it fits the scale; `today` shades that day's column.
+ */
+export function CostChart({ series, points, models, limitUsd, today }: { series: Series[]; points: DayPoint[]; models: DayModels; limitUsd?: number; today?: string }) {
   const config = Object.fromEntries(series.map((s) => [s.key, { label: FAMILY_LABEL[s.key], color: s.color }])) satisfies ChartConfig;
+  const label = [chartSummary(series, points), limitUsd ? `${limitLabel(limitUsd)}.` : ""].filter(Boolean).join(" ");
   return (
-    <ChartContainer config={config} role="img" aria-label={chartSummary(series, points)} className="aspect-auto h-56 w-full">
+    <ChartContainer config={config} role="img" aria-label={label} className="aspect-auto h-56 w-full">
       <BarChart data={points} margin={{ left: 0, right: 0, top: 4 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
+        {today && <ReferenceArea x1={today} x2={today} fill="var(--surface-hover)" />}
         <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={X_TICK_GAP_PX} tickFormatter={fmtDay} />
         <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={fmtUsdAxis} />
         <Tooltip cursor={{ fill: "var(--surface-hover)" }} content={<DayTooltip models={models} />} isAnimationActive={false} />
         {series.map((s, i) => (
           <Bar key={s.key} dataKey={s.key} stackId="cost" fill={s.color} stroke="var(--card)" strokeWidth={BAR_GAP_PX} radius={i === series.length - 1 ? BAR_TOP_RADIUS : 0} isAnimationActive={false} />
         ))}
+        {!!limitUsd && <ReferenceLine y={limitUsd} stroke="var(--foreground)" strokeDasharray="4 4" strokeWidth={1} label={{ value: limitLabel(limitUsd), position: "insideTopLeft", fill: "var(--muted-foreground)", fontSize: 11 }} />}
       </BarChart>
     </ChartContainer>
   );
