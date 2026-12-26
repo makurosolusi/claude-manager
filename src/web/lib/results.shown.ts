@@ -18,19 +18,31 @@ const OPENED_MAX = 50;
 /** The text between `[` and `](` right before a path, when the reply linked or embedded it. */
 const captionBefore = (before: string): string | undefined => (before.endsWith("](") ? before.slice(before.lastIndexOf("[") + 1, -2).trim() || undefined : undefined);
 
+type Reply = Pick<ChatMessage, "role" | "text" | "at">;
+/** Each message's files, so a finished one is parsed once however often the chat draws. */
+const parsed = new WeakMap<Reply, { text: string; mentions: Mention[] }>();
+
+function mentionsOf(m: Reply): Mention[] {
+  const had = parsed.get(m);
+  if (had?.text === m.text) return had.mentions;
+  const parts = splitPaths(m.text);
+  const mentions = parts.flatMap((p, n) => {
+    if (p.kind !== "path" || !isResultFile(p.path)) return [];
+    const prev = parts[n - 1];
+    const caption = prev?.kind === "text" ? captionBefore(prev.text) : undefined;
+    return [{ path: p.path, ...(m.at ? { at: m.at } : {}), ...(caption ? { caption } : {}) }];
+  });
+  parsed.set(m, { text: m.text, mentions });
+  return mentions;
+}
+
 /** The files the replies name, newest first, each once; found the way the reply itself links them. `messages` are oldest first. */
-export function replyMentions(messages: readonly Pick<ChatMessage, "role" | "text" | "at">[]): Mention[] {
+export function replyMentions(messages: readonly Reply[]): Mention[] {
   const out = new Map<string, Mention>();
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i]!;
     if (m.role !== "assistant") continue;
-    const parts = splitPaths(m.text);
-    parts.forEach((p, n) => {
-      if (p.kind !== "path" || !isResultFile(p.path) || out.has(p.path)) return;
-      const prev = parts[n - 1];
-      const caption = prev?.kind === "text" ? captionBefore(prev.text) : undefined;
-      out.set(p.path, { path: p.path, ...(m.at ? { at: m.at } : {}), ...(caption ? { caption } : {}) });
-    });
+    for (const found of mentionsOf(m)) if (!out.has(found.path)) out.set(found.path, found);
   }
   return [...out.values()];
 }
@@ -44,6 +56,11 @@ export function noteOpened(chat: string, path: string, at = Date.now()): void {
   const name = openedName(chat);
   const had = (peek(heldKey(name))?.data as Mention[] | undefined) ?? [];
   hold(name, [{ path, at }, ...had.filter((m) => m.path !== path)].slice(0, OPENED_MAX));
+}
+
+/** How a file opens from each place: from the conversation it counts as shown, from the Results card it stays where it is listed. */
+export function openers(chat: string, open: ((path: string) => void) | undefined) {
+  return { conversation: open && ((path: string) => { noteOpened(chat, path); open(path); }), card: open };
 }
 
 /** Replies and opened files as one list, newest first; a path both name keeps the reply's words. */

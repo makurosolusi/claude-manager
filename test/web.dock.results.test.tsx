@@ -6,7 +6,9 @@ import { listFor, attachmentsDb } from "../src/attachments/attachments.store.ts"
 import type { ChangedFile, ChangeEntry } from "../src/host/shadow.types.ts";
 import { MadeFiles, imagesCount, imagesMeta, notShown, pictureLabel, ResultsView, type ResultsTab } from "../src/web/components/workspace.dock.images.tsx";
 import { madeFiles } from "../src/web/lib/made.files.ts";
-import { documentTitle, mergeShown, readableName, replyMentions, withOpened, type ShownResult } from "../src/web/lib/results.shown.ts";
+import { documentTitle, mergeShown, openedName, openers, readableName, replyMentions, withOpened, type ShownResult } from "../src/web/lib/results.shown.ts";
+import { heldKey, peek, resetStore } from "../src/web/lib/api.store.ts";
+import * as paths_ from "../src/web/lib/chat.paths.ts";
 import * as lookup from "../src/web/lib/chat.paths.lookup.ts";
 import { resolveMention } from "../src/web/lib/results.use.ts";
 
@@ -41,6 +43,30 @@ test("shown is what the replies name, newest first, with the link's words; his o
   ]);
   expect(found).toEqual([{ path: "~/shots/login.png", at: 2, caption: "The new login page" }, { path: "docs/plan.md", at: 2, caption: "the plan" }, { path: "docs/old.md", at: 1 }]);
   expect(withOpened(found, [{ path: "docs/plan.md", at: 9 }, { path: "docs/opened.md", at: 3 }]).map((m) => m.path)).toEqual(["docs/opened.md", "~/shots/login.png", "docs/plan.md", "docs/old.md"]);
+});
+
+test("a finished reply is parsed once: a new message parses only itself", () => {
+  const messages = [{ role: "assistant" as const, text: "docs/a.md" }, { role: "assistant" as const, text: "docs/b.md" }];
+  replyMentions(messages);
+  const spy = spyOn(paths_, "splitPaths");
+  try {
+    expect(replyMentions([...messages, { role: "assistant" as const, text: "docs/c.md" }]).map((m) => m.path)).toEqual(["docs/c.md", "docs/b.md", "docs/a.md"]);
+    expect(spy.mock.calls).toEqual([["docs/c.md"]]);
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("opening from the conversation counts as shown; opening from the card does not move the file", () => {
+  const opened: string[] = [];
+  const { conversation, card } = openers("open-test", (path) => opened.push(path));
+  const noted = () => (peek(heldKey(openedName("open-test")))?.data as { path: string }[] | undefined)?.map((m) => m.path);
+  card!("docs/other.md");
+  expect(noted()).toBeUndefined();
+  conversation!("docs/said.md");
+  expect(noted()).toEqual(["docs/said.md"]);
+  expect(opened).toEqual(["docs/other.md", "docs/said.md"]);
+  resetStore();
 });
 
 test("a title is the document's first heading or <title>, else the name as words", () => {
