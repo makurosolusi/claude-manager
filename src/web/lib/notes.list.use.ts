@@ -1,9 +1,10 @@
 // The list of notes for a set of filters, read again after a change (`version`), and what this browser remembers of its groups.
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { NOTES_PAGE_MAX, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
 import type { BrainListRow } from "../../brain/brain.types.ts";
 import { getJson } from "./api.client.ts";
+import { useHeld } from "./held.use.ts";
 import { HOST_DOWN_SAY } from "./host.down.ts";
 import { listNotes } from "./notes.client.ts";
 import { GROUP_BYS, kindOf, learnProjectNames, projectOf, type GroupBy, type NoteFilter } from "./notes.view.ts";
@@ -34,14 +35,23 @@ const SAY = words(
   { stopped: "Layanan latar aplikasi sedang berhenti, jadi list ini mungkin sudah lama.", stale: "Tidak bisa terhubung ke aplikasi, jadi list ini mungkin sudah lama. Mencoba lagi…", retrying: "Tidak bisa terhubung ke aplikasi. Mencoba lagi…" },
 );
 
+/** One answered list as it is held between visits (`page:notes?…`). */
+type Listed = Pick<NotesListState, "items" | "total" | "authors" | "facets" | "answered">;
+const NOTHING: Listed = { items: [], total: 0, authors: [] };
+
 /** Notes (or the trash, with `trashed`) that pass `filter`; `version` changes whenever the page changed something the list shows. */
 export function useNotesList(filter: NoteFilter, trashed: boolean, version: number): NotesListState & { reload: () => void } {
-  const [state, setState] = useState<NotesListState>({ items: [], total: 0, loading: true, error: null, authors: [] });
+  const [failed, setFailed] = useState<{ cause: unknown } | null>(null);
   const [tick, setTick] = useState(0);
   const { phase } = useRecorder();
   const project = projectOf(filter.scope);
   const { kind, tag, by, author } = filter;
   const q = filter.q.trim();
+  const { data, hold } = useHeld<Listed>(`page:notes?${JSON.stringify([project ?? null, q, tag, by, author, kind, trashed])}`);
+  // Other filters that were never read keep the list on screen until their answer is in.
+  const shown = useRef<Listed>(undefined);
+  if (data) shown.current = data;
+  const listed = shown.current;
   useEffect(() => {
     let alive = true;
     listNotes({ project, q: q || undefined, tag: tag ?? undefined, by: by ?? undefined, author: author ?? undefined, kind: kind ?? undefined, trashed, limit: NOTES_PAGE_MAX }).then(
@@ -50,28 +60,36 @@ export function useNotesList(filter: NoteFilter, trashed: boolean, version: numb
         // A host from before kinds ignores `kind` and sends no facets: then it is filtered here.
         const ownKind = !!kind && !p.facets && !trashed;
         const items = ownKind ? p.items.filter((n) => kindOf(n) === kind) : p.items;
-        setState({ items, total: ownKind ? items.length : p.total, loading: false, error: null, authors: p.authors ?? [], facets: p.facets, answered: `${trashed ? "trash:" : ""}${project ?? ""}` });
+        hold({ items, total: ownKind ? items.length : p.total, authors: p.authors ?? [], facets: p.facets, answered: `${trashed ? "trash:" : ""}${project ?? ""}` });
+        setFailed(null);
       },
-      (e: unknown) => alive && setState((s) => ({ ...s, loading: false, error: listError(e, s.items.length > 0), hostDown: isStopped(e) })),
+      (cause: unknown) => alive && setFailed({ cause }),
     );
     return () => { alive = false; };
-  }, [project, q, tag, by, author, kind, trashed, version, tick, phase]);
-  const again = !!state.error || state.items.some((n) => n.recording && BUSY.has(n.recording.state));
+  }, [project, q, tag, by, author, kind, trashed, version, tick, phase, hold]);
+  const again = !!failed || (listed ?? NOTHING).items.some((n) => n.recording && BUSY.has(n.recording.state));
   const reload = useCallback(() => setTick((t) => t + 1), []);
   useEffect(() => (again ? startVisiblePoll(reload, BUSY_POLL_MS) : undefined), [again, reload]);
-  return { ...state, reload };
+  return {
+    ...(listed ?? NOTHING),
+    loading: !listed && !failed,
+    error: failed ? listError(failed.cause, !!listed?.items.length) : null,
+    hostDown: failed ? isStopped(failed.cause) : undefined,
+    reload,
+  };
 }
 
 /** The project folders the page knows, for the names of projects; none when they can't be read. Also learns the names Memory uses. */
 export function useNoteRoots(): WorkspaceRoot[] {
-  const [roots, setRoots] = useState<WorkspaceRoot[]>([]);
+  const { data, hold } = useHeld<WorkspaceRoot[]>("page:notes.roots");
+  const [named, setNamed] = useState(0);
   useEffect(() => {
     const unavailable = (e: unknown) => console.debug(`project names for notes unavailable: ${whyFailed(e)}`);
-    listRoots().then(setRoots, unavailable);
-    // A new array, so what was named before the answer is named again.
-    getJson<{ items: BrainListRow[] }>("/api/brain").then((r) => { learnProjectNames(r.items); setRoots((now) => [...now]); }, unavailable);
-  }, []);
-  return roots;
+    listRoots().then(hold, unavailable);
+    getJson<{ items: BrainListRow[] }>("/api/brain").then((r) => { learnProjectNames(r.items); setNamed((n) => n + 1); }, unavailable);
+  }, [hold]);
+  // A new array, so what was named before the answer is named again.
+  return useMemo(() => [...(data ?? [])], [data, named]);
 }
 
 const GROUPS_KEY = "cm.notes.groups";
