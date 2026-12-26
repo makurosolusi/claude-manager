@@ -7,7 +7,7 @@ import { ShareBar } from "@/components/share.bar.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { jobSubject, statusOf, type JobView } from "@/lib/jobs.client.ts";
+import { jobTitle, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { chatName } from "@/lib/plain.names.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -119,7 +119,7 @@ export function JobList({ jobs }: { jobs: JobView[] }) {
         return (
           <li key={j.id}>
             <a href={hashHref(`/jobs/${encodeURIComponent(j.id)}`)} className={ROW}>
-              <span className="min-w-0 flex-1 truncate" title={j.id}>{jobSubject(j)}</span>
+              <span className="min-w-0 flex-1 truncate" title={j.id}>{jobTitle(j)}</span>
               <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
             </a>
           </li>

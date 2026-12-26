@@ -7,6 +7,7 @@ import { noRuns, runColumns } from "../src/web/components/job.runs.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { fmtNext, runNowDone, runTook,spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
 import { noJobs } from "../src/web/pages/jobs.page.tsx";
+import { JobList } from "../src/web/components/project.detail.sections.tsx";
 
 const NOW = Date.parse("2026-12-02T10:00:00.000Z");
 const job = (over: Partial<JobView> = {}): JobView => ({
@@ -17,7 +18,11 @@ const job = (over: Partial<JobView> = {}): JobView => ({
 const table = (rows: JobView[], canWrite = true) =>
   renderToStaticMarkup(createElement(DataTable<JobView>, { label: "Jobs", rows, columns: jobColumns(canWrite, () => {}), rowKey: (j) => j.id, empty: noJobs() }));
 
-test("an Indonesian owner reads the table, the empty list and the run history in Indonesian", () => {
+test("a project's job list names a job as a title, like the other job lists", () => {
+  expect(renderToStaticMarkup(createElement(JobList, { jobs: [job()] }))).toContain(">Researcher</span>");
+});
+
+test("an Indonesian owner reads the table,the empty list and the run history in Indonesian", () => {
   setCurrentLang("id");
   try {
     const html = table([job({ status: "paused", pauseReason: "owner", waitingForOk: true })]);
