@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { ChevronRight, CircleStop, ClipboardCheck, Eye, FileText, Flag, NotebookPen, ShieldAlert } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
-import { TopicTag, topicAbout } from "@/components/topic.tag.tsx";
+import { TopicOpen, topicAbout } from "@/components/topic.tag.tsx";
 import { Stamp } from "@/components/stamp.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import type { TopicPart } from "@/lib/answer.topic.ts";
@@ -27,7 +27,7 @@ const VOICE_LABEL = "flex items-center gap-1.5 text-xs font-medium text-muted-fo
 /** The calm line where the notes go on about another task. */
 const TopicDivider = ({ topic, hidePaths }: { topic: Topic; hidePaths: boolean | undefined }) => (
   <div data-topic={topic.id} className="flex min-w-0 items-center gap-3 pt-1 text-xs text-muted-foreground select-none">
-    <TopicTag topic={topic} hidePaths={hidePaths} />
+    <TopicOpen topic={topic} hidePaths={hidePaths} />
     <span aria-hidden className="h-px min-w-4 flex-1 bg-border" />
   </div>
 );
@@ -71,6 +71,8 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at 
   if (tasks && voice !== "report") return <TopicNotes voice={voice} parts={tasks} hidePaths={hidePaths} reply={reply} at={at} />;
   if (voice === "plain") return <Prose text={text} />;
   if (voice === "report") {
+    // Previous and Next in a request's window walk the requests of this report.
+    const walk = tasks?.flatMap((p) => (p.topic ? [p.topic] : []));
     return (
       // No frame (T-1800): the report is a step off the page, its header one step further.
       <div data-voice="report" className="my-2 min-w-0 rounded-xl bg-card">
@@ -79,7 +81,7 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at 
           <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 px-4 py-3">
             {topic && (
               <div className="flex min-w-0 items-center gap-2">
-                <TopicTag topic={topic} hidePaths={hidePaths} className="flex-1 text-sm font-medium" />
+                <TopicOpen topic={topic} hidePaths={hidePaths} walk={walk} className="flex-1 text-sm font-medium" />
                 {part && reply && <span className={REPLY_IN_HEADING}>{reply(topic, part)}</span>}
               </div>
             )}

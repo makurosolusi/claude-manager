@@ -5,6 +5,7 @@ import { needSpot, needTaskIds } from "@/components/needs.row.tsx";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import type { Opened, RowContext } from "@/components/requests.row.tsx";
 import { Toast } from "@/components/toaster.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
 import { keepRef } from "./api.client.ts";
 import type { BoardState } from "./board.client.ts";
@@ -12,9 +13,21 @@ import { useHeld } from "./held.use.ts";
 import { lazyPage } from "./lazy.page.tsx";
 import { getNeeds } from "./needs.store.ts";
 import { useNow } from "./now.ts";
+import type { OpenRequest } from "./request.open.ts";
+import { readDetail } from "./requests.store.ts";
 import { REQUEST_WORDS } from "./requests.words.ts";
 import { spotlight } from "./spotlight.ts";
-import { heldName } from "./workspace.dock.read.ts";
+import { heldName, useDockRead } from "./workspace.dock.read.ts";
+import { taskText } from "./workspace.team.ts";
+import { words } from "../../lang/lang.ts";
+
+const SAY = words(
+  { notYet: "This request cannot be shown here yet.", all: "Open My requests" },
+  { notYet: "Permintaan ini belum bisa ditampilkan di sini.", all: "Buka Permintaan saya" },
+);
+
+/** How often a request no card carries is read again while its window is open, so what was decided there shows. */
+const OFF_CARD_POLL_MS = 5000;
 
 const RequestWindow = lazyPage("RequestWindow", () => import("@/components/requests.window.tsx").then((m) => m.RequestWindow), { quiet: true });
 const NONE: readonly RequestCard[] = [];
@@ -33,7 +46,9 @@ export interface RequestCards {
   unreadSince: number | undefined;
   /** Shows the request where it can be answered; stable. */
   go: (card: RequestCard) => void;
-  /** The request's window, once `go` needed it. */
+  /** Opens the window of any request, in a card or not; stable. */
+  open: OpenRequest;
+  /** The request's window, once `go` or `open` needed it. */
   sheet: ReactNode;
 }
 
@@ -62,17 +77,40 @@ interface SheetProps extends Page {
   cards: readonly RequestCard[];
   stale: boolean;
   from: () => HTMLElement | null;
+  /** The marker's short name of an opened request, by row key. */
+  names: ReadonlyMap<string, string>;
 }
 
 /** The request's window over the chat, and the line with Undo for a decision made in it. */
-function Sheet({ opened, onOpened, cards, stale, from, project, hidePaths, readOnly }: SheetProps) {
+function Sheet({ opened, onOpened, cards, stale, from, names, project, hidePaths, readOnly }: SheetProps) {
   const now = useNow();
   const [notice, setNotice] = useState<ReturnType<typeof nextNotice> | null>(null);
   const close = useCallback(() => setNotice(null), []);
   const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
   const ctx: RowContext = { project, hidePaths, now, stale, tell: readOnly ? undefined : tell, open: onOpened };
+  // A request no card carries (closed, older, another chat's) is read by its number.
+  const key = opened?.key;
+  const absent = !!key?.startsWith("T:") && !cards.some((c) => c.row.key === key);
+  const id = absent ? key!.slice(2) : "";
+  const read = useDockRead(() => readDetail(Number(id)), { on: absent, ms: OFF_CARD_POLL_MS, key: id, name: "card:request.detail" });
+  const fetched = absent && read.data?.row?.key === key ? read.data!.row : undefined;
+  const rows = [...cards.map((c) => c.row), ...(fetched ? [fetched] : [])];
+  const t = REQUEST_WORDS();
+  const line = "flex flex-wrap items-center gap-2 px-3 py-3 text-xs";
+  const missing = !absent || fetched ? undefined : {
+    title: taskText(names.get(key!) ?? `T-${id}`, hidePaths),
+    body: read.fail
+      ? createElement("div", { role: "alert", className: `${line} text-tone-danger-fg` },
+        createElement("span", null, t.detailFailed),
+        createElement(Button, { type: "button", size: "xs", variant: "outline", className: "max-sm:h-11", onClick: () => void read.reload() }, t.retry))
+      // Read just now and no row in it: a host older than the page.
+      : read.data && !read.restored
+        ? createElement("p", { role: "status", className: `${line} text-muted-foreground` }, SAY().notYet,
+          createElement("a", { href: "#/requests", className: "rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:leading-[2.75rem]" }, SAY().all))
+        : createElement("p", { role: "status", className: `${line} text-muted-foreground` }, t.loading),
+  };
   return createElement(Fragment, null,
-    createElement(RequestWindow, { opened, onOpened, rows: cards.map((c) => c.row), ctx, opener: from }),
+    createElement(RequestWindow, { opened, onOpened, rows, ctx, opener: from, missing }),
     notice && createElement(Toast, { key: notice.n, tone: notice.tone, onClose: close, autoDismissMs: ACTION_TOAST_MS, action: notice.undo && { label: REQUEST_WORDS().undo, onClick: notice.undo }, children: notice.text }));
 }
 
@@ -92,7 +130,15 @@ export function useRequestCards(chat: string, { board, error }: Pick<BoardState,
     from.current = document.activeElement as HTMLElement | null;
     setOpened({ key: card.row.key, keys: [card.row.key] });
   }, []);
+  const names = useRef<ReadonlyMap<string, string>>(new Map());
+  const open = useCallback<OpenRequest>((request, walk, opener) => {
+    // In the order they stand, once each.
+    const list = walk?.some((r) => r.id === request.id) ? walk : [request];
+    names.current = new Map(list.map((r) => [`T:${r.id}`, r.name]));
+    from.current = opener ?? (document.activeElement as HTMLElement | null);
+    setOpened({ key: `T:${request.id}`, keys: [...names.current.keys()] });
+  }, []);
   const sheet = opened === undefined ? null
-    : createElement(Sheet, { ...page, opened, onOpened: setOpened, cards: cards ?? NONE, stale: held.restored, from: () => from.current });
-  return { cards, unreadSince, go, sheet };
+    : createElement(Sheet, { ...page, opened, onOpened: setOpened, cards: cards ?? NONE, stale: held.restored, from: () => from.current, names: names.current });
+  return { cards, unreadSince, go, open, sheet };
 }

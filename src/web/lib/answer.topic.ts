@@ -93,10 +93,21 @@ function piecesOf(m: TopicItem, tools: Record<string, Called>): Piece[] {
   return out;
 }
 
-/** A section's own heading that only repeats the name shown over it goes. */
-function withoutName(text: string, name: string): string {
+/** Words that say nothing about which request is meant; "not" and "tidak" do, so they are not here. */
+const FILLER = new Set("a an the and or of for to in on with at by is are dan atau yang di ke dari untuk dengan pada itu ini".split(" "));
+/** The share of the shorter text's words that must stand in the other for both to say the same. */
+const SAME_SHARE = 2 / 3;
+
+const meaning = (text: string): Set<string> => new Set((text.replace(/^\s*\[?T-\d+\]?/i, "").toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []).filter((w) => !FILLER.has(w)));
+
+/** A section's own first line goes when it is a heading that says about the same as the name shown over it. */
+export function withoutName(text: string, name: string): string {
   const [head = "", ...rest] = text.split("\n");
-  return /^#{1,4}[ \t]+(.*?)[ \t\r]*$/.exec(head)?.[1]?.toLowerCase() === name.toLowerCase() ? rest.join("\n").trim() : text;
+  const heading = /^#{1,4}[ \t]+(.*?)[ \t\r]*$/.exec(head)?.[1];
+  if (heading === undefined) return text;
+  const [shorter, longer] = [meaning(heading), meaning(name)].sort((a, b) => a.size - b.size) as [Set<string>, Set<string>];
+  const shared = [...shorter].filter((w) => longer.has(w)).length;
+  return shorter.size && shared >= shorter.size * SAME_SHARE ? rest.join("\n").trim() : text;
 }
 
 /**

@@ -1,6 +1,6 @@
 // The window a request's details open in (docs/plans/smart-request-cards.md): its own buttons stay in sight, Previous and Next walk
 // the list he came from, and a decision is said here with its Undo.
-import { useContext, useRef, useState } from "react";
+import { useContext, useRef, useState, type ReactNode } from "react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { REOPEN_WHY_MAX } from "../../tasks/tasks.types.ts";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
@@ -70,9 +70,11 @@ interface Props {
   ctx: RowContext;
   /** The open request's row, to give the focus back to. */
   opener: (key: string) => HTMLElement | null | undefined;
+  /** What stands in the window while the open request's row is not on hand. */
+  missing?: { title: string; body: ReactNode };
 }
 
-export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
+export function RequestWindow({ opened, onOpened, rows, ctx, opener, missing }: Props) {
   const t = REQUEST_WORDS();
   seeStepList(ctx.project);
   const [said, setSaid] = useState<Readonly<Record<string, Said>>>({});
@@ -102,7 +104,11 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
     onOpened(null);
   };
 
-  if (!row || !last.current) return <DetailWindow open={false} onClose={close} title="">{null}</DetailWindow>;
+  if (!row || !last.current) {
+    const { keys = [], key: at = "" } = last.current ?? {};
+    const walk = keys.includes(at) ? { at: keys.indexOf(at), of: keys.length, onStep: (by: -1 | 1) => onOpened({ key: keys[keys.indexOf(at) + by]!, keys }) } : undefined;
+    return <DetailWindow open={!!opened && !!missing} onClose={close} opener={() => opener(at)} walk={walk} title={missing?.title ?? ""}>{missing?.body}</DetailWindow>;
+  }
   const { keys, ask } = last.current;
   const at = keys.indexOf(row.key);
   const facts = rowFacts(row, ctx.now, ctx.hidePaths, ctx.journeys);

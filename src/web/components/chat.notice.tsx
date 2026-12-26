@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 import type { Topic } from "../../board/board.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { TopicTag, topicOfStep } from "@/components/topic.tag.tsx";
+import { TopicTag, topicOfStep, useOpenButton } from "@/components/topic.tag.tsx";
 import { FileIcon } from "@/components/workspace.file.icon.tsx";
 import { CopyText, Prose } from "@/components/workspace.message.tsx";
 import { Face } from "@/components/workspace.team.tsx";
@@ -80,7 +80,9 @@ function FileChip({ path, hidePaths }: { path: string; hidePaths?: boolean }) {
 
 function TaskChip({ id, ctx }: { id: number; ctx?: NoticeCtx }) {
   const topic = topicOfStep(ctx?.topics, `T-${id}`);
-  return <span className={CHIP}>{topic ? <TopicTag topic={topic} hidePaths={ctx?.hidePaths} /> : `T-${id}`}</span>;
+  const button = useOpenButton(topic, ctx?.hidePaths);
+  const inner = topic ? <TopicTag topic={topic} hidePaths={ctx?.hidePaths} /> : `T-${id}`;
+  return button ? <button {...button} className={`${CHIP_BUTTON} cursor-pointer`}>{inner}</button> : <span className={CHIP}>{inner}</span>;
 }
 
 function Row({ view, at, ctx }: { view: NoticeView; at: string | null; ctx?: NoticeCtx }) {
