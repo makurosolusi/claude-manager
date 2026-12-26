@@ -47,7 +47,7 @@ describe("Check yourself per model", () => {
       expect(sections(text)).toBe(1);
       expect(text).toContain("- Before you read, write down each question or check of the brief, numbered.");
       expect(text).not.toContain("Before your first change");
-      expect(text.includes("- Answer only what is asked: no advice, no design.")).toBe(only);
+      expect(text.includes("- Answer only what is asked: no advice, no design;")).toBe(only);
     }
   });
 
@@ -90,6 +90,32 @@ describe("Check yourself per model", () => {
     const ruled = render(custom("Mine.\n{{WORKER_RULES}}"));
     expect(sections(ruled)).toBe(1);
     expect(ruled.indexOf("## Check yourself")).toBeLessThan(ruled.indexOf("## Report\n"));
+  });
+
+  test("a prompt that already holds the section gets no second one", () => {
+    const hired = custom(render(preset("coder")));
+    expect(careBlock(hired)).toBe("");
+    expect(sections(render(hired))).toBe(1);
+    expect(sections(render(custom("Mine.\r\n## Check yourself\r\nMy own list.\r\n{{WORKER_RULES}}")))).toBe(1);
+    // The words inside a sentence are no heading.
+    expect(careBlock(custom("Add a ## Check yourself part."))).not.toBe("");
+  });
+
+  test("a division manager with an own base prompt and an empty roster gets none", () => {
+    const base: Role = { ...custom("I run the division."), name: "boss", model: "sonnet", tools: ["Agent", "Read", "Bash"] };
+    const file = renderDivisionManager({ id: "web", name: "Web", purpose: "", manager: "boss", roster: [] }, [base]);
+    expect(sections(file.content)).toBe(0);
+  });
+
+  test("coder on sonnet and researcher on haiku carry the new words once", () => {
+    const coder = render(withModel("coder", "sonnet"));
+    expect(sections(coder)).toBe(1);
+    expect(coder).toContain("belong to it: update those in files you may change, name the others in the report.");
+    const researcher = render(withModel("researcher", "haiku"));
+    expect(sections(researcher)).toBe(1);
+    expect(researcher).toContain("no advice, no design; a follow-up fits in the report's Next line.");
+    // The coder's own stop rule and the section give one rule for a small choice.
+    expect(coder.match(/easy to undo: take the simplest and name it in the report/gi)).toHaveLength(2);
   });
 
   test("11: copies that leave the machine or can be imported again carry no section", async () => {

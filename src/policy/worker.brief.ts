@@ -21,10 +21,12 @@ const UNCHECKED_AGENT = "steward";
 
 /** Markdown that may stand before a label. */
 const MARKS = "[ \\t#*>-]*";
-/** A label at the start of a line: followed by a colon, or alone on its line (a heading). Group 1 is what follows. */
-const label = (name: string) => new RegExp(`^${MARKS}(?:${name})\\**[ \\t]*(?::\\**|(?=$))(.*)$`, "i");
-/** The labels of the brief's shape: a line that is one of these is not the text of the label above it. */
-const ANY_LABEL_RE = label("Task|Goal|Context|Own|Don't touch|Decided|Cases|Wrong if|User's part|Constraints|Done when|Report");
+/** What may open a label's line: marks, and a number as in "1." or "2)". */
+const LEAD = `${MARKS}(?:\\d{1,3}[.)]${MARKS})?`;
+/** A label at the start of a line: a colon within 60 characters ("Done when (must pass):"), or alone on its line (a heading). Group 1 is what follows. */
+const label = (name: string) => new RegExp(`^${LEAD}(?:${name})(?!\\w)(?:[^:\\n]{0,60}:\\**|\\**[ \\t]*$)(.*)$`, "i");
+/** The labels of the brief's shape: a line that is one of these is not the text of the label above it. Strict, so a sentence opening with such a word stays text. */
+const ANY_LABEL_RE = new RegExp(`^${LEAD}(?:Task|Goal|Context|Own|Don't touch|Decided|Cases|Wrong if|User's part|Constraints|Done when|Report)\\**[ \\t]*(?::|$)`, "i");
 const CASES_RE = label("Cases");
 const ARROW_RE = /→|->|=>/g;
 /** `<name>: <reason>` on a line of its own, with at least 15 characters of reason. */
@@ -39,8 +41,10 @@ function filled(lines: string[], name: string): boolean {
     const rest = re.exec(line)?.[1];
     if (rest === undefined) return false;
     if (rest.trim()) return true;
-    const next = lines.slice(i + 1).find((l) => l.trim());
-    return next !== undefined && !ANY_LABEL_RE.test(next);
+    // No slice: a brief of thousands of empty labels would copy itself once for each.
+    let j = i + 1;
+    while (j < lines.length && !lines[j]!.trim()) j++;
+    return j < lines.length && !ANY_LABEL_RE.test(lines[j]!);
   });
 }
 
@@ -120,9 +124,9 @@ export function briefResult(input: HookInput, env: Record<string, string | undef
   const deny = (reason: string): PolicyResult => ({ decision: "deny", row: "unknown", cap: null, rule: BRIEF_RULE, reason });
   const missing = missingLines(prompt);
   if (missing.length) {
-    return deny(`claude-manager: this brief is too thin for a ${family} helper. It takes words literally and sees nothing of this chat. Missing: ${missing.join(", ")}. Add each on its own line, e.g. "Cases: 1. <situation> → <expected result>; 2. …". A one-line job: add "Small job: <why>".`);
+    return deny(`claude-manager: this brief is too thin for a ${family} helper. It takes words literally and sees nothing of this chat. Missing: ${missing.join(", ")}. Start each label on its own line; Cases needs at least two lines with "→" (situation → expected result). A one-line job: add "Small job: <why, 15 characters or more>".`);
   }
   const words = prompt.trim().split(/\s+/).length;
   if (words <= BRIEF_WORDS_MAX || WHY_ONE_BRIEF_RE.test(prompt)) return null;
-  return deny(`claude-manager: ${words} words is too much for one ${family} helper; briefs this long came back wrong most of the time. Split it into one result per brief, move background to a file and name it, or add "Why one brief: <reason>".`);
+  return deny(`claude-manager: ${words} words is too much for one ${family} helper; briefs this long came back wrong most of the time. Split it into one result per brief, move background to a file and name it, or add "Why one brief: <reason, 15 characters or more>".`);
 }

@@ -23,7 +23,7 @@ const launch = (prompt: string, over: Record<string, unknown> = {}) => call({ su
 const THIN = "Fix the login bug.";
 const GOOD = "Goal: fix login\nOwn: src/a.ts\nCases: 1. empty → nothing; 2. broken → nothing\nDone when: bun test passes";
 const missing = (names: string, word = "sonnet") =>
-  `claude-manager: this brief is too thin for a ${word} helper. It takes words literally and sees nothing of this chat. Missing: ${names}. Add each on its own line, e.g. "Cases: 1. <situation> → <expected result>; 2. …". A one-line job: add "Small job: <why>".`;
+  `claude-manager: this brief is too thin for a ${word} helper. It takes words literally and sees nothing of this chat. Missing: ${names}. Start each label on its own line; Cases needs at least two lines with "→" (situation → expected result). A one-line job: add "Small job: <why, 15 characters or more>".`;
 const ofWords = (n: number, extra = "") => {
   const base = `${GOOD}\n${extra}`.trim();
   return `${base}\n${"word ".repeat(n - base.split(/\s+/).length)}`;
@@ -108,9 +108,63 @@ describe("a thin brief for a smaller model is refused", () => {
     coder();
     expect(launch(ofWords(BRIEF_WORDS_MAX))).toBeNull();
     expect(launch(ofWords(BRIEF_WORDS_MAX + 1))?.reason).toBe(
-      'claude-manager: 901 words is too much for one sonnet helper; briefs this long came back wrong most of the time. Split it into one result per brief, move background to a file and name it, or add "Why one brief: <reason>".',
+      'claude-manager: 901 words is too much for one sonnet helper; briefs this long came back wrong most of the time. Split it into one result per brief, move background to a file and name it, or add "Why one brief: <reason, 15 characters or more>".',
     );
     expect(launch(ofWords(BRIEF_WORDS_MAX + 1, "Why one brief: both files change together or break"))).toBeNull();
+  });
+
+  test("labels: numbered, and with words before the colon", () => {
+    coder();
+    expect(launch("1. Goal: x\n2) Own: y\n**Done when (must pass):** z\nCases, People (dark first):\n- empty → nothing\n- broken → nothing")).toBeNull();
+    expect(launch("**1.** Goal: x\nOwn · files: y\nDone when:\nz\n3. Cases:\na → b\nc → d")).toBeNull();
+  });
+
+  test("labels: a longer word, or the word mid-sentence, is not the label", () => {
+    coder();
+    expect(launch(GOOD.replace("Own: src/a.ts", "Owner: Malik"))?.reason).toBe(missing("Own"));
+    expect(launch(GOOD.replace("Goal: fix login", "the Goal: x"))?.reason).toBe(missing("Goal"));
+    expect(launch(GOOD.replace("Goal: fix login", `Goal ${"x".repeat(61)}: y`))?.reason).toBe(missing("Goal"));
+  });
+
+  test("Cases with one arrow: the message names two lines with an arrow, and both limits stay under 500", () => {
+    coder();
+    const one = launch(GOOD.replace("; 2. broken → nothing", ""))!.reason!;
+    expect(one).toContain('at least two lines with "→"');
+    expect(one.length).toBeLessThan(500);
+    expect(launch(THIN)!.reason!.length).toBeLessThan(500);
+    expect(launch(ofWords(BRIEF_WORDS_MAX + 1))!.reason!.length).toBeLessThan(500);
+  });
+
+  test("Small job: 12 characters are refused with the minimum stated", () => {
+    coder();
+    expect(launch("Small job: rename label")?.reason).toContain("<why, 15 characters or more>");
+    expect(launch("Small job: rename one label in the menu")).toBeNull();
+  });
+
+  test("Indonesian text under English labels passes", () => {
+    coder();
+    expect(launch("Goal: perbaiki halaman masuk\nOwn: src/a.ts\nCases:\n1. kosong → tidak ada apa-apa\n2. rusak → pesan galat\nDone when: semua tes lulus")).toBeNull();
+  });
+
+  test("a releaser launch and a SendMessage call are never checked", () => {
+    agent("releaser", "tools: Read, Grep, Glob, Bash\nmodel: sonnet");
+    expect(call({ subagent_type: "releaser", prompt: THIN })).toBeNull();
+    coder();
+    expect(call({ to: "coder", message: THIN }, { tool_name: "SendMessage" })).toBeNull();
+  });
+
+  test("100 KB of empty Goal lines is decided in under 200 ms", () => {
+    coder();
+    const prompt = "Goal:\n".repeat(Math.ceil((100 * 1024) / 6));
+    const started = performance.now();
+    expect(launch(prompt)?.reason).toBe(missing("Goal, Own, Cases, Done when"));
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
+  test("a sentence opening with a label word is text under an empty label", () => {
+    coder();
+    expect(launch(GOOD.replace("Goal: fix login", "Goal:\nReport the result: in one line"))).toBeNull();
+    expect(launch(GOOD.replace("Goal: fix login", "Goal:\n2. Context: none"))?.reason).toBe(missing("Goal"));
   });
 
   test("16: odd input and an unreadable agent file fail open", () => {

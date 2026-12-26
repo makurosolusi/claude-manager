@@ -15,7 +15,7 @@ ${care === "steps"
 Work until every result on the list is done; the hard one is not a reason to stop after the easy ones.
 Before you report, go through the list again:
 - Try each result, compare it with what you expected, and mark it done or not done. One not done makes the report PARTIAL.
-- Tests, messages and translations that state the behaviour you changed are part of your change, unless the brief gives them to someone else: update them and name them.
+- Tests, messages and translations that state the behaviour you changed belong to it: update those in files you may change, name the others in the report.
 - Something on screen changed: open real pictures, narrow and wide, in the theme the brief names, with long text and missing pictures. Not opened: write "not seen on screen".
 <example>
 Brief: "Show the year on a card's date only when it isn't this year."
@@ -29,7 +29,7 @@ const readText = (care: Care): string => `## Check yourself
 - Open the source and read the exact line. A search hit, a file name or your memory is not evidence.
 - One hit: search once more before you call it the only one.
 - Before you report, count: as many answers as questions, each with its \`path:line\` or URL.
-${care === "steps" ? "- Answer only what is asked: no advice, no design.\n" : ""}<example>
+${care === "steps" ? "- Answer only what is asked: no advice, no design; a follow-up fits in the report's Next line.\n" : ""}<example>
 Questions: 1. Where is the timeout set? 2. Who can change it?
 1. 60 s, src/http.ts:12. 2. Not found: searched "timeout" in src/config and docs.
 </example>`;
@@ -39,9 +39,12 @@ const leads = (role: Role): boolean =>
   role.name === MANAGER_AGENT || role.name === CENTRAL_AGENT ||
   (role.name.endsWith(DIVISION_MANAGER_SUFFIX) && (role.prompt.includes(ROSTER_PLACEHOLDER) || !!role.tools?.some((t) => t === "Agent" || t.startsWith("Agent("))));
 
-/** The "Check yourself" section for this role's model and tools; "" for a manager or a model that needs none. */
+/** A prompt that has the heading already: a file we rendered and hired again, or the owner's own section. */
+const HAS_SECTION_RE = /^## Check yourself[ \t]*\r?$/m;
+
+/** The "Check yourself" section for this role's model and tools; "" for a manager, a model that needs none, or a prompt that has one. */
 export function careBlock(role: Role): string {
   const care = careOf(roleModel(role));
-  if (care === "none" || leads(role)) return "";
+  if (care === "none" || leads(role) || HAS_SECTION_RE.test(role.prompt)) return "";
   return canEdit(role) ? editText(care, canRun(role)) : readText(care);
 }
