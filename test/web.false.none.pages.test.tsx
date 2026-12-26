@@ -7,6 +7,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { CentralProject, ManagerRecord } from "../src/host/host.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+import type { ParkedStep, RequestRow } from "../src/tasks/requests.types.ts";
 import { CentralProjects } from "../src/web/components/central.projects.tsx";
 import { InboxList } from "../src/web/components/inbox.list.tsx";
 import { OverviewTable } from "../src/web/components/work.overview.page.tsx";
@@ -89,6 +90,13 @@ test("work overview: Not checked yet stays on one line, and the Machine column i
   const out = renderToStaticMarkup(<OverviewTable rows={[row]} unchecked several />);
   expect(out).toContain('<span class="whitespace-nowrap text-muted-foreground">Not checked yet</span>');
   expect(out).toContain("Machine");
+});
+
+// The type check is what fails here if `step` leaves the request's own types again.
+test("a request row carries its parked step by itself", () => {
+  const step: ParkedStep = { id: 7, status: "blocked" };
+  const row: Pick<RequestRow, "step"> = { step };
+  expect(row.step).toEqual({ id: 7, status: "blocked" });
 });
 
 const draw = async (node: ReactNode) => {
