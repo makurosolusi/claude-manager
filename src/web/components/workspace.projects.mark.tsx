@@ -1,5 +1,5 @@
 import { Fragment, type ReactElement } from "react";
-import { Hammer, MessageCircleWarning, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Hammer, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -7,26 +7,29 @@ import { StateBadge, type StateMotion } from "@/components/state.badge.tsx";
 import { botIcon } from "@/lib/bot.persona.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
-import type { Markers } from "@/lib/workspace.sidebar.model.ts";
-import { STATE_SAY, type Mark } from "@/lib/workspace.sidebar.words.ts";
+import { familyOf, type Markers, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
+import { MARKS, markOf, STATE_SAY, type Mark } from "@/lib/workspace.sidebar.words.ts";
+import type { WorkView } from "../../board/work.state.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { spoken: { working: ", working", waiting: ", waiting on you", failed: ", stopped by an error" }, unread: "Unread", connected: "Connected" },
-  { spoken: { working: ", bekerja", waiting: ", menunggu Anda", failed: ", berhenti karena error" }, unread: "Belum dibaca", connected: "Terhubung" },
+  { spoken: { working: ", working", waiting: ", waiting on you", failed: ", stopped by an error", paused: ", paused" }, unread: "Unread", unreadN: (n: number) => `${n} unread ${n === 1 ? "chat" : "chats"}`, connected: "Connected" },
+  { spoken: { working: ", bekerja", waiting: ", menunggu Anda", failed: ", berhenti karena error", paused: ", dijeda" }, unread: "Belum dibaca", unreadN: (n) => `${n} chat belum dibaca`, connected: "Terhubung" },
 );
 
-// The marks of the left column. Three states get the shared state badge: working, waiting on the owner, failed; a project with a
-// chat at hand and none of them has a faint green dot. Everything else is said in words under the title.
+// The marks of the left column. Four states get the shared state badge: working, waiting on the owner, failed, paused; a project
+// with a chat at hand and none of them has a faint green dot. Everything else is said in words under the title.
 
 /** Tone, icon and motion as the request rows use them. */
-const LOOK: Record<Mark, [ToneKey, LucideIcon, StateMotion?]> = { working: ["info", Hammer, "work"], waiting: ["warning", MessageCircleWarning, "nudge"], failed: ["danger", TriangleAlert] };
+const LOOK: Record<Mark, [ToneKey, LucideIcon, StateMotion?]> = { working: ["info", Hammer, "work"], waiting: ["warning", MessageCircleWarning, "nudge"], failed: ["danger", TriangleAlert], paused: ["warning", Pause] };
 
-export const MARK_TEXT: Record<Mark, string> = { working: TONE_CLASSES[LOOK.working[0]].text, waiting: TONE_CLASSES[LOOK.waiting[0]].text, failed: TONE_CLASSES[LOOK.failed[0]].text };
+export const MARK_TEXT: Record<Mark, string> = { working: TONE_CLASSES[LOOK.working[0]].text, waiting: TONE_CLASSES[LOOK.waiting[0]].text, failed: TONE_CLASSES[LOOK.failed[0]].text, paused: TONE_CLASSES[LOOK.paused[0]].text };
+
+const nameOf = (mark: Mark): string => (mark === "paused" ? STATE_SAY().pausedMark : STATE_SAY()[mark]);
 
 /** A mark; `alone` when no words stand beside it, so it is named for screen readers. */
 export function StateMark({ mark, alone }: { mark: Mark; alone?: boolean }) {
-  const name = alone ? { role: "img", "aria-label": STATE_SAY()[mark] } : { "aria-hidden": true };
+  const name = alone ? { role: "img", "aria-label": nameOf(mark) } : { "aria-hidden": true };
   const [tone, Icon, motion] = LOOK[mark];
   return <span data-mark={mark} {...name} className="inline-flex flex-none"><StateBadge tone={tone} Icon={Icon} motion={motion} size="sm" /></span>;
 }
@@ -36,7 +39,22 @@ export const markOfAll = (m: Markers): Mark | null => (m.needs ? "waiting" : m.f
 /** Its words, for names: ", waiting on you". */
 export const spoken = (mark: Mark | null): string => (mark ? SAY().spoken[mark] : "");
 
-export const UnreadDot = () => <span role="img" aria-label={SAY().unread} className="size-1.5 flex-none rounded-full bg-primary" />;
+export const UnreadDot = () => <span role="img" aria-label={SAY().unread} title={SAY().unread} className="size-1.5 flex-none rounded-full bg-primary" />;
+/** How many chats of a project or group are unread: a number, so it is not taken for the connected dot. */
+export const UnreadCount = ({ n }: { n: number }) => (n > 0
+  ? <span role="img" aria-label={SAY().unreadN(n)} title={SAY().unreadN(n)} className="flex-none rounded-full bg-primary px-1.5 text-[10px] leading-4 font-semibold text-primary-foreground tabular-nums">{n}</span>
+  : <UnreadDot />);
+
+/** The unread chats of these projects, their worktrees included. */
+export const unreadIn = (nodes: readonly ProjectNode[]): number => nodes.flatMap(familyOf).flatMap((n) => n.chats).filter((c) => c.unread).length;
+
+/** Every state hidden in a closed group, the most urgent first, each with its number of chats. */
+export function HiddenMarks({ states }: { states: readonly WorkView[] }) {
+  return MARKS.map((mark) => {
+    const n = states.filter((s) => markOf(s) === mark).length;
+    return n > 0 && <span key={mark} className="inline-flex flex-none items-center gap-0.5 text-[11px] font-normal tabular-nums"><StateMark mark={mark} alone /><span className={MARK_TEXT[mark]}>{n}</span></span>;
+  });
+}
 /** A project with a chat at hand and nothing to say about it. */
 export const ReadyDot = () => <span role="img" aria-label={SAY().connected} title={SAY().connected} className="size-1.5 flex-none rounded-full bg-tone-success/50" />;
 
