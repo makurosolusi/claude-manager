@@ -64,6 +64,13 @@ describe("chatState: the table", () => {
     expect(of(chatState(chat({ lastTurnOk: false, lastError: error({ next: "ignore" }) }), NOW))).toEqual(["idle", "ready"]);
   });
 
+  test("a died child's failure is past once a child is back; an API failure on a live chat stays", () => {
+    const failed = (cls: TurnError["class"]) => of(chatState(chat({ lastTurnOk: false, lastError: error({ class: cls }) }), NOW));
+    expect(failed("exit")).toEqual(["idle", "ready"]);
+    expect(failed("stream")).toEqual(["idle", "ready"]);
+    expect(failed("api")).toEqual(["failed", "turn-failed"]);
+  });
+
   test("a filed question does not hide running work: working, with asks above 0", () => {
     expect(chatState(chat({ workers: 2, asks: 1 }), NOW)).toEqual({ state: "working", reason: "workers", since: null, workers: 2, asks: 1 });
   });

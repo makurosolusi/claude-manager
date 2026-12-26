@@ -2,8 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TurnError } from "../src/host/host.types.ts";
 import { systemRows } from "../src/web/components/manager.session.model.tsx";
-import { errorPassed, TurnErrorLine } from "../src/web/components/turn.error.line.tsx";
-import { errorLine, managerStatus } from "../src/web/lib/managers.status.ts";
+import { TurnErrorLine } from "../src/web/components/turn.error.line.tsx";
+import { SessionHeader } from "../src/web/components/manager.session.header.tsx";
+import { errorLine, errorPassed, managerStatus } from "../src/web/lib/managers.status.ts";
 
 // The chat's line for a failed turn: cause, next step, the retry's outcome, and a Details toggle with the raw text to copy.
 
@@ -64,6 +65,14 @@ test("a chat stopped by an error keeps the line on top; running again it leaves,
   expect(errorPassed({ lastError: err({ retry: { at: AT, outcome: "running" } }), exit: null, status: "working" })).toBe(false);
   const rows = systemRows({ restarts: [AT], exit: null }, 3, [], Date.parse(AT));
   expect(rows).toEqual([{ key: `restart:${AT}`, text: "Restarted after crash · 1/3", at: AT }]);
+});
+
+test("resumed after a crash: the row and the chat header stop saying the turn failed", () => {
+  const lastError = err({ class: "exit", next: "owner", message: "Claude Code stopped mid-turn" });
+  const m = { id: "m1", cwd: "/w/shop", agent: "manager", mode: "chat" as const, pinned: false, status: "waiting" as const, exit: null, restarts: [], createdAt: AT, lastEventAt: AT, lastTurnOk: false, lastError };
+  expect(managerStatus(m, Date.parse(AT)).key).toBe("idle");
+  const header = renderToStaticMarkup(<SessionHeader manager={m as never} costUsd={0} running={false} readOnly busy={null} onInterrupt={() => undefined} onStop={() => undefined} onResume={() => undefined} onForget={() => undefined} onPin={() => undefined} onRename={() => undefined} onMode={() => undefined} />);
+  expect(header).not.toContain("stopped mid-turn");
 });
 
 test("an ignorable failure does not make the manager look stuck", () => {

@@ -164,6 +164,10 @@ describe("managers page", () => {
     const html = view({}, list([asleep]));
     expect(html).toContain("No managers are running.");
     expect(html).toContain("Saved managers (not running)");
+    expect(html).not.toContain("claude --agent");
+    const empty = /aria-label="Nothing running".*?<\/button>/.exec(html)![0];
+    expect(empty).toContain("New manager");
+    expect(view({ canWrite: false, readOnly: true }, list([asleep]))).not.toMatch(/>New manager<\/button>/);
   });
 
   test("the row menu follows the state", () => {

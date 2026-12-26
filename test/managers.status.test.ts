@@ -81,6 +81,12 @@ describe("reason line", () => {
   test("a failed state keeps speaking first", () => {
     expect(reasonOf(managerStatus(src("exited", { exit: exit("crash", { detail: "boom" }) }), NOW), warn)).toMatchObject({ text: "boom", tone: "danger" });
   });
+  test("an info note's button (Move to Connections) is not offered as the fix for a failure", () => {
+    const note = { code: "connection-host-env-ignored", severity: "info" as const, message: "The host's environment sets X", primaryAction: { label: "Move to Connections", verb: "connections.importHostEnv", args: {} } };
+    const failed = managerStatus(src("exited", { exit: exit("crash", { detail: "boom" }) }), NOW);
+    expect(reasonOf(failed, note)).toEqual({ text: "boom", tone: "danger" });
+    expect(reasonOf(idle, note)?.action?.label).toBe("Move to Connections");
+  });
   test("doing the work itself is an amber reason with its tooltip", () => {
     const r = reasonOf(idle, undefined, { edit: 20, shell: 5, read: 3, other: 0, dispatch: 1 });
     expect(r).toMatchObject({ text: "Doing the work itself", tone: "warning" });

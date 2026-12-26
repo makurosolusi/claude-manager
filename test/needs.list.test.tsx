@@ -56,6 +56,12 @@ describe("a row", () => {
     expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Later Tonight Tomorrow Dismiss");
     for (const b of out.match(/<(button|a) (?![^>]*role="menuitem")[^>]*>/g)!) expect(b).toMatch(/max-sm:after:absolute/); // small to the eye, 44 px for a finger
   });
+  test("Resume is 44 px high on a phone and on touch, not only in its hit area", () => {
+    const out = html({ item: item("crash", ["crash:m1:1"]), buttons: [{ label: "Resume", act: { kind: "resume", chat: "m1" } }] });
+    const resume = /<button[^>]*>Resume/.exec(out)![0];
+    expect(resume).toContain("max-sm:min-h-11");
+    expect(resume).toContain("pointer-coarse:min-h-11");
+  });
   test("an approval says what it does; what cannot be undone asks twice, with everything it asks for under Details", () => {
     const push: NeedRow = {
       item: item("approval", ["approval:a"], { title: "Bash wants your approval" }), title: "Send commits to GitHub", details: "git push <b>", shown: false, warning: "This cannot be undone.",

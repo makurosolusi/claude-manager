@@ -120,7 +120,7 @@ export function ManagersView(p: ManagersViewState) {
             {p.otherFail && <FailurePanel fail={p.otherFail} busy={p.busyId !== null} onSuspend={(id) => failed && p.onContinue(failed, { suspend: id })} onFork={failed && (() => p.onContinue(failed, { forceFork: true }))} />}
             {rows.length === 0 && running.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : (
               <>
-                <RunningSection {...list} rows={running} />
+                <RunningSection {...list} rows={running} onNew={p.onNew} />
                 <SavedSection {...list} rows={saved.slice(0, SAVED_FIRST)} />
                 {saved.length > SAVED_FIRST && (
                   <details className="rounded-lg border bg-card/50">

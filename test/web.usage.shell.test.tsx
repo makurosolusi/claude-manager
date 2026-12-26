@@ -67,6 +67,11 @@ test("presence pill: managers that are on, working first, with a sentence", () =
   expect(presenceSummary([m("waiting")], NOW)).toMatchObject({ text: "1 manager idle", live: false });
   expect(presenceSummary([m("needs_you")], NOW).text).toBe("Needs you");
   expect(presenceSummary([m("exited")], NOW).bots).toEqual([]);
+  // None on: said plainly; one stopped by an error asks for him.
+  expect(presenceSummary([], NOW).text).toBe("No managers running");
+  expect(presenceSummary([m("exited")], NOW).text).toBe("No managers running");
+  const crashed = { status: "exited", workers: 0, exit: { code: 1, signal: null, at: "2026-12-05T11:00:00Z", reason: "crash" }, lastEventAt: null, createdAt: "2026-12-05T11:00:00Z" } as never;
+  expect(presenceSummary([crashed], NOW).text).toBe("Needs you");
 });
 
 test("presence pill: each division manager keeps its own face; phones get one link with a spoken summary", () => {

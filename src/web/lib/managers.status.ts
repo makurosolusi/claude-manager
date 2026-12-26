@@ -181,6 +181,17 @@ export const errorLine = (e: TurnError): string =>
 /** A failure nothing has to be done about: ignorable, or its automatic retry is running or went through. */
 export const calmError = (e: TurnError): boolean => e.next === "ignore" || e.retry?.outcome === "ok" || e.retry?.outcome === "running";
 
+/**
+ * The chat runs again after that failure, so no page says it any more; the history keeps the restart row and the crash note.
+ * The record holds `lastError` until a turn ends well, which a resume alone never does: `exit` cleared says a child is back.
+ * A died child's failure (exit, stream) is past once one is; any other once a turn runs. A resend or switch keeps its line.
+ */
+export function errorPassed(m: Pick<ManagerRecord, "lastError" | "exit" | "status">): boolean {
+  const e = m.lastError;
+  if (!e || m.exit || e.retrying || e.retry?.outcome === "running") return false;
+  return e.class === "exit" || e.class === "stream" || m.status === "working" || m.status === "starting";
+}
+
 /** "Proxy A …7890·1a2b3c4d" for the connection a manager runs on, or null (no stamp, or it runs on the login). */
 export const connLabel = (c: ManagerRecord["conn"]): string | null => (c?.name ? `${c.name}${c.fp ? ` ${c.fp}` : ""}` : null);
 
@@ -194,7 +205,7 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
     return row("paused", t.noConnection, "warning", countdown(m.resumeAt, now) ?? t.addConnection);
   }
   if (m.lastError?.retrying) return row("working", t.switching, "info", t.switchingWhy);
-  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError)) return row("stuck", m.lastError.class === "auth" ? t.signInFailed : t.turnFailed, "danger", errorLine(m.lastError));
+  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError) && !errorPassed(m)) return row("stuck", m.lastError.class === "auth" ? t.signInFailed : t.turnFailed, "danger", errorLine(m.lastError));
   switch (m.status) {
     case "starting": return row("starting", t.starting, "info");
     case "working": return row("working", t.working, "info");

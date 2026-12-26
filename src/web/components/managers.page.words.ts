@@ -42,14 +42,14 @@ export const SUMMARY_SAY = words(
 
 export const SECTIONS_SAY = words(
   {
-    runningEmpty: "No managers are running. Start one with New manager, or run `claude --agent manager` in a project.",
+    runningEmpty: "No managers are running.", newManager: "New manager",
     savedNote: "Not running — send a message or Resume to start. Nothing here uses tokens until then.",
     status: "Status", source: "Source", division: "Division", project: "Project", runningNow: "Running managers", nothingRunning: "Nothing running",
     search: "Search managers", searchRunning: "Search running managers", shown: (shown: number, total: number) => `${shown} of ${total} ${total === 1 ? "manager" : "managers"}`,
     noMatch: "No running managers match these filters", clear: "Clear filters", running: "Running managers", savedTitle: "Saved managers (not running)", saved: "Saved managers",
   },
   {
-    runningEmpty: "Belum ada manager yang berjalan. Mulai lewat Manager baru, atau jalankan `claude --agent manager` di sebuah proyek.",
+    runningEmpty: "Belum ada manager yang berjalan.", newManager: "Manager baru",
     savedNote: "Tidak berjalan. Kirim pesan atau tekan Lanjutkan untuk memulai. Sebelum itu tidak ada token yang terpakai.",
     status: "Status", source: "Sumber", division: "Division", project: "Proyek", runningNow: "Manager yang berjalan", nothingRunning: "Tidak ada yang berjalan",
     search: "Cari manager", searchRunning: "Cari manager yang berjalan", shown: (shown, total) => `${shown} dari ${total} manager`,

@@ -25,7 +25,7 @@ function facets(rows: readonly UnifiedRow[], f: Filters, set: (f: Filters) => vo
 }
 
 /** "Running now": every live manager, host or terminal, with search and filters. */
-export function RunningSection({ rows, ...p }: Base & { rows: readonly UnifiedRow[] }) {
+export function RunningSection({ rows, onNew, ...p }: Base & { rows: readonly UnifiedRow[]; onNew: () => void }) {
   const [f, setF] = useState<Filters>(NO_FILTERS);
   const shown = filterRows(rows, f);
   const t = SECTIONS_SAY();
@@ -33,7 +33,7 @@ export function RunningSection({ rows, ...p }: Base & { rows: readonly UnifiedRo
     <section aria-labelledby="running-h" className="flex flex-col gap-3">
       <h2 id="running-h" className="flex items-baseline gap-2 text-base font-semibold">{t.runningNow}<span className="text-sm font-normal text-muted-foreground tabular-nums">{rows.length}</span></h2>
       {rows.length === 0 ? (
-        <EmptyState bot="manager" title={t.nothingRunning} line={t.runningEmpty} size="compact" className="rounded-lg border border-dashed [&_code]:whitespace-nowrap" />
+        <EmptyState bot="manager" title={t.nothingRunning} line={t.runningEmpty} action={p.canWrite ? { label: t.newManager, onClick: onNew } : undefined} size="compact" className="rounded-lg border border-dashed" />
       ) : (
         <>
           <TableToolbar
