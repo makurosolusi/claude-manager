@@ -7,7 +7,8 @@ import { PeerLines } from "@/components/chat.peer.tsx";
 import { SystemMessage, type SysCtx } from "@/components/chat.system.tsx";
 import { ChatEmpty } from "@/components/manager.chat.empty.tsx";
 import { MessageText } from "@/components/manager.chat.text.tsx";
-import { NowLine } from "@/components/act.mark.tsx";
+import { NowRow } from "@/components/act.helpers.tsx";
+import { usePrivacy } from "@/lib/privacy.ts";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import { PictureContext } from "@/components/chat.picture.mark.tsx";
 import { SentText } from "@/components/pointing.chip.tsx";
@@ -92,6 +93,7 @@ export const showLoadEarlier = (hasTranscript: boolean, before: Earlier["before"
 /** The conversation: older transcript pages, live messages with tool rows and turn footers, the streaming text, and this tab's unsent messages. */
 export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPending, after, restarts = [], hasTranscript, onPrompt, readOnly, sys }: Props) {
   const { chat, footers } = view;
+  const hidePaths = usePrivacy();
   const footersAfter = (id: string | null) => footers.filter((f) => f.afterId === id).map((f, i) => <FooterRow key={`${id}:${i}`} f={f} />);
   const all = olderThanLive(earlier.items, chat);
   const quiet = quietRuns([...all, ...chat.messages]);
@@ -105,7 +107,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
   const streaming = Object.entries(chat.streaming);
   const reply = repliesOf(chat.messages).at(-1);
   const doing = (chat.turn === "running" || streaming.length > 0)
-    && nowOf({ writing: streaming.some(([, s]) => s.text), approvals: sys?.approvals, calls: reply ? callsOf(reply, chat) : [], workers: view.workerViews });
+    && nowOf({ writing: streaming.some(([, s]) => s.text), approvals: sys?.approvals, calls: reply ? callsOf(reply, chat) : [], workers: view.workerViews, groups: view.workers, hidePaths });
   const shownPending = pending.filter((p) => !(p.uuid && chat.messages.some((m) => m.id === p.uuid)));
   // With a transcript not read to its start, nothing here does not mean nothing was said.
   const empty = !showLoadEarlier(hasTranscript, earlier.before) && older.length === 0 && chat.messages.length === 0 && streaming.length === 0 && shownPending.length === 0 && chat.turn !== "running";
@@ -147,7 +149,7 @@ export function MessageList({ view, earlier, onLoadEarlier, pending, onDismissPe
       {streaming.map(([mid, s]) => s.text && (
         <li key={`s:${mid}`} aria-live="polite"><PictureContext.Provider value={pictures.last}><MessageText text={s.text} caret /></PictureContext.Provider></li>
       ))}
-      {doing && <li><NowLine {...doing} /></li>}
+      {doing && <li><NowRow {...doing} /></li>}
       {chat.retry && <li><SystemRow text={SAY().retry(chat.retry.attempt, chat.retry.max)} /></li>}
       {after && <li className="flex flex-col gap-2">{after}</li>}
       {shownPending.map((p) => (

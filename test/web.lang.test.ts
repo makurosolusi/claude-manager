@@ -16,6 +16,7 @@ const SRC = join(import.meta.dir, "..", "src");
  * (docs/plans/indonesian-interface.md), and the two names the dashboard gives it ("Save", "Leave the editor") sit in those menus.
  */
 const DONE: readonly string[] = [
+  "components/act.helpers.tsx",
   "components/act.mark.tsx",
   "components/activity.all.tsx",
   "components/activity.chips.tsx",
@@ -788,6 +789,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/notes.items.tsx": ["all lines"],
   // A CSS inset value.
   "components/notes.slash.menu.tsx": ["auto auto auto auto"],
+  // A class string, never shown.
+  "components/chat.preview.tsx": ["@container w-xl max-w-full"],
   // Sent to the manager as the chat message, not shown as interface text.
   "lib/notes.actions.use.ts": ["Please summarise this note for me and file any follow-ups as requests (request_file). The note:"],
   // A time zone name handed to Intl.

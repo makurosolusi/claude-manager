@@ -43,7 +43,7 @@ import { PictureContext, PictureText } from "@/components/chat.picture.mark.tsx"
 import { SentText } from "@/components/pointing.chip.tsx";
 import { pictureTrail } from "@/lib/picture.trail.ts";
 import { SpeakerLine } from "@/components/workspace.speaker.tsx";
-import { NowLine } from "@/components/act.mark.tsx";
+import { NowRow } from "@/components/act.helpers.tsx";
 import { nowOf } from "@/lib/act.ts";
 import { MESSAGE_ATTR } from "@/lib/chat.keys.ts";
 import { toolRuns } from "@/lib/chat.runs.ts";
@@ -239,7 +239,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const writing = streaming.some(([, s]) => s.text);
   // One place at the end for what is going on now: it stays while anything works and only its content changes.
   const busy = running || helpers.length > 0;
-  const doing = busy ? nowOf({ writing, approvals: sys?.approvals, calls: running && lastReply ? callsOf(lastReply, chat) : [], workers: view.workerViews, pool: crew.pool }) : null;
+  const doing = busy ? nowOf({ writing, approvals: sys?.approvals, calls: running && lastReply ? callsOf(lastReply, chat) : [], workers: view.workerViews, pool: crew.pool, groups: view.workers, hidePaths: crew.hidePaths }) : null;
   const { at: answeredAt, rest: answeredLoose } = placeAnswered(answered, chat, liveRuns.folded);
   const answeredWords = (list: readonly Approval[] | undefined) => list?.map((a) => ({ id: a.id, text: settledText(a, sys?.deviceNames ?? {}), at: a.answeredAt }));
   const footerAt = useMemo(() => Map.groupBy(view.footers, (f) => f.afterId), [view.footers]);
@@ -431,7 +431,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
       ))}
       {(after || answeredLoose.length > 0) && <li className="flex flex-col gap-2">{answeredWords(answeredLoose)?.map((a) => <AnsweredLine key={a.id} text={a.text} at={a.at} />)}{after}</li>}
       <PendingBubbles topics={topics} pending={shownPending} running={running} name={speakerName(crew.speaker)} known={crew.known} onDismissPending={onDismissPending} onRetryPending={onRetryPending} onEditPending={onEditPending} onTakeBack={onTakeBack} />
-      {(busy || chat.retry) && <li key="live" className="min-h-6">{chat.retry ? <SystemRow text={retryNote(chat.retry, connection)} /> : doing && <NowLine {...doing} />}</li>}
+      {(busy || chat.retry) && <li key="live" className="min-h-6">{chat.retry ? <SystemRow text={retryNote(chat.retry, connection)} /> : doing && <NowRow {...doing} onOpenWorker={ctx.onOpenWorker} />}</li>}
     </ol>
   );
 }
