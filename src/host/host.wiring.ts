@@ -73,6 +73,7 @@ import { soundVerbs } from "../sounds/sounds.frame.ts";
 import type { SoundEvent } from "../sounds/sounds.types.ts";
 import { createBurst, type Ring } from "../sounds/sounds.ring.ts";
 import { startTasks } from "../tasks/tasks.host.ts";
+import { reportProofs } from "../proofs/proofs.report.ts";
 import { uncapture } from "../tasks/tasks.inbox.ts";
 import { reopenAnsweredBy } from "../tasks/questions.store.ts";
 import { startNotes } from "../notes/notes.host.ts";
@@ -212,6 +213,8 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
     needs?.changed([e.managerId]);
     void tasksTick?.(); // a turn or a worker ended: its tasks move now, not at the next tick
   };
+  /** Keeps the pictures of a finished turn's report as proofs; starts with the tasks. */
+  let reports: ReturnType<typeof reportProofs> | undefined;
   /** The chats whose page says "Not sent" now, and those without a child: their page may say why it is gone. */
   const unsent = new Set<string>(), gone = new Set<string>();
   const onEvent = (e: HostEvent) => {
@@ -226,6 +229,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
       if (changed || back) pushHealth(manager);
     }
     hearWork(e);
+    reports?.onEvent(e); // skips a message turn itself
     // A message turn (manager.message.ts) shows in the chat and counts for the budget; nothing remembers it, resends it, reads it aloud or calls the owner for it.
     if (e.type === "ev" && registry?.inMessageTurn(e.managerId)) {
       budget?.onEvent(e);
@@ -317,6 +321,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   const away = startSince({ db: tasks.db, reg, needs: list.view, telegram: () => tg?.morning, language: () => configuredLanguage(log), changed: () => list.changed([]), log });
   tasksTick = tasks.tick;
   turnEnded = tasks.turnEnded;
+  if (tasks.db) reports = reportProofs({ db: tasks.db, host: reg, now: Date.now, log, otherDevice: (id) => reg.inMessageTurn(id) });
   if (reg.bootOrphans.length) hostWarnings.push(orphansWarning(reg.bootOrphans.length));
   // Without `claude agents` a resume is still refused at spawn when the session runs in the background (spike F13).
   // `claude agents` is the first answer; the process-table scan (what the dashboard trusts) is the second, so a session nobody holds is

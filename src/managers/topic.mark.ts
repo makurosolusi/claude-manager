@@ -80,6 +80,15 @@ export function takeMarks(text: string): Unmarked {
   return { text: out + text.slice(from), marks, ...(refs.length ? { refs } : {}) };
 }
 
+/** `text` cut where each marked task's part begins; what stands before the first mark has no `id`. Empty parts are left out. */
+export function sectionsOf(text: string, marks: readonly TopicMark[]): { id?: number; text: string }[] {
+  const cuts: { at: number; id?: number }[] = [{ at: 0 }, ...marks];
+  return cuts.flatMap((c, i) => {
+    const part = text.slice(c.at, cuts[i + 1]?.at).trim();
+    return part ? [{ ...(c.id === undefined ? {} : { id: c.id }), text: part }] : [];
+  });
+}
+
 /** `takeMarks` of each content block (each begins a line of its own), joined with `sep`. */
 export function takeBlockMarks(blocks: readonly string[], sep: string): Unmarked {
   let text = "";
