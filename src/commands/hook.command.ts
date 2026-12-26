@@ -14,6 +14,7 @@ import { decideInProcess } from "../policy/policy.eval.process.ts";
 import { judgedPermit, type ToolPermitFacts } from "../policy/policy.toolbox.ts";
 import { type AuditDetail, auditDetail, readLogDetail } from "../policy/audit.detail.ts";
 import type { HookInput, PolicyResult } from "../policy/policy.types.ts";
+import { briefResult } from "../policy/worker.brief.ts";
 import { governorResult } from "../policy/worker.governor.ts";
 import { helperTokens, sizeNote, sizeResult } from "../policy/worker.size.ts";
 import { escalationResult } from "./hook.escalate.ts";
@@ -118,7 +119,7 @@ export async function runPreToolUse(): Promise<number> {
   // A browser outside `claude-manager browser`: ad-hoc browsing is denied; a project's own Playwright test run is a notice (allowed, flagged, with a note).
   const flagged = attempt("browser guard", () => outOfBandResult(input));
   const tokens = attempt("helper size", () => helperTokens(input));
-  const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null);
+  const early = attempt("drain check", () => drainResult(input, process.env)) ?? attempt("helper size limit", () => sizeResult(input, tokens)) ?? attempt("escalation check", () => escalationResult(input, process.env)) ?? attempt("worker governor", () => governorResult(input, process.env)) ?? attempt("brief check", () => briefResult(input, process.env)) ?? (flagged && !flagged.notice ? flagged : null);
   const result = early ?? attempt("policy check", () => decideInProcess(input, snap ?? BASELINE_SNAPSHOT));
   // A shell call drops this agent's unclaimed asked permits of before its batch (ASKED_BATCH_MS), so no later script can spend them. One stat until a tool is used.
   const { session_id: session, agent_id: agentId } = input;
