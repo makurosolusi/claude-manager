@@ -1,6 +1,7 @@
 import { clearNeedsYou } from "../browser/browser.attention.ts";
 import { setControl } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
+import { noteOwnerUse } from "../browser/browser.owner.ts";
 import { reap } from "../browser/browser.reap.ts";
 import { readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";
@@ -105,6 +106,7 @@ export function createControlHub(send: Send, sockets: Iterable<TermWs>, o: Contr
       const rec = await setControl(id, take ? "owner" : "agent", `${DASHBOARD}:${ws.data.by}`);
       if (!rec) return refuse(ws, id, STATUS.notFound, `no browser session ${id}`);
       cancelHandBack(id);
+      if (take) noteOwnerUse(rec);
       if (take) owners.set(id, (owners.get(id) ?? new Set()).add(ws));
       else (owners.delete(id), clearNeedsYou(id)); // the owner dealt with what the agent needed them for
     } catch (err) {

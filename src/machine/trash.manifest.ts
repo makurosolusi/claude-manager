@@ -26,7 +26,7 @@ export interface ManifestEntry { root: TrashRoot; rel: string; bytes: number }
  * while pending, an entry counts as moved only if its file exists under files/. `done` lists only what moved.
  * Entries stay `unknown` until checkEntry passes them, since the file is trusted no further than its shape.
  */
-export interface Manifest { item: TrashItemId;createdAt: string; status?: "pending" | "done"; moved?: number; entries: unknown[] }
+export interface Manifest { item: TrashItemId; createdAt: string; status?: "pending" | "done"; moved?: number; entries: unknown[] }
 
 export const trashDir = () => join(appDir(), "trash");
 export const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -76,7 +76,7 @@ export async function writeManifest(dir: string, m: Manifest): Promise<void> {
   }
 }
 
-export interface BatchInfo { id: string; dir: string; item: TrashItemId;m: Manifest | null; createdMs: number }
+export interface BatchInfo { id: string; dir: string; item: TrashItemId; m: Manifest | null; createdMs: number }
 
 /** Batch dirs, newest first; one that vanishes while being read is skipped. */
 export async function batches(): Promise<BatchInfo[]> {

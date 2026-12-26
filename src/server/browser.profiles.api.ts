@@ -1,4 +1,4 @@
-import { historySessions, recentPages } from "../browser/browser.history.ts";
+import { historyReaches, historySessions, recentPages } from "../browser/browser.history.ts";
 import { OWNER_AGENT } from "../browser/browser.owner.ts";
 import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { listProfiles, noteProfile, type ProfileInfo } from "../browser/browser.profiles.ts";
@@ -26,7 +26,7 @@ export interface ProfileView extends ProfileInfo {
   lastBy: { by: string | null; agent: string } | null;
   /** The app's own profile (the Workspace video panel): never a leftover, and not moved by the trash route. */
   own: boolean;
-  /** The owner opened a recorded session on it, so it may hold a login we were not told of. Unreadable history: true. */
+  /** The owner drove it, or we cannot know (older than history holds, or unreadable): it may hold a login. */
   ownerUsed: boolean;
 }
 
@@ -71,8 +71,12 @@ export async function profilesResponse(): Promise<Response> {
   const profiles = listProfiles();
   measureStale(profiles.map((p) => p.name));
   const used = await usageByProfile();
-  const unknown: Usage = { ...UNUSED, ownerUsed: true };
-  return Response.json({ profiles: profiles.map((p): ProfileView => ({ ...view(p), ...(used ? used.get(p.name) ?? UNUSED : unknown), own: p.name === VIDEO_PROFILE })) });
+  const views = profiles.map((p): ProfileView => {
+    const u = used?.get(p.name) ?? UNUSED;
+    const ownerUsed = !used || u.ownerUsed || !!p.ownerUsedAt || !historyReaches(p.createdAt);
+    return { ...view(p), ...u, ownerUsed, own: p.name === VIDEO_PROFILE };
+  });
+  return Response.json({ profiles: views });
 }
 
 /** Targets are host+path as History lists them; privacy mode changes neither, and pictures stay behind the thumbs route. */

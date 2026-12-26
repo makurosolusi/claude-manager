@@ -38,7 +38,7 @@ export async function underLock<T>(fn: () => Promise<T>, wait = false): Promise<
 const strip = ({ root, rel, bytes }: ManifestEntry): ManifestEntry => ({ root, rel, bytes });
 
 /** EXDEV: moves everything back, then answers 409. Anything that can't go back stays restorable in the pending batch. */
-async function rollBack(item: TrashItemId,batch: string, dir: string, moved: MoveEntry[], rename: RenameFn): Promise<never> {
+async function rollBack(item: TrashItemId, batch: string, dir: string, moved: MoveEntry[], rename: RenameFn): Promise<never> {
   const stuck: string[] = [];
   for (const m of [...moved].reverse()) {
     await rename(join(dir, "files", m.root, m.rel), m.abs).catch((err: unknown) => void stuck.push(`${m.root}/${m.rel}: ${code(err) ?? msg(err)}`));
@@ -56,7 +56,7 @@ async function rollBack(item: TrashItemId,batch: string, dir: string, moved: Mov
  * leaves a moved file that restore can't find. EXDEV moves everything back and answers 409; any other failure of one
  * entry skips it (ENOENT counts as `gone`), logged as one line per batch. Call under `underLock`.
  */
-export async function moveToTrash(item: TrashItemId,entries: MoveEntry[], now: Date, rename: RenameFn = fsRename): Promise<MoveResult> {
+export async function moveToTrash(item: TrashItemId, entries: MoveEntry[], now: Date, rename: RenameFn = fsRename): Promise<MoveResult> {
   const batch = `${now.toISOString().replace(/[:.]/g, "-")}-${item}-${randomBytes(4).toString("hex")}`;
   const dir = join(trashDir(), batch);
   await mkdir(dir, { recursive: true, mode: DIR_MODE });

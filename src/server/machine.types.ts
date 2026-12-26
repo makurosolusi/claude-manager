@@ -40,7 +40,7 @@ export interface CleanupPreview { planId: string; item: CleanupId; olderThanDays
 /** POST /api/machine/cleanup/run answer: what moved to the trash and what was skipped (`partialReason` as in the preview). */
 export interface CleanupResult { batch: string; moved: number; bytes: number; skipped: { reason: string; count: number }[]; partialReason: string | null }
 /** One trash batch; `attention` set = it needs a person (never auto-purged) and Restore walks its files. */
-export interface TrashBatch { id: string; item: TrashItemId;createdAt: string; expiresAt: string; count: number; bytes: number; restorable: boolean; attention?: string }
+export interface TrashBatch { id: string; item: TrashItemId; createdAt: string; expiresAt: string; count: number; bytes: number; restorable: boolean; attention?: string }
 /** GET /api/machine/trash. */
 export interface TrashView { batches: TrashBatch[]; totalBytes: number; retentionDays: number }
 /** POST /api/machine/trash/restore: the trash afterwards plus how many went back, stayed, and why. */

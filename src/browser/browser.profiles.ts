@@ -10,6 +10,8 @@ export interface ProfileInfo {
   createdAt: string;
   lastLoginAt: string | null;
   lastUsedAt: string | null;
+  /** When the owner last opened or took over a browser on the profile itself; never cleared. */
+  ownerUsedAt?: string | null;
   /** Owner id of the live session holding the profile exclusively, else null. */
   heldBy: string | null;
   /** Size on disk at the last background measurement; null when not measured yet. */
@@ -24,7 +26,7 @@ export interface AcquiredProfile {
   release(): Promise<void>;
 }
 
-interface StoredProfile { note: string; createdAt: string; lastLoginAt: string | null; lastUsedAt: string | null; heldBy: string | null }
+interface StoredProfile { note: string; createdAt: string; lastLoginAt: string | null; lastUsedAt: string | null; heldBy: string | null; ownerUsedAt: string | null }
 interface StoredClone { profile: string; ownerId: string; at: number; reserved?: boolean }
 interface Store { profiles: Record<string, StoredProfile>; clones: Record<string, StoredClone> }
 
@@ -105,13 +107,18 @@ export function writeStore(s: Store): void {
 }
 
 const now = () => new Date().toISOString();
-const fresh = (): StoredProfile => ({ note: "", createdAt: now(), lastLoginAt: null, lastUsedAt: null, heldBy: null });
+/** A folder without an entry is as old as the folder, not as new as this call. */
+const born = (name: string): string => {
+  const dir = join(profilesDir(), name);
+  return existsSync(dir) ? statSync(dir).birthtime.toISOString() : now();
+};
+const fresh = (name: string): StoredProfile => ({ note: "", createdAt: born(name), lastLoginAt: null, lastUsedAt: null, heldBy: null, ownerUsedAt: null });
 /** Held by someone else who is live; the acquirer's own id means the earlier session with that id is gone, so free. */
 const isHeld = (p: StoredProfile | undefined, me?: string): boolean => !!p?.heldBy && p.heldBy !== me && holderLive(p.heldBy);
 const liveClonesOf = (s: Store, name: string) => Object.values(s.clones).filter((c) => c.profile === name && (c.reserved || holderLive(c.ownerId)));
 /** A live session holds the profile or one of its copies. */
 export const inUse = (s: Store, name: string): boolean => isHeld(s.profiles[name]) || liveClonesOf(s, name).length > 0;
-const info = (name: string, p: StoredProfile, sizes = profileSizes()): ProfileInfo => ({ name, note: p.note, createdAt: p.createdAt, lastLoginAt: p.lastLoginAt, lastUsedAt: p.lastUsedAt, heldBy: p.heldBy, bytes: sizes.get(name) ?? null });
+const info = (name: string, p: StoredProfile, sizes = profileSizes()): ProfileInfo => ({ name, note: p.note, createdAt: p.createdAt, lastLoginAt: p.lastLoginAt, lastUsedAt: p.lastUsedAt, heldBy: p.heldBy, ownerUsedAt: p.ownerUsedAt ?? null, bytes: sizes.get(name) ?? null });
 
 /** A trashed profile carries its metadata in this file (Chrome ignores it), so a restore from anywhere brings it back. */
 export const META_FILE = ".cm-profile.json";
@@ -123,7 +130,7 @@ function travelled(name: string): StoredProfile | null {
   try {
     const m = JSON.parse(readFileSync(file, "utf8")) as Partial<StoredProfile>;
     const at = (v: unknown) => (typeof v === "string" ? v : null);
-    return { note: typeof m.note === "string" ? m.note : "", createdAt: at(m.createdAt) ?? now(), lastLoginAt: at(m.lastLoginAt), lastUsedAt: at(m.lastUsedAt), heldBy: null };
+    return { note: typeof m.note === "string" ? m.note : "", createdAt: at(m.createdAt) ?? born(name), lastLoginAt: at(m.lastLoginAt), lastUsedAt: at(m.lastUsedAt), heldBy: null, ownerUsedAt: at(m.ownerUsedAt) };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`browser: ${file} is not readable, its note and times are lost: ${(e as Error).message}`);
     return null;
@@ -135,7 +142,7 @@ export function readBack(names: readonly string[]): void {
   const found = names.filter((n) => existsSync(metaPath(n)));
   if (!found.length) return;
   const s = readStore();
-  for (const n of found) s.profiles[n] ??= travelled(n) ?? fresh();
+  for (const n of found) s.profiles[n] ??= travelled(n) ?? fresh(n);
   writeStore(s);
   for (const n of found) rmSync(metaPath(n), { force: true });
 }
@@ -174,7 +181,7 @@ export async function acquireProfile(name: string, ownerId: string): Promise<Acq
   const step1 = await withProfilesLock((): AcquiredProfile | string => {
     readBack([name]);
     const s = readStore();
-    const p = (s.profiles[name] ??= fresh());
+    const p = (s.profiles[name] ??= fresh(name));
     p.lastUsedAt = now();
     mkdirSync(dir, { recursive: true });
     if (!isHeld(p, ownerId)) {
@@ -229,7 +236,7 @@ export function listProfiles(): ProfileInfo[] {
   const s = readStore();
   const sizes = profileSizes();
   return [...new Set([...Object.keys(s.profiles), ...dirs])].sort().map((n) => {
-    const p = s.profiles[n] ?? travelled(n) ?? fresh();
+    const p = s.profiles[n] ?? travelled(n) ?? fresh(n);
     return info(n, { ...p, heldBy: isHeld(p) ? p.heldBy : null }, sizes);
   });
 }
@@ -240,13 +247,21 @@ export const noteProfile = async (name: string, patch: { note?: string; lastLogi
   return withProfilesLock(() => {
     readBack([name]);
     const s = readStore();
-    const p = (s.profiles[name] ??= fresh());
+    const p = (s.profiles[name] ??= fresh(name));
     if (patch.note !== undefined) p.note = patch.note;
     if (patch.lastLoginAt !== undefined) p.lastLoginAt = patch.lastLoginAt;
     writeStore(s);
     return info(name, p);
   });
 };
+
+/** Records that the owner drove a browser on this profile: he may have logged in by hand. */
+export const markOwnerUsed = (name: string): Promise<void> => withProfilesLock(() => {
+  readBack([name]);
+  const s = readStore();
+  (s.profiles[name] ??= fresh(name)).ownerUsedAt = now();
+  writeStore(s);
+});
 
 /**
  * Reap tick: delete clones whose owner is not a live session and free exclusive holds of dead owners.

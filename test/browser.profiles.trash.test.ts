@@ -2,8 +2,8 @@ import { afterEach, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { appendLedger, type LedgerRow } from "../src/browser/browser.ledger.ts";
-import { browserDir, historySessionDir, profileDir } from "../src/browser/browser.paths.ts";
-import { acquireProfile, listProfiles, META_FILE, noteProfile, setHolderCheck } from "../src/browser/browser.profiles.ts";
+import { browserDir, historySessionDir, profileDir, profilesFile } from "../src/browser/browser.paths.ts";
+import { acquireProfile, listProfiles, markOwnerUsed, META_FILE, noteProfile, setHolderCheck } from "../src/browser/browser.profiles.ts";
 import { measureStale, profileSizes, SIZE_MAX_AGE_MS, sizesSettled } from "../src/browser/browser.profiles.size.ts";
 import { PANEL_PROFILE, PROFILE_IN_USE, restoreProfiles, trashProfiles } from "../src/browser/browser.profiles.trash.ts";
 import { listHistory, recentPages } from "../src/browser/browser.history.ts";
@@ -184,6 +184,36 @@ test("unreadable history marks every profile as used by the owner", async () => 
   } finally {
     warn.mockRestore();
   }
+});
+
+const ownerUsed = async (name: string) => (await get("/api/browser/profiles")).profiles.find((p: any) => p.name === name).ownerUsed as boolean;
+/** profiles.json as written before ownerUsedAt existed. */
+function oldStore(name: string, createdAt: string) {
+  const entry = { note: "", createdAt, lastLoginAt: null, lastUsedAt: null, heldBy: null };
+  writeFileSync(profilesFile(), JSON.stringify({ profiles: { [name]: entry }, clones: {} }));
+}
+const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
+
+test("the owner's use sticks without any history, also through the trash and back", async () => {
+  seed("work");
+  expect(await ownerUsed("work")).toBe(false);
+  await markOwnerUsed("work");
+  const at = byName("work")!.ownerUsedAt!;
+  expect(at).toBeString();
+  expect(await ownerUsed("work")).toBe(true);
+  const { batch } = await trashProfiles(["work"]);
+  await restoreProfiles(batch);
+  expect(byName("work")?.ownerUsedAt).toBe(at);
+  expect(await ownerUsed("work")).toBe(true);
+});
+
+test("an old profiles.json works: young is unused, older than history holds is unknown and so used", async () => {
+  seed("work");
+  oldStore("work", daysAgo(29));
+  expect(byName("work")?.ownerUsedAt).toBeNull();
+  expect(await ownerUsed("work")).toBe(false);
+  oldStore("work", daysAgo(31));
+  expect(await ownerUsed("work")).toBe(true);
 });
 
 test("a changed ledger is seen on the next call", async () => {

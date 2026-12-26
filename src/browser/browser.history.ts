@@ -197,6 +197,9 @@ export function retentionDays(): number {
   }
 }
 
+/** False when history of that time may already be purged (or the time is unreadable). */
+export const historyReaches = (iso: string, now = Date.now()): boolean => Date.parse(iso) >= now - retentionDays() * DAY_MS;
+
 /** Removes the history of sessions whose last write is older than `days` and that are not live; returns how many. */
 export async function purgeHistory(live: ReadonlySet<string>, now: number, days = retentionDays()): Promise<number> {
   let removed = 0;
