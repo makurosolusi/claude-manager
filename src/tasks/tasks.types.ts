@@ -121,6 +121,8 @@ export interface TaskRun {
   startedAt: number;
   endedAt: number | null;
   tokens: number | null;
+  /** When a resume last opened this run after it had ended; null or absent when never. */
+  resumedAt?: number | null;
 }
 
 /** One append-only history row. `by` = `host`, `manager:<id8>`, `brain` or `owner:<deviceId|loopback>`. A bounce is a status row with why = BOUNCE_WHY. */

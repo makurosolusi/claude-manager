@@ -236,7 +236,7 @@ export async function syncRuns(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" |
       const known = runRow(s.db, m.id, runKey);
       if (known?.endedAt != null && LIVE.has(w.status)) { // a resume (SendMessage) of an ended run, §18.12
         upsertRun(s.db, { managerId: m.id, runKey, taskId: known.taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status,
-          link: "explicit", rid: w.agentId ? ridOf(w.agentId) : null, startedAt: s.now() });
+          link: "explicit", rid: w.agentId ? ridOf(w.agentId) : null, startedAt: s.now(), resumedAt: s.now() });
         await rememberDone(s, known.taskId, () => fire(s, known.taskId, { kind: "launch", runKey, role: w.type }, "host"));
       } else if (!known && (LIVE.has(w.status) || Date.parse(w.startedAt) >= s.since)) {
         await launch(s, m, scope, w, runKey);
@@ -247,7 +247,12 @@ export async function syncRuns(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" |
     }
     await track(s, run, w);
   }
-  for (const run of open.values()) await endFromRecord(s, run, recordOf(s, m.id, run.rid), false, s.now(), null);
+  for (const run of open.values()) {
+    const rec = recordOf(s, m.id, run.rid);
+    // A report from before the resume says nothing about the follow-up.
+    const current = rec && (run.resumedAt == null || Date.parse(rec.at) > run.resumedAt) ? rec : null;
+    await endFromRecord(s, run, current, false, s.now(), null);
+  }
 }
 
 /** Open runs of managers the registry no longer has: stopped, and their tasks blocked with "manager removed" (§18.7). */

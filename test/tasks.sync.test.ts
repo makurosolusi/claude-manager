@@ -11,7 +11,8 @@ import { taskAnalytics } from "../src/tasks/tasks.analytics.ts";
 import { gitCheck } from "../src/tasks/tasks.git.ts";
 import { REVIEW_CHECK_MS, REVIEW_STUCK_MS, syncReview, type SyncCtx } from "../src/tasks/tasks.sync.ts";
 import { STUCK_WHY } from "../src/tasks/tasks.types.ts";
-import { getTask, listHistory, listTasks, runsOf, upsertTask } from "../src/tasks/tasks.store.ts";
+import { getTask, listHistory, listTasks, runsOf, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
+import { openTasksDb, TASKS_SCHEMA_VERSION } from "../src/tasks/tasks.db.ts";
 import type { Database } from "bun:sqlite";
 import { writeRecord } from "../src/verify/verify.store.ts";
 import { callLine, fakeReg, MID, record, resultLine, tempRepo, usageLine, worker } from "./tasks.fixture.ts";
@@ -116,7 +117,22 @@ describe("worker runs", () => {
     await again.tick();
     expect(listTasks(again.db, { q: "alpha" }).items[0]).toMatchObject({ status: "review" });
     expect(listTasks(again.db, { q: "bravo" }).items[0]).toMatchObject({ status: "blocked", why: "worker lost (host restart)" });
+    expect(runsOf(again.db, listTasks(again.db, { q: "alpha" }).items[0]!.id)[0]).toMatchObject({ resumedAt: null, outcome: "unverified" });
     again.dispose();
+  });
+
+  test("a tasks.db without task_runs.resumed_at keeps its rows and gets the column, also when opened twice", () => {
+    const path = join(tmp(), "tasks.db");
+    const old = openTasksDb(path);
+    const { task } = upsertTask(old, { project: "-tmp-proj", cwd: "/tmp/proj", title: "kept", source: "owner" }, "host", 1);
+    upsertRun(old, { managerId: MID, runKey: "r1", taskId: task.id, agentId: null, name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: 1 });
+    old.run("ALTER TABLE task_runs DROP COLUMN resumed_at");
+    old.close();
+    openTasksDb(path).close();
+    const db = openTasksDb(path);
+    expect(runsOf(db, task.id)).toMatchObject([{ runKey: "r1", resumedAt: null }]);
+    expect(db.query<{ user_version: number }, []>("PRAGMA user_version").get()!.user_version).toBe(TASKS_SCHEMA_VERSION);
+    db.close();
   });
 
   test("pending token sums run one per tick and survive a host restart", async () => {

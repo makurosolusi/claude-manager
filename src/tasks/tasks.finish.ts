@@ -122,8 +122,9 @@ const settled = (f: Facts): boolean => allRuns(f).length > 0 && !f.steps.some((x
 /** Nothing stands against closing it now, once it is proven. */
 const mayClose = (f: Facts, now: number): boolean => !f.held && !f.unread && settled(f) && now - f.takenBackAt >= FINISH_QUIET_MS;
 
-/** The board says it is over, proven or not. */
-const looksDone = (f: Facts): boolean => !f.steps.some((x) => isOpen(x.status)) && (doneSteps(f).length > 0 || f.t.status === "review") && redone(f);
+/** The board says it is over, proven or not. A step in review is the manager's to check, unless it is parked on him. */
+const looksDone = (f: Facts): boolean => f.steps.every((x) => !isOpen(x.status) || (x.status === "review" && x.assigneeName !== "owner"))
+  && (doneSteps(f).length > 0 || f.t.status === "review") && redone(f);
 
 /** The run that ended last came back with a finished report. */
 const endedWell = (runs: readonly TaskRun[]): boolean => {
