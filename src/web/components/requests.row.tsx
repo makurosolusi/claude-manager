@@ -1,4 +1,4 @@
-import { useId } from "react";
+import { createContext, useContext, useId } from "react";
 import { CalendarClock, CircleAlert, CircleCheck, CircleSlash, Eye, Hourglass, Loader, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
@@ -6,7 +6,9 @@ import { RequestActions, type Notice } from "@/components/requests.actions.tsx";
 import { RequestDetails } from "@/components/requests.details.tsx";
 import { SmartRow } from "@/components/smart.row.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
-import { sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
+import { mainAction, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
+import { taskVerdict } from "@/lib/tasks.verdict.ts";
+import type { Task } from "../../tasks/tasks.types.ts";
 import { askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
 import { etaText, rowName } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -34,6 +36,16 @@ const SENTENCE: Record<Sentence, [ToneKey, LucideIcon]> = {
   kept: ["neutral", CalendarClock], done: ["success", CircleCheck], cancelled: ["neutral", CircleSlash],
 };
 
+/** The button for a request nobody was told about, where the page can tell there is one to offer. */
+export const StartManager = createContext<((row: RequestRow) => { label: string; href: string } | undefined) | undefined>(undefined);
+
+/** "Nobody was told", in the Tasks page's words; null when someone has the request or it is not waiting. */
+function nobodyText(row: RequestRow, kind: Sentence, now: number): string | null {
+  if (kind !== "turn" || row.id === null || row.managerId !== null || (row.status !== "todo" && row.status !== "in_progress")) return null;
+  const task = { status: row.status, managerId: null, project: "", updatedAt: row.updatedAt } as Task;
+  return taskVerdict({ task, history: [], runs: [] }, undefined, now).title;
+}
+
 /** One request; its details open directly under it. A message not filed yet has none. */
 export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: RowContext }) {
   const t = REQUEST_WORDS();
@@ -47,22 +59,30 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
   const still = stillOf(row, ctx.now);
   const left = row.state === "working" ? etaText(ctx.journeys?.find((j) => j.requestId === row.id)?.eta ?? null) : null;
   const onAsk = ctx.askFor ? ctx.askFor(row) : ctx.onAsk;
+  const nobody = nobodyText(row, kind, ctx.now);
+  const startFor = useContext(StartManager);
+  const start = nobody ? startFor?.(row) : undefined;
+  const main = mainAction(row, ctx.now);
+  // A still-time that only repeats the age in "Asked … ago" stays in the label and title.
+  const twice = still?.kind === "still" && spanText(still.ms) === spanText(ctx.now - row.askedAt);
   return (
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
       <SmartRow
         name={name}
         sub={row.place?.name}
-        sentence={{ text: taskText(sentenceText(row, kind), ctx.hidePaths), tone, Icon }}
+        sentence={nobody ? { text: nobody, tone: "warning", Icon: CircleAlert } : { text: taskText(sentenceText(row, kind), ctx.hidePaths), tone, Icon }}
         still={still && {
-          at: still.since, full: fullDate(still.since),
+          at: still.since, full: twice ? `${t.stillFor(spanText(still.ms))} · ${fullDate(still.since)}` : fullDate(still.since),
           ...(still.kind === "took"
             ? { text: t.took(spanText(still.ms)), label: t.tookLabel(spanText(still.ms)), tone: "neutral" as const }
-            : { text: spanText(still.ms), label: t.stillFor(spanText(still.ms)), tone: still.tone }),
+            : { text: twice ? "" : spanText(still.ms), label: t.stillFor(spanText(still.ms)), tone: still.tone }),
         }}
         progress={row.total > 1 ? { done: row.done, total: row.total, text: left ? `${t.stepsOf(row.done, row.total)} · ${left}` : t.stepsOf(row.done, row.total) } : undefined}
         asked={{ at: row.askedAt, text: askedText(row.askedAt, ctx.now), full: fullDate(row.askedAt) }}
         toggle={filed ? { expanded: opened, controls: detailsId, onClick: () => ctx.onOpenRow(opened ? null : at) } : undefined}
-        actions={filed && ctx.tell && <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} />}
+        // A row with nothing to press keeps the same room, so the time columns line up.
+        actions={ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} start={start} /> : <span />)}
+        lone={filed && !!ctx.tell && !onAsk && !start && (main === null || main === "answer")}
       />
       {filed && (
         <div id={detailsId} hidden={!opened} className="min-w-0 rounded-md border">

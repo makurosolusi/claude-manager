@@ -4,7 +4,7 @@ import type { RequestRow } from "../../tasks/requests.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { AskButton, CardActions, TAP, TAP_ROW, type CardMenuItem } from "@/components/card.actions.tsx";
 import { inputClass } from "@/components/requests.input.ts";
-import { Button } from "@/components/ui/button.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { atNine, atNineOn, decide, doFirst, type Act, type Outcome } from "@/lib/requests.act.ts";
@@ -106,7 +106,7 @@ function DateForm({ pick, onBack }: { pick: (until: number) => void; onBack: () 
 const keepFocus = (e: { currentTarget: Element }) => e.currentTarget.closest?.("li")?.querySelector?.<HTMLElement>("[aria-expanded]")?.focus();
 
 /** The row's one line of actions. It sits beside the row's toggle, never inside it, so a click neither opens nor closes the row. */
-export function RequestActions({ name, now, ...run }: Run & { name: string; now: number }) {
+export function RequestActions({ name, now, start, ...run }: Run & { name: string; now: number; /** A way out for a request nobody was told about. */ start?: { label: string; href: string } }) {
   const t = REQUEST_WORDS();
   const [dating, setDating] = useState(false);
   const { row, onAsk } = run;
@@ -132,7 +132,7 @@ export function RequestActions({ name, now, ...run }: Run & { name: string; now:
   if (dating) return <DateForm pick={(until) => { setDating(false); go("later", until); }} onBack={() => setDating(false)} />;
   return (
     <CardActions
-      main={main && (
+      main={!main ? start && <a href={start.href} className={buttonVariants({ size: "xs", variant: "outline" })} aria-label={t.actOn(start.label, name)}>{start.label}</a> : (
         <>
           {button(main.label, main.click, "outline")}
           {/* "Not right yet" stands beside "Done" only where the row is wide enough for both. */}

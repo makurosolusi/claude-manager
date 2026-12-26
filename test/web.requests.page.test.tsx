@@ -12,7 +12,9 @@ import type { RequestRow, RequestsPage as Page } from "../src/tasks/requests.typ
 import { RequestsScreen } from "../src/web/components/requests.screen.tsx";
 import { requestsShown, requestsToggleHref } from "../src/web/components/requests.toggle.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
-import { requestHref, requestsTimelineHref } from "../src/web/pages/requests.page.tsx";
+import { requestHref, requestStart, requestsTimelineHref } from "../src/web/pages/requests.page.tsx";
+import { StartManager } from "../src/web/components/requests.row.tsx";
+import type { ManagerRow } from "../src/server/managers.types.ts";
 import { hashHref, parseHash } from "../src/web/lib/hash.route.ts";
 import { ALL_PROJECTS, dayOf, patchRequests, readPageOne, requestsState, resetRequests, takePage } from "../src/web/lib/requests.store.ts";
 import { closeHref } from "../src/web/lib/tasks.route.ts";
@@ -68,6 +70,57 @@ describe("every project", () => {
     const html = renderToStaticMarkup(createElement(RequestsScreen, { project: ALL_PROJECTS, readOnly: false, askHref: () => undefined, params: params("#/requests"), viewHref }));
     expect(html).toContain("Try again");
     expect(html).not.toContain("No requests yet");
+  });
+});
+
+describe("a row on the page", () => {
+  const HOUR = 3_600_000;
+  const roots = [{ id: "r1", name: "shop", path_display: "~/shop" }];
+  const place = { root: "~/shop", name: "shop" };
+  const turn = (over: Partial<RequestRow> = {}) => row({ state: "next", status: "todo", managerId: null, place, askedAt: NOW - 2 * HOUR, movedAt: NOW - 2 * HOUR, ...over });
+  const view = (rows: RequestRow[]) => {
+    takePage(ALL_PROJECTS, page(rows), today);
+    return renderToStaticMarkup(createElement(RequestsView, { project: ALL_PROJECTS, hidePaths: true, readOnly: false }));
+  };
+  const chat = (over: Partial<ManagerRow> = {}) => ({ id: "m9", projectKey: "-p", status: "idle", ...over }) as ManagerRow;
+
+  test("a request nobody was told about says so; one that has a manager waits its turn", () => {
+    expect(view([turn()])).toContain("Nobody was told about this yet");
+    resetRequests();
+    expect(view([turn({ managerId: "m1" })])).toContain("Waiting its turn");
+  });
+
+  test("Start a manager is offered only while the list was read and no manager is live", () => {
+    expect(requestStart(turn(), [], roots)).toEqual({ label: "Start a manager", href: "#/workspace?root=r1" });
+    expect(requestStart(turn(), [chat({ status: "exited" })], roots)?.label).toBe("Start a manager");
+    expect(requestStart(turn(), [chat()], roots)).toBeUndefined();
+    expect(requestStart(turn(), undefined, roots)).toBeUndefined();
+    expect(requestStart(turn(), [], [])).toBeUndefined();
+  });
+
+  test("the offer stands on the row", () => {
+    takePage(ALL_PROJECTS, page([turn()]), today);
+    const html = renderToStaticMarkup(createElement(StartManager, { value: (r: RequestRow) => requestStart(r, [], roots) }, createElement(RequestsView, { project: ALL_PROJECTS, hidePaths: true, readOnly: false })));
+    expect(html).toContain('href="#/workspace?root=r1"');
+    expect(html).toContain(">Start a manager</a>");
+  });
+
+  test("the time it has not moved shows only when it differs from the age", () => {
+    const same = view([turn({ state: "stuck", managerId: "m1" })]);
+    expect(same).not.toContain('<span aria-hidden="true">2 h</span>');
+    expect(same).toContain(">No movement for 2 h</span>");
+    expect(same).toContain('title="No movement for 2 h · ');
+    resetRequests();
+    expect(view([turn({ state: "stuck", movedAt: NOW - HOUR })])).toContain('<span aria-hidden="true">1 h</span>');
+  });
+
+  test("a message not filed yet keeps the room of the actions, and a lone menu takes no line on a phone", () => {
+    const unfiled = view([turn({ id: null, key: "M:1", status: null, state: "received" })]);
+    expect(unfiled).toContain("@[54rem]:w-44");
+    resetRequests();
+    expect(view([turn()])).toContain("max-sm:not-has-[form]:absolute");
+    resetRequests();
+    expect(view([turn({ state: "stuck" })])).not.toContain("max-sm:not-has-[form]:absolute");
   });
 });
 
