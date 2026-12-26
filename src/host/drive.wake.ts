@@ -3,7 +3,9 @@ import { autopilotOn, driveOn, recordAutopilot } from "../policy/autopilot.recor
 import { DRIVE_GAP_MIN, driveDecision, driveWakeText, emptyDriveState, nextGapMs, OWNER_ASSIGNEE, stoppedExit, taskSig, type DriveInput, type DriveState, type DriveTask } from "./drive.rules.ts";
 import type { ManagerRecord } from "./host.types.ts";
 import { projectRootOf } from "./pins.ts";
+import { OWNER_REQUEST } from "../board/requests.host.ts";
 import { heldSql } from "../tasks/tasks.decide.ts";
+import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import type { WakeDeps } from "./autopilot.wake.ts";
 import type { WaitingOn } from "./waiting.on.ts";
 
@@ -18,15 +20,26 @@ const msg = (err: unknown) => (err instanceof Error ? err.message : String(err))
 
 interface Row { id: number; ext_id: string | null; title: string; status: string; priority: number; updated_at: number; assignee_name: string | null }
 
-/** The manager's tasks Drive may push, most urgent first: todo or in progress, not parked on the owner (`tasks_manager` index). */
+const taskOf = (r: Row): DriveTask => ({ id: r.id, extId: r.ext_id, title: r.title, status: r.status, priority: r.priority, updatedAt: r.updated_at, assignee: r.assignee_name });
+
+/**
+ * The manager's tasks Drive may push, most urgent first: todo or in progress, then the owner's finished requests it has not closed
+ * (`tasks_manager` index). Left out: parked on the owner, or an open question to him about the task or its request.
+ */
 export function drivableTasks(db: Database, managerId: string): DriveTask[] {
-  const rows = db.query<Row, [string, string]>(
+  const select = (where: string) => db.query<Row, [string, string]>(
     `SELECT id, ext_id, title, status, priority, updated_at, assignee_name FROM tasks
-     WHERE manager_id = ? AND status IN ('todo','in_progress') AND COALESCE(assignee_name, '') <> ?
-     AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = tasks.parent_id AND (p.status = 'cancelled' OR ${heldSql("p")}))
+     WHERE manager_id = ? AND COALESCE(assignee_name, '') <> ? AND ${where}
      ORDER BY priority ASC, updated_at DESC LIMIT ${DRIVABLE_LIMIT}`,
-  ).all(managerId, OWNER_ASSIGNEE);
-  return rows.map((r) => ({ id: r.id, extId: r.ext_id, title: r.title, status: r.status, priority: r.priority, updatedAt: r.updated_at, assignee: r.assignee_name }));
+  ).all(managerId, OWNER_ASSIGNEE).map(taskOf);
+  const asked = (ids: string) => `EXISTS (SELECT 1 FROM owner_questions q WHERE q.state = 'open' AND q.task_id IN (${ids}))`;
+  const open = select(`status IN ('todo','in_progress') AND NOT ${asked("tasks.id, tasks.parent_id")}
+     AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = tasks.parent_id AND (p.status = 'cancelled' OR ${heldSql("p")}))`);
+  const family = "SELECT c.id FROM tasks c WHERE c.id = tasks.id OR c.parent_id = tasks.id";
+  const finished = select(`status = 'review' AND ${OWNER_REQUEST} AND NOT ${heldSql("tasks")} AND NOT ${asked(family)}
+     AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = tasks.id AND c.status IN (${OPEN_STATUSES.map((x) => `'${x}'`).join(",")}))
+     AND NOT EXISTS (SELECT 1 FROM task_runs r WHERE r.ended_at IS NULL AND r.task_id IN (${family}))`);
+  return [...open, ...finished.map((t): DriveTask => ({ ...t, finished: true }))];
 }
 
 export interface DriveDeps extends WakeDeps {
