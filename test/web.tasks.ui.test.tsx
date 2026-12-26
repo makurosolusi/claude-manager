@@ -171,7 +171,8 @@ test("only a row the manager checks is quiet: info tone and an outline Done", ()
     return [/text-tone-(\w+)-fg/.exec(html)![1], /<button[^>]*data-variant="(\w+)"[^>]*>Done</.exec(html)![1]];
   };
   expect(look({})).toEqual(["info", "outline"]);
-  expect(look({ source: "owner" })).toEqual(["warning", "default"]);
+  expect(look({ source: "owner" })).toEqual(["info", "outline"]);
+  expect(look({ source: "owner", managerId: null })).toEqual(["warning", "default"]);
   expect(look({ updatedAt: NOW - REVIEW_STALE_MS - 1 })).toEqual(["warning", "default"]);
 });
 

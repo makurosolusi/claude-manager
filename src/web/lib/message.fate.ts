@@ -23,7 +23,8 @@ const SAY = words(
 function wordOf(state: FateState): string {
   if (state === "unfiled" || state === "next") return SAY().noted;
   if (state === "cancelled") return SAY().cancelled;
-  return state === "checking" ? REQUEST_WORDS().state.checking : journeyWord(state);
+  // Its chat is there to check it, so it is not put on the reader.
+  return state === "checking" ? REQUEST_WORDS().beingChecked : journeyWord(state);
 }
 
 /** `answering`: the turn that runs now is this message's. */

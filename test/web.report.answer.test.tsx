@@ -19,6 +19,8 @@ const parts: TopicPart[] = [{ topic, text: "Form done.", named: true }];
 const row = (status: RequestRow["status"], updatedAt = 1): RequestRow => ({
   key: "T:1", id: 1, managerId: "m1", chatOpen: true, title: "request number one", label: null, state: status === "review" ? "checking" : status === "done" ? "done" : "next",
   status, askedAt: 0, updatedAt, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
+  // The buttons under a report are his turn only: a result in review whose manager is gone.
+  ...(status === "review" && { yourCheck: true as const }),
 });
 const card = (r: RequestRow) => ({ row: r, runs: [], running: 0 }) as unknown as RequestCard;
 

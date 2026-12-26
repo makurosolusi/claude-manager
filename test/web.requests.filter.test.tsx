@@ -71,7 +71,7 @@ function serveOlder(pages: (RequestsPage | "fail")[]): string[] {
 }
 
 const load = () => takePage("/p", {
-  days: [day(0, [row(1, "working"), row(2, "done"), row(3, "checking", 0, { status: "review" })]), day(1, [row(4, "next", 1), row(5, "kept", 1)])],
+  days: [day(0, [row(1, "working"), row(2, "done"), row(3, "checking", 0, { status: "review", yourCheck: true })]), day(1, [row(4, "next", 1), row(5, "kept", 1)])],
   openEarlier: [row(5, "kept", 1), row(6, "waiting", 30), row(7, "paused", 30)],
   closed: { done: 40, cancelled: 0 }, next: null,
 }, today);
@@ -226,17 +226,18 @@ describe("older pages for done", () => {
 describe("needs checking, not being checked", () => {
   test("the words in both languages and in the day counts", () => {
     const fate = () => fateWord({ state: "checking", at: NOW }, NOW, false);
-    const review = (n: number) => row(n, "checking", 0, { status: "review" });
-    expect([stateWord(review(1)), fate()]).toEqual(["Needs checking", "Needs checking"]);
+    const review = (n: number) => row(n, "checking", 0, { status: "review", yourCheck: true });
+    // A message's line stands in a chat that is there to check it.
+    expect([stateWord(review(1)), fate()]).toEqual(["Needs checking", "Being checked"]);
     expect(dayCounts([review(1), row(2, "working")])).toEqual(["2 requests", "1 running", "1 needs checking"]);
     setCurrentLang("id");
-    expect([stateWord(review(1)), fate()]).toEqual(["Perlu diperiksa", "Perlu diperiksa"]);
+    expect([stateWord(review(1)), fate()]).toEqual(["Perlu diperiksa", "Sedang diperiksa"]);
     expect(dayCounts([review(1)])).toEqual(["1 permintaan", "1 perlu diperiksa"]);
   });
 
-  test("not in review it is the manager's turn: working, never to check", () => {
-    const his = row(1, "checking", 0, { status: "review" });
-    const theirs = row(2, "checking");
+  test("with a manager to check it: working, never to check", () => {
+    const his = row(1, "checking", 0, { status: "review", yourCheck: true });
+    const theirs = row(2, "checking", 0, { status: "review" });
     expect(stateWord(theirs)).toBe("Being checked");
     expect(dayCounts([theirs])).toEqual(["1 request", "1 running"]);
     expect([matches(theirs, "checking"), matches(theirs, "working"), matches(his, "checking")]).toEqual([false, true, true]);

@@ -173,7 +173,7 @@ test("a subtask opens in the same window with a way back", async () => {
 });
 
 test("while the manager checks, nothing is asked of him and the decisions wait under \"⋯\"; on his turn they are buttons", async () => {
-  // His own request in review is his to check; work the manager made is the manager's.
+  // With a manager it is the manager's to check; his own request whose manager is gone is his.
   const review = async (id: number) => ({ ...detail(id), task: task(id, { status: "review", assigneeName: "rafi", source: "manager" }) });
   let box = await mount(review);
   await click(LINK);
@@ -194,7 +194,7 @@ test("while the manager checks, nothing is asked of him and the decisions wait u
   flushSync(() => root!.unmount());
   await Bun.sleep(5);
   read.mockRestore();
-  box = await mount(async (id) => ({ ...detail(id), task: task(id, { status: "review", assigneeName: "rafi" }) }));
+  box = await mount(async (id) => ({ ...detail(id), task: task(id, { status: "review", assigneeName: "rafi", managerId: null }) }));
   await click(LINK);
   expect(box.textContent).toContain("Ready for your check");
   expect(box.textContent).not.toContain("Nothing you need to do.");
@@ -271,7 +271,7 @@ test("the window says what the row says, and asks nothing of him for work that i
     expect(windowSays("review").buttons.map((b) => b.act)).toEqual(["accept", "sendBack"]);
     expect(windowSays("review", true).title).toBe(lang === "en" ? "Ready for your check" : "Siap Anda periksa");
     expect(windowSays("review", true).quiet).toBeUndefined();
-    expect(windowSays("review", false, null, "owner")).toEqual(windowSays("review", true));
+    expect(windowSays("review", false, null, "owner")).toEqual(windowSays("review"));
     expect(rowSays("review", true)).toContain(lang === "en" ? "See if the result" : "Cek apakah hasilnya");
     // Blocked and not started keep the details' longer sentence: the same reason and name, neither says work runs.
     expect(rowSays("blocked", false, "No mail key")).toContain("No mail key");

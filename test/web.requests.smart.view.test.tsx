@@ -26,7 +26,7 @@ const row = (n: number, state: RequestState, over: Partial<RequestRow> = {}): Re
 });
 const load = (rows: RequestRow[]) => takePage("/p", { days: [{ day: today, rows, talks: [] }], next: null }, today);
 const all = () => [
-  row(1, "done"), row(2, "next"), row(3, "checking", { status: "review" }), row(4, "working"),
+  row(1, "done"), row(2, "next"), row(3, "checking", { status: "review", yourCheck: true }), row(4, "working"),
   row(5, "next", { movedAt: NOW - 4 * DAY }), row(6, "waiting"), row(7, "kept"),
 ];
 /** Three asked after all the others: they are the Newest, so the rest stand in their sections. */
@@ -265,7 +265,15 @@ describe("All done", () => {
     }) as unknown as typeof fetch;
     return posts;
   }
-  const review = (n: number) => row(n, "checking", { status: "review" });
+  const review = (n: number) => row(n, "checking", { status: "review", yourCheck: true });
+
+  test("is not offered for work the manager checks", () => {
+    load([row(1, "checking", { status: "review" }), ...justAsked()]);
+    expect(view()).not.toContain("All done");
+    flushSync(() => resetRequests());
+    load([review(1), ...justAsked()]);
+    expect(view()).toContain("All done");
+  });
 
   test("accepts each, says what failed, and one Undo takes back those accepted", async () => {
     load([review(1), review(2), review(3)]);

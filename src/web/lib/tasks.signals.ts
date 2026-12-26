@@ -62,8 +62,9 @@ export const elapsedMin = (t: Pick<TaskListItem, "startedAt">, now: number): num
 
 /** Who checks a task in review, as its details say it; only work that is not his request can be a missed merge. */
 function reviewSays(t: TaskListItem, now: number): { reason: string; quiet?: true } {
-  if (isOwnRequest(t)) return { reason: yourCheckText() };
-  if (mergeNotDetected(t, now)) return { reason: SAY().notSeen };
+  const own = isOwnRequest(t);
+  if (own && !t.managerId) return { reason: yourCheckText() };
+  if (!own && mergeNotDetected(t, now)) return { reason: SAY().notSeen };
   return { reason: checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), quiet: true };
 }
 

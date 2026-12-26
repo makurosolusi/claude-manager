@@ -14,7 +14,7 @@ import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts"
 const NOW = Date.parse("2026-12-20T12:00:00Z"); // test-only
 const picture = (n: number) => ({ key: String(n).repeat(64), mime: "image/png", uuid: `u${n}`, idx: 0 });
 const row = (over: Partial<RequestRow> = {}): RequestRow => ({
-  key: "T:1", id: 1, managerId: "m1", chatOpen: true, title: "Add login", label: null, state: "checking", status: "review",
+  key: "T:1", id: 1, managerId: "m1", chatOpen: true, title: "Add login", label: null, state: "checking", status: "review", yourCheck: true,
   askedAt: NOW, updatedAt: NOW, movedAt: NOW, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null, ...over,
 });
 const many = (n: number, total = n) => row({ pictures: { items: Array.from({ length: n }, (_, i) => picture(i + 1)), total } });
@@ -119,10 +119,9 @@ describe("the pictures on a row", () => {
 });
 
 describe("a timeline bar's state", () => {
-  test("says the manager is checking until the task is in review, in both languages", () => {
-    const bar = { state: "checking" as const, status: "in_progress" as const };
+  test("says finished work is being checked, in both languages", () => {
+    const bar = { state: "checking" as const };
     expect(barStateWord(bar)).toBe("Being checked");
-    expect(barStateWord({ ...bar, status: "review" })).toBe("Needs checking");
     setCurrentLang("id");
     expect(barStateWord(bar)).toBe("Sedang diperiksa");
   });
