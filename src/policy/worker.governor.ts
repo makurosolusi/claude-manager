@@ -84,7 +84,7 @@ const WHY_OPUS_RE = /^[ \t]*Why opus:[ \t]*\S.{13,}\S/m;
 export const OPUS_REASON = 'claude-manager: opus costs several times more. Leave the model out (sonnet), or add a line "Why opus: <reason>" to the brief.';
 
 /** While the token watch holds a project (supervise/token.state.ts), only these run on opus without a reason. */
-const SAVER_FREE_ROLES: ReadonlySet<unknown> = new Set(["architect", "reviewer"]);
+const SAVER_FREE_ROLES: ReadonlySet<unknown> = new Set(["architect", "reviewer", "critic"]);
 export const SAVER_REASON = 'claude-manager: this project used far more tokens than usual today. Leave the model out (sonnet), or add a line "Why opus: <reason>" to the brief.';
 
 /** True when the token watch holds `cwd` today. Fails open: a file we cannot read must never block a launch. */
