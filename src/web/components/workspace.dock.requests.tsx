@@ -22,8 +22,10 @@ import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useHeld } from "@/lib/held.use.ts";
 import { heldName, useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { Journey } from "../../board/journey.types.ts";
+import { words } from "../../lang/lang.ts";
 
 export const REQUESTS_POLL_MS = 30_000;
+const SAY = words({ unchecked: "Not checked yet" }, { unchecked: "Belum dicek" });
 
 /** The host says "work changed" when he sends a message, from any channel, and when one is filed or merged: read again then. */
 export function useReadOnWork(on: boolean, reload: () => Promise<void>): void {
@@ -138,8 +140,9 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
           ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} keys={keysOf(matched)} ctx={ctx} />)
           : s.days.filter((d) => !q || d.rows.length || d.talks.length).map((d) =><Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
         {/* A copy from before a reload calls no row working: that nothing matches is only known from a fresh read. */}
+        {filtered && matched.length === 0 && !older && restored && <p role="status" className="text-xs text-muted-foreground">{SAY().unchecked}</p>}
         {filtered && matched.length === 0 && !older && !restored && (
-          <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
+          <divclassName={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
             <p role="status" className="text-xs text-muted-foreground">{t.noMatch}</p>
             <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => chooseFilter(project, "all")}>{t.showAll}</Button>
           </div>

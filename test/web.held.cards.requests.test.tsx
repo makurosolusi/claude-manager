@@ -88,6 +88,7 @@ test("before the fresh read the picked filter never says that nothing matches", 
   expect(requestsState("p").days).toHaveLength(1);
   expect(after()).not.toContain(REQUEST_WORDS().noMatch);
   expect(after()).not.toContain(REQUEST_WORDS().loading);
+  expect(after()).toContain("Not checked yet"); // not an empty gap
 });
 
 test("a fresh read decides again: a card with nothing running any more is a tile, and stays one after the next reload", async () => {
