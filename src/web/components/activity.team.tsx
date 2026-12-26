@@ -66,7 +66,7 @@ function FullTeamStrip(p: TeamStripProps) {
   const showOutcome = !p.live && !!p.outcome && !!(p.summary || changes);
   if (!p.live && !showOutcome && !shown.length) return null;
   return (
-    <section aria-label={SAY().region}className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+    <section aria-label={SAY().region} className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
       <div className="flex min-w-0 items-center justify-between gap-x-2">
         {p.live && (
           <span className="flex min-w-0 items-center gap-2">
@@ -89,7 +89,7 @@ function FullTeamStrip(p: TeamStripProps) {
         </ul>
       )}
       {open && (
-        <ul id={listId} aria-label={SAY().everyone}className="flex max-h-60 flex-col gap-1.5 overflow-auto border-t pt-1.5">
+        <ul id={listId} aria-label={SAY().everyone} className="flex max-h-60 flex-col gap-1.5 overflow-auto border-t pt-1.5">
           {chips.map((c) => <li key={c.taskId}><WorkerPopover chip={c} row onOpenWorker={p.onOpenWorker} /></li>)}
         </ul>
       )}

@@ -36,11 +36,11 @@ const stopAfter = (quoted: string) => (/[.!?…]$/.test(quoted) ? "" : ".");
 
 export const SESSION_SAY = words(
   {
-    asked: (text: string) => `Asked: "${text}"${stopAfter(text)}`,finished: (ago: string) => `Claude finished its answer ${ago}.`, cut: "It stopped in the middle of a step.", working: "Still working.",
+    asked: (text: string) => `Asked: "${text}"${stopAfter(text)}`, finished:(ago: string) => `Claude finished its answer ${ago}.`, cut: "It stopped in the middle of a step.", working: "Still working.",
     done: (done: number, total: number) => `${done} of ${total} done`, questions: (n: number) => `${n} ${n === 1 ? "question" : "questions"} open`, openChat: "Open chat", loading: "Loading summary", empty: "Nothing has run in this chat yet.",
   },
   {
-    asked: (text) => `Diminta: "${text}"${stopAfter(text)}`,finished: (ago) => `Claude selesai menjawab ${ago}.`, cut: "Berhenti di tengah langkah.", working: "Masih bekerja.",
+    asked: (text) => `Diminta: "${text}"${stopAfter(text)}`, finished:(ago) => `Claude selesai menjawab ${ago}.`, cut: "Berhenti di tengah langkah.", working: "Masih bekerja.",
     done: (done, total) => `${done} dari ${total} selesai`, questions: (n) => `${n} pertanyaan terbuka`, openChat: "Buka chat", loading: "Memuat ringkasan", empty: "Belum ada yang berjalan di chat ini.",
   },
 );

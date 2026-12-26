@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 export const TG_SAY = words(
   {
     hostStopped: "Host stopped", listening: "Linked · listening", notLinked: "Not linked", loading: "Loading…",
-    offHost: "The background service is off. Start it to send notes.",    back: "Back", search: "Search", closeSearch: "Close search", settings: "Telegram settings", loadingChat: "Loading the conversation",
+    offHost: "The background service is off. Start it to send notes.", back: "Back", search: "Search", closeSearch: "Close search", settings: "Telegram settings", loadingChat: "Loading the conversation",
     loadTitle: "Couldn't load the conversation", loadWhat: "load the Telegram conversation", tryAgain: "Try again",
     hostTitle: "The background service is off", hostLine: "Telegram history needs it running.", retry: "Retry",
     linkTitle: "Telegram is not linked", linkLine: "Link your bot to read your conversation here and send notes to your phone.", setUp: "Set up Telegram",
@@ -18,7 +18,7 @@ export const TG_SAY = words(
   },
   {
     hostStopped: "Host berhenti", listening: "Aktif · mendengarkan", notLinked: "Belum aktif", loading: "Memuat…",
-    offHost: "Layanan latar belakang mati. Nyalakan untuk mengirim catatan.",    back: "Kembali", search: "Cari", closeSearch: "Tutup pencarian", settings: "Pengaturan Telegram", loadingChat: "Memuat percakapan",
+    offHost: "Layanan latar belakang mati. Nyalakan untuk mengirim catatan.", back: "Kembali", search: "Cari", closeSearch: "Tutup pencarian", settings: "Pengaturan Telegram", loadingChat: "Memuat percakapan",
     loadTitle: "Tidak bisa memuat percakapan", loadWhat: "memuat percakapan Telegram", tryAgain: "Coba lagi",
     hostTitle: "Layanan latar belakang mati", hostLine: "Riwayat Telegram perlu layanan ini berjalan.", retry: "Coba lagi",
     linkTitle: "Telegram belum aktif", linkLine: "Hubungkan bot Anda untuk membaca percakapan di sini dan mengirim catatan ke ponsel Anda.", setUp: "Siapkan Telegram",

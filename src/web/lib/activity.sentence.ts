@@ -5,14 +5,12 @@ import type { WorkItem } from "../../work/work.types.ts";
 import type { FeedItem, FeedRow } from "./activity.feed.ts";
 import type { AnswerRow } from "./answer.detail.ts";
 import { botName } from "./bot.persona.ts";
-import { settingLabel } from "./claude.settings.catalog.ts";
 import type { DecisionRecord } from "./decisions.client.ts";
 import { managerLabel } from "./decisions.client.ts";
 import { fmtProject, fmtUsd } from "./format.ts";
 import { actionSentence, whoOf } from "./notice.detail.ts";
 import { type ManagerLabel, startCap } from "./plain.names.ts";
 import { byLine, describeChange } from "./reminders.client.ts";
-import { ENTRIES, keysOf } from "./settings.registry.ts";
 import { gapSentence } from "./windows.rows.ts";
 import { countsLine, type WorkRowItem } from "./work.client.ts";
 
@@ -21,6 +19,7 @@ const SAY = words(
     session: "Session", sessionIn: (project: string) => `Session in ${project}`, times: (n: number) => `${n} times`, failed: (n: number) => `${n} failed`,
     model: "Background AI call", problem: "A background step failed", otherPurpose: "Other AI work", shortChat: "Short chat, no files or commands",
     cause: (text: string) => `Failed: ${text}`, where: { dashboard: "Dashboard", host: "Background app" },
+    known: { keychain: "Could not read the keychain", busy: "The database was busy; the app kept running", peopleChat: "Could not reach people chat" },
     modelSays: { ok: (p: string) => p, running: (p: string) => `${p}, still running`, failed: (p: string, why: string) => `${p} failed: ${why}`, unknown: (p: string) => `${p}, result unknown` },
     purpose: {
       memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
@@ -48,6 +47,7 @@ const SAY = words(
     session: "Sesi", sessionIn: (project) => `Sesi di ${project}`, times: (n) => `${n} kali`, failed: (n) => `${n} gagal`,
     model: "Panggilan AI di latar", problem: "Satu langkah di latar gagal", otherPurpose: "Pekerjaan AI lain", shortChat: "Chat singkat, tanpa file atau perintah",
     cause: (text) => `Gagal: ${text}`, where: { dashboard: "Dashboard", host: "Aplikasi latar" },
+    known: { keychain: "Keychain tidak bisa dibaca", busy: "Database sedang sibuk; aplikasi tetap jalan", peopleChat: "Chat orang tidak bisa dihubungi" },
     modelSays: { ok: (p) => p, running: (p) => `${p}, masih berjalan`, failed: (p, why) => `${p} gagal: ${why}`, unknown: (p) => `${p}, hasil tidak diketahui` },
     purpose: {
       memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
@@ -90,16 +90,23 @@ const short = (s: string): string => (s.length > CAUSE_MAX ? `${s.slice(0, CAUSE
 /** The row already shows `name`, so a sentence that opens with it starts at its verb. */
 const afterName = (what: string, name: string): string => (what.startsWith(`${name} `) ? startCap(what.slice(name.length + 1)) : what);
 
-/** A changed setting is called what Settings calls it, not by its config key. */
-function namedSetting(what: string, rule: string): string {
-  const key = /^manager-change:config\.(.+)$/.exec(rule)?.[1];
-  return key ? what.replace(key, ENTRIES.find((e) => keysOf(e).includes(key))?.label ?? settingLabel(key)) : what;
+/** Background failures with a known shape get a plain sentence; the opened row keeps the recorded text. */
+const KNOWN_PROBLEMS = [
+  ["keychain", /^secrets: .*\b(show-keychain-info|find-generic-password)\b/],
+  ["busy", /^unhandled rejection; .+ keeps running: .*database is locked/],
+  ["peopleChat", /^people chat: (GET|POST) \//],
+] as const;
+
+function problemWords(text: string): string {
+  const t = SAY();
+  const known = KNOWN_PROBLEMS.find(([, shape]) => shape.test(text));
+  return known ? t.known[known[0]] : t.cause(short(text));
 }
 
 function workText(w: WorkItem): RowText {
   const t = SAY();
   // The recorded text is already cleaned of paths and secrets (work.problems.ts); it names the step and why.
-  if (w.kind === "problem") return { name: t.where[w.where], what: w.text ? t.cause(short(w.text)) : t.problem, meta: [] };
+  if (w.kind === "problem") return { name: t.where[w.where], what: w.text ? problemWords(w.text) : t.problem, meta: [] };
   if (w.kind === "model") {
     const p = purposeWords(w.purpose);
     return { name: t.model, what: w.state === "failed" ? t.modelSays.failed(p, whyWords(w.why ?? "other")) : t.modelSays[w.state](p), meta: [] };
@@ -107,7 +114,7 @@ function workText(w: WorkItem): RowText {
   const plain = plainSession(w);
   const manager = !w.agentId && !!w.managerId;
   return {
-    name: plain ? sessionName(w.project) : (w as WorkRowItem).callName ??botName(manager && w.who === "main" ? "manager" : w.who),
+    name: plain ? sessionName(w.project) : (w as WorkRowItem).callName ?? botName(manager && w.who === "main" ? "manager" : w.who),
     // "No tools used" says nothing about a chat that only talked.
     what: w.title || (Object.values(w.counts).some(Boolean) ? countsLine(w.counts) : t.shortChat),
     meta: [...(plain || !w.project ? [] : [w.project]), ...(w.failed ? [t.failed(w.failed)] : [])],
@@ -138,7 +145,7 @@ function itemText(item: FeedItem, manager: ManagerLabel): RowText {
       const end = r.decision === "ask" ? t.notice.ask : r.decision === "deny" ? (r.rule.startsWith("to-manager:") ? t.notice.toManager : t.notice.deny)
         : r.decision === "block" ? t.notice.block : r.decision === "error" ? t.notice.error : "";
       const { name } = whoOf(r);
-      const what = afterName(namedSetting(actionSentence(r).replaceAll("`", ""), r.rule), name);
+      const what = afterName(actionSentence(r).replaceAll("`", ""), name);
       return { name, what: end ? `${what}; ${end}` : what, meta: [] };
     }
     case "decisions": {

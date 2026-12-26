@@ -6,7 +6,7 @@ import { buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { WHATSNEW_MEDIA } from "@/lib/whatsnew.client.ts";
-import { CATEGORY_LABEL, headline, jumpLinks, plainTitle, tryHref } from "@/lib/whatsnew.filter.ts";
+import { CATEGORY_LABEL, headline, jumpLinks, plainTitle, tryHref, withoutClosingLink } from "@/lib/whatsnew.filter.ts";
 
 const CATEGORY_TONE: Record<NoteCategory, ToneKey> = { new: "success", improved: "info", fixed: "neutral", breaking: "danger" };
 
@@ -69,9 +69,13 @@ const onlyLinks = (rest: string) => rest !== "" && !rest.replace(JUMP_LINK, "").
  * the category (search results only: elsewhere the heading says it), `fresh` the New mark.
  */
 export function WhatsnewItem({ item, pinned, chip, fresh }: { item: NoteItem; pinned?: boolean; chip?: boolean; fresh?: boolean }) {
-  const tries = !!pinned && tryHref(item) !== null;
-  const { title, rest, full } = headline(item);
-  const inline = onlyLinks(rest);
+  const href = pinned ? tryHref(item) : null;
+  const tries = href !== null;
+  const head = headline(item);
+  const { full } = head;
+  const inline = onlyLinks(head.rest);
+  const title = href ? withoutClosingLink(head.title, href) : head.title;
+  const rest = href ? withoutClosingLink(head.rest, href) : head.rest;
   // Try it already goes to the first link.
   const links = inline ? jumpLinks(item).slice(tries ? 1 : 0) : [];
   return (

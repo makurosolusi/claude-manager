@@ -4,6 +4,8 @@ import type { ToneKey } from "@/lib/color.tokens.ts";
 import { fmtTime } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { botName, isDivisionManager } from "@/lib/bot.persona.ts";
+import { settingLabel } from "@/lib/claude.settings.catalog.ts";
+import { ENTRIES, keysOf } from "@/lib/settings.registry.ts";
 import { agentLabel, CAP_PLAIN, changeWho, noticeText } from "@/lib/protection.text.ts";
 import { type Lang, words } from "../../lang/lang.ts";
 
@@ -140,11 +142,20 @@ const projectName = (p: string | undefined) => (p ? p.replace(/\/+$/, "").split(
 /** One action as parts: the verb, its object (a path, command or tool, shown as code) and the project's name. */
 export interface Action { verb: string; object?: string; project?: string }
 
+/** The config key a manager's setting change is about. */
+const settingKey = (rule: string): string | undefined => /^manager-change:config\.(.+)$/.exec(rule)?.[1];
+
+/** A changed setting is called what Settings calls it, not by its config key. */
+function namedSetting(what: string, rule: string): string {
+  const key = settingKey(rule);
+  return key ? what.replace(key, ENTRIES.find((e) => keysOf(e).includes(key))?.label ?? settingLabel(key)) : what;
+}
+
 /** The action of a row in plain words; rows that are not one call (a manager's change, an order, sleep) keep their sentence. */
 export function actionOf(r: Pick<AuditRow, "role" | "cap" | "decision" | "rule" | "detail">): Action {
   const d = r.detail;
   const special = /^(?:manager-change:|notice:two-writers|worker:drain|order|revoke|owner-order|sleep:|asleep:ask-user|hook-error:)/.test(r.rule);
-  if (!d || !isCap(r.cap) || special || !["notice", "allow", "ask", "deny"].includes(r.decision)) return { verb: noticeText(r), project: projectName(d?.project) };
+  if (!d || !isCap(r.cap) || special || !["notice", "allow", "ask", "deny"].includes(r.decision)) return { verb: namedSetting(noticeText(r), r.rule), project: projectName(d?.project) };
   const t = SAY();
   const [done, base] = t.action[r.cap];
   const verb = r.decision === "ask" ? t.askedTo(base) : r.decision === "deny" ? t.triedTo(base) : done;
@@ -195,18 +206,21 @@ export function chatHref(r: Pick<AuditRow, "session_id" | "detail">): string | n
   return r.session_id ? hashHref(`/sessions/${encodeURIComponent(r.session_id)}`, {}) : null;
 }
 
+/** A label, its value and, for a renamed setting, the raw key as the value's title. */
+export type DetailField = [label: string, value: string, title?: string];
+
 /** Every recorded field as label/value pairs, in reading order; absent fields are left out. */
-export function detailFields(r: AuditRow): [string, string][] {
+export function detailFields(r: AuditRow): DetailField[] {
   const d: AuditDetail = r.detail ?? {};
   const who = whoOf(r);
   const { chip, by } = ruleOf(r.rule);
   const f = SAY().field;
-  const out: [string, string | null | undefined][] = [
-    [f.agent, who.name], [f.role, who.role], [f.action, actionSentence(r)],
+  const out: [string, string | null | undefined, string?][] = [
+    [f.agent, who.name], [f.role, who.role], [f.action, actionSentence(r), settingKey(r.rule)],
     [f.target, d.target], [f.command, d.command], [f.tool, d.tool ?? r.tool], [f.project, d.project], [f.chat, r.session_id], [f.manager, d.manager],
     [f.outcome, outcomeOf(r).label], [f.rule, chip], [f.by, by], [f.mode, r.mode], [f.time, fmtTime(r.ts)],
   ];
-  return out.filter((x): x is [string, string] => !!x[1]);
+  return out.filter((x): x is DetailField => !!x[1]);
 }
 
 /** "Copy details": the fields as `Label: value` lines. */

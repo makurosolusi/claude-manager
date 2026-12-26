@@ -68,6 +68,14 @@ test("a name is said once, a setting by its label, you as you, and an empty chat
   expect(text(fromWork([{ ...empty, counts: { ...empty.counts, commands: 2 } }])).what).toBe("2 commands");
 });
 
+test("a known background failure reads as a plain sentence; an unknown one keeps its text", () => {
+  const what = (t: string) => text(fromWork([{ ...problem, text: t }])).what;
+  expect(what("secrets: *** show-keychain-info exited 50: security: gone")).toBe("Could not read the keychain");
+  expect(what("unhandled rejection; the host keeps running: database is locked")).toBe("The database was busy; the app kept running");
+  expect(what("people chat: GET /")).toBe("Could not reach people chat");
+  expect(what("jobs: database is locked")).toBe("Failed: jobs: database is locked");
+});
+
 test("a sentence gets two lines on a phone", () => {
   const out = renderToStaticMarkup(createElement(ActivityDigest, { rows: foldDays(items, NOW) }));
   expect(out).toContain("max-sm:line-clamp-2");

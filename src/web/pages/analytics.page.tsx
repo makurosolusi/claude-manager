@@ -128,16 +128,19 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
     budget: limits, rows: d.byDayModel, days: chart.points.length, teams: teams.data, leftover, budgetHref: hashHref(BUDGET_ROUTE, {}),
     agentHref: (agent) => hashHref(`/agents/${encodeURIComponent(agent)}`, {}),
   }) : [];
+  const dailyLimit = limits?.enabled && limits.dailyUsd > 0 ? limits.dailyUsd : undefined;
+  // Colour only when the rate needs attention; a good one stays neutral.
+  const cache = d ? cacheLevel(cacheHitRate(d.total)) : undefined;
   const projectCols: Column<ProjectRow>[] = [
     { id: "project", header: t.project, cell: (r) => <span className="font-mono text-xs" title={r.project}>{fmtProject(r.project)}</span> },
     { id: "cost", header: t.cost, align: "right", width: "w-24", cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} /> },
     {
-      id: "share", header: <span className="sr-only">{t.share}</span>,width: "w-28",
+      id: "share", header: <span className="sr-only">{t.share}</span>, width: "w-28",
       cell: (r) => <ShareBar share={totalCost ? r.cost_usd / totalCost : 0} />,
     },
   ];
   const sessionCols: Column<SessionRow>[] = [
-    { id: "session", header: t.session, cell:(r) => (
+    { id: "session", header: t.session, cell: (r) => (
         <span className="flex min-w-0 items-center gap-2">
           {r.model && <ModelDot model={r.model} />}
           <span className="min-w-0 flex-1"><SessionCell id={r.id} title={r.title} projectCwd={r.project_cwd} lastTs={r.last_ts} now={now} /></span>
@@ -145,7 +148,7 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
       ),
     },
     { id: "cost", header: t.cost, align: "right", width: "w-24", cell: (r) => <CostCell usd={r.cost_usd} unpriced={r.unpriced} /> },
-    { id: "last", header: t.last,align: "right", width: "w-24", hideBelow: "sm", cell: (r) => <RelativeTime iso={r.last_ts} /> },
+    { id: "last", header: t.last, align: "right", width: "w-24", hideBelow: "sm", cell: (r) => <RelativeTime iso={r.last_ts} /> },
   ];
 
   return (
@@ -157,20 +160,20 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
         { icon: KPI_ICON.cost, label: t.cost, value: kpi(fmtUsd(totalCost)), delta: delta(deltas?.cost, "pct"), hint: d?.total.unpriced ? t.unpriced(d.total.unpriced) : undefined },
         { icon: KPI_ICON.requests, label: t.requests, value: kpi(fmtInt(d?.total.requests ?? 0)), delta: delta(deltas?.requests, "pct"), extra: d && d.total.rerouted > 0 ? <span className="text-xs text-fg-subtle"><ReroutedLink count={d.total.rerouted} href={hashHref("/sessions", { range: rangeParam })} /></span> : undefined },
         { icon: KPI_ICON.sessions, label: t.sessions, value: kpi(fmtInt(d?.total.sessions ?? 0)), delta: delta(deltas?.sessions, "pct") },
-        { icon: KPI_ICON.cache, tone: d ? cacheLevel(cacheHitRate(d.total)) : undefined, label: t.cacheRate, value: kpi(d ? fmtPct(cacheHitRate(d.total)) : ""), delta: delta(deltas?.cacheHit, "pt") },
+        { icon: KPI_ICON.cache, tone: cache === "success" ? undefined : cache, label: t.cacheRate, value: kpi(d ? fmtPct(cacheHitRate(d.total)) : ""), delta: delta(deltas?.cacheHit, "pt") },
       ]} />
       <UsageAdvice items={advice} />
-      <Panel title={t.perDay}action={chart && <CostLegend series={chart.series} />}>
-        {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} today={today} limitUsd={limits?.enabled && limits.dailyUsd > 0 ? limits.dailyUsd : undefined} /> : <Skeleton className="h-56 w-full" />}
+      <Panel title={t.perDay} action={chart && <CostLegend series={chart.series} limitUsd={dailyLimit} />}>
+        {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} today={today} limitUsd={dailyLimit} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
       <TeamSpendPanel data={teams.data} loading={teams.loading} error={teams.error} range={rangeParam} />
       <SpeechUsagePanel data={speech.data} />
       <div className="grid gap-6 lg:grid-cols-2">
         <Panel title={t.topProjects} action={<ViewAll href={hashHref("/projects", { range: rangeParam })} />}>
-          <DataTable label={t.topProjects}rows={projects.data?.items} columns={projectCols} rowKey={(r) => r.project} rowHref={(r) => hashHref("/sessions", { project: r.project, range: rangeParam })} loading={projects.loading} error={projects.error} onRetry={onRetry} skeletonRows={TOP_N} />
+          <DataTable label={t.topProjects} rows={projects.data?.items} columns={projectCols} rowKey={(r) => r.project} rowHref={(r) => hashHref("/sessions", { project: r.project, range: rangeParam })} loading={projects.loading} error={projects.error} onRetry={onRetry} skeletonRows={TOP_N} />
         </Panel>
         <Panel title={t.topSessions} action={<ViewAll href={hashHref("/sessions", { sort: "cost", dir: "desc", range: rangeParam })} />}>
-          <DataTable label={t.topSessions}rows={sessions.data?.items} columns={sessionCols} rowKey={(r) => r.id} rowHref={(r) => `#/sessions/${r.id}`} loading={sessions.loading} error={sessions.error} onRetry={onRetry} skeletonRows={TOP_N} />
+          <DataTable label={t.topSessions} rows={sessions.data?.items} columns={sessionCols} rowKey={(r) => r.id} rowHref={(r) => `#/sessions/${r.id}`} loading={sessions.loading} error={sessions.error} onRetry={onRetry} skeletonRows={TOP_N} />
         </Panel>
       </div>
       <Panel title={t.byTier}>

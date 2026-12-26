@@ -28,6 +28,14 @@ describe("What happened rows", () => {
     expect(actionSentence(row({ decision: "ask", rule: "protect:delete" }))).toBe("Asked to delete folder `dist/qa` in claude-smart-model");
   });
 
+  test("a changed setting is named as in Settings, with its key in the value's title", () => {
+    const change = row({ cap: "control", role: "main", rule: "manager-change:config.ownerLanguage", detail: { agent: "manager" } });
+    expect(actionSentence(change)).toContain("changed the setting Managers write to me in");
+    expect(actionSentence(change)).not.toContain("ownerLanguage");
+    const html = renderToStaticMarkup(createElement(NoticeDetails, { group: { row: change, count: 1, ids: ["r1"] } }));
+    expect(html).toContain('title="ownerLanguage"');
+  });
+
   test("an old row without detail keeps its sentence and says details weren't recorded", () => {
     const old = row({ detail: null });
     expect(actionSentence(old)).toBe("Rex deleted a folder");

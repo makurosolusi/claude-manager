@@ -54,8 +54,8 @@ const SAY = words(
 
 const fmtDay = (day: string) => new Intl.DateTimeFormat(SAY().locale, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
-/** Legend for the chart header: family icon + name in text ink, colour as a secondary mark. */
-export function CostLegend({ series }: { series: Series[] }) {
+/** Legend for the chart header: family icon + name in text ink, colour as a secondary mark; `limitUsd` names the dashed line. */
+export function CostLegend({ series, limitUsd }: { series: Series[]; limitUsd?: number }) {
   return (
     <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
       {series.map((s) => {
@@ -68,6 +68,12 @@ export function CostLegend({ series }: { series: Series[] }) {
           </li>
         );
       })}
+      {!!limitUsd && (
+        <li className="flex items-center gap-1.5">
+          <span aria-hidden className="w-4 border-t border-dashed border-foreground" />
+          <span>{limitLabel(limitUsd)}</span>
+        </li>
+      )}
     </ul>
   );
 }
@@ -135,8 +141,8 @@ export function CostChart({ series, points, models, limitUsd, today }: { series:
   const label = [chartSummary(series, points), limitUsd ? `${limitLabel(limitUsd)}.` : ""].filter(Boolean).join(" ");
   return (
     <ChartContainer config={config} role="img" aria-label={label} className="aspect-auto h-56 w-full">
-      {/* The top margin keeps room for the limit's label when the limit is the top of the scale. */}
-      <BarChart data={points} margin={{ left: 0, right: 0, top: 16 }}>
+      {/* The top margin keeps the scale's highest tick label and limit line uncut. */}
+      <BarChart data={points} margin={{ left: 0, right: 0, top: 8 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
         {today && <ReferenceArea x1={today} x2={today} fill="var(--surface-hover)" />}
         <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={X_TICK_GAP_PX} tickFormatter={fmtDay} />
@@ -145,7 +151,7 @@ export function CostChart({ series, points, models, limitUsd, today }: { series:
         {series.map((s, i) => (
           <Bar key={s.key} dataKey={s.key} stackId="cost" fill={s.color} stroke="var(--card)" strokeWidth={BAR_GAP_PX} radius={i === series.length - 1 ? BAR_TOP_RADIUS : 0} isAnimationActive={false} />
         ))}
-        {!!limitUsd && <ReferenceLine y={limitUsd} stroke="var(--foreground)" strokeDasharray="4 4" strokeWidth={1} label={{ value: limitLabel(limitUsd), position: "insideBottomLeft", fill: "var(--muted-foreground)", fontSize: 11 }} />}
+        {!!limitUsd && <ReferenceLine y={limitUsd} stroke="var(--foreground)" strokeDasharray="4 4" strokeWidth={1} />}
       </BarChart>
     </ChartContainer>
   );

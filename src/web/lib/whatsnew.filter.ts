@@ -1,5 +1,5 @@
 import { words } from "../../lang/lang.ts";
-import { unlink, type NoteCategory, type NoteItem, type Release, type WhatsnewSeen } from "../../whatsnew/whatsnew.types.ts";
+import { JUMP_LINK, unlink, type NoteCategory, type NoteItem, type Release, type WhatsnewSeen } from "../../whatsnew/whatsnew.types.ts";
 import { unreadCount } from "../../whatsnew/whatsnew.view.ts";
 
 // Pure rules of the What's new page: the header sentence, New marks, search, the category filter, grouping, pinned
@@ -97,6 +97,14 @@ export const jumpLinks = (item: NoteItem): NoteItem["links"] => item.links.filte
 
 /** Where Try it goes: the item's first jump link; null means no button. */
 export const tryHref = (item: NoteItem): string | null => jumpLinks(item)[0]?.href ?? null;
+
+/** `text` without a closing link to `href` that stands after a full stop: the Try it button beside it goes there. */
+export function withoutClosingLink(text: string, href: string): string {
+  const last = [...text.matchAll(JUMP_LINK)].at(-1);
+  if (!last || last[2] !== href || text.slice(last.index + last[0].length).replace(/[\s.,;:]/g, "")) return text;
+  const before = text.slice(0, last.index).trimEnd();
+  return /[.!?](\*\*)?$/.test(before) ? before : text;
+}
 
 /** "Unreleased" or "v3.22.0". */
 export const releaseLabel = (r: Release): string => (r.version === null ? SAY().unreleased : `v${r.version}`);
