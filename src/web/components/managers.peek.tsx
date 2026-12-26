@@ -12,7 +12,9 @@ import { SidePanel } from "@/components/side.panel.tsx";
 import { actOfStatus } from "@/components/status.pill.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { presenceOf } from "@/lib/bot.persona.ts";
+import { useSeen } from "@/lib/home.workers.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import { cn } from "@/lib/cn.ts";
 import { managerHash } from "@/lib/continue.session.ts";
@@ -43,8 +45,9 @@ interface Props {
 }
 
 /** A manager at a glance without leaving the list: who it is, what it does now, who works for it, its team, and the way in. */
-export function ManagerPeek({ row: r, teams, workers, onClose, health, selfWork, ctl, canWrite = false }: Props) {
+export function ManagerPeek({ row, teams, workers, onClose, health, selfWork, ctl, canWrite = false }: Props) {
   const t = PEEK_SAY();
+  const { r, stale, unchecked, helpersUnchecked } = useSeen(row);
   if (!r) return <SidePanel open={false} title={t.manager} onClose={onClose}>{null}</SidePanel>;
   const f = managerFace(r.agent, r.name, teams, r.division);
   const live = liveWorkers(workers as WorkerView[] | undefined);
@@ -52,19 +55,19 @@ export function ManagerPeek({ row: r, teams, workers, onClose, health, selfWork,
   const busy = new Set(live.filter((w) => w.status === "running").map((w) => w.type));
   const who = r.m ? callNameOf(r.m, f.nickname) : f.nickname;
   const m = r.m;
-  const reason = m ? reasonOf(r.status, health?.[m.id], selfWork?.[m.id]) : r.status.reason ? { text: r.status.reason, tone: "muted" as const } : null;
+  const reason = unchecked ? null : m ? reasonOf(r.status, health?.[m.id], selfWork?.[m.id]) : r.status.reason ? { text: r.status.reason, tone: "muted" as const } : null;
   return (
     <SidePanel open title={who} description={f.line} onClose={onClose}>
       <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-5 sm:px-6">
         <div className="flex flex-col gap-3">
           <BotIdentity name={f.role} manager size="lg" label={who} presence={presenceOf(r.status.key)} act={actOfStatus(r.status)} />
-          <ReasonLine r={reason} canWrite={canWrite && !!ctl} busy={!!m && ctl?.busyId === m.id} onAction={(a) => m && ctl?.health(m, a)} />
+          <ReasonLine r={reason} canWrite={canWrite && !!ctl} busy={stale || (!!m && ctl?.busyId === m.id)} onAction={(a) => m && ctl?.health(m, a)} />
           <span className="flex flex-wrap items-center gap-2"><StatusDot r={r} /><TeamChip name={r.division} team={f.team} /><SourceBadge source={r.source} /></span>
         </div>
         <section aria-labelledby="peek-now" className="flex flex-col gap-2">
           <h3 id="peek-now" className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{t.workingNow}</h3>
           {live.length === 0
-            ? <p className="text-sm text-muted-foreground">{r.workers ? r.workersText : t.noHelpers(who)}</p>
+            ? <p className="text-sm text-muted-foreground">{unchecked || helpersUnchecked ? notChecked() : r.workers ? r.workersText : t.noHelpers(who)}</p>
             : <ul className="flex flex-col gap-3">
                 {live.map((w) => <li key={w.taskId}><BotIdentity name={w.type} line={w.description || w.status} presence={w.status === "running" ? "working" : "waiting"} act={w.status === "paused" ? "paused" : undefined} /></li>)}
               </ul>}

@@ -9,9 +9,10 @@ export const REMOTES_SAY = words(
     summary: "Summary", remote: (n: number) => (n === 1 ? "Remote" : "Remotes"), online: "Online", unreadReports: "Unread reports", blockers: "Blockers",
     search: "Search remotes", searchHint: "Search name, address or version", filter: "Filter remotes", all: "All", attention: "Needs you",
     shownOf: (shown: number, total: number) => `${shown} of ${total}`, add: "Add remote",
-    line: (remotes: number, online: number, blockers: number) => [
+    retry: "Retry",
+    line: (remotes: number, online: number | null, blockers: number) => [
       `${remotes} ${remotes === 1 ? "remote" : "remotes"}`,
-      `${online} online`,
+      online !== null && `${online} online`,
       blockers > 0 && `${blockers} ${blockers === 1 ? "blocker" : "blockers"}`,
     ].filter(Boolean).join(" · "),
     // empty page
@@ -103,7 +104,8 @@ export const REMOTES_SAY = words(
     summary: "Ringkasan", remote: () => "Remote", online: "Online", unreadReports: "Laporan belum dibaca", blockers: "Blocker",
     search: "Cari remote", searchHint: "Cari nama, alamat, atau versi", filter: "Saring remote", all: "Semua", attention: "Perlu Anda",
     shownOf: (shown, total) => `${shown} dari ${total}`, add: "Tambah remote",
-    line: (remotes, online, blockers) => [`${remotes} remote`, `${online} online`, blockers > 0 && `${blockers} blocker`].filter(Boolean).join(" · "),
+    retry: "Coba lagi",
+    line: (remotes, online, blockers) => [`${remotes} remote`, online !== null && `${online} online`, blockers > 0 && `${blockers} blocker`].filter(Boolean).join(" · "),
     emptyTitle: "Belum ada remote", emptyLine: "Remote adalah mesin lain yang Anda jangkau lewat SSH. Manager-nya melapor ke sini, dan dashboard-nya dibuka dari halaman ini.", emptyAdd: "Tambah remote",
     steps: [
       "Pastikan Anda bisa ssh ke mesin itu tanpa diminta password (paling enak lewat entri Host di ~/.ssh/config).",

@@ -95,15 +95,16 @@ const REASON_TONE: Readonly<Record<Attention["kind"], string>> = {
 };
 
 interface CardProps {
-  a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void;
+  a: Exclude<Attention, { kind: "inbox" }>; href: string; readOnly: boolean; stale: boolean; onChanged: () => void; onAccepted: (t: TaskListItem) => void;
   managers: readonly ManagerRow[] | undefined; onNotice: (n: TaskNotice) => void; now: number;
 }
 
 /** One task that needs the owner: its reason, its title, and the main action (Accept / Send back, Nudge manager, or Give to a manager and Open). */
-function TaskAttention({ a, href, readOnly, onChanged, onAccepted, managers, onNotice, now }: CardProps) {
+function TaskAttention({ a, href, readOnly, stale, onChanged, onAccepted, managers, onNotice, now }: CardProps) {
   const t = a.task;
   const say = SAY();
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  const busy = sending || stale;
   const [error, setError] = useState<string | null>(null);
   const [back, setBack] = useState<string | null>(null);
   // Esc closes the Send back box but keeps its note here, so reopening it brings the note back; Cancel and a send clear it.
@@ -170,6 +171,8 @@ interface Props {
   signals: Attention[];
   now: number;
   readOnly: boolean;
+  /** The rows are from before a reload: their buttons wait for the read. */
+  stale?: boolean;
   href: (id: number) => string;
   /** Open tasks for the inbox's "Merge into…" picker. */
   open: { id: number; title: string }[];
@@ -185,7 +188,7 @@ interface Props {
  * The "For the team" strip: work that stands still, most urgent first, each with one reason and one main action. It is never part of
  * the count of what waits on the owner (`useNeeds()`), and with nothing in it, it takes no room (but for an Undo toast).
  */
-export function AttentionStrip({ signals, now, readOnly, href, open, limit, allHref, onChanged, managers }: Props) {
+export function AttentionStrip({ signals, now, readOnly, stale = false, href, open, limit, allHref, onChanged, managers }: Props) {
   // The change just made, offered for Undo in a toast.
   const { show, toasts } = useTaskNotice(onChanged);
   const say = SAY();
@@ -201,8 +204,8 @@ export function AttentionStrip({ signals, now, readOnly, href, open, limit, allH
       {toasts}
       <ul className="flex min-w-0 flex-col gap-2 rounded-md bg-card p-3">
         {shown.map((a) => a.kind === "inbox"
-          ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
-          : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={accepted} managers={managers} onNotice={show} now={now} />)}
+          ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} stale={stale} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
+          : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} stale={stale} onChanged={onChanged} onAccepted={accepted} managers={managers} onNotice={show} now={now} />)}
       </ul>
       {limit == null && <ShowMore left={cap.left} onMore={cap.more} />}
     </section>

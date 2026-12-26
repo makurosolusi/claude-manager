@@ -67,12 +67,15 @@ export function BudgetPage() {
         </p>
       )}
       {warnings.length > 0 && <p role="status" className="text-xs text-muted-foreground">{warnings.join(" · ")}</p>}
-      {live.error && !live.view && (
+      {live.error && !live.fresh && (
         <p role="alert" className="text-sm text-tone-danger-fg">{t.failed(live.error.message)} <Button size="xs" variant="outline" onClick={live.reload}>{t.retry}</Button></p>
       )}
       {!live.view && !live.error && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {live.view && (
-        <BudgetSettings view={live.view} managers={managers.data?.managers ?? []} readOnly={readOnly} busy={busy} save={save} />
+        // Shown from an earlier visit: read it at once, change it after this visit's read.
+        <fieldset disabled={!live.fresh} className="contents">
+          <BudgetSettings view={live.view} managers={managers.data?.managers ?? []} readOnly={readOnly} busy={busy} save={save} />
+        </fieldset>
       )}
     </div>
   );

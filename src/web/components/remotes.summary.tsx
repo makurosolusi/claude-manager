@@ -3,6 +3,7 @@ import { FilterChips } from "@/components/filter.chips.tsx";
 import { StatStrip } from "@/components/kpi.card.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import type { RemoteFilter, RemotesSummary } from "@/lib/remotes.view.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
@@ -10,7 +11,7 @@ import { REMOTES_SAY } from "@/lib/remotes.words.ts";
  * The numbers on top of the page, each a filter of the list; nothing without a remote. A trouble count at zero is left out,
  * blockers turn red, and a tile with nothing to narrow is plain text.
  */
-export function RemotesSummaryStrip({ summary, filter, onFilter, searching, onClear }: { summary: RemotesSummary; filter: RemoteFilter; onFilter: (f: RemoteFilter) => void; /** A search is typed. */ searching: boolean; /** Back to the whole list. */ onClear: () => void }) {
+export function RemotesSummaryStrip({ summary, stale, filter, onFilter, searching, onClear }: { summary: RemotesSummary; /** Not read again on this visit yet: who is online is not said. */ stale?: boolean; filter: RemoteFilter; onFilter: (f: RemoteFilter) => void; /** A search is typed. */ searching: boolean; /** Back to the whole list. */ onClear: () => void }) {
   if (!summary.remotes) return null;
   const t = REMOTES_SAY();
   const tile = (value: RemoteFilter, label: string, n: number) => {
@@ -20,7 +21,7 @@ export function RemotesSummaryStrip({ summary, filter, onFilter, searching, onCl
   return (
     <StatStrip label={t.summary} items={[
       { label: t.remote(summary.remotes), value: summary.remotes, onClick: filter !== "all" || searching ? onClear : undefined },
-      tile("online", t.online, summary.online),
+      { ...tile("online", t.online, summary.online), ...(stale && { value: <span className="text-sm font-normal text-muted-foreground">{notChecked()}</span> }) },
       ...(summary.unread > 0 || filter === "unread" ? [tile("unread", t.unreadReports, summary.unread)] : []),
       ...(summary.blockers > 0 || filter === "blocked" ? [{ ...tile("blocked", t.blockers, summary.blockers), tone: summary.blockers > 0 ? "danger" as const : undefined }] : []),
     ]} />
@@ -28,7 +29,7 @@ export function RemotesSummaryStrip({ summary, filter, onFilter, searching, onCl
 }
 
 /** Sticky bar under the top bar: search, the All / Online / Needs attention chips and Add. */
-export function RemotesFilterBar(p: { query: string; onQuery: (q: string) => void; filter: RemoteFilter; onFilter: (f: RemoteFilter) => void; onAdd: () => void; shown: number; total: number; online: number; /** Remotes that need attention: the count on that chip. */ attention: number }) {
+export function RemotesFilterBar(p: { query: string; onQuery: (q: string) => void; filter: RemoteFilter; onFilter: (f: RemoteFilter) => void; onAdd: () => void; shown: number; total: number; /** Left out while it is not checked yet. */ online: number | undefined; /** Remotes that need attention: the count on that chip. */ attention: number }) {
   const t = REMOTES_SAY();
   return (
     <div role="search" className="sticky top-12 z-20 -mx-4 flex flex-wrap items-center gap-2 border-b bg-background/95 px-4 py-2 backdrop-blur sm:mx-0 sm:rounded-lg sm:border sm:px-3">

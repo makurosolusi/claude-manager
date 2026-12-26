@@ -2,6 +2,7 @@ import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { PROJECT_STATES, projectState, type ProjectState } from "@/lib/central.overview.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -40,10 +41,12 @@ interface Props {
   rows: readonly ManagerRow[];
   needs: readonly NeedItem[];
   now: number;
+  /** The answer is from an earlier visit: a state only it knows is not said as if it were so now. */
+  unchecked?: boolean;
   onNavigate: () => void;
 }
 
-export function CentralProjects({ projects, more, rows, needs, now, onNavigate }: Props) {
+export function CentralProjects({ projects, more, rows, needs, now, unchecked, onNavigate }: Props) {
   const t = SAY();
   const list = projects
     .map((p) => ({ p, state: projectState(p, rows, needs, now) }))
@@ -55,13 +58,14 @@ export function CentralProjects({ projects, more, rows, needs, now, onNavigate }
       <h2 className="px-2 text-sm font-semibold">{t.projects}</h2>
       <ul className="flex min-w-0 flex-col">
         {visible.map(({ p, state }) => {
+          const old = unchecked && state !== "off" && !rows.some((r) => r.id === p.manager?.id);
           const body = (
             <>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{p.project}</span>
                 <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground"><span className="truncate">{p.manager ? t.tasks(p.openTasks) : t.noManager}</span>{p.manager?.lastActivity && <span className="shrink-0">· <RelativeTime iso={p.manager.lastActivity} /></span>}</span>
               </span>
-              <StatusPill status={{ ...LOOK[state], label: t.state[state] }} />
+              <StatusPill status={old ? { ...LOOK.off, label: notChecked() } : { ...LOOK[state], label: t.state[state] }} />
             </>
           );
           return (

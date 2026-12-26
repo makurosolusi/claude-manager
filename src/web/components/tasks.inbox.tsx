@@ -30,15 +30,18 @@ interface RowProps {
   suggest?: InboxSuggestion;
   /** One line on top saying why it needs the owner. */
   reason?: string;
+  /** The row is from before a reload: nothing is filed until it is read again. */
+  stale?: boolean;
 }
 type Mode = "task" | "merge" | null;
 
 /** One unfiled request: its words, then File (editable title), Merge into an open task, or Just a question. */
-export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }: RowProps) {
+export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason, stale = false }: RowProps) {
   const [mode, setMode] = useState<Mode>(null);
   const [title, setTitle] = useState(() => suggestTitle(item.text));
   const [into, setInto] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  const busy = sending || stale;
   const [error, setError] = useState<string | null>(null);
   const [repeat, setRepeat] = useState(false);
   const problem = mode === "task" ? titleProblem(title) : null;

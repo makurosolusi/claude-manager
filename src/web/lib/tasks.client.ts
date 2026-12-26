@@ -5,6 +5,8 @@ import { TASKS_PAGE_DEFAULT, TASKS_TICK_MS } from "../../tasks/tasks.types.ts";
 import type { UsualByKind } from "../../tasks/tasks.usual.kind.ts";
 import { sendJson } from "./api.write.ts";
 import { withQuery } from "./api.client.ts";
+import { heldKey, hold as holdAnswer, peek } from "./api.store.ts";
+import { useHeld } from "./held.use.ts";
 import { whyOf } from "./managers.client.ts";
 import { refreshNeeds } from "./needs.store.ts";
 import { fetchNodes, fetchNodeStatus } from "./nodes.client.ts";
@@ -75,18 +77,25 @@ export const createDoc = (cwd: string, kind: "research" | "plan", title: string)
 export const promoteTask = (id: number) => write<{ task: Task }>(`${TASKS_PATH}/${id}/promote`, {});
 export const closeTask = (id: number, reason: string) => write<{ task: Task }>(`${TASKS_PATH}/${id}/close`, { reason });
 
+const NO_INBOX: InboxItem[] = [];
+
 /** The project's unfiled owner requests, read again every poll while the tab is visible and on demand. */
-export function useInbox(project: string | undefined, visible?: boolean): { items: InboxItem[]; error: string | null; reload: () => void } {
-  const [state, setState] = useState<{ items: InboxItem[]; error: string | null }>({ items: [], error: null });
+export function useInbox(project: string | undefined, visible?: boolean): { items: InboxItem[]; error: string | null; restored?: boolean; reload: () => void } {
+  const name = `${TASKS_PATH}/inbox?k=${encodeURIComponent(JSON.stringify([project ?? null, !!visible]))}`;
+  const held = useHeld<{ items: InboxItem[] }>(name);
+  const [fail, setFail] = useState<{ name: string; error: string } | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    const load = () => fetchInbox(project, visible).then((r) => { if (alive) setState({ items: r.items, error: null }); }, (e: unknown) => { if (alive) setState((s) => ({ ...s, error: whyFailed(e) })); });
+    const load = () => fetchInbox(project, visible).then(
+      (r) => { if (alive) { holdAnswer(name, { items: r.items }); setFail(null); } },
+      (e: unknown) => { if (alive) setFail({ name, error: whyFailed(e) }); },
+    );
     void load();
     const stop = startVisiblePoll(load, TASKS_TICK_MS);
     return () => { alive = false; stop(); };
-  }, [project, visible, tick]);
-  return { ...state, reload: () => setTick((t) => t + 1) };
+  }, [project, visible, name, tick]);
+  return { items: held.data?.items ?? NO_INBOX, error: fail?.name === name ? fail.error : null, restored: held.restored, reload: () => setTick((t) => t + 1) };
 }
 
 export interface TasksState {
@@ -99,6 +108,8 @@ export interface TasksState {
   remotes: RemoteSource[];
   loading: boolean;
   error: string | null;
+  /** The rows are from before a reload and not read again: nothing may start or close work from them. */
+  restored?: boolean;
   reload: () => void;
   loadMore: () => void;
   /** Board mode: the next page of one column. */
@@ -117,63 +128,85 @@ async function loadRemotes(): Promise<RemoteSource[]> {
 
 const columnState = ({ items, nexts }: { items: TaskListItem[]; nexts: ColumnNexts }) => ({ items, columnNext: nexts });
 
+/** What is held of one set of filters (view.tab.allow.ts keeps it over a reload). */
+type Rows = Pick<TasksState, "items" | "counts" | "next" | "columnNext">;
+const NO_ROWS: Rows = { items: [], counts: undefined, next: null, columnNext: {} };
+const NO_REMOTES: RemoteSource[] = [];
+/** Held between pages only: what another machine does now is not kept over a reload. */
+const REMOTES_HELD = "/api/nodes?k=tasks";
+
 /** Tasks for the filters, refreshed every 10 s while the tab is visible and on demand; list mode pages with `loadMore`. */
 export function useTasks(f: TaskFilters, project: string | undefined): TasksState {
   const { local } = useDashboardPlace(); // other machines are listed from the laptop only; a remote dashboard never asks
   const board = f.mode === "board";
   const limit = board ? COLUMN_LIMIT : TASKS_PAGE_DEFAULT;
   const key = filterKey(f, project) + limit + board;
-  const [state, setState] = useState<Pick<TasksState, "items" | "counts" | "next" | "columnNext" | "remotes" | "loading" | "error">>({ items: [], counts: undefined, next: null, columnNext: {}, remotes: [], loading: true, error: null });
+  // The filters are part of the name, so no set of filters ever shows another's rows.
+  const name = `${TASKS_PATH}?k=${encodeURIComponent(key)}`;
+  const held = useHeld<Rows>(name);
+  const rows = held.data ?? NO_ROWS;
+  const remotes = useHeld<RemoteSource[]>(REMOTES_HELD);
+  const [fail, setFail] = useState<{ name: string; error: string } | null>(null);
   const [tick, setTick] = useState(0);
   const fRef = useRef(f);
-  const shownKey = useRef(key);
   fRef.current = f;
+  // The toolbar's counts stay while filters never seen before are read.
+  const counts = useRef(rows.counts);
+  counts.current = rows.counts ?? counts.current;
+  const change = useCallback((next: (s: Rows) => Rows) => {
+    holdAnswer(name, next((peek(heldKey(name))?.data as Rows | undefined) ?? NO_ROWS));
+    setFail(null);
+  }, [name]);
+  const failed = useCallback((e: unknown) => setFail({ name, error: whyFailed(e) }), [name]);
   useEffect(() => {
     let alive = true;
     const load = async () => {
       try {
         const cur = fRef.current;
-        const remotesP = cur.allMachines && local === true ? loadRemotes().catch(() => []) : Promise.resolve([]);
+        // A node list that cannot be read leaves the other machines as they were.
+        const remotesP = cur.allMachines && local === true ? loadRemotes().catch(() => null) : Promise.resolve(null);
         if (cur.mode === "board") {
           // One page per column: a column's cards never depend on how busy the others are.
           const pages = await Promise.all(columnStatuses(cur).map(async (status) => ({ status, page: await fetchTasks(queryOf({ ...cur, statuses: [status] }, project, COLUMN_LIMIT)) })));
-          const remotes = await remotesP;
-          if (alive) setState((s) => ({ ...columnState(mergeColumns(s.items, s.columnNext, pages)), next: null, counts: pages[0]?.page.counts, remotes, loading: false, error: null }));
+          const others = await remotesP;
+          if (!alive) return;
+          if (others) holdAnswer(REMOTES_HELD, others);
+          change((s) => ({ ...columnState(mergeColumns(s.items, s.columnNext, pages)), next: null, counts: pages[0]?.page.counts }));
           return;
         }
-        const [page, remotes] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), remotesP]);
+        const [page, others] = await Promise.all([fetchTasks(queryOf(cur, project, limit)), remotesP]);
+        if (!alive) return;
+        if (others) holdAnswer(REMOTES_HELD, others);
         // A poll refreshes page 1 only: rows "Load more" added stay, and so does the cursor past them.
-        if (alive) setState((s) => {
-          const more = s.items.length > limit;
-          return { items: mergeFirstPage(s.items, page.items, limit), counts: page.counts, next: more ? s.next : page.next, columnNext: {}, remotes, loading: false, error: null };
-        });
+        change((s) => ({ items: mergeFirstPage(s.items, page.items, limit), counts: page.counts, next: s.items.length > limit ? s.next : page.next, columnNext: {} }));
       } catch (e) {
-        if (alive) setState((s) => ({ ...s, loading: false, error: whyFailed(e) }));
+        if (alive) failed(e);
       }
     };
-    const fresh = shownKey.current !== key; // new filters: the old rows are not theirs; a reload keeps them
-    shownKey.current = key;
-    setState((s) => (fresh ? { ...s, items: [], next: null, columnNext: {}, loading: true } : { ...s, loading: true }));
     void load();
     const stop = startVisiblePoll(load, TASKS_TICK_MS);
     const onFocus = () => void load();
     window.addEventListener("focus", onFocus);
     return () => { alive = false; stop(); window.removeEventListener("focus", onFocus); };
-  }, [key, tick, project, limit, local]);
+  }, [name, tick, project, limit, local, change, failed]);
   const loadMore = useCallback(() => {
-    if (!state.next) return;
-    fetchTasks(queryOf(fRef.current, project, limit, state.next)).then(
-      (p) => setState((s) => ({ ...s, items: [...s.items, ...p.items.filter((i) => !s.items.some((o) => o.id === i.id))], next: p.next, counts: p.counts })),
-      (e: unknown) => setState((s) => ({ ...s, error: whyFailed(e) })),
+    if (!rows.next) return;
+    fetchTasks(queryOf(fRef.current, project, limit, rows.next)).then(
+      (p) => change((s) => ({ ...s, items: [...s.items, ...p.items.filter((i) => !s.items.some((o) => o.id === i.id))], next: p.next, counts: p.counts })),
+      failed,
     );
-  }, [state.next, project, limit]);
+  }, [rows.next, project, limit, change, failed]);
   const loadMoreColumn = useCallback((status: TaskStatus) => {
-    const cursor = state.columnNext[status];
+    const cursor = rows.columnNext[status];
     if (!cursor) return;
     fetchTasks(queryOf({ ...fRef.current, statuses: [status] }, project, COLUMN_LIMIT, cursor)).then(
-      (p) => setState((s) => ({ ...s, ...columnState(appendColumn(s.items, s.columnNext, status, p)), counts: p.counts })),
-      (e: unknown) => setState((s) => ({ ...s, error: whyFailed(e) })),
+      (p) => change((s) => ({ ...s, ...columnState(appendColumn(s.items, s.columnNext, status, p)), counts: p.counts })),
+      failed,
     );
-  }, [state.columnNext, project]);
-  return { ...state, reload: () => setTick((t) => t + 1), loadMore, loadMoreColumn };
+  }, [rows.columnNext, project, change, failed]);
+  const error = fail?.name === name ? fail.error : null;
+  return {
+    ...rows, counts: counts.current, remotes: remotes.data ?? NO_REMOTES, error, loading: !held.data && !error, restored: held.restored,
+    reload: () => setTick((t) => t + 1), loadMore, loadMoreColumn,
+  };
 }

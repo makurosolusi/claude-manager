@@ -1,12 +1,15 @@
 import { Bot, CircleCheck, Users, Wallet } from "lucide-react";
+import { useContext } from "react";
 import { FaceStack, type StackBot } from "@/components/face.stack.tsx";
 import { StatStrip, type StatItem } from "@/components/kpi.card.tsx";
 import { SUMMARY_SAY } from "@/components/managers.page.words.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtUsd } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { HomeSeen } from "@/lib/home.workers.ts";
 import { LIST_POLL_MS } from "@/lib/managers.live.ts";
 import { BUDGET_ROUTE, isPaused, LEVEL_TONE, levelFor, overrideLabel, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
 import type { AttentionItem } from "@/lib/managers.attention.ts";
@@ -58,9 +61,10 @@ function LiveNote({ host }: { host: HostState }) {
   );
 }
 
-/** One strip: managers running now, today's budget, the bots working right now and what needs the owner (each item links to it). */
+/** One strip: managers running now, today's budget, the bots working right now and what needs the owner (each item links to it). "None" is said only once it was read on this visit. */
 export function SummaryStrip({ host, budget, attention, canWrite, running, costUsd, costFailed, working = [] }: Props) {
   const t = SUMMARY_SAY();
+  const { stale, helpersOpen } = useContext(HomeSeen);
   const items: StatItem[] = [
     ...(running === undefined ? [] : [{ label: t.running, icon: Bot, value: running, extra: <LiveNote host={host} /> }]),
     {
@@ -77,11 +81,13 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
       label: t.working, icon: Users,
       extra: working.length
         ? <span className="flex items-center gap-2"><FaceStack bots={working} label={t.working} size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
-        : <span className="py-1 text-sm text-muted-foreground">{t.noBots}</span>,
+        : <span className="py-1 text-sm text-muted-foreground">{stale || helpersOpen ? notChecked() : t.noBots}</span>,
     },
     {
       label: t.attention, icon: CircleCheck,
-      extra: attention.length === 0
+      extra: attention.length === 0 && stale
+        ? <span className="flex min-h-7 items-center text-sm text-muted-foreground">{notChecked()}</span>
+        : attention.length === 0
         ? <span className="flex min-h-7 items-center gap-1.5 text-sm"><CircleCheck aria-hidden className={cn("size-4", TONE_CLASSES.success.text)} />{t.nothing}</span>
         : (
           <ul className="flex min-h-7 flex-wrap items-center gap-x-1.5 text-sm whitespace-normal max-sm:-my-2">

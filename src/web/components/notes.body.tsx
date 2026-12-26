@@ -141,9 +141,9 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
               : <p className="min-w-0 flex-1 truncate pl-1 text-meta text-muted-foreground">
                   {hidden ? t.hidden : <><span className="tabular-nums">{t.words(wordCount(open.body))}</span>{!readOnly && <span className="hidden @md/note:inline">{t.slash}</span>}</>}
                 </p>}
-          <p role="status" aria-live="polite" title={open.saveError ?? undefined}
-            className={cn("flex-none text-meta", saved ? "text-muted-foreground" : open.save === "conflict" || open.save === "error" ? "font-medium text-tone-danger-fg" : "text-fg-subtle", saved && (writing || tab === "original") && "sr-only @3xl/note:not-sr-only")}>{t.save[open.save]}</p>
-          {!readOnly && <div className={cn(MIC, (writing || tab === "original") && "@max-3xl/note:[&_button[data-talk=idle]]:after:hidden")}><MicButton onText={heard} /></div>}
+          <p role="status" aria-live="polite" title={open.saveError ?? open.away ?? undefined}
+            className={cn("text-meta", open.away ? "min-w-0 truncate" : "flex-none", saved ? "text-muted-foreground" : open.save === "conflict" || open.save === "error" ? "font-medium text-tone-danger-fg" : "text-fg-subtle", saved && !open.away && (writing || tab === "original") && "sr-only @3xl/note:not-sr-only")}>{open.away ?? t.save[open.save]}</p>
+          {!readOnly && <fieldset disabled={open.unread} className={cn(MIC, (writing || tab === "original") && "@max-3xl/note:[&_button[data-talk=idle]]:after:hidden")}><MicButton onText={heard} /></fieldset>}
         </div>
         {notKept !== null && (
           <div role="alert" className="flex items-start gap-2 border-b py-1.5 pl-1 text-sm text-tone-danger-fg">
@@ -156,7 +156,7 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
       {/* The text stays mounted behind the other tab: its undo history and a running mic go on. */}
       <div {...(tabs.length ? { role: "tabpanel", id: `${id}-panel-note`, "aria-labelledby": `${id}-tab-note` } : {})} hidden={tab !== "note"}
         className={cn(tab === "note" && "grid min-w-0 gap-6", side && "@3xl/note:grid-cols-[minmax(0,1fr)_17rem]")}>
-        <NotesEditor key={open.rev} markdown={open.body} editable={!readOnly} project={note.project} onChange={(body) => open.edit({ body })} onProblem={onProblem} onHandle={setHandle} onTransaction={() => redraw((n) => n + 1)}
+        <NotesEditor key={open.rev} markdown={open.body} editable={!readOnly && !open.unread} project={note.project} onChange={(body) => open.edit({ body })} onProblem={onProblem} onHandle={setHandle} onTransaction={() => redraw((n) => n + 1)}
           said={said} onSaid={(n) => { setPicked("original"); setGoTo(partKey(n)); }} />
         {side && <aside aria-label={t.fromNote}className="flex min-w-0 flex-col gap-3 @3xl/note:[&_li:has(>svg)]:items-start @3xl/note:[&_li>svg]:mt-0.5 @3xl/note:[&_li:has(>svg)>:last-child]:ml-6 @3xl/note:[&_li>span]:basis-[calc(100%-1.5rem)]">{side}</aside>}
       </div>
@@ -171,7 +171,7 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
 /** The note's title. A text area only so that a long title wraps; a title has no line breaks. */
 export function NoteTitle({ open, readOnly, className }: { open: OpenNote; readOnly: boolean; className?: string }) {
   return (
-    <textarea rows={1} value={open.title} readOnly={readOnly} onChange={(e) => open.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+    <textarea rows={1} value={open.title} readOnly={readOnly || open.unread} onChange={(e) => open.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
       aria-label={SAY().title} placeholder={SAY().untitled}maxLength={200}
       className={cn("field-sizing-content w-full min-w-0 resize-none border-0 bg-transparent font-semibold outline-hidden placeholder:text-muted-foreground", className)} />
   );

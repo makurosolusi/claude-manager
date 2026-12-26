@@ -120,7 +120,7 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
   const tell = ctx.tell;
   const toAccept = ordered.flatMap((e) => (e.section === "check" && e.row?.status === "review" && e.row.id !== null && !s.acting.includes(e.row.key) ? [e.row] : []));
   const action = (section: SmartEntry["section"]) => (section === "check" && tell && toAccept.length > 0
-    ? <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => void acceptAll(project, toAccept, tell)}>{t.allDone}</Button>
+    ? <Button type="button" size="xs" variant="outline" className={TAP} disabled={ctx.stale} onClick={() => void acceptAll(project, toAccept, tell)}>{t.allDone}</Button>
     : undefined);
   const held = countOf("held");
   const foldable = held > 0 && s.filter !== "held";

@@ -52,7 +52,7 @@ export function CentralOverviewView({ state, onRetry, rows, needs, now, onNaviga
       {data && !data.projects.length && !data.more && !data.handoffs?.length && !data.news?.length && <p className="px-2 text-xs text-muted-foreground">{t.empty}</p>}
       {data && (
         <>
-          <CentralProjects projects={data.projects} more={data.more} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
+          <CentralProjects projects={data.projects} more={data.more} rows={rows} needs={needs} now={now} unchecked={state.unchecked} onNavigate={onNavigate} />
           <CentralHandoffs handoffs={data.handoffs ?? []} onNavigate={onNavigate} />
           <CentralNewsList news={data.news ?? []} rows={rows} projects={data.projects} now={now} />
         </>
@@ -72,7 +72,7 @@ interface SideProps {
 }
 
 export function CentralSide({ readOnly, onNavigate, chat, onShown }: SideProps) {
-  const { data, problem, retry } = useCentralOverview();
+  const { retry, ...overview } = useCentralOverview();
   const rows = useManagerRows() ?? [];
   const needsState = useNeeds();
   const actions = useNeedsActions(retry);
@@ -81,12 +81,12 @@ export function CentralSide({ readOnly, onNavigate, chat, onShown }: SideProps) 
   return (
     <div className="flex min-w-0 flex-col gap-4 p-2">
       {/* No limit is reached: it only makes the list take no room at zero (needs.list.tsx). What was closed or put off stays. */}
-      <CentralToday overview={{ data, problem }} chat={chat} readOnly={readOnly} onRetryOverview={retry} onNavigate={onNavigate} onShown={onShown}
+      <CentralToday overview={overview} chat={chat} readOnly={readOnly} onRetryOverview={retry} onNavigate={onNavigate} onShown={onShown}
         list={<>
           <NeedsSection bare readOnly={readOnly} onDone={retry} limit={Infinity} />
           {needsState.count === 0 && <>{actions.said}<NeedsFoot needs={needsState} actions={actions} readOnly={readOnly} /></>}
         </>} />
-      <CentralOverviewView state={{ data, problem }} onRetry={retry} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
+      <CentralOverviewView state={overview} onRetry={retry} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
     </div>
   );
 }

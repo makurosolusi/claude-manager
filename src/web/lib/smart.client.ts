@@ -2,8 +2,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { SmartSettings } from "../../config/config.smart.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { BudgetView, SavedOnly } from "../../server/smart.budget.api.ts";
+import { heldKey, peek } from "./api.store.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { isPaused, todayCost, type BudgetCtl, type TodayCost } from "./budget.model.ts";
+import { useHeld } from "./held.use.ts";
 import { call } from "./managers.client.ts";
 import { LIST_POLL_MS } from "./managers.live.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
@@ -31,8 +33,12 @@ export const setManagerModel = (id: string, model: string | null) => call<Manage
 
 const messageOf = (e: unknown): string => (e instanceof ApiWriteError ? e.serverMessage : e instanceof Error ? e.message : String(e));
 
+const HELD_BUDGET = "page:budget";
+
 export interface BudgetLive {
   view: BudgetView | undefined;
+  /** `view` was read on this visit; until then it may be from an earlier one, and nothing is changed from it. */
+  fresh: boolean;
   error: Error | undefined;
   reload: () => void;
   /** Replaces the view (a PUT or override answer already carries the fresh one; one that carries none loads it). */
@@ -42,13 +48,15 @@ export interface BudgetLive {
 /** The budget view: fetched on load, and its `state` follows the host's `budget` socket event. */
 export function useBudget(): BudgetLive {
   const socket = useManagersSocket();
-  const [view, setView] = useState<BudgetView>();
+  const { data: view, hold } = useHeld<BudgetView>(HELD_BUDGET);
+  const [fresh, setFresh] = useState(false);
   const [error, setError] = useState<Error>();
   const enabled = useRef<boolean>(undefined);
   enabled.current = view?.settings.enabled;
+  const take = useCallback((v: BudgetView) => { hold(v); setFresh(true); setError(undefined); }, [hold]);
   const reload = useCallback(() => {
-    getBudget().then((v) => { setView(v); setError(undefined); }, (e: unknown) => setError(e instanceof Error ? e : new Error(String(e))));
-  }, []);
+    getBudget().then(take, (e: unknown) => setError(e instanceof Error ? e : new Error(String(e))));
+  }, [take]);
   // A failed read is tried again with the pages' normal refresh, so it never stays unanswered.
   const failed = !!error;
   useEffect(() => (failed ? startVisiblePoll(reload, LIST_POLL_MS) : undefined), [failed, reload]);
@@ -57,22 +65,23 @@ export function useBudget(): BudgetLive {
     return socket.on("budget", (f: { state: BudgetView["state"] }) => {
       // The event has no settings: a limit that pauses, on a page that knows of none, was set somewhere else since.
       if (isPaused(f.state.level) && enabled.current === false) reload();
-      setView((v) => (v ? { ...v, state: f.state } : v));
+      const known = peek(heldKey(HELD_BUDGET))?.data as BudgetView | undefined;
+      if (known) hold({ ...known, state: f.state });
     });
-  }, [socket, reload]);
-  const apply = useCallback((v: BudgetView | SavedOnly) => { if (v.state) setView(v); else reload(); }, [reload]);
-  return { view, error, reload, apply };
+  }, [socket, reload, hold]);
+  const apply = useCallback((v: BudgetView | SavedOnly) => { if (v.state) take(v); else reload(); }, [reload, take]);
+  return { view, fresh, error, reload, apply };
 }
 
 /** The bar's controls; undefined while loading, when the budget is off, or when the view is unavailable. */
-export function useBudgetCtl({ view, apply }: Pick<BudgetLive, "view" | "apply">): BudgetCtl | undefined {
+export function useBudgetCtl({ view, fresh, apply }: Pick<BudgetLive, "view" | "fresh" | "apply">): BudgetCtl | undefined {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const onOverride = () => {
     setBusy(true);
     addBudgetOverride().then((v) => { apply(v); setError(null); }, (e: unknown) => setError(messageOf(e))).finally(() => setBusy(false));
   };
-  return view?.settings.enabled ? { state: view.state, busy, error, onOverride } : undefined;
+  return view?.settings.enabled ? { state: view.state, busy: busy || !fresh, error, onOverride } : undefined;
 }
 
 /** What the session header needs: the budget bar controls and the model switch. */

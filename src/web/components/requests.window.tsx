@@ -128,7 +128,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
       guard={!!draft?.trim() || renaming}
       opener={() => opener(row.key)}
       walk={at < 0 ? undefined : { at, of: keys.length, nextMain: !!note?.decided && !!note.undo, onStep: (by) => { setRenaming(false); onOpened({ key: keys[at + by]!, keys }); } }}
-      title={ctx.tell ? <RequestTitle key={row.key} project={ctx.project} row={row} hidePaths={ctx.hidePaths} tell={tellFor(row.key, false)} onTyping={setRenaming} /> : facts.name}
+      title={ctx.tell && !ctx.stale ? <RequestTitle key={row.key} project={ctx.project} row={row} hidePaths={ctx.hidePaths} tell={tellFor(row.key, false)} onTyping={setRenaming} /> : facts.name}
       state={(
         <div className="flex min-w-0 flex-col gap-0.5 text-xs">
           <span className={cn("flex min-w-0 items-start gap-1", sentence.tone === "neutral" ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text)}>
@@ -140,7 +140,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
       )}
       footer={ctx.tell && (
         // Focus lands here when the button he pressed is gone, so the arrow keys keep working.
-        <div data-keep tabIndex={-1} className="@container flex min-w-0 flex-col gap-2 outline-hidden">
+        <fieldset disabled={ctx.stale} data-keep tabIndex={-1} className="@container flex min-w-0 flex-col gap-2 outline-hidden">
           {note && (
             <div role={note.tone === "danger" ? "alert" : "status"} className={cn("flex min-w-0 flex-wrap items-center gap-2 text-sm", note.tone === "danger" && "text-tone-danger-fg", TAP_ROW)}>
               <span className="min-w-0 break-words">{note.text}</span>
@@ -150,7 +150,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
           {asking
             ? <WhyForm key={row.key} project={ctx.project} row={row} tell={tellFor(row.key, true)} focus={!!ask} onDone={() => setAsk(false)} onBack={() => setAsk(false)} />
             : <RequestActions key={row.key} name={facts.name} project={ctx.project} row={row} now={ctx.now} tell={tellFor(row.key, true)} onAsk={askThere} onReopen={() => setAsk(true)} start={facts.nobody ? startFor?.(row) : undefined} />}
-        </div>
+        </fieldset>
       )}
     >
       <RequestDetails key={row.key} row={row} hidePaths={ctx.hidePaths} now={ctx.now} />

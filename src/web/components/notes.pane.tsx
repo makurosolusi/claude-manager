@@ -109,7 +109,7 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
     );
   }
   if (!note) return open.loading ? <div className="flex flex-col gap-3"><Skeleton label={t.loading} className="h-9" /><Skeleton label={t.loading} className="h-64" /></div> : null;
-  const canAct = open.save !== "conflict"; // an action saves the pending edits first; it cannot while a conflict waits for a choice
+  const canAct = open.save !== "conflict" && !open.unread; // an action saves the pending edits first; it cannot while a conflict waits for a choice, or on an old copy
   const copyLink = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}${hashHref("/notes", { id: note.id })}`).then(() => setSaid(SAY().copied), (e: unknown) => setProblem(SAY().notCopied(whyFailed(e))));
   const items = actionItems(open.body), decisions = decisionsOf(open.body);
   const seconds = rec.detail?.seconds ?? note.recording?.seconds ?? 0;
@@ -121,7 +121,7 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
           <Button size="sm" variant="ghost" className="-ml-2 md:hidden" onClick={onBack}><ArrowLeft aria-hidden />{t.all}</Button>
           <NoteTitle open={open} readOnly={readOnly} className="text-2xl leading-8 tracking-tight max-md:order-last max-md:text-title md:flex-1" />
           <div className="ml-auto flex-none">
-            <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
+            <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy || !!open.unread} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
               onSummarise={() => void actions.summarise()} rewrite={hasRecording ? { disabled: readOnly || !canAct || !canRewrite(rec.detail), onClick: () => void actions.rewriteSummary().then(rec.refresh) } : undefined}
               onCopyLink={() => void copyLink()} onPromote={(k) => void actions.promote(k)} deleteAudio={hasAudio(rec.detail) ? { disabled: readOnly || rec.busy, onClick: () => setAsking(true) } : undefined} onTrash={() => void actions.trash()} />
           </div>
@@ -131,7 +131,7 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
           <time dateTime={note.updated} title={timesTitle(note)}>{stampText({ when: dayAndTime(note.updated, now), age: editedByOther(note) ? null : stampOf(note.updated, now)?.age ?? null })}</time>
           {hasRecording && seconds > 0 && <span className="inline-flex items-center gap-1 tabular-nums"><Mic aria-hidden className="size-3" />{lengthText(seconds)}</span>}
           <NoteAuthorLine note={note} now={Date.now()} />
-          <NoteTags key={note.id} tags={note.tags} readOnly={readOnly} onChange={(tags) => open.edit({ tags })} />
+          <fieldset disabled={open.unread} className="contents"><NoteTags key={note.id} tags={note.tags} readOnly={readOnly} onChange={(tags) => open.edit({ tags })} /></fieldset>
           <span role="status" className="text-foreground">{said}</span>
         </div>
       </header>
