@@ -9,6 +9,8 @@ import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { DocActions } from "@/components/tasks.doc.actions.tsx";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { MergeChip } from "@/components/tasks.board.tsx";
+import { quoteIsBody } from "@/lib/tasks.docs.ts";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Select } from "@/components/ui/select.tsx";
 import { StatStrip } from "@/components/kpi.card.tsx";
@@ -278,7 +280,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
         <section aria-label={say.links}className="flex flex-col gap-2">
           <span className="flex flex-wrap items-center gap-2"><KindChip t={t} />{parent && <ParentChip t={t} href={taskHref} name={parentName} />}</span>
           <PlanProgress t={{ kind: t.kind, subtasks: d.subtasks.length, subtasksDone: d.subtasks.filter((s) => s.status === "done").length }} />
-          <OwnerQuote t={t} history={c.history} />
+          {!quoteIsBody(t, c.history) && <OwnerQuote t={t} history={c.history} />}
           {!readOnly && <DocActions t={t} act={c.act} busy={c.busy} />}
         </section>
       )}
@@ -288,7 +290,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
           {subtasks}
           {comment}
           <PanelSection title={say.details} collapsible className="shrink-0 [&>summary_span]:text-xs [&>summary_span]:tracking-normal [&>summary_span]:normal-case">
-            <div className="flex flex-col gap-5 pt-2">{!readOnly && <section aria-label={say.owner} className="flex flex-col gap-2">{priority}{note}</section>}{technical}{past}</div>
+            <div className="flex flex-col gap-5 pt-2"><span className="self-start empty:hidden"><MergeChip t={t} now={now} /></span>{!readOnly && <section aria-label={say.owner} className="flex flex-col gap-2">{priority}{note}</section>}{technical}{past}</div>
           </PanelSection>
         </>
       ) : <>{technical}{subtasks}{owner}{past}</>}
