@@ -68,10 +68,10 @@ describe("preset cards", () => {
     const blocked = { can_apply: false, why: "server words" };
     const oneProject = section(blocked, true, { config: { scope: "project" } as PolicyResponse["config"] });
     expect(oneProject).toContain("installed in one project only");
-    expect(oneProject).toContain("Set up claude-manager");
+    expect(oneProject).toContain("Show the set-up command");
     const notSetUp = section({ can_apply: false, why: "server words" });
     expect(notSetUp).toContain("claude-manager is not set up yet");
-    expect(notSetUp).toMatch(/aria-expanded="false"[^>]*>Set up claude-manager</);
+    expect(notSetUp).toMatch(/aria-expanded="false"[^>]*>Show the set-up command</);
     expect(notSetUp).not.toContain("Run claude-manager install");
   });
   test("freeName never collides and stays short", () => {
