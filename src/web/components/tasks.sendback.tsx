@@ -1,5 +1,6 @@
 import { useId, type FormEvent, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button.tsx";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { TASK_COMMENT_MAX } from "../../tasks/tasks.types.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -26,9 +27,9 @@ interface Props {
   onCancel: () => void;
 }
 
-const SAY = words({ change: "What should change?", back: "Send back", cancel: "Cancel" }, { change: "Apa yang harus diubah?", back: "Kirim balik", cancel: "Tidak jadi" });
+const SAY = words({ change: "What should change?", cancel: "Cancel" }, { change: "Apa yang harus diubah?", cancel: "Tidak jadi" });
 
-/** What should change, then Send back: a finished task goes to the team again with his words. */
+/** What should change, then "Not right yet": a finished task goes to the team again with his words. */
 export function SendBackForm({ note, onNote, busy, size = "sm", onSend, onEsc, onCancel }: Props) {
   const id = useId();
   const send = (e: FormEvent) => { e.preventDefault(); if (note.trim()) onSend(note.trim()); };
@@ -39,7 +40,7 @@ export function SendBackForm({ note, onNote, busy, size = "sm", onSend, onEsc, o
       <textarea id={id} autoFocus value={note} maxLength={TASK_COMMENT_MAX} rows={2} onChange={(e) => onNote(e.target.value)}
         aria-keyshortcuts="Escape" className="rounded-md border bg-background p-2 text-sm outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
       <div className="flex flex-wrap gap-2">
-        <Button type="submit" size={size} disabled={busy || !note.trim()}>{SAY().back}</Button>
+        <Button type="submit" size={size} disabled={busy || !note.trim()}>{REQUEST_WORDS().act.reopen}</Button>
         <Button type="button" size={size} variant="ghost" onClick={onCancel}>{SAY().cancel}</Button>
       </div>
     </form>

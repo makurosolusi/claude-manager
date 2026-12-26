@@ -21,6 +21,7 @@ import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import type { NeedRow } from "@/lib/overview.suggest.ts";
 import { refreshNeeds } from "@/lib/needs.store.ts";
 import { ago } from "@/lib/reminders.view.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtDuration, fmtInt } from "@/lib/format.ts";
@@ -48,13 +49,13 @@ const SAY = words(
   {
     answerFor: (title: string) => `Your answer: ${title}`, answer: "Your answer", send: "Send", dismiss: "Dismiss", later: "Later", tonight: "Tonight", tomorrow: "Tomorrow",
     about: (name: string, title: string) => `${name}: ${title}`, justNow: "just now", waits: (ms: number) => `waits ${ago(ms)}`, until: (at: string) => `until ${at}`,
-    problem: "Problem", needs: "Needs you", recommended: "recommended", back: "Send back", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
+    problem: "Problem", needs: "Needs you", recommended: "recommended", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
     more: (n: number) => `${n} more on Tasks`, all: "Show all", less: "Show less", open: "Open", moreOf: (title: string) => `More actions: ${title}`,
   },
   {
     answerFor: (title) => `Jawaban Anda: ${title}`, answer: "Jawaban Anda", send: "Kirim", dismiss: "Abaikan", later: "Nanti", tonight: "Malam ini", tomorrow: "Besok",
     about: (name, title) => `${name}: ${title}`, justNow: "baru saja", waits: (ms) => `menunggu ${fmtDuration(ms)}`, until: (at) => `sampai ${at}`,
-    problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", back: "Kirim balik", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
+    problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
     more: (n) => `${fmtInt(n)} lainnya di Tasks`, all: "Tampilkan semua", less: "Ringkas lagi", open: "Buka", moreOf: (title) => `Aksi lain: ${title}`,
   },
 );
@@ -163,7 +164,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     ...(namedMain ? [<a key="link" href={named.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)} aria-label={t.about(named.label, title)}>{named.label}</a>] : []),
   ];
   const more: CardMenuItem[] = [
-    ...(row.back !== undefined && back === null ? [{ label: t.back, disabled: busy, onClick: () => setBack(kept) }] : []),
+    ...(row.back !== undefined && back === null ? [{ label: REQUEST_WORDS().act.reopen, disabled: busy, onClick: () => setBack(kept) }] : []),
     ...(tasks && tasks.length > 1 ? [{ label: showing ? t.hide : t.show, onClick: () => setShowing((s) => !s) }] : []),
     ...(tasks?.length === 1 ? [{ label: t.show, href: taskHref(`T-${tasks[0]!.id}`), onClick: onLeave }] : []),
     ...(field && !field.open && !writing ? [{ label: t.write, onClick: () => setWriting(true) }] : []),

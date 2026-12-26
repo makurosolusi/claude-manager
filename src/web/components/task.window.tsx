@@ -1,23 +1,27 @@
 // A plain click on a task link anywhere in the Workspace opens the task here, over the page, instead of going to the Tasks page.
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, CircleCheck, CircleDashed, Eye, OctagonAlert, TriangleAlert, type LucideIcon } from "lucide-react";
+import { AskButton, CardActions, TAP } from "@/components/card.actions.tsx";
 import { DetailWindow } from "@/components/detail.window.tsx";
-import { TaskBody, TaskButtons, useTaskDetail, type TaskDraft } from "@/components/task.body.tsx";
+import { once } from "@/components/requests.actions.tsx";
+import { TaskBody, useTaskDetail, type TaskController, type TaskDraft } from "@/components/task.body.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
 import { TASKS_REGION_ID } from "@/components/tasks.panel.tsx";
-import { ToneBadge } from "@/components/tone.badge.tsx";
-import { Button } from "@/components/ui/button.tsx";
-import { VerdictLine } from "@/components/verdict.line.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import type { VerdictLevel } from "@/components/verdict.line.tsx";
 import { COMPOSER_ID, focusComposer } from "@/components/workspace.composer.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
+import { cn } from "@/lib/cn.ts";
+import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { useNow } from "@/lib/now.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
-import { resultText } from "@/lib/requests.words.ts";
+import { askedText, fullDate, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts";
 import { taskOfLink, walkOf } from "@/lib/task.open.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
-import { STATUS_LABEL, STATUS_TONE } from "@/lib/tasks.view.ts";
+import { TASK_WORDS } from "@/lib/tasks.smart.words.ts";
+import { ownerName, type VerdictButton } from "@/lib/tasks.verdict.ts";
 import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { taskRef, type Task } from "../../tasks/tasks.types.ts";
@@ -25,13 +29,44 @@ import { taskRef, type Task } from "../../tasks/tasks.types.ts";
 const SAY = words(
   {
     loading: "Loading the task", failed: (why: string) => `Could not read the task: ${why}`, retry: "Try again", gone: "This task no longer exists.",
-    page: "Open in Tasks", back: (ref: string) => `Back to ${ref}`, ask: "Ask", askAbout: (ref: string) => `Ask about ${ref}`,
+    page: "Open in Tasks", back: (name: string) => `Back to ${name}`, nothing: "Nothing you need to do.",
   },
   {
     loading: "Memuat tugas", failed: (why) => `Tugas tidak bisa dibaca: ${why}`, retry: "Coba lagi", gone: "Tugas ini sudah tidak ada.",
-    page: "Buka di Tasks", back: (ref) => `Kembali ke ${ref}`, ask: "Tanya", askAbout: (ref) => `Tanya tentang ${ref}`,
+    page: "Buka di Tasks", back: (name) => `Kembali ke ${name}`, nothing: "Anda tidak perlu melakukan apa-apa.",
   },
 );
+
+const LOOK: Record<VerdictLevel, { tone: ToneKey; Icon: LucideIcon }> = {
+  good: { tone: "success", Icon: CircleCheck }, info: { tone: "info", Icon: Eye }, warn: { tone: "warning", Icon: TriangleAlert },
+  bad: { tone: "danger", Icon: OctagonAlert }, unknown: { tone: "neutral", Icon: CircleDashed },
+};
+
+interface ActionsProps { c: TaskController; chat: string | null; readOnly: boolean; name: string; onAsk?: () => void }
+
+/** The request window's line of actions. While nothing is asked of him, the decisions wait under "⋯". */
+function WindowActions({ c, chat, readOnly, name, onAsk }: ActionsProps) {
+  const t = REQUEST_WORDS();
+  // Open chat and Start a manager only go somewhere else; the rest write, so a read-only dashboard has none of them.
+  const buttons = (c.verdict?.buttons ?? []).filter((b) => (b.act === "chat" ? chat : !readOnly));
+  const hrefOf = (b: VerdictButton) => (b.act === "chat" ? chat! : b.act === "start" ? workspaceHref(c.d!.task.cwd) : undefined);
+  const quiet = !!c.verdict?.quiet;
+  const main = quiet ? [] : buttons.map((b, i) => {
+    const variant = i === 0 ? "outline" : "ghost";
+    const link = hrefOf(b);
+    return link
+      ? <a key={b.act} href={link} className={cn(buttonVariants({ size: "xs", variant }), TAP)}>{b.label}</a>
+      : <Button key={b.act} type="button" size="xs" variant={variant} className={cn("shrink-0", TAP)} aria-label={t.actOn(b.label, name)} disabled={c.busy} onClick={(e) => once(e, () => c.press(b))}>{b.label}</Button>;
+  });
+  return (
+    <CardActions
+      main={main.length > 0 ? main : undefined}
+      ask={onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={onAsk} />}
+      more={quiet ? buttons.map((b) => ({ label: b.label, name: t.actOn(b.label, name), disabled: c.busy, onClick: () => c.press(b) })) : []}
+      moreLabel={t.moreFor(name)}
+    />
+  );
+}
 
 /** The tasks Previous and Next walk, where in them, and the subtasks or parents opened on top. */
 interface View { walk: number[]; at: number; trail: number[] }
@@ -50,6 +85,8 @@ export function TaskOpen({ managers, readOnly }: Props) {
   const opener = useRef<{ el: HTMLElement; href: string } | null>(null);
   const toComposer = useRef(false);
   const drafts = useRef(new Map<number, TaskDraft>()).current;
+  // The titles read in this window, so a way back and a parent are named.
+  const titles = useRef(new Map<number, string>()).current;
   const content = useRef<HTMLDivElement>(null);
   const tasksLink = useTasksLink();
   const hidePaths = usePrivacy();
@@ -113,6 +150,10 @@ export function TaskOpen({ managers, readOnly }: Props) {
   const canAsk = !!t && !readOnly && !!document.getElementById(COMPOSER_ID);
   const result = t?.result && (t.status === "done" || t.status === "cancelled") ? resultText({ state: t.status, unverified: t.unverified, checked: false }, t.result) : null;
   const back = view && view.trail.length > 0 ? view.trail.at(-2) ?? view.walk[view.at]! : null;
+  if (t) titles.set(t.id, cardTitle(t));
+  const backName = back == null ? undefined : titles.get(back) ?? taskRef(back);
+  // The sentence's look is the one the task's row has: blue while somebody is on it.
+  const look = t && verdict ? LOOK[t.status === "review" || (t.status === "in_progress" && verdict.level === "good") ? "info" : verdict.level] : null;
 
   return (
     <DetailWindow
@@ -120,17 +161,31 @@ export function TaskOpen({ managers, readOnly }: Props) {
       onClose={close}
       opener={returnTo}
       guard={c.text.trim() !== "" || !!c.back?.trim()}
-      title={t ? <><span className="mr-1.5 font-mono text-xs font-normal text-muted-foreground">{ref}</span>{cardTitle(t)}</> : ref}
-      state={
-        <span className="flex flex-wrap items-center gap-1">
-          {t && <><ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge><TaskChips t={t} now={now} /></>}
-          {taskId != null && <a href={href(taskId)} data-task-page className="ml-auto rounded-sm text-xs text-muted-foreground underline-offset-2 hover:underline focus-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.page}</a>}
-        </span>
-      }
+      title={t ? cardTitle(t) : ref}
+      state={(
+        <div className="flex min-w-0 flex-col gap-0.5 text-xs">
+          {verdict && look && (
+            <span className={cn("flex min-w-0 items-start gap-1", look.tone === "neutral" ? "text-muted-foreground" : TONE_CLASSES[look.tone].text)}>
+              <look.Icon aria-hidden className="mt-0.5 size-3 shrink-0" />
+              <span className="min-w-0 break-words">{verdict.title}</span>
+            </span>
+          )}
+          {verdict?.quiet && <span className="text-muted-foreground">{say.nothing}</span>}
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted-foreground">
+            {t && (
+              <>
+                <span title={fullDate(t.createdAt)}>{[ref, ownerName(t.assigneeName ?? t.assigneeRole), askedText(t.createdAt, now, TASK_WORDS().made)].filter(Boolean).join(" · ")}</span>
+                {/* Only the warnings: who is in the line, the priority under "Details". */}
+                <TaskChips t={{ ...t, assigneeName: null, priority: 2 }} now={now} />
+              </>
+            )}
+            {taskId != null && <a href={href(taskId)} data-task-page className="ml-auto rounded-sm underline-offset-2 hover:underline focus-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.page}</a>}
+          </span>
+        </div>
+      )}
       footer={t && c.back === null && (verdict?.buttons.length || canAsk) ? (
-        <div data-task-window className="flex flex-wrap items-center gap-2">
-          <TaskButtons c={c} chat={chat} readOnly={readOnly} />
-          {canAsk && <Button type="button" size="sm" variant="ghost" aria-label={say.askAbout(ref)} onClick={() => ask(t)}>{say.ask}</Button>}
+        <div data-task-window>
+          <WindowActions c={c} chat={chat} readOnly={readOnly} name={ref} onAsk={canAsk ? () => ask(t) : undefined} />
         </div>
       ) : undefined}
       walk={view && view.trail.length === 0 ? { at: view.at, of: view.walk.length, onStep: (by) => setView({ ...view, at: view.at + by }) } : undefined}
@@ -138,8 +193,8 @@ export function TaskOpen({ managers, readOnly }: Props) {
       <div ref={content} data-task-window className="flex min-h-72 flex-col gap-5 px-4 pt-4 text-sm">
         {c.toasts}
         {back != null && (
-          <Button type="button" size="sm" variant="ghost" className="-my-2 self-start px-1 max-sm:min-h-11" onClick={() => setView({ ...view!, trail: view!.trail.slice(0, -1) })}>
-            <ArrowLeft aria-hidden />{say.back(taskRef(back))}
+          <Button type="button" size="sm" variant="ghost" className="-my-2 max-w-full self-start px-1 max-sm:min-h-11" aria-label={say.back(backName!)} title={backName} onClick={() => setView({ ...view!, trail: view!.trail.slice(0, -1) })}>
+            <ArrowLeft aria-hidden /><span className="min-w-0 truncate">{backName}</span>
           </Button>
         )}
         {gone ? <p role="alert" className="text-muted-foreground">{say.gone}</p> : error && (
@@ -152,11 +207,8 @@ export function TaskOpen({ managers, readOnly }: Props) {
         )}
         {d && verdict && !gone && (
           <>
-            <div className="flex flex-col gap-1">
-              <VerdictLine level={verdict.level} title={verdict.title} line="" />
-              {result && <p className="break-words">{result}</p>}
-            </div>
-            <TaskBody c={c} chat={chat} readOnly={readOnly} taskHref={href} now={now} folded />
+            {result && <p className="break-words">{result}</p>}
+            <TaskBody c={c} chat={chat} readOnly={readOnly} taskHref={href} now={now} folded backTo={back} parentName={d.task.parentId == null ? undefined : titles.get(d.task.parentId)} />
           </>
         )}
       </div>

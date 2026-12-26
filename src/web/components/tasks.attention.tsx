@@ -13,6 +13,7 @@ import { ApiWriteError } from "@/lib/api.write.ts";
 import { addComment, assignTask, fetchTask, sendBack, setStatus, whyFailed } from "@/lib/tasks.client.ts";
 import type { Attention } from "@/lib/tasks.signals.ts";
 import { taskVerdict, type VerdictButton } from "@/lib/tasks.verdict.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { taskRef, type Task, type TaskListItem } from "../../tasks/tasks.types.ts";
@@ -25,14 +26,14 @@ export const UNDO_MS = 10_000;
 
 const SAY = words(
   {
-    failed: (what: string, ref: string, why: string) => `Could not ${what} ${ref}: ${why}`, verb: { accept: "accept", nudge: "nudge the manager of", back: "send back", undo: "undo", give: "give" },
-    accept: "Accept", back: "Send back", nudged: "Manager nudged", nudge: "Nudge manager", open: "Open", undo: "Undo", accepted: (title: string) => `Accepted "${title}".`,
+    failed: (what: string, ref: string, why: string) => `Could not ${what} ${ref}: ${why}`, verb: { accept: "close", nudge: "nudge the manager of", back: "reopen", undo: "undo", give: "give" },
+    nudged: "Manager nudged", nudge: "Nudge manager", open: "Open", undo: "Undo", accepted: (title: string) => `Accepted "${title}".`,
     team: "For the team", seeAll: (n: number) => `See all ${n}`,
     given: (who: string) => `Given to ${who}.`, again: (who: string) => `Given to ${who} again.`, later: (who: string) => `${who} reads it when it goes on.`, already: (who: string) => `Someone already gave this to ${who}.`, another: "another manager",
   },
   {
-    failed: (what, ref, why) => `Tidak bisa ${what} ${ref}: ${why}`, verb: { accept: "menerima", nudge: "mengingatkan manager untuk", back: "mengirim balik", undo: "membatalkan", give: "menyerahkan" },
-    accept: "Terima", back: "Kirim balik", nudged: "Manager sudah diingatkan", nudge: "Ingatkan manager", open: "Buka", undo: "Batalkan", accepted: (title) => `"${title}" diterima.`,
+    failed: (what, ref, why) => `Tidak bisa ${what} ${ref}: ${why}`, verb: { accept: "menutup", nudge: "mengingatkan manager untuk", back: "membuka lagi", undo: "membatalkan", give: "menyerahkan" },
+    nudged: "Manager sudah diingatkan", nudge: "Ingatkan manager", open: "Buka", undo: "Batalkan", accepted: (title) => `"${title}" diterima.`,
     team: "Untuk tim", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
     given: (who) => `Diserahkan ke ${who}.`, again: (who) => `Diserahkan lagi ke ${who}.`, later: (who) => `${who} membacanya saat lanjut lagi.`, already: (who) => `Sudah diserahkan ke ${who}.`, another: "manajer lain",
   },
@@ -138,8 +139,8 @@ function TaskAttention({ a, href, readOnly, onChanged, onAccepted, managers, onN
       {!readOnly && back === null && (
         <div className="flex shrink-0 flex-wrap gap-2">
           {a.kind === "review" && <>
-            <Button size="xs" disabled={busy} onClick={() => void act(say.verb.accept, () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{say.accept}</Button>
-            <Button ref={backButton} size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{say.back}</Button>
+            <Button size="xs" disabled={busy} onClick={() => void act(say.verb.accept, () => setStatus(t.id, "done", "review"), () => onAccepted(t))}>{REQUEST_WORDS().act.accept}</Button>
+            <Button ref={backButton} size="xs" variant="outline" disabled={busy} onClick={() => setBack(kept)}>{REQUEST_WORDS().act.reopen}</Button>
           </>}
           {(a.kind === "stuck" || a.kind === "over") && t.managerId && (
             <Button size="xs" variant="outline" disabled={busy || nudged} onClick={() => void act(say.verb.nudge,() => addComment(t.id, NUDGE_TEXT), () => setNudged(true))}>

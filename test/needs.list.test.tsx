@@ -30,10 +30,10 @@ const question: NeedRow = {
 const review = needRow(item("question", ["task:76"], { taskId: 76, title: "New colours", review: true, canSnooze: true }), { chats: [], approvals: [], requests: [], taskHref: (id) => `#/tasks/${id}` });
 
 describe("a row", () => {
-  test("a finished request that waits for his check has Accept and Send back in place; any other parked task only Open", () => {
+  test("a finished request that waits for his check has Done and Not right yet in place; any other parked task only Open", () => {
     const out = html(review);
-    // The title opens it; Accept stays in sight, the rest is under "⋯" (the menu's entries are in the page, closed).
-    expect(text(out)).toBe("Needs you New colours Checkout · waits 2h Accept Send back Later Tonight Tomorrow Dismiss");
+    // The title opens it; Done stays in sight, the rest is under "⋯" (the menu's entries are in the page, closed).
+    expect(text(out)).toBe("Needs you New colours Checkout · waits 2h Done Not right yet Later Tonight Tomorrow Dismiss");
     expect(out).toMatch(/<a href="#\/tasks\/T-76"[^>]*>New colours<\/a>/);
     expect(out).toMatch(/aria-label="More actions: New colours"/);
     expect(html(review, { readOnly: true })).not.toContain("<button");

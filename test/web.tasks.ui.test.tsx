@@ -157,8 +157,8 @@ test("the For the team strip gives each card a reason and one main action, and n
   const html = strip(signals);
   expect(html).toContain("For the team");
   expect(html).not.toContain("Needs you");
-  for (const text of ["Waits to be checked", "Accept", "Send back", "Looks like T-12 Add login page", "Merge into T-12", "Drop", "Nudge manager", "Nobody was told", "Open"]) expect(html).toContain(text);
-  expect(strip(signals, { readOnly: true })).not.toContain("Accept");
+  for (const text of ["Waits to be checked", ">Done<", ">Not right yet<", "Looks like T-12 Add login page", "Merge into T-12", "Drop", "Nudge manager", "Nobody was told", "Open"]) expect(html).toContain(text);
+  expect(strip(signals, { readOnly: true })).not.toContain(">Done<");
   const capped = strip(signals, { limit: 1, allHref: "#/needs" });
   expect(capped).toContain("See all 4");
   expect(capped).not.toContain("Nobody was told");
