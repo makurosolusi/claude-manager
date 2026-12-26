@@ -46,6 +46,8 @@ export interface TimelineBar {
   waitsFor?: number[];
   /** Those of `waitsFor` it still waits for: absent once it is closed or they are done. Words say only these. */
   waitingOn?: number[];
+  /** Only on an owner request in review: whether it is his to check. Absent from an older host. */
+  yourCheck?: boolean;
 }
 /** `chatOpen` is set only while the chat of `managerId` still exists. */
 export interface TimelineRow extends TimelineBar { managerId: string | null; chatOpen?: true; steps: TimelineBar[]; moreSteps: number }

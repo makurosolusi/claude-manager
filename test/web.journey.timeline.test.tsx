@@ -161,6 +161,12 @@ describe("gantt line and its history", () => {
     const again = history(finished(10, { pieces: [piece(50, 40, "working"), piece(30, 10, "working")], marks: [{ at: NOW - 40 * HOUR, kind: "finished" }, { at: NOW - 10 * HOUR, kind: "finished" }] }));
     expect(again.match(/title="Finished /g)).toHaveLength(2);
   });
+
+  test("a line in review says being checked, or that it is for him to check", () => {
+    const line = (yourCheck?: boolean) => gantt({ state: "checking", status: "review", ...(yourCheck === undefined ? {} : { yourCheck }) });
+    for (const theirs of [line(), line(false)]) expect(theirs).toContain(">Being checked</span>");
+    expect(line(true)).toContain(">Finished, for you to check</span>");
+  });
 });
 
 describe("the calendar's left edge", () => {

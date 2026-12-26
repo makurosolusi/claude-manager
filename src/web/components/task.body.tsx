@@ -170,7 +170,7 @@ export function useTaskDetail(taskId: number | null, { onChanged, now, managers,
   const submit = (e: FormEvent) => { e.preventDefault(); if (d && own.text.trim()) void act(() => addComment(d.task.id, own.text.trim()), () => setText("")); };
   // The same list as the row's: a finished task in "Needs you" is his to check.
   const his = finishedIds(useNeeds().view);
-  const verdict = d && taskVerdict({ task: d.task, history, runs: d.runs }, managers, now, hidePaths, his.has(taskRef(d.task.id)));
+  const verdict = d && taskVerdict({ ...d, history },managers, now, hidePaths, his.has(taskRef(d.task.id)));
   const press = (b: VerdictButton) => {
     const say = SAY();
     const task = d!.task;

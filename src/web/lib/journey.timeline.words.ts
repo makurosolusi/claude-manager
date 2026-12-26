@@ -71,9 +71,12 @@ export const TIMELINE_WORDS = words(
 
 export const timelineStateWord = (state: TimelineState): string => (state === "unknown" ? TIMELINE_WORDS().unknown : REQUEST_WORDS().state[state]);
 export const timelineTone = (state: TimelineState): ToneKey => (state === "unknown" ? "neutral" : REQUEST_TONE[state]);
-/** The state now, in the list's words: done work also says whether it was double-checked. */
-export const barStateWord = ({ state, unverified, checked }: Pick<TimelineBar, "state" | "unverified" | "checked">): string =>
-  state === "unknown" ? timelineStateWord(state) : stateWord({ state, unverified: !!unverified, checked: !!checked });
+/** The state now, in the list's words: done work also says whether it was double-checked, his check reads as its row's sentence. */
+export const barStateWord = ({ state, unverified, checked, yourCheck }: Pick<TimelineBar, "state" | "unverified" | "checked" | "yourCheck">): string => {
+  if (state === "unknown") return timelineStateWord(state);
+  if (state === "checking" && yourCheck) return REQUEST_WORDS().sentence.checking(!!unverified);
+  return stateWord({ state, unverified: !!unverified, checked: !!checked });
+};
 
 const formatted = (ms: number, options: Intl.DateTimeFormatOptions): string => new Intl.DateTimeFormat(REQUEST_WORDS().locale, { timeZone: timeZone(), ...options }).format(ms);
 export const shortDay = (ms: number): string => formatted(ms, { day: "numeric", month: "short" });

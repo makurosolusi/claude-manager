@@ -8,7 +8,7 @@ import type { ShellRow } from "../host/workers.shells.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { watchOf } from "../supervise/watchdog.tick.ts";
 import { listTasks, openRuns } from "../tasks/tasks.store.ts";
-import { OPEN_STATUSES } from "../tasks/tasks.types.ts";
+import { OPEN_STATUSES, type Task } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
 import { modelFamily } from "../verify/verify.risk.ts";
 import type { ReportRecord } from "../verify/verify.types.ts";
@@ -18,7 +18,7 @@ import { cachedGitDebt, gitDebt } from "./board.git.ts";
 import { buildJourneys, openAsks, partReader, type JourneyChat } from "./journey.host.ts";
 import { buildFates } from "./journey.fate.ts";
 import { buildCards } from "./request.card.ts";
-import { requestHandlers } from "./requests.host.ts";
+import { reading, requestHandlers } from "./requests.host.ts";
 import { timelineHandlers } from "./timeline.host.ts";
 import { boardTasks } from "./board.tasks.ts";
 import { buildTopics } from "./topics.host.ts";
@@ -123,7 +123,7 @@ export function withCarriedDebt(b: Board): Board {
   return carried.length ? { ...b, debt: [...b.debt, ...carried] } : b;
 }
 
-export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: string): BoardSummary | undefined; state(id: string): WorkView | undefined } {
+export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: string): BoardSummary | undefined; state(id: string): WorkView | undefined; yourCheck(request: Task): boolean } {
   const now = d.now ?? Date.now;
   const memo = new Map<string, { at: number; value: BoardSummary | undefined }>();
   const warming = new Set<string>(); // cwds whose git debt is being read for `list`
@@ -276,6 +276,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       },
     },
     state,
+    yourCheck: (request) => !!d.db && reading(d.db, chatOf, now())(request, false).yourCheck,
     /** The one-line summary of manager `id` for `list`: cached git only, reused for SUMMARY_MEMO_MS, its `state` always fresh; undefined (one log line) when it cannot be built. */
     summary(id) {
       const hit = memo.get(id);

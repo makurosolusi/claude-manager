@@ -82,6 +82,15 @@ test("without a manager in the project the button starts one; an unread list cla
   expect(taskVerdict(detail({ status: "in_progress", managerId: "m9" }), undefined, NOW).title).toBe("Its manager is working on it");
 });
 
+test("cases 12 and 13: a request in review follows the host's flag, and without the field guesses from the manager", () => {
+  const of = (over: Partial<Task>, flag: { yourCheck?: boolean } = {}) => taskVerdict({ ...detail({ status: "review", ...over }), ...flag }, rafi, NOW, undefined, false);
+  const his = of({}, { yourCheck: true });
+  expect([his.level, his.title, his.quiet, ...his.buttons.map((b) => b.act)]).toEqual(["warn", "Ready for your check", undefined, "accept", "sendBack"]);
+  expect(of({ managerId: "old" }, { yourCheck: false })).toMatchObject({ level: "info", quiet: true });
+  expect(of({ managerId: null })).toMatchObject({ level: "warn" });
+  expect(of({})).toMatchObject({ level: "info", quiet: true });
+});
+
 test("managerFor picks the newest live manager of the project", () => {
   const list = [row("a", "Ana"), row("b", "Sari", { createdAt: "2026-12-05" }), row("c", "Gone", { createdAt: "2026-12-09", status: "exited" }), row("d", "Other", { createdAt: "2026-12-10", projectKey: "-q" })];
   expect(managerFor(task(), list)?.id).toBe("b");
