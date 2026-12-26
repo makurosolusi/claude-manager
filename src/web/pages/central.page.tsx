@@ -111,7 +111,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
   const [insert] = useQuoteInsert();
   const { divisions } = useNewChatAgent(root?.id, null);
   const changes = useChanges(root?.id, !readOnly && !!root);
-  const { auth, signIn, setSignIn, openSignIn } = useSignIn(readOnly);
+  const { auth, signIn, setSignIn, openSignIn, gate } = useSignIn(readOnly);
   const waiting = useNeeds().count;
   const [nextFailure, setNextFailure] = useState<string | null>(null);
   const live = rows?.find((m) => m.id === id);
@@ -141,7 +141,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
         {id
           ? (
             <IdeasRoot.Provider value="">
-              <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} onNext={onNext} />
+              <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} signInGate={gate} onNext={onNext} />
             </IdeasRoot.Provider>
           )
           : <CentralWaiting rows={rows} failure={failure} readOnly={readOnly} onRetry={retry} />}

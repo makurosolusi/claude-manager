@@ -135,7 +135,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   usePanelLink(ctl, root?.id, params);
   // Who answers a new chat: the link's `agent`, the owner's pick for this project, its default team, else Manager (never plain by fallback).
   const { agent, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
-  const { auth, signIn, setSignIn, openSignIn } = useSignIn(readOnly);
+  const { auth, signIn, setSignIn, openSignIn, gate } = useSignIn(readOnly);
   // Open folder… / New project…: web dialogs; in the macOS app Open folder… is the native panel (its menu owns ⌘O).
   const [folder, setFolder] = useState<FolderDialogKind | null>(null);
   const onFolder = readOnly ? undefined : setFolder;
@@ -226,7 +226,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
   else if (chat && wantsReopen(params) && recents.fresh && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} onNext={onNext} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} signInGate={gate} onNext={onNext} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">{SAY().empty}</h2>
@@ -243,7 +243,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   );
   else {
     landed.current = bare;
-    body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
+    body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} signInGate={gate} />;
   }
 
   const header = chatHeader(!tasksTab && !requestsTab && !termId && central,
