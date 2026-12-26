@@ -37,7 +37,6 @@ const SAY = words(
     commentLabel: "Comment", placeholder: "Comment for the manager", note: "Priority changes and comments reach the manager as a note. They are not orders to push or deploy.",
     history: "History", older: "Older history", nothingRan: "Nothing has run for this task yet.", unblocked: "Unblocked.", moved: "Moved to To do.", accepted: "Accepted.",
   },
-  //
   {
     ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, field: "Isian", bounced: " (dikirim balik)",
     task: "Tugas", loading: "Memuat…", links: "Jenis dan link", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Dikirim balik", work: "Pekerjaan", branch: "Branch",
