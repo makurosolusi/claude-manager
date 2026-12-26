@@ -100,9 +100,9 @@ export function restoreSummary(r: RestoreResult): string {
   const { restored, kept, skipped } = r;
   const t = MACHINE_SAY();
   if (restored === 0 && kept === 0) return t.nothingToRestore;
-  if (kept === 0) return t.restored(t.itemCount(restored));
   const why = t.keptWhy(reasons(skipped));
-  return restored === 0 ? t.nothingRestored(t.itemCount(kept), why) : t.restoredKept(t.itemCount(restored), t.itemCount(kept), why);
+  const said = kept === 0 ? t.restored(t.itemCount(restored)) : restored === 0 ? t.nothingRestored(t.itemCount(kept), why) : t.restoredKept(t.itemCount(restored), t.itemCount(kept), why);
+  return [said, ...(r.renamed ?? []).map((n) => t.renamed(n.from, n.to))].join(" ");
 }
 
 /** Readable text for a failed machine write (the server's message, or the thrown one). */

@@ -76,6 +76,8 @@ export interface RestoredProfiles {
   renamed: { from: string; to: string }[];
   /** Names still in the trash. */
   kept: string[];
+  /** Why they stayed; absent when nothing did. */
+  skipped?: { reason: string; count: number }[];
 }
 
 /** `work` -> `work-restored`, `work-restored-2`, ..., cut so it stays a valid profile name. */
@@ -131,7 +133,7 @@ export async function restoreProfiles(batch: string): Promise<RestoredProfiles> 
     if (!manifest) throw new CliError(`unknown trash batch ${batch}`, 1, "not_found");
     const entries = await renameTaken(dir, manifest);
     const gone = entries.filter((n) => !existsSync(profileDir(n.name)));
-    await restoreFromManifest(dir, manifest);
+    const { skipped } = await restoreFromManifest(dir, manifest);
     const back = gone.filter((n) => existsSync(profileDir(n.name)));
     const restored = back.map((n) => n.name);
     readBack(restored);
@@ -139,6 +141,7 @@ export async function restoreProfiles(batch: string): Promise<RestoredProfiles> 
       restored,
       renamed: back.filter((n) => n.name !== n.from).map((n) => ({ from: n.from, to: n.name })),
       kept: entries.filter((n) => !restored.includes(n.name)).map((n) => n.from),
+      ...(skipped.length && { skipped }),
     };
   });
 }

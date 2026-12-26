@@ -92,7 +92,7 @@ claude-manager browser profiles                          # list, note, rm
 
 On Linux with no display (a VPS) `browser login` runs the browser headless instead: it prints the Browser page link of that session, you log in in the live view and press **Done**, and the command confirms the saved profile. It gives up after `--timeout` minutes (default 15) and closes only that session. `--headed` and `--headless` override the detection.
 
-The **Profiles** list on the Browser page has **Open** on each row, and a "⋯" menu with **Log in**, **Site permissions**, **Edit note** (off in privacy mode), **Show its history** and **Move to Trash**. A profile in use can't be moved. A profile in the Trash keeps its logins and can be restored for 7 days: press **Undo** right after, or use **Restore** in the Trash on the [Machine page](dashboard.md#the-machine-page). If the name is taken by then, it comes back as `<name>-restored`.
+The **Profiles** list on the Browser page has **Open** on each row, and a "⋯" menu with **Log in**, **Site permissions**, **Edit note** (off in privacy mode), **Show its history** and **Move to Trash**. A profile in use can't be moved. A profile in the Trash keeps its logins and can be restored for 7 days: press **Undo** right after, or use **Restore** in the Trash on the [Machine page](dashboard.md#the-machine-page). If the name is taken by then, it comes back as `<name>-restored` and the page says so; nothing is overwritten.
 
 A profile looks like a leftover when it has not been used for 3 days, has no login recorded and no note, and you never used it. `default`, the video panel's profile, a profile in use and one claude-manager does not track are never called leftovers.
 

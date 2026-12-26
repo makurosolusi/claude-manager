@@ -15,6 +15,10 @@ import { trash } from "../src/machine/trash.store.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { browserModule } from "../src/server/browser.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
+import type { MachineDeps } from "../src/server/machine.api.ts";
+import type { RestoreResult } from "../src/server/machine.types.ts";
+import { routeMachineWrite } from "../src/server/machine.write.api.ts";
+import { restoreSummary } from "../src/web/lib/machine.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Deleting a profile goes to the app's trash and comes back; sizes, usage, recent pages and the history cache.
@@ -104,6 +108,20 @@ test("restoring onto a name in use brings it back under a free name, with its no
   expect([cookieOf("work"), cookieOf("work-restored"), cookieOf("work-restored-2")]).toEqual(["new", "other", "old"]);
   expect(byName("work-restored-2")?.note).toBe("old one");
   expect((await trash.view()).batches).toEqual([]);
+});
+
+test("Restore on the Machine page brings a profile whose name is in use back under another name and says so", async () => {
+  seed("default", "old");
+  const { batch } = await trashProfiles(["default"]);
+  seed("default", "new");
+  const req = new Request(`${BASE}/api/machine/trash/restore`, { method: "POST", headers: { origin: BASE, "x-cm-token": TOKEN, "content-type": "application/json" }, body: JSON.stringify({ batch }) });
+  const deps = { trash, usage: { start: () => {} } } as unknown as MachineDeps;
+  const res = await routeMachineWrite(req, "/api/machine/trash/restore", { token: TOKEN, readOnly: false }, 4567, deps, { projects: [] } as never);
+  expect(res.status).toBe(200);
+  const body = (await res.json()) as RestoreResult;
+  expect(body).toMatchObject({ restored: 1, kept: 0, skipped: [], renamed: [{ from: "default", to: "default-restored" }], batches: [] });
+  expect([cookieOf("default"), cookieOf("default-restored")]).toEqual(["new", "old"]);
+  expect(restoreSummary(body)).toBe("Restored 1 item. default is back in use, so the old one came back as default-restored.");
 });
 
 test("the trash route judges a bulk move again; the owner's own pick of one profile is his call", async () => {

@@ -44,7 +44,8 @@ export interface TrashBatch { id: string; item: TrashItemId; createdAt: string; 
 /** GET /api/machine/trash. */
 export interface TrashView { batches: TrashBatch[]; totalBytes: number; retentionDays: number }
 /** POST /api/machine/trash/restore: the trash afterwards plus how many went back, stayed, and why. */
-export type RestoreResult = TrashView & { restored: number; kept: number; skipped: { reason: string; count: number }[] };
+/** `renamed`: browser profiles that came back under another name because theirs is in use again. */
+export type RestoreResult = TrashView & { restored: number; kept: number; skipped: { reason: string; count: number }[]; renamed?: { from: string; to: string }[] };
 /** A process the browser asks to stop; `startedAt` guards against pid reuse. */
 export interface KillTarget { pid: number; startedAt: string }
 /** Per-pid outcome of POST /api/machine/kill. */
