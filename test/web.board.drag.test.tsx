@@ -136,6 +136,27 @@ describe("the board while a card is held", () => {
   };
   const column = (id: string) => propsOf(find("data-tag-drop", id)[0]);
 
+  const strip = () => find("data-board-pinned")[0];
+  const stripRow = () => all(strip()).find((n) => n.attributes?.has("data-board-list"));
+  test("the empty Pinned strip is there before, during and after a hover, with its hint and no slot", async () => {
+    draw(three());
+    expect(strip()).toBeDefined();
+    expect(strip().textContent).toContain("Drop here to pin");
+    await pickUp("x");
+    flushSync(() => propsOf(strip()).onDragOver(over([], 0)));
+    expect(all(strip()).filter((n) => n.attributes?.has("data-board-slot"))).toHaveLength(0);
+    expect(propsOf(stripRow()).className).toContain("hidden");
+    flushSync(() => propsOf(strip()).onDrop(over([], 0)));
+    expect(moves[0]!.text).toBe("x pinned in Alpha");
+  });
+  test("lifting the only pinned card leaves it in the strip's row at no width, so the strip keeps its height", async () => {
+    draw([node("p", "a", true), node("x")]);
+    await pickUp("p");
+    expect(propsOf(stripRow()).className).not.toContain("hidden");
+    const held = all(stripRow()).find((n) => n.getAttribute?.("data-board-card") === "/p/p");
+    expect(propsOf(held.parentNode).className).toContain("w-0");
+    expect(propsOf(held.parentNode).className).not.toContain("absolute");
+  });
   test("the slot starts where the card was, follows the pointer, and the drop stores that place", async () => {
     const projects = three();
     draw(projects);

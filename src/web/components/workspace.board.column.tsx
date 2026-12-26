@@ -33,8 +33,10 @@ export interface DropProps { /** The card would land here. */ hot: boolean; onDr
 /** The dragged card as a list draws it: which one, its size along the list, and whether the others may slide yet. */
 export interface Lift { id: string; size: number; moving: boolean }
 
-const COLUMN = "flex min-w-0 flex-col gap-2 rounded-xl bg-card p-2";
-const HEADING = "sticky top-0 z-20 flex h-9 flex-none items-center gap-2 bg-card px-1 max-sm:min-h-11";
+/** A column's own opaque tone; its sticky header paints the same one, because cards scroll under it. */
+const TONE = "bg-[var(--column,var(--card))]";
+const COLUMN = `flex min-w-0 flex-col gap-2 rounded-xl p-2 ${TONE}`;
+const HEADING = `sticky top-0 z-20 flex h-9 flex-none items-center gap-2 px-1 max-sm:min-h-11 ${TONE}`;
 const COUNT = "text-xs tabular-nums text-muted-foreground";
 
 export function StatusColumn({ id, cards, render }: { id: BoardStatus; cards: readonly CardFacts[]; render: (facts: CardFacts) => ReactNode }) {
@@ -69,7 +71,8 @@ export function SlotList({ cards, render, lift, at, sideways }: { cards: readonl
     <>
       {cards.map((n) => {
         const id = n.root.id;
-        if (id === lift?.id) return <div key={id} className="pointer-events-none absolute flex flex-col opacity-0">{render(n)}</div>;
+        // Sideways it keeps no width but still its height, so the strip stays as tall as before the pick up.
+        if (id === lift?.id) return <div key={id} className={cn("pointer-events-none flex flex-col opacity-0", sideways ? "-mr-2 w-0 flex-none overflow-hidden" : "absolute")}>{render(n)}</div>;
         const k = index++;
         const slide = slideOffset(k, lift ? at : null, span);
         return (
@@ -85,18 +88,23 @@ export function SlotList({ cards, render, lift, at, sideways }: { cards: readonl
   );
 }
 
-/** A lighter tone over whatever background a box has. */
-const HOT = "shadow-[inset_0_0_0_100vmax_color-mix(in_srgb,var(--foreground)_5%,transparent)]";
+/** The column a card would land in: a step toward the foreground, its cards and the slot each a further step, so all stay apart. */
+const HOT = cn(
+  "[--column:color-mix(in_oklab,var(--card),var(--foreground)_4%)]",
+  "[&_[data-board-card]]:bg-[color-mix(in_oklab,var(--surface-hover),var(--foreground)_6%)]",
+  "[&_[data-board-slot]]:bg-foreground/20",
+);
 
 /** The strip across the top of the Tag view: a drop here pins the project and leaves its tag alone. */
-export function PinnedStrip({ children, active, hot, onDragOver, onDrop }: DropProps & { children: ReactNode; /** A card is held: say what a drop here does. */ active: boolean }) {
+export function PinnedStrip({ children, empty, active, hot, onDragOver, onDrop }: DropProps & { children: ReactNode; /** Nothing is pinned. */ empty: boolean; /** A card is held: say what a drop here does. */ active: boolean }) {
   return (
     <section aria-label={SAY().pinned} data-board-pinned="" data-board-column="pinned" onDragOver={onDragOver} onDrop={onDrop}
-      className={cn("flex flex-none flex-col gap-2 rounded-xl bg-card px-3 py-2.5", hot && HOT)}>
-      <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground">
-        <Pin aria-hidden className="size-3.5" />{SAY().pinned}{active && <span className="font-normal">{SAY().dropToPin}</span>}
+      className={cn("flex flex-none flex-col gap-2 rounded-xl px-3 py-2.5", TONE, hot && HOT)}>
+      <p className="flex min-w-0 items-center gap-x-2 text-xs font-medium text-muted-foreground">
+        <Pin aria-hidden className="size-3.5 flex-none" />{SAY().pinned}{(active || empty) && <span className="truncate font-normal">{SAY().dropToPin}</span>}
       </p>
-      <div data-board-list="" className="relative flex gap-2 overflow-x-auto pb-0.5">{children}</div>
+      {/* Empty, the strip is its one row whatever happens over it; the list stays for the drop to measure. */}
+      <div data-board-list="" className={cn("relative flex gap-2 overflow-x-auto pb-0.5", empty && "hidden")}>{!empty && children}</div>
     </section>
   );
 }

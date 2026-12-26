@@ -15,13 +15,16 @@ export function SourceList({ sources, cards }: { sources: Source[]; cards?: Read
       {sources.map(({ href }, row) => {
         const card = cards?.get(href);
         const icon = card?.icon?.startsWith("data:image/") ? card.icon : undefined; // the browser never loads a third-party picture
+        // A page names itself; when that is not the host of the address, the host is printed first, where truncating cannot cut it off.
+        const host = hostOf(href);
+        const site = card?.site.replace(/^www\./i, "");
         return (
           <li key={row} className="min-w-0">
             <a href={href} target="_blank" rel="noopener noreferrer"
               className="flex min-h-8 flex-col justify-center rounded-sm px-2 py-1.5 no-underline hover:bg-accent focus-ring-inset max-sm:min-h-touch">
               <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 {icon && <img src={icon} alt="" className="size-3.5 shrink-0 rounded-xs" />}
-                <span className="truncate">{card?.site || hostOf(href)}</span>
+                <span className="truncate">{!site || site.toLowerCase() === host ? host : `${host} · ${site}`}</span>
               </span>
               {card?.title && <span className="truncate font-medium">{card.title}</span>}
               {card?.description ? <span className="line-clamp-2 break-words text-muted-foreground">{card.description}</span> : <span className="truncate text-xs text-muted-foreground">{href}</span>}
