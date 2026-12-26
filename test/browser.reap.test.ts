@@ -71,6 +71,17 @@ describe("reap", () => {
     expect((await reap(rig.deps)).closed).toEqual([{ id: s.id, reason: "unreachable" }]);
   });
 
+  test("an old shot goes with its note, counted once; a fresh one keeps both", async () => {
+    mkdirSync(shotsDir(), { recursive: true });
+    const old = join(shotsDir(), "b-aaaaaaaa-1-old.png");
+    const fresh = join(shotsDir(), "b-aaaaaaaa-1-new.png");
+    for (const f of [old, `${old}.json`, fresh, `${fresh}.json`]) writeFileSync(f, "x");
+    const then = (Date.now() - SHOT_MAX_AGE_MS - 60_000) / 1000;
+    utimesSync(old, then, then);
+    expect((await reap(rig.deps)).shots).toBe(1);
+    expect(readdirSync(shotsDir()).sort()).toEqual(["b-aaaaaaaa-1-new.png", "b-aaaaaaaa-1-new.png.json"]);
+  });
+
   test("sweeps the .lock/.target a close leaves, only for our own unregistered sessions", async () => {
     const live = await open();
     const home = rig.deps.abHome();

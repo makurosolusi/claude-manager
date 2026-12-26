@@ -134,6 +134,9 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     else if (args[0] === "value") ok({ value: fieldValue(s.id, args[1] ?? "") }, fieldValue(s.id, args[1] ?? ""));
     else if (args[0] === "cdp-url") { const u = readJson<string | null>(join(sdir(), `${s.id}.cdpurl.json`), null) ?? FAKE_CDP_URL; ok({ cdpUrl: u }, u); }
     else fail(`Unknown get subcommand: ${args[0]}`);
+  } else if (verb === "eval" && args[0]?.includes("matchMedia")) {
+    const s = state(); // the page probe of `browser shot`; every other script stays unanswered
+    ok({ result: JSON.stringify({ href: s.url, scheme: "light" }) }, s.url);
   } else if (verb === "tab") {
     state();
     tabVerb(p.session, args, ok, fail);

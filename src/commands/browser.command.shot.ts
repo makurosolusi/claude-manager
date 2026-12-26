@@ -2,7 +2,9 @@ import { parseArgs } from "node:util";
 import { mkdirSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { shotsDir } from "../browser/browser.paths.ts";
+import { evalProbe } from "../browser/browser.page.ts";
 import { execVerb } from "../browser/browser.session.ts";
+import { PAGE_PROBE, writeShotNote } from "../proofs/proofs.shot.note.ts";
 import { defaultSession, printFail, sessionIdArg, type BrowserIo } from "./browser.command.io.ts";
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47]);
@@ -36,6 +38,13 @@ export async function runShot(args: string[], io: BrowserIo, usage: (problem: st
   const bytes = new Uint8Array(await Bun.file(path).arrayBuffer());
   const size = pngSize(bytes);
   io.out(`${path}\n${size ? `${size} px, ` : ""}${Math.max(1, Math.round(bytes.length / KB))} KB. Open it with your Read tool to see it.`);
+  if (size) {
+    try {
+      writeShotNote(path, await evalProbe(id, PAGE_PROBE, io.deps), size, io.deps.now());
+    } catch (err) {
+      io.err(`shot: the page of ${path} was not noted, the shot itself is fine: ${(err as Error).message}`);
+    }
+  }
   const before = previousShot(id, path);
   if (before && sameBytes(bytes, new Uint8Array(await Bun.file(before).arrayBuffer()))) io.out(`identical to the previous shot (${before}): nothing visible changed. Next: claude-manager browser snapshot -i to read the page as text.`);
   return 0;

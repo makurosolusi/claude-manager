@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, rmSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { useCommandRig } from "./browser/command.rig";
 
@@ -44,6 +44,28 @@ describe("browser shot", () => {
     t.said.length = 0;
     expect(await t.run(["shot"])).toBe(0);
     expect(existsSync(t.said[0]!.split("\n")[0]!)).toBe(true);
+  });
+
+  test("notes which page it photographed, owner-only, without host or port of a local address", async () => {
+    await t.run(["open", t.page()]);
+    t.said.length = 0;
+    await t.run(["shot"]);
+    const path = t.said[0]!.split("\n")[0]!;
+    expect(JSON.parse(readFileSync(`${path}.json`, "utf8"))).toMatchObject({ v: 1, page: "local/account", size: "8x8", scheme: "light" });
+    expect(statSync(`${path}.json`).mode & 0o777).toBe(0o600);
+  });
+
+  test("a note that cannot be written does not fail the shot", async () => {
+    await t.run(["open", t.page()]);
+    const run = t.rig.deps.run;
+    t.rig.deps.run = async (argv, o) => {
+      if (argv.includes("eval")) throw new Error("no answer");
+      return run(argv, o);
+    };
+    t.said.length = 0;
+    expect(await t.run(["shot"])).toBe(0);
+    expect(existsSync(`${t.said[0]!.split("\n")[0]!}.json`)).toBe(false);
+    expect(t.errs.join("\n")).toContain("was not noted");
   });
 
   test("a shot of a closed session fails with a Next: line", async () => {
