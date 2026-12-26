@@ -6,7 +6,7 @@ import { AgentsCompare } from "../src/web/components/agents.compare.tsx";
 import { AgentsHierarchy } from "../src/web/components/agents.hierarchy.tsx";
 import { AgentsInsight } from "../src/web/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "../src/web/components/agents.list.tsx";
-import { AgentsMoreMenu, AgentsTabs } from "../src/web/components/agents.tabs.tsx";
+import { AgentsAddMenu, AgentsTabs } from "../src/web/components/agents.tabs.tsx";
 import { rosterText } from "../src/web/components/agent.ops.tsx";
 import { installLabel } from "../src/web/components/division.choice.tsx";
 import { costNote } from "../src/web/components/cost.cell.tsx";
@@ -44,7 +44,7 @@ describe("the frame of the Agents page in Indonesian", () => {
     const html = [
       <AgentsPage since=""range="30d" dataVersion={0} params={new URLSearchParams()} tiers={undefined} roles={[]} />,
       <AgentsTabs tab="team" params={new URLSearchParams()} />,
-      <AgentsMoreMenu hireHref="#/agents" />,
+      <AgentsAddMenu write hireHref="#/agents" />,
       <AgentsTeamHeader rows={[manager, preset]} />,
       <TeamEmpty />,
       <List layout="cards" />,
@@ -55,7 +55,7 @@ describe("the frame of the Agents page in Indonesian", () => {
       <AgentsHierarchy items={[preset]} tiers={undefined} write onEdit={noop} />,
     ].map((node) => renderToStaticMarkup(node)).join("\n");
     for (const english of [
-      "Agent sections", "More ways to add agents", "Browse market", "Hire from a plugin", "Loading…", "Agents on a team",
+      "Agent sections", "Add agent", "Install agent file", "Browse market", "Hire from a plugin", "Loading…", "Agents on a team",
       "Your team", "Your manager", "Not installed", "No agents yet", "Copy install command", "in 30 days",
       "Search name", "Search agents", "Recently used", ">Sort", "Layout", "Source", ">Division<","Has update", "No tier", "Main agent", "Actions",
       "Selected agents", "selected<", "Select all", "Add to division", "Disable…", "Remove…", "Clear selection",

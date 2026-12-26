@@ -7,7 +7,9 @@ import { addPreferCoder, AgentsInsight } from "../src/web/components/agents.insi
 import { AgentsTeamHeader, TeamEmpty } from "../src/web/components/agents.team.header.tsx";
 import { AgentsCompare } from "../src/web/components/agents.compare.tsx";
 import { isTableLayout } from "../src/web/components/agents.list.tsx";
-import { AgentsTabs } from "../src/web/components/agents.tabs.tsx";
+import { AgentsAddMenu, AgentsTabs } from "../src/web/components/agents.tabs.tsx";
+import { teamFacts } from "../src/web/lib/agents.owner.ts";
+import { TeamSentence } from "../src/web/pages/agents.page.tsx";
 import type { Notice } from "../src/web/lib/agent.write.ts";
 import { builtinInsight, INSIGHT_MIN_USD, PREFER_CODER_NOTE } from "../src/web/lib/agents.insight.ts";
 import type { DivisionView } from "../src/server/divisions.types.ts";
@@ -107,7 +109,7 @@ describe("tabs", () => {
     expect(html.match(/aria-current="page"/g)).toHaveLength(1);
     expect(html).toContain("#/agents?tab=usage&amp;range=7d&amp;compare=a");
     expect(html).not.toContain("q=x");
-    expect(html).toContain("min-h-11");
+    expect(html).toContain("h-touch");
   });
   test("cards by default, table behind the toggle and for old grouped links", () => {
     expect(["", "layout=table", "group=kind", "group=kind&layout=cards"].map((q) => isTableLayout(new URLSearchParams(q)))).toEqual([false, true, true, false]);
@@ -198,11 +200,29 @@ describe("insight", () => {
 });
 
 describe("team header and empty state", () => {
-  test("manager, worker count, active count", () => {
+  test("the team row names the manager and leaves the numbers to the page header", () => {
     const manager = mk({ name: "manager", kind: "preset", tier: "think", scopes: installed });
     const html = renderToStaticMarkup(<AgentsTeamHeader rows={[manager, preset, { ...custom, status: "disabled" }]} />);
-    for (const s of ["Your manager", "Max", "2 helpers", "1 active", "in 30 days"]) expect(html).toContain(s);
+    for (const s of ["Your manager", "Max"]) expect(html).toContain(s);
+    for (const s of ["helpers", "in 30 days"]) expect(html).not.toContain(s);
     expect(renderToStaticMarkup(<AgentsTeamHeader rows={[preset]} />)).toContain("Not installed");
+  });
+  test("one sentence: how many, how many worked this week, who cost the most", () => {
+    const now = Date.parse("2026-12-20T00:00:00Z");
+    const used = (cost_usd: number, last_ts: string | null) => ({ ...preset.usage, cost_usd, unpriced: 0, last_ts });
+    const rows = [{ ...preset, usage: used(12, "2026-12-19T00:00:00Z") }, { ...custom, usage: used(3, "2026-12-01T00:00:00Z") }];
+    expect(teamFacts(rows, now)).toEqual({ total: 2, week: 1, top: rows[0] });
+    const out = renderToStaticMarkup(<TeamSentence rows={rows} now={now} />).replace(/<[^>]*>/g, "");
+    expect(out).toContain("2 on your team, 1 worked this week.");
+    expect(out).toContain("cost the most: est. $12.00 in 30 days.");
+    expect(renderToStaticMarkup(<TeamSentence rows={[{ ...custom, usage: used(0, null) }]} now={now} />)).toBe("1 on your team, none worked this week.");
+  });
+  test("one Add agent menu holds every way in; read-only keeps only the ones that browse", () => {
+    const all = renderToStaticMarkup(<AgentsAddMenu write hireHref="#/agents?hire=1" />);
+    for (const s of ["Add agent", "New agent", "Browse market", "Hire from a plugin", "Install agent file", 'type="file"']) expect(all).toContain(s);
+    const readOnly = renderToStaticMarkup(<AgentsAddMenu write={false} hireHref="#/agents?hire=1" />);
+    expect(readOnly).toContain("Browse market");
+    for (const s of ["New agent", "Install agent file"]) expect(readOnly).not.toContain(s);
   });
   test("the empty team shows the install command with a copy button", () => {
     const html = renderToStaticMarkup(<TeamEmpty />);

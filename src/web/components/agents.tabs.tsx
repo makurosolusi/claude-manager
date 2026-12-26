@@ -1,8 +1,11 @@
-import { Ellipsis, Puzzle } from "lucide-react";
+import { ChevronDown, FileUp, Plus, Puzzle } from "lucide-react";
+import { useAgentFilePicker } from "@/components/agentfile.install.button.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { pillClass, PillNav } from "@/components/ui/tabs.tsx";
 import { AGENT_TABS, type AgentTab } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH } from "@/lib/agents.table.ts";
+import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
@@ -10,10 +13,10 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    sections: "Agent sections", more: "More ways to add agents", market: "Browse market", hire: "Hire from a plugin",
+    sections: "Agent sections", add: "Add agent", create: "New agent", market: "Browse market", hire: "Hire from a plugin",
   },
   {
-    sections: "Bagian agent", more: "Cara lain menambah agent", market: "Lihat Market", hire: "Rekrut dari plugin",
+    sections: "Bagian agent", add: "Tambah agent", create: "Agent baru", market: "Lihat Market", hire: "Rekrut dari plugin",
   },
 );
 
@@ -39,23 +42,31 @@ export function AgentsTabs({ tab, params, counts }: Props) {
   );
 }
 
-const MENU_ITEM = "flex min-h-11 items-center gap-2 rounded-sm px-2 text-sm outline-hidden hover:bg-accent focus-visible:bg-accent";
+const MENU_ITEM = "flex min-h-11 w-full items-center gap-2 rounded-sm px-2 text-left text-sm outline-hidden hover:bg-accent focus-visible:bg-accent sm:min-h-8";
 
-/** Phones only: the secondary header actions (market, plugin hire) in one "⋯" menu, so "New agent" stays on one row. */
-export function AgentsMoreMenu({ hireHref }: { hireHref: string }) {
+/** The page's one main action: every way to add an agent. Read-only keeps the two that only browse. */
+export function AgentsAddMenu({ write, hireHref }: { write: boolean; hireHref: string }) {
   const say = SAY();
+  const file = useAgentFilePicker();
   return (
-    <span className="sm:hidden">
-      <Popover label={say.more} align="end" trigger={(t) => (
-        <button type="button" {...t} aria-label={say.more} className="inline-flex size-11 items-center justify-center rounded-md border outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
-          <Ellipsis aria-hidden className="size-4" />
+    <>
+      <Popover label={say.add} align="end" trigger={(t) => (
+        <button type="button" {...t} className={cn(buttonVariants(), "max-sm:min-h-11")}>
+          <Plus aria-hidden />{say.add}<ChevronDown aria-hidden />
         </button>
       )}>
-        <div role="menu" aria-label={say.more} className="flex flex-col p-1">
+        <div role="menu" aria-label={say.add} className="flex flex-col p-1">
+          {write && <a role="menuitem" href="#/agents?new=1" className={MENU_ITEM}><Plus aria-hidden className="size-4" />{say.create}</a>}
           <a role="menuitem" href="#/market" className={MENU_ITEM}><NAV_ICON.market aria-hidden className="size-4" />{say.market}</a>
           <a role="menuitem" href={hireHref} className={MENU_ITEM}><Puzzle aria-hidden className="size-4" />{say.hire}</a>
+          {write && (
+            <button type="button" role="menuitem" className={MENU_ITEM} onClick={(e) => { e.currentTarget.closest<HTMLElement>("[popover]")?.hidePopover(); file.pick(); }}>
+              <FileUp aria-hidden className="size-4" />{file.label}
+            </button>
+          )}
         </div>
       </Popover>
-    </span>
+      {file.input}
+    </>
   );
 }

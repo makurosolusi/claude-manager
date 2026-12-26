@@ -101,6 +101,8 @@ export interface AgentCardProps extends Omit<MenuProps, "here"> {
   /** Bulk selection; omitted where rows can't be selected. */
   selected?: boolean;
   onSelect?: (on: boolean) => void;
+  /** Something is selected, so every card shows its box. */
+  selecting?: boolean;
   /** The line from `routedText`, when routing changes this agent's model. */
   routed?: string | null;
   /** Name of the pool copy hired from this (external) agent, for the "Hired as" badge. */
@@ -127,7 +129,7 @@ function StateLine({ row, live }: { row: AgentRow; live?: LiveBot }) {
  * One agent as a bot: face with its activity badge, nickname, role, tagline, what it is doing now and its division chips. Model, cost
  * and permissions live in the peek panel. The name's link covers the card; the checkbox, chips, peek, "⋯" and the action sit above it.
  */
-export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action, live }: AgentCardProps) {
+export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, selecting, routed, hiredAs, action, live }: AgentCardProps) {
   const [peek, setPeek] = useState(false);
   const persona = personaFor(row.name, row.kind);
   const said = personaText(row.name, persona);
@@ -135,6 +137,8 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
   const off = statusText(row).word === "Off";
   const href = hashHref(`/agents/${encodeURIComponent(row.name)}`);
   const u = row.usage;
+  // The state line already says an agent was not used; the footer then says nothing.
+  const saidUnused = !u.last_ts && statusText(row).word === "Active" && !liveLine(row.name, live);
   const hired = sourceKey(row) === "market" || sourceKey(row) === "plugin";
   const act = live && live.presence !== "offline" ? actOfPresence(live.presence) : undefined;
   return (
@@ -160,7 +164,8 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
         </div>
         <div className="absolute -top-1 -right-1 flex items-center gap-0.5">
           {onSelect && (
-            <label className="relative z-10 flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11">
+            <label className={cn("relative z-10 flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11",
+              !selecting && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100")}>
               <input type="checkbox" className="size-4" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} aria-label={t.select(row.name)} />
             </label>
           )}
@@ -184,7 +189,7 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
         </ul>
       )}
       <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-        <span>{u.requests ? <>{t.requests(u.requests)} · {t.est} <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> {t.inMonth}</> : t.unusedMonth}</span>
+        <span>{u.requests ? <>{t.requests(u.requests)} · {t.est} <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> {t.inMonth}</> : saidUnused ? null : t.unusedMonth}</span>
         <span className="ml-auto flex items-center gap-1">
           {action && <span className="relative z-10">{action}</span>}
           <button type="button" className={ICON_BTN} aria-label={t.peekAt(persona.nickname)} title={t.peek} onClick={() => setPeek(true)}><PanelRightOpen aria-hidden className="size-4" /></button>
