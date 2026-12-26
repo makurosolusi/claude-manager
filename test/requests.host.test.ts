@@ -172,6 +172,8 @@ describe("tasks.requests", () => {
     expect(d.journey.asked).toBe("make it blue");
     expect(d.journey.events[0]!.say).toEqual({ key: "started", who: "Builder", what: "make the save button blue" });
     expect(JSON.stringify([d, await s.page()])).not.toContain("pointing at");
+    // The row is the one the list shows, for a window opened where no list carries it.
+    expect(d.row).toEqual((await s.page()).days[0]!.rows[0]!);
     await expect(s.detail(9999)).rejects.toThrow("no request T-9999");
   });
 

@@ -288,5 +288,8 @@ export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: nu
   const pictures = storedImages(said.map((m) => m.uuid));
   const messages = said.map((m) => ({ ...m, text: stripPointing(m.text), ...(pictures.has(m.uuid) ? { images: pictures.get(m.uuid)! } : {}) }));
   const decisions = decisionsOf(db, found.id);
-  return { journey, messages, ...(decisions.length ? { decisions } : {}), ...resultOf(task) };
+  // The row too, for a page that does not have it in any list (a marker in an old chat).
+  const row = rowsOf(db, once(chatOf), now)({ kind: "task", id: task.id, at: said[0]?.at ?? task.createdAt, said: said.at(-1)?.at, project: task.project });
+  withPictures(db, [row]);
+  return { journey, messages, row, ...(decisions.length ? { decisions } : {}), ...resultOf(task) };
 }

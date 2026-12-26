@@ -16,11 +16,10 @@ import * as inline from "../src/web/lib/markdown.inline.ts";
 import { shellListDelay, useShells } from "../src/web/lib/shells.client.ts";
 import { closeManagersSocket, useManagersSocket } from "../src/web/lib/use.managers.ts";
 import { useRecents } from "../src/web/lib/workspace.use.ts";
-import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 import type { Board } from "../src/board/board.types.ts";
 import type { RequestCard } from "../src/board/request.card.types.ts";
 import * as cardModule from "../src/web/components/request.card.tsx";
-import * as requestWindow from "../src/web/components/requests.window.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { useRequestCards } from "../src/web/lib/request.cards.use.ts";
 
@@ -167,7 +166,7 @@ describe("his message with a request card", () => {
   afterEach(resetStore);
   const card = (id: number, anchor: string, title: string) => ({
     anchor, runs: [], running: 0,
-    row: { key: `T:${id}`, id, title, label: null, state: "working", unverified: false, last: { at: 1, kind: "x", more: { deep: [1] } } },
+    row: { key: `T:${id}`, id, title, label: null, state: "working", unverified: false, askedAt: 1, updatedAt: 1, closedAt: null, done: 0, total: 0, waiting: 0, last: { at: 1, kind: "x", more: { deep: [1] } } },
   }) as unknown as RequestCard;
   const view = [exchange(1), exchange(2)].flat().reduce(step, emptyView());
   const boardOf = (...cards: RequestCard[]) => ({ managerId: "m", cards: structuredClone(cards) }) as unknown as Board;
@@ -201,18 +200,22 @@ describe("his message with a request card", () => {
     };
     const all = spyOn(document, "querySelectorAll").mockImplementation(((s: string) => (s === '[data-row="T:1"]' ? [line] : [])) as never);
     const first = spyOn(document, "querySelector").mockImplementation(((s: string) => (s === '[data-spot="request:T:1"]' ? line : null)) as never);
-    const opened = spyOn(requestWindow, "RequestWindow").mockImplementation(() => <i />);
+    // The window itself, not a stand-in: another file may have loaded it already, and a spy would then never be reached.
+    const unstub = stubDialog();
+    const show = place();
+    const opened = () => { let node: { nodeName: string; textContent: string; childNodes: unknown[] } | undefined; const walk = (n: any): void => { if (n.nodeName === "DIALOG" && n.open) node = n; n.childNodes.forEach(walk); }; walk(show.box); return node?.textContent; };
     try {
-      place()(<Cards board={boardOf(one)} onGo={(g) => { go = g; }} />);
+      show(<Cards board={boardOf(one)} onGo={(g) => { go = g; }} />);
       go(one);
       await Bun.sleep(10);
       expect(ringed.length).toBe(1);
-      expect(opened).not.toHaveBeenCalled();
+      expect(opened()).toBeUndefined();
       all.mockImplementation((() => []) as never);
       flushSync(() => go(one));
       await Bun.sleep(30);
-      expect(opened.mock.calls.at(-1)?.[0].opened?.key).toBe("T:1");
-    } finally { all.mockRestore(); first.mockRestore(); opened.mockRestore(); }
+      flushSync(() => {});
+      expect(opened()).toContain("One");
+    } finally { all.mockRestore(); first.mockRestore(); unstub(); }
   });
 });
 

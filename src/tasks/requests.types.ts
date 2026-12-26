@@ -41,4 +41,4 @@ export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] 
 export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[]; closed?: { done: number; cancelled: number }; /** With `q` only: the matches from `before` on. Absent from a host that ignored `q`. */ matched?: number } // openEarlier, closed: first page only
 /** One message of his on a request. `uuid` and `images` (as the chat shows them) are absent from an older host, `images` also without a picture. */
 export interface RequestMessage { managerId: string; at: number; text: string; uuid?: string; images?: AttachmentRef[] }
-export interface RequestDetail { journey: Journey; messages: RequestMessage[];decisions?: RequestDecision[]; result?: string|null }
+export interface RequestDetail { journey: Journey; messages: RequestMessage[];decisions?: RequestDecision[]; result?: string|null; /** The request as a list shows it; absent from an older host. */ row?: RequestRow }
