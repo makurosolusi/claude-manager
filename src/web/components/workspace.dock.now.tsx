@@ -154,7 +154,7 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
   const busy = facts.content || waitsThere > 0;
   const free = freeMeta(team);
   return {
-    facts: { content: busy || !!free, still: !busy },
+    facts: { content: busy || !!free, still: !busy, unread: run.unread },
     count,
     warn: n.waiting > 0,
     meta: [busy || !free ? nowMeta(n, run.unread) : "", free].filter(Boolean).join(" · "),
