@@ -124,10 +124,19 @@ function iconType(b: Buffer): string | null {
   return null;
 }
 
+/** Whether NO_PROXY may name `host`: Bun before 1.4.5 then fetches it directly, past the proxy's address check. Matches generously. */
+function skipsProxy(host: string): boolean {
+  return `${process.env.NO_PROXY ?? ""},${process.env.no_proxy ?? ""}`.toLowerCase().split(",").some((entry) => {
+    const name = entry.trim().replace(/:\d+$/, "").replace(/^\*?\./, "");
+    return name !== "" && (name === "*" || host.endsWith(name));
+  });
+}
+
 /** GETs `address`, following up to REDIRECTS_MAX redirects with every rule rechecked, and hands the final answer to `use`. */
 async function get<T>(address: string, accept: string, net: ProxyNet, signal: AbortSignal, use: (res: Response, url: URL) => Promise<T>): Promise<T | null> {
   let url = readableAddress(address);
   for (let hop = 0; url && hop <= REDIRECTS_MAX; hop++) {
+    if (skipsProxy(url.hostname)) return null;
     const proxy = await startProxy([`${url.hostname}:${url.port || (url.protocol === "https:" ? 443 : 80)}`], net);
     try {
       const res = await fetch(url, {

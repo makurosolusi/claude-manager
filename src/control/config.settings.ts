@@ -101,7 +101,7 @@ export const SETTINGS: readonly Setting[] = [
   { key: "dashboardPrivacy", type: "bool", default: false, summary: "Start the dashboard in privacy mode", applies: ON_DASHBOARD, get: (c) => c.dashboardPrivacy ?? false },
   { key: "autoUpdate", type: "bool", default: true, summary: "Install new claude-manager releases by itself when it is safe (a day after release, no busy chats, no open terminals)", applies: "now", get: (c) => c.autoUpdate !== false, ownerOnly: "the dashboard" },
   { key: "linkPreviews", type: "bool", default: true, summary: "Read a web page a chat already looked up, to show its title and short quote when you point at its link (off = only site and address)", applies: "now", get: (c) => c.linkPreviews !== false, ownerOnly: "the dashboard" },
-  { key: "marketAgentPublish", type:"bool", default: true, summary: "Let the manager publish to a market with your saved token (on by default; turning it back on after off needs you, not an agent)", applies: "now", get: agentMayPublish },
+  { key: "marketAgentPublish", type: "bool", default: true, summary: "Let the manager publish to a market with your saved token (on by default; turning it back on after off needs you, not an agent)", applies: "now", get: agentMayPublish },
   { key: "claudePath", type: "text", nullable: true, default: null, summary: "Full path of the Claude Code program to run (none = find it automatically)", applies: "now", get: (c) => c.claudePath ?? null, check: checkClaudeBin, ownerOnly: "the dashboard's Claude page" },
   ...managers,
   ...NODE_SETTINGS,

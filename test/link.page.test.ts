@@ -95,18 +95,28 @@ describe("page reader", () => {
     for (const h of hits) expect([h.headers.get("cookie"), h.headers.get("authorization"), h.headers.get("referer")]).toEqual([null, null, null]);
   });
 
-  test("NO_PROXY cannot skip the address check", async () => {
+  const withNoProxy = async (value: string, run: () => Promise<void>) => {
     const before = process.env.NO_PROXY;
-    process.env.NO_PROXY = "*";
+    process.env.NO_PROXY = value;
     try {
-      // The name does not exist: only the proxy's resolver and dialler can answer it.
+      await run();
+    } finally {
+      // Assigned, never deleted: Bun 1.4.2 keeps using a deleted value in later requests.
+      process.env.NO_PROXY = before ?? "";
+    }
+  };
+
+  test.each(["*", "other.test, .example.test", "pages.example.test:80"])("NO_PROXY=%s that covers the host means no request at all", (value) =>
+    withNoProxy(value, async () => {
+      expect(await makePageReader({ net: net() })(at("/page"))).toBeNull();
+      expect([hits.length, dialled.length]).toEqual([0, 0]);
+    }));
+
+  test("a NO_PROXY for other hosts still reads, through the proxy", () =>
+    withNoProxy("localhost,127.0.0.1", async () => {
       expect((await makePageReader({ net: net() })(at("/page")))?.title).toBe("Plain & simple");
       expect(dialled.length).toBeGreaterThan(0);
-    } finally {
-      if (before === undefined) delete process.env.NO_PROXY;
-      else process.env.NO_PROXY = before;
-    }
-  });
+    }));
 
   test.each([["private", ["10.0.0.5"]], ["mixed", [PUBLIC, "127.0.0.1"]]])("a %s DNS answer is never dialled", async (_, addresses) => {
     const { value } = await quiet(() => makePageReader({ net: net({ "pages.example.test": addresses }) })(at("/page")));
