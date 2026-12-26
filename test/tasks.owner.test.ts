@@ -86,6 +86,20 @@ test("taking back without `back` keeps the status; Undo after the work started i
   expect(stored()).toMatchObject({ managerId: M1, status: "in_progress" });
 });
 
+test("moving a task to another manager tells the old one without a wake and wakes the new one; a gone one is skipped", () => {
+  const { reg, give } = assignable();
+  const M3 = "44444444-aaaa-4000-8000-000000000004"; // test-only
+  reg.managers.push(mgr(M3, "-tmp-proj"));
+  give(M1, null);
+  give(M3, M1);
+  expect(reg.notes).toEqual([{ id: M1, text: expect.stringContaining("back from you") }]);
+  expect(reg.sent.map((s) => s.id)).toEqual([M1, M3]);
+  reg.managers = reg.managers.filter((m) => m.id !== M3);
+  give(M1, M3);
+  expect(reg.notes).toHaveLength(1);
+  expect(reg.sent.map((s) => s.id)).toEqual([M1, M3, M1]);
+});
+
 test("only an owner actor may assign", () => {
   const { call, id } = assignable();
   expect(() => call("tasks.assign", { id, managerId: M1, from: null, by: "manager:11111111" })).toThrow("by must be");

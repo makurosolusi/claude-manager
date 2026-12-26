@@ -43,7 +43,7 @@ export const setStatus = (id: number, status: TaskStatus, from: TaskStatus, undo
  */
 export const assignTask = (id: number, managerId: string | null, from: string | null, back?: "backlog") =>
   acted(write<{ task: Task; was?: { status: "backlog" } }>(`${TASKS_PATH}/${id}/assign`, { managerId, from, back }));
-export const addComment =(id: number, text: string) => acted(write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text }));
+export const addComment = (id: number, text: string) => acted(write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text }));
 /** Either may take the task off "Needs you" (tasks.parked.ts), so that list is read again at once. */
 const acted = <T>(done: Promise<T>): Promise<T> => done.finally(() => void refreshNeeds());
 /** A finished task goes to the team again, with what should change. The move first: only that one is taken back by moving it again. */

@@ -70,7 +70,7 @@ export const priorityNote = (t: Task): string =>
 export const takeBackNote = (t: Task): string =>
   `[claude-manager] Owner took task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" back from you; it is no longer yours.`;
 
-export const statusNote =(t: Task, from: TaskStatus): string =>
+export const statusNote = (t: Task, from: TaskStatus): string =>
   `[claude-manager] Owner moved task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" from ${from} to ${t.status}.`;
 
 /** The create, priority, status, assign and comment verbs. Delivery to the manager runs after the reply; a failure is logged with the task. */
@@ -186,8 +186,8 @@ export function ownerHandlers(d: OwnerDeps) {
       else handToTeam(d.db, t.id, "assign", by, now);
     }).immediate();
     const task = getTask(d.db, t.id)!;
+    if (hasManager(from)) deliver(from!, task, takeBackNote(task), false);
     if (to !== null) deliver(to, task, createNote(task), true);
-    else if (hasManager(from)) deliver(from!, task, takeBackNote(task), false);
     return to !== null && next !== t.status ? { task, was: { status: "backlog" } } : { task };
   };
 
