@@ -4,8 +4,7 @@ import type { FolderDialogKind } from "@/components/workspace.folder.dialogs.tsx
 import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx";
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
 import { RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
-import { WorkspaceBoard } from "@/components/workspace.board.tsx";
-import { dropOnPinned, dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import { ProjectsBoard } from "@/components/workspace.projects.board.tsx";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
@@ -66,6 +65,7 @@ interface Props {
   roots: WorkspaceRoot[]; root: WorkspaceRoot | undefined; chatId: string | undefined;
   /** Every live chat (all projects). */ managers: ManagerRow[]; titleOf: (m: ManagerRow) => string;
   /** Sessions running in the owner's own terminal (all projects), from the same poll. */ terminal?: OutsideSession[];
+  /** The live list was read since the page loaded. */ fresh?: boolean;
   /** Folded state and tree height of the chats panel below the tree (absent: the fixed layout). */ chats?: ChatsPanel;
   onNavigate: () => void; onFolder?: (kind: FolderDialogKind) => void;
   /** The list of projects removed from the Workspace changed (here or in another tab): read `roots` again. */
@@ -90,7 +90,7 @@ export const patched = (m: ManagerRow, frame: ManagerRecord): ManagerRow => {
   return same || !m.board ? row : { ...row, board: { ...m.board, state: undefined } };
 };
 
-export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, chats, onNavigate, onFolder, onRootsChanged, children, compactChats }: Props) {
+export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal, fresh: listed = false, chats, onNavigate, onFolder, onRootsChanged, children, compactChats }: Props) {
   const editable = onFolder !== undefined; // absent in a read-only dashboard
   const { doc, loaded, error, apply, reload: reloadDoc, clearError } = useSidebarDoc(onRootsChanged);
   // The project list changed (Open Folder, a reload after a removal): the server may have dropped a project from the removed list, so read the document again or it keeps hiding it.
@@ -119,7 +119,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   const teams = useTeams();
 
   const [pointing, setPointing] = useState(false); // rows never move under the pointer (useHeldModel)
-  const model = useHeldModel(buildSidebar({ roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, known: facts.known, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now }),
+  const input = { roots, doc, managers: live, titleOf, terminal, git: facts.git, cost: facts.cost, lastActive: facts.lastActive, known: facts.known, sort: prefs.sort, filters: prefs.filters, query: q.trim(), now };
+  const model = useHeldModel(buildSidebar(input),
     doc, pointing || menu !== null, JSON.stringify([prefs.sort, prefs.filters, q.trim()]));
   const hold = { onPointerEnter: () => setPointing(true), onPointerLeave: () => setPointing(false) };
   const inOrder = inSight(model, pa.othersOpen, root?.id);
@@ -225,6 +226,14 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   };
 
   const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
+  /** Back to the row, or the board card, the menu was opened from. */
+  const refocus = () => {
+    const card = lastFocus.current?.closest<HTMLElement>("[data-board-card]")?.dataset.boardCard;
+    if (card) document.querySelector<HTMLElement>(`[data-board-card="${CSS.escape(card)}"] [data-board-open]`)?.focus();
+    else lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus();
+  };
+  const feed = { live, workers: liveWorkers, fresh: listed };
+  const notice = (error || undo) && <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} />;
 
   if (collapsed) {
     return (
@@ -259,26 +268,26 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
               onReorder={pa.toManual} tags={doc.groups}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
               handlers={{ onOpen: openProject, onMenu: openMenu, chatId, chatsOpen: pa.chatsOpen, onChats: pa.onChats }}
-              temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} />
+              temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} feed={feed} />
           )}
           {offering && <TidyOffer count={spare.length} onHide={tidy} onLater={answered} />}
           {model.groups.length === 0 && model.temp.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? SAY().empty : q.trim() ? SAY().noMatch(q.trim()) : SAY().noFiltered}</p>
           )}
-          {(error || undo) && <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} />}
+          {!board && notice}
         </div>
       </section>
-      {board && <WorkspaceBoard tags={doc.groups} projects={model.flat} now={now} selected={root?.id} editable={editable} onClose={() => setBoard(false)}
-        onTag={(project, group) => dropOnTag(apply, project, group)} onPin={(project) => dropOnPinned(apply, project)} onOpen={(id) => openProject(id)}
-        onAddProject={onFolder ? () => { setBoard(false); onNavigate(); onFolder("open"); } : undefined} />}
+      {board && <ProjectsBoard input={input} feed={feed} apply={apply} selected={root?.id} editable={editable} view={prefs.boardView} onView={(boardView) => setPrefs((p) => ({ ...p, boardView }))}
+        onClose={() => setBoard(false)} onNavigate={onNavigate} onOpen={(id) => openProject(id)} onUndoable={(text, edit) => setUndo({ text, edit })} notice={notice}
+        onMenu={(at, node) => { remember(); openMenu(at, node); }} onAddProject={onFolder ? () => { setBoard(false); onNavigate(); onFolder("open"); } : undefined} />}
       {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
       <div id={CHATS_PANEL_ID} {...hold} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children(view)}</div>
       <SidebarMenus menu={menu} doc={doc} model={model} editable={editable} setMenu={setMenu} apply={apply} worktree={worktrees.state} onRemoveWorktree={worktrees.askRemove}
         onHidden={(text, edit) => setUndo({ text, edit })}
         onRenameProject={setRenamingProject} onRemoveProject={forget} onCopied={(text) => setUndo({ text })}
         onReorder={pa.toManual}
-        onNewChat={(r) => open(r)} onNewGroup={newGroup} onRename={(id) => setRenaming(id)} onDelete={removeGroup}
-        onClosed={() => lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus()} />
+        onNewChat={(r) => { setBoard(false); open(r); }} onNewGroup={(projects) => { setBoard(false); newGroup(projects); }} onRename={(id) => setRenaming(id)} onDelete={removeGroup}
+        onClosed={refocus} />
       <RenameProjectDialog node={renamingProject} current={renamingProject ? doc.alias[renamingProject.root.id] ?? "" : ""} onCancel={() => setRenamingProject(null)}
         onSave={(id, name) => { setRenamingProject(null); apply(setAlias(id, name)); }} />
       {worktrees.dialogs}
