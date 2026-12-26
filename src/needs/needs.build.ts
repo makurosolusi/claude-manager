@@ -102,7 +102,7 @@ function approvalEntry(a: NeedsSources["approvals"][number]): Entry {
 function questionEntry(q: OwnerQuestion): Entry {
   return entry("question", {
     key: `question:${q.id}`, at: q.askedAt, managerId: q.managerId, taskId: q.taskId, title: line(q.text, TITLE_MAX), ...(PUSHES.test(q.text) ? { detail: NOT_A_PERMISSION, ...say("question-no-permission") } : {}),
-    ...(q.options.length ? { options: q.options } : {}), ...(q.pictures.length ? { pictures: q.pictures } : {}),...(q.recommend ? { recommend: q.recommend } : {}),
+    ...(q.options.length ? { options: q.options } : {}), ...(q.pictures.length ? { pictures: q.pictures } : {}), ...(q.recommend ? { recommend: q.recommend } : {}),
   });
 }
 

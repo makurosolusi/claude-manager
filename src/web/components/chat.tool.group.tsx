@@ -3,6 +3,8 @@ import { Check, ChevronRight, CircleAlert, Info } from "lucide-react";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
 import { ProofCard } from "@/components/proof.card.tsx";
 import { parseProof, PROOF_TOOL } from "../../proofs/proofs.types.ts";
+import { PICK_MARK, PICK_TOOL } from "../../needs/pick.types.ts";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { groupSummary, workStepsLabel } from "@/lib/chat.tool.line.ts";
 import { words } from "../../lang/lang.ts";
@@ -15,6 +17,11 @@ const SAY = words(
   { failed: "failed", done: "done", oneFailed: "1 failed", notes: (n: number) => plural(n, "note") },
   { failed: "gagal", done: "selesai", oneFailed: "1 gagal", notes: (n) => `${fmtInt(n)} catatan` },
 );
+
+/** A choice with pictures; its code comes only when one is in the chat. */
+const PickCard = lazyPage("PickCard", () => import("@/components/pick.card.tsx").then((m) => m.PickCard), {
+  fallback: (_, problem) => problem ?? <div aria-busy="true" className="h-48 rounded-xl bg-foreground/[0.04]" />,
+});
 
 /**
  * Consecutive tool calls between the manager's messages as one quiet line: "3 work steps · 13s", collapsed by default.
@@ -32,8 +39,9 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
     return () => window.removeEventListener(REVEAL_TOOL_EVENT, reveal);
   }, [tools]);
   if (tools.length === 0) return null;
-  // A shared proof is for the owner to see, so its card stands under the line, folded or not.
+  // A shared proof or a choice with pictures is for the owner to see, so its card stands under the line, folded or not.
   const cards = tools.map((t) => {
+    if (t.name === PICK_TOOL && t.status === "done" && t.preview?.startsWith(`{"${PICK_MARK}":`)) return <PickCard key={t.id} raw={t.preview} />;
     const proof = t.name === PROOF_TOOL && t.status === "done" ? parseProof(t.preview) : null;
     return proof && <ProofCard key={proof.cmProof} proof={proof} />;
   });

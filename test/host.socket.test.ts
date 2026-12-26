@@ -190,6 +190,8 @@ describe("hostCall timeouts", () => {
       "telegram.photo": 100_000, // up to two 45 s uploads (sendPhoto, then the sendDocument retry)
       "telegram.video": 100_000, // a `browser record` clip, same upload path (974ce0f3)
       "telegram.nodes.link": 60_000, "telegram.nodes.unlink": 60_000, // one 30 s ssh call per remote, in parallel
+      "tasks.proof.add": 150_000, // two files to copy, and ffmpeg on a video
+      "questions.ask": 30_000, // up to four large pictures to re-encode
     });
     // The host waits SET_MODEL_ACK_MS for the set_model ack: its own error must reach us, not our timeout.
     expect(HOST_VERB_TIMEOUT_MS.model!).toBeGreaterThan(SET_MODEL_ACK_MS);

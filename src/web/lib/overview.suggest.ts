@@ -1,5 +1,6 @@
 import type { Approval } from "../../host/approvals.ts";
 import type { NeedItem, NeedKind, NeedsView } from "../../needs/needs.types.ts";
+import type { PickOption } from "../../needs/pick.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { acceptAnswer, typedAnswer } from "../../tasks/questions.detect.ts";
@@ -71,6 +72,8 @@ export interface NeedRow {
   field?: { id: number; open: boolean };
   /** A question a chat stands still for, answered with its own form. */
   ask?: { approval: string; questions: AskQuestion[] };
+  /** The options of a question that have a picture each. */
+  pick?: PickOption[];
   /** The text of a plan or a policy change. */
   what?: string;
   /** Where it can be seen; `jump`: in the chat itself, at the question. */
@@ -158,7 +161,8 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
         return task && from ? { item, buttons: [{ label: REQUEST_WORDS().step.done, main: true, act: { kind: "did", task, from } }], notYet: { task, from }, link } : { item, buttons: [], link };
       }
       const answers = answersOf(item);
-      return { item, buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
+      const pick = item.pictures && item.pictures.length === item.options?.length ? item.options.map((label, n) => ({ label, file: item.pictures![n]! })) : undefined;
+      return { item, ...(pick ? { pick } : {}), buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };
     }
     case "browser": return { item, buttons: [], link: { label: t.takeOver,href: hashHref("/browser", { session: stem(idsOf(item, "browser")[0] ?? "") }) } };
     case "crash": {

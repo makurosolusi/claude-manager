@@ -23,6 +23,7 @@ import { refreshNeeds } from "@/lib/needs.store.ts";
 import { ago } from "@/lib/reminders.view.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fmtDuration, fmtInt } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
@@ -30,6 +31,10 @@ import { clockAt } from "@/lib/workspace.dock.read.ts";
 import { words } from "../../lang/lang.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
+
+const PickGrid = lazyPage("PickGrid", () => import("@/components/pick.card.tsx").then((m) => m.PickGrid), {
+  fallback: (_, problem) => problem ?? <div aria-busy="true" className="h-40 rounded-md bg-foreground/[0.04]" />,
+});
 
 /** Longest own answer the host takes. */
 const ANSWER_MAX = 1000;
@@ -160,8 +165,11 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
     ...(close && { done: () => actions.act(item, close.act, requests) }),
   };
+  // In the open chat the card there shows the pictures, so this row stays short.
+  const pick = item.managerId !== null && item.managerId === open ? undefined : row.pick;
+  const buttons = pick ? row.buttons.filter((b) => !(b.act.kind === "answer" && pick.some((o) => o.label === (b.act as { answer: string }).answer))) : row.buttons;
   const main = [
-    ...row.buttons.map((b) => b.twice ? (
+    ...buttons.map((b) => b.twice ? (
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
     ) : (
       <Button key={b.label} type="button" size="xs" variant={b.best || b.main ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
@@ -195,6 +203,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
         {/* The open chat shows this question's whole card already. */}
         {!readOnly && row.ask && (link && open && item.managerId === open ? <ChatQuestion ask={row.ask} href={link.href} onGo={leave} /> : <BlockingQuestion ask={row.ask} />)}
+        {pick && <PickGrid question={title} options={pick} recommend={item.recommend} busy={busy} onPick={readOnly || !field ? undefined : (answer) => actions.act(item, { kind: "answer", id: field.id, answer })} />}
         {!row.buttons.length && own}
         {!readOnly && <div className={ACTIONS_COLUMN}><CardActions main={main.length > 0 && main} ask={asking.button} more={more} moreLabel={t.moreOf(title)} moreRef={moreButton} /></div>}
         {!readOnly && (row.back !== undefined || row.notYet) && back !== null && (

@@ -46,6 +46,9 @@ const TAKE_BACK_TIMEOUT_MS = 15_000;
 /** `tools.run` and `tools.test` last up to 600 s (a tool's `timeoutS`, a whole test), plus a margin. */
 const TOOL_RUN_TIMEOUT_MS = 610_000;
 
+/** `questions.ask` may re-encode four large pictures first; giving up early would report a filed question as failed. */
+const QUESTION_ASK_TIMEOUT_MS = 30_000;
+
 /** Per-verb default for `hostCall`, for the verbs that outlast `HOST_CALL_TIMEOUT_MS`; `opts.timeoutMs` still wins. */
 export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   stop: STOP_TIMEOUT_MS,
@@ -64,6 +67,7 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "claude.update": CLAUDE_UPDATE_CALL_MS,
   "claude.recheck": CLAUDE_RECHECK_TIMEOUT_MS,
   "claude.newest.undo": CLAUDE_RECHECK_TIMEOUT_MS,
+  "questions.ask": QUESTION_ASK_TIMEOUT_MS,
   "telegram.photo": TELEGRAM_PHOTO_TIMEOUT_MS,
   "telegram.video": TELEGRAM_PHOTO_TIMEOUT_MS,
   // Two files to copy, and ffmpeg alone may take 60 s on a video.
