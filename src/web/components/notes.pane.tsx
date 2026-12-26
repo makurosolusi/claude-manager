@@ -121,7 +121,7 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
           <Button size="sm" variant="ghost" className="-ml-2 md:hidden" onClick={onBack}><ArrowLeft aria-hidden />{t.all}</Button>
           <NoteTitle open={open} readOnly={readOnly} className="text-2xl leading-8 tracking-tight max-md:order-last max-md:text-title md:flex-1" />
           <div className="ml-auto flex-none">
-            <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy || !!open.unread}onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
+            <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy || !!open.unread} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
               onSummarise={() => void actions.summarise()} rewrite={hasRecording ? { disabled: readOnly || !canAct || !canRewrite(rec.detail), onClick: () => void actions.rewriteSummary().then(rec.refresh) } : undefined}
               onCopyLink={() => void copyLink()} onPromote={(k) => void actions.promote(k)} deleteAudio={hasAudio(rec.detail) ? { disabled: readOnly || rec.busy, onClick: () => setAsking(true) } : undefined} onTrash={() => void actions.trash()} />
           </div>

@@ -190,6 +190,82 @@ test("words that could not be stored come back without loading the editor twice,
   expect(sent).toMatchObject([{ body: "milk and eggs" }]);
 });
 
+/** A host that has note n1 as `body` (version `etag`) and refuses a save on another version, as the real one does; `sent` gets every If-Match. */
+function host(body: string, etag: string, sent: (string | null)[] = []) {
+  let now = note(body, etag);
+  return (url: string, init?: RequestInit) => {
+    if (init?.method !== "PUT") return url.endsWith("/api/notes/n1") ? Response.json(now) : undefined;
+    const on = new Headers(init.headers).get("If-Match");
+    sent.push(on);
+    if (on !== "*" && on !== now.etag) return Response.json({ error: "changed since it was read" }, { status: 409 });
+    now = note(JSON.parse(String(init.body)).body, `${now.etag}+`);
+    return Response.json(now);
+  };
+}
+const broken = () => Response.json({ error: "broken" }, { status: 500 });
+/** Opens note n1 ("milk", e1), types "milk and eggs" and leaves; `then` answers from the typing on. */
+async function typeAndLeave(then: typeof answer, wait = false) {
+  answer = opened("milk", "e1");
+  const a = draw(() => useOpenNote("n1"));
+  await settle();
+  answer = then;
+  a.now().edit({ body: "milk and eggs" });
+  if (wait) { await a.now().flush(); await settle(); expect(a.now().save).toBe("conflict"); }
+  close();
+  await settle();
+}
+
+for (const wait of [true, false]) test(`leaving ${wait ? "during a conflict" : "with a save that then conflicts"}: his words are back with the choice, and nothing is written over`, async () => {
+  const sent: (string | null)[] = [];
+  answer = host("bread", "e2", sent);
+  await typeAndLeave(answer, wait);
+  const b = draw(() => useOpenNote("n1"));
+  expect(b.first.body).toBe("milk and eggs");
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk and eggs", title: "Shopping", save: "conflict", unread: false });
+  expect(sent).toEqual(["e1", "e1"]);
+  await b.now().keepMine();
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk and eggs", save: "saved" });
+  expect(sent).toEqual(["e1", "e1", "*"]);
+});
+
+test("a save failed and the note changed elsewhere: his words are back with the choice; the latest can still be loaded", async () => {
+  await typeAndLeave(broken);
+  answer = host("bread", "e2");
+  const b = draw(() => useOpenNote("n1"));
+  await settle();
+  expect(b.now()).toMatchObject({ body: "milk and eggs", save: "conflict" });
+  await b.now().reload();
+  await settle();
+  expect(b.now()).toMatchObject({ body: "bread", save: "saved" });
+  // From here his text stands on the version he loaded: a failed save alone is no conflict.
+  answer = broken;
+  b.now().edit({ body: "bread and jam" });
+  close();
+  await settle();
+  const sent: (string | null)[] = [];
+  answer = host("bread", "e2", sent);
+  const c = draw(() => useOpenNote("n1"));
+  await settle();
+  expect(await c.now().flush()).toBe(true);
+  expect([c.now().body, sent]).toEqual(["bread and jam", ["e2"]]);
+});
+
+test("kept words that are stored by now ask nothing and save nothing", async () => {
+  await typeAndLeave(broken);
+  const sent: (string | null)[] = [];
+  answer = host("milk and eggs", "e2", sent);
+  const b = draw(() => useOpenNote("n1"));
+  await settle();
+  expect(await b.now().flush()).toBe(true);
+  expect(b.now()).toMatchObject({ body: "milk and eggs", save: "saved", unread: false });
+  expect(sent).toEqual([]);
+  b.now().edit({ body: "milk, eggs and jam" });
+  expect(await b.now().flush()).toBe(true);
+  expect(sent).toEqual(["e2"]);
+});
+
 test("with the host away a held note stays readable, says so, and cannot be changed", async () => {
   await comeBack();
   close();

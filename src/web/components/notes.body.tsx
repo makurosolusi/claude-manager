@@ -171,7 +171,7 @@ export function NoteBody({ open, note, rec, privacy, onProblem, inPanel, side, a
 /** The note's title. A text area only so that a long title wraps; a title has no line breaks. */
 export function NoteTitle({ open, readOnly, className }: { open: OpenNote; readOnly: boolean; className?: string }) {
   return (
-    <textarea rows={1} value={open.title} readOnly={readOnly || open.unread}onChange={(e) => open.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
+    <textarea rows={1} value={open.title} readOnly={readOnly || open.unread} onChange={(e) => open.edit({ title: e.target.value.replace(/\s*\n\s*/g, " ") })} onKeyDown={(e) => { if (e.key === "Enter") e.preventDefault(); }}
       aria-label={SAY().title} placeholder={SAY().untitled}maxLength={200}
       className={cn("field-sizing-content w-full min-w-0 resize-none border-0 bg-transparent font-semibold outline-hidden placeholder:text-muted-foreground", className)} />
   );

@@ -87,7 +87,7 @@ describe("F13: a new note is stored from its first letter", () => {
     expect(states).toContain("error");
     expect(fake.calls).toEqual(['create {"project":"_global","title":"Shop","body":"milk"}']);
   });
-  test("words that could not be stored when the window closed are there when it opens again, unless the note changed since", async () => {
+  test("words that could not be stored when the window closed are there when it opens again, also when the note changed since", async () => {
     const kept = new Map<string, Unstored>();
     const close = (state: SaveState, key: string, title: string) => leaveNote({ flush: async () => undefined, state: () => state, dispose: noop }, () => ({ key, title, body: "", etag: "e1" }), kept);
     await close("saved", "", "stored");
@@ -97,7 +97,10 @@ describe("F13: a new note is stored from its first letter", () => {
     await close("error", "n1", "Plan");
     expect(draftWaits(kept)).toBe(true);
     expect(takeUnstored("", "e1", kept)).toMatchObject({ title: "Buy milk" });
-    expect([draftWaits(kept), takeUnstored("", "e1", kept), takeUnstored("n1", "e2", kept)]).toEqual([false, null, null]);
+    expect([draftWaits(kept), takeUnstored("", "e1", kept)]).toEqual([false, null]);
+    expect(takeUnstored("n1", "e2", kept)).toEqual({ title: "Plan", body: "", etag: "e1", changed: true });
+    await close("conflict", "n2", "Mine");
+    expect(takeUnstored("n2", "e1", kept)).toMatchObject({ title: "Mine", etag: "e1", changed: false });
   });
   test("the window starts without a note id", () => {
     expect(renderToStaticMarkup(<FloatNote id={null} draft={{ project: "_global", onStored: noop }} onTitle={noop} />)).toContain("Loading the note");
