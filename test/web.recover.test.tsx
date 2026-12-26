@@ -42,9 +42,10 @@ beforeEach(() => {
   }) as unknown as typeof fetch;
 });
 afterEach(() => { leave(); leave = () => {}; });
-afterAll(() => {
+afterAll(async () => {
   globalThis.fetch = realFetch;
   resetSession();
+  await Bun.sleep(30); // React's scheduler looks at `window` once after the last unmount
   quiet.mockRestore();
   seedSidebar([]);
   restore();
