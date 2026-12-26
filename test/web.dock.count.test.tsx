@@ -5,7 +5,7 @@ import type { Board, Step } from "../src/board/board.types.ts";
 import type { NoteMeta } from "../src/notes/notes.types.ts";
 import type { SinceView } from "../src/since/since.types.ts";
 import { BrowserBody, browserCount, browserMeta, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
-import { beside, cardCount, CountMark,DockCard, StaleNote, type CardCount } from "../src/web/components/workspace.dock.cards.tsx";
+import { beside, cardCount, CountMark, DockCard, StaleNote, type CardCount } from "../src/web/components/workspace.dock.cards.tsx";
 import { comingCount, comingMeta, comingOf, ComingView } from "../src/web/components/workspace.dock.coming.tsx";
 import { imagesCount } from "../src/web/components/workspace.dock.images.tsx";
 import { noteNews, notesCount, notesMeta, NotesView } from "../src/web/components/workspace.dock.notes.tsx";

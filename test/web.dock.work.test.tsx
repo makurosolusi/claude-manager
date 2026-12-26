@@ -218,10 +218,12 @@ describe("widget order and titles", () => {
     expect(out.indexOf('id="dock-work"')).toBeLessThan(out.indexOf('id="dock-now"'));
     expect(out).toContain(">Working now<");
   });
-  test("a task only in progress is Working now's news while somebody works, and Work's when nobody does", () => {
+  test("a task in progress makes My work a block, also while the chat runs", () => {
     const doing = board([{ id: "T-1", text: "Pay", state: "doing" }]);
     const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
-    expect(dock(true, { run, board: doing })).not.toContain('id="dock-work" open=""');
-    expect(dock(true, { board: doing })).toContain('id="dock-work" open=""');
+    for (const out of [dock(true, { run, board: doing }), dock(true, { board: doing })]) {
+      expect(out).toContain('id="dock-work" open=""');
+      expect(out).toContain("1 in progress");
+    }
   });
 });

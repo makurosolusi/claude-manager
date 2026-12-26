@@ -53,7 +53,7 @@ export function workMeta(board: Board | null): string {
   if (!board) return "";
   const w = workSummary(board);
   const t = TASK_WORDS();
-  return [w.waiting && `${w.waiting} ${t.waiting}`,w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
+  return [w.waiting && `${w.waiting} ${t.waiting}`, w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
 }
 
 /** Every status that is not finished. */
