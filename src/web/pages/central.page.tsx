@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleAlert, Menu } from "lucide-react";
 import { CentralSide } from "@/components/central.side.tsx";
+import { CentralTodayLine, RailVerdict } from "@/components/central.today.tsx";
 import { SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { ActiveChat } from "@/components/workspace.active.tsx";
@@ -26,7 +27,7 @@ import { useChanges } from "@/lib/workspace.changes.ts";
 import { FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { pickRoot, readLastChat, readLastRoot } from "@/lib/workspace.restore.ts";
-import { useRoots } from "@/lib/workspace.use.ts";
+import { useRoots, useWide } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -88,12 +89,12 @@ export function CentralWaiting({ rows, failure, readOnly, onRetry }: { rows: Sto
 }
 
 /** The overview column (a drawer below 1024 px, which also holds the app's Menu button). */
-function Overview({ readOnly, onNavigate }: { readOnly: boolean; onNavigate: () => void }) {
+function Overview(props: { readOnly: boolean; onNavigate: () => void; chat?: string; onShown: (shown: boolean) => void }) {
   return (
     <div className="flex h-full min-h-0 flex-col">
       {/* The drawer's close button stands at the top right. */}
       <button type="button" onClick={() => dispatchEvent(new Event(SHELL_MENU_EVENT))} className="m-2 mr-14 flex min-h-11 flex-none items-center gap-2 rounded-md px-2 text-sm text-muted-foreground focus-ring hover:bg-accent lg:hidden"><Menu aria-hidden className="size-4 flex-none" />{SAY().menu}</button>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><CentralSide readOnly={readOnly} onNavigate={onNavigate} /></div>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain"><CentralSide {...props} /></div>
     </div>
   );
 }
@@ -113,6 +114,9 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
   const changes = useChanges(root?.id, !readOnly && !!root);
   const { auth, signIn, setSignIn, openSignIn, gate } = useSignIn(readOnly);
   const waiting = useNeeds().count;
+  const wide = useWide();
+  // Below 1024 px the rail is a drawer: the page says it in one line, and the Overview keeps its own headline.
+  const [todayShown, setTodayShown] = useState(false);
   const [nextFailure, setNextFailure] = useState<string | null>(null);
   const live = rows?.find((m) => m.id === id);
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
@@ -129,7 +133,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
       chat={id ? { details: managerHash(id), onDetails: live && (() => setDetailsOf(id)), onNext } : undefined}
       newChatHref={workspaceHref(root?.id)}
       railAs={{ label: SAY().overview, key: OVERVIEW_KEY, count: waiting }}
-      rail={(close) => <Overview readOnly={readOnly} onNavigate={close} />}
+      rail={(close) => <Overview readOnly={readOnly} onNavigate={close} chat={id} onShown={setTodayShown} />}
     >
       <h1 className="sr-only">{CENTRAL_NAME}</h1>
       {nextFailure && (
@@ -137,12 +141,15 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setNextFailure(null)}>{SAY().dismiss}</Button>}>{nextFailure}</Strip>
         </div>
       )}
+      {!wide && !open && <CentralTodayLine chat={id} readOnly={readOnly} onOpen={() => setOpen(true)} />}
       <div className="flex min-h-0 flex-1 flex-col">
         {id
           ? (
-            <IdeasRoot.Provider value="">
-              <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} signInGate={gate} onNext={onNext} />
-            </IdeasRoot.Provider>
+            <RailVerdict.Provider value={wide && todayShown}>
+              <IdeasRoot.Provider value="">
+                <ActiveChat key={id} id={id} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={root} divisions={divisions} changes={changes} onOpenChanges={(entry) => toFiles({ entry })} onOpenFile={readOnly || !root ? undefined : (file) => toFiles({ file })} insert={insert} onSignIn={openSignIn} signInGate={gate} onNext={onNext} />
+              </IdeasRoot.Provider>
+            </RailVerdict.Provider>
           )
           : <CentralWaiting rows={rows} failure={failure} readOnly={readOnly} onRetry={retry} />}
       </div>

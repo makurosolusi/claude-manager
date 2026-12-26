@@ -206,7 +206,7 @@ export function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: (
   );
 }
 
-const readSince = () => getJson<{ view?: SinceView | null }>(SINCE_PATH).then((r) => r.view ?? null);
+export const readSince = () => getJson<{ view?: SinceView | null }>(SINCE_PATH).then((r) => r.view ?? null);
 
 /** What happened while he was away. The host keeps one absence for all his devices, so what he saw on one is seen on the others. A page that may not write cannot say he saw it, and shows none. */
 export function useSinceCard(on: boolean, readOnly: boolean): CardView {

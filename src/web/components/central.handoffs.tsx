@@ -13,11 +13,11 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    handed: "Handed out", none: "Nothing handed out yet. Ask Central to pass work to a project.", lastReport: "last report",
+    handed: "Handed out", lastReport: "last report",
     state: { reported: "Reported", sent: "Sent", held: "Waiting to be sent" },
   },
   {
-    handed: "Diserahkan", none: "Belum ada yang diserahkan. Minta Central meneruskan pekerjaan ke sebuah proyek.", lastReport: "laporan terakhir",
+    handed: "Diserahkan", lastReport: "laporan terakhir",
     state: { reported: "Sudah melapor", sent: "Terkirim", held: "Menunggu dikirim" },
   },
 );
@@ -33,10 +33,10 @@ export function CentralHandoffs({ handoffs, now, onNavigate }: { handoffs: reado
   const t = SAY();
   const { visible, pager } = usePager(handoffs, SHOW_MORE_WIDGET);
   const ago = (at: number) => fmtRelative(new Date(at).toISOString(), now);
+  if (!handoffs.length) return null;
   return (
     <section aria-label={t.handed} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.handed}</h2>
-      {handoffs.length === 0 && <p className="px-2 text-xs text-muted-foreground">{t.none}</p>}
       <ul className="flex min-w-0 flex-col divide-y">
         {visible.map((h) => (
           <li key={h.id} className="min-w-0">

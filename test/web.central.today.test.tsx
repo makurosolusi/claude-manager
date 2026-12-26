@@ -1,0 +1,107 @@
+// Central's "Today" (docs/plans/ux-daily-pages-t1662.md): what it says, in what order, and who says it on each layout.
+import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
+import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { CentralToday, RailVerdict, TodayLine, TodayView } from "../src/web/components/central.today.tsx";
+import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import { forgetReads } from "../src/web/lib/api.client.ts";
+import { todayItems, type TodayInput } from "../src/web/lib/central.today.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+
+let restore = (): void => undefined;
+const realFetch = globalThis.fetch;
+beforeAll(() => { restore = installTinyDom(); });
+afterEach(() => { setCurrentLang("en"); globalThis.fetch = realFetch; forgetReads(); });
+afterAll(async () => {
+  closeManagersSocket();
+  await Bun.sleep(20); // React's scheduler looks at `window` once after the last unmount
+  restore();
+});
+
+// test-only fixtures
+const QUIET: TodayInput = { needs: "ok", waits: 0, readOnly: false, stuckProjects: [], budget: null, due: 0, reminders: "ok", stuckTasks: 0, finished: 0, working: 0, others: "ok" };
+const say = (over: Partial<TodayInput>) => todayItems({ ...QUIET, ...over });
+const texts = (over: Partial<TodayInput>) => say(over).map((i) => i.text);
+const busy: Partial<TodayInput> = { waits: 3, stuckProjects: [{ name: "acme-web", managerId: "m1" }], budget: { spentUsd: 15.2, limitUsd: 15 }, due: 2, stuckTasks: 1, finished: 4 };
+
+describe("what it says", () => {
+  test("most urgent first, in both languages", () => {
+    expect(texts(busy)).toEqual(["3 things wait for you", "acme-web is stuck", "Today's limit is reached: about $15.20 of $15.00", "2 reminders are due", "1 task is stuck", "4 done since you left"]);
+    setCurrentLang("id");
+    expect(texts(busy)).toEqual(["3 hal menunggu Anda", "acme-web macet", "Batas hari ini tercapai: sekitar $15,20 dari $15,00", "2 pengingat sudah waktunya", "1 tugas macet", "4 selesai sejak Anda pergi"]);
+    expect(say(busy)[1]!.action).toEqual({ label: "Buka chat-nya", href: "#/workspace?chat=m1" });
+  });
+  test("calm only when everything is known", () => {
+    expect(texts({})).toEqual(["Nothing needs you."]);
+    expect(texts({ working: 3 })).toEqual(["Nothing needs you. 3 managers at work."]);
+    for (const over of [{ needs: "loading" }, { needs: "failed" }, { reminders: "loading" }, { reminders: "failed" }, { others: "loading" }, { others: "failed" }] as const)
+      expect(say(over).some((i) => i.calm || /Nothing needs you/.test(i.text))).toBe(false);
+    expect(texts({ others: "failed" })).toEqual(["Nothing waits for you; some checks failed"]);
+    expect(texts({ reminders: "failed" })).toEqual(["Couldn't read your reminders"]);
+  });
+  test("a failed needs read offers Try again and keeps the rest", () => {
+    const out = say({ needs: "failed", due: 1 });
+    expect(out[0]).toMatchObject({ text: "Couldn't check what waits for you", action: { run: "retry" } });
+    expect(out[1]!.text).toBe("1 reminder is due");
+  });
+  test("no limit line without a limit; a pause says so; read-only says it can only be looked at", () => {
+    expect(texts({}).join()).not.toContain("limit");
+    expect(texts({ budget: "paused" })).toEqual(["Paused by budget"]);
+    expect(say({ waits: 1, readOnly: true })[0]!.hint).toBe("You can look here, not answer.");
+  });
+});
+
+test("three lines are shown; the rest open in place", () => {
+  const box = tinyBox();
+  const root = createRoot(box);
+  flushSync(() => root.render(<TodayView items={say(busy)} onRetry={() => {}} onNavigate={() => {}} />));
+  expect(box.textContent).toContain("Today's limit");
+  expect(box.textContent).not.toContain("reminders are due");
+  flushSync(() => press(box, "3 more"));
+  expect(box.textContent).toContain("4 done since you left");
+  flushSync(() => root.unmount());
+});
+
+test("phone: one line with the first thing and how many more; none when calm", () => {
+  const line = (over: Partial<TodayInput>) => renderToStaticMarkup(<TodayLine items={say(over)} onOpen={() => {}} />);
+  expect(line({ waits: 3, due: 1, finished: 1 })).toContain("3 things wait for you · 2 more");
+  expect(line({})).toBe("");
+  expect(line({ needs: "failed" })).toContain("check what waits for you");
+});
+
+const data: DockData = {
+  run: { speaker: { role: "manager", nickname: "Max", title: "Manager", manager: true }, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] },
+  session: { model: "claude-opus-4-7", usedPct: 1, costUsd: 0 },
+  board: null, onOpenBoard: () => {},
+};
+
+test("the Overview's headline steps aside only while the rail says it: rail shown, rail hidden, phone", () => {
+  const dock = (rail: boolean, docked: boolean) => renderToStaticMarkup(<RailVerdict.Provider value={rail}>{createElement(ChatDock, { docked, ...data })}</RailVerdict.Provider>);
+  const headline = /Checking…|Couldn&#x27;t check what waits/;
+  expect(dock(true, true)).not.toMatch(headline); // rail shown
+  expect(dock(false, true)).toMatch(headline); // rail hidden
+  expect(dock(false, false)).toMatch(headline); // phone drawer
+});
+
+test("on screen it says it is there, and never calls a failed check calm", async () => {
+  globalThis.fetch = (async () => Response.json({ error: "broken" }, { status: 500 })) as unknown as typeof fetch;
+  const shown: boolean[] = [];
+  const warn = console.warn;
+  console.warn = () => {};
+  const box = tinyBox();
+  const root = createRoot(box);
+  try {
+    flushSync(() => root.render(<CentralToday overview={{ data: null, problem: "error" }} readOnly={false} onRetryOverview={() => {}} onNavigate={() => {}} onShown={(s) => shown.push(s)} />));
+    await Bun.sleep(50);
+    expect(box.textContent).toContain("Couldn't read your reminders");
+    expect(box.textContent).not.toContain("Nothing needs you");
+    flushSync(() => root.unmount());
+    expect(shown).toEqual([true, false]);
+  } finally {
+    console.warn = warn;
+  }
+});

@@ -13,12 +13,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    news: "News", none: "No news yet.",
+    news: "News",
     waiting: "Waits for the next summary", bundled: "Sent in a summary", direct: "Sent directly", unsent: "Not sent to Telegram",
     held: { central: "Central looks at it first", off: "You turned this kind off", own: "Your own change", stale: "Telegram was not connected for 24 hours", failed: "Not delivered: Telegram refused it", settled: "Already settled before it was sent" },
   },
   {
-    news: "Kabar", none: "Belum ada kabar.",
+    news: "Kabar",
     waiting: "Menunggu rangkuman berikutnya", bundled: "Terkirim dalam rangkuman", direct: "Terkirim langsung", unsent: "Tidak dikirim ke Telegram",
     held: { central: "Central menilai dulu", off: "Jenis kabar ini Anda matikan", own: "Perubahan Anda sendiri", stale: "Telegram tidak terhubung selama 24 jam", failed: "Tidak sampai: ditolak Telegram", settled: "Sudah beres sebelum terkirim" },
   },
@@ -85,10 +85,10 @@ export function CentralNewsList({ news, rows, projects, now }: Props) {
     const name = row ? row.label ?? row.name : projects.find((p) => p.manager?.id === n.managerId)?.manager?.label;
     return name && name !== n.project ? `${name} · ${n.project}` : n.project;
   };
+  if (!news.length) return null;
   return (
     <section aria-label={t.news} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.news}</h2>
-      {news.length === 0 && <p className="px-2 text-xs text-muted-foreground">{t.none}</p>}
       <ul className="flex min-w-0 flex-col divide-y">
         {visible.map((n) => <NewsRow key={n.id} item={n} who={who(n)} ago={ago} />)}
       </ul>

@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { RailVerdict } from "@/components/central.today.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { countText, DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
@@ -162,7 +163,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }));
   // Nothing to speak of at all: no card has something to show, nothing was spent, no step on the board.
   const empty = !available.some((id) => cards[id].facts.content && !cards[id].facts.still) && !((data.session.costUsd ?? 0) > 0) && !data.board?.steps.length && !brief.foot;
-  const headline = gone ? <ServerGone since={gone.since} /> : (
+  // On Central the rail's "Today" says it (central.today.tsx): the same question is asked once.
+  const inRail = useContext(RailVerdict);
+  const headline = gone ? <ServerGone since={gone.since} /> : inRail ? null : (
     <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, stuck, reminders, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
   );
   const line = !hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />;
