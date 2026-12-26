@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, MessagesSquare, PenSquare, Users } from "lucide-react";
+import { Check, CircleHelp, MessagesSquare, PenSquare, Users } from "lucide-react";
+import { words } from "../../lang/lang.ts";
+import { notChecked } from "@/components/workspace.team.tsx";
+import { ApiWriteError } from "@/lib/api.write.ts";
+import { ManagersApiError } from "@/lib/managers.client.ts";
+import { failOf } from "@/lib/workspace.dock.read.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { InboxFeedback } from "@/components/inbox.feedback.tsx";
 import { ConversationFace, InboxChips, InboxList, listHref, rowLine } from "@/components/inbox.list.tsx";
@@ -29,6 +34,19 @@ import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { TelegramView } from "@/pages/telegram.page.tsx";
 
 export const INBOX_POLL_MS = 5_000;
+
+const SAY = words(
+  { partUnread: "Part of the inbox could not be read, so something may need you.", away: "Couldn't load the inbox. The app is not answering; it tries again by itself.", broke: "Couldn't load the inbox. Something went wrong." },
+  { partUnread: "Sebagian Inbox tidak bisa dibaca, jadi mungkin ada yang perlu Anda.", away: "Tidak bisa memuat Inbox. Aplikasi tidak menjawab; dicoba lagi otomatis.", broke: "Tidak bisa memuat Inbox. Ada yang salah." },
+);
+
+/** The page's own failed load: plain words to read (`text`), the exception's own for the tooltip (`raw`). */
+export function loadError(e: unknown): { text: string; raw: string } {
+  const raw = e instanceof Error ? e.message : String(e);
+  if (failOf(e).offline) return { text: SAY().away, raw };
+  const said = (e instanceof ManagersApiError && !e.unanswered) || e instanceof ApiWriteError;
+  return { text: said ? COULDNT()(PAGE_SAY().load, e.serverMessage) : SAY().broke, raw };
+}
 
 export interface InboxAddress {
   c: string | null;
@@ -93,13 +111,13 @@ export function newMessageHref(peers: PeersOverview | null, show: InboxFilter): 
 
 /** The header's button steps back while the first-run card carries the page's one main action. */
 export const headerIsSecondary = (data: InboxLoad | null, peers: PeersOverview | null): boolean =>
-  !!data && isFirstRun(data, peers) && !data.conversations.some(needsYou);
+  !!data && !data.failed.length && isFirstRun(data, peers) && !data.conversations.some(needsYou);
 
 /** Conversations named beside "2 need you". */
 const NEED_SHOWN = 3;
 
 /** The pane with nothing chosen. */
-export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: PeersOverview | null; show: InboxFilter }) {
+export function NothingChosen({ data, peers, show, unread }: { data: InboxLoad; peers: PeersOverview | null; show: InboxFilter; /** The page's own load failed. */ unread?: boolean }) {
   const need = sortRows(data.conversations).filter(needsYou);
   if (need.length > 0) {
     return (
@@ -122,6 +140,7 @@ export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: P
       </section>
     );
   }
+  if (unread || data.failed.length > 0) return <EmptyState title={notChecked()} size="compact" icon={CircleHelp} line={SAY().partUnread} />;
   if (isFirstRun(data, peers)) {
     return <EmptyState title={PAGE_SAY().noPeople} size="compact" icon={Users} line={PAGE_SAY().noPeopleLine} className="max-sm:[&_a]:min-h-11"
       action={{ label: PAGE_SAY().connect, href: INVITE_HREF }} secondary={{ label: PAGE_SAY().haveCode, href: CODE_HREF }} />;
@@ -136,7 +155,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   // Private messages: held between pages only (view.tab.allow.ts lists none of these names).
   const { data = null, hold: holdData } = useHeld<InboxLoad>("page:inbox");
   const { data: peers = null, hold: holdPeers } = useHeld<PeersOverview>("page:inbox.peers");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ReturnType<typeof loadError> | null>(null);
   const at = inboxAddress(params);
   const { chats } = usePeopleChat();
   const newReports = useNewCount(dataVersion);
@@ -154,7 +173,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
       holdData(prev && next.failed.length ? { ...next, conversations: [...next.conversations, ...prev.conversations.filter((p) => !next.conversations.some((n) => n.id === p.id))] } : next);
       setError(null);
     } catch (e) {
-      setError(COULDNT()(PAGE_SAY().load, e instanceof Error ? e.message : String(e)));
+      setError(loadError(e));
     }
   }, [holdData]);
   useEffect(() => { void load(); }, [load, dataVersion]);
@@ -217,7 +236,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
     : chat ? <div className="flex flex-1 items-center justify-center bg-muted/50"><EmptyState size="compact" icon={MessagesSquare} title={PAGE_SAY().chooseChat} line={PAGE_SAY().chooseChatLine} /></div>
     : at.c === "telegram" ? <TelegramView onBack={() => go(home)} />
     : thread ? <InboxThread key={thread} id={thread} onBack={() => go(home)} onChanged={() => void load()} />
-    : data ? <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center p-4"><NothingChosen data={data} peers={peers} show={at.show} /></div></div> : null;
+    : data ? <div className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto flex min-h-full w-full max-w-md flex-col justify-center p-4"><NothingChosen data={data} peers={peers} show={at.show} unread={!!error} /></div></div> : null;
 
   return (
     <div ref={root} data-companion-clear="" className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -227,12 +246,12 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
           <span className="truncate">Inbox</span>
         </h1>
         <Button ref={peopleRef} type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-haspopup="dialog" onClick={() => go(peopleHref(at.show, at.c ?? undefined))}><Users aria-hidden />{PAGE_SAY().people}</Button>
-        <Button type="button" variant={headerIsSecondary(data, peers) ? "outline" : "default"} size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label={PAGE_SAY().newMessage} title={PAGE_SAY().newMessageKey} onClick={() => go(newHref)}>
+        <Button type="button" variant={!error && headerIsSecondary(data, peers) ? "outline" : "default"} size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label={PAGE_SAY().newMessage} title={PAGE_SAY().newMessageKey} onClick={() => go(newHref)}>
           <PenSquare aria-hidden /><span className="max-sm:sr-only">{PAGE_SAY().newMessage}</span>
         </Button>
       </header>
-      {[...(error ? [error] : []), ...(data?.failed.map((f) => COULDNT()(PAGE_SAY().read(f), PAGE_SAY().noAnswer)) ?? [])].map((m) => (
-        <div key={m} role="alert" className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1 text-sm text-tone-danger-fg">{m}<Button size="sm" variant="outline" className="min-h-11" onClick={() => void load()}>{PAGE_SAY().tryAgain}</Button></div>
+      {[...(error ? [error] : []), ...(data?.failed.map((f) => ({ text: COULDNT()(PAGE_SAY().read(f), PAGE_SAY().noAnswer), raw: undefined })) ?? [])].map(({ text, raw }) => (
+        <div key={text} role="alert" title={raw} className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1 text-sm text-tone-danger-fg">{text}<Button size="sm" variant="outline" className="min-h-11" onClick={() => void load()}>{PAGE_SAY().tryAgain}</Button></div>
       ))}
       <div className="grid min-h-0 flex-1 grid-cols-1 grid-rows-1 md:grid-cols-[minmax(17rem,23rem)_minmax(0,1fr)]">
         {feedback ? (

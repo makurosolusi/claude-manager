@@ -1,1 +1,1 @@
-Memory, Central, Inbox and the work overview no longer say "nothing" or "idle" about what they have not read yet, and Central's chat retries by itself.
+Memory, Central, Inbox and the work overview no longer say "nothing" or "idle" about what they have not read yet, Central's chat retries by itself, and a failed Inbox or overview read is explained in plain words.
