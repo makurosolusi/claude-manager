@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { onScreen } from "@/components/keep.tsx";
 import { useAppConversation } from "@/lib/conversation.app.ts";
 import { BALLOON, balloonOf, createHold, errorLabel, wakingOf, type BalloonStatus } from "@/lib/companion.status.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
@@ -117,7 +118,7 @@ export function CompanionBalloon({ size, toward, open, greet = false }: { size: 
   useEffect(() => { // beside the avatar toward the page centre, unless that covers the composer stack or leaves the screen
     const me = el.current, face = me?.parentElement;
     if (!me || !face) return;
-    setPlace(pickPlace(boxOf(face.getBoundingClientRect()), { w: me.offsetWidth, h: me.offsetHeight }, toward, (() => { const s = document.querySelector(COMPOSER_STACK)?.getBoundingClientRect(); return s && s.width > 0 ? boxOf(s) : null; })(), innerWidth, innerHeight));
+    setPlace(pickPlace(boxOf(face.getBoundingClientRect()), { w: me.offsetWidth, h: me.offsetHeight }, toward, (() => { const s = [...document.querySelectorAll(COMPOSER_STACK)].find(onScreen)?.getBoundingClientRect(); return s && s.width > 0 ? boxOf(s) : null; })(), innerWidth, innerHeight));
   }, [shownKey, toward, size]);
   const say = held?.label ?? (on || greet ? (live?.label ?? "") : "");
   return (

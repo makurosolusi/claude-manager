@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { FilePlus2, ListPlus, MessageCircleQuestion, Quote } from "lucide-react";
+import { onScreen } from "@/components/keep.tsx";
 import { Toast, type ToastAction } from "@/components/toaster.tsx";
 import { openNotesPanel } from "@/lib/notes.float.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -32,7 +33,7 @@ interface Props {
 
 /** Asks the open chat's composer to take the quote (Workspace page), after `intro` when given; true when a composer is there to take it. */
 export const toComposer = (text: string, intro?: string): boolean => {
-  const has = !!document.getElementById("workspace-composer");
+  const has = onScreen(document.getElementById("workspace-composer"));
   if (has) window.dispatchEvent(new CustomEvent<string>(QUOTE_EVENT, { detail: quoteInsert(text, intro) }));
   return has;
 };
@@ -89,7 +90,7 @@ export function SelectionToolbar({ chat, root }: Props) {
     <>
       {selection && <Bar selection={selection}>
         {mode === null && <>
-          {document.getElementById("workspace-composer") && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={quote}><Quote aria-hidden className="size-3.5" />Quote</Button>}
+          {onScreen(document.getElementById("workspace-composer")) && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={quote}><Quote aria-hidden className="size-3.5" />Quote</Button>}
           {chat && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("ask")}><MessageCircleQuestion aria-hidden className="size-3.5" />Ask about this</Button>}
           {root && <Button type="button" size="sm" variant="ghost" className={BTN} onClick={() => setMode("task")}><ListPlus aria-hidden className="size-3.5" />Make task</Button>}
           <Button type="button" size="sm" variant="ghost" className={BTN} onClick={note}><FilePlus2 aria-hidden className="size-3.5" />Save to Notes</Button>

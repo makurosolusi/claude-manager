@@ -146,7 +146,8 @@ export function useStickToEnd(count = 0, answer: Answer | null = null) {
     if (el.firstElementChild) ro.observe(el.firstElementChild);
     watched.current = { el, ro };
   });
-  useEffect(() => () => { watched.current?.ro.disconnect(); above.current?.disconnect(); rowMover.stop(); }, []);
+  // `watched` is emptied too: a page shown again after being hidden observes anew, else the view stops following.
+  useEffect(() => () => { watched.current?.ro.disconnect(); watched.current = null; above.current?.disconnect(); rowMover.stop(); }, []);
   useEffect(() => {
     const onHide = () => { if (document.hidden) rowMover.stop(); };
     document.addEventListener("visibilitychange", onHide);
