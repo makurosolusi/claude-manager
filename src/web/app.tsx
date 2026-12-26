@@ -3,6 +3,7 @@ import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { costNote } from "@/components/cost.cell.tsx";
 import { FeedbackBanner } from "@/components/feedback.banner.tsx";
+import { Keep } from "@/components/keep.tsx";
 import { OfflineNotice } from "@/components/install.app.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
@@ -55,6 +56,8 @@ import { Z } from "@/lib/layers.ts";
 
 /** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
+/** Chat pages (Workspace, Central) held while another page shows; 0 keeps none. */
+const KEPT_CHAT_PAGES = 1;
 /** Pages with the shell around them that speak Indonesian; the others are still English there. */
 const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests", "/managers"]);
 
@@ -106,6 +109,7 @@ export function App() {
   // The Inbox keeps the shell but fills the rest of the window: its panes scroll, the page does not, so no footer either.
   const fill = path === INBOX_PATH;
   const tall = tallClasses(path, params);
+  const page = renderPage(route, { since, range, dataVersion, tiers, roles });
   const canToggle = sidebar.canToggle && !full;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -138,9 +142,11 @@ export function App() {
       <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : cn("flex min-w-0 flex-1 flex-col", tall.column)} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
         <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : cn("mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 py-3 outline-hidden sm:gap-6 sm:px-6 sm:py-6", tall.main)}>
+          {/* The chat page is hidden, not removed, when another page shows. First, as `tallClasses` styles the last child. */}
+          <Keep id={full ? path : null} max={KEPT_CHAT_PAGES}>{full ? page : null}</Keep>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
-          {renderPage(route, { since, range, dataVersion, tiers, roles })}
+          {!full && page}
         </main>
         {!full && !fill && <footer className={cn("mt-auto border-t", tall.footer)}>
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">
