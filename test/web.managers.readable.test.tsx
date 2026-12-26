@@ -78,8 +78,8 @@ describe("one wording for a manager that stopped on an error", () => {
 describe("today's cost never reads $0 by mistake", () => {
   const view = (spentToday?: number) => renderToStaticMarkup(<ManagersView
     live={{ data: { managers: [], others: [] } as never, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop }}
-    approvals={[]} requests={[]} deviceNames={{}} canWrite={false} readOnly hostBusy={false} busyId={null} otherFail={null}
-    onStartHost={noop} onNew={noop} onContinue={noop} onAnswered={noop} spentToday={spentToday} />);
+    canWrite={false} readOnly hostBusy={false} busyId={null} otherFail={null}
+    onStartHost={noop} onNew={noop} onContinue={noop} spentToday={spentToday} />);
 
   test("shows the database total, also with no manager running", () => {
     expect(view(3.5)).toContain("est. $3.50");

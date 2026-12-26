@@ -34,8 +34,8 @@ describe("host auto-start gating", () => {
   test("an idle down host shows the empty state with New manager, not the Start host panel", () => {
     const live = { data: undefined, error: down, loading: false, connected: true, summaries: {}, health: {}, reload: noop };
     const props: ManagersViewState = {
-      live, approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
-      onStartHost: noop, onNew: noop, onContinue: noop, onAnswered: noop,
+      live, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
+      onStartHost: noop, onNew: noop, onContinue: noop,
     };
     const idle = renderToStaticMarkup(createElement(ManagersView, { ...props, idle: true }));
     expect(idle).toContain("No managers yet");

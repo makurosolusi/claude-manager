@@ -28,8 +28,8 @@ const noop = () => {};
 const view = (over: Partial<ManagersViewState> = {}, data: ManagersList | undefined = list([])) =>
   renderToStaticMarkup(createElement(ManagersView, {
     live: { data, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop },
-    approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
-    onStartHost: noop, onNew: noop, onContinue: noop, onAnswered: noop, ...over,
+    canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
+    onStartHost: noop, onNew: noop, onContinue: noop, ...over,
   }));
 
 describe("managers list model", () => {

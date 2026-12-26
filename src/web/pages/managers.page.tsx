@@ -12,7 +12,7 @@ import { sortManagers } from "@/lib/managers.list.ts";
 import { useManagersLive } from "@/lib/managers.live.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useBudget, useBudgetCtl } from "@/lib/smart.client.ts";
-import { refreshInbox, useDeviceNames, useInbox, useManagersSocket } from "@/lib/use.managers.ts";
+import { useManagersSocket }from "@/lib/use.managers.ts";
 
 const open = (id: string) => { location.hash = hashHref(`/managers/${encodeURIComponent(id)}`); };
 
@@ -23,8 +23,6 @@ export function ManagersPage({ since, range }: PageProps) {
   // Workers of every running host manager, refetched on its events: the faces in rows, the summary and the peek.
   const detail = useHomeDetail(socket, sortManagers(live.data?.managers ?? []).filter((m) => m.status !== "suspended" && m.status !== "exited"), { workersOnly: true });
   const workersOf = Object.fromEntries(Object.entries(detail).map(([id, d]) => [id, d.workers]));
-  const inbox = useInbox();
-  const deviceNames = useDeviceNames();
   const write = useWriteStatus();
   const [dialog, setDialog] = useState<"new" | null>(null);
   const [hostBusy, setHostBusy] = useState(false);
@@ -70,9 +68,6 @@ export function ManagersPage({ since, range }: PageProps) {
     <div className="flex flex-col gap-4">
       <ManagersView
         live={live}
-        approvals={inbox.approvals}
-        requests={inbox.requests}
-        deviceNames={deviceNames}
         canWrite={canWrite}
         readOnly={write.status === "read-only"}
         hostBusy={restarting}
@@ -83,7 +78,6 @@ export function ManagersPage({ since, range }: PageProps) {
         idle={managerCount === 0}
         onNew={() => afterHost(() => setDialog("new"))}
         onContinue={(o, opts) => afterHost(() => void cont.run(o, opts))}
-        onAnswered={refreshInbox}
         onDismiss={onDismiss}
         budget={budget}
         spentToday={spend.view?.state.spentTodayUsd}

@@ -112,8 +112,8 @@ describe("host warnings strip", () => {
   const live = { data: { managers: [], others: [], max: 4, hostHealth: [WARNING] }, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: () => {} };
   const noop = () => {};
   const props: ManagersViewState = {
-    live, approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
-    onStartHost: noop, onNew: noop, onContinue: noop, onAnswered: noop, onDismiss: noop,
+    live, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
+    onStartHost: noop, onNew: noop, onContinue: noop, onDismiss: noop,
   };
 
   test("shows the message and a Dismiss button when writable", () => {
