@@ -61,7 +61,7 @@ export interface RequestsState {
   loaded: boolean;
   /** The last read of page one failed. */
   failed: boolean;
-  /** Which state he filtered on; not kept over a page load. */
+  /** Which state he filtered on; kept over a page load (requests.filter.ts), except a search's. */
   filter: SmartFilter;
   /** The "Put off" section of the smart order is folded until he opens it. */
   heldOpen: boolean;

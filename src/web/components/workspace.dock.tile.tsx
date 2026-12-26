@@ -50,7 +50,7 @@ export function DockTile({ id, title, head, fact, warn, open, wide, onToggle, co
   }, [open, wide]);
   const Icon = ICONS[id];
   return (
-    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }}className={cn("group/slot relative min-w-0", wide && "col-span-full")}>
+    <div ref={slot} data-widget={id} style={{ minHeight: pending ? height.data : undefined }} className={cn("group/slot relative min-w-0", wide && "col-span-full")}>
       <details id={dockCardDomId(id)} open={open} onToggle={(e) => { if (e.currentTarget.open !== open) onToggle(id, e.currentTarget.open); }} className="group/card h-full rounded-lg bg-muted/40">
         <summary onClick={() => { from.current = slot.current?.getBoundingClientRect() ?? null; }}
           // Closed, it fills the slot, so the two tiles of a row are equally tall.
