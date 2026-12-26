@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { HostCallError } from "../src/host/host.client.ts";
 import type { HostCall } from "../src/host/host.types.ts";
 import { ASK_REASONS, type OwnerQuestion } from "../src/needs/needs.types.ts";
+import { parsePick } from "../src/needs/pick.types.ts";
 import { MESSAGE_DENY } from "../src/policy/message.lock.ts";
 import { MANAGER_PROMPT } from "../src/roles/prompts/manager.prompt.ts";
 import { requestTools } from "../src/tasks/tasks.mcp.ts";
@@ -57,6 +58,30 @@ describe("owner_question", () => {
     expect(calls).toEqual([]);
     expect(await setup(() => { throw new HostCallError("10 questions are open", 409); }).run({ action: "ask", question: "x" })).toEqual({ error: true, text: "owner_question failed: 10 questions are open" });
     expect((await setup(() => { throw new Error("ECONNREFUSED"); }).run({ action: "ask", question: "x" })).text).toContain("not reachable");
+  });
+
+  test("a choice with pictures returns one line the chat draws, short enough not to be cut", async () => {
+    const options = ["a", "b", "c", "d"].map((c) => `${c}${'"'.repeat(59)}`);
+    const pictures = ["a", "b", "c", "d"].map((c) => `/tmp/${"long-folder/".repeat(10)}pick-${c}.webp`);
+    const { calls, run } = setup(() => ({ question: q({ text: '"'.repeat(300), options, pictures, recommend: '"'.repeat(80) }), existing: false }));
+    const r = await run({ action: "ask", question: "Which design?", options, pictures: ["/a.png", "/b.png", "/c.png", "/d.png"] });
+    expect(calls[0]!.args).toMatchObject({ pictures: ["/a.png", "/b.png", "/c.png", "/d.png"] });
+    expect(r.text.length).toBeLessThan(2048);
+    expect(r.text).not.toContain("\n");
+    const pick = parsePick(r.text)!;
+    expect(pick.cmPick).toBe(12);
+    expect(pick.options).toEqual(options.map((label, i) => ({ label, file: pictures[i]! })));
+    expect(pick.question).toEndWith("…");
+  });
+
+  test("a short choice keeps its question whole; pictures that are no paths never reach the host", async () => {
+    const question = q({ options: ["Cards", "Table"], pictures: ["/p/a.webp", "/p/b.webp"] });
+    const { calls, run } = setup(() => ({ question, existing: false }));
+    expect((await run({ action: "ask", question: "Which?", pictures: [1, 2] })).error).toBe(true);
+    expect(calls).toEqual([]);
+    const pick = parsePick((await run({ action: "ask", question: "Which?" })).text)!;
+    expect([pick.question, pick.recommend]).toEqual(["Boleh saya rilis?", undefined]);
+    expect([parsePick("Filed as Q-12"), parsePick('{"cmPick":12'), parsePick(undefined)]).toEqual([null, null, null]);
   });
 
   test("is shut in a message turn", () => {

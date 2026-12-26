@@ -62,6 +62,19 @@ describe("sources", () => {
     expect(v).toMatchObject({ count: 3, partial: [], closed: [{ batch: "b1" }] });
   });
 
+  test("a choice with pictures carries them on its item, and its card's state in `picks` until the answer is on its way", async () => {
+    const r = rig();
+    ask();
+    const q = addQuestion(db, { managerId: "m1", project: "p", taskId: null, text: "Which design?", recommend: null, options: ["Cards", "Table"], pictures: ["/p/a.webp", "/p/b.webp"], source: "tool", askedAt: clock });
+    const open = await r.list();
+    expect(open.items.find((i) => i.key === `question:${q.id}`)!.pictures).toEqual(["/p/a.webp", "/p/b.webp"]);
+    expect(open.picks).toEqual([{ id: q.id, state: "open", answer: null, undoable: false }]);
+    answerQuestion(db, q.id, "Table", BY, clock);
+    expect((await r.list()).picks).toEqual([{ id: q.id, state: "answered", answer: "Table", undoable: true }]);
+    db.run("UPDATE owner_questions SET delivery_uuid = 'u' WHERE id = ?", [q.id]);
+    expect((await r.list()).picks).toEqual([{ id: q.id, state: "answered", answer: "Table", undoable: false }]);
+  });
+
   test("a parked task shows once: its question stands for it, and his answer takes it off until the manager parks it on him again", async () => {
     const r = rig();
     const t = task("Choose the logo");

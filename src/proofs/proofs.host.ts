@@ -27,27 +27,28 @@ const WEBP_MAX_SIDE = 16_383;
 /** How long the same share counts as a retry of the first. */
 const RETRY_MS = 5 * 60_000;
 
-interface Ready { bytes: Uint8Array; ext: string; at: number; width: number | null; height: number | null }
+export interface Ready { bytes: Uint8Array; ext: string; at: number; width: number | null; height: number | null }
 
-async function picture(f: ScreenshotFile): Promise<Ready> {
+/** `f` re-encoded as webp, without its metadata; `nothing` says what a failure left undone. */
+export async function picture(f: ScreenshotFile, nothing = "Nothing was shared."): Promise<Ready> {
   try {
     const bytes = await new Bun.Image(f.bytes).resize(WEBP_MAX_SIDE, WEBP_MAX_SIDE, { fit: "inside", withoutEnlargement: true }).webp({ quality: WEBP_QUALITY }).bytes();
     const { width, height } = await new Bun.Image(bytes).metadata();
     return { bytes, ext: ".webp", at: Math.round(f.mtimeMs), width, height };
   } catch (err) {
-    throw new CliError(`the picture ${f.name} cannot be decoded (${(err as Error).message}). Nothing was shared.`);
+    throw new CliError(`the picture ${f.name} cannot be decoded (${(err as Error).message}). ${nothing}`);
   }
 }
 
-/** Writes every file, then the row (`save`); on any failure none of them stays. */
-function store<T>(task: number, files: readonly Ready[], save: (paths: string[]) => T): T {
+/** Writes every file into the proofs folder, then the row (`save`); on any failure none of them stays. */
+export function storeFiles<T>(prefix: string, files: readonly Ready[], save: (paths: string[]) => T): T {
   const dir = proofsDir();
   assertTestWriteSafe(dir);
   const made: string[] = [];
   try {
     mkdirSync(dir, { recursive: true, mode: DIR_MODE });
     const paths = files.map((f) => {
-      const path = join(dir, `${task}-${randomUUID()}${f.ext}`);
+      const path = join(dir, `${prefix}-${randomUUID()}${f.ext}`);
       made.push(`${path}.tmp`);
       writeFileSync(`${path}.tmp`, f.bytes, { mode: FILE_MODE, flag: "wx" });
       renameSync(`${path}.tmp`, path);
@@ -57,6 +58,14 @@ function store<T>(task: number, files: readonly Ready[], save: (paths: string[])
     return save(paths);
   } catch (err) {
     for (const p of made) rmSync(p, { force: true });
+    throw err;
+  }
+}
+
+function store<T>(task: number, files: readonly Ready[], save: (paths: string[]) => T): T {
+  try {
+    return storeFiles(String(task), files, save);
+  } catch (err) {
     throw new CliError(`the proof for ${taskRef(task)} could not be saved (${(err as Error).message}). Nothing was shared.`);
   }
 }

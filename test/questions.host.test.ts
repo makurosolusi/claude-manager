@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import type { Database } from "bun:sqlite";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { alertsPending, drainAlerts } from "../src/alerts/alerts.queue.ts";
@@ -9,6 +9,7 @@ import { CliError } from "../src/cli.error.ts";
 import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../src/needs/needs.types.ts";
 import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
+import { proofsDir } from "../src/proofs/proofs.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { startQuestions, type QuestionsHost } from "../src/tasks/questions.host.ts";
 import { addQuestion, answerQuestion } from "../src/tasks/questions.store.ts";
@@ -18,7 +19,7 @@ import { MID } from "./tasks.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Questions to the owner (docs/plans/improve-backbone.md §2): stored, shown once, answered once, never a permission.
-useTempHome();
+const home = useTempHome();
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 const OTHER = "22222222-3333-4444-5555-666666666666";
@@ -43,6 +44,16 @@ let paused = false;
 let send: (s: Sent) => Promise<void>;
 let h: ReturnType<typeof boot>;
 
+/** `questions.ask` is async, but without pictures it is settled on return: the value, or its error thrown. */
+function settled(r: unknown): unknown {
+  if (!(r instanceof Promise)) return r;
+  if (Bun.peek.status(r) === "rejected") {
+    r.catch(() => undefined);
+    throw Bun.peek(r);
+  }
+  return Bun.peek(r);
+}
+
 /** One host life on the same database: a second call is the host after a restart. */
 function boot() {
   const s = startQuestions({
@@ -52,7 +63,7 @@ function boot() {
       send: (id: string, text: string, uuid: string) => send({ id, text, uuid }) },
   });
   type V = "questions.ask" | "questions.list" | "questions.close" | "questions.answer" | "questions.undo";
-  const call = <K extends V>(v: K, a: NeedsVerbs[K]["args"]) => (s.handlers[v] as unknown as (x: unknown) => NeedsVerbs[K]["result"])(a);
+  const call = <K extends V>(v: K, a: NeedsVerbs[K]["args"]) => settled((s.handlers[v] as unknown as (x: unknown) => unknown)(a)) as NeedsVerbs[K]["result"];
   const file = (question: string, o: Partial<NeedsVerbs["questions.ask"]["args"]> = {}) => call("questions.ask", { managerId: MID, question, because: "only-you-know", tried: "looked in the notes and the code", ...o });
   const ask = (question: string, o: Partial<NeedsVerbs["questions.ask"]["args"]> = {}) => file(question, o).question;
   const answer = (id: number, text = "yes", by = OWNER) => call("questions.answer", { answers: [{ id, answer: text }], by }).items[0]!;
@@ -648,6 +659,65 @@ describe("a host start judges the open questions from replies again", () => {
     db.run("CREATE TRIGGER no_close BEFORE UPDATE ON owner_questions BEGIN SELECT RAISE(ABORT, 'disk full'); END");
     expect(() => boot()).not.toThrow();
     expect(logs.join()).toContain("judging the stored questions from replies again failed: disk full");
+  });
+});
+
+describe("a choice with pictures", () => {
+  const PNG = Uint8Array.fromBase64("iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAAD0lEQVR4nGP4z8DAwPAfAAcAAf+HxvgvAAAAAElFTkSuQmCC");
+  let proj: string;
+  beforeEach(() => {
+    proj = join(realpathSync(home.home), "proj");
+    mkdirSync(join(proj, ".git"), { recursive: true });
+    for (const f of ["a.png", "b.png", ".git/a.png"]) writeFileSync(join(proj, f), PNG);
+    writeFileSync(join(proj, "notes.txt"), "text");
+    writeFileSync(join(proj, "text.png"), "text");
+    writeFileSync(join(proj, "cut.png"), PNG.slice(0, 12));
+    writeFileSync(join(realpathSync(home.home), "outside.png"), PNG);
+    symlinkSync(join(proj, "b.png"), join(proj, "link.png"));
+    managers = [{ id: MID, projectKey: PROJECT, cwd: proj }];
+  });
+  const choose = (question: string, pictures: unknown, options: string[] = ["Cards", "Table"]) => (h.handlers["questions.ask"] as unknown as (a: object) => Promise<NeedsVerbs["questions.ask"]["result"]>)(
+    { managerId: MID, question, because: "your-taste", tried: "compared them", options, pictures: Array.isArray(pictures) ? pictures.map((p) => join(proj, String(p))) : pictures });
+  const stored = () => (existsSync(proofsDir()) ? readdirSync(proofsDir()) : []);
+  const count = () => db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM owner_questions").get()!.n;
+
+  test("each picture is copied re-encoded into the proofs folder, in the options' order, and survives the originals", async () => {
+    const { question, existing } = await choose("Which design?", ["a.png", "b.png"]);
+    expect(existing).toBe(false);
+    expect(question.pictures).toHaveLength(2);
+    for (const f of question.pictures) expect(f.startsWith(join(proofsDir(), "pick-")) && f.endsWith(".webp")).toBe(true);
+    rmSync(join(proj, "a.png"));
+    expect((await new Bun.Image(readFileSync(question.pictures[0]!)).metadata()).format).toBe("webp");
+    expect(h.call("questions.list", { managerId: MID }).items[0]!.pictures).toEqual(question.pictures);
+    expect(asked).toEqual([question]);
+  });
+
+  test("a count that does not match is refused", async () => {
+    for (const [pictures, options] of [[["a.png"], ["Cards", "Table"]], [["a.png", "b.png"], ["One", "Two", "Three"]], [["a.png"], ["Cards"]], [[], []], ["a.png", ["Cards", "Table"]]] as const) {
+      await expect(choose("Which design?", pictures, [...options])).rejects.toThrow("one picture path per option");
+    }
+    expect([count(), stored()]).toEqual([0, []]);
+  });
+
+  test("any bad picture refuses them all, with nothing filed and no file left", async () => {
+    for (const [bad, why] of [[".git/a.png", "secrets"], ["link.png", "is a link"], ["notes.txt", "only .png"], ["text.png", "not a png image"], ["cut.png", "cannot be decoded"], ["../outside.png", "not inside an allowed folder"], ["gone.png", "cannot be read"]] as const) {
+      await expect(choose("Which design?", ["a.png", bad])).rejects.toThrow(new RegExp(`^Not filed: the picture for "Table".*${why.replace(".", "\\.")}`));
+    }
+    expect([count(), stored(), asked]).toEqual([0, [], []]);
+  });
+
+  test("two asks at once file one question and keep only its copies", async () => {
+    const [a, b] = await Promise.all([choose("Which design?", ["a.png", "b.png"]), choose("Which design?", ["a.png", "b.png"])]);
+    expect([a.existing, b.existing].sort()).toEqual([false, true]);
+    expect(a.question.id).toBe(b.question.id);
+    expect([count(), stored().length, asked.length]).toEqual([1, 2, 1]);
+  });
+
+  test("the open limit holds for asks that overlap", async () => {
+    for (let i = 1; i <= 9; i++) addQuestion(db, { managerId: MID, project: PROJECT, taskId: null, text: `Stored ${i}?`, recommend: null, options: [], source: "tool", askedAt: clock });
+    const done = await Promise.allSettled([choose("Which design for the shop?", ["a.png", "b.png"]), choose("Which colour of the logo?", ["a.png", "b.png"])]);
+    expect(done.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect([count(), stored().length]).toEqual([10, 2]);
   });
 });
 

@@ -11,7 +11,7 @@ const sources = (o: Partial<NeedsSources> = {}): NeedsSources => ({ approvals: [
 const approval = (id: string, o: Partial<NeedsSources["approvals"][number]> = {}): NeedsSources["approvals"][number] =>
   ({ id, managerId: "m1", tool: "Bash", kind: "tool", input: { command: "ls" }, createdAt: iso(NOW - 1000), expiresAt: null, ...o });
 const question = (id: number, o: Partial<OwnerQuestion> = {}): OwnerQuestion => ({
-  id, managerId: "m1", project: "p", taskId: null, text: `question ${id}?`, recommend: null, options: [], source: "tool", askedAt: NOW - 1000, passed: 0, state: "open", answer: null, by: null, closedAt: null, why: null,
+  id, managerId: "m1", project: "p", taskId: null, text: `question ${id}?`, recommend: null, options: [], pictures: [], source: "tool", askedAt: NOW - 1000, passed: 0, state: "open", answer: null, by: null, closedAt: null, why: null,
   deliveryUuid: null, deliveredAt: null, delivered: false, ...o,
 });
 const finished = (id: number, moved = NOW - 1000): FinishAsk => ({ id, key: `finished:${id}:${moved}`, managerId: "m1", project: "p", title: `request ${id}`, moved, why: "unverified" });

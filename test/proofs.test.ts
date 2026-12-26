@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { openDb } from "../src/db/db.schema.ts";
 import { callTimeoutMs, HostDownError } from "../src/host/host.client.ts";
 import { readPage } from "../src/managers/transcript.read.ts";
+import { PICK_TOOL } from "../src/needs/pick.types.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { addProof } from "../src/proofs/proofs.host.ts";
 import { proofTools } from "../src/proofs/proofs.mcp.ts";
@@ -201,6 +202,18 @@ test("a worker is refused, the manager is not", () => {
     expect(decide({ ...input, agent_id: "a1", agent_type: "coder" }, snap, nodePolicyFs)).toMatchObject({ decision: "deny", rule: "worker:proof" });
     expect(decide(input, snap, nodePolicyFs).rule).not.toBe("worker:proof");
   }
+});
+
+test("a reloaded chat keeps the line of a choice with pictures on its step", () => {
+  const line = JSON.stringify({ cmPick: 3, question: "Which?", options: [{ label: "A", file: "/a.webp" }, { label: "B", file: "/b.webp" }], note: "n" });
+  const use = (id: string, name: string) => ({ type: "tool_use", id, name, input: {} });
+  const result = (id: string, text: string) => ({ type: "user", uuid: `r-${id}`, toolUseResult: {}, message: { content: [{ type: "tool_result", tool_use_id: id, content: [{ type: "text", text }] }] } });
+  const path = join(ctx.home, "00000000-0000-4000-8000-000000000001.jsonl");
+  const rows = [{ type: "assistant", uuid: "a1", message: { content: [use("t1", PICK_TOOL), use("t2", "Bash")] } }, result("t1", line), result("t2", line)];
+  writeFileSync(path, rows.map((r) => `${JSON.stringify(r)}\n`).join(""));
+  const [t1, t2] = readPage(path, { showUserText: true }).items[0]!.steps!;
+  expect(t1!.preview).toBe(line);
+  expect(t2!.preview).toBeUndefined();
 });
 
 test("a reloaded chat keeps the proof line on its step, and no other result text", () => {

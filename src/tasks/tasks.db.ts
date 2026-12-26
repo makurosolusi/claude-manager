@@ -132,6 +132,13 @@ function addQuestionsAndSnooze(db: Database): void {
   )`);
 }
 
+/** One picture per option (JSON list; null = none), added on open like addOriginColumn. */
+function addPicturesColumn(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(owner_questions)").all();
+  if (!cols.some((c) => c.name === "pictures")) db.run("ALTER TABLE owner_questions ADD COLUMN pictures TEXT");
+  db.run("CREATE INDEX IF NOT EXISTS owner_questions_pictures ON owner_questions(id) WHERE pictures IS NOT NULL");
+}
+
 /**
  * Requests put off (`until`) or kept (null) by a decision (tasks.decide.ts). Made on every open like addRequestsAndDocs, without
  * a version bump: an older binary ignores it, and a move it makes voids the hold.
@@ -197,6 +204,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addOriginColumn(db);
       addRequestsAndDocs(db);
       addQuestionsAndSnooze(db);
+      addPicturesColumn(db);
       addCentralHandoffs(db);
       addCentralNews(db);
       addProofsTable(db); // made on every open, like addRequestsAndDocs: an older binary ignores it

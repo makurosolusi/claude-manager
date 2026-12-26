@@ -103,7 +103,7 @@ afterEach(() => {
   removeTempDir(dir);
 });
 
-const verb = <V extends HostVerb>(v: V, a: HostArgs<V>) => (questions.handlers[v] as unknown as (x: unknown) => HostResult<V>)(a);
+const verb = <V extends HostVerb>(v: V, a: HostArgs<V>) => Bun.peek((questions.handlers[v] as unknown as (x: unknown) => HostResult<V>)(a)) as HostResult<V>;
 const ask = (question: string, o: { recommend?: string; options?: string[]; managerId?: string } = {}): OwnerQuestion => verb("questions.ask", { managerId: CHAT, question, because: "only-you-know", tried: "looked in the notes", ...o }).question;
 const rowOf = (id: number) => dbs[0]!.query<{ state: string; answer: string | null; by: string | null }, [number]>("SELECT state, answer, by FROM owner_questions WHERE id = ?").get(id)!;
 const last = () => shown.at(-1)!;
@@ -147,6 +147,13 @@ describe("a filed question arrives on Telegram", () => {
     expect(last().text).toBe("Shop asks: What name should the shop have?\nJust reply here in your own words.");
     ask("What name should the blog have?", { managerId: OTHER });
     expect(last().text).toBe("Blog asks: What name should the blog have?\nReply to this message in your own words; it goes to Blog.");
+  });
+
+  test("a choice with pictures keeps text and buttons and says where the pictures are", () => {
+    const q = { id: 1, managerId: "a", text: "Which design?", options: ["Cards", "Table"], pictures: ["/a.webp", "/b.webp"], recommend: null } as unknown as OwnerQuestion;
+    const n = questionNotice(q, { nameOf: () => "Shop", issue: () => "n", redact: (t) => t });
+    expect(n.text).toBe("Shop asks: Which design?\nPictures are in the chat.");
+    expect(labels(n as OutItem)).toEqual([["Cards"], ["Table"]]);
   });
 
   test("a question found in a reply sends nothing", () => {

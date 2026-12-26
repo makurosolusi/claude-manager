@@ -31,7 +31,7 @@ const iso = (t: number) => new Date(t).toISOString();
 const sources = (o: Partial<NeedsSources>): NeedsSources => ({ approvals: [], requests: [], browsers: [], questions: [], parked: [], chats: [], friends: [], jobs: [], finished: [], closed: [], partial: [], ...o });
 const approval = (kind: "tool" | "plan" | "question" | "terminal"): NeedsSources["approvals"][number] => ({ id: "a", managerId: "m1", tool: "Bash", kind, input: { command: "ls" }, createdAt: iso(NOW), expiresAt: null });
 const question = (text: string): OwnerQuestion => ({
-  id: 1, managerId: "m1", project: "p", taskId: null, text, recommend: null, options: [], source: "tool", askedAt: NOW, passed: 0, state: "open", answer: null, by: null, closedAt: null, why: null, deliveryUuid: null, deliveredAt: null, delivered: false,
+  id: 1, managerId: "m1", project: "p", taskId: null, text, recommend: null, options: [], pictures: [], source: "tool", askedAt: NOW, passed: 0, state: "open", answer: null, by: null, closedAt: null, why: null, deliveryUuid: null, deliveredAt: null, delivered: false,
 });
 const chat = (id: string, state: WorkState, reason: WorkReason, detail?: string): NeedsSources["chats"][number] => ({ id, resumes: false, view: { state, reason, since: NOW, workers: 0, asks: 0, ...(detail ? { detail } : {}) } });
 const WHYS = ["no evidence", "unverified", "merge not detected", "a step without a run", "the last report is not a finished one", "opened again", "no change for 14 days"];

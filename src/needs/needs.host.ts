@@ -15,7 +15,7 @@ import { reviewId } from "../peers/peers.review.command.ts";
 import { listReview } from "../peers/peers.review.ts";
 import { readRequests } from "../policy/policy.requests.store.ts";
 import { BY_RE, type Finish, type FinishAsk } from "../tasks/tasks.finish.ts";
-import { openQuestions } from "../tasks/questions.store.ts";
+import { newestPicks, openQuestions } from "../tasks/questions.store.ts";
 import { requestOf } from "../tasks/tasks.store.ts";
 import { isOpen, OPEN_STATUSES } from "../tasks/tasks.types.ts";
 import { browserName, needsYouReason } from "../web/lib/browser.view.ts";
@@ -32,6 +32,7 @@ export const NEEDS_TICK_MS = 10_000;
 export const WORK_COLLECT_MS = 250;
 const KEYS_MAX = 200;
 const KEY_MAX = 200;
+const PICKS_MAX = 200;
 const TONIGHT_HOUR = 19;
 const TOMORROW_HOUR = 9;
 
@@ -203,6 +204,7 @@ export function startNeeds(d: NeedsDeps): Needs {
       finished: await read("finished", partial, [], () => stillOpen(slow!.finished).filter((f) => !steps.shown.has(f.id))),
       closed: await read("finished", partial, [], () => d.finish.closed()),
       asks: await read("question", partial, [], () => (db ? storedAsks(db) : noDb())),
+      picks: await read("question", partial, [], () => (db ? newestPicks(db, PICKS_MAX) : noDb())),
       partial: [...partial],
     }, put, t);
   }
