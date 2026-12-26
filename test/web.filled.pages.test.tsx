@@ -6,9 +6,12 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { resetStore, seed } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { dayOf, resetRequests } from "../src/web/lib/requests.store.ts";
+import { REQUEST_WORDS } from "../src/web/lib/requests.words.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { ruleOf } from "../src/web/lib/view.tab.allow.ts";
 import { dropTab, readTab, writeTab } from "../src/web/lib/view.tab.ts";
+import { RequestsPage } from "../src/web/pages/requests.page.tsx";
 import { TasksPage } from "../src/web/pages/tasks.page.tsx";
 import { ANSWERS, fakeFetch, server, type Again } from "./web.filled.fixtures.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
@@ -29,6 +32,8 @@ const PAGE_ANSWERS: Record<string, unknown> = {
   "/api/tasks/inbox": { items: [] },
   "/api/tasks/analytics": { roles: [], tasks: [] },
 };
+const request = { key: "T:1", id: 1, project: "p", managerId: "m1", title: "Send the quarterly report", state: "working", status: "doing", movedAt: at, askedAt: at, saidAt: at, updatedAt: at, closedAt: null, done: 0, total: 0, waiting: 0 };
+PAGE_ANSWERS["/api/tasks/requests"] = { days: [{ day: dayOf(at), rows: [request], talks: [] }], openEarlier: [], next: null };
 const asked = Object.fromEntries(Object.keys(PAGE_ANSWERS).map((k) => [k, ANSWERS[k]]));
 
 let restore = () => {};
@@ -65,9 +70,11 @@ const isWaiting = (n: Node): boolean => {
   return (/animate-pulse/.test(classes) && /\bbg-muted\b/.test(classes)) || (!n.childNodes.length && WAITING.test(n.textContent)) || n.childNodes.some(isWaiting);
 };
 
+const labels = (n: Node): string[] => [n.getAttribute?.("aria-label") ?? "", ...n.childNodes.flatMap(labels)].filter(Boolean);
+
 const AGAIN: Record<Again, () => void> = {
   return: () => { server.mode = "holds"; },
-  reload: () => { server.mode = "holds"; writeTab(); resetStore(); seed(readTab({ viewer: "a", privacy: false })); },
+  reload: () => { server.mode = "holds"; writeTab(); resetStore(); resetRequests(); seed(readTab({ viewer: "a", privacy: false })); },
   down: () => { server.mode = "fails"; },
 };
 
@@ -76,7 +83,7 @@ async function look(page: ReactNode) {
   const box = tinyBox();
   const root = createRoot(box);
   flushSync(() => root.render(page));
-  const see = () => ({ text: (box as unknown as Node).textContent, waits: isWaiting(box as unknown as Node) });
+  const see = () => ({ text: (box as unknown as Node).textContent, waits: isWaiting(box as unknown as Node), labels: labels(box as unknown as Node) });
   const first = see();
   await Bun.sleep(150);
   return { first, settled: see(), leave: async () => { flushSync(() => root.unmount()); await Bun.sleep(20); } };
@@ -84,12 +91,14 @@ async function look(page: ReactNode) {
 
 const PAGES: { name: string; page: () => ReactNode; says: string }[] = [
   { name: "tasks", page: () => <TasksPage params={new URLSearchParams("mode=list")} />, says: task.title },
+  { name: "requests", page: () => <RequestsPage />, says: request.title },
 ];
 
 for (const { name, page, says } of PAGES) {
   test(`${name}: filled on the first draw of a return, a reload and with the host down`, async () => {
     for (const kind of Object.keys(AGAIN) as Again[]) {
       resetStore();
+      resetRequests();
       readTab({ viewer: "a", privacy: false });
       server.mode = "answers";
       const before = await look(page());
@@ -107,6 +116,23 @@ for (const { name, page, says } of PAGES) {
     }
   }, 15_000);
 }
+
+test("requests: no action on a row from before a reload until it is read again", async () => {
+  const more = REQUEST_WORDS().moreFor(request.title);
+  resetStore();
+  resetRequests();
+  readTab({ viewer: "a", privacy: false });
+  server.mode = "answers";
+  const before = await look(<RequestsPage />);
+  expect(before.settled.labels).toContain(more);
+  await before.leave();
+
+  AGAIN.reload();
+  const again = await look(<RequestsPage />);
+  expect(again.settled.text).toContain(request.title);
+  expect(again.settled.labels).not.toContain(more);
+  await again.leave();
+});
 
 test("every path these pages read has a decision in view.tab.allow.ts", () => {
   expect(server.asked.has("/api/tasks")).toBe(true);
