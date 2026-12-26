@@ -150,7 +150,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const said = solo && states.filter(markOf).length === 1 ? chatWords(solo.chat.state) : projectWords(states);
   const last = chatsOpen ? undefined : solo ?? (busy.length ? undefined : lastManager(everyone));
   const speaks = !!last || !!said;
-  /** The line about the folder, with the age: what gives way when it is narrow is the branch. */
+  /** The line about the folder, with the age: a long branch is cut, and what no longer fits beside it wraps (never a branch squeezed to nothing). */
   const where = [
     !worktree && git?.branch && <span key="branch" className="min-w-0 truncate">{git.branch}</span>, git?.dirty && <span key="dirty" title={t.dirty} className="flex-none text-tone-warning-fg">{t.dirtyShort}</span>,
     worktree && git?.merged && <span key="merged" className="flex-none">{t.merged}</span>, node.costToday > 0 && <span key="cost" title={t.spent(fmtUsd(node.costToday))} className="flex-none tabular-nums">{fmtUsd(node.costToday)}</span>,
@@ -220,7 +220,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
           {!chats.length && !node.synthetic && <span aria-hidden className="w-6 flex-none max-sm:w-9" />}
         </span>
         <RowMeta who={last && { animal: last.chat.animal, name: last.name }} mark={said ? markOf(projectState(states)) : null} words={said} facts={folder.length && !speaks ? [] : facts} at={folder.length ? null : node.at} />
-        {folder.length > 0 && <span data-slot="folder" className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">{folder.map((f, n) => <Fragment key={n}>{n > 0 && <span aria-hidden className="flex-none">·</span>}{f}</Fragment>)}</span>}
+        {folder.length > 0 && <span data-slot="folder" className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground">{folder.map((f, n) => <Fragment key={n}>{n > 0 && <span aria-hidden className="flex-none">·</span>}{f}</Fragment>)}</span>}
       </span>
       {!node.synthetic && <button type="button" tabIndex={-1} aria-label={t.more(root.name)} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={cn(ROW_MORE, "top-1 translate-y-0 max-sm:top-0")}><Ellipsis aria-hidden className="size-3.5" /></button>}
     </Item>

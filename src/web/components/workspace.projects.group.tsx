@@ -80,7 +80,7 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
       }}
       className={cn(TREE_ITEM, GROUP_BOX, st.into && "border-primary/50 bg-primary/10 ring-2 ring-primary/50")}>
       {/* The box's top strip stays in sight while its projects scroll; opaque, so they pass under it. */}
-      <div className="sticky top-0 z-[5] rounded-[7px] bg-card">
+      <div className={cn("sticky top-0 z-[5] rounded-[7px] bg-card", open && "rounded-b-none border-b border-foreground/10")}>
         <div draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
           onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
           onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
@@ -100,9 +100,9 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         </div>
       </div>
       <DropLine edge={st.edge} />
-      {open && g.count > 0 && <ul role="group" className={cn(LIST, "border-t")}>{children}</ul>}
+      {open && g.count > 0 && <ul role="group" className={LIST}>{children}</ul>}
       {/* An empty group has no children to list: the hint describes the group item instead of posing as one. */}
-      {open && g.count === 0 && <p id={hint} className="border-t border-foreground/10 px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? t.dragHere : t.none}</p>}
+      {open && g.count === 0 && <p id={hint} className="px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? t.dragHere : t.none}</p>}
     </li>
   );
 }
