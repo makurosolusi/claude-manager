@@ -29,7 +29,7 @@ export function NoteHistory({ noteId, refresh, onRestore, onClose }: { noteId: s
   const now = useNow();
   const t = SAY();
   return (
-    <section aria-label={t.title} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
+    <section aria-label={t.title} className="flex flex-col gap-2 rounded-lg bg-card p-3">
       <div className="flex items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-ui font-medium"><History aria-hidden className="size-4 text-muted-foreground" />{t.title}</h2>
         <Button size="icon-sm" variant="ghost" aria-label={t.close} onClick={onClose}><X aria-hidden /></Button>

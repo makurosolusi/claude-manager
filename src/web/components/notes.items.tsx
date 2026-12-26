@@ -45,7 +45,7 @@ export function NoteItems({ items, canMake, onMake, onMakeAll, taskHref }: Props
   const open = items.filter((i) => !i.checked && i.taskNo === null);
   const t = SAY();
   return (
-    <section aria-label={t.title} className="rounded-lg border bg-card p-3">
+    <section aria-label={t.title} className="rounded-lg bg-card p-3">
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
         <h2 className="flex items-center gap-1.5 text-ui font-medium"><ListTodo aria-hidden className="size-4 text-muted-foreground" />{t.title}</h2>
         {open.length >= ALL_FROM && <Button size="xs" variant="outline" className="max-sm:min-h-touch" disabled={!canMake || busy !== null} onClick={() => setAsking(true)} title={canMake ? t.allHint : t.blocked}>{busy === ALL ? t.making : t.makeAll(open.length)}</Button>}

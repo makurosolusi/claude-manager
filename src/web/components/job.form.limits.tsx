@@ -59,7 +59,7 @@ export function LimitsFields({ f, set, errors }: Props) {
             );
           })}
         </div>
-        <p className="rounded-md border bg-muted/40 p-3 text-xs text-muted-foreground">
+        <p className="rounded-md bg-muted/40 p-3 text-xs text-muted-foreground">
           {worst !== null && f.type !== "telegram" && <>{t.worst} <strong className="font-medium text-foreground">${f.usdPerDay}{t.day}</strong>{t.atMost} <strong className="font-medium text-foreground tabular-nums">{fmtUsd(worst)}</strong> {t.over(f.expiresDays)} </>}
           {t.host}
         </p>

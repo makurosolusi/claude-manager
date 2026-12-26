@@ -51,7 +51,7 @@ export function CleanupDialog({ item, older, preview, loading, busy, now, onOlde
             {preview.partialReason && <p className="text-tone-warning-fg">{t.partialPreview(preview.partialReason)}</p>}
             {preview.protectedSkipped > 0 && <p className="text-muted-foreground">{t.kept(fmtInt(preview.protectedSkipped))}</p>}
             {note && preview.count > 0 && <p className="text-muted-foreground">{note}</p>}
-            {preview.sample.length > 0 && <ul className="max-h-40 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs break-all">{preview.sample.map((s) => <li key={s}>{s}</li>)}</ul>}
+            {preview.sample.length > 0 && <ul className="max-h-40 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs break-all">{preview.sample.map((s) => <li key={s}>{s}</li>)}</ul>}
           </>
         )}
       </div>

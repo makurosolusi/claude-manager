@@ -24,7 +24,7 @@ export function ToolsCell({ row }: { row: Pick<AgentRow, "name" | "source" | "to
 export function ScopeChip({ scope }: { scope: AgentScope }) {
   const warn = ATTENTION.includes(scope.state);
   return (
-    <span title={`${scope.scope}: ${scopeState(scope.state)} (${scope.path})`} className="inline-flex h-5 items-center gap-1 rounded-sm border px-1.5 text-xs whitespace-nowrap">
+    <span title={`${scope.scope}: ${scopeState(scope.state)} (${scope.path})`} className="inline-flex h-5 items-center gap-1 rounded-sm bg-foreground/[0.06] px-1.5 text-xs whitespace-nowrap">
       {warn && <span aria-hidden className={cn("size-1.5 rounded-full", TONE_CLASSES.warning.dot)} />}
       {scope.scope}
       {warn && <span className="sr-only"> ({scopeState(scope.state)})</span>}

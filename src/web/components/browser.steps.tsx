@@ -73,11 +73,11 @@ export function BrowserSteps({ rows, loading, error, onPin, pinned }: BrowserSte
       )}
       {error && <p role="alert" className="px-3 py-2 text-xs text-tone-danger-fg">{error}</p>}
       {rows.length === 0 && !error && <p className="px-3 py-2 text-xs text-muted-foreground">{loading ? t.loading : t.none}</p>}
-      <ol aria-label={t.steps} className="min-h-0 flex-1 overflow-y-auto">
+      <ol aria-label={t.steps} className="min-h-0 flex-1 space-y-1 overflow-y-auto">
         {groups.map(({ row, count }) => {
           const place = placeLabel(row.to || row.target);
           return (
-            <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 border-b px-3 py-1 text-xs", TINT[row.result], pinned === row.n && "ring-2 ring-inset ring-ring")}>
+            <li key={row.n} data-result={row.result} className={cn("flex items-baseline gap-2 px-3 py-1 text-xs", TINT[row.result], pinned === row.n && "ring-2 ring-inset ring-ring")}>
               <time dateTime={new Date(row.ts).toISOString()} className="flex-none font-mono text-muted-foreground">{clock(row.ts)}</time>
               <button type="button" disabled={!onPin && !row.thumb} aria-pressed={onPin ? pinned === row.n : undefined} title={onPin ? t.showAt : undefined} onClick={() => (onPin ? onPin(row) : show(row))} className="focus-ring min-w-0 shrink truncate rounded text-left font-medium enabled:underline">{stepLabel(row)}</button>
               {count > 1 && <span className="flex-none rounded bg-muted px-1 tabular-nums">×{count}</span>}

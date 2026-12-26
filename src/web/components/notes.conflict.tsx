@@ -10,7 +10,7 @@ const SAY = words(
 export function NoteConflictBanner({ busy, onUseDisk, onKeepMine }: { busy: boolean; onUseDisk: () => void; onKeepMine: () => void }) {
   const t = SAY();
   return (
-    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
+    <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
       <span className="min-w-0 flex-[1_1_100%] [overflow-wrap:anywhere] md:flex-1">
         <strong className="font-medium">{t.changed}</strong> {t.paused}
       </span>

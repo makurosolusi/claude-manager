@@ -65,7 +65,7 @@ function Managers({ rows }: { rows: ProcRow[] }) {
   const now = Date.now();
   const groups = byManager(rows).map(([id, procs]) => ({ id, rss: total(procs, (p) => p.rssMb), cpu: total(procs, (p) => p.cpu) })).sort((a, b) => b.rss - a.rss);
   return (
-    <ul className="flex flex-col divide-y">
+    <ul className="flex flex-col gap-1">
       {groups.map(({ id, rss, cpu }) => (
         <Line key={id ?? "none"} value={`${fmtMb(rss)} · ${t.cpu(fmtFixed(cpu))}`}
           name={id ? <ManagerFace id={id} m={list.data?.managers.find((m) => m.id === id)} now={now} /> : MACHINE_SAY().noManager} />
@@ -81,7 +81,7 @@ function Named({ rows }: { rows: ProcRow[] }) {
   const by = new Map<string, ProcRow[]>();
   for (const p of rows) by.set(p.label, [...(by.get(p.label) ?? []), p]);
   const named = [...by].map(([label, procs]) => ({ label, n: procs.length, rss: total(procs, (p) => p.rssMb) })).sort((a, b) => b.rss - a.rss);
-  return <ul className="flex flex-col divide-y">{named.map((r) => <Line key={r.label} name={r.label} sub={r.n > 1 ? t.times(r.n) : undefined} value={fmtMb(r.rss)} />)}</ul>;
+  return <ul className="flex flex-col gap-1">{named.map((r) => <Line key={r.label} name={r.label} sub={r.n > 1 ? t.times(r.n) : undefined} value={fmtMb(r.rss)} />)}</ul>;
 }
 
 function Apps({ apps, readOnly, busy, close }: { apps: AppRow[]; readOnly: boolean; busy: boolean; close: ReturnType<typeof useAppClose> }) {
@@ -90,7 +90,7 @@ function Apps({ apps, readOnly, busy, close }: { apps: AppRow[]; readOnly: boole
   if (!apps.length) return <Note>{t.noApps}</Note>;
   const off = busy || close.busy;
   return (
-    <ul className="flex flex-col divide-y">
+    <ul className="flex flex-col gap-1">
       {apps.map((a) => {
         const ignored = close.ignored.has(a.asn);
         const idle = a.idleMin === null ? say.notTracked : a.idleMin < 1 ? t.inUseNow : t.idle(fmtDuration(a.idleMin * MS_PER_MIN));
@@ -136,7 +136,7 @@ function System({ parts }: { parts: { name: string; bytes: number }[] }) {
   );
 }
 
-const Swatch = ({ color }: { color?: string }) => (color ? <LegendDot color={color} /> : <span aria-hidden className="size-2.5 shrink-0 rounded-full border bg-muted" />);
+const Swatch = ({ color }: { color?: string }) => (color ? <LegendDot color={color} /> : <span aria-hidden className="size-2.5 shrink-0 rounded-full bg-foreground/20" />);
 
 /** The name and its figures: side by side when there is room, the figures on a second line on a phone. */
 function ShareLine({ name, meta, share }: { name: string; meta?: string; share: Share | undefined }) {
@@ -219,7 +219,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
   const split = memoryShares(facts);
   const table = procs && supported && (
     <div ref={all}>
-      <Fold title={t.allProcesses(procs.length)} className="-mx-gutter border-t">
+      <Fold title={t.allProcesses(procs.length)} className="-mx-gutter bg-foreground/[0.04]">
         <div className="px-gutter py-2">
           <ProcessesPanel bare procs={procs} hidden={hidden} readOnly={readOnly} busy={busy} onStop={onStop} onStopAll={onStopAll} onStopProcess={onStopProcess} />
         </div>
@@ -284,7 +284,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
       {appsFailed}
       {loading && <p role="status" className="text-xs text-muted-foreground">{t.reading}</p>}
       {apps && !apps.supported && <Note>{t.appsUnsupported}</Note>}
-      <ul className="flex flex-col divide-y">
+      <ul className="flex flex-col gap-1">
         {rows.map((r) => (
           <ShareRow key={r.id} id={r.id} name={shares.get(r.id)?.label ?? SMART_SAY().share[r.id]} meta={r.meta} share={shares.get(r.id)} open={opened.has(r.id)} onToggle={() => toggle(r.id)}>{r.body}</ShareRow>
         ))}

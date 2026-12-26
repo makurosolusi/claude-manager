@@ -41,7 +41,7 @@ export function AgentsCompare({ names, items, write, usesOf, onRemove, onClear }
         {names.map((name) => {
           const row = items.find((r) => r.name === name);
           return (
-            <section key={name} aria-label={name} className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
+            <section key={name} aria-label={name} className="flex min-w-0 flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="min-w-0 text-sm font-semibold break-words">{name}</h3>
                 <Button size="icon-sm" variant="ghost" className="max-sm:size-11" aria-label={t.remove(name)} onClick={() => onRemove(name)}><X aria-hidden /></Button>

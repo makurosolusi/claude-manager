@@ -20,7 +20,7 @@ const ICONS = [CalendarClock, Send, Repeat];
 export function JobsEmpty({ canWrite, onStart }: { canWrite: boolean; onStart: (initial?: Partial<JobForm>) => void }) {
   const t = SAY();
   return (
-    <section aria-labelledby="jobs-empty-h" className="flex flex-col items-center gap-6 rounded-lg border border-dashed px-4 py-10 text-center sm:px-8">
+    <section aria-labelledby="jobs-empty-h" className="flex flex-col items-center gap-6 rounded-lg bg-card px-4 py-10 text-center sm:px-8">
       <div className="flex max-w-md flex-col items-center gap-2">
         <h2 id="jobs-empty-h" className="text-lg font-semibold">{t.title}</h2>
         <p className="text-sm text-muted-foreground">{t.what}</p>
@@ -40,7 +40,7 @@ export function JobsEmpty({ canWrite, onStart }: { canWrite: boolean; onStart: (
             <li key={x.title} className="flex">
               {canWrite
                 ? <button type="button" onClick={() => onStart(x.form)} className="flex min-h-11 w-full flex-col gap-1.5 rounded-lg border bg-card p-4 text-left outline-hidden hover:bg-surface-hover focus-visible:ring-[3px] focus-visible:ring-ring/50">{body}</button>
-                : <div className="flex w-full flex-col gap-1.5 rounded-lg border bg-card p-4">{body}</div>}
+                : <div className="flex w-full flex-col gap-1.5 rounded-lg bg-foreground/[0.04] p-4">{body}</div>}
             </li>
           );
         })}

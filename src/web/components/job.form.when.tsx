@@ -38,7 +38,7 @@ function Preview({ f, tz, now, error }: { f: JobForm; tz: string; now: number; e
   if ("error" in s) return null;
   const runs = nextRuns(s.schedule, tz, new Date(now));
   return (
-    <div aria-live="polite" className={cn("flex flex-col gap-2 rounded-md border bg-muted/40 p-3 text-sm", error && "opacity-60")}>
+    <div aria-live="polite" className={cn("flex flex-col gap-2 rounded-md bg-muted/40 p-3 text-sm", error && "opacity-60")}>
       <p className="flex items-start gap-2 font-medium"><CalendarClock aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />{scheduleSummary(s.schedule, tz)}</p>
       <div className="pl-6">
         <p className="text-xs text-muted-foreground">{SAY().next}</p>

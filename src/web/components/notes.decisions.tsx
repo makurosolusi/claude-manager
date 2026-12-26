@@ -19,7 +19,7 @@ export function NoteDecisions({ items, canSave, onSave }: { items: readonly Deci
   const save = async (key: string) => { setBusy(key); try { await onSave(key); } finally { setBusy(null); } };
   const t = SAY();
   return (
-    <section aria-label={t.title} className="rounded-lg border bg-card p-3">
+    <section aria-label={t.title} className="rounded-lg bg-card p-3">
       <h2 className="mb-2 flex items-center gap-1.5 text-ui font-medium"><Brain aria-hidden className="size-4 text-muted-foreground" />{t.title}</h2>
       <ul className="flex flex-col gap-1">
         {items.map((d) => (

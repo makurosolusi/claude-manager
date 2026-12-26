@@ -54,7 +54,7 @@ function useProofFile(file: string | undefined): [Loaded, () => void] {
 }
 
 /** Every picture box has one height, loading or loaded, so nothing below jumps. */
-const BOX = cn(PICTURE_H, "w-full rounded-md border bg-muted/30");
+const BOX = cn(PICTURE_H, "w-full rounded-md bg-foreground/[0.04]");
 const NOTE = "flex items-center justify-center gap-2 px-2 text-center text-xs text-muted-foreground";
 
 function Missing({ loaded, name, retry }: { loaded: Exclude<Loaded, { state: "ready" }>; name: string; retry: () => void }) {
@@ -131,7 +131,7 @@ function Video({ after, poster, ms, near }: { after: ProofFile; poster?: string;
         <button type="button" aria-label={`${SAY().play} ${name}`} onClick={() => setAsked(true)} className={cn(BOX, "group relative flex cursor-pointer items-center justify-center overflow-hidden outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
           {stillUrl && <img src={stillUrl} alt="" className="absolute inset-0 size-full object-contain" />}
           <span aria-hidden className="relative inline-flex size-12 items-center justify-center rounded-full border bg-background text-foreground shadow-lg group-hover:bg-accent"><Play className="ml-0.5 size-5 fill-current" /></span>
-          {ms !== undefined && <span className="absolute right-2 bottom-2 rounded-md border bg-background px-1.5 text-xs text-foreground tabular-nums">{fmtClock(ms)}</span>}
+          {ms !== undefined && <span className="absolute right-2 bottom-2 rounded-md bg-background px-1.5 text-xs text-foreground tabular-nums">{fmtClock(ms)}</span>}
         </button>
       ) : loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
         // A gif is a moving picture, which a video element cannot play.
@@ -146,7 +146,7 @@ function Video({ after, poster, ms, near }: { after: ProofFile; poster?: string;
 export function ProofCard({ proof }: { proof: Proof }) {
   const [ref, near] = useNearScreen<HTMLElement>();
   return (
-    <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-2", proof.before ? pictureRoom(2) : "w-full sm:max-w-sm")}>
+    <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl bg-foreground/[0.04] p-2", proof.before ? pictureRoom(2) : "w-full sm:max-w-sm")}>
       {proof.kind === "video" ? <Video after={proof.after} poster={proof.poster} ms={proof.ms} near={near} /> : <Pictures before={proof.before} after={proof.after} near={near} />}
       <figcaption className="text-sm break-words">{proof.caption}</figcaption>
     </figure>

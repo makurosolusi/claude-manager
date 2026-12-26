@@ -50,7 +50,7 @@ function BotLink({ a }: { a: AgentRow }) {
   );
 }
 
-const NODE = "flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm";
+const NODE = "flex min-w-0 items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm";
 
 function MainNode({ a, multiple }: { a: AgentRow; multiple: boolean }) {
   const Icon = a.tier ? TIER_ICON[a.tier] : TIER_ICON.other;
@@ -118,7 +118,7 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
         )}
       </div>
       {tiersError && !tiers && (
-        <p role="alert" className={cn("flex items-center gap-2 rounded-md border p-2 text-sm", TONE_CLASSES.danger.badge)}>
+        <p role="alert" className={cn("flex items-center gap-2 rounded-md p-2 text-sm", TONE_CLASSES.danger.badge)}>
           <span className="min-w-0 flex-1">{couldnt(say.loadTiers, tiersError.message)}</span>
           {onRetry && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{say.retry}</Button>}
         </p>
@@ -128,7 +128,7 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
           const summary = tiers?.tiers.find((s) => s.tier === t);
           const price = summary && tiers?.models.find((m) => m.id === normalizeModelId(summary.model));
           return loading ? (
-            <div key={t} aria-hidden className="h-40 animate-pulse rounded-lg border border-border bg-muted" />
+            <div key={t} aria-hidden className="h-40 animate-pulse rounded-lg bg-muted" />
           ) : (
             <TierCard
               key={t}

@@ -76,7 +76,7 @@ export function ChooserView({ multiple, busy, error, onFiles, onCancel }: Choose
     <div role="alertdialog" aria-modal="true" aria-label={t.wantsFile} className="absolute inset-0 z-10 flex items-center justify-center bg-black/60 p-4">
       <div
         data-testid="chooser-box"
-        className={`flex w-full max-w-sm flex-col gap-3 rounded-lg border bg-neutral-900 p-4 text-sm text-white ${over ? "border-white" : "border-white/20"}`}
+        className={`flex w-full max-w-sm flex-col gap-3 rounded-lg border bg-neutral-900 p-4 text-sm text-white shadow-lg ${over ? "border-white" : "border-white/20"}`}
         onDragOver={(e) => { e.preventDefault(); setOver(true); }}
         onDragLeave={() => setOver(false)}
         onDrop={drop}

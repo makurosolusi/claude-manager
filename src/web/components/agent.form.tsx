@@ -120,7 +120,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
   return (
     <form ref={formRef} onSubmit={save} noValidate className="flex flex-col gap-4">
       {failure && (
-        <div ref={banner} tabIndex={-1} role="alert" className={cn("flex flex-wrap items-start gap-2 rounded-md border p-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", TONE_CLASSES.danger.badge)}>
+        <div ref={banner} tabIndex={-1} role="alert" className={cn("flex flex-wrap items-start gap-2 rounded-md p-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring", TONE_CLASSES.danger.badge)}>
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
           <p className="min-w-0 flex-1 break-words">{failure.text}</p>
           {failure.reload && <Button type="button" size="xs" variant="outline" onClick={() => { thaw(); onReload(); setFailure(null); }}>{t.reload}</Button>}

@@ -81,7 +81,7 @@ function OrgRow({ d, live, tabHref }: { d: DivisionView; live: ReadonlyMap<strin
               {d.roster.map((name) => {
                 const bot = live.get(name);
                 return (
-                  <li key={name} className="flex min-h-12 min-w-0 items-center rounded-lg border px-2.5 py-1.5" data-live={bot?.presence}>
+                  <li key={name} className="flex min-h-12 min-w-0 items-center rounded-lg bg-foreground/[0.04] px-2.5 py-1.5" data-live={bot?.presence}>
                     <BotIdentity name={name} presence={bot?.presence} href={agentHref(name)} line={bot?.task ?? (botName(name) !== name ? name : undefined)} />
                   </li>
                 );
@@ -104,7 +104,7 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {(d.scope_missing || d.warning) && (
-        <div role="note" className="flex items-start gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
+        <div role="note" className="flex items-start gap-2 rounded-md bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
           <span>{d.scope_missing ? <>{say.scopeNeeded} <a href={tabHref("settings")} className="underline">{say.openSettings}</a></> : d.warning}</span>
         </div>
@@ -116,7 +116,7 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
         <Panel title={say.runningPanel}count={running.length}>
           <ul className="flex flex-col">
             {running.map((m) => (
-              <li key={m.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b py-1.5 text-sm last:border-b-0">
+              <li key={m.id} className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 gap-y-1 py-1.5 text-sm">
                 <span className="flex min-w-0 items-center gap-2">
                   <BotIdentity name="manager" manager size="sm" />
                   <a href={hashHref(`/managers/${encodeURIComponent(m.id)}`)} className={`${LINK} min-w-0 truncate font-medium`}>{m.name ?? fmtProject(m.cwd)}</a>
@@ -151,7 +151,7 @@ function Activity({ ids }: { /** This division's manager ids; undefined while lo
             {items.map((r) => {
               const b = DECISION_BADGE[r.decision];
               return (
-                <li key={r.id} className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 border-b py-1.5 text-sm last:border-b-0">
+                <li key={r.id} className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 py-1.5 text-sm">
                   <BotIdentity name={r.worker} size="sm" />
                   <ToneBadge tone={b.tone} icon={b.icon}>{b.label}</ToneBadge>
                   <span className="min-w-0 flex-1 truncate" title={r.summary ?? r.reason}>{r.summary ?? r.reason}</span>

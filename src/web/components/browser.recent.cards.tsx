@@ -28,7 +28,7 @@ export interface RecentCardsProps {
 /** The site's first letter on a colour that stays the same for that site, for a page with no saved picture. */
 function Letter({ name }: { name: string }) {
   const hue = ROLE_CLASSES[fnv1a32(name) % ROLE_CLASSES.length]!;
-  return <span aria-hidden className={cn("flex size-10 shrink-0 items-center justify-center rounded-md border text-base font-semibold", hue.badge)}>{(name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase()}</span>;
+  return <span aria-hidden className={cn("flex size-10 shrink-0 items-center justify-center rounded-md text-base font-semibold", hue.badge)}>{(name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase()}</span>;
 }
 
 /** "You · 3h ago", and the result only when it did not simply complete. */
@@ -54,7 +54,7 @@ function Place({ card, readOnly, busy, onOpen }: { card: RecentCard } & Pick<Rec
     <li className={cn("relative flex min-w-0 items-center gap-2", pictured ? "@sm:flex-col @sm:items-stretch @sm:gap-1" : "col-span-full")}>
       <a href={card.history} aria-label={SAY().steps(card.name)} className={cn("focus-ring flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md", pictured && "@sm:flex-col @sm:items-stretch @sm:gap-1")}>
         {pictured ? (
-          <img src={thumbUrl(card.session, card.thumb)} alt="" loading="lazy" onError={() => setBroken(true)} className="aspect-[16/10] w-18 shrink-0 rounded-md border bg-muted object-cover object-top @sm:w-full" />
+          <img src={thumbUrl(card.session, card.thumb)} alt="" loading="lazy" onError={() => setBroken(true)} className="aspect-[16/10] w-18 shrink-0 rounded-md bg-muted object-cover object-top @sm:w-full" />
         ) : <Letter name={card.name} />}
         <span className="flex min-w-0 flex-col">
           <span title={card.name} className="truncate text-sm font-medium">{card.name}</span>

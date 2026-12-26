@@ -73,7 +73,7 @@ export function StartBar({ choices, places, busy, error, wayOut, onStart }: Star
   const t = SAY();
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <form className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-gutter @lg:flex-row @lg:items-center" onSubmit={(e) => { e.preventDefault(); open(startPageOf(text)); }}>
+      <form className="flex min-w-0 flex-col gap-2 rounded-lg bg-card p-gutter @lg:flex-row @lg:items-center" onSubmit={(e) => { e.preventDefault(); open(startPageOf(text)); }}>
         <Input ref={field} id={START_FIELD_ID} value={text} onChange={(e) => setText(e.target.value)} aria-label={t.address} placeholder={t.address} inputMode="url" autoComplete="off" spellCheck={false} className="min-w-0 flex-1 max-sm:min-h-11 pointer-coarse:min-h-11" />
         <div className="flex min-w-0 items-center gap-2">
           <Popover label={t.profile} align="end" trigger={(p) => (

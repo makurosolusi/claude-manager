@@ -40,5 +40,5 @@ export function LayoutToggle({ value, onChange }: { value: Layout; onChange: (l:
     <Button size="sm" variant="ghost" aria-pressed={value === l} className={cn("h-7 max-sm:min-h-11", value === l && SELECTED_BUTTON)} onClick={() => onChange(l)}><Icon aria-hidden />{label}</Button>
   );
   const say = DIV_SAY();
-  return <div role="group" aria-label={say.layout} className="flex shrink-0 rounded-md border p-0.5">{btn("grid", LayoutGrid, say.grid)}{btn("list", List, say.list)}</div>;
+  return <div role="group" aria-label={say.layout} className="flex shrink-0 rounded-md bg-foreground/[0.04] p-0.5">{btn("grid", LayoutGrid, say.grid)}{btn("list", List, say.list)}</div>;
 }

@@ -92,7 +92,7 @@ export function GroupsList({ now, tick }: { now: number; tick: number }) {
   return (
     <Paged list={list} empty={SAY().none}>
       {(items) => (
-        <ul className="flex flex-col divide-y">
+        <ul className="flex flex-col gap-1">
           {items.map((g) => (
             <li key={g.key} className="flex flex-col gap-2 py-2">
               <span className="flex items-center gap-3">

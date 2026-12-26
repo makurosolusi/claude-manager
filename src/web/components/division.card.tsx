@@ -61,7 +61,7 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
   const bots = rosterBots(d, live);
   const t = DIV_SAY();
   return (
-    <article aria-label={d.name} className={cn("relative flex h-full min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:bg-surface-hover")}>
+    <article aria-label={d.name} className={cn("relative flex h-full min-w-0 flex-col gap-3 rounded-xl bg-card p-4 transition-colors hover:bg-surface-hover")}>
       <div className="flex items-start gap-3">
         <span aria-hidden className={cn("flex size-11 shrink-0 items-center justify-center rounded-xl", accentTile(d))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-1 flex-col gap-1">

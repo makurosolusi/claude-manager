@@ -14,8 +14,8 @@ export interface SmartPart<K extends string> { key: K; label: string; count: num
 
 interface Look { tone: ToneKey; Icon: LucideIcon }
 
-const CHIP = cn(TAP, "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs");
-const chip = (on: boolean) => cn(CHIP, on ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS);
+const CHIP = cn(TAP, "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-xs");
+const chip = (on: boolean) => cn(CHIP, on ? SELECTED : "bg-foreground/[0.04] text-muted-foreground hover:bg-surface-hover", FOCUS);
 /** The head's touch areas reach over the bar above and the gap below, so the list starts close under it. */
 const NO_ROOM = "max-sm:py-0 pointer-coarse:py-0";
 
@@ -72,7 +72,7 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
         {choice && (
           <div role="group" aria-label={choice.label} className="ml-auto hidden gap-1 @[40rem]:flex">
             {choice.options.map((o) => (
-              <button key={o.value} type="button" aria-pressed={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md border px-2 text-xs", o.value === choice.value ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{o.label}</button>
+              <button key={o.value} type="button" aria-pressed={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md px-2 text-xs", o.value === choice.value ? SELECTED : "bg-foreground/[0.04] text-muted-foreground hover:bg-surface-hover", FOCUS)}>{o.label}</button>
             ))}
           </div>
         )}

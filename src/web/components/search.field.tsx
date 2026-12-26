@@ -69,7 +69,7 @@ export function SearchField({ value, onChange, label, placeholder, className, re
           searchKey(e, shown, type);
         }}
         className="h-full min-w-0 flex-1 bg-transparent text-sm outline-hidden placeholder:text-muted-foreground [&::-webkit-search-cancel-button]:appearance-none" />
-      {shortcut && !shown && <kbd aria-hidden className="mr-2 shrink-0 rounded border px-1.5 font-mono text-[11px] text-muted-foreground max-sm:hidden [@media(pointer:coarse)]:hidden">/</kbd>}
+      {shortcut && !shown && <kbd aria-hidden className="mr-2 shrink-0 rounded bg-foreground/[0.06] px-1.5 font-mono text-[11px] text-muted-foreground max-sm:hidden [@media(pointer:coarse)]:hidden">/</kbd>}
       {shown && (
         <button type="button" aria-label={SAY().clear} onClick={() => { type(""); own.current?.focus(); }}
           className="flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-sm text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:size-8">

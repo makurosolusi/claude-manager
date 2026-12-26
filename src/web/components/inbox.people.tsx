@@ -63,7 +63,7 @@ export interface PeopleListProps {
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
   <section aria-label={title} className="flex flex-col gap-1">
     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
-    <ul className="flex flex-col divide-y rounded-lg border">{children}</ul>
+    <ul className="flex flex-col gap-1 rounded-lg bg-card">{children}</ul>
   </section>
 );
 
@@ -105,7 +105,7 @@ function Person({ face, name, line, note, managers, children }: { face: ReactNod
   );
 }
 
-const NOTE = "rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground";
+const NOTE = "rounded-md bg-muted/40 px-3 py-2 text-sm text-muted-foreground";
 
 /** The panel's list. A plain view: every change is a callback. */
 export function PeopleList({ data, threads, now, manageHint, links, onWrite, onDetails, onAccept, onDecline, onUnblock, onCancelInvite, onConnect }: PeopleListProps) {

@@ -74,7 +74,7 @@ interface Props {
 export function ProjectsSummaryStrip({ summary: s, period, poorCache, liveOn, costOn, poorOn, onLive, onCost, onTop, onPoor, aside, onShowAside }: Props) {
   const t = SAY();
   if (!s) {
-    return <div aria-hidden className="h-40 animate-pulse rounded-lg border bg-muted/40 sm:h-[76px]" />;
+    return <div aria-hidden className="h-40 animate-pulse rounded-lg bg-card sm:h-[76px]" />;
   }
   const hiddenSpend = aside?.cost ? aside : undefined;
   const tone = cacheLevel(s.cache);

@@ -80,7 +80,7 @@ export function ProjectTree({ rows, ctx, selectAll, sort, onSort, stale, error, 
     );
   } else if (!rows) {
     body = Array.from({ length: SKELETON_ROWS }, (_, i) => (
-      <tr key={i} aria-hidden className={cn("border-b", ctx.rowH)}><td colSpan={span} className="px-3"><div className="h-3 w-3/4 animate-pulse rounded-sm bg-muted" /></td></tr>
+      <tr key={i} aria-hidden className={ctx.rowH}><td colSpan={span} className="px-3"><div className="h-3 w-3/4 animate-pulse rounded-sm bg-muted" /></td></tr>
     ));
   } else if (!rows.length) {
     body = <tr><td colSpan={span} className="h-30 px-3 text-center text-muted-foreground">{empty}</td></tr>;

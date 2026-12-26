@@ -100,7 +100,7 @@ export function ToolsPanel({ agent }: { agent: AgentDetail }) {
                 {g.tools.map((name) => {
                   const I = toolIcon(name);
                   const high = toolRiskOf(name).risk === "high";
-                  return <dd key={name} className={cn("inline-flex h-6 items-center gap-1 rounded-sm border px-1.5 font-mono text-xs", high && TONE_CLASSES.danger.badge)}><I aria-hidden className="size-3.5 opacity-70" />{name}{high && <span className="sr-only">{t.highRisk}</span>}</dd>;
+                  return <dd key={name} className={cn("inline-flex h-6 items-center gap-1 rounded-sm bg-foreground/[0.06] px-1.5 font-mono text-xs", high && TONE_CLASSES.danger.badge)}><I aria-hidden className="size-3.5 opacity-70" />{name}{high && <span className="sr-only">{t.highRisk}</span>}</dd>;
                 })}
               </div>
             ))}

@@ -49,7 +49,7 @@ export function ProjectsModeBar({ mode, onMode, sort, onSort, tempCount, hiddenC
   const t = SAY();
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <div role="group" aria-label={t.layout} className="inline-flex rounded-md border bg-muted/40 p-0.5">
+      <div role="group" aria-label={t.layout} className="inline-flex rounded-md bg-foreground/[0.04] p-0.5">
         {VIEWS.map(({ v, icon: Icon }) => (
           <button key={v} type="button" aria-pressed={mode.view === v} onClick={() => onMode({ view: v })}
             className={cn("inline-flex h-9 max-sm:min-h-11 items-center gap-1.5 rounded-sm px-3 text-sm font-medium sm:h-7", FOCUS, mode.view === v ? SELECTED_FILL : "text-muted-foreground hover:text-foreground")}>
