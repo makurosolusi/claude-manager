@@ -26,7 +26,7 @@ export const FINISH_QUIET_MS = 10 * 60_000;
 export const FINISH_CHECK_MS = 10 * 60_000;
 /** Most git questions per tick, over all requests. */
 export const CHECKS_PER_TICK = 5;
-/** A request that looks finished but is not proven is offered after this quiet time. */
+/** A request that looks finished but is not proven, and whose manager is gone, is offered after this quiet time. */
 export const ASK_QUIET_MS = 24 * 3_600_000;
 /** Any open request is offered when nothing moved for this long. */
 export const ASK_STALE_MS = 14 * 24 * 3_600_000;
@@ -343,12 +343,15 @@ export function startFinish(s: SyncCtx): Finish {
   function asks(): ReturnType<Finish["asks"]> {
     const items: FinishAsk[] = [];
     let complete = true;
+    const chats = new Set(s.host.list().map((m) => m.id));
     for (const id of openIds()) {
       const f = factsOf(id);
       if (!f || f.held) continue;
       const quiet = s.now() - f.moved;
       const stale = quiet >= ASK_STALE_MS;
-      if (!stale && !(quiet >= ASK_QUIET_MS && looksDone(f))) continue;
+      // A manager that is still there checks and closes it itself; he is asked only once it is gone.
+      const gone = !f.t.managerId || !chats.has(f.t.managerId);
+      if (!stale && !(gone && quiet >= ASK_QUIET_MS && looksDone(f))) continue;
       let why: string | null = allRuns(f).length ? null : "a step without a run";
       if (!why) {
         const c = checked.get(id);
