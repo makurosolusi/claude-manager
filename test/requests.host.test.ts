@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { deleteImages } from "../src/attachments/attachments.delete.ts";
+import { putBlob, recordRows } from "../src/attachments/attachments.store.ts";
 import { startBoard, type BoardReg } from "../src/board/board.host.ts";
 import { PAGE_ROWS_MIN } from "../src/board/requests.host.ts";
 import { applyConfig } from "../src/config/config.apply.ts";
@@ -270,6 +272,33 @@ describe("tasks.requests", () => {
     expect(stripPointing(`one\n\n${LINE}\n\ntwo`)).toBe("one\n\ntwo");
     for (const cut of [8, 30, LINE.length - 3]) expect(stripPointing(`one\n\n${LINE.slice(0, cut)}`)).toBe("one");
     expect(stripPointing("list\n\n[1]")).toBe("list\n\n[1]");
+  });
+
+  test("a row carries his pictures from every message, oldest first, capped, without the deleted ones", async () => {
+    const s = setup();
+    const sha = (n: number) => n.toString(16).repeat(64);
+    const attach = (uuid: string, ...shas: number[]) => recordRows(shas.map((n, idx) => {
+      putBlob(sha(n), new Uint8Array([n]));
+      return { uuid, idx, manager_id: LIVE, session_id: LIVE, kind: "user" as const, sha: sha(n), mime: "image/png", name: null, bytes: 1, by: "owner", at: NOW };
+    }));
+    const first = s.say("add the export button", NOW - 2000); // u1
+    const filed = fileRows({ db: s.db, now: () => NOW }, { ids: [first], action: "task", title: "add the export button", force: true, by: "manager:test" }).task!;
+    const more = s.say("and this", NOW - 1000); // u2
+    s.db.run("UPDATE task_inbox SET task_id = ?, state = 'merged' WHERE id = ?", [filed.id, more]);
+    attach("u2", 3, 4, 5, 6, 7, 8);
+    attach("u1", 1, 2);
+    const unfiled = s.say("not filed yet", NOW - 500); // u3
+    attach("u3", 9);
+    s.ask("nothing attached to this one", NOW - 100);
+    deleteImages([{ uuid: "u1", idx: 1 }]);
+    const rows = (await s.page()).days.flatMap((d) => d.rows);
+    const of = (key: string) => rows.find((r) => r.key === key)!;
+    const shown = of(`T:${filed.id}`).pictures!;
+    expect(shown.total).toBe(7);
+    expect(shown.items.map((p) => `${p.uuid}:${p.idx}`)).toEqual(["u1:0", "u2:0", "u2:1", "u2:2", "u2:3", "u2:4"]);
+    expect(shown.items[0]).toMatchObject({ key: sha(1), mime: "image/png" });
+    expect(of(`M:${unfiled}`).pictures).toMatchObject({ total: 1, items: [{ uuid: "u3", idx: 0 }] });
+    expect(rows.filter((r) => r.pictures)).toHaveLength(2);
   });
 
   test("page one of 200 requests with 8 steps each stays under 150 ms", async () => {

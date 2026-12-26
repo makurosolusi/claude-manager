@@ -116,8 +116,14 @@ const keepFocus = (e: { currentTarget: Element }) => {
 /** The one way out of a request nobody was told about: a link to start a manager, or a write that gives it to one. */
 export type NobodyAct = { label: string; href: string } | { label: string; click: () => void };
 
-/** The one line of actions, on the row (beside its button, so a click does not open it) and in its window. `onReopen` asks what is not right yet. */
-export function RequestActions({ name, now, start, onReopen, ...run }: Run & { name: string; now: number; start?: NobodyAct; onReopen: () => void }) {
+/** On a row the second answer stands beside the first only where the one line has room for both; else it is under "⋯". */
+const ROW_SECOND = "hidden @[24rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex";
+
+/**
+ * The one line of actions, on the row (beside its button, so a click does not open it) and in its window. `onReopen` asks what is
+ * not right yet. `fold`: on a row, where the line never wraps.
+ */
+export function RequestActions({ name, now, start, onReopen, fold, ...run }: Run & { name: string; now: number; start?: NobodyAct; onReopen: () => void; fold?: boolean }) {
   const t = REQUEST_WORDS();
   const [dating, setDating] = useState(false);
   /** The words of an open "Not yet" box; Esc keeps them in `kept`. */
@@ -141,7 +147,10 @@ export function RequestActions({ name, now, start, onReopen, ...run }: Run & { n
         item(t.pickDate, () => setDating(true)),
       ]
     : [];
-  const more = [...valid.filter((a) => a !== "later" && a !== kind).map((a) => item(t.act[a], () => (a === "reopen" ? onReopen() : go(a)))), ...later];
+  const notDone = fold && step ? [item(step.not, () => setNotYet(kept))] : [];
+  // "Not yet" and "Not right yet" read the same in Indonesian: the step's own takes the place.
+  const rest = valid.filter((a) => a !== "later" && a !== kind && !(a === "reopen" && notDone.length));
+  const more = [...notDone, ...rest.map((a) => item(t.act[a], () => (a === "reopen" ? onReopen() : go(a)))), ...later];
   const button = (label: string, click: () => void, variant: "outline" | "ghost", className?: string) => (
     <Button type="button" size="xs" variant={variant} className={cn("shrink-0", TAP, className)} aria-label={t.actOn(label, name)} onClick={(e) => once(e, () => { keepFocus(e); click(); })}>{label}</Button>
   );
@@ -159,9 +168,9 @@ export function RequestActions({ name, now, start, onReopen, ...run }: Run & { n
         : button(start.label, start.click, "outline")) : (
         <>
           {button(main.label, main.click, "outline")}
-          {step && button(step.not, () => setNotYet(kept), "ghost")}
+          {step && button(step.not, () => setNotYet(kept), "ghost", fold ? ROW_SECOND : undefined)}
           {/* "Not right yet" stands beside "Done" only where the row is wide enough for both. */}
-          {kind === "accept" && button(t.act.reopen, onReopen,"ghost", "hidden @[20rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex")}
+          {kind === "accept" && button(t.act.reopen, onReopen,"ghost", fold ? ROW_SECOND : "hidden @[20rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex")}
         </>
       )}
       ask={onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={point} />}

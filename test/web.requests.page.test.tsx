@@ -187,7 +187,7 @@ describe("a row on the page", () => {
 
   test("a message not filed yet keeps the room of the actions, and a lone menu takes no line on a phone", () => {
     const unfiled = view([turn({ id: null, key: "M:1", status: null, state: "received" })]);
-    expect(unfiled).toContain("@[54rem]:w-44");
+    expect(unfiled).toContain("@[54rem]:w-60");
     resetRequests();
     expect(view([turn()])).toContain("max-sm:not-has-[form]:absolute");
     resetRequests();
