@@ -3,13 +3,13 @@ import { Check, Copy } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { ChatLink } from "@/components/chat.link.tsx";
 import { LinkImages } from "@/components/chat.link.images.tsx";
-import { PathedText } from "@/components/chat.path.tsx";
+import { PathedText, placedBlocks } from "@/components/chat.path.tsx";
 import { PictureText } from "@/components/chat.picture.mark.tsx";
-import { PathPreviews } from "@/components/chat.preview.tsx";
 import { CodeScroll } from "@/components/code.scroll.tsx";
 import { imageUrls, linkify } from "@/lib/chat.links.ts";
 import { PathContext, useFileInfos } from "@/lib/chat.paths.context.ts";
-import { previewFiles, splitPaths } from "@/lib/chat.paths.ts";
+import { splitPaths } from "@/lib/chat.paths.ts";
+import { standsAlone, textBlocks } from "@/lib/chat.paths.place.ts";
 import { splitMessage } from "@/lib/message.text.ts";
 
 /** How long the Copy button shows "Copied". */
@@ -47,20 +47,25 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
 
 /** Message text: plain text (pre-wrap), inline code and fenced blocks with Copy. Text nodes only, so model output cannot inject markup. */
 export function MessageText({ text, caret = false }: { text: string; caret?: boolean }) {
-  const segments = splitMessage(text);
-  const parts = segments.map((s) => (s.kind === "text" ? linkify(s.text) : []));
+  const read = (source: string) => {
+    const segments = splitMessage(source);
+    return { segments, parts: segments.map((s) => (s.kind === "text" ? linkify(s.text) : [])) };
+  };
+  const whole = read(text);
   // File paths in the text and in inline code; the server says which exist (not while the text still streams).
-  const paths = segments.flatMap((s, i) => (s.kind === "code" ? splitPaths(s.text) : s.kind === "text" ? parts[i]!.flatMap((p) => (p.kind === "text" ? splitPaths(p.text) : [])) : []));
+  const paths = whole.segments.flatMap((s, i) => (s.kind === "code" ? splitPaths(s.text) : s.kind === "text" ? whole.parts[i]!.flatMap((p) => (p.kind === "text" ? splitPaths(p.text) : [])) : []));
   const infos = useFileInfos(paths, useContext(PathContext).root, !caret);
+  const draw = ({ segments, parts }: ReturnType<typeof read>) => segments.map((s, i) =>
+    s.kind === "fence" ? <CodeBlock key={i} lang={s.lang} code={s.code} />
+    : s.kind === "code" ? <code key={i} className="rounded-sm bg-muted px-1 py-px font-mono text-[0.9em]"><PathedText parts={splitPaths(s.text)} infos={infos} /></code>
+    : <span key={i}>{parts[i]!.map((p, j) => (p.kind === "link" ? <ChatLink key={j} url={p.url} label={p.label} /> : <PictureText key={j} text={p.text}>{(t) => <PathedText parts={splitPaths(t)} infos={infos} />}</PictureText>))}</span>,
+  );
+  const blocks = infos.size ? textBlocks(text, (line) => standsAlone(line, infos)) : [];
   return (
     <div className="min-w-0 text-sm leading-relaxed break-words whitespace-pre-wrap">
-      {segments.map((s, i) =>
-        s.kind === "fence" ? <CodeBlock key={i} lang={s.lang} code={s.code} />
-        : s.kind === "code" ? <code key={i} className="rounded-sm bg-muted px-1 py-px font-mono text-[0.9em]"><PathedText parts={splitPaths(s.text)} infos={infos} /></code>
-        : <span key={i}>{parts[i]!.map((p, j) => (p.kind === "link" ? <ChatLink key={j} url={p.url} label={p.label} /> : <PictureText key={j} text={p.text}>{(t) => <PathedText parts={splitPaths(t)} infos={infos} />}</PictureText>))}</span>,
-      )}
-      <LinkImages urls={imageUrls(parts.flat())} />
-      <PathPreviews infos={previewFiles(paths, infos)} />
+      {/* A preview is a block of its own, so the line breaks that ended a block's text are dropped. */}
+      {blocks.length ? placedBlocks(blocks.map((b, i) => <div key={i}>{draw(read(b.replace(/\n$/, "")))}</div>), blocks, infos) : draw(whole)}
+      <LinkImages urls={imageUrls(whole.parts.flat())} />
       {caret && <StreamCaret />}
     </div>
   );
