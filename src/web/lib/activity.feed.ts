@@ -18,7 +18,7 @@ export type FeedItem = { key: string; at: string } & (
   | { source: "work"; item: WorkItem } | { source: "notices"; group: NoticeGroup } | { source: "notices"; gap: WindowGap } | { source: "decisions"; record: DecisionRecord }
   | { source: "answers"; answer: AnswerRow } | { source: "reminders"; line: HistoryLine });
 /** What a source has loaded so far; `done` = nothing older is left; `error` = it failed (counts as done, its items are left out). */
-export interface SourceState { items: FeedItem[]; done: boolean; error?: string }
+export interface SourceState { items: FeedItem[]; done: boolean; error?: string; /** It failed because the host is stopped. */ hostDown?: boolean }
 
 /** Audit rows (newest first, de-duplicated by id when pages drift) as grouped notices. */
 export function fromAudit(rows: readonly AuditRow[]): FeedItem[] {

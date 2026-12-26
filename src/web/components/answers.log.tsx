@@ -9,6 +9,7 @@ import { DetailList } from "@/components/detail.list.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { type AnswerRow, answerLabels, answerRows, answerText, notRecorded } from "@/lib/answer.detail.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { isHostDownText } from "@/lib/host.down.ts";
 import { listApprovalHistory } from "@/lib/managers.client.ts";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { usePolicy } from "@/lib/policy.use.ts";
@@ -69,13 +70,13 @@ export function AnswerDetails({ r, full = false }: { r: AnswerRow; full?: boolea
   );
 }
 
-/** The answered rows (answered approvals plus answered policy requests), newest first; `error` is set when approvals fail to load. */
-export function useAnswerRows(requests: readonly RequestView[], names: Record<string, string>, tick: number): { rows: AnswerRow[]; error: string | null } {
+/** The answered rows (answered approvals plus answered policy requests), newest first; `error` is set when approvals fail to load, `loading` until they first answer. */
+export function useAnswerRows(requests: readonly RequestView[], names: Record<string, string>, tick: number): { rows: AnswerRow[]; error: string | null; hostDown: boolean; loading: boolean } {
   const [approvals, setApprovals] = useState<Approval[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const policy = usePolicy(tick).data;
   useEffect(() => {
-    listApprovalHistory().then((r) => setApprovals(r.items), (e: unknown) => setError((e as Error).message));
+    listApprovalHistory().then((r) => { setApprovals(r.items); setError(null); }, (e: unknown) => setError((e as Error).message));
   }, [tick]);
-  return { rows: answerRows(approvals ?? [], requests, names, policy), error: error === null ? null : SAY().failed(error) };
+  return { rows: answerRows(approvals ?? [], requests, names, policy), error: error === null ? null : SAY().failed(error), hostDown: isHostDownText(error), loading: approvals === null && error === null };
 }

@@ -3,6 +3,7 @@ import { AudioLines, Ellipsis, Folder, Link2, NotebookPen, Pin, PinOff, Trash2 }
 import { authorKind } from "../../notes/notes.author.ts";
 import { GLOBAL_PROJECT, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
+import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { AuthorChip, editedByOther, personIn, useManagerNames, type ManagerNameOf } from "@/components/notes.author.tsx";
 import { emptyNotes, NoteFilterBar, NoteKindIcon } from "@/components/notes.filter.tsx";
 import { NoteGroupSection, type ListSurface } from "@/components/notes.group.tsx";
@@ -37,6 +38,9 @@ interface Props {
   total: number;
   loading: boolean;
   error: string | null;
+  /** `error` is that the host is stopped; `reload` reads again once it was started. */
+  hostDown?: boolean;
+  reload?: () => void;
   /** Counts for the filters; the filters also work without them. */
   facets?: NoteFacets;
   /** The writers to pick from. */
@@ -160,7 +164,7 @@ function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps 
 }
 
 /** The notes that pass the filters: the filter area, then the groups (built from the whole list, so their counts are true), with the first rows and Show more. */
-export function NotesList({ items, total, loading, error, facets, authors = [], roots = [], filter, onFilter, selectedId, now, onOpen, actions, surface = "page" }: Props) {
+export function NotesList({ items, total, loading, error, hostDown = false, reload, facets,authors = [], roots = [], filter, onFilter, selectedId, now, onOpen, actions, surface = "page" }: Props) {
   const nameOf = useManagerNames();
   const grouping = useNoteGrouping();
   const { by } = grouping;
@@ -180,7 +184,9 @@ export function NotesList({ items, total, loading, error, facets, authors = [], 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2">
       <NoteFilterBar filter={filter} onFilter={onFilter} facets={facets} tags={tagCounts(items)} authors={authors} roots={roots} nameOf={nameOf} by={by} onGroupBy={grouping.setBy} surface={surface} />
-      {error && <p role="alert" className="rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-meta text-tone-warning-fg">{error}</p>}
+      {error && (hostDown
+        ? <HostDownNotice said={error} onStarted={() => reload?.()} />
+        : <p role="alert" className="rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-meta text-tone-warning-fg">{error}</p>)}
       <p role="status" className="sr-only">{loading ? "" : t.count(total)}</p>
       {loading && items.length === 0 && (
         <div className="flex flex-col gap-1">

@@ -50,6 +50,10 @@ describe("what it says", () => {
     expect(out[0]).toMatchObject({ text: "Couldn't check what waits for you", action: { run: "retry" } });
     expect(out[1]!.text).toBe("1 reminder is due");
   });
+  test("a stopped service is one calm line with no retry, and nothing else is claimed about it", () => {
+    const out = say({ needs: "failed", others: "failed", hostDown: true });
+    expect(out).toEqual([{ key: "down", tone: "neutral", text: "The background service is off, so what waits for you and your projects can't be checked.", calm: true }]);
+  });
   test("no limit line without a limit; a pause says so; read-only says it can only be looked at", () => {
     expect(texts({}).join()).not.toContain("limit");
     expect(texts({ budget: "paused" })).toEqual(["Paused by budget"]);

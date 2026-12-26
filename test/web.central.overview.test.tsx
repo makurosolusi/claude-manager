@@ -77,12 +77,16 @@ test("loading, error and a stopped service each have their own words; old data s
   const failed = html({ data: null, problem: "error" });
   expect(failed).toContain("could not be loaded");
   expect(failed).toContain("Try again");
-  expect(html({ data: null, problem: "down" })).toContain("background service is off");
+  // A stopped service is said once by "Today", above; this column adds no line and no retry of its own.
+  expect(html({ data: null, problem: "down" })).not.toContain("Try again");
+  const stopped = html({ data, problem: "down" });
+  expect(stopped).toContain("may be out of date");
+  expect(stopped).not.toContain("Try again");
   const stale = html({ data, problem: "error" });
   expect(stale).toContain("may be out of date");
   expect(stale).toContain(">jam<");
   setCurrentLang("id");
-  expect(html({ data: null, problem: "down" })).toContain("Coba lagi");
+  expect(html({ data: null, problem: "error" })).toContain("Coba lagi");
 });
 
 test("a read keeps the last answer when it fails and tells a stopped service apart", async () => {

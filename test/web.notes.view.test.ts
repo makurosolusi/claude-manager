@@ -204,9 +204,12 @@ describe("projects in the filter", () => {
 
 describe("a read that failed", () => {
   const off = new FilesError("GET", "/api/notes", 503, "off", "host-down");
-  test("a host that is off keeps the last list; other errors say their own words", () => {
-    expect(listError(off, true)).toBe("Can't reach the host. Showing the last list.");
-    expect(listError(off, false)).toContain("Trying again");
+  test("a stopped service says the list may be old; an unreachable app keeps trying; other errors say their own words", () => {
+    expect(listError(off, true)).toBe("The app's background service is stopped, so this list may be out of date.");
+    expect(listError(off, false)).toBe("The app's background service is stopped, so this cannot load.");
+    const gone = listError(new FilesError("GET", "/api/notes", 0, "fetch failed"), false);
+    expect(gone).toBe("Can't connect to the app. Trying again…");
+    expect(gone).not.toContain("host");
     expect(listError(new FilesError("GET", "/api/notes", 400, "limit must be 1 to 200"), true)).toBe("limit must be 1 to 200");
   });
 });

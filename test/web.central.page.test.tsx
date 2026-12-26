@@ -98,14 +98,16 @@ test("a stale chat id is replaced with today's Central", async () => {
   expect(asks).toBe(0);
 });
 
-test("a stopped service shows the card and Try again, which asks again", async () => {
+test("a stopped service shows one Start button and no retry under it; starting asks again", async () => {
+  put("fetch", async (url: string) => Response.json(url === "/api/session" ? { token: "t" } : {}));
   answer = () => Promise.reject(new FilesError("POST", "/api/central", 503, "no socket", "host-down"));
   await open({ rows: [] });
-  expect(box.textContent).toContain("Try again");
+  expect(box.textContent!.split("Start Claude")).toHaveLength(2);
+  expect(box.textContent).not.toContain("Try again");
   expect(box.textContent).toContain("no socket");
   answer = async () => ({ id: "c-new" }) as ManagerRecord;
-  flushSync(() => press(box, "Try again"));
-  await settle();
+  flushSync(() => press(box, "Start Claude"));
+  await Bun.sleep(30);
   expect(asks).toBe(2);
   expect(box.textContent).toBe("chat c-new");
 });

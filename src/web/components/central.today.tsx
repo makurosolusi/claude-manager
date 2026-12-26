@@ -13,6 +13,8 @@ import { projectState, useCentralOverview, type OverviewState } from "@/lib/cent
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt } from "@/lib/format.ts";
+import { isHostDownText } from "@/lib/host.down.ts";
+import { ManagersApiError } from "@/lib/managers.client.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
 import { managerStatus } from "@/lib/managers.status.ts";
 import { refreshNeeds, useNeeds } from "@/lib/needs.store.ts";
@@ -92,6 +94,7 @@ function useToday({ overview, chat, readOnly }: Args): { items: TodayItem[]; ret
     finished: since.data && !since.data.seen ? since.data.finished.count : 0,
     working: rows.filter((r) => !r.central && ["working", "starting"].includes(managerStatus(r, now).key)).length,
     others,
+    hostDown: overview.problem === "down" || (needs.error instanceof ManagersApiError && needs.error.startHost) || isHostDownText(board.error),
   });
   return { items: said, retry };
 }
