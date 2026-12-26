@@ -84,7 +84,8 @@ export function DetailWindow({ open, onClose, title, state, children, footer, wa
         <>
           <header className="flex shrink-0 items-start gap-2 border-b px-4 py-3">
             <div className="flex min-w-0 flex-1 flex-col gap-1">
-              <h2 id={id} className="text-base font-semibold break-words">{title}</h2>
+              {/* Not an <h2>: the title may be a field or a form while it is renamed. */}
+              <div role="heading" aria-level={2} id={id} className="text-base font-semibold break-words">{title}</div>
               {state}
             </div>
             <Button type="button" size="icon-sm" variant="ghost" className="shrink-0 max-sm:size-11" aria-label={t.close} title={t.close} onClick={onClose}><X aria-hidden /></Button>
