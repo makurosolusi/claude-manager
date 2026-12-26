@@ -3,7 +3,9 @@
 import { afterAll, afterEach, beforeAll, beforeEach, expect, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { InboxThread } from "../src/web/components/inbox.thread.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
+import { useTelegramHistory } from "../src/web/lib/telegram.history.client.ts";
 import { useNotesList } from "../src/web/lib/notes.list.use.ts";
 import { useOpenNote } from "../src/web/lib/notes.open.use.ts";
 import { dropTab, readTab, TAB_KEY, writeTab } from "../src/web/lib/view.tab.ts";
@@ -50,6 +52,13 @@ function draw<T>(use: () => T): { first: T; now: () => T } {
   root = createRoot(tinyBox());
   flushSync(() => root!.render(<Probe />));
   return { first: seen[0]!, now: () => seen.at(-1)! };
+}
+let box: { textContent: string };
+function show(Part: () => React.ReactNode) {
+  const b = tinyBox();
+  box = b as unknown as { textContent: string };
+  root = createRoot(b);
+  flushSync(() => root!.render(<Part />));
 }
 function close() { flushSync(() => root?.unmount()); root = null; }
 const settle = () => Bun.sleep(20);
@@ -136,6 +145,48 @@ test("a fresh answer replaces a held note he did not touch", async () => {
   const b = draw(() => useOpenNote("n1"));
   await settle();
   expect(b.now()).toMatchObject({ body: "bread", save: "saved" });
+});
+
+const THREAD = { thread: { id: "t1", title: "private title", paused: false, members: [] }, messages: [{ id: "m1", at: 1, mine: false, text: "private words", label: "Ana" }] };
+const PEERS = { me: { deviceId: "me", name: "private computer", tag: "", projects: [], hidden: [] }, contacts: [], linking: [], invites: [] };
+const inboxRoutes = (url: string) => {
+  if (url.includes("/threads/t1")) return Response.json(THREAD);
+  if (url.includes("/api/peers/threads")) return Response.json({ threads: [] });
+  if (url.includes("/api/peers/review")) return Response.json({ items: [], settings: null });
+  if (url.includes("/api/peers")) return Response.json(PEERS);
+  if (url.includes("/api/telegram/messages")) return Response.json({ messages: [{ id: 1, at: "2026-12-26T10:00:00Z", from: "owner", text: "private telegram", buttons: [], status: "sent" }], queued: [], linked: true, bot: null, more: false });
+  return undefined;
+};
+
+test("a conversation is there on the first draw when he comes back, and never in the copy that outlives a reload", async () => {
+  answer = inboxRoutes;
+  const open = () => <InboxThread id="t1" onChanged={() => {}} />;
+  show(open);
+  await settle();
+  expect(box.textContent).toContain("private words");
+  close();
+  answer = () => Response.json({ error: "broken" }, { status: 500 });
+  show(open);
+  expect(box.textContent).toContain("private words");
+  await settle();
+  expect(box.textContent).toContain("private words");
+  close();
+  expect(tabCopy()).not.toContain("private");
+});
+
+test("Telegram messages stay between pages and over a stopped host, and are not in the tab's copy", async () => {
+  answer = inboxRoutes;
+  draw(() => useTelegramHistory(""));
+  await settle();
+  close();
+  answer = () => Response.json({ hostDown: true });
+  const b = draw(() => useTelegramHistory(""));
+  expect(b.first.messages.map((m) => m.text)).toEqual(["private telegram"]);
+  await settle();
+  expect(b.now().page?.hostDown).toBe(true);
+  expect(b.now().messages).toHaveLength(1);
+  close();
+  expect(tabCopy()).not.toContain("private telegram");
 });
 
 test("the notes names are not written to the tab's copy until view.tab.allow.ts lists them", async () => {

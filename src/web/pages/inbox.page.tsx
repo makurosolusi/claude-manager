@@ -20,6 +20,8 @@ import { CODE_HREF, INVITE_HREF, loadConversations, peopleRows, personHref, pers
 import { FILTERS, needsCount, needsYou, rowName, sortRows, type InboxFilter } from "@/lib/inbox.view.ts";
 import { isTyping } from "@/lib/memory.model.ts";
 import { fetchPeers, type PeersOverview } from "@/lib/peers.client.ts";
+import { heldKey, peek } from "@/lib/api.store.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { usePeopleChat } from "@/lib/people.use.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { publishNeeds } from "@/lib/use.nav.live.ts";
@@ -131,8 +133,9 @@ const PANE = "flex min-h-0 min-w-0 flex-col";
 
 /** `#/inbox`: the list of conversations beside the open one; on a phone one at a time. Its panes scroll, the page does not (app.tsx). */
 export function InboxPage({ dataVersion, params }: { dataVersion: number; params: URLSearchParams }) {
-  const [data, setData] = useState<InboxLoad | null>(null);
-  const [peers, setPeers] = useState<PeersOverview | null>(null);
+  // Private messages: held between pages only (view.tab.allow.ts lists none of these names).
+  const { data = null, hold: holdData } = useHeld<InboxLoad>("page:inbox");
+  const { data: peers = null, hold: holdPeers } = useHeld<PeersOverview>("page:inbox.peers");
   const [error, setError] = useState<string | null>(null);
   const at = inboxAddress(params);
   const { chats } = usePeopleChat();
@@ -147,23 +150,24 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
     try {
       const next = await loadConversations();
       // A part that did not answer keeps the rows it showed before, so the list never flickers.
-      setData((prev) => (prev && next.failed.length ? { ...next, conversations: [...next.conversations, ...prev.conversations.filter((p) => !next.conversations.some((n) => n.id === p.id))] } : next));
+      const prev = peek(heldKey("page:inbox"))?.data as InboxLoad | undefined;
+      holdData(prev && next.failed.length ? { ...next, conversations: [...next.conversations, ...prev.conversations.filter((p) => !next.conversations.some((n) => n.id === p.id))] } : next);
       setError(null);
     } catch (e) {
       setError(COULDNT()(PAGE_SAY().load, e instanceof Error ? e.message : String(e)));
     }
-  }, []);
+  }, [holdData]);
   useEffect(() => { void load(); }, [load, dataVersion]);
   useEffect(() => startVisiblePoll(load, INBOX_POLL_MS), [load]);
   useEffect(() => { if (data) publishNeeds(needsCount(data.conversations)); }, [data]);
   // Only the first-run text and where New message leads need the contacts; the dialogs read their own.
   const loadPeers = useCallback(async () => {
     try {
-      setPeers(await fetchPeers());
+      holdPeers(await fetchPeers());
     } catch (e) {
       console.warn(`inbox: contacts not loaded: ${e instanceof Error ? e.message : String(e)}`);
     }
-  }, []);
+  }, [holdPeers]);
   useEffect(() => { void loadPeers(); }, [loadPeers, dataVersion, at.people]);
   const newHref = newMessageHref(peers, at.show);
   // With nobody to write to, keep looking, so the page changes by itself when someone joins.

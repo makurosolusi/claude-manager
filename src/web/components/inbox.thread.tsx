@@ -25,6 +25,7 @@ import {
   type PeerMessage, type PeersOverview, type PeerThread, type PeerThreadView,
 } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
@@ -250,9 +251,9 @@ async function lineAct(kind: "resume" | "on", device: string | null, off: TurnOn
 }
 
 function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; onChanged: () => void }) {
-  const [data, setData] = useState<ThreadData | null>(null);
-  const [meta, setMeta] = useState<ThreadMeta | null>(null);
-  const [redirected, setRedirected] = useState<Record<string, string>>({});
+  const { data = null, hold: holdData } = useHeld<ThreadData>(`page:inbox.thread?id=${encodeURIComponent(id)}`);
+  const { data: meta = null, hold: holdMeta } = useHeld<ThreadMeta>(`page:inbox.meta?id=${encodeURIComponent(id)}`);
+  const { data: redirected = {}, hold: holdRedirected } = useHeld<Record<string, string>>(`page:inbox.redirected?id=${encodeURIComponent(id)}`);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -269,22 +270,22 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
       const next = await fetchThreadData(id, limit);
       if (next.messages.some((m) => m.review?.state === "redirected")) {
         const items = (await fetchReview("redirected")).items;
-        setRedirected(Object.fromEntries(items.flatMap((i) => (i.toHandle ? [[i.id, i.toHandle]] : []))));
+        holdRedirected(Object.fromEntries(items.flatMap((i) => (i.toHandle ? [[i.id, i.toHandle]] : []))));
       }
-      setData(next);
+      holdData(next);
       setError(null);
     } catch (err) {
       setError(COULDNT()(THREAD_SAY().loadWhat, whyFailed(err)));
     }
-  }, [id, limit]);
+  }, [id, limit, holdData, holdRedirected]);
   const loadMeta = useCallback(async () => {
     try {
       const [overview, list, review] = await Promise.all([fetchPeers(), fetchThreads(), fetchReview("waiting")]);
-      setMeta({ overview, thread: list.threads.find((t) => t.id === id) ?? null, settings: review.settings, waiting: review.items });
+      holdMeta({ overview, thread: list.threads.find((t) => t.id === id) ?? null, settings: review.settings, waiting: review.items });
     } catch (err) {
       setError(COULDNT()(THREAD_SAY().loadWhat, whyFailed(err)));
     }
-  }, [id]);
+  }, [id, holdMeta]);
   useEffect(() => { void load(); return startVisiblePoll(load, INBOX_THREAD_POLL_MS); }, [load]);
   useEffect(() => { void loadMeta(); return startVisiblePoll(loadMeta, META_POLL_MS); }, [loadMeta]);
   const refresh = async () => { await Promise.all([load(), loadMeta()]); onChanged(); };
