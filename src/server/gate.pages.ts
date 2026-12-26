@@ -51,7 +51,10 @@ const PAIR_SCRIPT = `(()=>{const $=(id)=>document.getElementById(id),root=docume
 const hash=location.hash,code=new URLSearchParams(hash.slice(1)).get("c")||"",want=hash.startsWith("#/")?hash:"";
 if(code)history.replaceState(null,"",location.pathname);
 const open=()=>location.replace("/"+want),show=()=>root.classList.remove("wait");
-const forget=()=>{try{indexedDB.deleteDatabase("${VIEW_DB}")}catch(e){/* storage blocked: nothing was stored */}};
+const forget=()=>{try{indexedDB.deleteDatabase("${VIEW_DB}")}catch(e){/* storage blocked: nothing was stored */}
+try{sessionStorage.removeItem("${VIEW_DB}")}catch(e){/* same */}
+try{localStorage.setItem("${VIEW_DB}.cleared",Date.now())}catch(e){/* same */}
+try{const c=new BroadcastChannel("${VIEW_DB}");c.postMessage("clear");c.close()}catch(e){/* no other tab can be told; the mark above ends its copy at its next load */}};
 setTimeout(show,3000);fetch("/api/session",{cache:"no-store"}).then((r)=>{if(r.ok)return open();forget();show()},show);
 const c=$("code"),n=$("name"),b=$("go"),err=$("err");c.value=code;n.value=(${deviceNameOf.toString()})(navigator.userAgent,navigator.maxTouchPoints||0);
 if(code)$("how").textContent="The code is already filled in. Check the name and press Connect.";

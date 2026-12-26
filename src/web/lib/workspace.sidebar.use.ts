@@ -35,10 +35,10 @@ let lastFacts: ProjectFacts = { git: {}, cost: {}, lastActive: {}, known: false 
 /** `lastDoc` comes from an earlier visit and has not been read since. */
 let restoredDoc = false;
 
-/** Takes the sidebar document kept from an earlier visit out of `entries`, to be drawn until its read. */
+/** Takes the sidebar document kept from an earlier visit out of `entries`, to be drawn until its read; without one there, none is. */
 export function seedSidebar(entries: Entry[]): Entry[] {
   const kept = entries.find((e) => e.path === "/api/workspace/sidebar")?.data as { doc: SidebarDoc } | undefined;
-  lastDoc = kept?.doc ?? lastDoc;
+  lastDoc = kept?.doc;
   restoredDoc = !!kept;
   return entries.filter((e) => e.path !== "/api/workspace/sidebar");
 }

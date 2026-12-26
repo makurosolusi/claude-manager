@@ -4,7 +4,9 @@ import { lazyPage, preloadPages, type LazyPage } from "@/lib/lazy.page.tsx";
 import type { PageProps } from "@/lib/page.props.ts";
 import { NotFoundPage } from "@/pages/not-found.page.tsx";
 import { workspaceNavHref } from "@/lib/workspace.restore.ts";
-import { WorkspacePage } from "@/pages/workspace.page.tsx";
+import { RequestsScreen, TasksView, WorkspacePage } from "@/pages/workspace.page.tsx";
+import { requestsShown } from "@/components/requests.toggle.tsx";
+import { tasksPlace } from "@/lib/tasks.route.ts";
 import { isSettingsSection } from "@/lib/settings.registry.ts";
 import { settingsRedirect, SettingsRedirect, SETTINGS_PATH } from "@/lib/settings.routes.ts";
 import { inboxRedirect } from "@/lib/shell.routes.ts";
@@ -122,6 +124,13 @@ function pageAt(hash: string): LazyPage<never> | undefined {
   const el = renderPage(parseHash(hash), { since: "", range: "30d", dataVersion: 0 }) as { type: unknown };
   const type = el.type as Partial<LazyPage<never>>;
   return type.preload ? (type as LazyPage<never>) : undefined;
+}
+
+/** Loads the code of everything a `#/...` address shows, so its first draw is the whole page. */
+export async function preloadAt(hash: string): Promise<void> {
+  const { path, params } = parseHash(hash);
+  const views = path !== "/workspace" ? [] : [tasksPlace(params) !== "off" && TasksView, requestsShown(params) && RequestsScreen];
+  await Promise.all([pageAt(hash), ...views].map((page) => page && page.preload()));
 }
 
 // Only in the dashboard's own page: a test that imports the routes has no #root and downloads nothing.

@@ -14,9 +14,9 @@ Put one shared store under the unchanged `useApi`, save an allow-listed part of 
 - Join an in-flight read only if the full URL is equal and it started after the last write. Answers apply by sequence, so an older one never wins.
 - Mount: show held data; revalidate if older than 2 s. A tick or retry always reads.
 - Abort one tick after the last listener leaves.
-- Bound: 200 entries / 24 MB, LRU among entries without listeners, 10 min idle.
+- Bound: 200 entries / 24 MB, LRU among entries without listeners; no time limit.
 - Any successful write marks all unmounted entries stale.
-- **Never shown from an earlier visit** (skeleton until fresh): `/api/approvals*`, `/api/needs`, `/api/policy*`, `/api/privacy`, `/api/session`, devices, shells, browser state, Claude auth and connections.
+- **Never shown from an earlier visit** (skeleton until fresh): `/api/approvals*`, `/api/needs`, `/api/policy*`, `/api/privacy`, `/api/session`, devices, shells, browser state, Claude auth and connections. The per-tab copy that fills a page after a reload (docs/plans/chat-keeps.md, 2A) leaves these out too.
 
 **D2 Last view.** IndexedDB, not localStorage: localStorage is small and already holds prefs such as `cm-workspace-sidebar`.
 - Database `cm-view`: 4 MB total, 512 KB per entry, 24 h on every device.
@@ -197,4 +197,4 @@ No file is in two tasks of one group. Install after each group. F1-F3 fix page s
 
 ## Decided by the manager (25 Dec)
 Paired phones may keep the last view: allow-list only (names and numbers, never chats), 24 h, cleared as in D2. Reversible in F5 (skip storing when `paired`).
-The chat itself is not in the kept view, so its first content after a reload is measured on its own; F7 has to bring it under 0.5 s.
+The chat itself is not in the kept view, so its first content after a reload is measured on its own; F7 has to bring it under 0.5 s. Since docs/plans/chat-keeps.md the per-tab copy has room for the last chat (`chat:<id>`); step 2C there fills it.

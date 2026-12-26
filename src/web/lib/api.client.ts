@@ -114,6 +114,9 @@ export interface ApiState<T> {
   restored?: boolean;
 }
 
+/** From before a reload and still being read again: nothing may start or be saved from it yet. A read that failed holds nothing off. */
+export const rereading = (s: Pick<ApiState<unknown>, "restored" | "error">): boolean => !!s.restored && !s.error;
+
 /** Query params that slide on every refresh (the range's lower bound) and so don't identify the resource. Callers also pass `range`, which does: a new range is a new resource, the same range recomputing `since` is a refresh. */
 const VOLATILE_PARAMS = ["since"];
 
