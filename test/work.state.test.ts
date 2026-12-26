@@ -57,6 +57,12 @@ describe("chatState: the table", () => {
     expect(of(chatState(chat({ status: "exited", exit: exit("crash"), resumeAt: iso(-1) }), NOW))).toEqual(["failed", "crash"]);
   });
 
+  test("a resume ahead carries its time; no other state does", () => {
+    expect(chatState(chat({ status: "exited", exit: exit("crash"), resumeAt: iso(1) }), NOW).until).toBe(iso(1));
+    expect(chatState(chat({ status: "exited", exit: exit("crash"), resumeAt: iso(-1) }), NOW)).not.toHaveProperty("until");
+    expect(chatState(chat({ status: "working", turnOpen: true, resumeAt: iso(1) }), NOW)).not.toHaveProperty("until");
+  });
+
   test("starting is a turn, a shell alone is work, and a calm error is no failure", () => {
     expect(of(chatState(chat({ status: "starting" }), NOW))).toEqual(["working", "turn"]);
     expect(of(chatState(chat({ shells: 1 }), NOW))).toEqual(["working", "shell"]);

@@ -2,9 +2,9 @@ import type { DragEvent, ReactNode } from "react";
 import { ChevronRight, Ellipsis } from "lucide-react";
 import { cn } from "@/lib/cn.ts";
 import { LIMITS } from "@/lib/workspace.sidebar.ops.ts";
-import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
+import { statesOf, type GroupNode } from "@/lib/workspace.sidebar.model.ts";
 import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
-import { markOfAll, spoken, StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
+import { HiddenMarks, markOfAll, spoken, StateMark, UnreadCount, unreadIn }from "@/components/workspace.projects.mark.tsx";
 import { DragHandle, DropLine, SWATCH, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
 import { GROUP_BOX, GROUP_HEAD, GROUP_HEAD_HOVER, LIST } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
@@ -92,8 +92,8 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
           {renaming && g.group ? <GroupNameField name={name} label={t.name} onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
           <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
           <span className="flex-1" />
-          {mark && <StateMark mark={mark} alone />}
-          {g.markers.unread && <UnreadDot />}
+          {open ? mark && <StateMark mark={mark} alone /> : <HiddenMarks states={g.projects.flatMap(statesOf)} />}
+          {g.markers.unread && <UnreadCount n={unreadIn(g.projects)} />}
           {menu && !renaming && (
             <button type="button" tabIndex={-1} aria-label={t.more(name)} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>
           )}
