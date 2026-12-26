@@ -3,21 +3,26 @@ import { X } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { ADDRESS_WORDS, NO_TITLE, addressDismissed, saveAddress, shouldAsk, undoAddress, type Saved } from "@/lib/address.ask.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
 import { useConfig } from "@/lib/settings.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 
 /** How long the thanks line stays, unless he is typing his name in it. */
 const THANKS_MS = 8000;
 
-/** Asks once how managers should address him, from the first answer on. `answers`: how many this chat has (a new one re-reads the settings). */
-export function AddressCard({ answers }: { answers: number }) {
+/**
+ * Asks once how managers should address him, from the first answer on. `answers`: how many this chat has (a new one re-reads
+ * the settings). `chat` and `waiting`: while a question of this chat waits for him, the card stays out of its way.
+ */
+export function AddressCard({ answers, chat, waiting }: { answers: number; chat: string; waiting?: boolean }) {
   const [closed, setClosed] = useState(() => addressDismissed.get() !== null);
   if (closed || answers === 0) return null;
-  return <Ask answers={answers} onClose={(remember) => { if (remember) addressDismissed.set("closed"); setClosed(true); }} />;
+  return <Ask answers={answers} chat={chat} waiting={waiting} onClose={(remember) => { if (remember) addressDismissed.set("closed"); setClosed(true); }} />;
 }
 
-function Ask({ answers, onClose }: { answers: number; onClose: (remember: boolean) => void }) {
+function Ask({ answers, chat, waiting, onClose }: { answers: number; chat: string; waiting?: boolean; onClose: (remember: boolean) => void }) {
   const config = useConfig(answers);
+  const asked = useNeeds().view?.items.some((i) => i.managerId === chat && i.key.startsWith("question:"));
   const [name, setName] = useState("");
   const [saved, setSaved] = useState<Saved | null>(null);
   const [typing, setTyping] = useState(false);
@@ -29,7 +34,7 @@ function Ask({ answers, onClose }: { answers: number; onClose: (remember: boolea
     const timer = setTimeout(() => onClose(false), THANKS_MS);
     return () => clearTimeout(timer);
   }, [saved, typing, name, busy, error]);
-  if (!saved && !shouldAsk(config.data)) return null;
+  if (!saved && (!shouldAsk(config.data) || ((waiting || asked) && !typing && !name))) return null;
 
   const run = async (work: () => Promise<void>) => {
     setBusy(true);

@@ -85,9 +85,9 @@ export function RequestDetails({ row, hidePaths, now }: { row: ShownRow; hidePat
   }
   return (
     <>
-      {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}
-      <ProofSection key={row.id} proofs={d.proofs} finished={d.row?.status === "done" || d.row?.status === "review"} hidePaths={hidePaths} className="px-3 pt-3" />
       <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
+      <ProofSection key={row.id} proofs={d.proofs} finished={d.row?.status === "done" || d.row?.status === "review"} hidePaths={hidePaths} className="px-3 pt-3" />
+      {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}
       {d.decisions && <Decisions decisions={d.decisions} />}
       <JourneyDetails j={bare(d.journey)} name={undefined} hidePaths={hidePaths} now={now} ask={null} allEvents={allEvents} onToggleAll={() => setAllEvents((a) => !a)} />
     </>
