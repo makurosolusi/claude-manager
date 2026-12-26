@@ -73,7 +73,7 @@ function cellsOf(row: OverviewRow, unchecked = false) {
     project: row.project ? clamp(row.project, "lg:min-w-34") : gapMark(t.unknown),
     step: b?.step ? clamp(b.step) : gap,
     done: done ? nowrap(done) : gap,
-    stalled: unchecked && !row.remote && b ? <span className="text-muted-foreground">{t.unchecked}</span> : b?.stalled ?<ToneBadge tone="danger">{t.stalledBadge}</ToneBadge> : b ? nowrap(t.notStalled) : gap,
+    stalled: unchecked && !row.remote && b ? <span className="text-muted-foreground">{t.unchecked}</span> : b?.stalled ? <ToneBadge tone="danger">{t.stalledBadge}</ToneBadge> : b ? nowrap(t.notStalled) : gap,
     debt: b ? nowrap(String(b.debt)) : gap,
     card: card ? <ToneBadge tone={card.tone}>{card.title}</ToneBadge> : gap,
   };
