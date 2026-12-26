@@ -6,6 +6,7 @@ import type { Journey } from "../../board/journey.types.ts";
 import { ActMark } from "@/components/act.mark.tsx";
 import { TOPIC_COLOR, TopicTag } from "@/components/topic.tag.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
+import { useDrawnCards } from "@/components/workspace.journey.incard.tsx";
 import { usePresence } from "@/components/workspace.journey.presence.tsx";
 import { LiveDot } from "@/components/live.dot.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -24,13 +25,13 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     region: "Your request", more: "More below",
-    details: (name: string) => `Details of ${name}`, moreRows: (n: number) => `${n} more`, fewer: "Show fewer",
+    details: (name: string) => `Details of ${name}`, inChat: (name: string) => `Show in the chat: ${name}`, moreRows: (n: number) => `${n} more`, fewer: "Show fewer",
     minimise: "Minimise to one line", expand: "Show the running requests",
     ask: "Ask", askAbout: (name: string) => `Ask about: ${name}`,
   },
   {
     region: "My requests", more: "Masih ada di bawah",
-    details: (name) => `Rincian ${name}`, moreRows: (n) => `${n} lagi`, fewer: "Tampilkan lebih sedikit",
+    details: (name) => `Rincian ${name}`, inChat: (name) => `Tampilkan di chat: ${name}`, moreRows: (n) => `${n} lagi`, fewer: "Tampilkan lebih sedikit",
     minimise: "Kecilkan jadi satu baris", expand: "Tampilkan lagi permintaan yang berjalan",
     ask: "Tanya", askAbout: (name) => `Tanya tentang: ${name}`,
   },
@@ -88,7 +89,8 @@ function RowText({ j, topic, word, hidePaths }: { j: Journey; topic: Topic | und
 /**
  * The owner's live requests above the chat, one row each: name, colour, state, and how far (bar, percent, "step 2 of 3", the step).
  * A row click chooses that request (`lib/topic.focus.ts`, again to clear); its chevron opens the details right under the row
- * (`workspace.journey.details.tsx`), one at a time, and the card scrolls inside itself to show them. Text is masked in privacy mode
+ * (`workspace.journey.details.tsx`), one at a time, and the card scrolls inside itself to show them; for a request whose live card is
+ * drawn in the chat, it leads to that card instead (`workspace.journey.incard.tsx`). Text is masked in privacy mode
  * (the host does not). Nothing live, nothing drawn.
  * Only his click minimises it to one line or opens it again (remembered in this browser): its size never follows scroll or pointer.
  * `team` (phones): how many work, in place of the state word, and the team under the steps; `onShown` says whether the card is there to hold it.
@@ -118,6 +120,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
   /** His click opened a row: show it once it is drawn. A data update never scrolls. */
   const reveal = useRef(false);
   const readOnly = useWriteMode() === false;
+  const cardOf = useDrawnCards(chatId ?? "");
   useLayoutEffect(() => {
     const box = body.current;
     const row = openRow.current;
@@ -170,11 +173,13 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
   };
   const teamBeside = team && list.length > 1;
   return (
-    <section aria-label={tx.region} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg bg-card", open ? MAX_H_OPEN : allRows && MAX_H)}>
+    <section aria-label={tx.region} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg bg-card", open && !cardOf(j.requestId) ? MAX_H_OPEN : allRows && MAX_H)}>
       <div ref={body} onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
         <ul className="flex flex-col">
           {rows.map(({ item: o, leaving, ref }, i) => {
-            const opened = open && o === j;
+            // With its card in the chat the details are there: the chevron leads to it, and the strip does not repeat them.
+            const show = cardOf(o.requestId);
+            const opened = !show && open && o === j;
             const detailsId = `${bodyId}-${o.requestId}`;
             return (
               <li key={o.requestId} ref={(node) => { ref(node); if (opened) openRow.current = node; }} inert={leaving} className={cn("flex min-w-0 flex-col", i > 0 && "border-t")}>
@@ -183,16 +188,23 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
                     className={cn("flex min-w-0 flex-1 cursor-pointer items-center gap-2 px-3 py-1 min-h-11 text-left hover:bg-surface-hover", focus === o.requestId && "bg-accent", FOCUS, "focus-visible:-outline-offset-2")}>
                     <RowText j={o} topic={topicOf(o)} hidePaths={hidePaths} word={team && list.length === 1 && o.state === "working" ? team.word : undefined} />
                   </button>
-                  {askButton(o, "max-sm:hidden")}
-                  <button type="button" aria-expanded={opened} aria-controls={detailsId} aria-label={tx.details(mask(nameOf(o)))} onClick={() => toggleDetails(o)} className={SIDE_BUTTON}>
-                    <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", opened && "rotate-90")} />
-                  </button>
+                  {/* On a phone "Ask" is in the strip's details, which a row with a card does not open. */}
+                  {askButton(o, show ? "max-sm:min-h-11 max-sm:min-w-11" : "max-sm:hidden")}
+                  {show ? (
+                    <button type="button" aria-label={tx.inChat(mask(nameOf(o)))} title={tx.inChat(mask(nameOf(o)))} onClick={show} className={SIDE_BUTTON}>
+                      <ChevronRight aria-hidden className="size-4" />
+                    </button>
+                  ) : (
+                    <button type="button" aria-expanded={opened} aria-controls={detailsId} aria-label={tx.details(mask(nameOf(o)))} onClick={() => toggleDetails(o)} className={SIDE_BUTTON}>
+                      <ChevronRight aria-hidden className={cn("size-4 motion-safe:transition-transform", opened && "rotate-90")} />
+                    </button>
+                  )}
                   {i === head
                     ?<button ref={toggle} type="button" aria-expanded aria-label={tx.minimise} title={tx.minimise} onClick={() => fold(true)} className={SIDE_BUTTON}><Minus aria-hidden className="size-4" /></button>
                     : <span aria-hidden className={SIDE} />}
                 </div>
                 <div id={detailsId} hidden={!opened} aria-live="polite" className="border-t">
-                  {o === j && (
+                  {!show && o === j && (
                     <JourneyDetails j={o} name={topicOf(o)?.name} hidePaths={hidePaths} now={now} ask={askButton(o, "max-sm:min-w-11 sm:hidden")} onAnswer={onAnswer}
                       allEvents={allEvents} onToggleAll={() => setAllEvents((a) => !a)} team={team?.node} />
                   )}

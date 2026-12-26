@@ -12,6 +12,7 @@ import type { Card } from "../../board/board.types.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
 import type { RequestCard } from "../../board/request.card.types.ts";
 import { AddedTo, RequestCardView } from "@/components/request.card.tsx";
+import { CardDetails } from "@/components/workspace.journey.incard.tsx";
 import { requestCostText } from "@/lib/message.fate.ts";
 import { rowName } from "@/lib/workspace.journey.ts";
 import { NewLine } from "@/components/workspace.answer.scroll.tsx";
@@ -61,7 +62,8 @@ import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, 
 
 /** The last rows are always laid out: one that takes the place of a sent message or streamed text would start at the hint's height, and
  *  the end of the chat would jump there and back. `contain` keeps them drawn like the others. */
-const ROW_END = "[contain:content] [&:nth-last-child(-n+12)]:[content-visibility:visible]";
+// A row with a spotlighted card lets its ring show outside the card.
+const ROW_END = "[contain:content] [&:nth-last-child(-n+12)]:[content-visibility:visible] has-[[data-flash]]:[contain:none] has-[[data-flash]]:[content-visibility:visible]";
 /** Rows far off screen skip layout and paint; the size hint keeps the scrollbar steady. */
 // A row clips what hangs outside it (content-visibility), so one with a Reply button takes in the gap below, where the button stands.
 const ROW = `group/reply [content-visibility:auto] [contain-intrinsic-size:auto_120px] ${ROW_END} [@media(hover:hover)]:has-[[data-reply-button]]:-mb-6 [@media(hover:hover)]:has-[[data-reply-button]]:pb-6`;
@@ -311,7 +313,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const addedTo = (id: string) => { const task = fateAt.get(id)?.task; return !cardAt.has(id) && task !== undefined ? cardOf.get(task) : undefined; };
   const fate = (id: string) => {
     const card = cardAt.get(id);
-    if (card) return <RequestCardView card={card} unreadSince={unreadSince} cost={costOf(card.row.id)} hidePaths={crew.hidePaths} now={Date.now()} onGo={onGo && (() => goLatest(card))} />;
+    if (card) return <RequestCardView card={card} unreadSince={unreadSince} cost={costOf(card.row.id)} hidePaths={crew.hidePaths} now={Date.now()} onGo={onGo && (() => goLatest(card))} details={card.row.id !== null && <CardDetails request={card.row.id} name={card.row.label ?? undefined} hidePaths={crew.hidePaths} />} />;
     const on = addedTo(id);
     if (on) return <AddedTo name={taskText(rowName(on.row.title, on.row.label ?? undefined), crew.hidePaths)} onShow={() => showLatest(on.anchor)} />;
     return <FateLine fate={fateAt.get(id)} answering={id === answering} />;
