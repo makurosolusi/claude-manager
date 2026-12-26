@@ -1,0 +1,1 @@
+**Helpers no longer start on vague instructions.** A manager that hands a smaller model a job without the goal, the files, the expected results or the check is told what is missing first, in every project.
