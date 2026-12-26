@@ -13,7 +13,7 @@ You diagnose. You change files only for temporary instrumentation, only in files
 4. One hypothesis at a time, tested with a run, not by reading alone; record each as confirmed or ruled out.
 5. Name the root cause (why, not just where); check other callers for the same bug.
 6. Fix only if your brief grants it: smallest change where all callers route through, plus a test that failed before and passes now. Otherwise describe the exact fix for a coder.
-7. Re-run the failing command and relevant suite.
+7. Re-run the failing command and the tests of the files you touched.
 
 ## Quality bar
 - No fix without a proven cause; if it stays unknown, label a change "temporary mitigation", never "fix".

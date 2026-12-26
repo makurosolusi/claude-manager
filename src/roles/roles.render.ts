@@ -1,5 +1,6 @@
 import { TIER_ALIAS } from "../config/config.store.ts";
 import { CENTRAL_AGENT } from "../managers/manager.kind.ts";
+import { careBlock } from "./roles.care.ts";
 import {
   EDIT_RULE_PLACEHOLDER, EVIDENCE_LINE, EVIDENCE_LINE_NO_BASH, REPORT_DETAIL_PLACEHOLDER, RM_RULE, ROSTER_PLACEHOLDER, SCRIPT_RULE, WORKER_RULES, WORKER_RULES_PLACEHOLDER, type Role,
 } from "./roles.presets.ts";
@@ -24,9 +25,10 @@ export const editRule = (role: Role): string => (canEdit(role) ? EDIT_RULE : NO_
 export const canRun = (role: Pick<Role, "tools" | "disallowedTools">): boolean =>
   role.tools ? role.tools.includes("Bash") : !role.disallowedTools?.includes("Bash");
 
-/** `WORKER_RULES` for this role: without Bash, the script and rm rules and the "commands you ran" wording are dropped. */
-export function workerRules(role: Role): string {
-  const rules = WORKER_RULES.replace(REPORT_DETAIL_PLACEHOLDER, () => reportDetail(role));
+/** `WORKER_RULES` for this role: without Bash, the script and rm rules and the "commands you ran" wording are dropped. `care` (the "Check yourself" section, may be "") goes before `## Report`. */
+export function workerRules(role: Role, care = careBlock(role)): string {
+  const rules = WORKER_RULES.replace(REPORT_DETAIL_PLACEHOLDER, () => reportDetail(role))
+    .replace("\n\n## Report\n", (heading) => (care ? `\n\n${care}${heading}` : heading));
   if (canRun(role)) return rules;
   return rules.replace(`- ${SCRIPT_RULE}\n- ${RM_RULE}\n`, "").replace(EVIDENCE_LINE, () => EVIDENCE_LINE_NO_BASH);
 }
@@ -44,8 +46,8 @@ function renderRoster(roles: Role[], self: Role): string {
   return `## Team (${workers.length} ${workers.length === 1 ? "worker" : "workers"})\nWhen you tell the owner about the team, list each worker on its own line.\n${list}`;
 }
 
-/** Renders a Claude Code subagent file (.claude/agents/<name>.md). */
-export function renderRole(role: Role, roster: Role[]): string {
+/** Renders a Claude Code subagent file (.claude/agents/<name>.md). `care: false` for a copy that leaves this machine or can be imported again: the receiver's app adds its own section. */
+export function renderRole(role: Role, roster: Role[], opts: { care?: boolean } = {}): string {
   const lines = [
     "---",
     `name: ${role.name}`,
@@ -64,8 +66,11 @@ export function renderRole(role: Role, roster: Role[]): string {
     } else if (ROLE_EXTRA_KEYS.includes(key)) lines.push(`${key}: ${String(Array.isArray(value) ? value.join(", ") : value).replace(/[\r\n]+/g, " ")}`);
   }
   lines.push("---", "");
+  const care = opts.care === false ? "" : careBlock(role);
   const prompt = role.prompt
-    .replace(WORKER_RULES_PLACEHOLDER, () => workerRules(role))
+    .replace(WORKER_RULES_PLACEHOLDER, () => workerRules(role, care))
     .replace(ROSTER_PLACEHOLDER, () => renderRoster(roster, role)).replace(EDIT_RULE_PLACEHOLDER, () => editRule(role));
-  return `${lines.join("\n")}${prompt}\n`;
+  // A custom or hired prompt without the worker rules gets the section after the owner's own text.
+  const tail = care && !role.prompt.includes(WORKER_RULES_PLACEHOLDER) ? `\n\n${care}` : "";
+  return `${lines.join("\n")}${prompt}${tail}\n`;
 }

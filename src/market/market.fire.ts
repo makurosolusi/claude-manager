@@ -38,7 +38,7 @@ export async function backupRole(config: Config, name: string, now: Date = new D
   const { disabled: _disabled, ...plain } = role;
   const path = join(backupsDir(), `${name}-${now.toISOString().replace(/[:.]/g, "-")}.md`);
   await mkdir(backupsDir(), { recursive: true });
-  await Bun.write(path, renderRole(plain, resolveRoles(config)));
+  await Bun.write(path, renderRole(plain, resolveRoles(config), { care: false }));
   return path;
 }
 

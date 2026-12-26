@@ -71,7 +71,7 @@ export function renderAgentDraft(config: Config, name: string, input: ListingInp
   const bundled = bundlesOwnSkill(role.extra?.skills, name);
   // The skill folder is installed under the slug, so the agent's own entry in `skills` follows it.
   const extra = bundled ? { ...role.extra, skills: (role.extra!.skills as string[]).map((s) => (s === name ? slug : s)) } : role.extra;
-  const agentMd = renderRole({ ...role, name: slug, model: undefined, icon: undefined, extra }, []);
+  const agentMd = renderRole({ ...role, name: slug, model: undefined, icon: undefined, extra }, [], { care: false });
   const [, iconId, iconColor] = role.icon?.split(":") ?? [];
   const listing: Listing = {
     title: input.title ?? titleOf(slug), summary: input.summary ?? cut(role.description, SUMMARY_MAX),
