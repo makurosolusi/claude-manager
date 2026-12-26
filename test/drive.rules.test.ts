@@ -91,6 +91,16 @@ describe("driveWakeText", () => {
     expect(text).toContain("not an owner order");
     expect(text).toContain("T-12 (#3) Ship it [in progress]");
     expect(text).toContain('TaskUpdate it with owner "owner"');
+    expect(text).toContain("owner_question with task T-n");
+    expect(text).not.toContain("Finished but not closed");
+  });
+  test("open tasks and finished requests are named apart; a finished one drives though it is in review", () => {
+    const tasks = [task(1), task(2, { status: "review", finished: true }), task(3, { status: "review", finished: true })];
+    expect(drivable(tasks).map((t) => t.id)).toEqual([1, 2, 3]);
+    const text = driveWakeText(tasks);
+    expect(text).toContain("Next: T-1 ");
+    expect(text).toContain("Finished but not closed: T-2 ");
+    expect(text).toContain("owner_question with that task's number");
   });
   test("lists at most 5 tasks and counts the rest", () => {
     const text = driveWakeText([1, 2, 3, 4, 5, 6, 7].map((i) => task(i)));

@@ -10,6 +10,7 @@ import type { GitCheck } from "./tasks.git.ts";
 import { linkLaunch } from "./tasks.link.ts";
 import { completeGuard, step, VERIFIED_HOW, type GuardRun, type TaskEvent } from "./tasks.machine.ts";
 import { projectFiles, removedTreeInMain, treeOf } from "./tasks.proof.ts";
+import { closeAgain, rememberDone } from "./tasks.reopen.ts";
 import { addHistory, applyStep, endRun, getTask, listTasks, openRuns, refreshRun, runsOf, updateFields, upsertRun, upsertTask } from "./tasks.store.ts";
 import { OPEN_STATUSES, STUCK_WHY, type RunEvidence, type RunOutcome, type Task, type TaskRun } from "./tasks.types.ts";
 
@@ -194,6 +195,7 @@ async function endFromRecord(s: SyncCtx, run: TaskRun, rec: ReportRecord | null,
   } else if (completed || rec?.status === "DONE" || rec?.status === "PARTIAL") {
     await finish(s, run, outcomeOf(ev), endedAt, w, rec);
     await fire(s, run.taskId, { kind: "reported", runKey: run.runKey, partial: rec?.status === "PARTIAL" }, "host");
+    await closeAgain(s, run.taskId);
   } else {
     await finish(s, run, "stopped", endedAt, w, rec);
     await fire(s, run.taskId, { kind: "lost", runKey: run.runKey }, "host");
@@ -235,7 +237,7 @@ export async function syncRuns(s: SyncCtx, m: Pick<ManagerRecord, "id" | "cwd" |
       if (known?.endedAt != null && LIVE.has(w.status)) { // a resume (SendMessage) of an ended run, §18.12
         upsertRun(s.db, { managerId: m.id, runKey, taskId: known.taskId, agentId: w.agentId, name: w.name ?? null, role: w.type, model: null, wstatus: w.status,
           link: "explicit", rid: w.agentId ? ridOf(w.agentId) : null, startedAt: s.now() });
-        await fire(s, known.taskId, { kind: "launch", runKey, role: w.type }, "host");
+        await rememberDone(s, known.taskId, () => fire(s, known.taskId, { kind: "launch", runKey, role: w.type }, "host"));
       } else if (!known && (LIVE.has(w.status) || Date.parse(w.startedAt) >= s.since)) {
         await launch(s, m, scope, w, runKey);
       }

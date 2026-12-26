@@ -12,6 +12,7 @@ import { makeTasksModule } from "../src/server/tasks.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { stripPointing } from "../src/tasks/pointing.line.ts";
 import type { RequestDetail, RequestsPage } from "../src/tasks/requests.types.ts";
+import { addQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows, pruneInbox } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, listTasks, upsertRun, upsertTask } from "../src/tasks/tasks.store.ts";
@@ -112,6 +113,41 @@ describe("tasks.requests", () => {
     expect(p.days[0]!.rows[0]).toMatchObject({ id: null, state: "received", title: "please fix the header", status: null, chatOpen: true });
     expect(p.days[0]!.rows[1]).toMatchObject({ managerId: GONE, chatOpen: false, state: "next", status: "todo" });
     expect(p.days[0]!.talks).toEqual([{ id: question, managerId: LIVE, at: NOW + 1, text: "how does the deploy work" }]);
+  });
+
+  test("finished work is the manager's to check; the owner's only once the chat is gone", async () => {
+    const s = setup();
+    const here = s.ask("tidy the page", NOW - 2000);
+    const gone = s.ask("tidy the footer", NOW - 1000, GONE);
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id IN (?, ?)", [here.id, gone.id]);
+    const rows = async () => (await s.page()).days[0]!.rows;
+    const [b, a] = await rows();
+    expect(a).toMatchObject({ state: "checking", next: { who: "manager", what: null } });
+    expect(a).not.toHaveProperty("yourCheck");
+    expect(b).toMatchObject({ state: "checking", yourCheck: true, next: { who: "owner", what: null } });
+  });
+
+  test("a finished request that waits, runs or is closed is never his check, also with the chat gone", async () => {
+    const s = setup();
+    const parked = s.ask("try the sound", NOW - 5000, GONE);
+    const asked = s.ask("pick a colour", NOW - 4000);
+    const running = s.ask("build the page", NOW - 3000, GONE);
+    const done = s.ask("ship the page", NOW - 2000, GONE);
+    const dropped = s.ask("drop the page", NOW - 1000, GONE);
+    s.db.run("UPDATE tasks SET status = 'review'");
+    upsertTask(s.db, { project: P, cwd: "/p", managerId: GONE, scope: P, title: "Play it loud", body: "", source: "manager", status: "todo", assigneeName: "owner", parentId: parked.id }, "manager:test", NOW);
+    addQuestion(s.db, { managerId: LIVE, project: P, taskId: asked.id, text: "Which colour?", recommend: null, options: [], askedAt: NOW, source: "tool" });
+    upsertRun(s.db, { managerId: GONE, runKey: "r1", taskId: running.id, agentId: "r1", name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: NOW, evidence: null, commits: [] });
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [done.id]);
+    s.db.run("UPDATE tasks SET status = 'cancelled' WHERE id = ?", [dropped.id]);
+    const rows = (await s.page()).days[0]!.rows;
+    expect(rows.map((r) => [r.id, r.state, r.next?.who, r.yourCheck])).toEqual([
+      [dropped.id, "cancelled", undefined, undefined],
+      [done.id, "done", undefined, undefined],
+      [running.id, "working", undefined, undefined],
+      [asked.id, "waiting", "owner", undefined],
+      [parked.id, "waiting", "owner", undefined],
+    ]);
   });
 
   test("cancelled is not done, finished has a closing time, and the last event never carries the reason", async () => {

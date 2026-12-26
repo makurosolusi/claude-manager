@@ -26,7 +26,7 @@ export const FINISH_QUIET_MS = 10 * 60_000;
 export const FINISH_CHECK_MS = 10 * 60_000;
 /** Most git questions per tick, over all requests. */
 export const CHECKS_PER_TICK = 5;
-/** A request that looks finished but is not proven is offered after this quiet time. */
+/** A request that looks finished but is not proven, and whose manager is gone, is offered after this quiet time. */
 export const ASK_QUIET_MS = 24 * 3_600_000;
 /** Any open request is offered when nothing moved for this long. */
 export const ASK_STALE_MS = 14 * 24 * 3_600_000;
@@ -343,12 +343,15 @@ export function startFinish(s: SyncCtx): Finish {
   function asks(): ReturnType<Finish["asks"]> {
     const items: FinishAsk[] = [];
     let complete = true;
+    const chats = new Set(s.host.list().map((m) => m.id));
     for (const id of openIds()) {
       const f = factsOf(id);
       if (!f || f.held) continue;
       const quiet = s.now() - f.moved;
       const stale = quiet >= ASK_STALE_MS;
-      if (!stale && !(quiet >= ASK_QUIET_MS && looksDone(f))) continue;
+      // A manager that is still there checks and closes it itself; he is asked only once it is gone.
+      const gone = !f.t.managerId || !chats.has(f.t.managerId);
+      if (!stale && !(gone && quiet >= ASK_QUIET_MS && looksDone(f))) continue;
       let why: string | null = allRuns(f).length ? null : "a step without a run";
       if (!why) {
         const c = checked.get(id);
@@ -362,12 +365,15 @@ export function startFinish(s: SyncCtx): Finish {
   }
 
   /** Closing rows by `where`, each with the newest status row of its task: they differ once the task moved again. */
-  const closeRows = (where: string, ...binds: SQLQueryBindings[]): CloseRow[] => db.query<CloseRow, SQLQueryBindings[]>(`SELECT h.id, h.task_id AS taskId, t.title, h.at, h.ref, h.old,
+  // `at` is when the batch first closed the task: closing it again after a late follow-up does not restart the Undo time.
+  const closeRows = (where: string, ...binds: SQLQueryBindings[]): CloseRow[] => db.query<CloseRow, SQLQueryBindings[]>(`SELECT h.id, h.task_id AS taskId, t.title, h.ref, h.old,
+      (SELECT MIN(at) FROM task_history WHERE task_id = h.task_id AND ref = h.ref) AS at,
       (SELECT MAX(id) FROM task_history WHERE task_id = h.task_id AND kind = 'status') AS latest
     FROM task_history h JOIN tasks t ON t.id = h.task_id WHERE h.kind = 'status' AND ${where} ORDER BY h.at DESC, h.id`).all(...binds);
 
   function closed(): NeedsView["closed"] {
-    const rows = closeRows(`h.at >= ? AND h.ref LIKE '${AUTO}%'`, s.now() - FINISH_UNDO_MS).filter((r) => r.latest === r.id);
+    const since = s.now() - FINISH_UNDO_MS;
+    const rows = closeRows(`h.at >= ? AND h.ref LIKE '${AUTO}%'`, since).filter((r) => r.latest === r.id && r.at >= since);
     return [...Map.groupBy(rows, (r) => r.ref)].map(([ref, of]) => ({ batch: ref.slice(AUTO.length), at: of[0]!.at, tasks: of.map((r) => ({ id: r.taskId, title: r.title })) }));
   }
 

@@ -29,6 +29,8 @@ export interface DriveTask {
   priority: number;
   updatedAt: number;
   assignee: string | null;
+  /** An owner request in review with nothing left open: the manager checks and closes it. */
+  finished?: true;
 }
 
 /** What the host knows about one manager, flattened so the rules stay pure. */
@@ -67,9 +69,9 @@ export const emptyDriveState = (): DriveState => ({ day: "", count: 0, noProgres
 
 export type DriveDecision = { wake: true; tasks: DriveTask[]; noProgress: number } | { wake: false; why: string; nextAt?: number };
 
-/** Tasks Drive may push: todo or in progress and not parked on the owner. Review, blocked and backlog never count. */
+/** Tasks Drive may push: todo, in progress or a finished request, not parked on the owner. Other review, blocked and backlog never count. */
 export const drivable = (tasks: readonly DriveTask[]): DriveTask[] =>
-  tasks.filter((t) => (t.status === "todo" || t.status === "in_progress") && t.assignee !== OWNER_ASSIGNEE);
+  tasks.filter((t) => (t.status === "todo" || t.status === "in_progress" || t.finished) && t.assignee !== OWNER_ASSIGNEE);
 
 /** A string that changes when a drivable task is added, removed, moves status or is touched. */
 export const taskSig = (tasks: readonly DriveTask[]): string => tasks.map((t) => `${t.id}:${t.status}:${t.updatedAt}`).join("|");
@@ -104,10 +106,20 @@ export function driveDecision(m: DriveInput, s: DriveState, now: number): DriveD
 
 const line = (t: DriveTask) => `T-${t.id}${t.extId ? ` (#${t.extId})` : ""} ${t.title.replace(/\s+/g, " ").trim()} [${t.status === "in_progress" ? "in progress" : t.status}]`;
 
-/** The app turn: marked as the app's reminder, never an owner order. Lists the first DRIVE_TEXT_TASKS tasks, plus the message line after a message turn. */
+const listed = (tasks: readonly DriveTask[], one: (t: DriveTask) => string): string =>
+  tasks.slice(0, DRIVE_TEXT_TASKS).map(one).join("; ") + (tasks.length > DRIVE_TEXT_TASKS ? ` (+${tasks.length - DRIVE_TEXT_TASKS} more)` : "");
+
+/** The app turn: marked as the app's reminder, never an owner order. Lists the first DRIVE_TEXT_TASKS open tasks and finished requests, plus the message line after a message turn. */
 export function driveWakeText(tasks: readonly DriveTask[], afterMessage = false): string {
-  const shown = tasks.slice(0, DRIVE_TEXT_TASKS).map(line).join("; ");
-  const more = tasks.length > DRIVE_TEXT_TASKS ? ` (+${tasks.length - DRIVE_TEXT_TASKS} more)` : "";
-  return `[claude-manager] Drive (app reminder, not an owner order): your turn ended with open tasks and nothing running.${afterMessage ? ` ${MESSAGE_TURN_LINE}` : ""} Next: ${shown}${more}. `
-    + `Continue with the first that doesn't wait on the owner. If one waits on the owner: TaskUpdate it with owner "${OWNER_ASSIGNEE}" and go on. If all do, end with one line saying so.`;
+  const open = tasks.filter((t) => !t.finished);
+  const finished = tasks.filter((t) => t.finished);
+  const next = open.length
+    ? ` Next: ${listed(open, line)}. Continue with the first that doesn't wait on the owner. If one waits on the owner: TaskUpdate it with owner "${OWNER_ASSIGNEE}" `
+      + `(a task TaskUpdate doesn't know: owner_question with task T-n) and go on. If all do, end with one line saying so.`
+    : "";
+  const close = finished.length
+    ? ` Finished but not closed: ${listed(finished, (t) => `T-${t.id} ${t.title.replace(/\s+/g, " ").trim()}`)}. Check the result yourself, then close it with tasks_close (evidence and one-sentence result). `
+      + `Only if nobody but the owner can judge it: owner_question with ${finished.length === 1 ? `task ${finished[0]!.id}` : "that task's number"}.`
+    : "";
+  return `[claude-manager] Drive (app reminder, not an owner order): your turn ended with open tasks and nothing running.${afterMessage ? ` ${MESSAGE_TURN_LINE}` : ""}${next}${close}`;
 }
