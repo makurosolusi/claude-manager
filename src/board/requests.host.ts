@@ -5,11 +5,12 @@ import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
+import { detailProofs } from "../proofs/proofs.store.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
 import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
-import { getTask, listHistory, movedTimes } from "../tasks/tasks.store.ts";
+import { getTask, listHistory, movedTimes, subtasksOf } from "../tasks/tasks.store.ts";
 import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
 import { buildJourney, fateOf, plain, viewOf } from "./journey.build.ts";
 import { requestReader, type JourneyChat } from "./journey.host.ts";
@@ -291,5 +292,6 @@ export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: nu
   // The row too, for a page that does not have it in any list (a marker in an old chat).
   const row = rowsOf(db, once(chatOf), now)({ kind: "task", id: task.id, at: said[0]?.at ?? task.createdAt, said: said.at(-1)?.at, project: task.project });
   withPictures(db, [row]);
-  return { journey, messages, row, ...(decisions.length ? { decisions } : {}), ...resultOf(task) };
+  const family = [task, ...subtasksOf(db, task.id)].map((t) => ({ id: t.id, title: plain(t.title) }));
+  return { journey, messages, row, ...(decisions.length ? { decisions } : {}), ...resultOf(task), ...detailProofs(db, family) };
 }
