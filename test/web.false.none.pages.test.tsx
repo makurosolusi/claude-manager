@@ -11,6 +11,11 @@ import type { ParkedStep, RequestRow } from "../src/tasks/requests.types.ts";
 import { CentralProjects } from "../src/web/components/central.projects.tsx";
 import { InboxList } from "../src/web/components/inbox.list.tsx";
 import { OverviewTable } from "../src/web/components/work.overview.page.tsx";
+import { OverviewError } from "../src/web/components/overview.error.tsx";
+import type { InboxLoad } from "../src/web/lib/inbox.conversations.ts";
+import { ManagersApiError } from "../src/web/lib/managers.client.ts";
+import type { PeersOverview } from "../src/web/lib/peers.client.ts";
+import { loadError, NothingChosen } from "../src/web/pages/inbox.page.tsx";
 import type { OverviewRow } from "../src/web/lib/work.overview.ts";
 import { comingMeta, comingOf } from "../src/web/components/workspace.dock.coming.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
@@ -83,6 +88,41 @@ test("Inbox list: beside a failed read an empty list is not checked, not empty",
   expect(list(true)).toContain("Not checked yet");
   expect(list(true)).not.toContain("No conversations yet");
   expect(list(false)).toContain("No conversations yet");
+});
+
+test("Inbox pane: a partly failed read is not checked, never all clear or no people", () => {
+  const data = (failed: string[]): InboxLoad => ({ conversations: [], waiting: 0, refused: false, failed });
+  const peers = { contacts: [] } as unknown as PeersOverview;
+  for (const out of [
+    renderToStaticMarkup(<NothingChosen data={data(["Telegram"])} peers={peers} show="all" />),
+    renderToStaticMarkup(<NothingChosen data={data([])} peers={peers} show="all" unread />),
+  ]) {
+    expect(out).toContain("Not checked yet");
+    expect(out).toContain("could not be read");
+    expect(out).not.toContain("Nothing needs you");
+    expect(out).not.toContain("No people yet");
+  }
+});
+
+test("Inbox error line: plain words in front, the raw text kept, a server sentence shown", () => {
+  const away = loadError(new TypeError("Failed to fetch"));
+  expect(away).toEqual({ text: "Couldn't load the inbox. The app is not answering; it tries again by itself.", raw: "Failed to fetch" });
+  expect(loadError(new TypeError("x is undefined"))).toEqual({ text: "Couldn't load the inbox. Something went wrong.", raw: "x is undefined" });
+  expect(loadError(new ManagersApiError("GET", "/api/x", 409, "The list changed")).text).toBe("Couldn't load the inbox. The list changed. Try again.");
+});
+
+test("overview error: plain words in both languages, the raw message only in the tooltip", () => {
+  const show = (message: string) => renderToStaticMarkup(<OverviewError message={message} onRetry={() => {}} />);
+  const away = show("GET /api/overview failed: network error (Failed to fetch)");
+  expect(away).toContain('title="GET /api/overview failed: network error (Failed to fetch)"');
+  expect(away).toContain(">The app is not answering; it tries again by itself.<");
+  expect(show("GET /api/overview failed (500): boom")).toContain(">Something went wrong.<");
+  expect(show("This page is open only on your computer")).toContain(">This page is open only on your computer<");
+  setCurrentLang("id");
+  const id = show("GET /api/overview failed (502): Bad Gateway");
+  expect(id).toContain("Tidak bisa memuat ringkasan.");
+  expect(id).toContain("Aplikasi tidak menjawab");
+  expect(id).toContain("Coba lagi");
 });
 
 test("work overview: Not checked yet stays on one line, and the Machine column is reserved", () => {
