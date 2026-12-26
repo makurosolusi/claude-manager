@@ -4,7 +4,7 @@ import { slimLabel } from "@/components/activity.team.compact.tsx";
 import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { UndoDeleteToast } from "@/components/chat.attachments.delete.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
-import { TurnErrorLine } from "@/components/turn.error.line.tsx";
+import { errorPassed, TurnErrorLine } from "@/components/turn.error.line.tsx";
 import { WorkBoard } from "@/components/work.board.tsx";
 import { ActiveBody } from "@/components/workspace.active.body.tsx";
 import { AddressCard } from "@/components/workspace.address.card.tsx";
@@ -88,7 +88,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
         {/* Always mounted: whatever comes or goes above the chat, the text being read keeps its place. */}
         <div ref={scroll.aboveRef}>
-          <Appear>{m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
+          <Appear>{m.lastError && !errorPassed(m) && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
           <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
           <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
             {locator.note && <span>{locator.note}</span>}

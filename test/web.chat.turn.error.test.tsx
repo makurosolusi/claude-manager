@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TurnError } from "../src/host/host.types.ts";
-import { TurnErrorLine } from "../src/web/components/turn.error.line.tsx";
+import { systemRows } from "../src/web/components/manager.session.model.tsx";
+import { errorPassed, TurnErrorLine } from "../src/web/components/turn.error.line.tsx";
 import { errorLine, managerStatus } from "../src/web/lib/managers.status.ts";
 
 // The chat's line for a failed turn: cause, next step, the retry's outcome, and a Details toggle with the raw text to copy.
@@ -50,6 +51,19 @@ describe("TurnErrorLine", () => {
     expect(renderToStaticMarkup(<TurnErrorLine error={err({ raw: undefined })} />)).not.toContain("<details");
     expect(renderToStaticMarkup(<TurnErrorLine error={err({ retrying: true })} />)).toContain("Switching connection…");
   });
+});
+
+test("a chat stopped by an error keeps the line on top; running again it leaves, and the history keeps the restart", () => {
+  const lastError = err({ class: "exit", next: "owner" });
+  const exit = { code: 70, signal: null, reason: "crash-unsafe" as const, at: AT, stderrTail: "" };
+  expect(errorPassed({ lastError, exit, status: "exited" })).toBe(false);
+  expect(errorPassed({ lastError, exit: null, status: "waiting" })).toBe(true);
+  // A failed turn of a child that lives on stays until the next turn runs; a resend keeps its own line.
+  expect(errorPassed({ lastError: err({ next: "owner" }), exit: null, status: "waiting" })).toBe(false);
+  expect(errorPassed({ lastError: err({ next: "owner" }), exit: null, status: "working" })).toBe(true);
+  expect(errorPassed({ lastError: err({ retry: { at: AT, outcome: "running" } }), exit: null, status: "working" })).toBe(false);
+  const rows = systemRows({ restarts: [AT], exit: null }, 3, [], Date.parse(AT));
+  expect(rows).toEqual([{ key: `restart:${AT}`, text: "Restarted after crash · 1/3", at: AT }]);
 });
 
 test("an ignorable failure does not make the manager look stuck", () => {

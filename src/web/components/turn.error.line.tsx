@@ -36,6 +36,17 @@ function CopyRaw({ text }: { text: string }) {
 }
 
 /**
+ * The chat runs again after that failure, so its line leaves the top; the history keeps the restart row and the crash note.
+ * The record holds `lastError` until a turn ends well, which a resume alone never does: `exit` cleared says a child is back.
+ * A died child's failure (exit, stream) is past once one is; any other once a turn runs. A resend or switch keeps its line.
+ */
+export function errorPassed(m: Pick<ManagerRecord, "lastError" | "exit" | "status">): boolean {
+  const e = m.lastError;
+  if (!e || m.exit || e.retrying || e.retry?.outcome === "running") return false;
+  return e.class === "exit" || e.class === "stream" || m.status === "working" || m.status === "starting";
+}
+
+/**
  * The chat's line for a failed last turn: the cause and what happens next (red when the owner has to act, muted when it
  * is ignorable or the automatic retry runs or went through), and a Details toggle with the raw, redacted error to copy.
  * It names the connection the turn failed on (`error.conn`), unless its words already do, or none when that was not

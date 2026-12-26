@@ -31,7 +31,7 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
   if (!questions.length) return <p className="text-sm text-muted-foreground">{t.unshown}</p>;
   return (
     // Laid out by its own width: this form also sits in narrow columns of a wide window.
-    <form className="@container flex min-w-0 flex-col gap-4"onSubmit={(e) => { e.preventDefault(); if (complete && !busy) submit(); }}>
+    <form className="@container flex min-w-0 flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (complete && !busy) submit(); }}>
       {questions.map((q, i) => (
         <fieldset key={q.question} className="flex min-w-0 flex-col gap-2">
           {/* A legend takes no part in the fieldset's flex gap. */}
