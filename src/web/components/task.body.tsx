@@ -236,7 +236,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
         <section aria-label={say.evidence} className="flex flex-col gap-2">
           <h3 className={H}>{say.evidence}</h3>
           {d.evidence.map((e) => (
-            <div key={e.rid} className="rounded-md border p-2">
+            <div key={e.rid} className="rounded-md bg-foreground/[0.04] p-2">
               <div className="flex flex-wrap items-center gap-1"><ToneBadge tone={e.need === "none" ? "success" : "warning"}>{e.label}</ToneBadge>{e.resolved && <span className="text-xs text-muted-foreground">{say.resolved(e.resolved.how)}</span>}</div>
               {e.commits.length > 0 && <p className="mt-1 text-xs break-all text-muted-foreground">{say.commits(e.commits.map((x) => x.slice(0, 8)).join(", "))}</p>}
               {e.files.length > 0 && <p className="text-xs break-all text-muted-foreground">{say.files(e.files.length, e.files.slice(0, 5).join(", "))}</p>}

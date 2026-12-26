@@ -123,7 +123,7 @@ export function FolderBrowser({ start, onState, label }: Props) {
                 className={cn("flex min-h-11 cursor-default items-center gap-2 rounded px-2 text-sm select-none sm:min-h-8", i === active ? "bg-accent text-accent-foreground ring-1 ring-ring/40 ring-inset" : "hover:bg-surface-hover", e.hidden && "text-muted-foreground")}>
                 {e.git ? <FolderGit2 aria-hidden className="size-4 flex-none text-primary" /> : <Folder aria-hidden className="size-4 flex-none text-muted-foreground" />}
                 <span className="min-w-0 flex-1 truncate">{e.name}</span>
-                {e.git && <span className="rounded border px-1.5 text-[11px] text-muted-foreground">git</span>}
+                {e.git && <span className="rounded bg-foreground/[0.06] px-1.5 text-[11px] text-muted-foreground">git</span>}
                 <ChevronRight aria-hidden className="size-4 flex-none text-muted-foreground" />
               </div>
             ))}

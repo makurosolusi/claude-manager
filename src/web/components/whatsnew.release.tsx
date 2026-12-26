@@ -55,7 +55,7 @@ export function WhatsnewRelease({ release, open, seen, flat }: { release: Releas
   const t = SAY();
   const category = CATEGORY_LABEL();
   return (
-    <details open={open} className="group rounded-xl border bg-card" data-release={release.version ?? "unreleased"}>
+    <details open={open} className="group rounded-xl bg-card" data-release={release.version ?? "unreleased"}>
       <summary className="flex min-h-11 cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 rounded-xl px-4 py-2 outline-hidden select-none hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
         <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none" />
         <h2 className="font-mono text-sm font-semibold">{label}</h2>

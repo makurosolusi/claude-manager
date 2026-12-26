@@ -84,7 +84,7 @@ function Overview({ manager: m, view }: Pick<SectionsProps, "manager" | "view">)
         <a href={hashHref(`/agents/${encodeURIComponent(m.agent)}`)} className={LINK}>{h.profile(face.nickname)}</a>
         <Button size="sm" variant="outline" onClick={() => void copy()} className={TOUCH}><Copy aria-hidden /> {copied === "yes" ? t.copied : t.copy}</Button>
       </div>
-      {copied === "failed" && <><p role="alert" className="text-xs text-tone-danger-fg">{t.copyFailed}</p><pre className="overflow-x-auto rounded-md border bg-muted px-3 py-2 font-mono text-xs select-all">{command}</pre></>}
+      {copied === "failed" && <><p role="alert" className="text-xs text-tone-danger-fg">{t.copyFailed}</p><pre className="overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs select-all">{command}</pre></>}
     </Section>
   );
 }

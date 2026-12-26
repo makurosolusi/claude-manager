@@ -63,9 +63,17 @@ const SAY = words(
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - ELLIPSIS.length)}${ELLIPSIS}` : text);
 const lowerFirst = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
 
-/** Splits host+path (or a full URL) into host, port and path; the scheme, query and fragment are dropped. */
+/** A text without the sign-in of any address in it ("https://user:password@site/" reads "https://site/"); a mail address stays. */
+function withoutSignIn(text: string): string {
+  return text
+    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/?#]*@/gi, "$1")
+    // Without a scheme, or with a "/", "?" or "#" in the password. "site:8080/@name" is a port and a path, not a sign-in.
+    .replace(/[^\s/:@[\]'"(]+:(?!\/\/|\d+(?:[/?#\s]|$))[^\s@]*@(?:[^\s@/?#]*@)*/g, "");
+}
+
+/** Splits host+path (or a full URL) into host, port and path; the scheme, sign-in, query and fragment are dropped. */
 function partsOf(target: string): { host: string; port: string; path: string } {
-  const bare = target.replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/[?#].*$/, "");
+  const bare = withoutSignIn(target).replace(/^[a-z][a-z0-9+.-]*:\/\//i, "").replace(/[?#].*$/, "").replace(/^[^/]*@/, "");
   const slash = bare.indexOf("/");
   const hostPort = slash < 0 ? bare : bare.slice(0, slash);
   const path = slash < 0 ? "" : bare.slice(slash).replace(/\/$/, "");
@@ -90,7 +98,7 @@ export function failureText(r: Pick<LedgerRow, "result" | "reason" | "timeoutMs"
   if (r.result === "denied") {
     if (reason === "paused") return t.held;
     if (reason === "loop") return t.looped;
-    return t.refused(reason);
+    return t.refused(withoutSignIn(reason));
   }
   if (reason === "timeout") return t.timedOut(r.timeoutMs ? Math.round(r.timeoutMs / MS_PER_S) : 0);
   if (reason === "page-closed") return t.pageClosed;
@@ -116,7 +124,7 @@ function waitedFor(arg: string): string {
 /** What the step did, in a sentence ("Opened example.com", "Clicked 'Sign in'"), without how it ended. */
 function actionText(r: Pick<LedgerRow, "verb" | "arg" | "target" | "to" | "reason">): string {
   const t = SAY();
-  const arg = r.arg?.trim() ?? "";
+  const arg = withoutSignIn(r.arg?.trim() ?? "");
   if (NAV_VERBS.has(r.verb)) return t.opened(placeLabel(r.to || r.target));
   if (r.verb === "close") return (t.close as Record<string, string>)[r.reason ?? ""] ?? t.closed;
   if (r.verb === "wait") return `${t.waited}${arg ? waitedFor(arg) : ""}`;

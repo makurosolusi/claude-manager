@@ -66,7 +66,7 @@ export function SleepPanel({ state, asleep, blockedBy, now = new Date() }: Props
       {asleep && <Details sleep={sleep!} now={now} />}
       {over && <p className="mt-1 text-muted-foreground">{t.stillNo}</p>}
       {!asleep && !over && <p className="mt-1 text-muted-foreground">{t.keep}</p>}
-      {blockedBy && <p role="note" className="mt-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5 text-xs text-tone-warning-fg">{blockedBy}</p>}
+      {blockedBy && <p role="note" className="mt-2 rounded-md bg-tone-warning-bg px-2 py-1.5 text-xs text-tone-warning-fg">{blockedBy}</p>}
       {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
       {asleep && <Asleep state={state} off={off} run={run} />}
       {over && <Over state={state} off={off} run={run} />}

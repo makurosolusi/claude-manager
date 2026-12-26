@@ -76,7 +76,7 @@ export function UpdateProgress({ run }: { run: UpdateRunState }) {
   const pct = percent(run);
   const t = SAY();
   return (
-    <div className="flex flex-col gap-1.5 rounded-md border border-border bg-card px-3 py-2 text-xs">
+    <div className="flex flex-col gap-1.5 rounded-md bg-foreground/[0.04] px-3 py-2 text-xs">
       <p className="font-medium text-foreground">{run.to ? t.updatingTo(run.to) : t.updating}</p>
       <div
         role="progressbar" aria-label={t.progress} aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct ?? undefined}

@@ -31,7 +31,7 @@ const LOOK: Record<ProjectState, Pick<RowStatus, "key" | "tone">> = {
   idle: { key: "idle", tone: "success" }, off: { key: "stopped", tone: "neutral" },
 };
 
-const ROW = "flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md border border-transparent px-2 py-1.5 text-left sm:min-h-10";
+const ROW = "flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-2 py-1.5 text-left sm:min-h-10";
 
 interface Props {
   projects: readonly CentralProject[];

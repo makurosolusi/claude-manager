@@ -36,7 +36,7 @@ export function CentralHandoffs({ handoffs, onNavigate }: { handoffs: readonly C
   return (
     <section aria-label={t.handed} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.handed}</h2>
-      <ul className="flex min-w-0 flex-col divide-y">
+      <ul className="flex min-w-0 flex-col gap-1">
         {visible.map((h) => (
           <li key={h.id} className="min-w-0">
             <a href={hashHref("/workspace", { chat: h.managerId })} onClick={onNavigate} className="flex min-h-11 min-w-0 flex-col items-start gap-1 rounded-md px-2 py-2 focus-ring hover:bg-surface-hover">

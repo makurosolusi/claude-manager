@@ -51,7 +51,7 @@ import { useSilentCheck } from "@/lib/workspace.silent.ts";
 import { teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
 import { activityOf, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
 import { useUnsent, type Unsent } from "@/lib/workspace.unsent.ts";
-import { findWorker, mergeWorkers, useSessionWorkers } from "@/lib/workspace.workers.ts";
+import { findWorker, useChatWorkers } from "@/lib/workspace.workers.ts";
 
 // What the page of one live chat knows and remembers. The conversation (workspace.active.body.tsx) and everything over and with the message
 // box (workspace.active.foot.tsx) are drawn from it.
@@ -84,12 +84,8 @@ function useModePick(id: string, current: string | null | undefined) {
 /** Everything read and kept for one chat: its session, its message box, its scroll, its dock and its team. */
 export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev }: Input) {
   const raw = useManagerSession(id);
-  // Without a child of its own the host lists none of the session's workers (they may run in a terminal that resumed
-  // it): the session's own files (heartbeats + subagents/) are the source, as in the terminal view.
-  // Rows held from before say nothing about a child: not until the chat is read.
-  const sid = raw.manager && !raw.view.kept && raw.manager.pid === null ? raw.manager.sessionId ?? raw.manager.id : undefined;
-  const files = useSessionWorkers(sid, filesRev);
-  const s = files.length ? { ...raw, view: { ...raw.view, workerViews: mergeWorkers(raw.view.workerViews, files) } } : raw;
+  const { workers, files, sid } = useChatWorkers(id, raw, filesRev);
+  const s = workers === raw.view.workerViews ? raw : { ...raw, view: { ...raw.view, workerViews: workers } };
   const act = useSessionActions(id);
   useHoldChat(id, raw.view, act.earlier.items);
   const smart = useSessionSmart(id);
@@ -116,7 +112,7 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const host = useHostState();
   const runsOut = useRunsOut(s.view.chat.rateLimit, s.view.chat.turn === "running" || workingNow(s.view.workerViews).length > 0, useNow());
   // Only helpers the host runs: those of a session a terminal holds cannot be asked or stopped from here.
-  const hosted = files.length ? null : s.view.workerViews;
+  const hosted = files.length ? null : raw.view.workerViews;
   useSilentCheck(id, hosted, s.setWorkers);
   const { scroll, standing, answer, newAt } = useAnswerScroll(id, s.view.chat, act.earlier.items);
   useChatKeys(scroll);

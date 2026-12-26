@@ -43,7 +43,7 @@ function AnalyticsDrawer({ a, open, onClose }: { a: TaskAnalytics; open: boolean
   return (
     <SidePanel open={open} onClose={onClose} title={say.window(ANALYTICS_DAYS)} description={say.described}>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-3 sm:px-6">
-        <div role="tablist" aria-label={say.analytics}className="inline-flex self-start overflow-hidden rounded-md border">
+        <div role="tablist" aria-label={say.analytics}className="inline-flex self-start overflow-hidden rounded-md bg-foreground/[0.04]">
           {TABS.map((t) => (
             <button key={t} type="button" role="tab" id={`tab-${t}`} aria-selected={tab === t} aria-controls={`panel-${t}`} onClick={() => setTab(t)}
               className={cn("h-9 px-3 text-sm max-sm:min-h-11", tab === t ? cn(SELECTED_FILL, "font-medium") : "text-muted-foreground hover:bg-accent")}>{say.tab[t]}</button>
@@ -74,7 +74,7 @@ export function AnalyticsSummaryLine({ a, onDetails, links }: { a: TaskAnalytics
   ];
   const linkCls = "inline-flex items-center text-muted-foreground tabular-nums underline-offset-2 hover:text-foreground hover:underline focus-ring max-sm:min-h-11";
   return (
-    <div role="group" aria-label={t.analytics}className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border px-3 py-1.5 text-xs">
+    <div role="group" aria-label={t.analytics}className="flex min-h-9 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-foreground/[0.04] px-3 py-1.5 text-xs">
       <ChartColumn aria-hidden className="size-3.5 text-muted-foreground" />
       <span className="font-semibold">{t.window(ANALYTICS_DAYS)}</span>
       {parts.map((p) => p.href ? <a key={p.text} href={p.href} aria-label={p.label} className={linkCls}>{p.text}</a>

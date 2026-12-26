@@ -64,7 +64,7 @@ const SAY = words(
 export function WorkerStep({ s, hide, failed = false }: { s: SubagentStep; hide?: boolean; failed?: boolean }) {
   if (s.kind === "text") return <li className="text-sm [&_*]:text-sm"><Prose text={taskText(s.text, hide)} /></li>;
   return (
-    <li className="flex min-w-0 flex-col gap-0.5 rounded-md border bg-muted/40 px-2 py-1.5 text-xs">
+    <li className="flex min-w-0 flex-col gap-0.5 rounded-md bg-foreground/[0.04] px-2 py-1.5 text-xs">
       <span className="truncate"><span className="font-medium">{s.name}</span> <span className="text-muted-foreground">{taskText(s.input, hide)}</span></span>
       {s.isError && <span className={failed ? "text-tone-danger-fg" : "text-muted-foreground"}>{failed ? SAY().failed : noteReason({ name: s.name, preview: s.result })}</span>}
       {s.result !== undefined && <span className={`line-clamp-4 break-words whitespace-pre-wrap ${s.isError && failed ? "text-tone-danger-fg" : "text-muted-foreground"}`}>{s.result ? taskText(s.result, hide) : SAY().noOutput}</span>}

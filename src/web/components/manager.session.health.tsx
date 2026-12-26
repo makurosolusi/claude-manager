@@ -123,7 +123,7 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose, inStack
   return (
     <ul aria-label={t.region} className={cn("flex flex-col gap-1.5", !inStack && "border-b px-3 py-2 sm:px-4")}>
       {done && (
-        <li role="status" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[done.ok ? "success" : "danger"].badge)}>
+        <li role="status" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-3 py-1.5 text-sm", TONE_CLASSES[done.ok ? "success" : "danger"].badge)}>
           {done.ok ? <CircleCheck aria-hidden className="size-4 shrink-0" /> : <CircleAlert aria-hidden className="size-4 shrink-0" />}
           <span className={MESSAGE}>{done.message}{done.binary && <> <code className="font-mono text-xs">{done.binary}</code></>}</span>
           <Button size="sm" variant="ghost" onClick={() => setUpdate(null)} className="max-sm:min-h-11">{t.dismiss}</Button>
@@ -134,7 +134,7 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose, inStack
         const { text, action } = sayWarning(h);
         const closable = onClose && isClosable(h);
         return (
-          <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge, closable && "max-sm:relative max-sm:pr-12")}>
+          <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge, closable && "max-sm:relative max-sm:pr-12")}>
             <s.icon aria-hidden className="size-4 shrink-0" />
             <span className={MESSAGE}>{text}</span>
             {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly

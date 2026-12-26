@@ -156,7 +156,7 @@ export function TodayView({ items, onRetry, onNavigate, list }: ViewProps) {
   // One element by its key wherever it stands: what was just answered keeps its Undo when the count drops to zero.
   const slot = <div key="list" id={CENTRAL_NEEDS_ID} tabIndex={-1} className="min-w-0 empty:hidden">{list}</div>;
   return (
-    <section aria-label={t.today} className="flex min-w-0 flex-col gap-2 rounded-md border bg-card p-3">
+    <section aria-label={t.today} className="flex min-w-0 flex-col gap-2 rounded-md bg-card p-3">
       <h2 key="title" className="text-sm font-semibold">{t.today}</h2>
       {waits ? [head, slot, rest] : [head, rest, slot]}
       {!all && items.length > SHOWN && <Button key="more" type="button" size="sm" variant="ghost" aria-expanded={false} className={cn("self-start", ACTION)} onClick={() => setAll(true)}>{t.more(items.length - SHOWN)}</Button>}

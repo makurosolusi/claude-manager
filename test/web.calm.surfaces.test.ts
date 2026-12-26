@@ -43,17 +43,15 @@ const BOX_FRAME = (line: string): boolean =>
 const FRAMED = `
 bots/bot.gallery.tsx activity.digest.tsx agentfile.body.tsx
 answers.log.tsx bgshell.drawer.tsx brain.global.tsx brain.history.tsx brain.item.tsx brain.note.row.tsx
-brain.sections.tsx budget.panel.tsx central.handoffs.tsx central.news.tsx central.projects.tsx central.today.tsx chat.attachments.delete.tsx
-chat.attachments.select.tsx chat.bubble.tsx chat.images.tsx chat.log.tsx chat.preview.tsx claude.connection.tsx
+brain.sections.tsx budget.panel.tsx chat.attachments.select.tsx claude.connection.tsx
 claude.connections.backups.tsx claude.connections.history.tsx claude.hooks.group.tsx claude.list.tsx claude.marketplaces.tsx claude.mcp.tsx claude.md.card.tsx claude.md.preview.tsx
 claude.md.tab.tsx claude.memory.tsx claude.plugins.tsx claude.setting.chips.tsx claude.settings.group.tsx claude.settings.raw.tsx claude.statusline.tsx claude.version.card.tsx
 column.menu.tsx command.palette.body.tsx command.palette.tsx companion.layer.tsx companion.menu.tsx conversation.button.tsx devices.dialog.tsx devices.pair.tsx
 division.look.tsx
 drive.layer.tsx drive.pointer.tsx feedback.inbox.tsx files.info.panel.tsx
-files.toolbar.tsx gantt.frame.tsx gantt.history.tsx handoff.menu.tsx install.app.tsx journey.timeline.days.tsx journey.timeline.view.tsx
+files.toolbar.tsx gantt.frame.tsx gantt.history.tsx handoff.menu.tsx install.app.tsx journey.timeline.view.tsx
 manager.avatar.tsx
-manager.exists.dialog.tsx manager.session.division.tsx manager.session.health.tsx manager.session.states.tsx manager.session.worker.list.tsx
-manager.session.workers.tsx manager.timeline.tsx managers.failure.tsx managers.list.tsx managers.others.tsx managers.profile.tsx managers.sections.tsx
+manager.exists.dialog.tsx manager.timeline.tsx managers.failure.tsx managers.list.tsx managers.others.tsx managers.profile.tsx managers.sections.tsx
 managers.states.tsx managers.unified.cells.tsx managers.view.tsx market.actions.tsx market.add.dialog.tsx market.browse.tsx market.card.tsx market.code.consent.tsx market.detail.tsx
 market.hire.dialog.tsx market.installed.tab.tsx market.markets.tab.tsx market.pack.detail.tsx market.pack.plan.tsx market.packs.tab.tsx market.publish.review.tsx market.welcome.tsx
 memory.detail.tsx memory.note.tsx memory.sections.tsx memory.worktrees.tsx
@@ -62,20 +60,18 @@ people.menu.tsx pointing.chip.tsx policy.authority.overlays.tsx policy.request.c
 policy.sleep.status.tsx preset.cards.tsx preset.editor.tsx privacy.control.tsx
 protection.cells.tsx range.picker.tsx readonly.chip.tsx recording.panel.tsx
 recording.wave.tsx remote.add.wizard.tsx
-remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.tsx remotes.empty.tsx requests.screen.tsx roles.view.switch.tsx screenshot.editor.tsx
+remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.tsx remotes.empty.tsx roles.view.switch.tsx screenshot.editor.tsx
 service.card.tsx session.archive.bar.tsx session.panels.tsx session.row.tsx session.side.panel.tsx session.side.sections.tsx session.tabs.tsx sessions.summary.strip.tsx
-settings.bind.open.tsx settings.feedback.tsx settings.generic.tsx settings.messages.tsx settings.models.tsx settings.sections.tsx shell.chip.tsx shell.ended.tsx shell.status.tsx
-shell.system.tsx shortcuts.sheet.tsx sleep.panel.tsx speech.gallery.tsx speech.order.tsx speech.player.tsx speech.providers.tsx
+settings.bind.open.tsx settings.feedback.tsx settings.generic.tsx settings.messages.tsx settings.models.tsx settings.sections.tsx
+shortcuts.sheet.tsx speech.gallery.tsx speech.order.tsx speech.player.tsx speech.providers.tsx
 speech.realtime.try.tsx speech.role.tsx speech.try.tsx speech.usage.tsx speech.voice.card.tsx speech.voice.hero.tsx
-subtitle.bar.tsx task.body.tsx tasks.analytics.tsx tasks.attention.tsx tasks.board.tsx tasks.list.tsx tasks.toolbar.tsx telegram.bubble.tsx
+subtitle.bar.tsx telegram.bubble.tsx
 telegram.pair.tsx telegram.prefs.tsx telegram.qr.tsx telegram.remotes.tsx telegram.steps.tsx telegram.wizard.tsx theme.toggle.tsx tier.card.tsx tier.editor.tsx timeline.view.tsx
-tools.chips.tsx tools.detail.tsx tools.list.tsx tools.toolbox.tsx turn.error.line.tsx ui/card.tsx ui/fold.tsx ui/input.tsx ui/switch.tsx update.card.tsx
-usage.answer.tsx video.widget.tsx view.age.tsx voice.abilities.tsx voice.button.tsx voice.cues.tsx voice.status.tsx voice.step.tsx whatsnew.item.tsx whatsnew.release.tsx
-work.board.tsx work.card.tsx work.panel.tsx workspace.activity.tsx workspace.attach.chips.tsx workspace.board.picker.tsx
-workspace.board.tsx workspace.changes.tsx workspace.chat.details.sections.tsx workspace.delegation.tsx workspace.folder.browser.tsx
-workspace.ideas.tsx workspace.journey.details.tsx workspace.journey.tsx workspace.mention.chips.tsx workspace.plan.tsx
-workspace.projects.menus.tsx workspace.recents.parts.tsx workspace.reopen.tsx workspace.side.question.tsx
-workspace.states.tsx workspace.toast.tsx workspace.tray.tsx workspace.tree.create.tsx workspace.worker.panel.tsx workspace.worker.relay.tsx
+tools.chips.tsx tools.detail.tsx tools.list.tsx tools.toolbox.tsx ui/card.tsx ui/fold.tsx ui/input.tsx ui/switch.tsx
+video.widget.tsx view.age.tsx voice.abilities.tsx voice.button.tsx voice.cues.tsx voice.status.tsx voice.step.tsx
+workspace.board.picker.tsx workspace.board.tsx
+workspace.projects.menus.tsx workspace.recents.parts.tsx workspace.reopen.tsx
+workspace.tree.create.tsx workspace.worker.relay.tsx
 pages/agent-detail.page.tsx pages/brain.page.tsx pages/browser.page.tsx pages/divisions.page.tsx pages/memory.page.tsx pages/policy.page.tsx pages/reminders.page.tsx
 pages/session-detail.page.tsx
 `.trim().split(/\s+/).map((f) => (/^(?:bots|pages)\//.test(f) ? f : `components/${f}`));

@@ -112,7 +112,7 @@ export function LiveWorkers({ managerId, workers, readOnly, onWorkers, onMessage
         </div>
       )}
       {head && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{head}</p>}
-      <ul ref={box} className="flex flex-col divide-y">
+      <ul ref={box} className="flex flex-col gap-1">
         {paged.visible.map((w) => <WorkerRow key={w.taskId} worker={w} readOnly={readOnly} busy={busy} note={notes[w.taskId]} onAct={(verb, force) => act(w.taskId, verb, force)} onMessage={onMessage && (() => onMessage(w))} />)}
       </ul>
       <Pager {...paged.pager} label={SAY().helpers} className="px-4 py-1" />

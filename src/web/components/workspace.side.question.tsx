@@ -22,7 +22,7 @@ export function SideQuestion({ aside: a, onClose, onRetry }: { aside: Aside; onC
   }, []);
   const t = SAY();
   return (
-    <section aria-label={t.region}className="flex flex-col gap-2 rounded-xl border border-dashed bg-card px-3 py-2 text-sm">
+    <section aria-label={t.region}className="flex flex-col gap-2 rounded-xl bg-foreground/[0.04] px-3 py-2 text-sm">
       <header className="flex items-center gap-2 text-xs text-muted-foreground">
         <MessageCircleQuestion aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 flex-1">{t.note}{a.costUsd !== undefined && t.cost(fmtUsd(a.costUsd))}</span>
