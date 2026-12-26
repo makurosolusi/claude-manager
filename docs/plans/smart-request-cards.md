@@ -73,6 +73,8 @@ Sections, each only when it has rows, in this order:
 6. **Put off**: soonest date first, kept ones last. Folded.
 7. **Finished**: newest closed first, under their day. In the card the first page only shows it when nothing above fills the page.
 
+**Newest first (T-1766, 2026-12-26).** The owner: "di widgetcard permintaan terbaruku tidak pernah tampil padahal aku banyak meminta (ini bug serius) harusnya ada system yang mengupdatenya". The order above filled the card's five rows with old "Needs you" and "Left lying" rows, so what he had just asked stood on page two or later. Section 0, **Newest**, now stands above the others: the three requests he wrote about last (asked, or added to by a later message), whatever their state, newest first, each saying its state as always. A row stands once: in Newest or in its own section. A pressed filter shows only that state, without Newest. A message shows as soon as it is sent, not at the next poll; while he points at the list, a button "1 new request" brings it in instead of holding it back silently.
+
 Five rows a page as now (T-1500); a section heading repeats on the next page. What he reads or types in does not jump (`useStill` stays).
 
 A small switch **Smart | By date** keeps the grouping he asked for in T-1275; the choice is remembered. By date uses the same rows.
