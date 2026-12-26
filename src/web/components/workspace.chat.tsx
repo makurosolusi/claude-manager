@@ -32,6 +32,7 @@ import { answerParts, earlierParts } from "@/lib/answer.shape.ts";
 import { asks, repliedTopic, tasksSaid, topicsOf } from "@/lib/answer.topic.ts";
 import type { Topic } from "../../board/board.types.ts";
 import { voicesOf } from "@/lib/answer.voice.ts";
+import { newestReports } from "@/lib/request.state.ts";
 import { AnsweredLine, BlockedRow, messageAnchor, settledText } from "@/components/approval.parts.tsx";
 import { isStopMark, LONG_ANSWER, lookReason, mayHaveChanged, placeAnswered, resultLine } from "@/lib/answer.facts.ts";
 import { replyEntry } from "@/lib/workspace.changes.ts";
@@ -229,6 +230,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const olderRuns = useMemo(() => toolRuns(older), [older]);
   const voices = useMemo(() => voicesOf([...older, ...chat.messages], view.footers, running), [older, chat.messages, view.footers, running]);
   const about = useMemo(() => topicsOf([...older, ...chat.messages], topics, { tools: chat.tools, voices }), [older, chat.messages, chat.tools, topics, voices]);
+  const newest = useMemo(() => newestReports(about, voices), [about, voices]);
   /** The task each reply of his is about, by message. */
   const repliedAbout = useMemo(() => new Map([...older, ...chat.messages].map((m) => [m.id, m.role === "user" ? repliedTopic(topics, m.text) : undefined])), [older, chat.messages, topics]);
   /** Whether a reply's row has nothing for the chosen task and nothing that must stay. */
@@ -387,8 +389,8 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const stamp = stampAt.get(m.id);
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const to = answersTo(m, fates);
-        const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, stamp, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
-        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), replyHead: replyButton(m, true), pictures: pictures.at.get(m.id)!, at: timeOf(m), stamp }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
+        const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, stamp, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, newest.get(m.id), m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
+        return keep(key, from, () => row(key, m.id, starts && speakerName(crew.speaker), <><AnswerBody answer={{ newest: newest.get(m.id), parts: earlierParts(m, extra, (id) => olderSteps.get(id) ?? earlierCards.get(id)), voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), replyHead: replyButton(m, true), pictures: pictures.at.get(m.id)!, at: timeOf(m), stamp }} crew={ctx} groups={view.workers} />{m.text && replyTo(m, false, linesTo(to))}</>, false, marks(m, false)));
       }).map((node, i) => <Fragment key={`t:${older[i]!.id}`}>{restartRows(older[i]!.id)}{node}</Fragment>)}
       {chat.messages.map((m) => {
         if (quiet.at.has(m.id) || quiet.skip.has(m.id)) return quietRow(m.id, m.id);
@@ -425,7 +427,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         // Everything the row below reads that can change; each line of it only for the rows it can change.
         const to = m.role === "assistant" ? answersTo(m, fates) : [];
         const from = [
-          m, at, stamp, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
+          m, at, stamp, newest.get(m.id), to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
           calls, tools, liveRuns.extra.get(m.id), live, failedId, card, closing, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
@@ -449,6 +451,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
               <SystemMessage text={m.text} role={m.role} system={m.system} at={m.at} summary={m.summary} ctx={sysCtx} />
             ) : m.role === "user" ? his(m, m.text) : (<>
               <AnswerBody crew={ctx} groups={view.workers} answer={{
+                newest: newest.get(m.id),
                 parts: answerParts(m, liveRuns.extra.get(m.id), (id) => { const call = chat.tools[id]; return call && { call, worker: view.workerViews?.find((w) => w.toolUseId === id) }; }),
                 voices: voices.get(m.id), topics: about.get(m.id)?.texts, only, replyPart: replyPart(m), replyHead: replyButton(m, true), pictures: pictures.at.get(m.id)!, thought: thoughts[m.id], failedId, live, error: m.error, answered: answeredWords(answeredAt.get(m.id)), at, stamp,
                 opens: first ? { bots, mood: moodOf(reply), plan, working, result } : undefined,

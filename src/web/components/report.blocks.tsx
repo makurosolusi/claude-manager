@@ -8,8 +8,9 @@ import { reportBlocks, type TopicPart } from "@/lib/answer.topic.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { useNow } from "@/lib/now.ts";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { cardLines } from "@/lib/request.card.ts";
-import { useRequestStates } from "@/lib/request.state.ts";
+import { shownRow, useRequestStates } from "@/lib/request.state.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
 // A report cut into one block per request (T-1850). Blocks, their heads and the panel differ by tone only.
@@ -34,11 +35,36 @@ function CardState({ card, unreadSince, hidePaths }: { card: RequestCard; unread
 function RequestState({ id, hidePaths }: { id: number; hidePaths: boolean | undefined }) {
   const states = useRequestStates();
   const card = states?.cards.find((c) => c.row.key === `T:${id}`);
-  return card ? <CardState card={card} unreadSince={states!.unreadSince} hidePaths={hidePaths} /> : null;
+  return card ? <CardState card={{ ...card, row: shownRow(card, states!.said?.get(id))! }} unreadSince={states!.unreadSince} hidePaths={hidePaths} /> : null;
 }
 
-/** The blocks of a report, what stands outside them, and the technical line at its foot. `reply`: the button of one block. */
-export function ReportBlocks({ parts, hidePaths, reply }: { parts: readonly TopicPart[]; hidePaths: boolean | undefined; reply?: (topic: Topic, text: string) => ReactNode }) {
+/** The foot's own band, set apart by tone only. */
+const ANSWER = "@container min-w-0 rounded-b-lg bg-report-head px-3 py-2";
+const ReportAnswer = lazyPage("ReportAnswer", () => import("@/components/report.answer.tsx").then((m) => m.ReportAnswer), {
+  quiet: true,
+  // The room of one line of buttons, so the block does not jump when the code arrives.
+  fallback: (_, problem) => problem ?? <div className="max-sm:py-2.5 pointer-coarse:py-2.5"><div className="h-6" /></div>,
+});
+
+/** His answer to a result that waits for him. */
+function Answer({ topic, hidePaths }: { topic: Topic; hidePaths: boolean | undefined }) {
+  const states = useRequestStates();
+  if (!states?.project) return null;
+  const said = states.said?.get(topic.id);
+  const row = shownRow(states.cards.find((c) => c.row.key === `T:${topic.id}`), said) ?? said?.over;
+  if (!row || (!said && row.status !== "review")) return null;
+  return (
+    <div className={ANSWER}>
+      <ReportAnswer id={topic.id} name={taskText(topic.name, hidePaths)} row={row} states={{ ...states, project: states.project }} />
+    </div>
+  );
+}
+
+/**
+ * The blocks of a report, what stands outside them, and the technical line at its foot. `reply`: the button of one block.
+ * `newest`: the requests no later report has; only these are answered here.
+ */
+export function ReportBlocks({ parts, hidePaths, reply, newest }: { parts: readonly TopicPart[]; hidePaths: boolean | undefined; reply?: (topic: Topic, text: string) => ReactNode; newest?: readonly number[] }) {
   const { blocks, foot } = reportBlocks(parts);
   // Previous and Next in a request's window walk the requests of this report.
   const walk = blocks.flatMap((b) => (b.topic ? [b.topic] : []));
@@ -55,6 +81,8 @@ export function ReportBlocks({ parts, hidePaths, reply }: { parts: readonly Topi
             {full && reply && <span className="flex flex-none *:my-0!">{reply(topic, full)}</span>}
           </div>
           {text && <div className={cn("min-w-0 px-3 py-3", BLOCK_HEADINGS)}><Prose text={text} /></div>}
+          {/* A request the report comes back to is answered once, under its last block. */}
+          {newest?.includes(topic.id) && blocks.findLastIndex((b) => b.topic?.id === topic.id) === i && <Answer topic={topic} hidePaths={hidePaths} />}
         </section>
       ) : <div key={i} className={cn("min-w-0 px-1", REPORT_HEADINGS)}><Prose text={text} /></div>)}
       {foot && <div className="min-w-0 px-1 text-muted-foreground [&>div]:text-xs [&>div]:leading-5"><Prose text={foot} quiet noPreviews /></div>}
