@@ -2,65 +2,26 @@
 // the list he came from, and a decision is said here with its Undo.
 import { useContext, useRef, useState, type ReactNode } from "react";
 import type { RequestRow } from "../../tasks/requests.types.ts";
-import { REOPEN_WHY_MAX } from "../../tasks/tasks.types.ts";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { DetailWindow } from "@/components/detail.window.tsx";
-import { RequestActions, runAct, type Notice } from "@/components/requests.actions.tsx";
+import { RequestActions, type Notice } from "@/components/requests.actions.tsx";
 import { RequestDetails } from "@/components/requests.details.tsx";
-import { inputClass } from "@/components/requests.input.ts";
 import { rowFacts, StartManager, type Opened, type RowContext } from "@/components/requests.row.tsx";
 import { RequestTitle } from "@/components/requests.title.tsx";
+import { WhyForm } from "@/components/requests.why.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { seeStepList } from "@/lib/requests.act.ts";
-import { patchRequests, requestsState } from "@/lib/requests.store.ts";
+import { requestsState } from "@/lib/requests.store.ts";
 import { askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
 import { words } from "../../lang/lang.ts";
 
-const SAY = words(
-  { stepsDone: (steps: string) => `${steps} steps`, wrong: "What is not right yet?", send: "Send to the manager", sending: "Sending…" },
-  { stepsDone: (steps) => `${steps} langkah`, wrong: "Apa yang belum beres?", send: "Kirim ke manager", sending: "Mengirim…" },
-);
+const SAY = words({ stepsDone: (steps: string) => `${steps} steps` }, { stepsDone: (steps) => `${steps} langkah` });
 
 /** What was said after a click in the window; `decided`: it was a decision, so the next item is the obvious move. */
 type Said = Notice & { decided: boolean };
-
-function setDraft(project: string, key: string, text: string): void {
-  const { [key]: _old, ...rest } = requestsState(project).drafts;
-  patchRequests(project, { drafts: text ? { ...rest, [key]: text } : rest });
-}
-
-/** Asks what is wrong before the request is opened again; what he typed stays until it is sent. */
-function WhyForm({ project, row, tell, focus, onDone, onBack }: { project: string; row: RequestRow; tell: (n: Notice) => void; focus: boolean; onDone: () => void; onBack: () => void }) {
-  const t = SAY();
-  const draft = requestsState(project).drafts[row.key] ?? "";
-  const [sending, setSending] = useState(false);
-  const send = async (form: Element) => {
-    const why = draft.trim();
-    if (!why || sending) return;
-    // The form goes once it is sent: the focus stays in the window's foot.
-    form.closest?.<HTMLElement>("[data-keep]")?.focus?.();
-    setSending(true);
-    const out = await runAct({ project, row, tell }, "reopen", undefined, why);
-    setSending(false);
-    if (!out?.ok) return;
-    setDraft(project, row.key, "");
-    onDone();
-  };
-  return (
-    <form className="flex min-w-0 flex-col gap-2" onSubmit={(e) => { e.preventDefault(); void send(e.currentTarget); }}>
-      <label className="flex min-w-0 flex-col gap-1.5 text-sm font-medium">{t.wrong}
-        <textarea autoFocus={focus} required rows={3} maxLength={REOPEN_WHY_MAX} value={draft} className={cn(inputClass, "w-full py-1.5 font-normal")} onChange={(e) => setDraft(project, row.key, e.target.value)} />
-      </label>
-      <div className={cn("flex flex-wrap justify-end gap-2", TAP_ROW)}>
-        <Button type="button" size="xs" variant="ghost" className={TAP} onClick={onBack}>{REQUEST_WORDS().back}</Button>
-        <Button type="submit" size="xs" className={TAP} disabled={sending || !draft.trim()}>{sending ? t.sending : t.send}</Button>
-      </div>
-    </form>
-  );
-}
 
 interface Props {
   opened: Opened | null;

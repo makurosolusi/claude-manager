@@ -14,7 +14,7 @@ import { lazyPage } from "./lazy.page.tsx";
 import { getNeeds } from "./needs.store.ts";
 import { useNow } from "./now.ts";
 import type { OpenRequest } from "./request.open.ts";
-import type { RequestStates } from "./request.state.ts";
+import type { RequestStates, Said } from "./request.state.ts";
 import { readDetail } from "./requests.store.ts";
 import { REQUEST_WORDS } from "./requests.words.ts";
 import { spotlight } from "./spotlight.ts";
@@ -125,7 +125,11 @@ export function useRequestCards(chat: string, { board, error }: Pick<BoardState,
   const cards = useMemo(() => (live ? live.map((c) => keepRef(held.data?.find((o) => o.row.key === c.row.key), c)) : held.data), [live, held.data]);
   useEffect(() => { if (board && cards) hold(cards); }, [board, hold]);
   const unreadSince = held.restored || error ? held.okAt : undefined;
-  const states = useMemo<RequestStates>(() => ({ cards: cards ?? NONE, unreadSince }), [cards, unreadSince]);
+  // Held here, not in the block: what was decided under a report stays said when its row is drawn anew or its card leaves.
+  const [said, setSaid] = useState<ReadonlyMap<number, Said>>(() => new Map());
+  const say = useCallback((id: number, next: (before: Said | undefined) => Said) => setSaid((all) => new Map(all).set(id, next(all.get(id)))), []);
+  const project = page.readOnly ? undefined : page.project;
+  const states = useMemo<RequestStates>(() => ({ cards: cards ?? NONE, unreadSince, project, said, say }), [cards, unreadSince, project, said]);
   // Undefined: never opened, so the window is not loaded.
   const [opened, setOpened] = useState<Opened | null>();
   const from = useRef<HTMLElement | null>(null);

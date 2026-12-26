@@ -30,6 +30,8 @@ import type { Mood, RecapItem } from "@/lib/workspace.turn.ts";
  * of its steps, no approvals, and nothing of how a turn went, so an earlier message has only its parts and pictures.
  */
 export interface Answer {
+  /** The requests no later report has than this message's. */
+  newest?: readonly number[];
   parts: readonly AnswerPart[];
   /** How each text of `parts` reads, in their order (answer.voice.ts). */
   voices?: readonly Voice[];
@@ -82,7 +84,7 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
         text = kept.map((s) => s.text).join("\n\n");
       }
     }
-    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} reply={a.replyPart} headReply={a.replyHead} at={a.at} />;
+    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} reply={a.replyPart} headReply={a.replyHead} at={a.at} newest={a.newest} />;
   };
   return (
     <>
