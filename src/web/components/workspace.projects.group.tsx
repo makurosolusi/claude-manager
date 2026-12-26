@@ -78,14 +78,14 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         else if (e.key === "F2" && g.group && editable) { e.preventDefault(); onStartRename(); }
         else if (g.group && editable && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onMenu({ x: r.left + 24, y: r.top + 32 }); }
       }}
-      className={cn(TREE_ITEM, GROUP_BOX, st.into && "border-primary/50 bg-primary/10 ring-2 ring-primary/50")}>
+      className={cn(TREE_ITEM, GROUP_BOX, st.into && "bg-primary/10 ring-2 ring-primary/50")}>
       {/* The box's top strip stays in sight while its projects scroll; opaque, so they pass under it. */}
-      <div className={cn("sticky top-0 z-[5] rounded-[7px] bg-card", open && "rounded-b-none border-b border-foreground/10")}>
+      <div className={cn("sticky top-0 z-[5] rounded-lg bg-muted", open && "rounded-b-none")}>
         <div draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
           onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
           onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
           onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
-          style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "rounded-[7px] font-semibold", open && "rounded-b-none", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
+          style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "rounded-lg font-semibold",open && "rounded-b-none", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
           {drag?.draggable && g.group && !renaming && <DragHandle />}
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
           {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}

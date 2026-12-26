@@ -55,7 +55,7 @@ export function Time({ chip: c }: { chip: Chip }) {
 function Details({ chip: c, onOpenWorker }: { chip: Chip; onOpenWorker?: (taskId: string) => void }) {
   const t = SAY();
   return (
-    <div className="flex w-72max-w-full flex-col gap-2 p-3 text-sm">
+    <div className="flex w-72 max-w-full flex-col gap-2 p-3 text-sm">
       <p className="font-medium break-words">{plainTaskTitle(c.title)}</p>
       <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs">
         <dt className="text-muted-foreground">{t.who}</dt><dd className="truncate">{c.nick}{c.nick !== c.role && ` · ${c.role}`}</dd>

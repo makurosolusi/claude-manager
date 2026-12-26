@@ -3,6 +3,7 @@ import type { TaskHistory, TaskKind, TaskListItem } from "../../tasks/tasks.type
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { stripTaskId } from "./task.title.ts";
 import { words } from "../../lang/lang.ts";
+import { withoutMarks } from "../../attachments/picture.marks.ts";
 
 type Doc = Pick<TaskListItem, "kind" | "doc" | "status" | "parentId" | "subtasks" | "subtasksDone" | "body">;
 
@@ -61,7 +62,7 @@ export const quoteIsBody = (t: Pick<Doc, "body">, history: Said): boolean => fla
 /** The owner's own words on a request card: the filing note in the history, else the body; cut to QUOTE_MAX. */
 export function ownerWords(t: Pick<Doc, "kind" | "body">, history: Said = []): string | null {
   if (t.kind !== "request") return null;
-  const flat = saidBy(t, history);
+  const flat = withoutMarks(saidBy(t, history)).trim(); // a one-line preview has no pictures to open
   if (!flat) return null;
   return flat.length > QUOTE_MAX ? `${flat.slice(0, QUOTE_MAX - 1).trimEnd()}…` : flat;
 }

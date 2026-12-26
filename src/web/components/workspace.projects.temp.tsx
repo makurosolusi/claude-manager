@@ -25,7 +25,7 @@ export function TempGroup({ items, boxed, open, onToggle, selected, now, h }: Pr
         <FoldArrow open={open} />
         <span className="min-w-0 truncate">{SAY().title}{" "}<span className="tabular-nums">({items.length})</span></span>
       </div>
-      {open && <ul role="group" className={cn(LIST, "border-t")}>{items.map((p) => <ProjectRow key={p.root.id} node={p} level={2} selected={selected} now={now} h={h} />)}</ul>}
+      {open && <ul role="group" className={LIST}>{items.map((p) => <ProjectRow key={p.root.id} node={p} level={2} selected={selected} now={now} h={h} />)}</ul>}
     </li>
   );
 }

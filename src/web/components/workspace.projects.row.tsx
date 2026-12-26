@@ -1,5 +1,6 @@
 import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
+import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
 import { DotLine, ReadyDot, RowMeta, StateWords, UnreadDot, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -51,8 +52,8 @@ export const TREE_ROW = "group/row relative flex h-8 w-full cursor-default selec
 export const TREE_ITEM = "outline-hidden scroll-mt-9 [&:focus-visible>div:first-child]:ring-2 [&:focus-visible>div:first-child]:ring-ring";
 /** The row that folds others under it ("2 worktrees", "Others (6)"). */
 export const FOLD_ROW = "h-7 text-xs text-muted-foreground max-sm:h-11";
-/** What hangs under a project: one guide line, one indent step per level. */
-const CHILDREN = "ml-2 flex flex-col border-l border-foreground/20 pb-0.5 pl-px";
+/** What hangs under a project: one indent step per level, no guide line. */
+const CHILDREN = "ml-2 flex flex-col gap-0.5 pb-0.5 pl-2";
 /**
  * A project row's ⋮. With a pointer it shows over the end of the row's last line, so the count on the first line stays clear and nothing moves;
  * on touch, where it is always there, it stands at the top and the first line keeps room for it.
@@ -60,9 +61,6 @@ const CHILDREN = "ml-2 flex flex-col border-l border-foreground/20 pb-0.5 pl-px"
 const PROJECT_MORE = cn(ROW_MORE, "top-1 translate-y-0 max-sm:top-0 [@media(hover:hover)]:top-auto [@media(hover:hover)]:bottom-0.5 [@media(hover:hover)]:bg-surface-hover");
 const MENU_ROOM = "max-sm:pr-9 sm:[@media(hover:none)]:pr-6";
 export const FoldArrow = ({ open }: { open: boolean }) => <ChevronRight aria-hidden className={cn("size-3 flex-none motion-safe:transition-transform", open && "rotate-90")} />;
-
-/** The bar at the left edge of what he is in. */
-const AccentBar = () => <span aria-hidden data-accent="" className="pointer-events-none absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand [@media(hover:hover)]:[*:hover:has(>[data-drag-handle])>&]:opacity-0" />;
 
 /** Drop line drawn above or below a row while dragging. */
 export const DropLine = ({ edge }: { edge: "before" | "after" | null }) =>
@@ -179,11 +177,10 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         const who = whoOf(c), doing = chatWords(c.state), here = c.id === h.chatId;
         return (
           <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${[c.title, who.name, doing].filter(Boolean).join(", ")}${c.unread ? t.unread : ""}`} current={here} h={h} onActivate={() => h.onOpen(id, c.id)} extra={{ title: c.title }}
-            className={cn("h-auto min-h-11 px-1.5 py-1 max-sm:h-auto", here && "bg-tone-info-bg")}>
-            {here && <AccentBar />}
+            className={cn("h-auto min-h-11 px-1.5 py-1 max-sm:h-auto", here && CURRENT)}>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
               <span className="flex min-w-0 items-center gap-1.5">
-                <span className={cn("min-w-0 truncate", c.unread && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}
+                <span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}
                 {c.at && <span className="ml-auto flex-none text-xs text-muted-foreground"><RelativeTime iso={c.at} /></span>}
               </span>
               <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} />]} />
@@ -206,9 +203,8 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     <Item id={id} level={level} label={`${[name, last?.name, said, chats.length > 0 && t.chatsGroup(chats.length, name, chatsOpen)].filter(Boolean).join(", ")}${unread ? t.unread : ""}`} current={filled} expanded={chats.length ? chatsOpen : kids ? true : undefined} h={h}
       itemData={chats.length ? { "data-chats": chatsOpen ? "open" : "folded" } : undefined} itemClass={worktree ? undefined : "p-1"}
       onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={{ ...dragProps, title: hover }} group={kids}
-      className={cn("h-auto min-h-11 py-1.5 max-sm:h-auto", filled && "bg-tone-info-bg")}>
+      className={cn("h-auto min-h-11 py-1.5 max-sm:h-auto", filled ? CURRENT : isSel && CURRENT_PARENT)}>
       <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
-      {isSel && <AccentBar />}
       {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
       <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
         <span className={cn("flex min-w-0 items-center gap-1.5", !node.synthetic && MENU_ROOM)}>

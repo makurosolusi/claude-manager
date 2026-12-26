@@ -268,6 +268,8 @@ export function sayText(e: Pick<JourneyEvent, "text" | "say">, onOpenRequest = f
   const what = e.say?.what;
   if (what === undefined) return e.text;
   const key = e.say!.key;
+  // An empty `what` names the event only: the title stands above it already.
+  if (what === "" && key !== "approval") return sayText({ ...e, say: { ...e.say!, what: "\0" } }, onOpenRequest).replace(/:\s*\0$/, "");
   if (key === "done" && onOpenRequest) return say.stepDone(what);
   if (key === "done" || key === "checking" || key === "bounced" || key === "stuck") return say[key](what);
   if (key === "started") {

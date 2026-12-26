@@ -25,6 +25,16 @@ function pick(rows: ReturnType<typeof rowsFor>, dead: ReturnType<typeof tombston
   }).flatMap((x, idx) => (x ? [{ ...x, idx, ...(fromTranscript?.[idx]?.earlier ? { earlier: true } : {}) }] : [])); // the index, not the position: a gap shifts every later position
 }
 
+/** The stored images of each of these messages as the chat shows them (deleted and missing ones too); no transcript is read. */
+export function storedImages(uuids: readonly string[]): Map<string, AttachmentRef[]> {
+  const rows = rowsFor(uuids);
+  const dead = tombstonesFor(uuids);
+  return new Map(uuids.flatMap((u) => {
+    const images = pick(rows, dead, u, undefined);
+    return images?.length ? [[u, images] as const] : [];
+  }));
+}
+
 /**
  * `page` with every owner image and tool image resolved against the store (one query for the page). The page's session is
  * linked to the stored messages it shows: a fork, a resume copy or an outside continue carries the parent's messages, and

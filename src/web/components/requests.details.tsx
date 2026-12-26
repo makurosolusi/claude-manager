@@ -4,6 +4,7 @@ import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import type { TimelineState } from "../../tasks/timeline.types.ts";
 import { Pager, useCardPager } from "@/components/pager.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { SaidWords } from "@/components/requests.said.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
 import { readDetail } from "@/lib/requests.store.ts";
 import { decisionText, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts";
@@ -13,8 +14,12 @@ import { taskText } from "@/lib/workspace.team.ts";
 /** Text compared for saying the same thing: spacing and a closing dot aside. */
 const plain = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
 
-/** The journey without what the row and "You asked" already say: its title, his words and their time. */
-export const bare = (j: Journey): Journey => ({ ...j, title: "", asked: "", askedAt: 0, cost: undefined, steps: j.steps.map((s) => (s.title === j.title ? { ...s, title: "" } : s)) });
+/** The journey without what the row and "You asked" already say: its title (in the steps and the history too), his words and their time. */
+export const bare = (j: Journey): Journey => ({
+  ...j, title: "", asked: "", askedAt: 0, cost: undefined,
+  steps: j.steps.map((s) => (s.title === j.title ? { ...s, title: "" } : s)),
+  events: j.events.map((e) => (e.say?.what === j.title ? { ...e, say: { ...e.say, what: "" } } : e)),
+});
 
 /** His messages with their time; a single one that is the title word for word shows its time only. */
 export function Asked({ messages, title, hidePaths }: { messages: RequestDetail["messages"]; title: string; hidePaths: boolean | undefined }) {
@@ -28,7 +33,7 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
       <ul className="flex flex-col gap-1.5">
         {visible.map((m, i) => (
           <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
-            {!same && <>{taskText(m.text, hidePaths)} </>}
+            <SaidWords message={m} hidePaths={hidePaths} text={!same} />{" "}
             <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{new Date(m.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
           </li>
         ))}
