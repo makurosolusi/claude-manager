@@ -24,18 +24,18 @@ export function Choice({ name, checked, label, onSelect, children, className = "
   );
 }
 
-/** Colour swatches as a radio group; `own` adds a first "each bot's own colour" choice. */
-export function BotSwatches({ name, value, onChange, own, say = GALLERY_WORDS }: {
-  name: string; value: BotColor | "own"; onChange: (c: BotColor | "own") => void; own?: boolean; say?: GalleryWords;
+/** Colour swatches as a radio group; `own` adds a first "each bot's own colour" choice; `compact` makes them smaller on wide screens. */
+export function BotSwatches({ name, value, onChange, own, say = GALLERY_WORDS, compact }: {
+  name: string; value: BotColor | "own"; onChange: (c: BotColor | "own") => void; own?: boolean; say?: GalleryWords; compact?: boolean;
 }) {
   return (
-    <div role="radiogroup" aria-label={say.colour} className="flex flex-wrap gap-2">
-      {own && <Choice name={name} checked={value === "own"} label={say.ownColour} onSelect={() => onChange("own")} className="h-11 px-0">
+    <div role="radiogroup" aria-label={say.colour} className={`flex flex-wrap gap-2 ${compact ? "lg:gap-1" : ""}`}>
+      {own && <Choice name={name} checked={value === "own"} label={say.ownColour} onSelect={() => onChange("own")} className={`h-11 px-0 ${compact ? "lg:h-9" : ""}`}>
         <span className="px-3 text-sm">{say.own}</span>
       </Choice>}
       {BOT_COLORS.map((c) => (
-        <Choice key={c} name={name} checked={value === c} label={c} onSelect={() => onChange(c)} className="size-11">
-          <span aria-hidden className="size-7 rounded-full" style={{ background: `var(--bot-${c})` }} />
+        <Choice key={c} name={name} checked={value === c} label={c} onSelect={() => onChange(c)} className={compact ? "size-11 lg:size-9" : "size-11"}>
+          <span aria-hidden className={`size-7 rounded-full ${compact ? "lg:size-6" : ""}`} style={{ background: `var(--bot-${c})` }} />
         </Choice>
       ))}
     </div>
