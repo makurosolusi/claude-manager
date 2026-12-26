@@ -27,6 +27,32 @@ describe("placeLabel", () => {
     expect(long.length).toBe("example.com".length + PLACE_PATH_MAX);
   });
 
+  test("a sign-in in the address is never shown, in any label", () => {
+    // test-only: made-up sign-ins
+    expect(placeLabel("https://test-user:test-pw@Example.com:8080/pay")).toBe("example.com:8080/pay");
+    expect(placeLabel("test-user@example.com")).toBe("example.com");
+    expect(placeLabel("test-user:p@ss@localhost:5895/login")).toBe("This computer (port 5895)/login");
+    expect(placeLabel("https://test-user:p/w@example.com/pay")).toBe("example.com/pay");
+    expect(placeLabel("https://test-user:p#w?x@example.com/pay")).toBe("example.com/pay");
+    expect(placeLabel("https://example.com/@someone")).toBe("example.com/@someone");
+    expect(placeLabel("https://example.com:8080/@someone")).toBe("example.com:8080/@someone");
+    const shown = [
+      stepLabel(step({ verb: "open", to: "https://test-user:test-pw@example.com/a" })),
+      stepLabel(step({ verb: "wait", arg: "--url https://test-user:test-pw@example.com/done" })),
+      stepLabel(step({ verb: "wait", arg: "--url **/test-user:test-pw@example.com/done" })),
+      stepLabel(step({ verb: "wait", arg: "--text https://test-user:test-pw@example.com/done" })),
+      stepLabel(step({ verb: "click", arg: "https://test-user:test-pw@example.com/done" })),
+      stepLabel(step({ verb: "find", arg: "text https://test-user:test-pw@example.com/done" })),
+      browserStepSentence({ rule: "browser:click", decision: "allow", detail: { command: "click admin b-aaaa-1", target: "https://test-user:test-pw@example.com/a" } } as never),
+      browserStepSentence({ rule: "browser:open", decision: "deny", detail: { command: "open admin b-aaaa-1 no https://test-user:test-pw@example.com denied", target: "example.com" } } as never),
+    ];
+    for (const s of shown) {
+      expect(s).toContain("example.com");
+      expect(s).not.toMatch(/test-user|test-pw/);
+    }
+    expect(stepLabel(step({ verb: "click", arg: "mail me@example.com" }))).toBe("Clicked 'mail me@example.com'");
+  });
+
   test("no target reads as empty", () => {
     expect(placeLabel("")).toBe("");
     expect(placeLabel(undefined)).toBe("");
