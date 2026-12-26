@@ -1,8 +1,8 @@
 import { Plus } from "lucide-react";
 import { FilterChips } from "@/components/filter.chips.tsx";
+import { StatStrip } from "@/components/kpi.card.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { cn } from "@/lib/cn.ts";
 import type { RemoteFilter, RemotesSummary } from "@/lib/remotes.view.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
@@ -10,19 +10,13 @@ import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 export function RemotesSummaryStrip({ summary }: { summary: RemotesSummary }) {
   if (!summary.remotes) return null;
   const t = REMOTES_SAY();
-  const cell = (label: string, value: number, bad = false) => (
-    <div className="flex min-w-0 flex-col rounded-lg border bg-card px-3 py-2">
-      <dt className="truncate text-xs text-muted-foreground">{label}</dt>
-      <dd className={cn("text-xl font-semibold tabular-nums", bad && value > 0 && "text-tone-danger-fg")}>{value}</dd>
-    </div>
-  );
   return (
-    <dl aria-label={t.summary} className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-      {cell(t.remote(summary.remotes), summary.remotes)}
-      {cell(t.online, summary.online)}
-      {cell(t.unreadReports, summary.unread)}
-      {cell(t.blockers, summary.blockers, true)}
-    </dl>
+    <StatStrip label={t.summary} items={[
+      { label: t.remote(summary.remotes), value: summary.remotes },
+      { label: t.online, value: summary.online },
+      { label: t.unreadReports, value: summary.unread },
+      { label: t.blockers, value: summary.blockers, tone: summary.blockers > 0 ? "danger" : undefined },
+    ]} />
   );
 }
 

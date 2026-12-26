@@ -10,7 +10,7 @@ import type { Overview, Page, ProjectRow, SessionRow, Totals } from "../../serve
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { ReroutedLink } from "@/components/reroute.badge.tsx";
-import { KpiCard, type KpiDelta } from "@/components/kpi.card.tsx";
+import { StatStrip, type KpiDelta } from "@/components/kpi.card.tsx";
 import { DataTable, type Column } from "@/components/data.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { SessionCell } from "@/components/session.cell.tsx";
@@ -38,13 +38,13 @@ const SAY = words(
     period: { "24h": "Last 24 hours", "7d": "Last 7 days", "30d": "Last 30 days", "90d": "Last 90 days", all: "All time" },
     allProjects: (period: string) => `${period} · all projects`, title: "Usage", viewAll: "View all →", project: "Project", cost: "Cost (est.)", share: "Share", session: "Session",
     last: "Last active", unpriced: (n: number) => `${plural(n, "request")} unpriced`, requests: "Requests", sessions: "Sessions", cacheRate: "Cache hit rate",
-    perDay: "Cost per day (est.)", topProjects: "Top projects", topSessions: "Top sessions", byTier: "Cost by tier",
+    perDay: "Cost per day (est.)", topProjects: "Top projects", topSessions: "Top sessions", byTier: "Cost by tier", totals: "Totals for this period",
   },
   {
     period: { "24h": "24 jam terakhir", "7d": "7 hari terakhir", "30d": "30 hari terakhir", "90d": "90 hari terakhir", all: "Sepanjang waktu" },
     allProjects: (period) => `${period} · semua proyek`, title: "Usage", viewAll: "Lihat semua →", project: "Proyek", cost: "Biaya (perkiraan)", share: "Porsi", session: "Session",
     last: "Terakhir aktif", unpriced: (n) => `${fmtInt(n)} panggilan AI belum ada harganya`, requests: "Panggilan AI", sessions: "Session", cacheRate: "Tingkat cache hit",
-    perDay: "Biaya per hari (perkiraan)", topProjects: "Proyek teratas", topSessions: "Session teratas", byTier: "Biaya per tingkat",
+    perDay: "Biaya per hari (perkiraan)", topProjects: "Proyek teratas", topSessions: "Session teratas", byTier: "Biaya per tingkat", totals: "Total periode ini",
   },
 );
 
@@ -106,7 +106,7 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
 
   const deltas = d ? overviewDeltas(d.total, d.prev) : null;
   const delta = (r: DeltaResult | undefined, unit: KpiDelta["unit"]): KpiDelta | undefined => (r ? { ...r, unit, periodLabel: range } : undefined);
-  const kpi = (value: ReactNode) => (d ? value : <Skeleton className="h-7 w-24" />);
+  const kpi = (value: ReactNode) => (d ? value : <span aria-hidden className="inline-block h-5 w-24 animate-pulse rounded-sm bg-muted" />);
   const today = new Date().toISOString().slice(0, 10);
   const startDay = range === "all" ? (d?.byDayModel.reduce((m, r) => (r.day < m ? r.day : m), today) ?? today) : since.slice(0, 10);
   const chart = d ? pivotCostByDay(d.byDayModel, startDay, today) : undefined;
@@ -136,13 +136,12 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
       {header}
       <SleepBanner tick={tick} />
       <div aria-busy={stale || undefined} className={cn("flex flex-col gap-6 transition-opacity", stale && "opacity-60")}>
-      {/* Phones: one swipeable row of KPIs instead of a tall 2x2 grid. */}
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 max-sm:-mx-4 max-sm:flex max-sm:snap-x max-sm:overflow-x-auto max-sm:px-4 max-sm:pb-1 max-sm:[&>*]:min-w-[11rem] max-sm:[&>*]:snap-start">
-        <KpiCard icon={KPI_ICON.cost} label={t.cost} value={kpi(fmtUsd(totalCost))} delta={delta(deltas?.cost, "pct")} hint={d?.total.unpriced ? t.unpriced(d.total.unpriced) : undefined} />
-        <KpiCard icon={KPI_ICON.requests} label={t.requests}value={kpi(fmtInt(d?.total.requests ?? 0))} delta={delta(deltas?.requests, "pct")} hint={d && d.total.rerouted > 0 ? <ReroutedLink count={d.total.rerouted} href={hashHref("/sessions", { range: rangeParam })} /> : undefined} />
-        <KpiCard icon={KPI_ICON.sessions} label={t.sessions} value={kpi(fmtInt(d?.total.sessions ?? 0))} delta={delta(deltas?.sessions, "pct")} />
-        <KpiCard icon={KPI_ICON.cache} tone={d ? cacheLevel(cacheHitRate(d.total)) : undefined} label={t.cacheRate} value={kpi(d ? fmtPct(cacheHitRate(d.total)) : "")} delta={delta(deltas?.cacheHit, "pt")} />
-      </div>
+      <StatStrip label={t.totals} items={[
+        { icon: KPI_ICON.cost, label: t.cost, value: kpi(fmtUsd(totalCost)), delta: delta(deltas?.cost, "pct"), hint: d?.total.unpriced ? t.unpriced(d.total.unpriced) : undefined },
+        { icon: KPI_ICON.requests, label: t.requests, value: kpi(fmtInt(d?.total.requests ?? 0)), delta: delta(deltas?.requests, "pct"), extra: d && d.total.rerouted > 0 ? <span className="text-xs text-fg-subtle"><ReroutedLink count={d.total.rerouted} href={hashHref("/sessions", { range: rangeParam })} /></span> : undefined },
+        { icon: KPI_ICON.sessions, label: t.sessions, value: kpi(fmtInt(d?.total.sessions ?? 0)), delta: delta(deltas?.sessions, "pct") },
+        { icon: KPI_ICON.cache, tone: d ? cacheLevel(cacheHitRate(d.total)) : undefined, label: t.cacheRate, value: kpi(d ? fmtPct(cacheHitRate(d.total)) : ""), delta: delta(deltas?.cacheHit, "pt") },
+      ]} />
       <ProcessesCard tick={tick} />
       <Panel title={t.perDay}action={chart && <CostLegend series={chart.series} />}>
         {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} /> : <Skeleton className="h-56 w-full" />}

@@ -1,10 +1,7 @@
-import type { ReactNode } from "react";
-import { ArrowDown, ArrowRight, ArrowUp, Crown, DollarSign, Gauge, Radio, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUp, Crown, DollarSign, Gauge, Radio } from "lucide-react";
+import { StatStrip } from "@/components/kpi.card.tsx";
 import { cacheExplainer } from "@/components/project.card.tsx";
 import { words } from "../../lang/lang.ts";
-import { Spark } from "@/components/project.spark.tsx";
-import { TONE_CLASSES } from "@/lib/color.tokens.ts";
-import { cn } from "@/lib/cn.ts";
 import { fmtDeltaPct, fmtInt, fmtPct, fmtUsd, fmtUsdExact, plural } from "@/lib/format.ts";
 import { projectName, type ProjectsSummary } from "@/lib/projects.view.ts";
 import { cacheLevel } from "@/lib/status.level.ts";
@@ -18,6 +15,7 @@ const SAY = words(
     spend: "Spend (est.)", spendTip: "Spend of the listed projects. Click to sort by cost.", sparkLabel: "Spend over the period, listed projects",
     top: "Top project", noSpend: "no spend yet", open: (name: string) => `Open ${name}`, noProjectSpend: "No project has spend yet",
     cache: "Cache hit", poor: (n: number) => `${plural(n, "project")} poor · show`, healthy: "all healthy",
+    nothing: "No spend and no live chats in these projects for this period.",
   },
   {
     loadingChange: "Memuat perubahan", isNew: "Baru di periode ini", noEarlier: "Belum ada periode sebelumnya", from: (v) => `dari ${v}`,
@@ -27,28 +25,13 @@ const SAY = words(
     spend: "Biaya (perk.)", spendTip: "Biaya proyek yang terdaftar. Klik untuk mengurutkan menurut biaya.", sparkLabel: "Biaya selama periode ini, proyek yang terdaftar",
     top: "Proyek teratas", noSpend: "belum ada biaya", open: (name) => `Buka ${name}`, noProjectSpend: "Belum ada proyek yang memakai biaya",
     cache: "Cache hit", poor: (n) => `${fmtInt(n)} proyek buruk · tampilkan`, healthy: "semuanya sehat",
+    nothing: "Belum ada biaya atau chat aktif di proyek ini pada periode ini.",
   },
 );
 /** Deltas whose magnitude rounds below this read as "no change" (same rule as the KPI cards). */
 const DELTA_EPSILON = 0.05;
 /** At or above this % change the delta shows the previous amount instead. */
 const HUGE_DELTA_PCT = 1000;
-
-interface StatProps { icon: LucideIcon; label: string; value: ReactNode; sub?: ReactNode; pressed?: boolean; onClick: () => void; title: string; tone?: string; aside?: ReactNode }
-
-function Stat({ icon: Icon, label, value, sub, pressed, onClick, title, tone, aside }: StatProps) {
-  return (
-    <button type="button" onClick={onClick} aria-pressed={pressed} title={title}
-      className={cn("flex min-w-0 items-end gap-3 rounded-lg border bg-card p-3.5 text-left transition-colors outline-hidden hover:border-ring/60 hover:bg-surface-hover/40 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11", pressed && "border-ring bg-accent/60")}>
-      <span className="flex min-w-0 flex-1 flex-col gap-1.5">
-        <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground"><Icon aria-hidden className="size-3.5 shrink-0" />{label}</span>
-        <span className={cn("truncate text-2xl leading-none font-semibold tracking-[-0.02em] tabular-nums", tone)}>{value}</span>
-        {sub && <span className="truncate text-xs text-muted-foreground">{sub}</span>}
-      </span>
-      {aside}
-    </button>
-  );
-}
 
 function Delta({ s, period }: { s: ProjectsSummary; period: string }) {
   const t = SAY();
@@ -85,22 +68,17 @@ interface Props {
 export function ProjectsSummaryStrip({ summary: s, period, poorCache, liveOn, costOn, poorOn, onLive, onCost, onTop, onPoor }: Props) {
   const t = SAY();
   if (!s) {
-    return (
-      <div aria-hidden className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        {Array.from({ length: 4 }, (_, i) => <div key={i} className="h-[92px] animate-pulse rounded-lg border bg-muted/40" />)}
-      </div>
-    );
+    return <div aria-hidden className="h-40 animate-pulse rounded-lg border bg-muted/40 sm:h-[76px]" />;
   }
+  // A pressed filter keeps its tiles, so it can be switched off again.
+  const nothing = !s.live && !s.cost && s.prev !== undefined && !s.prev && !poorCache && !liveOn && !costOn && !poorOn;
   return (
-    <section aria-label={t.summary} className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-      <Stat icon={Radio} label={t.activeNow} value={fmtInt(s.live)} sub={s.live ? t.withLive : t.nothingRunning}
-        tone={s.live ? TONE_CLASSES.success.text : undefined} pressed={liveOn} onClick={onLive} title={liveOn ? t.showAll : t.showLive} />
-      <Stat icon={DollarSign} label={t.spend} value={fmtUsd(s.cost)} sub={<Delta s={s} period={period} />} pressed={costOn} onClick={onCost} title={t.spendTip}
-        aside={s.spark ? <Spark values={s.spark} label={t.sparkLabel}width={72} height={32} className="shrink-0 max-sm:hidden" /> : <span aria-hidden className="h-8 w-[72px] shrink-0 animate-pulse rounded-sm bg-muted max-sm:hidden" />} />
-      <Stat icon={Crown} label={t.top} value={<span className="text-lg">{s.top ? projectName(s.top) : "—"}</span>} sub={s.top ? `${fmtUsd(s.top.cost_usd)} · ${fmtPct(s.topShare)}` : t.noSpend}
-        onClick={() => s.top && onTop(s.top.project)} title={s.top ? t.open(projectName(s.top)) : t.noProjectSpend} />
-      <Stat icon={Gauge} label={t.cache} value={fmtPct(s.cache)} tone={TONE_CLASSES[cacheLevel(s.cache)].text}
-        sub={poorCache ? t.poor(poorCache) : t.healthy} pressed={poorOn} onClick={onPoor} title={cacheExplainer()} />
-    </section>
+    <StatStrip label={t.summary} empty={nothing ? t.nothing : undefined} items={[
+      { label: t.activeNow, icon: Radio, value: fmtInt(s.live), hint: s.live ? t.withLive : t.nothingRunning, tone: s.live ? "success" : undefined, pressed: liveOn, onClick: onLive, title: liveOn ? t.showAll : t.showLive },
+      { label: t.spend, icon: DollarSign, value: fmtUsd(s.cost), hint: <Delta s={s} period={period} />, pressed: costOn, onClick: onCost, title: t.spendTip, spark: s.spark, sparkLabel: t.sparkLabel },
+      { label: t.top, icon: Crown, value: s.top ? projectName(s.top) : "—", hint: s.top ? `${fmtUsd(s.top.cost_usd)} · ${fmtPct(s.topShare)}` : t.noSpend,
+        onClick: () => s.top && onTop(s.top.project), title: s.top ? t.open(projectName(s.top)) : t.noProjectSpend },
+      { label: t.cache, icon: Gauge, value: fmtPct(s.cache), tone: cacheLevel(s.cache), hint: poorCache ? t.poor(poorCache) : t.healthy, pressed: poorOn, onClick: onPoor, title: cacheExplainer() },
+    ]} />
   );
 }

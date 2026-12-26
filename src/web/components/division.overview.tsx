@@ -89,7 +89,7 @@ export function DivisionOverview({ division: d, limits, managers, tabHref }: Pro
         </div>
       )}
       <OrgRow d={d} live={live} tabHref={tabHref} />
-      <StatStrip label={say.glance(d.name)} items={[
+      <StatStrip label={say.glance(d.name)} empty={!d.roster.length && !d.projects.length && managers && !running.length ? say.noNumbers : undefined} items={[
         { label: say.agentsStat,icon: NAV_ICON.roles, value: d.roster.length, hint: rosterNote(d.roster.length, limits), href: tabHref("team"), tone: d.roster.length > limits.warn ? "warning" : undefined },
         { label: say.workingNow,icon: NAV_ICON.agents, value: working.length, tone: working.length ? "info" : undefined, hint: working.length ? working.map((n) => botName(n)).join(", ") : undefined },
         { label: say.runningStat, icon: NAV_ICON.managers, value: managers === null ? "—" : managers === undefined ? "…" : running.length, hint: managers === null ? say.unreadable : undefined },

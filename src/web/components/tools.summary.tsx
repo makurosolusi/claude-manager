@@ -2,10 +2,10 @@ import { FacetFilter, type FacetDef } from "@/components/facet.filter.tsx";
 import { REACH_LOOK } from "@/components/tools.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { SearchField } from "@/components/search.field.tsx";
+import { StatStrip } from "@/components/kpi.card.tsx";
 import type { ToolRow } from "../../tools/tools.types.ts";
 import { ShieldCheck, Sparkles, Wrench, CircleDashed, Package, TriangleAlert, type LucideIcon } from "lucide-react";
 import { botLabel } from "@/lib/bot.persona.ts";
-import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { isFiltering, shortDate, toolStats, type ToolFilter, type ToolShow, type UseMap } from "@/lib/tools.view.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
@@ -51,23 +51,13 @@ export function ToolsSummary({ rows, use, since, useFailed, onRetryUse, filter, 
   const labels = { all: say.all, fresh: say.fresh, unused: say.unused, risky: say.risky };
   return (
     <div className="flex flex-col gap-3">
-      <div role="group" aria-label={say.summary} className="grid grid-cols-2 gap-2 lg:grid-cols-4">
-        {TILES.map(({ show, key, icon: Icon }) => {
-          const n = stats[key], on = show !== "" && filter.show === show;
-          return (
-            <button key={key} type="button" aria-pressed={show === "" ? undefined : on} disabled={n === undefined}
-              onClick={() => onFilter(show === "" ? { q: "", show: "", origin: [], reach: [], role: [] } : { show: on ? "" : show })}
-              className={cn("flex min-h-20 min-w-0 flex-col items-start justify-between gap-1 rounded-lg border bg-card p-3 text-left outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50",
-                on && "border-foreground bg-accent")}>
-              <span className="flex w-full items-center justify-between gap-2">
-                <span className="text-2xl leading-none font-semibold tabular-nums">{n === undefined ? "…" : fmtInt(n)}</span>
-                <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-              </span>
-              <span className="text-xs text-muted-foreground">{labels[key]}</span>
-            </button>
-          );
-        })}
-      </div>
+      <StatStrip label={say.summary} empty={stats.all === 0 && !isFiltering(filter) ? say.noTools : undefined} items={TILES.map(({ show, key, icon }) => {
+        const n = stats[key], on = show !== "" && filter.show === show;
+        return {
+          label: labels[key], icon, value: n === undefined ? "…" : fmtInt(n), disabled: n === undefined, pressed: show === "" ? undefined : on,
+          onClick: () => onFilter(show === "" ? { q: "", show: "", origin: [], reach: [], role: [] } : { show: on ? "" : show }),
+        };
+      })} />
       <p className="flex min-h-5 flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
         {useFailed
           ? <span role="alert">{say.useFailed} <Button type="button" variant="link" size="xs" onClick={onRetryUse}>{say.retry}</Button></span>

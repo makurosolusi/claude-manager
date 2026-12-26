@@ -4,7 +4,7 @@ import type { SessionRow } from "../../server/dashboard.types.ts";
 import type { SessionDetailFull } from "../../server/session.detail.types.ts";
 import { ContextBar } from "@/components/context.bar.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
-import { KpiCard } from "@/components/kpi.card.tsx";
+import { StatStrip } from "@/components/kpi.card.tsx";
 import { ModelBadge } from "@/components/model.badge.tsx";
 import { RerouteChip } from "@/components/reroute.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -90,17 +90,17 @@ export function SessionHeader({ session: s, models, roles }: Pick<SessionDetailF
 
 const plural = (n: number, word: string) => `${fmtInt(n)} ${word}${n === 1 ? "" : "s"}`;
 
-/** Four KPI cards (cost, requests, tokens, agents) plus the context meter when the window is known. */
+/** Four facts (cost, requests, tokens, agents) plus the context meter when the window is known. */
 export function SessionKpis({ session: s, compactions, context }: { session: SessionRow } & Pick<SessionDetailFull, "compactions" | "context">) {
   const tokens = s.input + s.output + s.cache_read + s.cache_write;
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiCard icon={KPI_ICON.cost} label="Cost (est.)" value={<CostCell usd={s.cost_usd} unpriced={s.unpriced} />} />
-        <KpiCard icon={KPI_ICON.requests} label="Requests" value={fmtInt(s.requests)} />
-        <KpiCard icon={KPI_ICON.tokens} label="Tokens" value={fmtTokens(tokens)} hint={`Cache hit ${fmtPct(cacheHitRate(s))}`} />
-        <KpiCard icon={KPI_ICON.agents} label="Agents" value={fmtInt(s.agents)} hint={plural(compactions, "compaction")} />
-      </div>
+      <StatStrip label="Chat totals" empty={!s.cost_usd && !s.requests && !tokens && !s.agents && !compactions ? "Nothing has run in this chat yet." : undefined} items={[
+        { icon: KPI_ICON.cost, label: "Cost (est.)", value: <CostCell usd={s.cost_usd} unpriced={s.unpriced} /> },
+        { icon: KPI_ICON.requests, label: "Requests", value: fmtInt(s.requests) },
+        { icon: KPI_ICON.tokens, label: "Tokens", value: fmtTokens(tokens), hint: `Cache hit ${fmtPct(cacheHitRate(s))}` },
+        { icon: KPI_ICON.agents, label: "Agents", value: fmtInt(s.agents), hint: plural(compactions, "compaction") },
+      ]} />
       {context && (
         <div className="flex items-center gap-3">
           <span className="text-[13px] font-medium text-muted-foreground">Context</span>
