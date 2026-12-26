@@ -167,8 +167,9 @@ describe("what is done", () => {
     expect(rows[0]!.createdAt).toBe(500);
     expect(rows[1]).toEqual({ id: "T-2", title: "Dropped", cancelled: true, at: 5_000 });
     const H = 3_600_000;
-    expect(endedLine({ cancelled: false, at: 0 }, 3 * H)).toBe("Done 3h ago");
-    expect(endedLine({ cancelled: true, at: 0 }, 2 * 24 * H)).toBe("Cancelled 2d ago");
+    const noon = new Date(2026, 11, 26, 12, 0).getTime();
+    expect(endedLine({ cancelled: false, at: noon - 3 * H }, noon)).toBe("Done 9:00 AM · 3h ago");
+    expect(endedLine({ cancelled: true, at: noon - 30 * 24 * H }, noon)).toBe("Cancelled Nov 26, 12:00 PM");
     expect(endedLine({ cancelled: false, at: null }, H)).toBe("Done");
     expect(text(work(board([step("T-1", "done")])))).toContain("Item 1 Done");
   });

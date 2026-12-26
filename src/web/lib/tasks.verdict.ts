@@ -2,12 +2,13 @@
 // say it from here. Pure: `now` is passed in.
 import { stuck } from "../../board/work.state.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import type { Task, TaskDetail, TaskHistory, TaskRun } from "../../tasks/tasks.types.ts";
+import { STUCK_WHY, type Task, type TaskDetail, type TaskHistory, type TaskRun } from "../../tasks/tasks.types.ts";
 import type { VerdictLevel } from "@/components/verdict.line.tsx";
 import { fmtInt } from "./format.ts";
 import { taskWhy } from "./host.words.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { managerStatus } from "./managers.status.ts";
+import { TASK_WORDS } from "./tasks.smart.words.ts";
 import { taskText } from "./workspace.team.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 
@@ -38,9 +39,20 @@ const SAY = words(
 
 export type TaskAct = "unblock" | "accept" | "sendBack" | "give" | "start" | "askAgain" | "chat" | "askStart" | "move";
 export interface VerdictButton { act: TaskAct; label: string; /** Whom `give`, `askAgain`, `askStart` and `chat` reach. */ managerId?: string }
-export interface TaskVerdict { level: VerdictLevel; title: string; buttons: VerdictButton[] }
+export interface TaskVerdict { level: VerdictLevel; title: string; buttons: VerdictButton[]; /** No button is the main one: nothing is asked of the reader. */ quiet?: true }
 
 type Managers = readonly ManagerRow[];
+
+/** Who does a task, as a name. */
+export const ownerName = (owner?: string | null): string | undefined => (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
+
+/** Finished work that is not the owner's to check, in the words its row and its details both use. */
+export function checkingText(owner: string | undefined, why: string | null | undefined): string {
+  const t = TASK_WORDS();
+  const finished = t.finished(ownerName(owner));
+  // The ticker's flag on a Review task that did not close for hours (merge not detected, unverified, …).
+  return why?.startsWith(`${STUCK_WHY}:`) ? `${finished}. ${taskWhy(why)}.` : t.checks(finished);
+}
 
 /** The newest live manager of the task's project, the one a task is given to; null when there is none. */
 export function managerFor(task: Pick<Task, "project">, managers: Managers): ManagerRow | null {
@@ -78,9 +90,10 @@ function stalled(t: Task, runs: readonly TaskRun[], now: number): string | null 
 
 /**
  * The first rule that fits. `managers` undefined means the list was not read: no manager is then called gone, and nothing is
- * offered that needs one. `hidePaths`: privacy mode, unknown counts as on.
+ * offered that needs one. `hidePaths`: privacy mode, unknown counts as on. `his`: a task in review is the owner's to check
+ * (it is in "Needs you"); otherwise the manager checks it.
  */
-export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs">, managers: Managers | undefined, now: number, hidePaths?: boolean): TaskVerdict {
+export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs">, managers: Managers | undefined, now: number, hidePaths?: boolean, his = true): TaskVerdict {
   const { task: t, history, runs } = detail;
   const say = SAY();
   const of = (level: VerdictLevel, title: string, ...buttons: VerdictButton[]): TaskVerdict => ({ level, title, buttons });
@@ -90,7 +103,10 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
     const moved = history.filter((h) => h.kind === "status" && h.new === "blocked").sort((a, b) => b.at - a.at)[0];
     return of("bad", blockedWords(t, history, day(moved?.at ?? t.updatedAt, now), hidePaths), { act: "unblock", label: say.unblock });
   }
-  if (t.status === "review") return of("warn", say.review, { act: "accept", label: say.accept }, { act: "sendBack", label: say.sendBack });
+  if (t.status === "review") {
+    const buttons: VerdictButton[] = [{ act: "accept", label: say.accept }, { act: "sendBack", label: say.sendBack }];
+    return his ? of("warn", say.review, ...buttons) : { ...of("info", checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), ...buttons), quiet: true };
+  }
   // Before the manager rules: a backlog card without a manager is normal, not a warning.
   if (t.status === "backlog") return of("unknown", say.backlog, { act: "move", label: say.move });
 
