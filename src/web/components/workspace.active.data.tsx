@@ -3,6 +3,7 @@ import { shiftMarks } from "../../attachments/picture.marks.ts";
 import { words } from "../../lang/lang.ts";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { useCatchUp } from "@/components/manager.session.catchup.tsx";
+import { useHoldChat } from "@/components/manager.session.held.ts";
 import { useManagerSession, type SessionData } from "@/components/manager.session.state.tsx";
 import { useDraftText } from "@/components/request.similar.tsx";
 import { useAnswerScroll } from "@/components/workspace.answer.scroll.tsx";
@@ -85,10 +86,12 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const raw = useManagerSession(id);
   // Without a child of its own the host lists none of the session's workers (they may run in a terminal that resumed
   // it): the session's own files (heartbeats + subagents/) are the source, as in the terminal view.
-  const sid = raw.manager && raw.manager.pid === null ? raw.manager.sessionId ?? raw.manager.id : undefined;
+  // Rows held from before say nothing about a child: not until the chat is read.
+  const sid = raw.manager && !raw.view.kept && raw.manager.pid === null ? raw.manager.sessionId ?? raw.manager.id : undefined;
   const files = useSessionWorkers(sid, filesRev);
   const s = files.length ? { ...raw, view: { ...raw.view, workerViews: mergeWorkers(raw.view.workerViews, files) } } : raw;
   const act = useSessionActions(id);
+  useHoldChat(id, raw.view, act.earlier.items);
   const smart = useSessionSmart(id);
   const meta = useChatMeta(id);
   const hidePaths = usePrivacy();

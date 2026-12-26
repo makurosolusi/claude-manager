@@ -37,7 +37,7 @@ export function ManagersPage({ since, range }: PageProps) {
   const canWrite = write.status === "write";
   const managerCount = live.data?.managers.length ?? 0;
   const stoppedByOwner = live.error instanceof ManagersApiError && live.error.stoppedByOwner;
-  const auto = shouldAutoStart({ hostDown, canWrite, autoTried, managerCount, stoppedByOwner });
+  const auto = shouldAutoStart({ hostDown, canWrite, autoTried, managerCount: live.read ? managerCount : 0, stoppedByOwner }); // a list from before a reload starts nothing
   const restarting = hostBusy || auto;
   useEffect(() => {
     if (!hostDown) setAutoTried(false);
