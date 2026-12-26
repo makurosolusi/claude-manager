@@ -40,7 +40,7 @@ export const messagesPhoneHint = (): string => SAY().phone;
 export const messagesReadOnlyHint = (): string => SAY().readOnly;
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const when = (at: number) => fmtTime(new Date(at).toISOString());
+const when = (at: number) => fmtTime(at);
 
 /** The audit rows: who let which message through or turned it away (ids and reason codes only, never message text). */
 export function AuditRows({ entries }: { entries: AuditEntry[] }) {

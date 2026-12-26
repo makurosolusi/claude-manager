@@ -31,6 +31,14 @@ test("both languages read 24 hours with a colon", () => {
   }
 });
 
+test("a bad time reads as a dash and never throws", () => {
+  for (const bad of [new Date("nonsense"), new Date(Number.NaN)]) {
+    expect(fmtClock(bad)).toBe("—");
+    expect(fmtClockSeconds(bad)).toBe("—");
+  }
+  for (const bad of ["nonsense", Number.NaN, null, undefined]) expect(fmtTime(bad)).toBe("—");
+});
+
 test("the scan sees the formats it is there for", () => {
   for (const bad of [`d.toLocaleTimeString([])`, `new Date(at).toLocaleString()`, `{ timeStyle: "short" }`, `{ hour: "numeric" }`]) expect(OWN_TIME.test(bad)).toBe(true);
   for (const fine of [`n.toLocaleString("en-US")`, `{ hour: "Hour" }`, `fmtClock(new Date(at))`]) expect(OWN_TIME.test(fine)).toBe(false);

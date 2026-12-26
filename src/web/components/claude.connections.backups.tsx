@@ -41,7 +41,7 @@ export function BackupsDialog({ open, busy, onClose, onRestore }: { open: boolea
             {rows.map((b) => (
               <li key={b.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span>{fmtTime(new Date(b.at).toISOString())}</span>
+                  <span>{fmtTime(b.at)}</span>
                   <span className="truncate text-xs text-muted-foreground">{b.names.length ? b.names.map((n, i) => `${n}${b.fingerprints[i] ? ` ${b.fingerprints[i]}` : ""}`).join(", ") : t.emptyList}</span>
                 </span>
                 <Button size="xs" variant="outline" disabled={busy} className={TAP} aria-label={t.restoreOf(b.at)} onClick={() => setAsk(b)}>{t.restore}</Button>

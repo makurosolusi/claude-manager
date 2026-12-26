@@ -34,7 +34,7 @@ export function ConnectionHistory({ version }: { version: string }) {
           {rows.map((ev, i) => (
             <li key={`${ev.at}-${i}`} className="flex flex-col gap-0.5 px-3 py-2 hover:bg-foreground/[0.04]">
               <span className="flex flex-wrap items-center gap-2">
-                <ToneBadge tone={TONE[ev.kind]}>{fmtTime(new Date(ev.at).toISOString())}</ToneBadge>
+                <ToneBadge tone={TONE[ev.kind]}>{fmtTime(ev.at)}</ToneBadge>
                 <span>{switchText(ev)}</span>
               </span>
               <span className="text-xs text-muted-foreground">{t.cause(ev.cause, ev.host)}{movedText(ev) && ` · ${movedText(ev)}`}</span>

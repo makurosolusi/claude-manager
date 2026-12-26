@@ -41,7 +41,7 @@ export function NoteHistory({ noteId, refresh, onRestore, onClose }: { noteId: s
       <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
         {state.items?.map((v) => (
           <li key={v.ts} className="flex items-center justify-between gap-2 rounded-md px-2 py-1 hover:bg-surface-hover">
-            <span className="min-w-0 text-sm"><time dateTime={new Date(v.ts).toISOString()}>{stampText({ when: fmtTime(new Date(v.ts).toISOString(), now), age: stampOf(new Date(v.ts).toISOString(), now)?.age ?? null })}</time><span className="text-meta text-muted-foreground">{kb(v.bytes)}</span></span>
+            <span className="min-w-0 text-sm"><time dateTime={new Date(v.ts).toISOString()}>{stampText({ when: fmtTime(v.ts, now), age: stampOf(new Date(v.ts).toISOString(), now)?.age ?? null })}</time><span className="text-meta text-muted-foreground">{kb(v.bytes)}</span></span>
             <Button size="xs" variant="outline" disabled={busy !== null} onClick={() => void restore(v.ts)}>{busy === v.ts ? t.restoring : t.restore}</Button>
           </li>
         ))}

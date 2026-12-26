@@ -93,7 +93,7 @@ describe("lists wire the keys", () => {
     expect(html.match(/data-key-row="/g)).toHaveLength(rendered);
   });
   test("jobs: rows are key rows and the footer shows Enter and R", () => {
-    const j = { id: "j1", status: "active", type: "agent", brief: "b" } as unknown as JobView;
+    const j = { id: "j1", status: "active", type: "agent", agent: "planner", brief: "b" } as unknown as JobView;
     const html = renderToStaticMarkup(<JobsFloatList jobs={[j]} lastRun={() => undefined} now={NOW} busy={null} onAct={noop} />);
     expect(html).toContain('data-key-row="j1"');
     expect(html).toContain("J/K move · Enter open · R run now");

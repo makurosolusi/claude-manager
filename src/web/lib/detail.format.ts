@@ -5,8 +5,7 @@ export const TOOL_ICONS_MAX = 3;
 
 /** Local wall-clock time ("23:05:59") for an ISO timestamp, "—" when missing or invalid. */
 export function fmtClock(iso: string | null | undefined): string {
-  const d = new Date(iso ?? "");
-  return Number.isNaN(d.getTime()) ? "—" : fmtClockSeconds(d);
+  return fmtClockSeconds(new Date(iso ?? ""));
 }
 
 /** Elapsed time between two ISO timestamps ("42m"), "—" when either is missing or invalid. */

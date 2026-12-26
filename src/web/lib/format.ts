@@ -46,10 +46,12 @@ const RELATIVE_DAYS_MAX = 7;
 /** The same limit as an age. */
 export const RELATIVE_MS = RELATIVE_DAYS_MAX * DAY;
 
-/** The clock time alone: "23:05". */
-export const fmtClock = (d: Date): string => CLOCK.format(d);
-/** The clock time with seconds: "23:05:59". */
-export const fmtClockSeconds = (d: Date): string => CLOCK_SECONDS.format(d);
+/** Intl throws on an invalid Date; a bad time must never take a card down. */
+const clockOr = (f: Intl.DateTimeFormat, d: Date): string => (Number.isNaN(d.getTime()) ? "—" : f.format(d));
+/** The clock time alone: "23:05", "—" when invalid. */
+export const fmtClock = (d: Date): string => clockOr(CLOCK, d);
+/** The clock time with seconds: "23:05:59", "—" when invalid. */
+export const fmtClockSeconds = (d: Date): string => clockOr(CLOCK_SECONDS, d);
 
 /** Counts from this size up use the compact form. */
 const COMPACT_MIN = 1000;
@@ -81,10 +83,10 @@ const dateOf = (d: Date, now: number): string => {
   return d.getFullYear() === new Date(now).getFullYear() ? monthDay.format(d) : monthDayYear.format(d);
 };
 
-/** Local date-time for an ISO timestamp ("Nov 27, 23:05", in Indonesian "27 Nov, 23:05"; year only when not the current one), "—" when missing or invalid. */
-export function fmtTime(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
+/** Local date-time for an ISO timestamp or epoch ms ("Nov 27, 23:05", in Indonesian "27 Nov, 23:05"; year only when not the current one), "—" when missing or invalid. */
+export function fmtTime(at: string | number | null | undefined, now: number = Date.now()): string {
+  if (!at) return "—";
+  const d = new Date(at);
   if (Number.isNaN(d.getTime())) return "—";
   return `${dateOf(d, now)}, ${fmtClock(d)}`;
 }

@@ -36,7 +36,7 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
         {visible.map((m, i) => (
           <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
             <SaidWords message={m} hidePaths={hidePaths} text={!same} />{" "}
-            <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{fmtTime(new Date(m.at).toISOString())}</time>
+            <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{fmtTime(m.at)}</time>
           </li>
         ))}
       </ul>
@@ -56,7 +56,7 @@ export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail[
         {visible.map((d, i) => (
           <li key={`${d.at}:${i}`} className="min-w-0 text-sm break-words">
             {decisionText(d)}{" "}
-            <time dateTime={new Date(d.at).toISOString()} className="text-xs text-muted-foreground">{fmtTime(new Date(d.at).toISOString())}</time>
+            <time dateTime={new Date(d.at).toISOString()} className="text-xs text-muted-foreground">{fmtTime(d.at)}</time>
           </li>
         ))}
       </ul>
