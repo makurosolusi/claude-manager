@@ -6,7 +6,7 @@ import { MatchLine, NothingMatches, type CardSearch } from "@/components/search.
 import { SmartHead } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
-import { keysOf, Row, type Opened, type RowContext } from "@/components/requests.row.tsx";
+import { keysOf, Row, SENTENCE, type Opened, type RowContext } from "@/components/requests.row.tsx";
 import { RequestWindow } from "@/components/requests.window.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -85,6 +85,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   const paged = smart ? smartEntries(s, now).length > 0 : !!scroll && cardEntries(s).length > 0;
   const part = (key: SmartPick) => ({ key, label: t.pick[key], count: counts[key] });
   const listKey = `${project} ${s.filter}`;
+  const inBar = (key: SmartPick, kind: keyof typeof SENTENCE) => ({ ...part(key), tone: SENTENCE[kind][0], Icon: SENTENCE[kind][1] });
   // An older host counts nothing: while it has older pages the number is not known.
   const found = !q ? null : s.matched ?? (s.next ? null : knownRows(s).length + s.days.reduce((n, d) => n + d.talks.length, 0));
   const none = s.loaded && found === 0;
@@ -103,7 +104,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
       {found !== null && found > 0 && <MatchLine q={q} n={found} />}
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && (
         <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
-          shown={[{ ...part("needs"), tone: "warning" }, { ...part("lying"), tone: "danger" }, { ...part("running"), tone: "info" }, { ...part("check"), tone: "success" }]}
+          shown={[inBar("needs", "waiting"), inBar("lying", "still"), inBar("running", "working"), inBar("check", "checking")]}
           more={[part("next"), part("held"), part("done"), part("cancelled")]}
           choice={{ label: t.order, value: mode, options: [{ value: "smart", label: t.smart }, { value: "date", label: t.byDate }], onPick: setRequestsMode }} />
       )}
