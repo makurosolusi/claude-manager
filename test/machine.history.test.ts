@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { describe, expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname } from "node:path";
 import { BUCKET_MS, HISTORY_MS, historyPath, readHistory, sampleLoad } from "../src/machine/load.history.ts";
 import { appendDecision } from "../src/policy/decisions.log.ts";
 import { machineModule } from "../src/server/machine.api.ts";
@@ -10,7 +10,7 @@ import type { MachineHistory, SystemView } from "../src/server/machine.types.ts"
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
 
-const ctx = useTempHome();
+useTempHome();
 const NOW = Math.floor(Date.parse("2026-12-20T12:00:00.000Z") / BUCKET_MS) * BUCKET_MS;
 const MINUTE = 60_000;
 const DAY = 86_400_000;
@@ -59,23 +59,23 @@ const tidy = (at: number, reason: string, summary = "autopilot cleaned") =>
   appendDecision({ project: "(global)", worker: "autopilot", decision: "did-it-myself", summary, reason, riskCheck: { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" } }, new Date(at));
 
 describe("GET /api/machine/history", () => {
-  test("tidied is the newest clean-up of the last 7 days, without absolute paths", () => {
+  test("tidied holds the figures of the newest run of the last 7 days that moved leftovers", () => {
     expect(machineHistory(NOW).tidied).toBeNull();
-    tidy(NOW - 8 * DAY, "3 old backups to trash");
+    tidy(NOW - 8 * DAY, "9 leftover entries to trash (9 MB)");
     expect(machineHistory(NOW).tidied).toBeNull();
-    tidy(NOW - 2 * DAY, "2 leftover entries to trash (1 MB)");
-    tidy(NOW - DAY, `removed 1 agent worktrees in ${join(ctx.home, "work", "acme")} and /opt/clients/beta`);
-    tidy(NOW - MINUTE, "woke an idle manager for its tasks", "autopilot driven");
-    expect(machineHistory(NOW).tidied).toEqual({ at: new Date(NOW - DAY).toISOString(), text: "removed 1 agent worktrees in ~/work/acme and beta" });
+    tidy(NOW - 2 * DAY, "3 old backups to trash, 12 leftover entries to trash (1.2 GB), 2 old event cursors");
+    tidy(NOW - DAY, "removed 1 agent worktrees (4 MB), 3 old backups to trash");
+    tidy(NOW - MINUTE, "5 leftover entries to trash (1 MB)", "autopilot driven");
+    expect(machineHistory(NOW).tidied).toEqual({ at: new Date(NOW - 2 * DAY).toISOString(), moved: 12, size: "1.2 GB" });
   });
 
   test("the route answers in read-only and hides the line in privacy mode", async () => {
-    tidy(Date.now() - MINUTE, "3 old backups to trash");
+    tidy(Date.now() - MINUTE, "3 leftover entries to trash (340 MB)");
     await sample(Date.now(), sys(500, 1, 800));
     const get = async () => (await (await machineModule.read(new Database(":memory:"), new URL("http://x/api/machine/history")))!.json()) as MachineHistory;
     const shown = await get();
     expect(shown.points.length).toBe(1);
-    expect(shown.tidied?.text).toBe("3 old backups to trash");
+    expect(shown.tidied).toMatchObject({ moved: 3, size: "340 MB" });
     setPrivacy(true);
     try {
       expect((await get()).tidied).toBeNull();

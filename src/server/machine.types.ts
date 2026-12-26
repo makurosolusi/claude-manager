@@ -25,7 +25,7 @@ export interface UsageRow { id: string; group: "claude" | "claude-manager" | "te
 /** One 5-minute bucket: the worst moment in it. */
 export interface LoadPoint { at: number; memUsedPct: number | null; loadPct: number | null; diskFreeBytes: number | null }
 /** GET /api/machine/history. */
-export interface MachineHistory { points: LoadPoint[] /* oldest first, ≤ 288 */; tidied: { at: string; text: string } | null }
+export interface MachineHistory { points: LoadPoint[] /* oldest first, ≤ 288 */; tidied: { at: string; moved: number; size: string } | null }
 /** Transcripts per `~/.claude/projects/<slug>`, the 50 largest. */
 export interface ProjectUsage { slug: string; path_display: string; bytes: number; sessions: number; oldestAt: string | null; newestAt: string | null }
 /** GET /api/machine/usage. */
