@@ -120,18 +120,14 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTu
     <>
       <p className="break-words">
         {s.path ? <>{t.version} <span className="font-medium">{s.version ?? t.unknown}</span>{methodText(s.method) && <> · {methodText(s.method)}</>}</> : t.notFound}
+        {auto && <> · {auto.text}</>}
+        <span className="text-muted-foreground"> · {checkedText(s.checkedAt)}</span>
       </p>
       {verdict && <p className={cn("rounded-md border px-3 py-1.5 text-xs", TONE_CLASSES[verdict.tone].badge)}>{verdict.text}</p>}
-      {auto && (
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          <span>{auto.text}</span>
-          {auto.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn} className={TAP}>{t.turnOn}</Button>}
-        </div>
-      )}
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <span>{checkedText(s.checkedAt)}</span>
+      <div className="flex flex-wrap items-center gap-2">
+        {auto?.state === "manual" && onTurnOn && !readOnly && <Button size="sm" variant="outline" disabled={busy} onClick={onTurnOn} className={TAP}>{t.turnOn}</Button>}
         <Button size="sm" variant="outline" disabled={busy || readOnly} onClick={onRecheck} className={TAP}>{busy ? t.checking : t.recheck}</Button>
-        {onUpdateNow && <Button size="sm" variant="outline" disabled={busy || updating} onClick={onUpdateNow} className={TAP}>{updating ? t.updating : t.updateNow}</Button>}
+        {onUpdateNow && <Button size="sm" variant="ghost" disabled={busy || updating} onClick={onUpdateNow} className={TAP}>{updating ? t.updating : t.updateNow}</Button>}
       </div>
       {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
