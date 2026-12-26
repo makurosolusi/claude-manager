@@ -29,7 +29,7 @@ export function ManagerCursorView({ spot, label, by }: { spot: CursorSpot; label
       <div data-testid="manager-cursor" className="absolute left-0 top-0 motion-safe:transition-transform motion-safe:duration-300 motion-safe:ease-out"
         style={{ transform: `translate(${Math.round(spot.x)}px, ${Math.round(spot.y)}px)` }}>
         <svg width="18" height="18" viewBox="0 0 18 18" className="text-tone-info-fg drop-shadow"><path d="M1 1l6 15 2-6 6-2z" fill="currentColor" stroke="white" strokeWidth="1" /></svg>
-        <span className={`ml-3 inline-block max-w-56 truncate rounded-full border px-2 py-0.5 text-xs font-medium ${SELECTED}`}>{label ? `${by}: ${label}` : by}</span>
+        <span className={`ml-3 inline-block max-w-56 truncate rounded-full px-2 py-0.5 text-xs font-medium ${SELECTED}`}>{label ? `${by}: ${label}` : by}</span>
       </div>
     </div>
   );

@@ -43,9 +43,7 @@ const BOX_FRAME = (line: string): boolean =>
 const FRAMED = `
 bots/bot.gallery.tsx activity.digest.tsx agentfile.body.tsx
 answers.log.tsx bgshell.drawer.tsx brain.global.tsx brain.history.tsx brain.item.tsx brain.note.row.tsx
-brain.sections.tsx browser.advice.tsx browser.chooser.tsx browser.dialog.tsx browser.downloads.tsx browser.hands.tsx browser.history.detail.tsx browser.history.list.tsx
-browser.history.timeline.tsx browser.history.tsx browser.lightbox.tsx browser.permission.tsx browser.profiles.tsx browser.recent.cards.tsx browser.seen.tile.tsx browser.start.tsx
-browser.tabs.tsx browser.tile.tsx budget.panel.tsx central.handoffs.tsx central.news.tsx central.projects.tsx central.today.tsx chat.attachments.delete.tsx
+brain.sections.tsx budget.panel.tsx central.handoffs.tsx central.news.tsx central.projects.tsx central.today.tsx chat.attachments.delete.tsx
 chat.attachments.select.tsx chat.bubble.tsx chat.images.tsx chat.log.tsx chat.preview.tsx claude.connection.tsx
 claude.connections.backups.tsx claude.connections.history.tsx claude.hooks.group.tsx claude.list.tsx claude.marketplaces.tsx claude.mcp.tsx claude.md.card.tsx claude.md.preview.tsx
 claude.md.tab.tsx claude.memory.tsx claude.plugins.tsx claude.setting.chips.tsx claude.settings.group.tsx claude.settings.raw.tsx claude.statusline.tsx claude.version.card.tsx
@@ -54,7 +52,7 @@ division.look.tsx
 drive.layer.tsx drive.pointer.tsx feedback.inbox.tsx files.info.panel.tsx
 files.toolbar.tsx gantt.frame.tsx gantt.history.tsx handoff.menu.tsx inbox.feedback.tsx inbox.list.tsx inbox.new.tsx inbox.people.tsx inbox.request.tsx
 inbox.thread.tsx install.app.tsx job.empty.tsx job.form.advanced.tsx job.form.limits.tsx job.form.tsx job.form.when.tsx journey.timeline.days.tsx journey.timeline.view.tsx
-machine.advice.tsx machine.cleanup.dialog.tsx machine.disk.tsx machine.head.tsx machine.memory.tsx machine.pictures.tsx manager.avatar.tsx
+manager.avatar.tsx
 manager.exists.dialog.tsx manager.session.division.tsx manager.session.health.tsx manager.session.states.tsx manager.session.worker.list.tsx
 manager.session.workers.tsx manager.timeline.tsx managers.failure.tsx managers.list.tsx managers.others.tsx managers.profile.tsx managers.sections.tsx
 managers.states.tsx managers.unified.cells.tsx managers.view.tsx market.actions.tsx market.add.dialog.tsx market.browse.tsx market.card.tsx market.code.consent.tsx market.detail.tsx
@@ -70,7 +68,7 @@ remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.ts
 service.card.tsx session.archive.bar.tsx session.panels.tsx session.row.tsx session.side.panel.tsx session.side.sections.tsx session.tabs.tsx sessions.summary.strip.tsx
 settings.bind.open.tsx settings.feedback.tsx settings.generic.tsx settings.messages.tsx settings.models.tsx settings.sections.tsx shell.chip.tsx shell.ended.tsx shell.status.tsx
 shell.system.tsx shortcuts.sheet.tsx sleep.panel.tsx speech.gallery.tsx speech.order.tsx speech.player.tsx speech.providers.tsx
-speech.realtime.try.tsx speech.role.tsx speech.try.tsx speech.usage.tsx speech.voice.card.tsx speech.voice.hero.tsx storage.clean.dialog.tsx storage.lists.tsx
+speech.realtime.try.tsx speech.role.tsx speech.try.tsx speech.usage.tsx speech.voice.card.tsx speech.voice.hero.tsx
 subtitle.bar.tsx task.body.tsx tasks.analytics.tsx tasks.attention.tsx tasks.board.tsx tasks.list.tsx tasks.toolbar.tsx telegram.bubble.tsx
 telegram.pair.tsx telegram.prefs.tsx telegram.qr.tsx telegram.remotes.tsx telegram.steps.tsx telegram.wizard.tsx theme.toggle.tsx tier.card.tsx tier.editor.tsx timeline.view.tsx
 tools.chips.tsx tools.detail.tsx tools.list.tsx tools.toolbox.tsx turn.error.line.tsx ui/card.tsx ui/fold.tsx ui/input.tsx ui/switch.tsx update.card.tsx

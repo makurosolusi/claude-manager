@@ -30,6 +30,6 @@ export function useThumbSrc(url: string): string | null {
 export function Thumb({ url, alt }: { url: string; alt: string }) {
   const src = useThumbSrc(url);
   return src
-    ? <img src={src} alt={alt} className="h-14 w-24 shrink-0 rounded border object-cover object-top" />
-    : <SkeletonBar className="h-14 w-24 shrink-0 border" />;
+    ? <img src={src} alt={alt} className="h-14 w-24 shrink-0 rounded bg-muted object-cover object-top" />
+    : <SkeletonBar className="h-14 w-24 shrink-0" />;
 }

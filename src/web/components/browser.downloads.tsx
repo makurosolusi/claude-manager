@@ -76,7 +76,7 @@ export interface DownloadsViewProps {
 /** The files the page downloaded: name, size, time, and a link that saves each one. */
 export function DownloadsView({ id, files, onSave, error }: DownloadsViewProps) {
   return (
-    <div className="absolute right-0 top-full z-10 mt-1 flex max-h-72 w-80 flex-col gap-1 overflow-auto rounded-lg border border-white/20 bg-neutral-900 p-2 text-xs text-white">
+    <div className="absolute right-0 top-full z-10 mt-1 flex max-h-72 w-80 flex-col gap-1 overflow-auto rounded-lg border border-white/20 bg-neutral-900 p-2 text-xs text-white shadow-lg">
       {error && <p role="alert" className="text-tone-danger-fg">{error}</p>}
       <ul aria-label={SAY().list} className="flex flex-col gap-1">
         {files.map((f) => (

@@ -106,7 +106,7 @@ export function BrowserProfiles(props: BrowserProfilesProps) {
   const size = leftovers(order.leftovers, now);
   const list = (items: readonly ProfileView[]): ReactNode => (
     // Two columns in a wide box, unless there is only one profile; the last row then has no rule under either of its two.
-    <ul className={cn("grid grid-cols-1 divide-y", items.length > 1 && "@5xl:grid-cols-2 @5xl:gap-x-8 @5xl:[&>li:nth-last-child(2):nth-child(odd)]:border-b-0")}>
+    <ul className={cn("grid grid-cols-1 gap-y-1", items.length > 1 && "@5xl:grid-cols-2 @5xl:gap-x-8")}>
       {items.map((p) => <Row key={p.name} {...props} profile={p} onSites={setSites} />)}
     </ul>
   );

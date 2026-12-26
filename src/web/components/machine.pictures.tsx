@@ -44,11 +44,11 @@ export function PictureTile({ item }: { item: StorageItem }) {
   const { ref } = item;
   const body = (
     <>
-      <span className="relative block aspect-square w-full overflow-hidden rounded-md border bg-muted">
+      <span className="relative block aspect-square w-full overflow-hidden rounded-md bg-muted">
         {failed
           ? <span role="img" aria-label={t.gonePicture} className="flex size-full items-center justify-center text-muted-foreground"><ImageOff aria-hidden className="size-6" /></span>
           : <img src={attachmentUrl(item.sha, "thumb")} alt={item.name ?? t.image} loading="lazy" decoding="async" onError={() => setFailed(true)} className="size-full object-cover" />}
-        <span className="absolute top-1 left-1 rounded-sm border bg-background px-1 text-xs font-medium tabular-nums">{size}</span>
+        <span className="absolute top-1 left-1 rounded-sm bg-background px-1 text-xs font-medium tabular-nums">{size}</span>
         {ref && <span aria-hidden className="absolute inset-x-0 bottom-0 hidden bg-background/90 py-1 text-center text-xs group-hover:block group-focus-visible:block">{t.open}</span>}
       </span>
       <span className="mt-1 block truncate text-xs text-muted-foreground">{ref ? ref.title : t.unshown}</span>
@@ -127,7 +127,7 @@ export function PicturesSection({ summary, readOnly, busy, now, tick, onEmptyDel
               <Strip tick={tick} />
               {summary.live.files > 0 && (
                 <>
-                  <Fold title={t.byProject} className="rounded-md border">
+                  <Fold title={t.byProject} className="rounded-md bg-foreground/[0.04]">
                     <div className="px-3 py-1"><GroupsList now={now} tick={tick} /></div>
                   </Fold>
                   <p className="text-xs text-muted-foreground">{t.oneByOne}</p>

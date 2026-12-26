@@ -49,7 +49,7 @@ export function MachineAdvice({ advice, loading, readOnly, busy, pending, ignore
   return (
     <div id="machine-advice" className="@container min-w-0">
       <Panel title={t.worth} count={advice.length}>
-        <ul className="flex flex-col divide-y">
+        <ul className="flex flex-col gap-1">
           {advice.map((a, i) => {
             const more: CardMenuItem[] = [];
             if (a.id === "leftovers") more.push({ label: t.seeThem, onClick: onSeeLeftovers });

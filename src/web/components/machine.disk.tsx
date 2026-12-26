@@ -52,7 +52,7 @@ export function ProjectList({ projects, now, initial = FIRST_PROJECTS }: { proje
   return (
     <div className="flex flex-col gap-1">
       <h4 className="text-xs font-medium text-muted-foreground">{t.projects}</h4>
-      <ul className="flex flex-col divide-y">
+      <ul className="flex flex-col gap-1">
         {(all ? sorted : sorted.slice(0, initial)).map((p) => (
           <li key={p.slug} className="flex items-baseline gap-3 py-1.5">
             <span className="min-w-0 flex-1">
@@ -196,7 +196,7 @@ export function TrashLine(props: TrashProps) {
   const expiring = view.batches.filter((b) => !b.attention).map((b) => daysOf(b, view, now));
   const listed = lone ? view.batches.filter((b) => b.attention) : view.batches.filter((b) => open || b.attention);
   return (
-    <div className="flex flex-col border-t pt-2">
+    <div className="flex flex-col pt-3">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <p className="min-w-0 flex-1 text-sm">{t.trash} · <span className="tabular-nums">{fmtBytes(view.totalBytes)}</span>{expiring.length > 0 && `, ${t.gone(Math.min(...expiring))}`}</p>
         {!lone && <Button size="xs" variant="ghost" aria-expanded={open} onClick={() => setOpen(!open)} className={TAP}>{open ? t.hideBatches : t.showBatches(view.batches.length)}</Button>}
@@ -205,7 +205,7 @@ export function TrashLine(props: TrashProps) {
             main={lone?.restorable && <Button size="xs" variant="outline" disabled={busy} onClick={() => onRestore(lone.id)} className={TAP}>{t.restore}</Button>} />
         )}
       </div>
-      {listed.length > 0 && <ul className="flex flex-col divide-y">{listed.map((b) => <Batch key={b.id} batch={b} {...props} />)}</ul>}
+      {listed.length > 0 && <ul className="flex flex-col gap-1">{listed.map((b) => <Batch key={b.id} batch={b} {...props} />)}</ul>}
     </div>
   );
 }
@@ -258,10 +258,10 @@ export function DiskSection({ facts, readOnly, busy, now, scanning, onScan, onCl
           </p>
         )}
         {volumes?.map((v) => <Volume key={v.mount} volume={v} several={volumes.length > 1} />)}
-        {parts && parts.big.length > 0 && <ul className="flex flex-col divide-y">{rows(parts.big)}</ul>}
+        {parts && parts.big.length > 0 && <ul className="flex flex-col gap-1">{rows(parts.big)}</ul>}
         {parts && parts.small.length > 0 && (
-          <Fold title={t.small(parts.small.length, fmtBytes(parts.smallBytes))} className="rounded-md border">
-            <ul className="flex flex-col divide-y px-2">{rows(parts.small)}</ul>
+          <Fold title={t.small(parts.small.length, fmtBytes(parts.smallBytes))} className="rounded-md bg-foreground/[0.04]">
+            <ul className="flex flex-col gap-1 px-2">{rows(parts.small)}</ul>
           </Fold>
         )}
         {failed?.trash && <Unread text={t.trashUnread(failed.trash.error)} retry={failed.trash.retry} />}

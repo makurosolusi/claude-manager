@@ -62,7 +62,7 @@ function Tile({ gauge, line, diskTotal, change, expanded, onPress }: TileProps) 
   const spark = line && lineProps(gauge.id, line, diskTotal);
   // The hover colour is the tile's, so it reaches its edges. Stacked rows on a phone, three columns from @md.
   return (
-    <li data-gauge={gauge.id} className="flex min-w-0 flex-col gap-1 rounded-md border p-2 has-[>button:active]:bg-muted has-[>button:hover]:bg-muted/50 @xl:p-3">
+    <li data-gauge={gauge.id} className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] p-2 has-[>button:active]:bg-foreground/10 has-[>button:hover]:bg-foreground/[0.07] @xl:p-3">
       <button type="button" onClick={onPress} aria-expanded={expanded} className="flex min-h-11 min-w-0 cursor-pointer flex-wrap content-center items-center gap-x-2 gap-y-1 rounded-md text-left focus-ring @md:flex-col @md:content-start @md:items-start">
         <span className="text-xs text-muted-foreground">{label}</span>
         <span className={cn("flex items-center gap-1 text-sm font-semibold", TONE_CLASSES[tone].text)}>
@@ -91,10 +91,10 @@ function Hardest({ facts }: { facts: MachineFacts }) {
   const t = HEAD_SAY();
   const top = hardest(facts).slice(0, TOP);
   return (
-    <div id="machine-hardest" className="rounded-md border px-3 py-2">
+    <div id="machine-hardest" className="rounded-md bg-foreground/[0.04] px-3 py-2">
       <h3 className="text-xs font-medium text-muted-foreground">{t.hardest}</h3>
       {!top.length ? <p className="text-sm text-muted-foreground">{t.nothingBusy}</p> : (
-        <ol className="flex flex-col divide-y">
+        <ol className="flex flex-col gap-1">
           {top.map((w) => (
             <li key={w.name} className="flex items-baseline justify-between gap-3 py-1 text-sm">
               <span className="min-w-0 truncate">{w.name}</span>
@@ -117,7 +117,7 @@ const Loading = () => (
 export function MachineHead({ facts, advice, history, now, settled, failed, onJump }: HeadProps) {
   const [cpuOpen, setCpuOpen] = useState(false);
   const t = HEAD_SAY();
-  const frame = (children: React.ReactNode) => <section id="machine-head" className="@container flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-gutter">{children}</section>;
+  const frame = (children: React.ReactNode) => <section id="machine-head" className="@container flex min-w-0 flex-col gap-3 rounded-lg bg-card p-gutter">{children}</section>;
   if (!facts.sys && !failed) return frame(<Loading />);
 
   const v = verdict(facts, advice);

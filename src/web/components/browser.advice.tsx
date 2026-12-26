@@ -37,7 +37,7 @@ export function BrowserAdviceList({ advice, profiles, readOnly, busy, onTrash, o
   return (
     <div className="@container min-w-0">
       <Panel title={t.worth} count={advice.length}>
-        <ul className="flex flex-col divide-y">
+        <ul className="flex flex-col gap-1">
           {advice.map((a) => {
             const more = [{ label: t.notNow, onClick: () => onDismiss(a.id) }];
             if (a.kind === "failed") return (

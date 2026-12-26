@@ -105,7 +105,7 @@ export function SitePermissionsView({ profile, items, error, busy, onChange }: {
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       {!items && !error && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
       {items?.length === 0 && <p className="text-xs text-muted-foreground">{t.empty}</p>}
-      <ul aria-label={t.sites}className="flex max-h-72 flex-col divide-y overflow-auto">
+      <ul aria-label={t.sites}className="flex max-h-72 flex-col gap-1 overflow-auto">
         {items?.map((p) => (
           <li key={`${p.origin} ${p.name}`} className="flex flex-wrap items-center gap-2 py-1.5">
             <div className="min-w-0 flex-1 basis-32">

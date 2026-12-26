@@ -44,7 +44,7 @@ function Row({ p, onStop, stopLabel, busy, indent }: { p: ProcRow; onStop?: (p: 
   const t = MACHINE_SAY();
   const up = fmtDuration(p.ageSec * MS_PER_SEC);
   return (
-    <tr className="border-t align-middle max-sm:block">
+    <tr className="align-middle hover:bg-muted/50 max-sm:block">
       <td className={cn("min-w-0 py-1.5 pr-2 max-sm:block", indent && "pl-10 max-sm:pl-4")}>
         <span className="block truncate font-mono text-xs" title={p.label}>{p.label}</span>
         <span className="block text-xs text-muted-foreground">
@@ -108,7 +108,7 @@ function ManagerGroups({ rows, sort, busy }: { rows: ProcRow[]; sort: ProcSort |
       <GroupHead title={t.managers} hint={t.managersHint} />
       {byManager(rows).map(([id, procs]) => {
         return [
-          <tr key={`h-${id ?? "none"}`} className="border-t max-sm:block">
+          <tr key={`h-${id ?? "none"}`} className="hover:bg-muted/50 max-sm:block">
             <td colSpan={5} className="py-2 max-sm:block">
               {id
                 ? <ManagerFace id={id} m={byId.get(id)} now={now} />
