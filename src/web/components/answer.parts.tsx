@@ -74,7 +74,7 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at 
     return (
       // No frame (T-1800): the report is a step off the page, its header one step further.
       <div data-voice="report" className="my-2 min-w-0 rounded-xl bg-card">
-        <p className="flex items-center gap-2 rounded-t-xl bg-surface-hover px-4 py-2text-sm font-medium whitespace-nowrap text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}<Stamp at={at} className="ml-auto min-w-0 truncate pl-2" /></p>
+        <p className="flex items-center gap-2 rounded-t-xl bg-surface-hover px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}<Stamp at={at} className="ml-auto min-w-0 truncate pl-2" /></p>
         {tasks ? tasks.map(({ topic, text: part }, i) => (
           <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 px-4 py-3">
             {topic && (

@@ -29,6 +29,27 @@ async function offenders(): Promise<Map<string, string[]>> {
   return found;
 }
 
+/** A lost space joins two classes into one unknown name, so both are dropped: `py-2text-sm`, `text-[13px]text-muted`. */
+const GLUED = /(?:[\d\])]|(?<=-)(?:sm|md|lg|xl|xs|foreground|muted|full|none))(?:(?:text|bg|border|rounded|font|shadow|ring|flex|grid|items|justify|gap|min-w|max-w|p[xytblr]?|m[xytblr]?)-|(?:hover|focus|dark|max-sm):)/;
+const STRINGS = /"(?:[^"\\\n]|\\.)*"|`(?:[^`\\]|\\.)*`/g;
+
+/** The class-like words of every string literal; comment lines are skipped so a stray backtick cannot pair up. */
+const words = (source: string): string[] =>
+  (source.replace(/^\s*(?:\/\/|\/?\*).*$/gm, "").match(STRINGS) ?? []).flatMap((s) => s.slice(1, -1).split(/\s+/));
+
+test("the glued class pattern catches a lost space and leaves real class names alone", () => {
+  for (const bad of ["py-2text-sm", "text-[13px]text-muted-foreground", "text-smtext-muted-foreground", "px-4hover:bg-muted"]) expect(GLUED.test(bad)).toBe(true);
+  for (const fine of ["py-2", "text-sm", "max-sm:min-h-touch", "dark:hover:bg-brand/15", "[&_p]:my-0", "2xl:grid-cols-3", "grid-cols-[1fr_auto]"]) expect(GLUED.test(fine)).toBe(false);
+});
+
+test("no class name in src/web is glued to the next one", async () => {
+  const found: string[] = [];
+  for await (const file of new Bun.Glob("**/*.{ts,tsx}").scan(WEB)) {
+    for (const word of words(await Bun.file(join(WEB, file)).text())) if (GLUED.test(word)) found.push(`${file}: ${word}`);
+  }
+  expect(found).toEqual([]);
+});
+
 test("the patterns catch a stripe and a frame, and leave controls and hairlines alone", () => {
   for (const bad of ["border-l-4 border-l-tone-danger", "rounded border-l-2 pl-2", "before:w-0.5", "w-[3px] rounded-full", "w-0.5 self-stretch"]) expect(STRIPE.test(bad)).toBe(true);
   for (const fine of ["border-l pl-3", "min-w-0.5 rounded", "after:w-0.5", "border-r-0", "gap-0.5"]) expect(STRIPE.test(fine)).toBe(false);

@@ -55,7 +55,7 @@ export function CentralRow({ managers, chatId, onNavigate }: Props) {
   return (
     <div className="px-1.5 py-1.5" data-central-row="">
       <button type="button" onClick={open} aria-current={view.selected ? "page" : undefined} aria-label={`${view.hint}: ${[SAY().subtitle, view.fact?.words].filter(Boolean).join(", ")}`} title={SAY().subtitle}
-        className={cn("relative flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", view.selected ? CURRENT :"hover:bg-surface-hover")}>
+        className={cn("relative flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", view.selected ? CURRENT : "hover:bg-surface-hover")}>
         <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-tone-info-bg text-tone-info-fg">
           <Icon className="size-4" />
         </span>

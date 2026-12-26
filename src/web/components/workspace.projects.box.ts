@@ -9,4 +9,4 @@ export const LIST = "flex flex-col gap-0.5 border-transparent";
  * group's ground; hover stays on the tint, so the selection never looks lost. */
 export const CURRENT = "bg-brand/15 hover:bg-brand/20 dark:bg-brand/25 dark:hover:bg-brand/30";
 /** The project of the open chat: quieter than the chat. */
-export const CURRENT_PARENT ="bg-brand/[0.06] hover:bg-brand/10 dark:bg-brand/10 dark:hover:bg-brand/15";
+export const CURRENT_PARENT = "bg-brand/[0.06] hover:bg-brand/10 dark:bg-brand/10 dark:hover:bg-brand/15";

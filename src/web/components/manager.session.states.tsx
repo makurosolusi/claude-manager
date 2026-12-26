@@ -62,7 +62,7 @@ export function HostDown({ cause, canStart, onStarted, stoppedByOwner = false }:
   return (
     <div className="flex flex-col gap-3 p-4">
       <a href="#/managers" className={BACK}>{SAY().list}</a>
-      <div role="alert" className="flex flex-col gap-2rounded-lg border border-tone-warning-border bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
+      <div role="alert" className="flex flex-col gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
         <p className="flex items-start gap-2"><WifiOff aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{stoppedByOwner ? SAY().stopped : isHostDownText(cause) ? cause : SAY().down(cause)}</span></p>
         {canStart && (
           <div className="flex flex-wrap gap-2">
@@ -81,7 +81,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   return (
     <div className="flex flex-col gap-3 p-4">
       <a href="#/managers" className={BACK}>{SAY().list}</a>
-      <div role="alert" className="flex items-center gap-2rounded-md border border-destructive/50 p-3 text-sm">
+      <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
         <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
         <span className="min-w-0 flex-1 break-words">{SAY().failed(message)}</span>
         <Button size="xs" variant="outline" onClick={onRetry} className="max-sm:min-h-11">{SAY().retry}</Button>

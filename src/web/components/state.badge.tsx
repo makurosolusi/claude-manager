@@ -9,7 +9,7 @@ export type StateMotion = "work" | "nudge";
 
 export function StateBadge({ tone, Icon, motion, size = "md" }: { tone: ToneKey; Icon: LucideIcon; motion?: StateMotion; size?: "sm" | "md" }) {
   return (
-    <span aria-hidden data-motion={motion} className={cn("state-badge relative inline-flex shrink-0 items-center justify-center rounded-full",size === "md" ? "size-7" : "size-5", TONE_CLASSES[tone].badge)}>
+    <span aria-hidden data-motion={motion} className={cn("state-badge relative inline-flex shrink-0 items-center justify-center rounded-full", size === "md" ? "size-7" : "size-5", TONE_CLASSES[tone].badge)}>
       <Icon className={size === "md" ? "size-3.5" : "size-3"} />
       {motion === "work" && (
         <svg viewBox="0 0 28 28" fill="none" className="state-arc absolute inset-0 size-full">
