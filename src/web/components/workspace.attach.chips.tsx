@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CircleAlert, File as FileIcon, Image as ImageIcon, Pencil, Undo2, X } from "lucide-react";
 import { Lightbox, LIGHTBOX_BTN } from "@/components/chat.lightbox.tsx";
-import { ScreenshotEditor } from "@/components/screenshot.editor.tsx";
+import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
 import { isGenericName } from "../../attachments/picture.marks.ts";
 import type { Source } from "@/lib/screenshot.render.ts";
 import type { Attachment } from "@/lib/workspace.attach.ts";

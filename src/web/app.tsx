@@ -8,9 +8,8 @@ import { OfflineNotice } from "@/components/install.app.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
 import { PeerNotices } from "@/components/peer.notice.tsx";
-import { DriveLayer } from "@/components/drive.layer.tsx";
 import { CompanionLayer } from "@/components/companion.layer.tsx";
-import { RecordingPill } from "@/components/recording.pill.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { SpeechControls } from "@/components/speech.controls.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
@@ -29,6 +28,10 @@ import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { isChatPath, useHashRoute } from "@/lib/hash.route.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../lang/lang.ts";
+
+// Both float above the page and show nothing until something happens: downloaded right after first paint (lazy.page.tsx).
+const DriveLayer = lazyPage("DriveLayer", () => import("@/components/drive.layer.tsx").then((m) => m.DriveLayer), { quiet: true });
+const RecordingPill = lazyPage("RecordingPill", () => import("@/components/recording.pill.tsx").then((m) => m.RecordingPill), { quiet: true });
 
 const SKIP_SAY = words({ skip: "Skip to content" }, { skip: "Lompat ke isi" });
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";

@@ -7,7 +7,7 @@ import { SmartHead } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
 import { keysOf, Row, SENTENCE, type Opened, type RowContext } from "@/components/requests.row.tsx";
-import { RequestWindow } from "@/components/requests.window.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -24,6 +24,8 @@ import { heldName, useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { Journey } from "../../board/journey.types.ts";
 import { words } from "../../lang/lang.ts";
 
+// The details window opens on a click: downloaded right after first paint (lazy.page.tsx).
+const RequestWindow = lazyPage("RequestWindow", () => import("@/components/requests.window.tsx").then((m) => m.RequestWindow), { quiet: true });
 export const REQUESTS_POLL_MS = 30_000;
 const SAY = words({ unchecked: "Not checked yet" }, { unchecked: "Belum dicek" });
 

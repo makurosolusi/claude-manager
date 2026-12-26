@@ -2,7 +2,7 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 import { APP_PAGE, APP_PREFIX, buildApp, compress } from "../src/server/app.assets.ts";
 
-/** Measured 909,471 B (Bun 1.4.2); about 10 % on top, so the first load can't quietly grow back. */
+/** Measured 983,207 B (Bun 1.4.2). */
 const MAX_FIRST_LOAD_GZIP_BYTES = 1_001_000;
 /** Text only these libraries' code carries: recharts' class names and Monaco's global. */
 const HEAVY = { recharts: "recharts-cartesian-axis", monaco: "MonacoEnvironment" };
