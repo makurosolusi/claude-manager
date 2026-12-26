@@ -102,13 +102,13 @@ function Grid({ question, options, recommend, busy, onPick, chosen, loaded, brok
                   {same(recommend, o.label) && <span className="text-xs text-muted-foreground"> · {SAY().recommended}</span>}
                 </span>
                 {/* Only says that the tile picks: part of its button, not of its name. */}
-                {onPick && <span aria-hidden="true" className={cn(buttonVariants({ size: "xs", variant: "secondary" }), "ml-auto")}>{SAY().choose}</span>}
+                {onPick && <span aria-hidden="true" className={cn(buttonVariants({ size: "xs", variant: "outline" }), "ml-auto group-hover:bg-accent group-focus-visible:bg-accent dark:group-hover:bg-input/50 dark:group-focus-visible:bg-input/50 max-sm:min-h-9 max-sm:w-full")}>{SAY().choose}</span>}
               </span>
             </>
           );
           return (
             <div key={o.file} className="relative min-w-0">
-              {onPick ? <button type="button" disabled={busy} onClick={() => onPick(o.label)} className={cn(tile, "cursor-pointer hover:bg-foreground/10 focus-ring disabled:cursor-default disabled:opacity-60")}>{body}</button>
+              {onPick ? <button type="button" disabled={busy} onClick={() => onPick(o.label)} className={cn(tile, "group cursor-pointer hover:bg-foreground/10 focus-ring disabled:cursor-default disabled:opacity-60")}>{body}</button>
                 : <div className={tile}>{body}</div>}
               {/* Beside the pick button, never inside it: looking closer must not choose. */}
               {p && (

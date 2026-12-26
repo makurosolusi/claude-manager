@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { UiEvent } from "../src/host/chat.events.ts";
 import { takeMarks } from "../src/managers/topic.mark.ts";
@@ -92,6 +92,33 @@ describe("pictures of a report", () => {
     const first = r.of(a).length;
     await r.say(report);
     expect([first, r.of(a).length]).toEqual([6, 6]);
+  });
+
+  test("a pair keeps its before even when an earlier proof used that picture; the same pair is not kept twice", async () => {
+    const r = rig();
+    const a = r.add();
+    const [old, first, second] = [r.shot("old.png"), r.shot("first.png"), r.shot("second.png")];
+    const report = (after: string) => [`## [T-${a}] Login`, `Before - form: ${old}`, `After - form: ${after}`].join("\n");
+    await r.say(report(first));
+    await r.say(report(second));
+    await r.say(report(second));
+    await r.say(`## [T-${a}] Login\nOld form: ${old}`);
+    expect(r.of(a)).toHaveLength(2);
+    expect(r.of(a)[1]).toMatchObject({ before: expect.anything() });
+  });
+
+  test.each(["paired first", "alone first"])("the same after, once paired and once alone (%s): read twice adds nothing", async (order) => {
+    const r = rig();
+    const a = r.add();
+    const [old, fresh, copy] = [r.shot("old.png"), r.shot("new.png"), join(r.proj, "copy.png")];
+    copyFileSync(fresh, copy);
+    const pair = [`Before - form: ${old}`, `After - form: ${fresh}`];
+    const alone = [`Card - again: ${copy}`];
+    const report = [`## [T-${a}] Login`, ...(order === "paired first" ? [...pair, ...alone] : [...alone, ...pair])].join("\n");
+    await r.say(report);
+    const first = r.of(a).length;
+    await r.say(report);
+    expect([first, r.of(a).length]).toEqual(order === "paired first" ? [1, 1] : [2, 2]);
   });
 
   test("keeps nothing for a text without a task, another project's task, a refused path or a message turn", async () => {
