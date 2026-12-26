@@ -2,7 +2,7 @@ import { ExternalLink } from "lucide-react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { TaskChips } from "@/components/tasks.board.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { fmtRelative } from "@/lib/format.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { baseName } from "@/lib/palette.sources.ts";
 import { cardTitle } from "@/lib/tasks.docs.ts";
 import { PRIORITY_TONE, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText, type RemoteRow } from "@/lib/tasks.view.ts";
@@ -36,7 +36,7 @@ export function TasksList({ items, href, now, more, onMore, showProject = false 
               {showProject && <span className="max-w-full truncate text-xs text-muted-foreground" title={t.cwd}>{baseName(t.cwd)}</span>}
               <ToneBadge tone={STATUS_TONE[t.status]}>{STATUS_LABEL()[t.status]}</ToneBadge>
               <span className="flex flex-wrap gap-1"><TaskChips t={t} now={now} /></span>
-              <span className="ml-auto text-xs text-muted-foreground">{t.tokens != null ? say.tok(tokensText(t.tokens)) : ""}{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
+              <span className="ml-auto text-xs text-muted-foreground">{t.tokens != null ? say.tok(tokensText(t.tokens)) : ""}<RelativeTime iso={new Date(t.updatedAt).toISOString()} /></span>
             </a>
           </li>
         ))}
@@ -62,7 +62,7 @@ export function RemoteTasks({ rows, now }: { rows: RemoteRow[]; now: number }) {
               <span className="min-w-0 flex-1 basis-40 font-medium break-words">{r.task.title}</span>
               <ToneBadge tone={STATUS_TONE[r.task.status]}>{STATUS_LABEL()[r.task.status]}</ToneBadge>
               {r.task.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[r.task.priority]}>{priorityLabel(r.task.priority)}</ToneBadge>}
-              <span className="ml-auto text-xs text-muted-foreground">{fmtRelative(new Date(r.task.updatedAt).toISOString(), now)}</span>
+              <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={new Date(r.task.updatedAt).toISOString()} /></span>
               {r.href && <ExternalLink aria-hidden className="size-3.5 text-muted-foreground" />}
             </>
           );

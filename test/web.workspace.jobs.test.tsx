@@ -79,7 +79,7 @@ describe("jobs panel rows", () => {
     expect(doneOfRun({ job: tgJob, ran: false }).how).toBe("started");
   });
   test("the collapsed row line reads Last run: status · time", () => {
-    expect(lastRunText(run("j2", "ok", "2026-12-19T09:02:00Z"), NOW)).toMatch(/^Last run: OK · \d{1,2}:\d{2}\s?[AP]M$/);
+    expect(lastRunText(run("j2", "ok", "2026-12-19T09:02:00Z"), NOW)).toMatch(/^Last run: OK · \d{1,2}:\d{2}\s?[AP]M · .+ ago$/);
     expect(lastRunText(run("j2", "ok"), Date.parse("2026-12-25T10:00:00Z"))).toMatch(/^Last run: OK · Dec 19, /);
     expect(lastRunText(run("j2", "running"), NOW)).toBe("Working now");
   });

@@ -3,6 +3,7 @@ import { divisionHref } from "@/components/division.card.tsx";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { ActFace } from "@/components/act.mark.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { actOfTool, type Act } from "@/lib/act.ts";
@@ -86,7 +87,7 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
           </span>
           {b.job && <Truncate className="text-xs text-muted-foreground">{b.job}</Truncate>}
           {b.state === "working" && task && <span className="text-xs break-words">{task} · <Elapsed since={b.worker!.startedAt} /></span>}
-          {b.state !== "working" && b.state !== "idle" && task && <span className="line-clamp-1 text-xs text-muted-foreground">{SAY().last(task)}</span>}
+          {b.state !== "working" && b.state !== "idle" && task && <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground"><span className="line-clamp-1 min-w-0">{SAY().last(task)}</span>{w?.endedAt && <span className="shrink-0">· <RelativeTime iso={w.endedAt} /></span>}</span>}
           <span className="text-xs text-muted-foreground tabular-nums">{fmtModel(b.model)} · {b.spendUsd === undefined ? SAY().noSpend : fmtUsd(b.spendUsd)}</span>
         </div>
       </button>

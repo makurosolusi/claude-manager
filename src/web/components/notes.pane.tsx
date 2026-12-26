@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Mic, Plus, X } from "lucide-react";
 import { decisionsOf } from "../../notes/notes.parse.ts";
 import { NoteActions } from "@/components/notes.actions.tsx";
-import { NoteAuthorLine } from "@/components/notes.author.tsx";
+import { editedByOther, NoteAuthorLine } from "@/components/notes.author.tsx";
+import { useNow } from "@/lib/now.ts";
+import { stampOf, stampText } from "@/lib/stamp.ts";
 import { NoteBody, NoteTitle } from "@/components/notes.body.tsx";
 import { NoteConflictBanner } from "@/components/notes.conflict.tsx";
 import { NoteDecisions } from "@/components/notes.decisions.tsx";
@@ -87,6 +89,7 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const now = useNow();
   // Privacy mode serves the note masked: read-only while it is on (unknown counts as on), and read again when it flips so a masked text is never what gets saved.
   const privacy = usePrivacy();
   const readOnly = privacy !== false;
@@ -124,7 +127,8 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-muted-foreground">
-          <time dateTime={note.updated} title={timesTitle(note)}>{dayAndTime(note.updated, Date.now())}</time>
+          {/* "Edited by …" beside it already says how long ago. */}
+          <time dateTime={note.updated} title={timesTitle(note)}>{stampText({ when: dayAndTime(note.updated, now), age: editedByOther(note) ? null : stampOf(note.updated, now)?.age ?? null })}</time>
           {hasRecording && seconds > 0 && <span className="inline-flex items-center gap-1 tabular-nums"><Mic aria-hidden className="size-3" />{lengthText(seconds)}</span>}
           <NoteAuthorLine note={note} now={Date.now()} />
           <NoteTags key={note.id} tags={note.tags} readOnly={readOnly} onChange={(tags) => open.edit({ tags })} />

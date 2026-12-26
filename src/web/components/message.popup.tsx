@@ -13,7 +13,7 @@ import { frameDetails, loadDetails, waitsForDecision, type CardDetails } from "@
 import { CENTRAL_NAME } from "@/lib/central.ts";
 import { addKeys, CLOSED_KEY, needsOwner, type PeerMessage, type PopupCard } from "@/lib/peer.notice.ts";
 import { postToThread } from "@/lib/peers.client.ts";
-import { clock } from "@/lib/peers.client.ts";
+import { Stamp } from "@/components/stamp.tsx";
 import { OFFER_LINE } from "@/lib/peer.system.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
@@ -96,7 +96,7 @@ export function MessagePopupView(p: MessagePopupViewProps) {
         <div className="min-w-0 flex-1">
           <h2 className="font-semibold [overflow-wrap:anywhere]">{title}</h2>
           <p className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
-            {d.device && d.device !== d.name ? `${d.device} · ` : ""}{clock(card.latest.at)}{card.ids.length > 1 && !newer ? ` · ${card.ids.length} new messages` : ""}
+            {d.device && d.device !== d.name ? `${d.device} · ` : ""}<Stamp at={new Date(card.latest.at).toISOString()} />{card.ids.length > 1 && !newer ? ` · ${card.ids.length} new messages` : ""}
           </p>
         </div>
         <Button type="button" size="icon" variant="ghost" className="-mt-1 -mr-1 size-11 shrink-0 sm:size-8" aria-label="Close" onClick={p.onClose}><X aria-hidden /></Button>

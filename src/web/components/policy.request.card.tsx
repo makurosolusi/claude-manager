@@ -116,7 +116,7 @@ export function PolicyRequestCard({ request, onAnswered, readOnly, gone = false 
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone={RISK_TONE[risk]} icon={ShieldAlert}>{t.risk[risk]}</ToneBadge>
         <h3 className="text-sm font-medium text-foreground">{t.change}</h3>
-        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={request.createdAt} /></span>
+        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={request.createdAt} clock /></span>
       </header>
       <ul className="flex flex-col gap-1">
         {request.changes.map((c) => (

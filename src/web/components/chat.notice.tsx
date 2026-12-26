@@ -117,7 +117,7 @@ function Row({ view, at, ctx }: { view: NoticeView; at: string | null; ctx?: Not
         <div className="flex min-w-0 items-baseline justify-between gap-2 text-xs leading-4 text-muted-foreground">
           <p className="flex min-w-0 items-baseline">
             <span className="truncate">{view.forYou ? t.forYou : NOTICE_SAY().forManager}</span>
-            {at && <span className="shrink-0 whitespace-pre"> · <RelativeTime iso={at} /></span>}
+            {at && <span className="shrink-0 whitespace-pre"> · <RelativeTime iso={at} clock /></span>}
           </p>
           {details && (
             <button type="button" aria-expanded={open} aria-controls={panel} onClick={() => setOpen(!open)} className={DETAILS_BUTTON}>

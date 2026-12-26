@@ -81,7 +81,7 @@ export function ManagerPeek({ row: r, teams, workers, onClose, health, selfWork,
         <dl className="grid grid-cols-[7rem_1fr] gap-x-4 gap-y-2 text-sm">
           <dt className="text-muted-foreground">{t.project}</dt><dd className="min-w-0 break-words">{r.cwd && !projectOf(r.cwd) ? <span className="text-muted-foreground">{privacyHidden()}</span> : <>{r.name}{r.path && <span className="block font-mono text-xs break-all text-muted-foreground">{r.path}</span>}</>}</dd>
           <dt className="text-muted-foreground">{t.costToday}</dt><dd className="tabular-nums">{costText(r.costUsd)}</dd>
-          <dt className="text-muted-foreground">{t.lastActivity}</dt><dd><RelativeTime iso={r.lastActivity} /></dd>
+          <dt className="text-muted-foreground">{t.lastActivity}</dt><dd><RelativeTime iso={r.lastActivity} clock /></dd>
         </dl>
       </div>
       <footer className="flex shrink-0 flex-wrap justify-end gap-2 border-t px-4 py-3 sm:px-6">

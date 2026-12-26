@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { currentLang, words } from "../../lang/lang.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
+import { fmtTime } from "@/lib/format.ts";
 import { whyOf } from "@/lib/managers.client.ts";
+import { stampOf } from "@/lib/stamp.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { FilesError } from "@/lib/workspace.files.ts";
 
@@ -49,7 +51,13 @@ const SAY = words(
   { asOf: (at: string) => `as of ${at}`, notChecked: "not checked" },
   { asOf: (at) => `per ${at}`, notChecked: "belum dicek" },
 );
-/** "as of 14:02", or "not checked" when nothing was ever read. */
-export const asOf = (okAt: number | null | undefined): string => (okAt ? SAY().asOf(clockAt(okAt)) : SAY().notChecked);
+/** "as of 14:02 · 5m ago", the date too when it was not today, or "not checked" when nothing was ever read. */
+export function asOf(okAt: number | null | undefined, now: number = Date.now()): string {
+  if (!okAt) return SAY().notChecked;
+  const iso = new Date(okAt).toISOString();
+  const when = new Date(okAt).toDateString() === new Date(now).toDateString() ? clockAt(okAt) : fmtTime(iso, now);
+  const age = stampOf(iso, now)?.age;
+  return SAY().asOf(age ? `${when} · ${age}` : when);
+}
 
 export { COULDNT };
