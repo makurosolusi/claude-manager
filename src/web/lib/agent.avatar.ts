@@ -1,7 +1,7 @@
 import { personaOf } from "../../roles/roles.persona.ts";
 import { roleColor } from "./color.tokens.ts";
 
-export const AVATAR_KINDS = ["manager", "architect", "coder", "reviewer", "researcher", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "default"] as const;
+export const AVATAR_KINDS = ["manager", "architect", "coder", "reviewer", "researcher", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic", "default"] as const;
 export type AvatarKind = (typeof AVATAR_KINDS)[number];
 
 /** Avatar kind for a role or agent name (case-insensitive). `main` is a manager only when `manager` is set; anything else (custom, Explore, general-purpose) is default. */

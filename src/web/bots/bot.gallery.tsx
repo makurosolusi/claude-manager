@@ -34,7 +34,7 @@ export type FaceButton = (face: { id: BotId; ref: string; className: string; chi
 
 const plain = (s: string): string => s.toLowerCase().replace(/[\s-]/g, "");
 
-/** The 32 bots as buttons (name under each face, and the id when it says something else), in one colour/size/theme; `onPick` gets the clicked id, `face` replaces the button. */
+/** The 33 bots as buttons (name under each face, and the id when it says something else), in one colour/size/theme; `onPick` gets the clicked id, `face` replaces the button. */
 export function BotGrid({ color, size, theme, picked, onPick, face }: { color: BotColor | "own"; size: number; theme: Theme; picked?: BotId; onPick: (id: BotId) => void; face?: FaceButton }) {
   const forced = theme === "page" ? undefined : theme;
   return (

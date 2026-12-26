@@ -2,7 +2,7 @@ import {
   Activity, ArrowDown, Bug, ClipboardCheck, ClipboardList, BellRing, ScrollText, BookKey, ArrowRight, ArrowUp, Ban, BookOpen, Boxes, Bot, Brain, Check, ChevronDown, ChevronLeft, ChevronRight, ChevronsLeft,
   ChevronsRight, ChevronsUpDown, CircleCheck, CircleHelp, CirclePause, CircleSlash, Clock, Code, Coins, Columns3, Compass, Copy,
   Cpu, DatabaseZap, Download, Ellipsis, Feather, FilePen, FilePlus, FileText, FolderGit2, FolderOpen, FolderSearch, FunnelX,
-  Gauge, Gem, Gift, GitBranch, Globe, Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
+  Gauge, Gem, Gift, GitBranch, Glasses, Globe,Group, Hammer, HardDrive, Inbox, Layers, LayoutDashboard, Leaf, ListFilter, ListTodo, LoaderCircle, Lock,
   Mail, MessageSquare, MessagesSquare, Monitor, Moon, NotebookPen, OctagonX, PenLine, Plug, Radio, Rocket, RotateCcw, Rows3, Rows4, Scissors,
   Crown, Pencil, Search, SearchX, ShieldCheck, Shrink, SlidersHorizontal, SquareTerminal, Sun, Telescope, TextSearch, Timer, TriangleAlert, UserCog, UserRound, Users,
   Laptop, Menu, Store, Network, PanelLeftClose, PanelLeftOpen, Send, Server, ServerOff, Settings, Shield, Smile, Sparkles, WifiOff, Workflow, Wrench, X, Zap, type LucideIcon,
@@ -15,7 +15,7 @@ export const FAMILY_ICON: Record<ModelFamily, LucideIcon> = { opus: Gem, sonnet:
 export const TIER_ICON: Record<TierKey, LucideIcon> = { think: Brain, work: Hammer, basic: Zap, other: CircleHelp };
 /** Icon per preset role. */
 export const ROLE_ICON: Record<string, LucideIcon> = {
-  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey, releaser: Rocket, tester: ClipboardCheck, debugger: Bug, seo: TextSearch, toolsmith: Wrench,
+  manager: Workflow, architect: Compass, coder: Code, reviewer: ShieldCheck, researcher: Telescope, writer: PenLine, steward: BookKey, releaser: Rocket, tester: ClipboardCheck, debugger: Bug, seo: TextSearch, toolsmith: Wrench, critic: Glasses,
   main: SquareTerminal, subagent: Bot,
 };
 /** Icon for any non-preset (custom or built-in) role. */

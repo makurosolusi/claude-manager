@@ -74,7 +74,7 @@ describe("managerPersona", () => {
     expect(fe.nickname).not.toBe("Max");
     expect(managerPersona("frontend")).toEqual(fe); // division id or agent id, same persona
     expect(managerPersona("frontend-manager")).toEqual(fe); // stable across calls
-    const presets = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith"];
+    const presets = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic"];
     for (const d of ["frontend", "backend", "docs", "security", "rnd"]) expect(presets).not.toContain(managerPersona(d).icon!.split(":")[1]);
     expect(botName("frontend-manager")).toBe(fe.nickname);
     expect(botIcon("frontend-manager")).toBe(fe.icon);

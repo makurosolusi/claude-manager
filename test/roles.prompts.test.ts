@@ -26,8 +26,8 @@ const quiet = async (argv: string[]) => {
 };
 
 describe("preset set", () => {
-  test("thirteen presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
-    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "central"]);
+  test("fourteen presets: tester and debugger are workers with the planned tools, tiers and effort", () => {
+    expect(PRESET_ROLES.map((r) => r.name)).toEqual(["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic", "central"]);
     for (const name of ["tester", "debugger"]) {
       expect(role(name)).toMatchObject({ tier: "work", tools: ["Read", "Grep", "Glob", "Bash", "Edit", "Write"], source: "preset" });
     }
@@ -57,6 +57,16 @@ describe("preset set", () => {
     expect(role("manager").prompt).toContain("→ toolsmith");
   });
 
+  test("critic: an Opus judge that can only Read; the manager knows when to call it and how it learns", () => {
+    expect(role("critic")).toMatchObject({ tier: "think", tools: ["Read"], source: "preset" });
+    expect(renderRole(role("critic"), PRESET_ROLES)).toContain("\nmodel: opus\n");
+    expect(role("critic").prompt).toContain("## Report contents");
+    expect(role("critic").prompt).toContain("differs in theme, size, language or data, is alone a SEND BACK");
+    for (const needle of ["→ critic", "with his words verbatim, his theme, the pictures (max 6)", "SendMessage only those points; two rounds at most", "`lessons add --role critic \"<rule>\"`", "Skip changes he can't notice"]) {
+      expect([needle, role("manager").prompt.includes(needle)]).toEqual([needle, true]);
+    }
+  });
+
   test("every worker's rendered file has the shared rules, the report format and its character line", () => {
     for (const r of PRESET_ROLES.filter((p) => !LEADS.includes(p.name))) {
       const text = renderRole(r, PRESET_ROLES);
@@ -73,7 +83,7 @@ describe("review fixes", () => {
   const rendered = (name: string) => renderRole(role(name), PRESET_ROLES);
 
   test("roles without Bash drop the script and rm rules and the commands-you-ran wording; Bash roles keep them", () => {
-    for (const name of ["architect", "researcher", "writer"]) {
+    for (const name of ["architect", "researcher", "writer", "critic"]) {
       const text = rendered(name);
       expect([name, text]).toEqual([name, expect.not.stringContaining(RM_RULE)]);
       expect(text).not.toContain(SCRIPT_RULE);
@@ -181,7 +191,8 @@ describe("prompt size", () => {
     for (const r of PRESET_ROLES.filter((p) => !LEADS.includes(p.name))) {
       const n = words(renderRole(r, PRESET_ROLES).split("---\n").slice(2).join("---\n"));
       // the reviewer also judges shared tools (T-1434, +58); the screen lines (T-1522): reviewer +20, tester +22, coder +3 over the 900
-      const most = ({ reviewer: 980, tester: 922, coder: 903 } as Record<string, number>)[r.name] ?? 900;
+      // the critic's prompt is the owner-approved text used as is (T-1749): 1138
+      const most = ({ reviewer: 980, tester: 922, coder: 903, critic: 1138 } as Record<string, number>)[r.name] ?? 900;
       expect([r.name, n >= 300 && n <= most]).toEqual([r.name, true]);
     }
     expect(words(role("manager").prompt)).toBeLessThanOrEqual(2210); // was 2189 before the screen line (T-1522, +21); was 2180 before the toolsmith line (T-1434, +9); was 2167 before the reply-about-a-task words (T-1421, +13); was 2155 before the message-mark line (T-1381, +12); was 2138 before the reply-quote line (T-1368, +17); was 2008 before talking by moment and the neutral form of address (T-1212, +130); was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
@@ -211,7 +222,8 @@ describe("prompt size", () => {
     // manager was 17339 before the reply-about-a-task words (T-1421, +81)
     // manager was 17420 and reviewer 5948 before the toolsmith and its reviews (T-1434, +275 and +248)
     // manager was 17695 and reviewer 6196 before the screen lines (T-1522, +102 and +138)
-    const caps: Record<string, number> = { manager: 17797, toolsmith: 5301, architect: 5696, researcher: 4634, coder: 5754, reviewer: 6334, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 4265 };
+    // manager was 17797 before the critic lines and its roster row (T-1749, +343); critic is new: its cap is its size when added
+    const caps: Record<string, number> = { manager: 18140, critic: 6782, toolsmith: 5301, architect: 5696, researcher: 4634, coder: 5754, reviewer: 6334, writer: 4808, steward: 4844, releaser: 5214, tester: 5996, debugger: 5718, seo: 5900, central: 4265 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 

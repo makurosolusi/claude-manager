@@ -41,7 +41,7 @@ export type IconColor = (typeof ICON_COLORS)[number];
 
 /** Bot faces a `bot` icon may name: the bot kit's BOT_IDS (src/web/bots, synced from the dashboard repo). Additive in /v1. */
 export const BOT_ICON_IDS = [
-  "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith",
+  "manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic",
   "sprout", "blaze", "nova", "bolt", "radio", "king", "angel", "imp", "rookie", "cozy",
   "knight", "aviator", "chef", "wizard", "kitty", "bunny", "whirly", "cyclops", "punk", "bow",
 ] as const;

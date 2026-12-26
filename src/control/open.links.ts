@@ -48,7 +48,7 @@ export const PAGE_INFO: Readonly<Record<string, Extra>> = {
   "/live": { what: "Sessions active right now", command: "app read sessions.live" },
   "/agents": { what: "Team, Agents: create, edit, enable, disable", command: "agents list", params: ["new=1"] },
   "/tools": { what: "Team, Tools: what every agent can use, what it can touch, who may use it and who did", command: "app read tools.list" },
-  "/faces": { what: "Bot faces: the 32 faces an agent can wear; copy a face ref or use one for an agent", command: "agents list" },
+  "/faces": { what: "Bot faces: the 33 faces an agent can wear; copy a face ref or use one for an agent", command: "agents list" },
   "/whatsnew": { what: "What's new: this build's release notes by version, with search, category chips, Try it links and Mark all as seen", command: "whatsnew" },
   "/divisions": { what: "Team, Divisions: teams of agents, each with its own manager and roster", command: "divisions" },
   "/divisions/:id": { page: "division", what: "One division: start its manager, its team, project defaults, settings", command: "divisions", needs: "division id" },

@@ -1,4 +1,4 @@
-/* Agent bots: role slots 7-12 (steward, releaser, tester, debugger, seo, toolsmith) and the --bot-* avatar tokens.
+/* Agent bots: role slots 7-13 (steward, releaser, tester, debugger, seo, toolsmith, critic) and the --bot-* avatar tokens.
    Own file so index.css stays under the 500-line limit. Same three theme places as the other tokens:
    :root (light), OS dark unless the user chose light, and an explicit [data-theme="dark"].
    --bot-<name> is the preset's head colour (same values as the bot kit palette in bots/bots.css, which also holds the blink). Screen, eye, accessory
@@ -29,6 +29,10 @@
   --color-role-12-fg: var(--role-12-fg);
   --color-role-12-bg: var(--role-12-bg);
   --color-role-12-border: var(--role-12-border);
+  --color-role-13: var(--role-13);
+  --color-role-13-fg: var(--role-13-fg);
+  --color-role-13-bg: var(--role-13-bg);
+  --color-role-13-border: var(--role-13-border);
 }
 
 :root {
@@ -56,6 +60,11 @@
   --role-12-fg: #6b4a1f;
   --role-12-bg: #faf5ee;
   --role-12-border: #dcc7a8;
+  --role-13: #56678f;
+  --role-13-fg: #3b4a6e;
+  --role-13-bg: #f1f4fa;
+  --role-13-border: #c3cce0;
+  --bot-critic: #4f46e5;
   --bot-manager: #7544cd;
   --bot-architect: #2563eb;
   --bot-researcher: #0891b2;
@@ -101,6 +110,11 @@
     --role-12-fg: #ecd3ab;
     --role-12-bg: #261d10;
     --role-12-border: #574225;
+    --role-13: #8e9fc8;
+    --role-13-fg: #c9d4f0;
+    --role-13-bg: #171d2c;
+    --role-13-border: #38456a;
+    --bot-critic: #818cf8;
     --bot-manager: #a78bfa;
     --bot-architect: #60a5fa;
     --bot-researcher: #22d3ee;
@@ -142,6 +156,11 @@
   --role-12-fg: #ecd3ab;
   --role-12-bg: #261d10;
   --role-12-border: #574225;
+  --role-13: #8e9fc8;
+  --role-13-fg: #c9d4f0;
+  --role-13-bg: #171d2c;
+  --role-13-border: #38456a;
+  --bot-critic: #818cf8;
   --bot-manager: #a78bfa;
   --bot-architect: #60a5fa;
   --bot-researcher: #22d3ee;
