@@ -21,6 +21,7 @@ import { PathContext } from "@/lib/chat.paths.context.ts";
 import { dropCarried } from "@/lib/chat.reply.ts";
 import { useRequestCards } from "@/lib/request.cards.use.ts";
 import { RequestOpenContext } from "@/lib/request.open.ts";
+import { RequestStateContext } from "@/lib/request.state.ts";
 import { CHAT_COLUMN, READING_LINES } from "@/lib/workspace.layout.ts";
 
 const SAY = words(
@@ -75,7 +76,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   );
   const restarts = f.startup ? [] : systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => ({ ...r, text: restartWords(r.text) }));
   return (
-    <PathContext.Provider value={d.paths}><RequestOpenContext.Provider value={requests.open}>
+    <PathContext.Provider value={d.paths}><RequestOpenContext.Provider value={requests.open}><RequestStateContext.Provider value={requests.states}>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {focus && (
           <div className={`${CHAT_COLUMN} flex items-center gap-2 py-1 text-xs text-muted-foreground`}>
@@ -104,6 +105,6 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
         {over}
         {requests.sheet}
       </div>
-    </RequestOpenContext.Provider></PathContext.Provider>
+    </RequestStateContext.Provider></RequestOpenContext.Provider></PathContext.Provider>
   );
 }

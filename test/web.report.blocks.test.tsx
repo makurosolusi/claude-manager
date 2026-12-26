@@ -1,0 +1,119 @@
+// T-1850: a report reads as one block per request, with how it stands now, and its technical line at the foot.
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { Topic } from "../src/board/board.types.ts";
+import type { RequestCard } from "../src/board/request.card.types.ts";
+import type { RequestRow } from "../src/tasks/requests.types.ts";
+import { VoicedText } from "../src/web/components/answer.parts.tsx";
+import { reportBlocks, type TopicPart } from "../src/web/lib/answer.topic.ts";
+import { useKeptRows } from "../src/web/lib/draw.kept.ts";
+import { RequestStateContext, type RequestStates } from "../src/web/lib/request.state.ts";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+
+const topic = (id: number, name: string): Topic => ({ id, name, hue: 0, steps: [], runs: [] });
+const login = topic(1, "Login page");
+const sleep = topic(2, "Sleep report");
+const card = (id: number, state: string): RequestCard => {
+  const row: RequestRow = {
+    key: `T:${id}`, id, managerId: "m1", chatOpen: true, title: "t", label: null, state: state as RequestRow["state"], status: state as RequestRow["status"],
+    askedAt: 0, updatedAt: 0, closedAt: state === "done" ? 1 : null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
+  };
+  return { row, runs: [], running: 0 } as unknown as RequestCard;
+};
+const part = (text: string, t?: Topic): TopicPart => ({ ...(t ? { topic: t } : {}), text, named: !!t });
+const render = (parts: TopicPart[], states: RequestStates | null = null) => renderToStaticMarkup(
+  <RequestStateContext.Provider value={states}>
+    <VoicedText voice="report" text="x" parts={parts} reply={(t, text) => <button data-reply-button data-quoted={text}>{t.id}</button>} />
+  </RequestStateContext.Provider>,
+);
+const sections = (html: string) => html.match(/<section.*?<\/section>/gs) ?? [];
+
+describe("the blocks", () => {
+  test("one request is one block, without a count", () => {
+    const html = render([part("Form done.", login)]);
+    expect(sections(html)).toHaveLength(1);
+    expect(sections(html)[0]).toContain('aria-label="Login page"');
+    expect(sections(html)[0]).toMatch(/<h3 [^>]*text-\[15px\] font-semibold/);
+    expect(html).not.toContain("requests");
+  });
+
+  test("two requests: a count, the summary outside the blocks, one block each", () => {
+    const html = render([part("New version is in."), part("Form done.", login), part("Report done.", sleep)]);
+    expect(html).toContain("Report · 2 requests");
+    expect(sections(html)).toHaveLength(2);
+    expect(html.indexOf("New version is in.")).toBeLessThan(html.indexOf("<section"));
+    expect(sections(html)[0]).toContain("bg-report-head");
+    expect(sections(html)[0]).toContain("bg-report-block");
+  });
+
+  test("three: neighbours join, a later return is its own block, the order stays", () => {
+    const html = render([part("a1", login), part("a2", login), part("b", sleep), part("a3", login)]);
+    expect(sections(html).map((s) => /aria-label="([^"]+)"/.exec(s)![1])).toEqual(["Login page", "Sleep report", "Login page"]);
+    expect(sections(html)[0]).toContain('data-quoted="a1\n\na2"');
+    expect(html).toContain("Report · 2 requests");
+  });
+
+  test("no marker: no block, headings at most text-base", () => {
+    const html = render([part("## Heading\nPlain.")]);
+    expect(sections(html)).toHaveLength(0);
+    expect(html).toContain("[&amp;_:is(h1,h2,h3)]:text-base");
+  });
+});
+
+describe("the technical line", () => {
+  test.each(["Technical detail: tsc clean.", "**Technical details:** tsc clean.", "Detail teknis: tsc bersih.", "**Detail teknis**: tsc bersih."])("%p moves to the foot, the reply keeps it", (tail) => {
+    const html = render([part(`Form done.\n\n${tail}`, login)]);
+    expect(sections(html)[0]!.replace(/data-quoted="[^"]*"/, "")).not.toContain("tsc");
+    expect(sections(html)[0]).toContain(`data-quoted="Form done.\n\n${tail}"`);
+    expect(html.slice(html.indexOf("</section>"))).toContain("tsc");
+  });
+
+  test("only the last paragraph of the whole report", () => {
+    const parts = [part("Technical detail: first.\n\nMore.", login), part("Done.", sleep)];
+    expect(reportBlocks(parts).foot).toBeUndefined();
+    expect(reportBlocks(parts).blocks[0]!.text).toBe("Technical detail: first.\n\nMore.");
+    expect(reportBlocks([part("Done.\n\nSee the technical detail: below.", login)]).foot).toBeUndefined();
+  });
+});
+
+describe("how a request stands", () => {
+  test("the card's words beside the name; an unknown request or an old host says nothing", () => {
+    const parts = [part("a", login), part("b", sleep)];
+    const html = render(parts, { cards: [card(1, "done")], unreadSince: undefined });
+    expect(sections(html)[0]).toContain(">Done</span>");
+    expect(sections(html)[1]).not.toContain(">Done</span>");
+    expect(render(parts, { cards: [], unreadSince: undefined })).not.toContain(">Done</span>");
+    expect(render(parts)).not.toContain(">Done</span>");
+  });
+
+  test("an old read of an open request says when it was read, as the card does", () => {
+    expect(render([part("a", login)], { cards: [card(1, "working")], unreadSince: Date.now() })).toContain("Not checked yet");
+  });
+
+  describe("a change", () => {
+    let restore = () => {};
+    beforeAll(() => { restore = installTinyDom(); });
+    // React still has a task queued after unmount; the window must outlive it.
+    afterAll(async () => { await Bun.sleep(20); restore(); });
+
+    test("redraws the label, not the kept report", () => {
+      let drawn = 0;
+      const report = <VoicedText voice="report" text="x" parts={[part("a", login)]} />;
+      function Kept() {
+        const keep = useKeptRows();
+        return <>{keep("r", [], () => { drawn++; return report; })}</>;
+      }
+      const box = tinyBox();
+      const root = createRoot(box);
+      const show = (state: string) => flushSync(() => root.render(<RequestStateContext.Provider value={{ cards: [card(1, state)], unreadSince: undefined }}><Kept /></RequestStateContext.Provider>));
+      show("done");
+      expect(box.textContent).toContain("Done");
+      show("cancelled");
+      expect(box.textContent).not.toContain("Done");
+      expect(drawn).toBe(1);
+      flushSync(() => root.unmount());
+    });
+  });
+});

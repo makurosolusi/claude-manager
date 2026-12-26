@@ -43,29 +43,32 @@ export function useOpenButton(topic: Topic | undefined, hidePaths: boolean | und
   };
 }
 
+/** A name that is a title takes two lines before it is cut. */
+const WRAPPED = "min-w-0 line-clamp-2 text-left [overflow-wrap:anywhere]";
+
 /** A `TopicTag` that opens the request's details, where the page can. `walk`: what Previous and Next go through. */
-export function TopicOpen({ topic, hidePaths, className, walk }: { topic: Topic; hidePaths: boolean | undefined; className?: string; walk?: readonly RequestRef[] }) {
+export function TopicOpen({ topic, hidePaths, className, walk, wrap = false }: { topic: Topic; hidePaths: boolean | undefined; className?: string; walk?: readonly RequestRef[]; wrap?: boolean }) {
   const button = useOpenButton(topic, hidePaths, walk);
-  if (!button) return <TopicTag topic={topic} hidePaths={hidePaths} className={className} />;
+  if (!button) return <TopicTag topic={topic} hidePaths={hidePaths} className={className} wrap={wrap} />;
   const name = taskText(topic.name, hidePaths);
   return (
     // The wrapper takes the room `className` asks for; the button is only as wide as its words.
     <span className={cn("flex min-w-0", className)}>
       <button {...button} title={name} className={cn("group/open flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm focus-ring", TAP)}>
         <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />
-        <span className="min-w-0 truncate group-hover/open:underline">{name}</span>
+        <span className={cn(wrap ? WRAPPED : "min-w-0 truncate", "group-hover/open:underline")}>{name}</span>
       </button>
     </span>
   );
 }
 
 /** Which request this is about: its colour dot and its name. `dotOnly`: the name is already on screen beside it, so only screen readers get it again. */
-export function TopicTag({ topic, hidePaths, className, dotOnly = false, about }: { topic: Pick<Topic, "name"> & Partial<Pick<Topic, "hue">>; hidePaths: boolean | undefined; className?: string; dotOnly?: boolean; about?: string }) {
+export function TopicTag({ topic, hidePaths, className, dotOnly = false, about, wrap = false }: { topic: Pick<Topic, "name"> & Partial<Pick<Topic, "hue">>; hidePaths: boolean | undefined; className?: string; dotOnly?: boolean; about?: string; wrap?: boolean }) {
   const name = taskText(topic.name, hidePaths);
   return (
     <span title={`${about ?? ""}${name}`} className={cn("flex min-w-0 items-center gap-1.5", className)}>
       {topic.hue !== undefined && <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />}
-      <span className={dotOnly ? "sr-only" : "min-w-0 truncate"}>{about ?? <span className="sr-only">{SAY().about}</span>}{name}</span>
+      <span className={dotOnly ? "sr-only" : wrap ? WRAPPED : "min-w-0 truncate"}>{about ?? <span className="sr-only">{SAY().about}</span>}{name}</span>
     </span>
   );
 }
