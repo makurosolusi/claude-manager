@@ -55,7 +55,7 @@ export function questionNotice(q: OwnerQuestion, d: QuestionNoticeDeps): Omit<Ou
   const target = d.target?.() ?? q.managerId;
   const lines = [`${name} asks: ${line(q.text)}`, ...(q.recommend ? [`Recommended: ${line(q.recommend)}`] : [])];
   if (q.pictures?.length) lines.push("Pictures are in the chat.");
-  const elsewhere =() => (d.unroutable?.(q.managerId) ? `Answer it in the chat ${name}; messages here go to ${line(d.nameOf(target), NAME_MAX)}.` : `Reply to this message in your own words; it goes to ${name}.`);
+  const elsewhere = () => (d.unroutable?.(q.managerId) ? `Answer it in the chat ${name}; messages here go to ${line(d.nameOf(target), NAME_MAX)}.` : `Reply to this message in your own words; it goes to ${name}.`);
   if (!choices.length) lines.push(target === q.managerId ? "Just reply here in your own words." : elsewhere());
   const buttons = choices.map((c, i): TgButton => ({
     text: `${d.redact(line(q.options.length ? c : YES_NO_LABELS[i]!))}${c === best ? " (recommended)" : ""}`,
