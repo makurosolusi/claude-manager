@@ -25,6 +25,7 @@ import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 import { OutsideSessionView } from "../src/web/components/manager.session.outside.tsx";
 import { continueOf } from "../src/web/lib/managers.list.ts";
 import { ruleOf } from "../src/web/lib/view.tab.allow.ts";
+import { useShells } from "../src/web/lib/shells.client.ts";
 import { heldName } from "../src/web/lib/workspace.dock.read.ts";
 
 const LONG = `${"a-very-long-project-name-".repeat(6)}end`;
@@ -357,6 +358,29 @@ test("Budget: a failed read keeps the settings, locked, with Retry", async () =>
   expect(text()).toContain("Couldn't load the budget");
   expect(named("Save").every(off)).toBe(true);
   expect(off(named("Retry")[0]!)).toBe(false);
+});
+
+const shell = (taskId: string, endedAt?: number) => ({ taskId, cmd: "bun run dev", cwd: "/p/shop", startedBy: "manager", managerId: "m1", startedAt: 1, state: endedAt ? "completed" : "running", ...(endedAt ? { endedAt } : {}) });
+
+test("Shells: a return draws the ended ones at once and no running one before the read; a reload keeps none", async () => {
+  ANSWERS["/api/managers/m1/shells"] = [shell("run"), shell("done", 2)];
+  let seen: { taskId: string }[] = [];
+  const Chip = ({ id }: { id: string }) => { seen = useShells(id, true); return null; };
+  const ids = () => seen.map((s) => s.taskId);
+  open(<Chip id="m1" />);
+  await tick();
+  expect(ids()).toEqual(["run", "done"]);
+  await leave();
+  mode = "holds";
+  open(<Chip id="m1" />);
+  expect(ids()).toEqual(["done"]);
+  await tick();
+  await land();
+  expect(ids()).toEqual(["run", "done"]);
+  mode = "holds";
+  flushSync(() => root!.render(<Chip id="m2" />));
+  expect(ids()).toEqual([]);
+  expect(ruleOf(heldName("card:shells", "m1")) ?? "never").toBe("never");
 });
 
 const said = (id: string, words: string) => ({ id, role: "user", ts: ISO, text: words, tools: [] });

@@ -6,7 +6,8 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { failureText, useFeedback, type FeedbackView, type InboxRow } from "@/lib/feedback.client.ts";
+import { failureText, type FeedbackView, type InboxRow } from "@/lib/feedback.client.ts";
+import { useFeedback } from "@/lib/feedback.use.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { useHeld } from "@/lib/held.use.ts";
 import { REPORTS_SAY } from "@/lib/inbox.words.ts";
@@ -53,7 +54,6 @@ interface Props {
 /** Feedback inside the Inbox: the reports in the list pane, the chosen one with its actions beside it. */
 export function InboxFeedback({ current, chips, listClass, paneClass }: Props) {
   const view = useFeedback(0);
-  // Held here, not in useFeedback: feedback.client is part of the first load.
   const { data: held, hold } = useHeld<FeedbackView>("page:inbox.feedback.view");
   useEffect(() => { if (view.data) hold(view.data); }, [view.data, hold]);
   const data = view.data ?? held;

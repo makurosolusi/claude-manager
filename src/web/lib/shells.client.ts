@@ -6,6 +6,8 @@ import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.
 import { useManagersSocket } from "./use.managers.ts";
 import { apiJson } from "./workspace.files.ts";
 import { useKeyEffect } from "./key.effect.use.ts";
+import { useHeld } from "./held.use.ts";
+import { heldName } from "./workspace.dock.read.ts";
 
 /** How often the open drawer re-reads the output tail. */
 export const SHELL_TAIL_MS = 2000;
@@ -47,13 +49,15 @@ export const shellListDelay = (busy: boolean, list: readonly Pick<ShellInfo, "en
 /** The manager's shells, refreshed while `active` (a shell runs or the board is open); nothing is fetched or polled otherwise. The first event of a chat that was at rest reads them at once. */
 export function useShells(managerId: string, active: boolean): ShellInfo[] {
   const socket = useManagersSocket();
-  const [list, setList] = useState<ShellInfo[]>([]);
+  // Held per manager; not in view.tab.allow.ts, so a reload keeps no command text.
+  const { data, hold } = useHeld<ShellInfo[]>(heldName("card:shells", managerId));
+  const [readOf, setReadOf] = useState<string>();
   useEffect(() => {
     if (!active) return;
     let now: readonly ShellInfo[] = [];
     let movedAt = 0;
     const busy = () => Date.now() - movedAt < SHELL_BUSY_MS;
-    const poll = () => startPolling(() => fetchShells(managerId), (v) => { now = v; setList(v); }, warn("shells read"), () => shellListDelay(busy(), now));
+    const poll = () => startPolling(() => fetchShells(managerId), (v) => { now = v; hold(v); setReadOf(managerId); }, warn("shells read"), () => shellListDelay(busy(), now));
     let stop = poll();
     const off = socket.on("ev", (f: { managerId?: string }) => {
       if (f.managerId !== managerId) return;
@@ -61,9 +65,11 @@ export function useShells(managerId: string, active: boolean): ShellInfo[] {
       movedAt = Date.now();
       if (rested) { stop(); stop = poll(); }
     });
-    return () => { off(); stop(); };
-  }, [socket, managerId, active]);
-  return active ? list : [];
+    return () => { off(); stop(); setReadOf(undefined); };
+  }, [socket, managerId, active, hold]);
+  if (!active || !data) return [];
+  // An old row never says a shell runs: until this read only the ended ones.
+  return readOf === managerId ? data : data.filter((s) => s.endedAt !== undefined);
 }
 
 /** The output tail of one shell, polled every 2 s while `open` (the drawer is up and the shell still runs); nothing is polled otherwise. */
