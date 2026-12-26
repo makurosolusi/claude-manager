@@ -98,9 +98,9 @@ describe("the buttons", () => {
     for (const page of [live, earlier]) expect(namesOf(page)).toEqual(["Reply to Login page: Form note.", "Reply to Sleep report: Report note.", expect.stringMatching(/^Reply to: Hello\./)]);
   });
 
-  test("44 px on touch, hidden until hover or focus with a mouse, at the end of the section's heading", () => {
+  test("44 px on touch, shown with a mouse too, on the head of the request's block", () => {
     const section = html([asked, work, say("m1", REPORT)]).match(/<section data-topic="2".*?<\/section>/)![0];
-    for (const cls of ["[@media(hover:none)]:size-11", "[@media(hover:hover)]:opacity-0", "group-hover/reply:opacity-100", "focus-visible:opacity-100", "-my-3", "[@media(hover:hover)]:-my-0.5", "*:my-0!"]) expect(section).toContain(cls);
+    for (const cls of ["[@media(hover:none)]:size-11", "[&amp;_[data-reply-button]]:opacity-100!", "*:my-0!"]) expect(section).toContain(cls);
     expect(section).not.toContain("[@media(hover:hover)]:pb-6");
     // Heading, then its button, then the text: the order he sees is the order of focus.
     expect(section.indexOf("Sleep report")).toBeLessThan(section.indexOf("data-reply-button"));

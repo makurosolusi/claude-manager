@@ -2,6 +2,7 @@ import { Fragment, type ReactNode } from "react";
 import { ChevronRight, CircleStop, ClipboardCheck, Eye, FileText, Flag, NotebookPen, ShieldAlert } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
 import { TopicOpen, topicAbout } from "@/components/topic.tag.tsx";
+import { REPORT_HEADINGS, ReportBlocks } from "@/components/report.blocks.tsx";
 import { Stamp } from "@/components/stamp.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import type { TopicPart } from "@/lib/answer.topic.ts";
@@ -17,8 +18,8 @@ import { words } from "../../lang/lang.ts";
 const SUMMARY = "flex min-h-7 w-fit max-w-full cursor-pointer list-none items-center gap-1.5 rounded-sm text-xs text-muted-foreground outline-hidden hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 [&::-webkit-details-marker]:hidden";
 
 const SAY = words(
-  { result: "Result", look: "Look at this one:", evidence: "Evidence", backed: "Backed by:", done: "Done without asking", note: "Working note", report: "Report" },
-  { result: "Hasil", look: "Perlu dilihat:", evidence: "Bukti", backed: "Didukung oleh:", done: "Dilakukan tanpa bertanya", note: "Catatan kerja", report: "Laporan" },
+  { result: "Result", look: "Look at this one:", evidence: "Evidence", backed: "Backed by:", done: "Done without asking", note: "Working note", report: "Report", reportOf: (n: number) => `Report · ${n} requests` },
+  { result: "Hasil", look: "Perlu dilihat:", evidence: "Bukti", backed: "Didukung oleh:", done: "Dilakukan tanpa bertanya", note: "Catatan kerja", report: "Laporan", reportOf: (n) => `Laporan · ${n} permintaan` },
 );
 
 /** The small name over a note or a report; not part of what he selects and copies. */
@@ -37,9 +38,6 @@ export type ReplyPart = (topic: Topic, text: string) => ReactNode;
 
 /** Room under a part for its Reply button, always there: with a mouse the button shows up in it and moves nothing. */
 const REPLY_ROOM = "[@media(hover:hover)]:pb-6";
-
-/** The Reply button at the end of a report section's heading: negative margins keep the row as high as its text (44 px on touch, 24 with a mouse). */
-const REPLY_IN_HEADING = "-my-3 flex flex-none *:my-0! [@media(hover:hover)]:-my-0.5";
 
 /** The "Working note" label of the turn's first note, with its clock time. */
 const NoteLead = ({ at }: { at: string | null | undefined }) => (
@@ -71,23 +69,12 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at 
   if (tasks && voice !== "report") return <TopicNotes voice={voice} parts={tasks} hidePaths={hidePaths} reply={reply} at={at} />;
   if (voice === "plain") return <Prose text={text} />;
   if (voice === "report") {
-    // Previous and Next in a request's window walk the requests of this report.
-    const walk = tasks?.flatMap((p) => (p.topic ? [p.topic] : []));
+    const requests = new Set(tasks?.flatMap((p) => (p.topic ? [p.topic.id] : []))).size;
     return (
       // No frame (T-1800): the report is a step off the page, its header one step further.
       <div data-voice="report" className="my-2 min-w-0 rounded-xl bg-card">
-        <p className="flex items-center gap-2 rounded-t-xl bg-surface-hover px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}<Stamp at={at} className="ml-auto min-w-0 truncate pl-2" /></p>
-        {tasks ? tasks.map(({ topic, text: part }, i) => (
-          <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 px-4 py-3">
-            {topic && (
-              <div className="flex min-w-0 items-center gap-2">
-                <TopicOpen topic={topic} hidePaths={hidePaths} walk={walk} className="flex-1 text-sm font-medium" />
-                {part && reply && <span className={REPLY_IN_HEADING}>{reply(topic, part)}</span>}
-              </div>
-            )}
-            {part && <Prose text={part} />}
-          </section>
-        )) : <div className="px-4 py-3"><Prose text={text} /></div>}
+        <p className="flex items-center gap-2 rounded-t-xl bg-surface-hover px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{requests > 1 ? SAY().reportOf(requests) : SAY().report}<Stamp at={at} className="ml-auto min-w-0 truncate pl-2" /></p>
+        {tasks ? <ReportBlocks parts={tasks} hidePaths={hidePaths} reply={reply} /> : <div className={cn("px-4 py-3", REPORT_HEADINGS)}><Prose text={text} /></div>}
       </div>
     );
   }

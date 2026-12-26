@@ -14,6 +14,7 @@ import { lazyPage } from "./lazy.page.tsx";
 import { getNeeds } from "./needs.store.ts";
 import { useNow } from "./now.ts";
 import type { OpenRequest } from "./request.open.ts";
+import type { RequestStates } from "./request.state.ts";
 import { readDetail } from "./requests.store.ts";
 import { REQUEST_WORDS } from "./requests.words.ts";
 import { spotlight } from "./spotlight.ts";
@@ -48,6 +49,8 @@ export interface RequestCards {
   go: (card: RequestCard) => void;
   /** Opens the window of any request, in a card or not; stable. */
   open: OpenRequest;
+  /** For `RequestStateContext`: the same object until the cards or their age change. */
+  states: RequestStates;
   /** The request's window, once `go` or `open` needed it. */
   sheet: ReactNode;
 }
@@ -122,6 +125,7 @@ export function useRequestCards(chat: string, { board, error }: Pick<BoardState,
   const cards = useMemo(() => (live ? live.map((c) => keepRef(held.data?.find((o) => o.row.key === c.row.key), c)) : held.data), [live, held.data]);
   useEffect(() => { if (board && cards) hold(cards); }, [board, hold]);
   const unreadSince = held.restored || error ? held.okAt : undefined;
+  const states = useMemo<RequestStates>(() => ({ cards: cards ?? NONE, unreadSince }), [cards, unreadSince]);
   // Undefined: never opened, so the window is not loaded.
   const [opened, setOpened] = useState<Opened | null>();
   const from = useRef<HTMLElement | null>(null);
@@ -140,5 +144,5 @@ export function useRequestCards(chat: string, { board, error }: Pick<BoardState,
   }, []);
   const sheet = opened === undefined ? null
     : createElement(Sheet, { ...page, opened, onOpened: setOpened, cards: cards ?? NONE, stale: held.restored, from: () => from.current, names: names.current });
-  return { cards, unreadSince, go, open, sheet };
+  return { cards, unreadSince, go, open, states, sheet };
 }
