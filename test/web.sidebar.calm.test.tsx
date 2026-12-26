@@ -122,7 +122,19 @@ describe("D9 and D10 title first, few marks", () => {
     expect(rowOf(rail([mgr("a", "/p/api", { name: "lanjut", board: step } as never)]), "a")).toContain(">lanjut<");
   });
 
-  test("a mark only for working, waiting and failed, and a green dot on a project with a chat at hand; no plug, no spark on an idle row", () => {
+  test("a busy, waiting or failed project has the state badge on its name line and no dot; a closed group shows the strongest", () => {
+    const api = (state: WorkView) => tree(input({ managers: [mgr("a", "/p/api", { lastEventAt: ago(0) }, state)] }));
+    expect(api(view("working", "turn"))).toContain('data-motion="work"');
+    expect(api(view("waiting", "approval"))).toContain('data-motion="nudge"');
+    const failed = api(view("failed", "crash"));
+    expect(failed.match(/class="state-badge/g)).toHaveLength(1);
+    expect(failed).not.toContain('aria-label="Connected"');
+    const doc = { ...emptySidebar(), groups: [{ id: "g1", name: "Now", color: "teal" as const, collapsed: true }], member: { "/p/api": "g1", "/p/web": "g1" } };
+    const closed = tree(input({ doc, managers: [mgr("a", "/p/api", {}, view("working", "turn")), mgr("b", "/p/web", {}, view("waiting", "approval"))] }), { folded: new Set(["g1"]) });
+    expect([...closed.matchAll(/data-mark="(\w+)"/g)].map((m) => m[1])).toEqual(["waiting"]);
+  });
+
+  test("a mark only for working, waiting and failed, and a faint dot on a project with a chat at hand; no plug, no spark on an idle row", () => {
     const idle = rail([named()]);
     expect(idle.match(/aria-label="Connected"/g)).toHaveLength(1);
     for (const gone of ['aria-label="Manager connected"', 'aria-label="Claude chat"', "bg-green-500"]) expect(idle).not.toContain(gone);

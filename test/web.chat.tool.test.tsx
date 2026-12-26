@@ -83,11 +83,11 @@ describe("ToolGroup", () => {
     expect(html).toContain("text-tone-danger-fg");
     expect(html).toContain('aria-label="Running a command"');
   });
-  test("open: every row, in one divided list", () => {
+  test("open: every row, in one quiet list without lines", () => {
     const html = renderToStaticMarkup(<ToolGroup tools={four} defaultOpen />);
     expect(html).toContain("ls one");
     expect(html).toContain("ls two");
-    expect(html).toContain("divide-y");
+    expect(html).not.toMatch(/divide-y|border-border/);
   });
   test("a single call opened on purpose is just its row; an empty group draws nothing", () => {
     const html = renderToStaticMarkup(<ToolGroup tools={[call("Bash", { command: "ls solo" })]} defaultOpen />);

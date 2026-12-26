@@ -170,17 +170,20 @@ describe("the pages", () => {
     const dropped: string[] = [];
     const went: string[] = [];
     const element = () => ({ value: "", textContent: "", focus: () => undefined });
-    new Function("document", "location", "history", "navigator", "indexedDB", "fetch", "setTimeout", script)(
+    const box = (name: string) => ({ removeItem: (key: string) => dropped.push(`${name} ${key}`), setItem: (key: string) => dropped.push(`${name} ${key}`) });
+    class Channel { constructor(public name: string) {} postMessage(m: string) { dropped.push(`tell ${this.name} ${m}`); } close() {} }
+    new Function("document", "location", "history", "navigator", "indexedDB", "fetch", "setTimeout", "sessionStorage", "localStorage", "BroadcastChannel", script)(
       { getElementById: element, documentElement: { classList: { remove: () => undefined } } },
       { hash: "", pathname: "/pair", replace: (to: string) => went.push(to) }, {}, { userAgent: "" },
       { deleteDatabase: (name: string) => dropped.push(name) }, () => Promise.resolve({ ok }), () => undefined,
+      box("tab"), box("local"), Channel,
     );
     await Bun.sleep(0);
     return { dropped, went };
   }
 
-  test("an unpaired or removed device drops the stored view; a paired one passing through keeps it", async () => {
-    for (const removed of [false, true]) expect(await runPairPage(removed, false)).toEqual({ dropped: ["cm-view"], went: [] });
+  test("an unpaired or removed device drops the stored view and the copy in every tab; a paired one passing through keeps it", async () => {
+    for (const removed of [false, true]) expect(await runPairPage(removed, false)).toEqual({ dropped: ["cm-view", "tab cm-view", "local cm-view.cleared", "tell cm-view clear"], went: [] });
     expect(await runPairPage(false, true)).toEqual({ dropped: [], went: ["/"] });
   });
 

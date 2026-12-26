@@ -1,0 +1,1 @@
+Reloading the dashboard, or updating it, now shows most lists on the page again at once instead of grey blocks, at the place you had scrolled to; a quiet "as of 14:02" appears only when what you see is old or the dashboard is offline. [Open the dashboard](#/)

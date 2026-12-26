@@ -1,6 +1,7 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BuildWatch, IDLE_MS, RELOADED_KEY, SCROLL_KEY, takeScroll, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
+import { BuildWatch, IDLE_MS, RELOADED_KEY, TYPING_MS, unsavedText, type BuildEnv } from "../src/web/lib/build.watch.ts";
+import { SCROLL_KEY, takeScroll } from "../src/web/lib/scroll.keep.ts";
 import { holdPlainMic, isConversationOn, isPlainMicBusy, setConversationOn } from "../src/web/lib/conversation.lock.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { ReloadNotice } from "../src/web/components/whatsnew.toast.tsx";

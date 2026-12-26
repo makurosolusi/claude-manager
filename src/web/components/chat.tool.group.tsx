@@ -50,7 +50,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
     : <Check aria-label={SAY().done} className="size-3.5 shrink-0 text-tone-success-fg" />;
   return (
     <>
-    <div className="min-w-0 overflow-hidden rounded-xl border border-border/60">
+    <div className="min-w-0 overflow-hidden rounded-lg bg-foreground/[0.04]">
       <button type="button" aria-expanded={open} title={s.text} onClick={() => setOpen((o) => !o)} className="flex min-h-8 w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
         <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform ${open ? "rotate-90" : ""}`} />
         <span className="min-w-0 truncate">{workStepsLabel(tools.length)}</span>
@@ -61,7 +61,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
           {Status}
         </span>
       </button>
-      {shown.length > 0 && <div className="flex flex-col divide-y border-t">{shown.map((t) => <ToolRow key={t.id} tool={t} hidePaths={hidePaths} broke={t.id === failedId} bare />)}</div>}
+      {shown.length > 0 && <div className="flex flex-col gap-1 pb-1">{shown.map((t) => <ToolRow key={t.id} tool={t} hidePaths={hidePaths} broke={t.id === failedId} bare />)}</div>}
     </div>
     {cards}
     </>

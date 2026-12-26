@@ -16,7 +16,8 @@ import {
   customizedOf, emptyForm, fromDefaults, fromDetail, isDirty, resetFields, toInput, toPatch, validate, type FormErrors, type FormState, type ResettableField,
 } from "@/lib/agent.form.ts";
 import { appliedText, savedVerb, holdNotice, toFailure, useFrozenEtag, type WriteFailure } from "@/lib/agent.write.ts";
-import { useApi } from "@/lib/api.client.ts";
+import { RereadNote } from "@/components/reread.note.tsx";
+import { rereading, useApi } from "@/lib/api.client.ts";
 import { sendJson } from "@/lib/api.write.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -98,7 +99,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
 
   async function save(e: React.FormEvent) {
     e.preventDefault();
-    if (saving || invalid || (!isCreate && !dirty)) return;
+    if (saving || invalid || (!isCreate && !dirty) || rereading(teams)) return;
     setSaving(true); setFailure(null); setServerField(null);
     try {
       const res = isCreate
@@ -142,8 +143,9 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
       </div>
       <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-background px-1 py-3">
         {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />{t.resetAll}</Button>}
+        <RereadNote show={rereading(teams)} />
         <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">{t.cancel}</Button>
-        <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty)} className="max-sm:min-h-11">
+        <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty) || rereading(teams)} className="max-sm:min-h-11">
           {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? t.saving : isCreate ? installLabel(picked) : t.save}
         </Button>
       </div>

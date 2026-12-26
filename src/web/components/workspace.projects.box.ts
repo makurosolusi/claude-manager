@@ -2,6 +2,10 @@
 // projects stand apart by space, and what he is in is tinted.
 
 export const GROUP_BOX = "relative rounded-lg bg-muted";
+/** A group's header: a lighter band than its rows, as the report card has. Opaque, so rows pass under it. */
+export const GROUP_HEAD = "rounded-lg bg-surface-hover";
+/** Pointing at a header that already stands on the band. */
+export const GROUP_HEAD_HOVER = "hover:bg-foreground/[0.06]";
 // `border-transparent`: the tree's "Others" list still asks for a top border, which must not show.
 export const LIST = "flex flex-col gap-0.5 border-transparent";
 

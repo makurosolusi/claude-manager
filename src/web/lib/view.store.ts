@@ -2,6 +2,7 @@ import type { ViewBoot } from "../../server/view.boot.ts";
 import { identityOf } from "./api.client.ts";
 import type { Entry } from "./api.store.ts";
 import { keptData, mayKeepUrl } from "./view.allow.ts";
+import { dropTab, isNoted, noteTab } from "./view.tab.ts";
 
 // The last view (docs/plans/fast-dashboard.md D2, F5): allowed answers are kept in this browser and shown at once after a
 // reload, until they are read again. Storage that is missing, blocked or full only costs that head start.
@@ -76,7 +77,6 @@ const kept = new Map<string, Kept>();
 let timer: ReturnType<typeof setTimeout> | undefined;
 /** Saves and clears run one after another, so a save under way never lands after a clear. */
 let queue: Promise<void> = Promise.resolve();
-let restored = false;
 
 function enqueue(what: string, job: () => Promise<void>): Promise<void> {
   queue = queue.then(job).catch((err: unknown) => console.warn(`last view: ${what} failed: ${String(err)} ${String((err as Error).cause ?? "")}`));
@@ -105,7 +105,6 @@ const young = (e: Kept, now: number) => now - e.okAt < MAX_AGE_MS;
 export async function restoreView(boot: ViewBoot, maxMs: number, from: ViewStorage = browserStorage): Promise<Entry[]> {
   storage = from;
   kept.clear();
-  restored = false;
   if (boot.privacy) {
     await clearView();
     return [];
@@ -141,12 +140,8 @@ export async function restoreView(boot: ViewBoot, maxMs: number, from: ViewStora
   clearTimeout(limit);
   if (late || owner !== mine) return [];
   for (const e of entries) kept.set(identityOf(e.url), { url: e.url, path: e.path, data: e.data, okAt: e.okAt! });
-  restored = entries.length > 0;
   return entries;
 }
-
-/** True when this page started from the kept view. */
-export const viewWasRestored = (): boolean => restored;
 
 /** Writes the newest entries that fit under the caps. */
 function save(): Promise<void> {
@@ -182,8 +177,8 @@ export function keepView(e: Entry): void {
 }
 
 function forget(): Promise<void> {
+  dropTab();
   owner = undefined;
-  restored = false;
   kept.clear();
   clearTimeout(timer);
   timer = undefined;
@@ -195,7 +190,7 @@ const tabs = typeof BroadcastChannel === "undefined" ? undefined : new Broadcast
 (tabs as { unref?: () => void } | undefined)?.unref?.(); // never what keeps a test run alive
 tabs?.addEventListener("message", () => void forget());
 
-/** Forgets the kept view and keeps nothing more, on this page and every other tab of it. */
+/** Forgets the kept view and the copy of the tab, and keeps nothing more, on this page and every other tab of it. */
 export function clearView(): Promise<void> {
   tabs?.postMessage("clear");
   return forget();
@@ -212,10 +207,14 @@ export function keepingFetch(inner: Fetch): Fetch {
     const asked = Date.now(); // answers are ordered by when they were asked for, not by when they arrive
     const res = await inner(input, init);
     const method = init?.method ?? "GET";
-    if (typeof input !== "string" || (method !== "GET" && !answersAsRead(method, input)) || !res.ok || !owner || !mayKeepUrl(input, paired)) return res;
+    if (typeof input !== "string" || (method !== "GET" && !answersAsRead(method, input)) || !res.ok) return res;
+    if (!isNoted(input) && !(owner && mayKeepUrl(input, paired))) return res;
     const path = input.split("?", 1)[0]!;
     res.clone().json().then(
-      (data: unknown) => keepView({ url: input, path, data, okAt: asked }),
+      (data: unknown) => {
+        noteTab(input, data, asked);
+        keepView({ url: input, path, data, okAt: asked });
+      },
       (err: unknown) => {
         if (!init?.signal?.aborted) console.warn(`last view: ${method} ${path} was not kept: ${String(err)}`);
       },

@@ -1,1 +1,1 @@
-Calmer screens: project groups, the report card, notes and the selected chat are now told apart by soft backgrounds instead of frames and coloured lines.
+Calmer screens: project groups, the report card, notes and the selected chat are now told apart by soft backgrounds instead of frames and coloured lines. In the project list, a busy, waiting or stopped project now shows a clear coloured icon, group headers stand on their own band, and project names get more room.

@@ -52,7 +52,7 @@ describe("the managers of a project", () => {
   test("nobody busy: the last manager's face and name, then the words the row has now", () => {
     const html = tree([mgr("panda", "/p/api", undefined, { lastEventAt: ago(9) }), mgr("koala", "/p/api")]);
     expect(labels(html)[0]).toBe("api, koala, 2 chats in api, folded");
-    expect(text(html)).toContain("koala · 2h ago");
+    expect(text(html)).toContain("koala · 2 chats · 2h ago");
     expect(html).not.toContain("panda");
   });
 
@@ -85,7 +85,7 @@ describe("one manager never looks like two", () => {
   test("folded with one busy manager: the row names it with its state, no line below; two keep their lines", () => {
     const one = tree([mgr("parrot", "/p/api", WORKS)]);
     expect(labels(one)).toEqual(["api, parrot, Working, 1 chat in api, folded", "web"]);
-    expect(text(one)).toContain("🦘 parrot · Working · 2h ago");
+    expect(text(one)).toContain("🦘 parrot · Working · 1 chat · 2h ago");
     const two = tree([mgr("parrot", "/p/api", WORKS), mgr("koala", "/p/api", WORKS)]);
     expect(labels(two).slice(0, 3)).toEqual(["api, 2 working, 2 chats in api, folded", "koala, Working", "parrot, Working"]);
   });

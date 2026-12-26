@@ -6,7 +6,7 @@ import { peek, resetStore, seed } from "../src/web/lib/api.store.ts";
 import { mayKeep, mayKeepUrl, namesAndNumbers } from "../src/web/lib/view.allow.ts";
 import {
   BOOT_ID, DB_NAME, MAX_AGE_MS, MAX_ENTRY_BYTES, MAX_TOTAL_BYTES, SAVE_DELAY_MS,
-  clearView, keepView, keepingFetch, readBoot, restoreView, viewWasRestored, type ViewStorage,
+  clearView, keepView, keepingFetch, readBoot, restoreView, type ViewStorage,
 } from "../src/web/lib/view.store.ts";
 
 // test-only values
@@ -117,7 +117,6 @@ test("what was kept is shown after a reload, until it is read again", async () =
   keepView(entry("/api/overview?since=1&range=7d", { total: { requests: 3 } }));
   await saved();
   const entries = await restoreView(boot, 100, store);
-  expect(viewWasRestored()).toBe(true);
   seed(entries);
   expect(peek("/api/overview?range=7d")).toMatchObject({ data: { total: { requests: 3 } }, restored: true });
 });
