@@ -168,7 +168,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
   return a;
 };
 
-const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.comment", "tasks.analytics", "tasks.digest",
+const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.assign", "tasks.comment", "tasks.analytics", "tasks.digest",
   "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide", "tasks.rename"] as const satisfies readonly (keyof TasksVerbs)[];
 /** What the needs list reads while the database is closed: nothing, and it says so. */
 const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], complete: false }), closed: () => [] };

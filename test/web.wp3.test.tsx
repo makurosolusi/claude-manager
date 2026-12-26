@@ -14,6 +14,9 @@ import { rosterNote } from "../src/web/components/division.overview.tsx";
 import { MemberCard } from "../src/web/components/division.member.tsx";
 import { MarketWelcome } from "../src/web/components/market.welcome.tsx";
 import { RoleCell } from "../src/web/components/roles.columns.tsx";
+import { roleGroups } from "../src/web/components/roles.groups.tsx";
+import { DataTable } from "../src/web/components/data.table.tsx";
+import type { TieredRow } from "../src/web/lib/roles.aggregate.ts";
 import { MarketPage } from "../src/web/pages/market.page.tsx";
 import { liveByAgent, liveLine } from "../src/web/lib/agents.live.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
@@ -111,9 +114,32 @@ describe("agents surfaces", () => {
     expect(out).toContain('aria-label="Frontend team: Cody and Tess"');
     expect(out).toContain('href="#/divisions/frontend"');
   });
-  test("the usage table names roles by persona; roles without one keep the badge", () => {
+  test("every role in the usage table has a face, a readable name and its raw name", () => {
     expect(html(<RoleCell role="coder" />)).toContain(">Cody<");
-    expect(html(<RoleCell role="main" />)).not.toContain('data-bot="main"');
+    for (const [role, name] of [["main", "Your own chat"], ["fork", "Fork of the chat"], ["general-purpose", "General helper"]] as const) {
+      const out = html(<RoleCell role={role} />);
+      expect(out).toContain(`data-bot="${role}"`);
+      expect(out).toContain(`>${name}<`);
+      expect(out).toContain(`>${role}</code>`);
+    }
+  });
+  test("on a phone the raw name gives its room to the readable one and stays in the tooltip", () => {
+    const out = html(<RoleCell role="fork" />);
+    expect(out).toContain('title="fork"');
+    expect(out).toMatch(/<code class="[^"]*max-sm:hidden[^"]*">fork<\/code>/);
+    expect(out).toMatch(/^<span class="[^"]*max-w-full[^"]*min-w-0/);
+    const [group] = roleGroups([{ role: "fork", model: "m", tier: "work", requests: 1, input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0, unpriced: 0, rerouted: 0 }],
+      { view: "role", share: () => 0, isOpen: () => false, toggle: () => {} });
+    expect(html(<>{group!.label}</>)).toMatch(/^<span class="flex min-w-0 items-center/);
+  });
+  test("on a phone the name gets the group header: count and arrow leave it, the link moves into the open group", () => {
+    const row = { model: "m", tier: "work" as const, requests: 1, input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0, unpriced: 0, rerouted: 0 };
+    const groups = roleGroups([{ ...row, role: "coder" }, { ...row, role: "main" }], { view: "role", share: () => 0, isOpen: () => true, toggle: () => {} });
+    const out = html(<DataTable label="Roles" rows={[]} groups={groups} columns={[{ id: "name", header: "Role", cell: (r: TieredRow) => r.model }]} rowKey={(r) => r.role} />);
+    expect(out).toMatch(/<span class="rounded-full [^"]*max-sm:hidden[^"]*">1<\/span>/);
+    expect(out).toContain('<span class="contents max-sm:hidden">');
+    expect(out.match(/<tr class="border-b sm:hidden">/g)).toHaveLength(1);
+    expect(out).toContain("Open coder on the Agents page<svg");
   });
   test("an untitled session reads as words, not an id", () => {
     expect(untitled({ project_cwd: "/w/shop-web", last_ts: "2026-11-25T10:00:00Z" })).toBe("Untitled · w/shop-web · Nov 25");

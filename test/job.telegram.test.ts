@@ -121,7 +121,7 @@ describe("telegram jobs", () => {
       expect(runSummary({ type: "telegram" }, items[0]!)).toBe("Sent to Telegram");
       const view = (await (await jobsModule.read(undefined as never, new URL(`${API}/api/jobs/j1`)))!.json()) as { job: JobView };
       expect(view.job).toMatchObject({ runs: 1, lastRun: { id: "r1", status: "ok" } });
-      expect(runNowDone({ job: view.job, ran: true })).toBe("Sent to Telegram (job j1).");
+      expect(runNowDone({ job: view.job, ran: true })).toBe('Sent to Telegram: "ini test job".');
       await runNowAndKick("j1", "owner", kick); // a second press is a second run, within the caps
       expect(h.texts.map((t) => t.dedupe)).toEqual(["job:j1:r1", "job:j1:r2"]);
       expect(listRuns("j1")).toHaveLength(2);
@@ -136,7 +136,7 @@ describe("telegram jobs", () => {
     const res = (await (await POST("/api/jobs/j1/run")).json()) as JobWriteResponse;
     expect(res.ran).toBe(false);
     expect(res.note).toMatch(/host/);
-    expect(runNowDone(res)).toBe("Job j1 runs once the host is running.");
+    expect(runNowDone(res)).toBe('"ini test job" runs once the host is running.');
     expect(await kickJobTick()).toBe(false); // this process registered no tick
     expect(HOST_VERBS).toContain("jobs.kick");
     expect((await POST("/api/jobs/j2/run")).status).toBe(404);

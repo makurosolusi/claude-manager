@@ -1,6 +1,7 @@
 import type { PluginsView } from "../../server/claude.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { PLUGIN_SAY } from "@/lib/claude.extras.words.ts";
 
 /** Known marketplaces, each with "Update marketplace" (runs `claude plugin marketplace update`). Hook-free. */
@@ -28,7 +29,6 @@ export function MarketplaceList({ marketplaces, readOnly, locked, pending, onUpd
   );
 }
 
-const SELECT = "h-11 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8";
 type Available = PluginsView["available"][number];
 
 /** One installable plugin: name, version, description, and (for writers) a scope select with Install. */
@@ -39,7 +39,7 @@ function AvailableRow({ a, readOnly, locked, pending, onInstall }: { a: Availabl
       <div className="min-w-0"><div className="font-mono text-xs break-all">{a.id}{a.version && <span className="ml-1.5 text-fg-subtle">{a.version}</span>}</div>{a.description && <p className="text-xs text-muted-foreground">{a.description}</p>}</div>
       {!readOnly && (
         <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); onInstall(a.id, String(new FormData(e.currentTarget).get("scope"))); }}>
-          <select name="scope" aria-label={t.scopeFor(a.id)} defaultValue="user" className={SELECT}><option value="user">{t.user}</option><option value="project">{t.project}</option><option value="local">{t.local}</option></select>
+          <Select name="scope" label={t.scopeFor(a.id)} defaultValue="user"><option value="user">{t.user}</option><option value="project">{t.project}</option><option value="local">{t.local}</option></Select>
           <Button type="submit" size="xs" disabled={locked} className={TAP}>{pending === `install:${a.id}` ? t.installing : t.install}</Button>
         </form>
       )}

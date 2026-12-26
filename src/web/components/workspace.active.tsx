@@ -5,6 +5,7 @@ import { ShellDrawer } from "@/components/bgshell.drawer.tsx";
 import { UndoDeleteToast } from "@/components/chat.attachments.delete.tsx";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { TurnErrorLine } from "@/components/turn.error.line.tsx";
+import { errorPassed } from "@/lib/managers.status.ts";
 import { WorkBoard } from "@/components/work.board.tsx";
 import { ActiveBody } from "@/components/workspace.active.body.tsx";
 import { AddressCard } from "@/components/workspace.address.card.tsx";
@@ -17,6 +18,7 @@ import { ChatDock } from "@/components/workspace.dock.tsx";
 import { Appear } from "@/components/workspace.journey.presence.tsx";
 import { JourneyCard } from "@/components/workspace.journey.tsx";
 import { LeftToast } from "@/components/workspace.next.chat.tsx";
+import type { SignInGate } from "@/components/workspace.signin.tsx";
 import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
 import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
 import { stoppedByBudget } from "@/lib/budget.stop.ts";
@@ -42,6 +44,7 @@ interface Props {
   onOpenFile?: (path: string) => void;
   /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */
   onSignIn?: (retry: () => void) => void;
+  signInGate?: SignInGate;
   /** Changes when the recents poll sees this chat's session move (its workers by heartbeat); re-reads the session-file workers. */
   filesRev?: string;
   /** Goes on in a new chat, by his click; offered under a message the app gave up sending. */
@@ -49,7 +52,7 @@ interface Props {
 }
 
 /** One live chat: its head, the conversation, the message box with what stands over it, and the Overview or a helper's view beside it. */
-export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, onOpenFile, filesRev = "", onNext }: Props) {
+export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, signInGate, onOpenFile, filesRev = "", onNext }: Props) {
   const data = useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev });
   const { s, act, meta, smart, hidePaths, readOnly, scroll, dock, board, shellInfos, setOpenShell, setOpenWorker, showWorker, panelWorker, locator, waiting } = data;
   if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
@@ -86,7 +89,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
         {/* Always mounted: whatever comes or goes above the chat, the text being read keeps its place. */}
         <div ref={scroll.aboveRef}>
-          <Appear>{m.lastError && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
+          <Appear>{m.lastError && !errorPassed(m) && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
           <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
           <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
             {locator.note && <span>{locator.note}</span>}
@@ -99,7 +102,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         </div>
         <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
         {!readOnly && <AddressCard key={id} answers={chat.messages.filter((x) => x.role === "assistant").length} />}
-        <ActiveFoot id={id} root={root} divisions={divisions} manager={m} data={data} facts={facts} insert={insert} onBrowse={onBrowse} />
+        <ActiveFoot id={id} root={root} divisions={divisions} manager={m} data={data} facts={facts} insert={insert} onBrowse={onBrowse} signInGate={signInGate} />
       </div>
       {place === "side" && sideView}
       {data.overviewShown && <ChatDock docked {...dockData} focus={dock.focus} onFocused={dock.focused} />}

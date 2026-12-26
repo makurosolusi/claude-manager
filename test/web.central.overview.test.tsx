@@ -62,12 +62,14 @@ test("handed-out work carries its last report, in English and Indonesian", () =>
   for (const word of ["Projects", "Diserahkan", "laporan terakhir: Checkout works", "Menunggu Anda", "Bekerja", "Menganggur", "Belum ada manager"]) expect(id).toContain(word);
 });
 
-test("nothing handed out and no projects say so", () => {
+test("empty sections are not drawn; one line stands for all three", () => {
   const state: OverviewState = { data: { projects: [], more: 0 }, problem: null };
-  expect(html(state)).toContain("No projects yet.");
-  expect(html(state)).toContain("Nothing handed out yet. Ask Central to pass work to a project.");
+  const out = html(state);
+  expect(out).toContain("Ask Central to pass work to a project.");
+  for (const heading of ["Projects", "Handed out", "News"]) expect(out).not.toContain(heading);
+  expect(html({ data, problem: null })).not.toContain("Ask Central");
   setCurrentLang("id");
-  expect(html(state)).toContain("Belum ada yang diserahkan. Minta Central meneruskan pekerjaan ke sebuah proyek.");
+  expect(html(state)).toContain("Minta Central meneruskan pekerjaan ke proyek.");
 });
 
 test("loading, error and a stopped service each have their own words; old data stays", () => {

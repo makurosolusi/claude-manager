@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ListFilter, type LucideIcon } from "lucide-react";
+import { chipClass } from "@/components/filter.chips.tsx";
 import { SearchField } from "@/components/search.field.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -24,7 +25,7 @@ const MAX_LABELS = 2;
 export interface FacetOption { value: string; label: string; icon?: LucideIcon; tone?: ToneKey; count: number; /** Tooltip explaining the option. */ hint?: string }
 export interface FacetDef { id: string; label: string; icon: LucideIcon; options: FacetOption[]; selected: string[]; onChange(next: string[]): void }
 
-/** Dashed-outline facet button with a checkbox popover (optional search, counts, "Clear filter"). */
+/** A filter chip that opens a checkbox popover for more than one choice (optional search, counts, "Clear filter"). */
 export function FacetFilter({ facet }: { facet: FacetDef }) {
   const { label, options, selected, onChange } = facet;
   const [term, setTerm] = useState("");
@@ -41,23 +42,20 @@ export function FacetFilter({ facet }: { facet: FacetDef }) {
         <button
           type="button"
           {...p}
-          className={cn(
-            "inline-flex h-11 shrink-0 items-center gap-1.5 rounded-md border border-dashed border-input px-2.5 text-sm outline-hidden sm:h-8",
-            "hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/50 aria-expanded:bg-accent",
-          )}
+          className={cn(chipClass(selected.length > 0), "shrink-0 gap-1.5 aria-expanded:bg-surface-hover")}
         >
-          <Icon aria-hidden className="size-4 text-muted-foreground" />
+          <Icon aria-hidden className="size-3.5" />
           {selected.length ? (
             <>
               <span>{label}</span>
-              <span aria-hidden className="h-4 w-px bg-border" />
+              <span aria-hidden className="h-3 w-px bg-border" />
               <span className="max-w-48 truncate font-medium">
                 {names.slice(0, MAX_LABELS).join(", ")}
                 {names.length > MAX_LABELS && ` +${names.length - MAX_LABELS}`}
               </span>
             </>
           ) : (
-            <span className="text-muted-foreground">+ {label}</span>
+            <span>+ {label}</span>
           )}
         </button>
       )}

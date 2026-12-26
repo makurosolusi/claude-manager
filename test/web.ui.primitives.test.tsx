@@ -10,7 +10,8 @@ import { PanelSection } from "../src/web/components/panel.section.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore, showMoreSlice, useShowMore } from "../src/web/components/show.more.tsx";
 import { Sheet } from "../src/web/components/job.sheet.tsx";
 import { StatStrip } from "../src/web/components/kpi.card.tsx";
-import { PageHeader, PageTabs } from "../src/web/components/page.header.tsx";
+import { PageHeader } from "../src/web/components/page.header.tsx";
+import { Tabs } from "../src/web/components/ui/tabs.tsx";
 import { SidePanel } from "../src/web/components/side.panel.tsx";
 import { StatusPill } from "../src/web/components/status.pill.tsx";
 import { Toast } from "../src/web/components/toaster.tsx";
@@ -84,6 +85,12 @@ describe("FaceStack", () => {
     expect(html(<FaceStack bots={[{ name: "coder", presence: "working" }]} label="Working now" />)).toContain('data-act="think"');
     expect(html(<FaceStack bots={[]} label="Nobody" />)).toBe("");
   });
+  test("each face sits on an opaque disc and covers a quarter of the one before", () => {
+    const out = html(<FaceStack bots={bots} label="Team" max={3} size={28} />);
+    expect(out.match(/rounded-full bg-muted ring-2/g)).toHaveLength(3);
+    // Two later faces and the +N button.
+    expect(out.match(/margin-left:-7px/g)).toHaveLength(3);
+  });
   test("from keeps a custom agent named like a preset under its own name", () => {
     expect(html(<FaceStack bots={[{ name: "coder", from: "custom" }]} label="Team" />)).toContain('aria-label="Team: coder"');
   });
@@ -103,9 +110,9 @@ describe("StatusPill", () => {
   });
 });
 
-describe("PageHeader and PageTabs", () => {
+describe("PageHeader and Tabs", () => {
   test("tabs render under the title", () => {
-    const out = html(<PageHeader title="Managers" description="Who runs what" tabs={<PageTabs label="Views" idBase="m" value="list" onChange={noop} tabs={[{ id: "list", label: "List" }, { id: "live", label: "Live", count: 2 }]} />} />);
+    const out = html(<PageHeader title="Managers" description="Who runs what" tabs={<Tabs label="Views" idBase="m" value="list" onChange={noop} items={[{ id: "list", label: "List" }, { id: "live", label: "Live", count: 2 }]} />} />);
     expect(out.indexOf("<h1")).toBeLessThan(out.indexOf('role="tablist"'));
     expect(out).toContain('id="m-tab-list" type="button" role="tab" aria-selected="true" aria-controls="m-panel-list" tabindex="0"');
     expect(out).toContain('aria-selected="false" aria-controls="m-panel-live" tabindex="-1"');
@@ -113,6 +120,10 @@ describe("PageHeader and PageTabs", () => {
   });
   test("without tabs the header is unchanged", () => {
     expect(html(<PageHeader title="Logs" />)).not.toContain("tablist");
+  });
+  test("actions share the title's row and the description comes below", () => {
+    const out = html(<PageHeader title="Managers" description="Who runs what" actions={<button>New</button>} />);
+    expect(out).toMatch(/<h1[^>]*text-title[^>]*>Managers<\/h1><div[^>]*><button>New<\/button><\/div><\/div><p/);
   });
 });
 
@@ -258,6 +269,9 @@ describe("cn knows the T-563 tokens", () => {
   test("text-eyebrow is a size, not a colour; the new shadows override each other", () => {
     expect(cn("text-eyebrow text-muted-foreground")).toBe("text-eyebrow text-muted-foreground");
     expect(cn("text-ui text-eyebrow")).toBe("text-eyebrow");
+    // A type step, not a colour: it stays beside one.
+    expect(cn("text-figure text-muted-foreground")).toBe("text-figure text-muted-foreground");
+    expect(cn("text-title text-figure")).toBe("text-figure");
     expect(cn("shadow-lg shadow-floating")).toBe("shadow-floating");
     expect(cn("shadow-raised shadow-overlay")).toBe("shadow-overlay");
   });

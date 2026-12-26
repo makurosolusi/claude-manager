@@ -24,7 +24,10 @@ export type TasksPlace = "off" | "panel" | "full";
 const TASK_KEYS = ["view", "tasks", "tab", "mode", "scope", "machines", "manager", "agent", "status", "q", "task", "scale", "at"] as const;
 const FILTER_KEYS = TASK_KEYS.filter((k) => k !== "view" && k !== "tasks");
 
-/** The task a link opens: `task=T-42`, or the plain `task=42` that notes write; null without one. */
+/** Whether the page's params ask for "My requests" as a timeline; the shell lays the window out by the same rule. */
+export const isRequestsTimeline = (params: URLSearchParams): boolean => params.get("mode") === "timeline";
+
+/** The task a link opens:`task=T-42`, or the plain `task=42` that notes write; null without one. */
 export function taskOf(p: URLSearchParams): number | null {
   const ref = p.get("task") ?? "";
   return parseTaskRef(/^\d+$/.test(ref) ? taskRef(Number(ref)) : ref);

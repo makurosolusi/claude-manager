@@ -5,11 +5,12 @@ import { SELECT } from "@/components/budget.panel.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { managerLabel } from "@/lib/needs.group.ts";
+import { originOf } from "@/lib/need.origin.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
-import { managerChoices, putTelegramSetting, recoveryText, setAfk, setCloseApps, telegramHostDownText, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
+import { managerChoices, putTelegramSetting, recoveryText, setAfk, setCloseApps, targetName, telegramHostDownText, unpair, who, type ManagersReply } from "@/lib/telegram.client.ts";
 import { words } from "../../lang/lang.ts";
 
 // The Telegram channel once it is set up: who gets the owner's messages, which kinds go out, quiet hours, AFK, Unpair and Replace token.
@@ -67,7 +68,9 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
   const [quiet, setQuiet] = useState<readonly string[]>(settings.quietHours?.split("-") ?? DEFAULT_QUIET);
   const ids = { target: useId(), from: useId(), to: useId(), afk: useId(), apps: useId() };
   const { local } = useDashboardPlace();
-  const choices = managerChoices(useApi<ManagersReply>("/api/managers").data);
+  const reply = useApi<ManagersReply>("/api/managers").data;
+  const choices = managerChoices(reply);
+  const current = status.target.resolved && !settings.managerId ? targetName(reply, status.target.resolved) : null;
   const managers = choices === "host-down" ? [] : choices;
   const save = (fn: () => Promise<unknown>) => fn().then(onChange, (err: unknown) => setError(recoveryText(err)));
   const toggleKind = (k: TgKind, on: boolean) => save(() => putTelegramSetting("kinds", on ? [...settings.kinds, k] : settings.kinds.filter((x) => x !== k)));
@@ -77,11 +80,11 @@ export function TelegramPrefs({ status, settings, disabled, onChange, onReplaceT
     <div className="flex flex-col divide-y">
       {error && <div className="pb-2"><NoticeBar tone="danger" onClose={() => setError(null)}>{error}</NoticeBar></div>}
       <Row label={t.target} id={ids.target}>
-        <select id={ids.target} className={SELECT} disabled={disabled} value={settings.managerId ?? ""}
+        <Select id={ids.target} label={t.target} className="max-w-full" disabled={disabled} value={settings.managerId ?? ""}
           onChange={(e) => save(() => putTelegramSetting("managerId", e.target.value || null))}>
-          <option value="">{t.recent}{status.target.resolved && !settings.managerId ? t.now(managerLabel(status.target.resolved)) : ""}</option>
-          {managers.map((m) => <option key={m.id} value={m.id}>{m.name ?? managerLabel(m.id, m.cwd)}</option>)}
-        </select>
+          <option value="">{t.recent}{current ? t.now(current) : ""}</option>
+          {managers.map((m) => <option key={m.id} value={m.id}>{m.name ?? originOf(m)}</option>)}
+        </Select>
       </Row>
       {choices === "host-down" && <p role="status" className="pb-2 text-xs text-muted-foreground">{telegramHostDownText()}</p>}
       <fieldset className="flex flex-col gap-1.5 py-2">

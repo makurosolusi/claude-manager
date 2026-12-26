@@ -1,0 +1,1 @@
+On a phone, role names on the Roles page show whole, the spend change and the daily cost title no longer break oddly, and Activity says in words when the Claude Code version could not be read. [Open Roles](#/roles)

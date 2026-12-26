@@ -43,6 +43,9 @@ export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assi
 }
 
 const CONFLICT = 409;
+/** The columns beside an empty Backlog: with its strip, six of them still fit the board of a 1440 px screen. */
+const STRIP_COL = "2.75rem";
+const NARROW_COL = "minmax(12.5rem,1fr)";
 /** Pixels from a scroll edge under which that edge counts as reached (no fade there). */
 const EDGE_PX = 4;
 const FADE = "2rem";
@@ -154,6 +157,8 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       if (a) void run(a);
     },
   });
+  // An empty Backlog is a strip, so it does not push Blocked off the screen; it still takes a drop, and widens with its first card.
+  const strip = columns.map((s, i) => s === "backlog" && cols[i]!.length === 0 && !counts?.backlog);
   const tabId = focusId != null && byId(focusId) ? focusId : cols.find((c) => c.length)?.[0]?.id;
   const t = SAY();
   const status = STATUS_LABEL();
@@ -163,7 +168,8 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       <p role="status" aria-live="polite" className="sr-only">{said}</p>
       {notice && <p role="alert" className="text-xs text-tone-danger-fg">{notice}</p>}
       <div ref={scroller} role="list" aria-label={t.board} aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}
-        style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end) }}
+        style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end),
+          gridTemplateColumns: strip.includes(true) ? strip.map((thin) => (thin ? STRIP_COL : NARROW_COL)).join(" ") : undefined }}
         className="grid min-h-0 flex-1 auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-auto overscroll-x-contain pb-2">
         {columns.map((s, i) => {
           const all = cols[i]!;
@@ -171,11 +177,11 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
           return (
             <section key={s} role="listitem" aria-label={status[s]}{...dropOn(s)}
               className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 px-2 pb-2", over === s && "ring-2 ring-ring/50")}>
-              <h3 className="sticky top-0 z-10 -mx-2 flex items-center gap-2 rounded-t-lg bg-muted px-3 py-2 text-xs font-semibold">
-                <ToneBadge tone={STATUS_TONE[s]}>{status[s]}</ToneBadge>
+              <h3 className={cn("sticky top-0 z-10 -mx-2 flex items-center gap-2 rounded-t-lg bg-muted py-2 text-xs font-semibold", strip[i] ? "flex-col px-1" : "px-3")}>
+                {strip[i] ? <span className="[writing-mode:vertical-rl]">{status[s]}</span> : <ToneBadge tone={STATUS_TONE[s]}>{status[s]}</ToneBadge>}
                 <span className="text-muted-foreground tabular-nums" aria-label={t.tasks(n)}>{n}</span>
               </h3>
-              {all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">{t.nothing}</p>
+              {strip[i] ? null : all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">{t.nothing}</p>
                 : (s === "done" ? doneGroups(all, now) : [{ label: null, cards: all }]).map((g) => (
                   <div key={g.label ?? s} role="group" aria-label={g.label ? t.done[g.label] : undefined} className="flex flex-col gap-2">
                     {g.label && <h4 className="px-1 pt-1 text-xs font-medium text-muted-foreground">{t.done[g.label]}</h4>}

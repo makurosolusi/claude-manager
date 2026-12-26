@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import { Plus } from "lucide-react";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { NoteRow } from "@/components/brain.note.row.tsx";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -39,6 +40,7 @@ const brainFlags = (b: { stale?: number; contradictions?: number }) =>
 /** The Global tab: budget line, Saved · Undo, notes, add, and the summarizer's suggestions with Promote / Dismiss. */
 export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
   const [adding, setAdding] = useState(false);
+  const manager = useManagerLabel();
   const v = s.view;
   return (
     <div className="flex flex-col gap-4">
@@ -85,7 +87,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
             {v.candidates.map((c) => (
               <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
                 <span className="min-w-0 basis-full text-sm break-words sm:basis-0 sm:flex-1">{c.text}</span>
-                <span className="text-xs text-muted-foreground">{sourceText(c)} · <RelativeTime iso={c.createdAt} /></span>
+                <span className="text-xs text-muted-foreground">{sourceText(c, manager)} · <RelativeTime iso={c.createdAt} /></span>
                 {[c.evidence ? SAY().evidence(c.evidence) : null,replacesText(c, v.items), conflictsText(c, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (
                   <p key={line} className="basis-full text-xs break-words text-muted-foreground">{line}</p>
                 ))}
@@ -107,6 +109,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
 
 /** The weekly digest: how many suggestions wait and which expired undecided this week. Nothing here blocks work. */
 function ProfileDigest({ candidates, expired }: { candidates: number; expired: MemoryItem[] }) {
+  const manager = useManagerLabel();
   const line = digestLine(candidates, expired.length);
   if (!line) return null;
   return (
@@ -118,7 +121,7 @@ function ProfileDigest({ candidates, expired }: { candidates: number; expired: M
           {expired.map((c) => (
             <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-sm">
               <span className="min-w-0 basis-full break-words text-muted-foreground sm:basis-0 sm:flex-1">{c.text}</span>
-              <span className="text-xs text-muted-foreground">{sourceText(c)} · {SAY().expired} <RelativeTime iso={c.expiredAt!} /></span>
+              <span className="text-xs text-muted-foreground">{sourceText(c, manager)} · {SAY().expired} <RelativeTime iso={c.expiredAt!} /></span>
             </li>
           ))}
         </ul>

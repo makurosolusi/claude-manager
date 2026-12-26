@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { TOASTER_REGION } from "../src/web/components/toaster.tsx";
+import { clearComposer, TOASTER_REGION } from "../src/web/components/toaster.tsx";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { NoteCategory, NoteItem, Release, WhatsnewView } from "../src/whatsnew/whatsnew.types.ts";
 import { WhatsnewLink } from "../src/web/components/whatsnew.entry.tsx";
@@ -114,10 +114,10 @@ describe("whatsnew page", () => {
     expect(body({ q: "zzz" })).toContain("No changes match");
   });
 
-  test("Mark all as seen is offered while something is unread, and disabled when all is seen", () => {
+  test("Mark all as seen is offered only while something is still unread, and not while the page marks itself", () => {
     expect(body()).toMatch(/<button[^>]*>Mark all as seen<\/button>/);
-    expect(body()).not.toMatch(/<button[^>]*disabled=""[^>]*>Mark all as seen/);
-    expect(body({ view: view({ unread: 0 }) })).toMatch(/<button[^>]*disabled=""[^>]*>Mark all as seen/);
+    expect(body({ view: view({ unread: 0 }) })).not.toContain("Mark all as seen");
+    expect(body({ opening: true })).not.toContain("Mark all as seen");
   });
 
   test("Show older appears while releases remain on the server", () => {
@@ -226,12 +226,16 @@ describe("whatsnew unread dot and toast", () => {
     expect(html).toMatch(/<a href="#\/whatsnew"[^>]*>View<\/a>/);
   });
 
-  test("the toast stack is at the top, below the header and the page's action row, never at the bottom over the composer", () => {
-    // Header 48 px + page padding 24 px + PageHeader title and description (~52 px): the action buttons end near 124 px.
-    expect(TOASTER_REGION).toContain("top-36"); // 144 px, clear of them
-    expect(TOASTER_REGION).not.toMatch(/(^|\s)top-(14|28)(\s|$)/);
-    expect(TOASTER_REGION).toContain("bottom-auto");
-    expect(TOASTER_REGION).not.toMatch(/(^|\s)bottom-4/);
+  test("the toast stack is at the bottom, never over a page header, and lifts over a message box it would cover", () => {
+    expect(TOASTER_REGION).toContain("top-auto");
+    expect(TOASTER_REGION).toContain("bottom-20"); // phones: above the floating button
+    expect(TOASTER_REGION).toContain("sm:bottom-16"); // wide: above the page footer
+    const at = (left: number, top: number, right: number, bottom: number) => ({ getBoundingClientRect: () => ({ left, top, right, bottom }) }) as unknown as Element;
+    const region = Object.assign(at(1040, 780, 1424, 836), { style: { bottom: "" } }) as unknown as HTMLElement;
+    clearComposer(region, [at(372, 500, 1083, 900)], 900);
+    expect(region.style.bottom).toBe("408px");
+    clearComposer(region, [at(372, 500, 1000, 900), at(372, 100, 1083, 400)], 900); // beside it, and higher up
+    expect(region.style.bottom).toBe("");
   });
 
   describe("closing", () => {

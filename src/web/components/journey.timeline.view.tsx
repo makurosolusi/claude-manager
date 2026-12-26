@@ -12,7 +12,7 @@ import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { isHostDownText } from "@/lib/host.down.ts";
 import { GanttTask } from "@/components/gantt.row.tsx";
 import { TimelineDays } from "@/components/journey.timeline.days.tsx";
-import { FilterChips } from "@/components/requests.chips.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -23,7 +23,7 @@ import { includesNow, SCALES, spanOf, step, type JourneyRange, type Span } from 
 import { longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
 import type { RequestFilter } from "@/lib/requests.filter.ts";
 import { timeZone } from "@/lib/requests.store.ts";
-import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { REQUEST_WORDS, requestChips } from "@/lib/requests.words.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 
 /** The chart's "now" moves once a minute, so a redraw for anything else leaves the memoised rows alone. */
@@ -223,7 +223,7 @@ function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFo
     <div className={cn("flex min-w-0 flex-col gap-2", !narrow && "min-h-0 flex-1")}>
       {read.fail && <TimelineFailed message={read.fail.message} retry={() => void read.reload()} />}
       {found !== null && !onFound && <MatchLine q={q!} n={found} />}
-      {!find.length && (counts.all > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
+      {!find.length && (counts.all > 0 || filter !== "all") && <FilterChips label={REQUEST_WORDS().filterLabel} value={filter} allValue="all" onChange={onFilter} options={requestChips(counts)} />}
       {narrow ? (
         <>
           {note}

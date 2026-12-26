@@ -2,27 +2,24 @@ import type { AgentRow } from "../../server/agents.types.ts";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { CopyButton } from "@/components/agent.copy.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
-import { CostCell } from "@/components/cost.cell.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { FaceStack } from "@/components/face.stack.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import type { LiveBot } from "@/lib/agents.live.ts";
 import { accentDot } from "@/lib/division.accent.ts";
 import { cn } from "@/lib/cn.ts";
-import { plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { statusText } from "@/lib/agents.owner.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
     yourTeam: "Your team", managerLine: "Your manager · leads every team", notInstalled: "Not installed", teams: "Teams", team: (name: string) => `${name} team`,
-    workers: (n: number) => plural(n, "helper"), active: (n: number) => `${n} active`, working: (n: number) => `${n} working now`, est: "est.", inDays: "in 30 days",
+    working: (n: number) => `${n} working now`,
     emptyTitle: "No agents yet", emptyLine: "Install the team and Max gets coders, reviewers and testers to hand work to.", copy: "Copy install command",
   },
   {
     yourTeam: "Tim Anda", managerLine: "Manager Anda · memimpin semua tim", notInstalled: "Belum terpasang", teams: "Tim", team: (name) => `Tim ${name}`,
-    workers: (n) => `${n} helper`, active: (n) => `${n} aktif`, working: (n) => `${n} sedang bekerja`, est: "perkiraan", inDays: "dalam 30 hari",
+    working: (n) => `${n} sedang bekerja`,
     emptyTitle: "Belum ada agent", emptyLine: "Pasang tim, lalu Max punya coder, reviewer, dan tester untuk diberi tugas.", copy: "Salin perintah pasang",
   },
 );
@@ -44,14 +41,10 @@ export interface AgentsTeamHeaderProps {
   live?: ReadonlyMap<string, LiveBot>;
 }
 
-/** The team as an org chart: Max (the manager) leads, each team's faces follow (working ones ringed), then the 30-day summary. */
+/** The team as an org chart: Max (the manager) leads, each team's faces follow (working ones ringed). */
 export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: AgentsTeamHeaderProps) {
   const manager = rows.find((r) => r.name === "manager" && r.kind === "preset");
-  const workers = rows.filter((r) => r !== manager);
-  const active = workers.filter((r) => statusText(r).word === "Active").length;
-  const working = workers.filter((r) => live.get(r.name)?.presence === "working").length;
-  const cost = rows.reduce((a, r) => a + r.usage.cost_usd, 0);
-  const unpriced = rows.reduce((a, r) => a + r.usage.unpriced, 0);
+  const working = rows.filter((r) => r !== manager && live.get(r.name)?.presence === "working").length;
   const kind = new Map(rows.map((r) => [r.name, r]));
   const teams = divisions.filter((d) => d.roster.length > 0);
   const t = SAY();
@@ -75,9 +68,7 @@ export function AgentsTeamHeader({ rows, divisions = [], live = new Map() }: Age
           })}
         </ul>
       )}
-      <p className="min-w-0 text-sm text-muted-foreground sm:max-w-48">
-        {t.workers(workers.length)} · {t.active(active)}{working > 0 && <> · <span className="text-tone-info-fg">{t.working(working)}</span></>} · {t.est} <CostCell usd={cost} unpriced={unpriced} /> {t.inDays}
-      </p>
+      {working > 0 && <p className="text-sm text-tone-info-fg">{t.working(working)}</p>}
     </section>
   );
 }

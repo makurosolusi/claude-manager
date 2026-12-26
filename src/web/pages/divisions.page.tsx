@@ -6,7 +6,7 @@ import { AgentNotice } from "@/components/agent.notice.tsx";
 import { ReadOnlyBadge } from "@/components/agent.readonly.tsx";
 import { ChoiceMenu } from "@/components/choice.menu.tsx";
 import { DataTable } from "@/components/data.table.tsx";
-import { DivisionCard, divisionColumns, divisionHref, type DivisionRow } from "@/components/division.card.tsx";
+import { DivisionCard, NewDivisionCard, divisionColumns,divisionHref, type DivisionRow } from "@/components/division.card.tsx";
 import { LayoutToggle, type MenuItem } from "@/components/division.controls.tsx";
 import { DivisionCreate } from "@/components/division.create.tsx";
 import { DivisionDeleteDialog } from "@/components/division.delete.tsx";
@@ -80,6 +80,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
     ...(write === true && !d.implicit ? [{ id: "delete", label: t.delete, destructive: true, disabled: busy, onSelect: () => setDeleting(d) }] : []),
   ];
   const shown = data ? sortDivisions(filterDivisions(data.items, q), sort, active) : [];
+  const onlyDefault = write === true && data?.items.length === 1 && !q;
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -109,6 +110,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
           ) : layout === "grid" ? (
             <ul aria-label="Divisions" className={GRID}>
               {shown.map((d) => <li key={d.id} className="min-w-0"><DivisionCard division={d} limits={data.limits} running={rows ? runningFor(rows, d.agent) : undefined} menu={menuOf(d)} live={live} active={active.get(d.agent) ?? null} onPeek={() => setPeek(d)} /></li>)}
+              {onlyDefault && <li className="min-w-0"><NewDivisionCard onClick={() => setCreating(true)} /></li>}
             </ul>
           ) : (
             <div className="rounded-lg border bg-card [--table-bg:var(--card)]">
@@ -118,9 +120,7 @@ export function DivisionsPage({ dataVersion }: Pick<PageProps, "dataVersion">) {
               />
             </div>
           )}
-          {data.items.length === 1 && !q && (
-            <EmptyState bot="manager" title={t.onlyDefault} line={t.empty} />
-          )}
+          {onlyDefault && layout !== "grid" && <div className={GRID}><NewDivisionCard onClick={() => setCreating(true)} /></div>}
           {write === true && <DivisionCreate open={creating} data={data} onClose={() => setCreating(false)} onReload={reload} />}
         </>
       )}

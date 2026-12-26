@@ -13,7 +13,7 @@ const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 type Step = "alias" | "testing" | "failed" | "named";
 
 /** Adds a remote in three moves: type the ssh address, Test connection (a failure is explained with a fix), then name it and Save. */
-export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; onAdded: () => void; onClose: () => void }) {
+export function RemoteAddWizard({ notify, onAdded, onClose, hosts = [] }: { notify: Notify; onAdded: () => void; onClose: () => void; /** ssh config names to pick from; pressing one tests it. */ hosts?: readonly string[] }) {
   const [alias, setAlias] = useState("");
   const [name, setName] = useState("");
   const [step, setStep] = useState<Step>("alias");
@@ -22,14 +22,13 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
   const testing = step === "testing";
   const t = REMOTES_SAY();
 
-  const test = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!alias.trim() || testing) return;
+  const test = async (address: string) => {
+    if (!address.trim() || testing) return;
     setStep("testing");
     try {
-      const r = await testRemote(alias.trim());
+      const r = await testRemote(address.trim());
       setResult(r);
-      if (r.ok) { setName((n) => n || suggestName(alias)); setStep("named"); } else setStep("failed");
+      if (r.ok) { setName((n) => n || suggestName(address)); setStep("named"); } else setStep("failed");
     } catch (err) {
       setResult(null);
       setStep("alias");
@@ -55,7 +54,16 @@ export function RemoteAddWizard({ notify, onAdded, onClose }: { notify: Notify; 
   return (
     <section aria-label={t.addTitle} className="flex flex-col gap-3 rounded-lg border bg-card p-3">
       <div className="flex items-center justify-between gap-2"><h2 className="text-sm font-semibold">{t.addTitle}</h2><Button size="sm" variant="ghost" onClick={onClose}>{t.close}</Button></div>
-      <form onSubmit={(e) => void test(e)} className="flex flex-wrap items-end gap-2">
+      {hosts.length > 0 && (
+        <div role="group" aria-label={t.hosts} className="flex flex-col gap-1">
+          <p className="text-sm text-muted-foreground">{t.hosts}</p>
+          <div className="flex flex-wrap gap-2">
+            {hosts.map((h) => <Button key={h} type="button" size="sm" variant="outline" aria-pressed={alias === h} disabled={testing || saving} className="max-w-full truncate font-mono aria-pressed:bg-accent max-sm:min-h-11"
+              onClick={() => { reset(h); setName(""); void test(h); }}>{h}</Button>)}
+          </div>
+        </div>
+      )}
+      <form onSubmit={(e) => { e.preventDefault(); void test(alias); }} className="flex flex-wrap items-end gap-2">
         <label className="flex min-w-0 flex-1 basis-56 flex-col gap-1 text-sm"><span className="flex items-center gap-1">{t.sshStep}<FieldHint text={t.help.sshAddress} label={t.sshAddress} /></span>
           <Input autoFocus value={alias} onChange={(e) => reset(e.target.value)} disabled={testing || saving} autoComplete="off" spellCheck={false} placeholder={t.sshPlaceholder} className="font-mono max-sm:min-h-11" /></label>
         <Button type="submit" variant="outline" disabled={!alias.trim() || testing || saving}>{testing ? t.testing : t.test}</Button>

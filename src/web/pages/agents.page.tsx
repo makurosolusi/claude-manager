@@ -1,12 +1,10 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Plus, Puzzle } from "lucide-react";
 import type { PageProps } from "@/lib/page.props.ts";
 import type { AgentRow, AgentsResponse, AgentUseResponse } from "../../server/agents.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagersList } from "../../server/managers.types.ts";
 import type { InstalledResponse } from "../../server/market.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
-import { AgentFileButton } from "@/components/agentfile.install.button.tsx";
 import { AgentBanner } from "@/components/agent.banner.tsx";
 import { AgentCard } from "@/components/agent.card.tsx";
 import { HireButton, hireRefOf } from "@/components/agent.hire.dialog.tsx";
@@ -21,22 +19,21 @@ import { AgentsCompare } from "@/components/agents.compare.tsx";
 import { AgentsInsight } from "@/components/agents.insight.tsx";
 import { AgentsList, useAgentsView } from "@/components/agents.list.tsx";
 import { AgentsTeamHeader, TeamEmpty } from "@/components/agents.team.header.tsx";
-import { AgentsMoreMenu, AgentsTabs } from "@/components/agents.tabs.tsx";
+import { AgentsAddMenu, AgentsTabs } from "@/components/agents.tabs.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { SleepBannerBar } from "@/components/sleep.banner.tsx";
-import { buttonVariants } from "@/components/ui/button.tsx";
 import { holdNotice, useNotice, useWriteMode, readOnlyReason } from "@/lib/agent.write.ts";
 import { divisionIdsOf, marketByName, runAgents, type AgentsCtx } from "@/lib/agents.facets.ts";
 import { AGENTS_CHANGED_EVENT } from "@/lib/agentfile.drop.ts";
 import { useLiveBots } from "@/lib/agents.live.ts";
 import { builtinInsight } from "@/lib/agents.insight.ts";
 import { useBudget } from "@/lib/smart.client.ts";
-import { AGENT_TABS, hiredAsMap, routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
+import { AGENT_TABS, hiredAsMap, routedText, MAX_COMPARE, openTab, parseCompare, poolRows, tabRows, tabTotals, teamFacts, teamNames, toggleCompare, usesByAgent } from "@/lib/agents.owner.ts";
 import { AGENTS_PATH, AGENTS_SPEC } from "@/lib/agents.table.ts";
 import { TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { cn } from "@/lib/cn.ts";
+import { personaFor } from "@/lib/bot.persona.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
@@ -52,18 +49,20 @@ const SAY = words(
   {
     tierModels: (line: string) => `Tier models: ${line} — `, modelsLink: "Settings › Models",
     noCreate: (why: string) => `Creating agents is unavailable. ${why}`,
-    agentCount: (n: number) => plural(n, "agent"), requestCount: (n: number) => plural(n, "request"),
+    onTeam: (n: number) => `${n} on your team`, workedWeek: (n: number) => (n ? `${n} worked this week` : "none worked this week"),
+    topCost: (name: string) => `${name} cost the most: est.`, inMonth: "in 30 days", requestCount: (n: number) => plural(n, "request"),
     est: "est.", inTab: "in this tab, last 30 days", truncated: " · list truncated",
     nothingNew: "Nothing new to hire here. Install a plugin that has agents, add one to a project's", folder: "folder, or", browse: "browse the market",
-    select: (name: string) => `Select ${name}`, agents: "Agents", newAgent: "New agent", market: "Browse market", hire: "Hire from a plugin", loading: "Loading…",
+    select: (name: string) => `Select ${name}`, agents: "Agents", newAgent: "New agent", loading: "Loading…",
   },
   {
     tierModels: (line) => `Model per tier: ${line} — `, modelsLink: "Settings › Models",
     noCreate: (why) => `Membuat agent sedang tidak bisa. ${why}`,
-    agentCount: (n) => `${fmtInt(n)} agent`, requestCount: (n) => `${fmtInt(n)} permintaan`,
+    onTeam: (n) => `${fmtInt(n)} di tim Anda`, workedWeek: (n) => (n ? `${fmtInt(n)} bekerja minggu ini` : "belum ada yang bekerja minggu ini"),
+    topCost: (name) => `Paling mahal: ${name}, perkiraan`, inMonth: "dalam 30 hari", requestCount: (n) => `${fmtInt(n)} permintaan`,
     est: "perkiraan", inTab: "di tab ini, 30 hari terakhir", truncated: " · list dipotong",
     nothingNew: "Belum ada yang baru untuk direkrut di sini. Pasang plugin yang punya agent, tambahkan agent ke folder", folder: "milik proyek, atau", browse: "lihat Market",
-    select: (name) => `Pilih ${name}`, agents: "Agents", newAgent: "Agent baru", market: "Lihat Market", hire: "Rekrut dari plugin", loading: "Memuat…",
+    select: (name) => `Pilih ${name}`, agents: "Agents", newAgent: "Agent baru", loading: "Memuat…",
   },
 );
 
@@ -75,6 +74,18 @@ export function TierModelsLink({ tiers }: { tiers: TiersResponse | undefined }) 
       {SAY().tierModels(line)}
       <a href="#/settings/models" className="inline-flex min-h-11 items-center underline underline-offset-2 sm:min-h-0">{SAY().modelsLink}</a>
     </p>
+  );
+}
+
+/** The header sentence of My team: how many, how many worked lately, who cost the most. */
+export function TeamSentence({ rows, now }: { rows: readonly AgentRow[]; now: number }) {
+  const t = SAY();
+  const { total, week, top } = teamFacts(rows, now);
+  return (
+    <>
+      {t.onTeam(total)}, {t.workedWeek(week)}.
+      {top && <> {t.topCost(personaFor(top.name, top.kind).nickname)} <CostCell usd={top.usage.cost_usd} unpriced={top.usage.unpriced} /> {t.inMonth}.</>}
+    </>
   );
 }
 
@@ -112,7 +123,8 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const view = useAgentsView(params, tab);
   const hiredAs = useMemo(() => hiredAsMap(data?.items ?? []), [data]);
   const rows = useMemo(() => (items && tab !== "usage" ? tabRows(items, tab, onTeam, hiredAs, privacy) : undefined), [items, tab, hiredAs, onTeam, privacy]);
-  const counts = items && { team: tabRows(items, "team", onTeam, hiredAs, privacy).length, available: tabRows(items, "available", onTeam, hiredAs, privacy).length };
+  const team = items && tabRows(items, "team", onTeam, hiredAs, privacy);
+  const counts = items && team && { team: team.length, available: tabRows(items, "available", onTeam, hiredAs, privacy).length };
   const pool = useMemo(() => poolRows(data?.items ?? []), [data]);
   const uses = useMemo(() => use.data && usesByAgent(use.data.items), [use.data]);
   const usesOf = (name: string) => ({ rows: uses && (uses.get(name) ?? []), truncated: use.data?.truncated, error: use.error });
@@ -124,7 +136,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
   const setCompare = (names: string[]) => { location.hash = withParams({ path: AGENTS_PATH, params }, { tab, compare: names.join(",") || undefined }); };
   const totals = tabTotals(rows ?? []);
   const say = SAY();
-  const summary = data && <>{say.agentCount(totals.count)} · {say.requestCount(totals.requests)} · {say.est} <CostCell usd={totals.cost} unpriced={totals.unpriced} /> {say.inTab}{data.truncated ? say.truncated : ""}</>;
+  const summary = data && <>{say.requestCount(totals.requests)} · {say.est} <CostCell usd={totals.cost} unpriced={totals.unpriced} /> {say.inTab}{data.truncated ? say.truncated : ""}</>;
   const empty = tab === "team" ? <TeamEmpty /> : privacy !== false ? privacyHidden() : <>{say.nothingNew} <code className="font-mono">.claude/agents</code> {say.folder} <a href="#/market" className="underline underline-offset-2">{say.browse}</a>.</>;
   const shown = useMemo(() => (rows ? runAgents(rows, { ...view.state, page: 1, size: Number.MAX_SAFE_INTEGER }, ctx, false).filtered : []), [rows, JSON.stringify(view.state), ctx]);
   const selectable = tab === "team" && write === true;
@@ -135,7 +147,7 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
     const ref = hireRefOf(r);
     return (
       <AgentCard row={r} write={write === true} ops={ops} market={market} compare={compareOf(r)} divisions={divisionsOf(r.name)}
-        selected={selected.includes(r.name)} onSelect={selectable ? (on) => pick(r.name, on) : undefined} routed={routedText(r, routing, data?.tiers)} hiredAs={hiredAs.get(r.name)} live={live.get(r.name)}
+        selected={selected.includes(r.name)} onSelect={selectable ? (on) => pick(r.name, on) : undefined} selecting={selected.length > 0} routed={routedText(r, routing, data?.tiers)} hiredAs={hiredAs.get(r.name)} live={live.get(r.name)}
         action={write === true && ref && data ? <HireButton row={r} ref_={ref} etag={data.etag} onNotice={setNotice} onReload={reload} /> : undefined} />
     );
   };
@@ -147,13 +159,11 @@ export function AgentsPage({ since, range, dataVersion, params, tiers, roles }: 
     <div className="flex min-w-0 flex-col gap-4">
       {creating
         ? <AgentFormHeader backHref={`#${AGENTS_PATH}`} backLabel={say.agents} title={say.newAgent} creating />
-        : <PageHeader title={say.agents} icon={NAV_ICON.agents} description={AGENT_TABS.find((x) => x.id === tab)!.about}
+        : <PageHeader title={say.agents} icon={NAV_ICON.agents}
+            description={tab === "team" && team?.length ? <TeamSentence rows={team} now={Date.now()} /> : AGENT_TABS.find((x) => x.id === tab)!.about}
             actions={<>
-              <a href="#/market" className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><NAV_ICON.market aria-hidden />{say.market}</a>
-              <a href={hireHref} className={cn(buttonVariants({ variant: "outline" }), "max-sm:hidden")}><Puzzle aria-hidden />{say.hire}</a>
-              <AgentsMoreMenu hireHref={hireHref} />
-              {write === true && <AgentFileButton />}
-              {write === false ? <ReadOnlyBadge /> : write ? <a href="#/agents?new=1" className={buttonVariants()}><Plus aria-hidden />{say.newAgent}</a> : undefined}
+              {write === false && <ReadOnlyBadge />}
+              <AgentsAddMenu write={write === true} hireHref={hireHref} />
             </>} />}
       {!creating && <AgentsTabs tab={tab} params={params} counts={counts} />}
       <AgentNotice notice={notice} onClose={() => setNotice(null)} toast />

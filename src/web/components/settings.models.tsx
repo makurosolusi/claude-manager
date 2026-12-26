@@ -1,4 +1,4 @@
-import { RefreshCw } from "lucide-react";
+import { Cpu, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { AgentsResponse } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
@@ -58,7 +58,7 @@ export function ModelsSection({ write }: { write: boolean }) {
 
   return (
     <>
-      <PageHeader title={s.label} description={s.description} />
+      <PageHeader icon={Cpu} title={s.label} description={s.description} />
       {notice && (
         <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>
           {notice.text}{notice.live && <span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span>}

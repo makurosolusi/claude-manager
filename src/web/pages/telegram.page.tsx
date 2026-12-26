@@ -11,12 +11,10 @@ import { COULDNT } from "@/lib/error.copy.ts";
 import { TG_SAY } from "@/lib/telegram.words.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { useNow } from "@/lib/now.ts";
-import { settingsHref } from "@/lib/settings.routes.ts";
-import { atCap, chatRows, useTelegramHistory, type HistoryState } from "@/lib/telegram.history.client.ts";
+import { atCap, chatRows, TELEGRAM_SETTINGS_HREF, useTelegramHistory, type HistoryState } from "@/lib/telegram.history.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 
-/** Telegram's own place in Settings (the Telegram entry of the Notifications section). */
-export const TELEGRAM_SETTINGS_HREF = settingsHref("notifications", { focus: "telegram" });
+export { TELEGRAM_SETTINGS_HREF };
 const SEARCH_DEBOUNCE_MS = 300;
 const ICON_BTN = "size-11 shrink-0 sm:size-9";
 
@@ -27,11 +25,17 @@ export function tgStatus(page: HistoryState["page"]): { text: string; tone: "suc
   return page?.linked ? { text: t.listening, tone: "success" } : { text: t.notLinked, tone: "neutral" };
 }
 
-/** Why the composer is off, or null. */
-export const composerOff = (page: HistoryState["page"]): string | null => {
-  const t = TG_SAY();
-  return !page ? t.loading : page.hostDown ? t.offHost : !page.linked ? t.offLink : null;
-};
+/** Under the list: the composer once linked; unlinked with messages still shown, the way to set it up; otherwise nothing. */
+export function TgFooter({ page, rows, onSent }: { page: HistoryState["page"]; rows: number; onSent: () => void }) {
+  if (page?.linked) return <TelegramComposer disabledReason={page.hostDown ? TG_SAY().offHost : null} onSent={onSent} />;
+  // Unlinked with nothing to read, the set-up card asks; a second ask here would be one too many.
+  if (!page || page.hostDown || !rows) return null;
+  return (
+    <div className="flex justify-center border-t p-2">
+      <a href={TELEGRAM_SETTINGS_HREF} className={cn(buttonVariants(), "max-sm:min-h-11")}>{TG_SAY().setUp}</a>
+    </div>
+  );
+}
 
 /** The bar on top: the bot's initial in an accent circle, its name and @username, the status, Search and Settings. */
 function TgHeader({ page, searching, onSearch, onBack }: { page: HistoryState["page"]; searching: boolean; onSearch: () => void; onBack?: () => void }) {
@@ -83,7 +87,7 @@ export function TgEmpty({ page, rows, q, error, onRetry, onClear }: EmptyProps) 
   return <EmptyState title={t.noneTitle} icon={Send} line={t.noneLine} />;
 }
 
-/** The whole conversation (the Inbox pane and the expanded widget): header, search, list or its state, and the composer pinned below. */
+/** The whole conversation (the Inbox pane and the expanded widget): header, search, list or its state, and the footer pinned below. */
 export function TelegramView({ onBack }: { onBack?: () => void }) {
   const now = useNow();
   const [searching, setSearching] = useState(false);
@@ -105,7 +109,7 @@ export function TelegramView({ onBack }: { onBack?: () => void }) {
       {searching && <TgSearchBar value={draft} onChange={(v) => { setDraft(v); if (!v) setQ(""); }} count={q && page ? h.messages.length : null} />}
       {page && h.error && <p role="alert" className="border-b bg-tone-danger-bg px-3 py-1.5 text-center text-xs text-tone-danger-fg">{COULDNT()(TG_SAY().refreshWhat, h.error)}</p>}
       <div className="flex min-h-0 flex-1 flex-col">{body}</div>
-      <TelegramComposer disabledReason={composerOff(page)} onSent={() => void h.poll()} />
+      <TgFooter page={page} rows={rows.length} onSent={() => void h.poll()} />
     </div>
   );
 }

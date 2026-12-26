@@ -5,6 +5,7 @@ import { PolicyRequestCard } from "@/components/policy.request.card.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { PolicyRequestGroup } from "@/components/policy.request.group.tsx";
 import { managerLabel, pendingId, slotsOf, type NeedsGroup } from "@/lib/needs.group.ts";
+import { someManager } from "@/lib/plain.names.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -18,7 +19,7 @@ interface Props {
   groups: NeedsGroup[];
   /** Manager id → cwd, for the group titles. */
   cwds: Record<string, string>;
-  /** Manager id → the name the owner gave it; it wins over the folder. */
+  /** Manager id → its name; it wins over the folder. Absent until the managers list arrives. */
   names?: Record<string, string>;
   deviceNames: Record<string, string>;
   readOnly?: boolean;
@@ -26,7 +27,7 @@ interface Props {
 
 /** Pending items grouped per manager, oldest first; each group links to its session. */
 export function NeedsView({ groups, cwds, names, deviceNames, readOnly }: Props) {
-  const label = (id: string) => names?.[id] ?? managerLabel(id, cwds[id]);
+  const label = (id: string) => names?.[id] ?? (names || cwds[id] ? managerLabel(id, cwds[id]) : someManager());
   const t = SAY();
   if (!groups.length) return <EmptyState bot="manager" title={t.empty} line={t.line} />;
   return (

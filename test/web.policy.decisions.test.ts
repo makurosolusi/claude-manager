@@ -1,8 +1,9 @@
 import { afterEach, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { DataTable } from "../src/web/components/data.table.tsx";
-import { DECISION_COLUMNS, decisionFacets, noDecisions } from "../src/web/components/policy.decisions.tsx";
+import { DecisionDetails, decisionFacets } from "../src/web/components/policy.decisions.tsx";
+import { foldDays, fromDecisions } from "../src/web/lib/activity.feed.ts";
+import { rowText } from "../src/web/lib/activity.sentence.ts";
 import { DECISION_BADGE, fetchDecisions, managerLabel, riskFlags, type DecisionRecord } from "../src/web/lib/decisions.client.ts";
 import { decisionFilters, decisionsHref, DECISIONS_SPEC, matchesQuery } from "../src/web/lib/decisions.query.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
@@ -14,29 +15,24 @@ const rec = (over: Partial<DecisionRecord>): DecisionRecord => ({
   riskCheck: { reversible: true, outsideProject: false, touchesSecrets: false, risk: "low" }, ...over,
 });
 const state = (qs: string) => parseTableQuery(new URLSearchParams(qs), DECISIONS_SPEC);
-const table = (rows: DecisionRecord[]) => renderToStaticMarkup(createElement(DataTable<DecisionRecord>, { label: "Manager decisions", rows, columns: DECISION_COLUMNS, rowKey: (r) => r.id, empty: noDecisions() }));
+const opened = (r: DecisionRecord) => renderToStaticMarkup(createElement(DecisionDetails, { r }));
 
-test("empty state", () => {
-  expect(table([])).toContain(noDecisions());
-});
-
-test("columns are When, Who, Project, What, Outcome; the row shows who, what, why and risk", () => {
+test("the row says who decided what, and the opened row shows why and the risk", () => {
   const items = (Object.keys(DECISION_BADGE) as DecisionRecord["decision"][]).map((decision, i) => rec({ decision, worker: `w${i}` }));
   items.push(rec({ sessionId: "interactive", managerId: undefined, riskCheck: { reversible: false, outsideProject: true, touchesSecrets: true, risk: "high" } }));
-  const html = table(items);
-  for (const h of ["When", "Who", "Project", "What", "Outcome"]) expect(html).toContain(h);
+  const html = items.map(opened).join("");
   for (const b of Object.values(DECISION_BADGE)) {
     expect(html).toContain(b.label);
     expect(html).toContain(TONE_CLASSES[b.tone].badge.split(" ")[0]!);
   }
-  expect(html).toContain("acme/app");
-  expect(html).toContain("Manager 1a2b3c4d");
-  expect(html).toContain("Main session");
+  const rows = foldDays(fromDecisions(items), Date.parse(items[0]!.at)).map((row) => rowText(row, () => "Max"));
+  expect(JSON.stringify(rows)).not.toContain("1a2b3c4d");
+  expect(rows.at(-1)!.what).toBe("asked for bun run migrate; Main session allowed it");
+  expect(rows.at(-1)!.meta).toEqual(["acme/app", "High risk"]);
   expect(html).toContain("bun run migrate");
   expect(html).toContain("the brief asks for the migration");
   expect(html).toContain("High risk");
   expect(html).toContain("can&#x27;t undo, outside project, secrets");
-  expect(html).toMatch(/<time dateTime="2026-11-29T08:00:00.000Z" title="[^"]+"/);
 });
 
 test("labels", () => {

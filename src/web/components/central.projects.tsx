@@ -14,12 +14,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    projects: "Projects", none: "No projects yet.", noManager: "No manager yet",
+    projects: "Projects", noManager: "No manager yet",
     tasks: (n: number) => (n === 1 ? "1 open task" : `${n} open tasks`), more: (n: number) => (n === 1 ? "1 more project not shown" : `${n} more projects not shown`),
     state: { stuck: "Stuck", needs_you: "Needs you", working: "Working", idle: "Idle", off: "Off" },
   },
   {
-    projects: "Projects", none: "Belum ada proyek.", noManager: "Belum ada manager",
+    projects: "Projects", noManager: "Belum ada manager",
     tasks: (n) => `${fmtInt(n)} tugas terbuka`, more: (n) => `${fmtInt(n)} proyek lain tidak ditampilkan`,
     state: { stuck: "Macet", needs_you: "Menunggu Anda", working: "Bekerja", idle: "Menganggur", off: "Mati" },
   },
@@ -48,10 +48,10 @@ export function CentralProjects({ projects, more, rows, needs, now, onNavigate }
     .map((p) => ({ p, state: projectState(p, rows, needs, now) }))
     .sort((a, b) => PROJECT_STATES.indexOf(a.state) - PROJECT_STATES.indexOf(b.state));
   const { visible, pager } = usePager(list, SHOW_MORE_WIDGET);
+  if (!list.length && !more) return null;
   return (
     <section aria-label={t.projects} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.projects}</h2>
-      {list.length === 0 && <p className="px-2 text-xs text-muted-foreground">{t.none}</p>}
       <ul className="flex min-w-0 flex-col">
         {visible.map(({ p, state }) => {
           const body = (

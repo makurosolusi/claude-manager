@@ -51,7 +51,7 @@ export const KEY: Record<GroupBy, string> = {
   model: "r.model",
   role: "CASE WHEN r.agent_id IS NOT NULL THEN COALESCE(a.agent_type, 'subagent') ELSE COALESCE(s.main_agent, 'main') END",
   project: "COALESCE(s.project_cwd, '(unknown)')",
-  day: "substr(r.ts, 1, 10)",
+  day: "date(r.ts, 'localtime')", // the computer's local day, as the daily limit counts (`dayStart`)
   session: "r.session_id",
 };
 

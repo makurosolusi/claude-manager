@@ -7,7 +7,7 @@ import { addHistory, applyStep, getTask, updateFields, upsertTask, UNDONE } from
 import { PRIORITY_LABELS, TASK_BODY_MAX, TASK_COMMENT_MAX, TASK_STATUSES, TASK_TITLE_MAX, BOUNCE_WHY, isOpen, taskRef, type Task, type TaskPriority, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
-// The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority, status and comment. Each writes history and
+// The owner's writes from the Tasks page (plan §9 as changed by §18.16): create, priority, status, assign and comment. Each writes history and
 // reaches the manager as a host note; they are not owner orders, so they never unlock push, deploy or release.
 
 /** Longest body or comment text a note to the manager carries; the full text stays in the task. */
@@ -67,10 +67,13 @@ export const commentNote = (t: Task, text: string): string =>
 export const priorityNote = (t: Task): string =>
   `[claude-manager] Owner set task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" to priority ${PRIORITY_LABELS[t.priority]}.`;
 
+export const takeBackNote = (t: Task): string =>
+  `[claude-manager] Owner took task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" back from you; it is no longer yours.`;
+
 export const statusNote = (t: Task, from: TaskStatus): string =>
   `[claude-manager] Owner moved task ${taskRef(t.id)} "${cut(t.title, NOTE_TITLE_MAX)}" from ${from} to ${t.status}.`;
 
-/** The create, priority, status and comment verbs. Delivery to the manager runs after the reply; a failure is logged with the task. */
+/** The create, priority, status, assign and comment verbs. Delivery to the manager runs after the reply; a failure is logged with the task. */
 export function ownerHandlers(d: OwnerDeps) {
   const deliver = (managerId: string, t: Task, text: string, wake: boolean) => {
     const sent = wake && !d.budgetPaused(managerId)
@@ -146,6 +149,48 @@ export function ownerHandlers(d: OwnerDeps) {
     return { task };
   };
 
+  /**
+   * Gives an existing task to a manager of its project (backlog becomes todo) and wakes it, or with `managerId` null takes it back
+   * with a note only. `from` is the manager the owner's page showed: 409 when it changed. The same manager again is only told again.
+   * `back` is the give's `was.status`, for Undo: 409 when the task left todo meanwhile.
+   */
+  const assign = (a: Args<"tasks.assign">): Result<"tasks.assign"> => {
+    const by = byOf(a.by);
+    const t = taskOf(d.db, a.id);
+    const { managerId: to, from, back } = a;
+    if (to !== null && typeof to !== "string") throw new CliError("managerId must be a manager id or null");
+    if (from !== null && typeof from !== "string") throw new CliError("from must be a manager id or null");
+    if (back !== undefined && (back !== "backlog" || to !== null)) throw new CliError('back must be "backlog", and only when taking a task back');
+    if (!isOpen(t.status)) throw new CliError(`task ${taskRef(t.id)} is closed (${t.status}), so it cannot be given to a manager`, 1, "conflict");
+    if (to !== null) {
+      const m = d.host.list().find((x) => x.id === to);
+      if (!m) throw new CliError(`no manager ${to.slice(0, 60)}`, 1, "not_found");
+      if (m.projectKey !== t.project) throw new CliError(`that manager works on another project than task ${taskRef(t.id)}`);
+    }
+    if (t.managerId !== from) throw new CliError(`task ${taskRef(t.id)} was given to someone else meanwhile; reload and try again`, 1, "conflict");
+    if (back && t.status !== "todo") throw new CliError(`task ${taskRef(t.id)} is ${t.status} now, so it cannot go back to backlog; reload and try again`, 1, "conflict");
+    if (to === from) {
+      if (to !== null) deliver(to, t, createNote(t), true);
+      return { task: t };
+    }
+    const next = back ?? (to !== null && t.status === "backlog" ? "todo" : t.status);
+    d.db.transaction(() => {
+      const now = d.now();
+      d.db.run("UPDATE tasks SET manager_id = ?, updated_at = ? WHERE id = ?", [to, now, t.id]);
+      addHistory(d.db, t.id, { kind: "field", field: "managerId", old: from, new: to }, by, now);
+      if (next !== t.status) {
+        const step = { status: next, why: t.why, unverified: t.unverified, history: [{ kind: "status" as const, field: "status", old: t.status, new: next }] };
+        if (!applyStep(d.db, t, step, by, now)) throw new CliError(`task ${taskRef(t.id)} changed meanwhile; reload and try again`, 1, "conflict");
+      }
+      if (to === null) parkAgain(d.db, t.id, "assign", by, now);
+      else handToTeam(d.db, t.id, "assign", by, now);
+    }).immediate();
+    const task = getTask(d.db, t.id)!;
+    if (hasManager(from)) deliver(from!, task, takeBackNote(task), false);
+    if (to !== null) deliver(to, task, createNote(task), true);
+    return to !== null && next !== t.status ? { task, was: { status: "backlog" } } : { task };
+  };
+
   const comment = (a: Args<"tasks.comment">): Result<"tasks.comment"> => {
     const by = byOf(a.by);
     const t = taskOf(d.db, a.id);
@@ -159,5 +204,5 @@ export function ownerHandlers(d: OwnerDeps) {
     return { history };
   };
 
-  return { "tasks.create": create, "tasks.priority": priority, "tasks.status": status, "tasks.comment": comment };
+  return { "tasks.create": create, "tasks.priority": priority, "tasks.status": status, "tasks.assign": assign, "tasks.comment": comment };
 }

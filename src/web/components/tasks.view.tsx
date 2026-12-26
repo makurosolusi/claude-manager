@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, List } from "lucide-react";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { CreateTask, type ManagerChoice } from "@/components/tasks.create.tsx";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { isHostDownText } from "@/lib/host.down.ts";
@@ -43,12 +44,12 @@ const STRIP_MAX = 3;
 
 const SAY = words(
   {
-    newTask: "New task", clear: "Clear filters", manager: (id: string) => `Manager ${id} (removed)`, thisProject: "This project", status: "Status", insights: "Activity and numbers",
+    newTask: "New task", clear: "Clear filters", thisProject: "This project", status: "Status", insights: "Activity and numbers",
     failed: (why: string) => `Could not read the tasks: ${why}`, retry: "Retry", loading: "Loading tasks", noDocs: "No documents here", docsLine: "Research and plan documents of the project show up here.",
     noTasks: "No tasks here", filtered: "No task matches these filters.", tasksLine: "The manager's tasks and the ones you create show up here.",
   },
   {
-    newTask: "Tugas baru", clear: "Kosongkan filter", manager: (id) => `Manager ${id} (sudah dihapus)`, thisProject: "Proyek ini", status: "Status", insights: "Aktivitas dan angka",
+    newTask: "Tugas baru", clear: "Kosongkan filter", thisProject: "Proyek ini", status: "Status", insights: "Aktivitas dan angka",
     failed: (why) => `Tugas tidak bisa dibaca: ${why}`, retry: "Coba lagi", loading: "Memuat tugas", noDocs: "Tidak ada dokumen di sini", docsLine: "Dokumen riset dan rencana proyek tampil di sini.",
     noTasks: "Tidak ada tugas di sini", filtered: "Tidak ada tugas yang cocok dengan filter ini.", tasksLine: "Tugas dari manager dan yang Anda buat tampil di sini.",
   },
@@ -64,15 +65,17 @@ export function emptyActions(f: TaskFilters, go: (next: TaskFilters) => void, on
 }
 
 interface Props {
-  params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents; readOnly: boolean;
+  params: URLSearchParams; root: WorkspaceRoot | undefined; recents: Recents & { outage?: Error }; readOnly: boolean;
   /** The `#/tasks` page: every visible project, each item named, links stay on that page. */
   global?: boolean;
   /** The known project folders: the all-projects timeline links to them. */
   roots?: readonly WorkspaceRoot[];
+  /** The New task form's open state, when the page's own header opens it. */
+  create?: { open: boolean; set: (open: boolean) => void };
 }
 
 /** The Workspace Tasks tab: view tabs, what needs the owner, what the team has to look at, Board, List or Timeline, Insights (activity and analytics), the New task form and the task drawer. */
-export function TasksView({ params, root, recents, readOnly, global = false, roots }: Props) {
+export function TasksView({ params, root, recents, readOnly, global = false, roots, create }: Props) {
   const f: TaskFilters = global ? { ...filtersOf(params), thisProject: false, visibleOnly: true } : filtersOf(params);
   const timeline = f.mode === "timeline";
   const range = rangeOf(params);
@@ -98,8 +101,9 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
     const h = setTimeout(() => { location.replace(hrefOf(paramsOf({ ...f, q }, taskId == null ? null : taskRef(taskId)))); }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(h);
   }, [q]);
-  const [creating, setCreating] = useState(false);
-  const canCreate = !readOnly && !!root;
+  const own = useState(false);
+  const [creating, setCreating] = create ? [create.open, create.set] : own;
+  const canCreate = !readOnly && (global || !!root);
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -114,10 +118,20 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
     return () => document.removeEventListener("keydown", onKey);
   }, [canCreate, taskId, creating]);
   const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m) }));
+  // A new task needs a folder: the open project, or on the all-projects page the one picked (first that has a chat).
+  const inside = (cwd: string, folder: string) => cwd === folder || cwd.startsWith(`${folder}/`);
+  // Temp folders only when there is nothing else, so the form still has a project to offer.
+  const there = global ? (roots ?? []).filter((r) => r.kind !== "missing") : [];
+  const lasting = there.filter((r) => r.kind !== "temp");
+  const folders = lasting.length ? lasting : there;
+  const [picked, setPicked] = useState("");
+  const target = global ? folders.find((r) => r.id === picked) ?? folders.find((r) => recents.live.some((m) => inside(m.cwd, r.id))) ?? folders[0] : root;
   const activity = useLastActivity(managers, t.items.length);
-  const labelOf =(id: string) => managers.find((m) => m.id === id)?.label ?? SAY().manager(id.slice(0, 8));
-  const newest = [...recents.live].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
-  const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
+  const managerWords = useManagerLabel();
+  const labelOf = (id: string) => managers.find((m) => m.id === id)?.label ?? managerWords(id);
+  const here = target ? recents.live.filter((m) => inside(m.cwd, target.id)) : [];
+  const newest = [...here].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
+  const defaultManager = here.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
   const managerIds = useMemo(() => distinct([...t.items.map((i) => i.managerId), f.manager]), [t.items, f.manager]);
   const agents = useMemo(() => distinct([...t.items.map((i) => i.assigneeName), f.agent]), [t.items, f.agent]);
   const taskIds = useMemo(() => new Set(t.items.map((i) => i.id)), [t.items]);
@@ -126,6 +140,8 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   const needs = f.tab === "needs";
   const remote = f.allMachines && local === true && !needs && f.tab !== "docs" ? remoteRows(t.remotes, f) : [];
   const toggle = (s: TaskStatus) => go({ ...f, statuses: f.statuses.includes(s) ? f.statuses.filter((x) => x !== s) : [...f.statuses, s] });
+  // Every project's chats, once read: a list that could not be read must not call a manager gone.
+  const chats = recents.loaded && !recents.outage ? recents.all ?? recents.live : undefined;
   const chatHref = (x: Task) => (x.managerId && x.why !== "manager removed" ? workspaceHref(x.cwd, x.managerId) : null);
   const reload = () => { inbox.reload(); t.reload(); };
   const empty = !needs && !t.loading && !t.error && t.items.length === 0 && remote.length === 0;
@@ -148,9 +164,10 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   // Insights (Last activity, Analytics) is one closed line until opened, so the board starts near the top.
   const say = SAY();
   return (
-    <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
+    // On #/tasks the shell already pads the page (the -mx-1 px-1 only keeps focus rings unclipped); in the Workspace this view pads itself.
+    <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto py-3", global ? "-mx-1 px-1" : "w-full px-3 sm:px-4", f.mode === "list" && "max-w-[1200px]", f.mode === "list" && !global && "mx-auto")}>
       <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={count || null} projectName={root ? root.name : say.thisProject} allProjects={global}
-        managerIds={managerIds} labelOf={labelOf} agents={agents} machines={local !== false} onNew={canCreate ? () => setCreating(true) : undefined} />
+        managerIds={managerIds} labelOf={labelOf} agents={agents} machines={local !== false} onNew={canCreate && !global ? () => setCreating(true) : undefined} />
       {f.mode === "list" && !needs && (
         <ScrollFade className="-mx-1 shrink-0 px-1 py-0.5">
           <div role="group" aria-label={say.status}className="flex w-max gap-1.5">
@@ -165,7 +182,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
         : <JourneyProjects {...shared} projectHref={projectHref} />)}
       {!timeline && f.tab !== "docs" && <NeedsSection q={f.q} readOnly={readOnly} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} onDone={reload} project={project} />}
       {!timeline && f.tab !== "docs" && (!t.loading || t.items.length > 0) && (
-        <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
+        <AttentionStrip signals={signals} now={now} readOnly={readOnly} href={taskHref} open={openTasks} onChanged={reload} managers={chats} limit={needs ? undefined : STRIP_MAX} allHref={needs ? undefined : needsHref} />
       )}
       {!timeline && !needs && f.tab !== "docs" && t.items.length > 0 && (
         // A click (or Enter) on the summary arrives before the browser flips it, so what is remembered is the opposite of now.
@@ -188,10 +205,11 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
         ? <TasksBoard items={t.items} counts={t.counts} nexts={t.columnNext} onMore={t.loadMoreColumn} href={taskHref} now={now} readOnly={readOnly} onMoved={t.reload} columns={tabColumns(f.tab)} showProject={global} />
         : <TasksList items={t.items} href={taskHref} now={now} more={t.next != null} onMore={t.loadMore} showProject={global} />)}
       <RemoteTasks rows={remote} now={now} />
-      <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now}
+      <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now} managers={chats} hidePaths={hidePaths}
         life={opened && opened.id === taskId ? <StateHistory bar={opened} now={now} /> : undefined} />
-      {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}
-        parents={openTasks} onCreated={t.reload} />}
+      {(global || root) && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={target?.id ?? ""} projects={global ? folders : undefined} reading={!roots} onProject={setPicked}
+        managers={here.map((m) => ({ id: m.id, label: chatTitle(m) }))} defaultManager={defaultManager}
+        parents={global ? openTasks.filter((p) => t.items.some((i) => i.id === p.id && !!target && inside(i.cwd, target.id))) : openTasks} onCreated={t.reload} />}
     </div>
   );
 }

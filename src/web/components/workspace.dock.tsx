@@ -1,8 +1,10 @@
-import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useContext, useEffect, useRef, useState, type RefObject } from "react";
+import { RailVerdict } from "@/components/central.today.tsx";
 import { UndoToast } from "@/components/workspace.toast.tsx";
 import { countText, DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
 import { DockTile } from "@/components/workspace.dock.tile.tsx";
+import { NeedsListedTile } from "@/components/workspace.dock.needs.tile.tsx";
 import { CardControls, CardMenu, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { mineCard } from "@/components/workspace.dock.mine.tsx";
 import { Headline } from "@/components/workspace.dock.headline.tsx";
@@ -113,10 +115,13 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const place = (id: DockCardId) => placeOf(view(id).facts, id !== "needs" || kept.includes(id));
   const gone = serverGone(visible.map((id) => cards[id].facts));
   const wanted = list.filter((id) => place(id) !== "none");
-  const blocks = wanted.filter((id) => weightOf(id, view(id).facts) === "block");
+  // On Central the rail's "Today" says and lists what waits (central.today.tsx): the same question is asked once.
+  const inRail = useContext(RailVerdict);
+  const listed = (id: DockCardId) => inRail && id === "needs" && brief.count > 0;
+  const blocks = wanted.filter((id) => !listed(id) && weightOf(id, view(id).facts) === "block");
   const keep = [...kept, "video" as const, ...(partner && kept.includes(partner) ? [lead!] : [])];
   const { shown: settled, waiting, join } = useSettled(box, blocks, keep, !visible.some((id) => cards[id].facts.loading));
-  const shown = list.filter((id) => settled.includes(id));
+  const shown = list.filter((id) => settled.includes(id) && !listed(id));
   const tiles = wanted.filter((id) => !shown.includes(id));
   const drawn = [...shown, ...tiles];
   const unused = useUnusedWidget(box, drawn, [...kept, "video"]);
@@ -132,7 +137,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
     if (shown.includes(id)) setCollapsed((c) => { const next = open ? without(c) : [...without(c), ...ids]; writeCollapsed(next); return next; });
     else setOpened((o) => { const next = open ? [...without(o), ...ids] : without(o); writeOpenTiles(next); return next; });
   };
-  const full = spans(tiles.map((id) => ({ id, wide: isOpen(id) })));
+  const full = spans(tiles.map((id) => ({ id, wide: !listed(id) && isOpen(id) })));
   /** A tile's one live fact: never "nothing" while that is not known. */
   const fact = (id: DockCardId): string | undefined => {
     const { facts, meta, count } = view(id);
@@ -162,7 +167,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }));
   // Nothing to speak of at all: no card has something to show, nothing was spent, no step on the board.
   const empty = !available.some((id) => cards[id].facts.content && !cards[id].facts.still) && !((data.session.costUsd ?? 0) > 0) && !data.board?.steps.length && !brief.foot;
-  const headline = gone ? <ServerGone since={gone.since} /> : (
+  const headline = gone ? <ServerGone since={gone.since} /> : inRail ? null : (
     <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, stuck, reminders, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
   );
   const line = !hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />;
@@ -181,7 +186,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
       {!gone && <TokenSaverLine root={data.root} />}
       {!gone && <SuggestionLine unused={unused} onWidget={(id, on) => show(id, on, false)} />}
       {/* The Needs you card gone at zero leaves what it still has to offer. */}
-      {!gone && visible.includes("needs") && !drawn.includes("needs") && brief.foot}
+      {!gone && !inRail && visible.includes("needs") && !drawn.includes("needs") && brief.foot}
       <div className="@container">
         <div className="grid grid-cols-1 gap-2 @min-[19rem]:grid-cols-2">
           {shown.map((id) => (
@@ -189,6 +194,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
               collapsed={!isOpen(id)} onToggle={toggle} reorder={reorderFor(id, shown)}>{view(id).body}</DockCard>
           ))}
           {tiles.map((id) => {
+            if (listed(id)) return <NeedsListedTile key={id} title={titleOf(id)} count={brief.count} wide={full.has(id)} controls={<CardControls><span className={cn("flex items-center gap-1", ON_HOVER)}>{menu(id)}</span></CardControls>} />;
             const open = isOpen(id);
             const tool = open ? view(id).tool : undefined;
             return (

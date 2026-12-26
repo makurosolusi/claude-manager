@@ -3,6 +3,7 @@ import type { BoardSummary } from "../../board/board.types.ts";
 import { nameUrl } from "../../nodes/remotes.label.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { callNameOf } from "./manager.callname.ts";
+import { unnamedManager } from "./plain.names.ts";
 import { hashHref } from "./hash.route.ts";
 import { ownerOf } from "./workspace.sidebar.model.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
@@ -44,7 +45,7 @@ export function mergeOverview(local: readonly ManagerRow[], remotes: readonly Re
     const machine = r.alias || r.name;
     const base = r.label && r.port && r.tunnelOn ? nameUrl(r.label, r.port) : null;
     if (!r.managers) { rows.push({ key: `remote:${r.name}`, machine, remote: true, managerId: null, name: NO_BOARD, project: "", board: null, href: null }); continue; }
-    for (const m of r.managers) rows.push({ key: `remote:${r.name}:${m.id}`, machine, remote: true, managerId: m.id, name: m.name || m.id.slice(0, 8), project: "", board: m.board ?? null, href: base && `${base}${chatHash(m.id)}` });
+    for (const m of r.managers) rows.push({ key: `remote:${r.name}:${m.id}`, machine, remote: true, managerId: m.id, name: m.name || unnamedManager(), project: "", board: m.board ?? null, href: base && `${base}${chatHash(m.id)}` });
   }
   return [...rows.filter((r) => r.board?.stalled), ...rows.filter((r) => !r.board?.stalled)];
 }

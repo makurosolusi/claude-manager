@@ -1,27 +1,20 @@
 import { useEffect, useRef, useState } from "react";
 import type { AuditResponse, AuditRow } from "../../server/policy.types.ts";
-import { AnswerItem, useAnswerRows } from "@/components/answers.log.tsx";
-import { BotIdentity } from "@/components/bot.identity.tsx";
+import { ActivityDigest } from "@/components/activity.digest.tsx";
+import { useAnswerRows } from "@/components/answers.log.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { NoticeRow } from "@/components/notice.row.tsx";
-import { ReminderChangeItem } from "@/components/reminder.history.tsx";
-import { RelativeTime } from "@/components/relative.time.tsx";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
-import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { WorkPanel } from "@/components/work.panel.tsx";
-import { WorkRow } from "@/components/work.row.tsx";
-import { type FeedItem, type FeedSource, FEED_SOURCES, daySections, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, groupProblems, mergeFeed, mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
+import { type FeedItem, type FeedSource, FEED_SOURCES, foldDays, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, mergeFeed, mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
+import { activityVerdict, type Verdict } from "@/lib/activity.verdict.ts";
 import type { WindowsView } from "../../server/windows.api.ts";
-import { WindowRow } from "@/components/windows.row.tsx";
 import { WINDOWS_API } from "@/lib/windows.rows.ts";
-import { fetchWork, type WorkRowItem } from "@/lib/work.client.ts";
+import { fetchWork } from "@/lib/work.client.ts";
 import type { WorkItem } from "../../work/work.types.ts";
 import { getJson, useApi } from "@/lib/api.client.ts";
-import { DECISION_BADGE, type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
+import { type DecisionRecord, fetchDecisions } from "@/lib/decisions.client.ts";
 import { words } from "../../lang/lang.ts";
 import { COULDNT } from "@/lib/workspace.dock.read.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import { sinceFor } from "@/lib/range.ts";
 import { REMINDER_HISTORY_PATH, type ReminderHistory } from "@/lib/reminders.client.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
@@ -30,20 +23,19 @@ const AUDIT_SIZE = 50;
 const SAY = words(
   {
     source: { work: "Work", notices: "What happened", decisions: "Decisions", answers: "Answers", reminders: "Reminders" },
-    decision: "Decision", openChat: "Open chat", allDecisions: "All decisions", reminder: "Reminder", openReminders: "Open reminders",
     load: (source: string) => `load ${source.toLowerCase()}`, skipped: "Skipped here.", retry: "Try again", loading: "Loading…", more: "Show more",
     quiet: "All quiet", quietLine: "What agents did, managers' decisions, your answers and reminder changes show here.",
     workLine: "What each manager and helper did shows here.",
+    answersLine: "No answered items yet. Replies you send show here.", remindersLine: "No reminder changes yet.",
   },
   {
     source: { work: "Kerja", notices: "Yang terjadi", decisions: "Keputusan", answers: "Jawaban", reminders: "Pengingat" },
-    decision: "Keputusan", openChat: "Buka chat", allDecisions: "Semua keputusan", reminder: "Pengingat", openReminders: "Buka Reminders",
     load: (source) => `memuat ${source.toLowerCase()}`, skipped: "Dilewati di sini.", retry: "Coba lagi", loading: "Memuat…", more: "Tampilkan lebih banyak",
     quiet: "Sedang tenang", quietLine: "Yang dilakukan agent, keputusan manager, jawaban Anda, dan perubahan pengingat muncul di sini.",
     workLine: "Yang dikerjakan setiap manager dan helper muncul di sini.",
+    answersLine: "Belum ada yang dijawab. Balasan yang Anda kirim muncul di sini.", remindersLine: "Belum ada perubahan pengingat.",
   },
 );
-const LINK = "focus-ring-inset inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11";
 
 /** The sources that page over the network; answers come from `useAnswerRows`. */
 type Net = Exclude<FeedSource, "answers">;
@@ -80,51 +72,14 @@ const ADAPT: Record<Net, (items: unknown[]) => FeedItem[]> = {
   reminders: (i) => fromReminders(i as ReminderHistory["items"]),
 };
 
-function DecisionItem({ r }: { r: DecisionRecord }) {
-  const b = DECISION_BADGE[r.decision];
-  return (
-    <li className="flex flex-col gap-1 py-2.5 text-sm">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <BotIdentity name={r.worker} size="sm" />
-        <ToneBadge tone={b.tone} icon={b.icon}>{b.label}</ToneBadge>
-        <ToneBadge>{SAY().decision}</ToneBadge>
-        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={r.at} /></span>
-      </div>
-      {r.summary && <span className="break-words">{r.summary}</span>}
-      <span className="break-words text-xs text-muted-foreground">{r.reason}</span>
-      <span>
-        {r.managerId
-          ? <a href={hashHref(`/managers/${encodeURIComponent(r.managerId)}`)} className={LINK}>{SAY().openChat}</a>
-          : <a href={hashHref("/logs", { source: "decisions" })} className={LINK}>{SAY().allDecisions}</a>}
-      </span>
-    </li>
-  );
-}
-
-function FeedRow({ item, onOpen }: { item: FeedItem; onOpen: (row: WorkRowItem) => void }) {
-  switch (item.source) {
-    case "work": return <WorkRow item={item.item} times={item.times} onOpen={onOpen} />;
-    case "notices": return "gap" in item ? <WindowRow gap={item.gap} /> : <NoticeRow group={item.group} />;
-    case "answers": return <AnswerItem r={item.answer} />;
-    case "decisions": return <DecisionItem r={item.record} />;
-    case "reminders": return (
-      <ReminderChangeItem h={item.line} footer={
-        <span className="flex flex-wrap items-center gap-2 pt-0.5">
-          <ToneBadge>{SAY().reminder}</ToneBadge>
-          <a href={hashHref("/reminders", { q: item.line.id })} className={LINK}>{SAY().openReminders}</a>
-        </span>} />
-    );
-  }
-}
-
 /**
- * Logs › All: work done, what happened, manager decisions, your answers and reminder changes in one newest-first timeline.
- * `only` shows one source (Logs › Work). Not tied to the time-range picker.
+ * Logs › All: work done, what happened, manager decisions, your answers and reminder changes in one newest-first digest.
+ * `only` shows one source (Logs › Work, Your answers, Reminders). `since` = the last look, which draws the "Earlier" line and feeds `onVerdict`.
+ * Not tied to the time-range picker.
  */
-export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource }) {
+export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; only?: FeedSource; since?: string | null; onVerdict?: (v: Verdict) => void }) {
   const shown: readonly FeedSource[] = only ? [only] : FEED_SOURCES;
   const showKey = shown.join(",");
-  const [open, setOpen] = useState<WorkRowItem>();
   const [slots, setSlots] = useState<Slots>({});
   const slotsRef = useRef<Slots>({});
   const busy = useRef(new Set<Net>());
@@ -182,7 +137,7 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
   }, [showKey]);
 
   const states: Partial<Record<FeedSource, SourceState>> = {
-    answers: { items: fromAnswers(answers.rows), done: true, error: answers.error ?? undefined },
+    answers: { items: fromAnswers(answers.rows, only === "answers"), done: true, error: answers.error ?? undefined },
   };
   for (const src of NET) {
     const s = slots[src];
@@ -191,9 +146,14 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
   const gaps = useApi<WindowsView>(shown.includes("notices") ? WINDOWS_API : null, {}, tick).data?.gaps;
   if (states.notices && gaps) states.notices = { ...states.notices, items: withGaps(states.notices.items, gaps, states.notices.done) };
   const merged = mergeFeed(states, shown);
-  const list = useShowMore(merged.items);
+  // Folded before paging, so a repeat never splits across "Show more" and a fold counts all that is loaded.
+  const list = useShowMore(foldDays(merged.items, Date.now()));
   const loading = merged.items.length === 0 && merged.more.some((src) => src !== "answers" && !slots[src]);
   const errors = shown.filter((src) => states[src]?.error);
+
+  // Only the page's "All" asks for the sentence; a single source may hold items without a time.
+  const verdict = loading || !onVerdict ? undefined : activityVerdict(merged.items, since ?? null, Date.now(), { more: merged.more.length > 0, failed: errors.length > 0 });
+  useEffect(() => { if (verdict) onVerdict?.(verdict); }, [verdict?.level, verdict?.title]);
 
   const retry = (src: FeedSource) => {
     if (src === "answers") return setAnswersRetry((n) => n + 1);
@@ -207,7 +167,6 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
     list.more();
   };
 
-  const sections = daySections(list.visible, Date.now());
   return (
     <div className="flex flex-col gap-3">
       {errors.map((src) => (
@@ -217,20 +176,14 @@ export function ActivityAll({ tick, only }: { tick: number; only?: FeedSource })
         </div>
       ))}
       {loading && <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>}
-      {!loading && sections.length === 0 && merged.more.length === 0 && (
-        <EmptyState size="compact" bot="manager" title={SAY().quiet} line={only === "work" ? SAY().workLine : SAY().quietLine} />
+      {!loading && merged.items.length === 0 && merged.more.length === 0 && (
+        <EmptyState size="compact" bot="manager" title={SAY().quiet} line={only === "work" ? SAY().workLine : only === "answers" ? SAY().answersLine : only === "reminders" ? SAY().remindersLine : SAY().quietLine} />
       )}
-      {sections.map((day) => (
-        <section key={day.key} aria-label={day.label} className="rounded-lg border bg-card px-4 py-3">
-          <h3 className="text-sm font-semibold">{day.label}</h3>
-          <ul className="flex flex-col divide-y">{groupProblems(day.items).map((item) => <FeedRow key={item.key} item={item} onOpen={setOpen} />)}</ul>
-        </section>
-      ))}
+      <ActivityDigest rows={list.visible} since={since} tick={tick} card />
       {list.left > 0 && <ShowMore left={list.left} onMore={list.more} />}
       {list.left === 0 && merged.more.length > 0 && !loading && (
         <div><Button variant="outline" size="sm" className="max-sm:min-h-11" disabled={paging} onClick={() => void showMore()}>{paging ? SAY().loading : SAY().more}</Button></div>
       )}
-      <WorkPanel row={open} tick={tick} onClose={() => setOpen(undefined)} />
     </div>
   );
 }

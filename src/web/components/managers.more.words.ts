@@ -37,11 +37,6 @@ export const AUTOPILOT_SAY = words(
   },
 );
 
-export const NEEDS_SAY = words(
-  { policy: "Policy", title: "Answer here", open: "Open", kind: { approval: "approval", policy: "policy", manager: "manager" } },
-  { policy: "Aturan", title: "Jawab di sini", open: "Buka", kind: { approval: "persetujuan", policy: "aturan", manager: "manager" } },
-);
-
 export const PROFILE_SAY = words(
   {
     back: "Agents", readOnly: "Read-only: its rules and team live on the division page.", open: (name: string) => `Open ${name}`,

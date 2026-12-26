@@ -4,7 +4,8 @@ import type { SshResult } from "../src/nodes/nodes.ssh.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { nodesApiDeps } from "../src/server/nodes.api.ts";
 import { STATUS_TIMEOUT_MS } from "../src/nodes/nodes.service.ts";
-import { TEST_REPLY_MAX_BYTES, TEST_TIMEOUT_MS } from "../src/server/remotes.test.api.ts";
+import { sshHostsDeps, TEST_REPLY_MAX_BYTES, TEST_TIMEOUT_MS } from "../src/server/remotes.test.api.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { call, h, req, TOKEN } from "./managers.api.fixture.ts";
 import { useTempHome } from "./test.home.ts";
 
@@ -66,5 +67,29 @@ describe("POST /api/remotes/_test", () => {
   });
   test("GET is 405", async () => {
     expect((await call(req("GET", "/api/remotes/_test", undefined, { "x-cm-token": TOKEN }))).status).toBe(405);
+  });
+});
+
+describe("POST /api/remotes/_hosts", () => {
+  const realNames = sshHostsDeps.names;
+  beforeEach(() => { sshHostsDeps.names = async () => ["build-box"]; });
+  afterEach(() => { sshHostsDeps.names = realNames; setPrivacy(false); });
+  const ask = () => req("POST", "/api/remotes/_hosts", {});
+
+  test("returns the names and connects to nothing", async () => {
+    expect((await call(ask())).body).toEqual({ hosts: ["build-box"] });
+    expect(calls).toEqual([]);
+  });
+  test("privacy mode sends no name", async () => {
+    setPrivacy(true);
+    expect((await call(ask())).body).toEqual({ hosts: [] });
+  });
+  test("an agent, or a request without the write token, gets no name", async () => {
+    const agent = ask();
+    markActor(agent, "manager:abc");
+    expect((await call(agent)).status).toBe(403);
+    const bare = await call(req("GET", "/api/remotes/_hosts", undefined, { "x-cm-token": TOKEN }));
+    expect(bare.status).toBe(405);
+    expect(JSON.stringify(bare.body)).not.toContain("build-box");
   });
 });

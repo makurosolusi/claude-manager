@@ -9,7 +9,8 @@ import type { TasksListArgs } from "../src/tasks/tasks.verbs.types.ts";
 import { HostCallError, HostDownError } from "../src/host/host.client.ts";
 import { hostDownOk } from "../src/server/api.routes.ts";
 import { makeTasksModule, type TasksHostCaller } from "../src/server/tasks.api.ts";
-import { privatePath, setPrivacy } from "../src/server/privacy.state.ts";
+import { markActor } from "../src/server/access.guard.ts";
+import { privatePath, setPrivacy }from "../src/server/privacy.state.ts";
 import { projectKeyOf } from "../src/host/pins.ts";
 import { afterEach } from "bun:test";
 import { Database } from "bun:sqlite";
@@ -249,6 +250,32 @@ describe("POST /api/tasks", () => {
     expect(mod.isWrite("POST", "/api/tasks/3")).toBe(false);
     expect(mod.matches("/api/tasks/analytics")).toBe(true);
     expect(mod.matches("/api/taskset")).toBe(false);
+  });
+});
+
+describe("POST /api/tasks/:id/assign", () => {
+  const path = "/api/tasks/9/assign";
+  test("sends tasks.assign as the owner; bad shapes are 400", async () => {
+    const { sent, mod } = fakeHost();
+    expect(mod.isWrite("POST", path)).toBe(true);
+    await post(mod, path, { managerId: MID, from: null });
+    await post(mod, path, { managerId: null, from: MID, back: "backlog" });
+    expect(sent).toEqual([
+      { verb: "tasks.assign", args: { id: 9, managerId: MID, from: null, by: "owner:loopback" } },
+      { verb: "tasks.assign", args: { id: 9, managerId: null, from: MID, by: "owner:loopback", back: "backlog" } },
+    ]);
+    const bad = [{}, { managerId: MID }, { managerId: "../x", from: null }, { managerId: null, from: MID, back: "done" }];
+    for (const b of bad) expect([b, (await post(mod, path, b)).status]).toEqual([b, 400]);
+    expect(sent).toHaveLength(2);
+  });
+  test("refused when read-only and for a manager or worker, and the host is never asked", async () => {
+    const { sent, mod } = fakeHost();
+    const body = { managerId: MID, from: null };
+    expect((await post(mod, path, body, RO)).status).toBe(403);
+    const req = new Request(`${BASE}${path}`, { method: "POST", headers, body: JSON.stringify(body) });
+    markActor(req, "manager:aaaaaaaa");
+    expect((await mod.write(req, db, path, RW, PORT)).status).toBe(403);
+    expect(sent).toEqual([]);
   });
 });
 

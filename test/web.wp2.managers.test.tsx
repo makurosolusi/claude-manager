@@ -10,7 +10,6 @@ import { managerFace, managerRole, teamOf } from "../src/web/components/managers
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { ManagerProfile } from "../src/web/components/managers.profile.tsx";
 import { SummaryStrip } from "../src/web/components/managers.summary.tsx";
-import { ViewSwitch } from "../src/web/components/managers.switch.tsx";
 import { unifiedRows } from "../src/web/lib/managers.unified.ts";
 
 // test-only fixtures
@@ -62,6 +61,22 @@ describe("managers list rows", () => {
     expect(h).toContain(">—<");
   });
 
+  test("each row says what happens; the status label only names the dot", () => {
+    const h = html();
+    expect(h).toContain(">What is happening<");
+    expect(h).toContain('aria-label="Working"');
+    expect(h).not.toContain(">Idle<");
+    expect(h).toContain("Ready since ");
+  });
+
+  test("Answer shows only for a manager that waits, and not read-only", () => {
+    expect(html()).not.toContain(">Answer</a>");
+    const waits = { rows: rows([rec("shop", { status: "needs_you" })]) };
+    expect(html(waits).match(/href="#\/managers\/shop"[^>]*>Answer<\/a>/g)).toHaveLength(2); // table + phone card
+    expect(html({ ...waits, canWrite: false })).not.toContain(">Answer</a>");
+    expect(html({ ...waits, canWrite: false })).toContain("Waits for your answer");
+  });
+
   test("with a peek handler every row offers Peek", () => {
     expect(html({ onPeek: noop }).match(/aria-label="Peek at /g)?.length).toBe(4); // table + phone card, two rows
     expect(html()).not.toContain("Peek at");
@@ -85,17 +100,12 @@ describe("peek panel", () => {
   });
 });
 
-describe("summary and tabs", () => {
+describe("summary", () => {
   test("the summary shows who works now instead of the host state", () => {
     const h = renderToStaticMarkup(<SummaryStrip host="running" attention={[]} canWrite running={1} working={[{ name: "coder", presence: "working" }]} />);
     expect(h).toContain("Working now");
     expect(h).toContain("Cody");
     expect(h).not.toContain("Host");
-  });
-  test("Managers and Live sessions are page tabs", () => {
-    const h = renderToStaticMarkup(<ViewSwitch active="live" />);
-    expect(h).toContain('role="tablist"');
-    expect(h).toMatch(/id="managers-view-tab-live"[^>]*aria-selected="true"/);
   });
 });
 

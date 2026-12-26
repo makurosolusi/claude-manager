@@ -28,7 +28,7 @@ test("mergeItems orders Pages, Chats, Managers and filters pages and managers by
   const all = mergeItems("", [mgr("m1", "/w/api", "Billing")], titleRows("", [], [ses("s1", "Fix login"), ses("s2", null)]));
   expect(all.map((i) => i.group)).toEqual([...Array(6).fill("Pages"), "Chats", "Chats", "Managers"]);
   expect(all.find((i) => i.id === "m:m1")).toMatchObject({ label: "Billing", href: "#/managers/m1" });
-  expect(all.find((i) => i.id === "s:s2")?.label).toBe("s2");
+  expect(all.find((i) => i.id === "s:s2")?.label).toBe("Untitled chat");
   const hit = mergeItems("bil", [mgr("m1", "/w/api", "Billing"), mgr("m2", "/w/web")], []);
   expect(hit.map((i) => i.id)).toEqual(["m:m1"]);
   expect(mergeItems("zzzz", [mgr("m1", "/w/api")], [])).toEqual([]);

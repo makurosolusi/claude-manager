@@ -56,6 +56,9 @@ Follows GOV.UK content guidance and Nielsen heuristic 2 (match the real world).
 
 Add a row here in the same change that introduces a new internal term the user could see.
 
+**Names, not ids.** Show the name (a manager's call name and project, a chat's title, what a job does), never an id, folder key or code.
+A missing name is said in words ("a manager that is gone", "Untitled chat", "Scheduled job"). An id stays only in a copy action or a `title`.
+
 **Errors say what happened, why, and how to fix it.** Pattern: `<What failed>. <Why>. <Fix>.`
 
 - Good: "Could not save settings. The file changed on disk. Reload, then try again."
@@ -74,6 +77,13 @@ Add a row here in the same change that introduces a new internal term the user c
 - **Empty states** say "No X yet." and give a next step: "No managers yet. Start one to delegate work." plus a button when the user can act. In read-only mode, say what is missing and drop the button. Reference: `EmptyManagers`.
 - **Destructive actions** sit apart from the others (own row or far end), use the destructive style (section 5) and never share a row with the primary action.
 - Group by task, not by data model. Put the most common thing first.
+- **Judge, don't list.** A page that shows a state opens with one sentence that judges it ("Within today's limit, $0.64 of $15.00"), then what is worth doing with the button that does it, then the details. No sentence when there is nothing to judge.
+- **Colour only what needs attention.** A good or normal value is neutral.
+- **A row is one sentence and one button.** What it is, how it stands, the one next step; the rest sits in "⋯". Repeated events fold into one row with a count.
+- **Zeros and blanks don't get a box.** Leave out a tile, section or row that holds nothing, or name the empty ones together in one line.
+- **Numbers lead somewhere.** A tile that counts things filters or opens those things.
+- **Open where the user left off** (last project, last note, last chat), and say so in the address.
+- **One left edge.** Title, tabs and content start at the same x; a page may have a maximum width but is not centred.
 - Keep page state in the URL hash, as the dashboard already does, so a reload or shared link restores the view.
 
 ## 4. Confirm vs undo
@@ -115,11 +125,13 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 |---|---|---|
 | Pagination | `Pager` (cards), `TablePagination` (tables), both drawn by `pagination.tsx` | Previous, clickable page numbers, next; current page filled and `aria-current="page"`; "…" jumps 5 pages |
 | On/off switch | `Switch` (`ui/switch.tsx`) | Radix/shadcn Switch: `role="switch"`, busy spinner, reason when disabled, 44 px touch area |
-| Filter chips | `FilterChips` (`filter.chips.tsx`), one choice | Toggle buttons with `aria-pressed` and counts; nothing when there is nothing to filter |
+| Filter chips | `FilterChips` (`filter.chips.tsx`), one choice | Toggle buttons with `aria-pressed` and counts; nothing when there is nothing to filter. `FacetFilter` (several choices) wears the same chip |
+| Choose one in a form | `Select` (`ui/select.tsx`) | Native select with `label` as its name; never a bare `<select>` |
 | Search box | `SearchField` (`search.field.tsx`) | `type="search"` with icon and clear button; Esc clears |
 | Sort or choose one | `ChoiceMenu` (`choice.menu.tsx`) | Menu button: current choice checked, arrow keys, Esc and Tab close it |
 | Row with a "⋯" menu | `CardActions` (`card.actions.tsx`) | One main action, the rest in an overflow menu |
-| Tabs | `ui/tabs.tsx` | ARIA tabs with arrow keys |
+| Page header | `PageHeader` (`page.header.tsx`) | Title (`text-title`) and actions on one row, description below; every page has one `h1` |
+| Tabs | `ui/tabs.tsx` | ARIA tabs with arrow keys. An underline row means where you are in the app (the section strip, a record's own tabs); a pill group means a view inside the page (`variant="segment"`, or `PillNav` for links with `aria-current`). Never two underline rows |
 | Dialog | `ConfirmDialog`, native `<dialog>` | Modal: Esc closes, focus returns |
 | Popover | `ui/popover.tsx` | Opens from a button and takes focus; arrows, Home, End move in lists; Esc and outside click close; follows its button |
 | Tooltip | `ui/tooltip.tsx` | Shows on hover and focus |
@@ -128,6 +140,12 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 | Empty state | `EmptyState` | What is missing and the next step |
 | Skeleton | `ui/skeleton.tsx` | Placeholder in the shape of the content |
 | Fold | `ui/fold.tsx` | Disclosure with a chevron and `aria-expanded` |
+| Row of facts | `StatStrip` (`kpi.card.tsx`) | One bordered strip, not separate cards; `empty` replaces it when every number is zero |
+| Page verdict | `VerdictLine` (`verdict.line.tsx`) | Icon, one sentence, at most one action |
+| Suggestion | `AdviceRow` (`advice.row.tsx`) | What, why, what it gains, one button, the rest in "⋯" |
+| Row with one sentence | `SmartRow` (`smart.row.tsx`) | Name, sentence, actions; wraps on phones |
+| Several agents in little room | `FaceStack` (`face.stack.tsx`) | Faces with a solid ring and "+N"; the names are its label |
+| Selected state | `SELECTED*` (`lib/selected.style.ts`) | One blue tint for segments, chips, cards and toggles |
 
 **Colour meaning** (use tone tokens, not raw colours):
 - Red: deny or danger. Amber: ask or attention. Green: allow or ok. Muted: default or unset.

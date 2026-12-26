@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Trash2, TriangleAlert } from "lucide-react";
+import { AdviceRow } from "@/components/advice.row.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
-import { AdviceRow } from "@/components/machine.advice.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { BrowserAdvice, ProfileView } from "@/lib/browser.judge.ts";

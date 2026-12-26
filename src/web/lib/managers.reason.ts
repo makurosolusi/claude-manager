@@ -1,5 +1,5 @@
 import type { HealthItem } from "../../server/managers.types.ts";
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
+import { isLoopbackHost } from "@/lib/loopback.ts";
 import { doingTheWork, selfWorkBadge, selfWorkTip, type SelfWork } from "./selfwork.ts";
 import type { RowStatus } from "./managers.status.ts";
 import { sayWarning } from "./host.say.ts";
@@ -23,7 +23,8 @@ const actionOf = (w: HealthItem): Reason["action"] => (w.primaryAction.verb === 
  */
 export function reasonOf(s: RowStatus, warn?: HealthItem, work?: SelfWork): Reason | null {
   const live = s.key === "working" || s.key === "idle" || s.key === "needs_you" || s.key === "stuck";
-  if (s.tone === "danger" && s.reason && !(warn && s.healthFirst)) return { text: s.reason, tone: "danger", ...(warn ? { action: actionOf(warn) } : {}) };
+  // An info note ("Move to Connections") is not what fixes this failure, so its button does not stand beside it.
+  if (s.tone === "danger" && s.reason && !(warn && s.healthFirst)) return { text: s.reason, tone: "danger", ...(warn && warn.severity !== "info" ? { action: actionOf(warn) } : {}) };
   if (warn) return { text: sayWarning(warn).text, tone: warn.severity === "error" ? "danger" : "warning", action: actionOf(warn) };
   if (live && work && doingTheWork(work)) return { text: selfWorkBadge(), tone: "warning", tip: selfWorkTip() };
   return s.reason ? { text: s.reason, tone: s.tone === "warning" ? "warning" : "muted" } : null;

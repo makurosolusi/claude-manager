@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from "react";
 import type { Tier } from "../../config/config.store.ts";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { ModelChain } from "@/components/model.chain.tsx";
 import { FOCUS, Group } from "@/components/agent.form.fields.tsx";
 import { EFFORTS, previewChain, type FormState, type ModelMode } from "@/lib/agent.form.ts";
@@ -84,11 +85,10 @@ export function EffortFields({ state, set, mark, hasDefault }: EffortProps) {
   const say = SAY();
   return (
     <Group id={id} legend={say.effort} hint={say.effortHint} action={mark}>
-      <select id={`${id}-select`} aria-label={say.effort} value={state.effort} onChange={(e) => set({ effort: e.target.value })}
-        className={cn("h-9 max-sm:min-h-11 w-full rounded-md border border-input bg-transparent px-3 text-sm dark:bg-input/30", FOCUS)}>
+      <Select id={`${id}-select`} label={say.effort} className="w-full" value={state.effort} onChange={(e) => set({ effort: e.target.value })}>
         {!hasDefault && <option value="">{say.session}</option>}
         {EFFORTS.map((e) => <option key={e} value={e}>{e}</option>)}
-      </select>
+      </Select>
     </Group>
   );
 }

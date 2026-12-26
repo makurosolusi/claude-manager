@@ -9,10 +9,13 @@ import { fmtInt } from "@/lib/format.ts";
 import { useNow } from "@/lib/now.ts";
 import { words } from "../../lang/lang.ts";
 import { inboxPartHref } from "@/lib/shell.routes.ts";
-import { chatRows, fetchPage, widgetMeta, type ChatMsg } from "@/lib/telegram.history.client.ts";
+import { chatRows, fetchPage, TELEGRAM_SETTINGS_HREF, widgetMeta, type ChatMsg } from "@/lib/telegram.history.client.ts";
 import { COULDNT, useDockRead } from "@/lib/workspace.dock.read.ts";
-import { TELEGRAM_SETTINGS_HREF, TelegramView } from "@/pages/telegram.page.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import type { TgHistoryPage } from "../../telegram/telegram.verbs.types.ts";
+
+// Shown only in the card's expanded layer: downloaded right after first paint (lazy.page.tsx).
+const TelegramView = lazyPage("TelegramView", () => import("@/pages/telegram.page.tsx").then((m) => m.TelegramView), { quiet: true });
 
 /** The widget reads the newest messages this often while the tab is visible. */
 export const TELEGRAM_WIDGET_POLL_MS = 30_000;

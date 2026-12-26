@@ -142,12 +142,12 @@ describe("budget page", () => {
     expect(out).toContain("Routing mode");
     expect(out).toContain("Keeps plan mode on the manager&#x27;s model (stops a hidden Sonnet switch)");
     expect(out).not.toContain("Triage");
-    expect(out).toContain("Today $4.20 of $20.00");
+    expect(out).toContain('aria-label="Spent today: $4.20 of $20.00"');
   });
 
   test("read-only: everything shows, controls are disabled, no Save button", () => {
     const out = page(true);
-    expect(out).toContain("Daily limit (USD)");
+    expect(out).toContain("Daily amount (USD)"); // the switch is off: no limit
     expect(out).not.toContain("Save limits");
     expect(out).toMatch(/<select[^>]*disabled/);
   });
@@ -177,7 +177,14 @@ describe("budget page", () => {
   test("limits form lists a manager that only exists in the config", () => {
     const s = smartDefaults();
     s.budget.perManager = { ghost: { dailyUsd: 2 } };
-    expect(html(createElement(BudgetLimits, { budget: s.budget, managers: [], readOnly: false, busy: false, onSave: async () => true }))).toContain("ghost");
+    const form = () => html(createElement(BudgetLimits, { budget: s.budget, managers: [], readOnly: false, busy: false, onSave: async () => true }));
+    expect(form()).toContain('title="ghost"');
+    expect(form()).toContain('aria-label="Closed chat daily limit"');
+    s.budget.perManager.phantom = { weeklyUsd: 3 };
+    const two = form();
+    expect(two).toContain('aria-label="Closed chat 1 daily limit"');
+    expect(two).toContain('aria-label="Closed chat 2 weekly limit"');
+    expect(two).toContain('title="phantom"');
   });
 });
 

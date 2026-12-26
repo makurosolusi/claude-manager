@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react";
+import { ChartGantt, List, type LucideIcon } from "lucide-react";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { FIND_WORDS, SEARCH_DEBOUNCE_MS } from "@/components/search.results.tsx";
 import { SearchField } from "@/components/search.field.tsx";
@@ -16,8 +17,8 @@ import { pickTask } from "@/lib/companion.focus.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
 import { ALL_PROJECTS, readPageOne, searchKey, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
-import { rangeOf, rangeParams } from "@/lib/tasks.route.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
+import { isRequestsTimeline, rangeOf, rangeParams } from "@/lib/tasks.route.ts";
 import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
 import type { ProjectPlace } from "../../tasks/requests.types.ts";
 import type { TimelineRow } from "../../tasks/timeline.types.ts";
@@ -48,9 +49,6 @@ interface Props {
   /** Where a project's own timeline is, from the all-projects one; undefined: no link. */
   projectHref?: (place: ProjectPlace, range: JourneyRange) => string | undefined;
 }
-
-/** Whether the page's params ask for "My requests" as a timeline; the shell lays the window out by the same rule. */
-export const isRequestsTimeline = (params: URLSearchParams): boolean => params.get("mode") === "timeline";
 
 /** "My requests" on a full page: the heading with List or Timeline, a failed read with Retry, and the list or the timeline. */
 export function RequestsScreen({ project, readOnly, askHref, backHref, params, viewHref, projectHref }: Props) {
@@ -90,17 +88,18 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
   };
   const details = (row: TimelineRow, root: string) => <RequestDetails row={row} hidePaths={hidePaths} now={Date.now()} project={root} />;
   const shared = { kind: "requests", range, onRange: (next: JourneyRange) => show(true, next), hidePaths, q } as const;
-  const tab = (on: boolean, label: string) => (
-    <button type="button" aria-pressed={timeline === on} onClick={() => show(on)} className={cn("min-h-9 cursor-pointer rounded-md border px-3 text-sm max-sm:min-h-11", timeline === on ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent", FOCUS)}>{label}</button>
+  // The shape of the Tasks page's layout switch.
+  const tab = (on: boolean, label: string, Icon: LucideIcon) => (
+    <button type="button" aria-pressed={timeline === on} onClick={() => show(on)} className={cn("inline-flex h-9 cursor-pointer items-center gap-1.5 px-3 text-sm whitespace-nowrap max-sm:min-h-11", timeline === on ? cn(SELECTED_FILL, "font-medium") : "text-muted-foreground hover:bg-accent", FOCUS)}><Icon aria-hidden className="size-4 max-sm:hidden" />{label}</button>
   );
   return (
     <section id={REQUESTS_REGION_ID} aria-label={REQUESTS_NAME().requests} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <div className={cn("mx-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-2", !timeline && "max-w-5xl")}>
+      <div className={cn("mx-auto flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2", !timeline && "max-w-5xl")}>
         <h2 className="text-lg font-medium">{REQUESTS_NAME().requests}</h2>
-        <div role="group" aria-label={SAY().layout} className="ml-auto flex gap-1">{tab(false, SAY().list)}{tab(true, SAY().timeline)}</div>
+        <SearchField ref={search} shortcut label={FIND_WORDS().requests} value={q} onChange={setQ} debounce={SEARCH_DEBOUNCE_MS} className="min-w-40 flex-1" />
+        <div role="group" aria-label={SAY().layout} className="inline-flex overflow-hidden rounded-md border">{tab(false, SAY().list, List)}{tab(true, SAY().timeline, ChartGantt)}</div>
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}
       </div>
-      <SearchField ref={search} shortcut label={FIND_WORDS().requests} value={q} onChange={setQ} debounce={SEARCH_DEBOUNCE_MS} className={cn("mx-auto w-full shrink-0", !timeline && "max-w-5xl")} />
       {timeline && project && (
         <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
           {project === ALL_PROJECTS

@@ -4,7 +4,7 @@ import { GOES_ON, KEPT_WAITS, WENT_ON_ONCE } from "../../host/turn.error.classif
 import { words } from "../../lang/lang.ts";
 import type { Act } from "./act.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { fmtDuration, fmtInt, plural } from "./format.ts";
+import { fmtDuration, fmtInt, fmtTime, plural } from "./format.ts";
 import { crashWords, RESTART_SAY } from "./host.words.ts";
 import { clockAt } from "./workspace.dock.read.ts";
 
@@ -134,7 +134,7 @@ function suspended(m: Source, now: number): RowStatus {
   const t = SAY();
   const why = m.exit?.reason;
   // "since 10:42": how long it has been suspended shows on every suspended row.
-  const since = (text: string | undefined) => [text, m.exit ? t.since(clockOf(m.exit.at)) : null].filter(Boolean).join(" · ");
+  const since = (text: string | undefined) => [text, m.exit ? t.since(whenAt(Date.parse(m.exit.at), now)) : null].filter(Boolean).join(" · ");
   if (m.exit?.problem === "interrupted") {
     return row("stopped", t.interrupted, "danger", since([m.lastError?.message, countdown(m.resumeAt, now)].filter(Boolean).join(" · ") || t.suspendedMidWork));
   }
@@ -159,6 +159,9 @@ function exited(m: Source, now: number): RowStatus {
 /** Workers a manager waits for (a paused one does not work). */
 export const runningOf = (list: readonly { status: string }[] | null | undefined): number => (list ?? []).filter((w) => w.status === "running" || w.status === "stopping").length;
 
+/** The time alone would read as today's, so an earlier day is said too. */
+export const whenAt = (ms: number, now: number): string => (new Date(ms).toDateString() === new Date(now).toDateString() ? clockAt(ms) : fmtTime(new Date(ms).toISOString(), now));
+
 /** "10:42" local clock of an ISO time. */
 const clockOf = (iso: string): string => clockAt(Date.parse(iso));
 
@@ -181,6 +184,17 @@ export const errorLine = (e: TurnError): string =>
 /** A failure nothing has to be done about: ignorable, or its automatic retry is running or went through. */
 export const calmError = (e: TurnError): boolean => e.next === "ignore" || e.retry?.outcome === "ok" || e.retry?.outcome === "running";
 
+/**
+ * The chat was started again after that failure, or a turn runs now, so no page says it any more; the history keeps the
+ * restart row and the crash note. A resume alone leaves `lastError` on the record; `conn.at` says when the child started.
+ * A live chat whose last turn broke off keeps its line, and so does a resend or switch.
+ */
+export function errorPassed(m: Pick<ManagerRecord, "lastError" | "exit" | "status" | "conn">): boolean {
+  const e = m.lastError;
+  if (!e || m.exit || e.retrying || e.retry?.outcome === "running") return false;
+  return m.status === "working" || m.status === "starting" || (!!m.conn && Date.parse(m.conn.at) > Date.parse(e.at));
+}
+
 /** "Proxy A …7890·1a2b3c4d" for the connection a manager runs on, or null (no stamp, or it runs on the login). */
 export const connLabel = (c: ManagerRecord["conn"]): string | null => (c?.name ? `${c.name}${c.fp ? ` ${c.fp}` : ""}` : null);
 
@@ -194,7 +208,7 @@ export function managerStatus(m: Source, now: number, workers = 0): RowStatus {
     return row("paused", t.noConnection, "warning", countdown(m.resumeAt, now) ?? t.addConnection);
   }
   if (m.lastError?.retrying) return row("working", t.switching, "info", t.switchingWhy);
-  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError)) return row("stuck", m.lastError.class === "auth" ? t.signInFailed : t.turnFailed, "danger", errorLine(m.lastError));
+  if (m.lastError && m.lastTurnOk === false && m.status === "waiting" && !calmError(m.lastError) && !errorPassed(m)) return row("stuck", m.lastError.class === "auth" ? t.signInFailed : t.turnFailed, "danger", errorLine(m.lastError));
   switch (m.status) {
     case "starting": return row("starting", t.starting, "info");
     case "working": return row("working", t.working, "info");

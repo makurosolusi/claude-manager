@@ -1,7 +1,54 @@
 import { words } from "../../lang/lang.ts";
-import { unlink, type NoteCategory, type NoteItem, type Release } from "../../whatsnew/whatsnew.types.ts";
+import { JUMP_LINK, unlink, type NoteCategory, type NoteItem, type Release, type WhatsnewSeen } from "../../whatsnew/whatsnew.types.ts";
+import { unreadCount } from "../../whatsnew/whatsnew.view.ts";
 
-// Pure rules of the What's new page: search, the category filter, grouping, pinned highlights and jump links.
+// Pure rules of the What's new page: the header sentence, New marks, search, the category filter, grouping, pinned
+// highlights, titles and jump links.
+
+/** Lines of a group shown before "Show all". */
+export const GROUP_LINES = 5;
+
+const VISIT = words(
+  {
+    newest: (v: string) => `You have ${v}, the newest`, installed: (v: string) => `Installed version ${v}`,
+    since: (n: number) => `${n} ${n === 1 ? "change" : "changes"} since your last visit`, none: "nothing new since your last visit",
+    first: (n: number) => `first visit: ${n} ${n === 1 ? "change" : "changes"} to look at`, firstNone: "first visit",
+  },
+  {
+    newest: (v) => `Anda memakai ${v}, yang terbaru`, installed: (v) => `Versi terpasang ${v}`,
+    since: (n) => `${n} perubahan sejak kunjungan terakhir Anda`, none: "tidak ada yang baru sejak kunjungan terakhir Anda",
+    first: (n) => `kunjungan pertama: ${n} perubahan untuk dilihat`, firstNone: "kunjungan pertama",
+  },
+);
+
+/** The header verdict: the version (and that it is the newest, when known), then what changed since the last visit. */
+export function visitVerdict(version: string, newest: boolean, visit: { seen: WhatsnewSeen; unread: number }): { level: "good" | "unknown"; title: string; line: string } {
+  const t = VISIT();
+  const n = visit.unread;
+  const line = visit.seen.marked ? (n ? t.since(n) : t.none) : n ? t.first(n) : t.firstNone;
+  return { level: newest ? "good" : "unknown", title: newest ? t.newest(version) : t.installed(version), line };
+}
+
+/** Whether `item` of `release` was not yet seen: the same rule the server counts with. */
+export const isNewItem = (release: Release, item: NoteItem, seen: WhatsnewSeen): boolean => unreadCount([{ ...release, items: [item] }], seen) > 0;
+
+const bare = (s: string) => unlink(s).replace(/\*\*|__|`/g, "").trim();
+
+/**
+ * The title and the rest of an item. A long title is cut with "…" and its body then repeats it in full, so the body's
+ * first sentence becomes the title (light markdown) and what follows its line; nothing is said twice.
+ */
+export function headline(item: Pick<NoteItem, "title" | "body">): { title: string; rest: string; full: boolean } {
+  const stem = bare(item.title);
+  if (!stem.endsWith("…") || !bare(item.body).startsWith(stem.slice(0, -1))) return { title: item.title, rest: item.body, full: false };
+  const [first = "", ...nested] = item.body.split("\n");
+  const end = /[.!?](\*\*)?(?=\s|$)/.exec(first);
+  const cut = end ? end.index + end[0].length : first.length;
+  return { title: first.slice(0, cut), rest: [first.slice(cut).trim(), ...nested].filter(Boolean).join("\n"), full: true };
+}
+
+/** An item's title as plain words, never cut. */
+export const plainTitle = (item: Pick<NoteItem, "title" | "body">): string => bare(headline(item).title);
 
 /** Chip order on the page and inside each release. */
 export const CATEGORIES: readonly NoteCategory[] = ["new", "improved", "fixed", "breaking"];
@@ -50,6 +97,14 @@ export const jumpLinks = (item: NoteItem): NoteItem["links"] => item.links.filte
 
 /** Where Try it goes: the item's first jump link; null means no button. */
 export const tryHref = (item: NoteItem): string | null => jumpLinks(item)[0]?.href ?? null;
+
+/** `text` without a closing link to `href` that stands after a full stop: the Try it button beside it goes there. */
+export function withoutClosingLink(text: string, href: string): string {
+  const last = [...text.matchAll(JUMP_LINK)].at(-1);
+  if (!last || last[2] !== href || text.slice(last.index + last[0].length).replace(/[\s.,;:]/g, "")) return text;
+  const before = text.slice(0, last.index).trimEnd();
+  return /[.!?](\*\*)?$/.test(before) ? before : text;
+}
 
 /** "Unreleased" or "v3.22.0". */
 export const releaseLabel = (r: Release): string => (r.version === null ? SAY().unreleased : `v${r.version}`);

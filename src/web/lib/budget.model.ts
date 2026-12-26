@@ -15,12 +15,10 @@ export const BUDGET_ROUTE = "/settings/budget";
 const BUDGET_SAY = words(
   {
     override: (usd: number) => `+$${usd} today`, of: (a: string, b: string) => `${a} of ${b}`, today: (spent: string) => `Today ${spent}`, paused: "Paused by budget",
-    off: (usd: string) => `Budget is off: nothing is paused. One notice a day once spend passes ${usd}.`,
     badDaily: "Daily limit must be a number above 0.", badWeekly: "Weekly limit must be a number above 0, or empty for none.", badManager: "Manager limits must be numbers above 0, or empty for none.",
   },
   {
     override: (usd) => `+$${usd} hari ini`, of: (a, b) => `${a} dari ${b}`, today: (spent) => `Hari ini ${spent}`, paused: "Dijeda oleh anggaran",
-    off: (usd) => `Anggaran mati: tidak ada yang dijeda. Satu pemberitahuan sehari bila biaya melewati ${usd}.`,
     badDaily: "Batas harian harus angka di atas 0.", badWeekly: "Batas mingguan harus angka di atas 0, atau kosong bila tanpa batas.", badManager: "Batas manager harus angka di atas 0, atau kosong bila tanpa batas.",
   },
 );
@@ -53,11 +51,6 @@ const TODAY_SAY = words(
 export const todayText = (s: BudgetState): string => BUDGET_SAY().today(spentText(s));
 /** The PUT body that turns pausing on: the switch itself. */
 export const turnOn = (): { enabled: true } => ({ enabled: true });
-/** The line above the budget form: today's spend when global limits pause, else what an off budget still does. */
-export function budgetLine(s: SmartSettings["budget"], state: BudgetState): string {
-  if (s.enabled) return todayText(state);
-  return `${todayText(state)}. ${BUDGET_SAY().off(fmtUsd(s.dailyUsd))}`;
-}
 export const levelNote = (l: BudgetLevel): string | null => (isPaused(l) ? BUDGET_SAY().paused : null);
 
 export interface ModelChoice { value: string | null; label: string; hint: string }

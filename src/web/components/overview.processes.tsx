@@ -1,4 +1,3 @@
-import { TriangleAlert } from "lucide-react";
 import { useApi } from "@/lib/api.client.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { fmtMb } from "@/lib/machine.ts";
@@ -17,16 +16,9 @@ export function leftoverLine(data: Pick<MachineResponse, "supported" | "privacy"
   return n ? SAY().line(n, fmtMb(data.totals.orphanRssMb)) : null;
 }
 
-/** One-line warning on Usage when processes were left behind; the list and the Stop buttons live on Machine. Renders nothing otherwise. */
-export function ProcessesCard({ tick }: { tick: number }) {
+/** Usage's leftover-process suggestion: the sentence and its link's label; the list and the Stop buttons live on Machine. */
+export function useLeftover(tick: number): { line: string; action: string } | null {
   const { data } = useApi<MachineResponse>("/api/machine/processes", {}, tick);
   const line = leftoverLine(data);
-  if (!line) return null;
-  return (
-    <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
-      <TriangleAlert aria-hidden className="size-4 shrink-0" />
-      <span className="flex-1">{line}</span>
-      <a href="#/machine" className="inline-flex items-center rounded-sm font-medium underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">{SAY().review}</a>
-    </p>
-  );
+  return line ? { line, action: SAY().review } : null;
 }

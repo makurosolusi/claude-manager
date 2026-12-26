@@ -37,6 +37,12 @@ export const createTask = (input: NewTaskInput) => write<{ task: Task }>(TASKS_P
 export const setPriority = (id: number, priority: TaskPriority) => write<{ task: Task }>(`${TASKS_PATH}/${id}/priority`, { priority });
 /** `from` is the status the board showed: the host answers 409 when the task moved since. `undo` takes back his last move. */
 export const setStatus = (id: number, status: TaskStatus, from: TaskStatus, undo?: true) => acted(write<{ task: Task }>(`${TASKS_PATH}/${id}/status`, { status, from, undo }));
+/**
+ * Gives a task to a manager, or takes it back with `managerId` null. `from` is the manager the page showed (409 when it changed).
+ * Undo of a give: `assignTask(id, null, managerId, reply.was?.status)`, which also puts a backlog task back.
+ */
+export const assignTask = (id: number, managerId: string | null, from: string | null, back?: "backlog") =>
+  acted(write<{ task: Task; was?: { status: "backlog" } }>(`${TASKS_PATH}/${id}/assign`, { managerId, from, back }));
 export const addComment = (id: number, text: string) => acted(write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text }));
 /** Either may take the task off "Needs you" (tasks.parked.ts), so that list is read again at once. */
 const acted = <T>(done: Promise<T>): Promise<T> => done.finally(() => void refreshNeeds());

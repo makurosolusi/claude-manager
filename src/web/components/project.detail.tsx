@@ -15,6 +15,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { JOBS_PATH } from "@/lib/jobs.client.ts";
 import { projectLinks, projectName, UNKNOWN_PROJECT } from "@/lib/projects.view.ts";
 import { words } from "../../lang/lang.ts";
+import { localDate } from "../../config/config.smart.ts";
 
 /** Sessions listed in the panel, most expensive first. */
 const TOP_SESSIONS = 5;
@@ -73,8 +74,8 @@ function Body({ row: r, since, range, now, managers, memory, agents, tick, onHid
   const ss = useApi<Page<SessionRow>>("/api/sessions", { ...scope, sort: "cost", dir: "desc", pageSize: TOP_SESSIONS }, tick);
   const jobs = useApi<JobListResponse>(JOBS_PATH, { project: r.project }, tick);
   const links = projectLinks(r.project, managers, range, memory?.key);
-  const today = new Date(now).toISOString().slice(0, 10);
-  const startDay = ov.data ? ov.data.byDayModel.reduce((m, d) => (d.day < m ? d.day : m), Date.parse(since) > 0 ? since.slice(0, 10) : today) : today;
+  const today = localDate(new Date(now));
+  const startDay = ov.data ? ov.data.byDayModel.reduce((m, d) => (d.day < m ? d.day : m), Date.parse(since) > 0 ? localDate(new Date(since)) : today) : today;
   const chart = ov.data && pivotCostByDay(ov.data.byDayModel, startDay, today);
   const t = SAY();
   const fail = (what: string, e: Error) => <Note alert>{couldnt(what, e.message)}</Note>;

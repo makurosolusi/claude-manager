@@ -53,9 +53,9 @@ describe("menu button and new manager form", () => {
     const restore = installTinyDom();
     const realFetch = globalThis.fetch;
     // What the dialog and its selects ask of an element beyond the tiny page.
-    const element = Object.getPrototypeOf(tinyBox()) as { showModal?: () => void; options?: unknown[]; focus?: () => void };
+    const element = Object.getPrototypeOf(tinyBox()) as { showModal?: () => void; focus?: () => void };
     let focused = "";
-    Object.assign(element, { showModal: () => {}, options: [], focus(this: { nodeName: string }) { focused ||= this.nodeName; } });
+    Object.assign(element, { showModal: () => {}, focus(this: { nodeName: string }) { focused ||= this.nodeName; } });
     const box = tinyBox();
     const root = createRoot(box);
     try {
@@ -73,7 +73,6 @@ describe("menu button and new manager form", () => {
     } finally {
       flushSync(() => root.unmount());
       delete element.showModal;
-      delete element.options;
       delete element.focus;
       globalThis.fetch = realFetch;
       await Bun.sleep(20); // React's last scheduled pass still reads `window`.
@@ -113,6 +112,15 @@ describe("saved managers table", () => {
     expect(table).toContain('title="Frontend"');
     expect(table).toContain("[&amp;_.truncate]:whitespace-normal");
     expect(table).not.toContain("max-w-[20rem]");
+    // The health line keeps its button under the sentence.
+    expect(table).toContain("Crashed · Transcript missing");
+    expect(table).toContain('data-variant="link"');
+  });
+
+  test("leaves the Division column out when no row has a division", () => {
+    const [row] = unifiedRows({ managers: [rec], others: [], now: Date.parse("2026-11-28T10:06:00Z"), home: "/Users/dev" }).saved;
+    const html = renderToStaticMarkup(<ManagerList rows={[{ ...row!, division: null }]} caption="Saved" canWrite ctl={{ busyId: null, pending: {}, health: noop } as unknown as RowCtl} ask={noop as never} health={{}} selfWork={{}} busyId={null} onContinue={noop} />);
+    expect(html.slice(0, html.indexOf("</table>")).match(/<th /g)).toHaveLength(7);
   });
 });
 

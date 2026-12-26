@@ -1,16 +1,13 @@
 import { useState, type ReactNode } from "react";
 import { Bot, Plus } from "lucide-react";
-import type { Approval } from "../../host/approvals.ts";
-import type { RequestView } from "../../server/policy.requests.api.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { FailurePanel, type Failure } from "@/components/managers.failure.tsx";
 import { type Asking, type Ask, RowDialogs, RowNoticeBar } from "@/components/managers.dialogs.tsx";
 import { HostHealthStrip } from "@/components/managers.host.health.tsx";
-import { NeedsYouStrip } from "@/components/managers.needs.tsx";
+import { NeedsSection } from "@/components/needs.list.tsx";
 import { liveWorkers, ManagerList } from "@/components/managers.list.tsx";
 import { ManagerPeek } from "@/components/managers.peek.tsx";
 import { useTeams } from "@/components/managers.persona.ts";
-import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { VIEW_SAY } from "@/components/managers.page.words.ts";
 import { RunningSection, SavedSection } from "@/components/managers.sections.tsx";
 import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBanner } from "@/components/managers.states.tsx";
@@ -32,9 +29,6 @@ import { useSelfWork } from "@/lib/selfwork.ts";
 
 export interface ManagersViewState {
   live: Pick<ManagersLive, "data" | "error" | "loading" | "connected" | "summaries" | "health" | "reload">;
-  approvals: readonly Approval[];
-  requests: readonly RequestView[];
-  deviceNames: Record<string, string>;
   canWrite: boolean;
   /** The server said this dashboard cannot write (shows the CLI hint); false while still checking. */
   readOnly: boolean;
@@ -48,7 +42,6 @@ export interface ManagersViewState {
   onStartHost: () => void;
   onNew: () => void;
   onContinue: (o: OtherRow, opts?: ContinueOpts) => void;
-  onAnswered: () => void;
   /** Dismiss a host-level warning by code; without it the strip shows no button. */
   onDismiss?: (code: string) => void;
   /** Today's spend against the daily limit; hidden while loading or when the budget is off. */
@@ -70,7 +63,7 @@ const SAVED_FIRST = 20;
 
 const hostOf = (s: ManagersViewState["live"]): HostState => (s.error ? "stopped" : !s.connected ? "reconnecting" : "running");
 
-/** The Managers page without its data hooks: header, summary, states, Needs-you strip, Running now and Saved managers. */
+/** The Managers page without its data hooks: header, summary, states, the "Needs you" list, Running now and Saved managers. */
 export function ManagersView(p: ManagersViewState) {
   const { live, canWrite } = p;
   const now = useNow();
@@ -101,9 +94,8 @@ export function ManagersView(p: ManagersViewState) {
         icon={Bot}
         description={t.description}
         actions={<>{p.settings}{canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />{t.newManager}</Button>}</>}
-        tabs={<ViewSwitch active="managers" />}
       />
-      <div id={`${VIEW_TABS}-panel-managers`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-managers`} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4">
         {p.readOnly && <ReadOnlyHint />}
         {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
         {/* Spend comes from the database, so the budget shows even while the host is down. */}
@@ -119,15 +111,16 @@ export function ManagersView(p: ManagersViewState) {
         {live.error && !hostDown && (
           <p role="alert" className="text-sm text-tone-danger-fg">{t.loadFailed(live.error.message.replace(/\.$/, ""))} <Button size="xs" variant="outline" onClick={live.reload} className="max-sm:min-h-11">{t.retry}</Button></p>
         )}
+        {/* What the summary counts as "Needs you", all of it, also while the host is down. The endless limit: no heading over an empty list. */}
+        <NeedsSection readOnly={!canWrite} limit={Infinity} onDone={live.reload} />
         {live.loading && <ListSkeleton />}
         {live.data && !hostDown && (
           <>
             <HostHealthStrip warnings={live.data.hostHealth ?? []} canWrite={canWrite} onDismiss={p.onDismiss} />
-            <NeedsYouStrip approvals={p.approvals} requests={p.requests} managers={rows} deviceNames={p.deviceNames} canWrite={canWrite} onAnswered={p.onAnswered} />
             {p.otherFail && <FailurePanel fail={p.otherFail} busy={p.busyId !== null} onSuspend={(id) => failed && p.onContinue(failed, { suspend: id })} onFork={failed && (() => p.onContinue(failed, { forceFork: true }))} />}
             {rows.length === 0 && running.length === 0 ? <EmptyManagers canWrite={canWrite} onNew={p.onNew} /> : (
               <>
-                <RunningSection {...list} rows={running} />
+                <RunningSection {...list} rows={running} onNew={p.onNew} />
                 <SavedSection {...list} rows={saved.slice(0, SAVED_FIRST)} />
                 {saved.length > SAVED_FIRST && (
                   <details className="rounded-lg border bg-card/50">

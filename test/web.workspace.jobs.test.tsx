@@ -75,7 +75,7 @@ describe("jobs panel rows", () => {
     const tgJob = job("j3", "active", undefined, { type: "telegram", agent: "" });
     expect(doneOfRun({ job: { ...tgJob, lastRun: run("j3", "ok") }, ran: true })).toEqual({ job: { ...tgJob, lastRun: run("j3", "ok") }, how: "ran" });
     const failed = doneOfRun({ job: { ...tgJob, lastRun: { ...run("j3", "failed"), summary: "Telegram not paired" } }, ran: true });
-    expect(failed.warning).toBe("Job j3 could not send: Telegram not paired");
+    expect(failed.warning).toBe('"brief j3" could not send: Telegram not paired');
     expect(doneOfRun({ job: tgJob, ran: false }).how).toBe("started");
   });
   test("the collapsed row line reads Last run: status · time", () => {

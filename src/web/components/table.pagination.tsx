@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { words } from "../../lang/lang.ts";
 import { Pagination } from "@/components/pagination.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { fmtInt } from "@/lib/format.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { PAGE_SIZES } from "@/lib/table.query.ts";
@@ -39,13 +40,9 @@ export function TablePagination(p: { page: number; pageSize: number; total: numb
       {sizes.length > 1 && p.total > Math.min(...sizes) ? (
       <label className="flex items-center gap-2">
         {t.perPage}
-        <select
-          value={p.pageSize}
-          onChange={(e) => p.onPageSize(Number(e.target.value))}
-          className="h-8 max-sm:h-11 rounded-md border bg-background px-2 text-foreground outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50"
-        >
+        <Select label={t.perPage} value={p.pageSize} onChange={(e) => p.onPageSize(Number(e.target.value))}>
           {sizes.map((n) => <option key={n} value={n}>{n}</option>)}
-        </select>
+        </Select>
       </label>
       ) : <span />}
     </nav>

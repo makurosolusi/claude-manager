@@ -5,6 +5,8 @@ import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.ver
 import { useEffect, useState } from "react";
 import { ApiWriteError, getSession, loadSession, sendJson } from "@/lib/api.write.ts";
 import { words } from "../../lang/lang.ts";
+import { originOf } from "./need.origin.ts";
+import { managerName } from "./plain.names.ts";
 
 // Client of /api/telegram (src/server/telegram.api.ts) and the pure rules of the Settings › Telegram wizard: which step to
 // show from the server's state (so a reload resumes where the owner left off), the checklist and the recovery texts.
@@ -163,6 +165,13 @@ export function managerChoices(reply: ManagersReply | undefined): ManagersList["
   if (!reply) return [];
   if ("hostDown" in reply && reply.hostDown) return "host-down";
   return Array.isArray((reply as ManagersList).managers) ? (reply as ManagersList).managers.filter((m) => !m.unattended) : [];
+}
+
+/** How "Messages go to" names manager `id`, job runs included; null until the list is read, words for one that is gone. */
+export function targetName(reply: ManagersReply | undefined, id: string): string | null {
+  if (!reply || !("managers" in reply)) return null;
+  const m = reply.managers.find((x) => x.id === id);
+  return m ? (m.name ?? originOf(m)) : managerName(id);
 }
 
 /** "@user (Name)" or just the name when the account has no username. */

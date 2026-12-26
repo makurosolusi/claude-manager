@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { SELECT } from "@/components/budget.panel.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { LanguagePicker } from "@/components/language.picker.tsx";
@@ -152,9 +152,9 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
     control = <Switch showState label={entry.label} checked={row.value === true} disabled={locked} busy={busy} onCheckedChange={(value) => void save({ value })} />;
   } else if (row.values) {
     control = (
-      <select aria-label={entry.label} value={String(row.value ?? "")} disabled={off} className={SELECT} onChange={(e) => request({ value: e.target.value })}>
+      <Select label={entry.label} value={String(row.value ?? "")} disabled={off} onChange={(e) => request({ value: e.target.value })}>
         {visibleValues(row.key, row.values, row.value).map((v) => <option key={v} value={v}>{valueLabel(row.key, v)}</option>)}
-      </select>
+      </Select>
     );
   } else {
     const dirty = draft !== draftOf(row);

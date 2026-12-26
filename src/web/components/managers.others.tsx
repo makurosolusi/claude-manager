@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button.tsx";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { fmtInt, fmtProject } from "@/lib/format.ts";
-import { sessionTitle } from "@/lib/session.title.ts";
+import { chatName } from "@/lib/plain.names.ts";
 import { continueOf, outsideWhere } from "@/lib/managers.list.ts";
 import type { SelfWork } from "@/lib/selfwork.ts";
 
@@ -43,7 +43,7 @@ export function OtherSessions({ others, work, canWrite, busyId, fail, onContinue
           return (
             <li key={o.sessionId} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-3">
               <span className="flex min-w-0 flex-col">
-                <Truncate className="text-sm font-medium">{sessionTitle(o.title, o.sessionId)}</Truncate>
+                <Truncate className="text-sm font-medium">{chatName(o.title, o.lastTs)}</Truncate>
                 <span className="truncate font-mono text-xs text-muted-foreground">{fmtProject(o.cwd)}</span>
                 <span className="text-xs text-muted-foreground">{outsideWhere(o)} · <RelativeTime iso={o.lastTs} /></span>
                 {work?.[o.sessionId] && <SelfWorkMeter work={work[o.sessionId]} />}

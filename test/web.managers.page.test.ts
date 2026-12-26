@@ -28,8 +28,8 @@ const noop = () => {};
 const view = (over: Partial<ManagersViewState> = {}, data: ManagersList | undefined = list([])) =>
   renderToStaticMarkup(createElement(ManagersView, {
     live: { data, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop },
-    approvals: [], requests: [], deviceNames: {}, canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
-    onStartHost: noop, onNew: noop, onContinue: noop, onAnswered: noop, ...over,
+    canWrite: true, readOnly: false, hostBusy: false, busyId: null, otherFail: null,
+    onStartHost: noop, onNew: noop, onContinue: noop, ...over,
   }));
 
 describe("managers list model", () => {
@@ -164,6 +164,10 @@ describe("managers page", () => {
     const html = view({}, list([asleep]));
     expect(html).toContain("No managers are running.");
     expect(html).toContain("Saved managers (not running)");
+    expect(html).not.toContain("claude --agent");
+    const empty = /aria-label="Nothing running".*?<\/button>/.exec(html)![0];
+    expect(empty).toContain("New manager");
+    expect(view({ canWrite: false, readOnly: true }, list([asleep]))).not.toMatch(/>New manager<\/button>/);
   });
 
   test("the row menu follows the state", () => {

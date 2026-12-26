@@ -22,6 +22,7 @@ export const REMOTES_SAY = words(
       "Add it here: Test connection shows what the remote says, then Save.",
     ] as readonly string[],
     // add wizard
+    needs: "What it needs", hosts: "From your SSH config. Press one to test it.",
     addTitle: "Add a remote", close: "Close", sshStep: "1. SSH address", sshAddress: "SSH address", sshPlaceholder: "build-box or me@10.0.0.5",
     testing: "Testing…", test: "Test connection", connecting: "Connecting over SSH… this can take up to a minute.", connected: "Connected.",
     found: (version: string | null | undefined) => (version ? `Found claude-manager v${version}` : "Found claude-manager"),
@@ -109,6 +110,7 @@ export const REMOTES_SAY = words(
       "Pasang claude-manager di sana, lalu masuk ke Claude di mesin itu.",
       "Tambahkan di sini: Tes koneksi menampilkan jawaban remote, lalu Simpan.",
     ],
+    needs: "Yang dibutuhkan", hosts: "Dari SSH config Anda. Tekan salah satu untuk mengetesnya.",
     addTitle: "Tambah remote", close: "Tutup", sshStep: "1. Alamat SSH", sshAddress: "Alamat SSH", sshPlaceholder: "build-box atau me@10.0.0.5",
     testing: "Mengetes…", test: "Tes koneksi", connecting: "Menghubungkan lewat SSH… bisa sampai satu menit.", connected: "Terhubung.",
     found: (version) => (version ? `Ditemukan claude-manager v${version}` : "Ditemukan claude-manager"),

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Globe } from "lucide-react";
 import { BrowserAdviceList } from "@/components/browser.advice.tsx";
-import { LoadError, VerdictLine } from "@/components/browser.head.tsx";
+import { BrowserVerdictLine, LoadError } from "@/components/browser.head.tsx";
 import { BrowserHistory } from "@/components/browser.history.tsx";
 import { LoginDialog } from "@/components/browser.new.tsx";
 import { BrowserProfiles } from "@/components/browser.profiles.tsx";
@@ -185,8 +185,8 @@ export function BrowserPage() {
   const goTab = (next: BrowserTab) => { location.hash = hashHref("/browser", next === "history" ? { tab: next } : {}); };
   return (
     <div className="@container flex flex-col gap-4">
-      <PageHeader title={t.title} icon={Globe} description={<VerdictLine verdict={browserVerdict({ ...facts, seen: seen.length, stale }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
-        tabs={<Tabs items={BROWSER_TABS} value={tab} onChange={goTab} label={t.views} idBase="browser" />} />
+      <PageHeader title={t.title} icon={Globe} description={<BrowserVerdictLine verdict={browserVerdict({ ...facts, seen: seen.length, stale }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
+        tabs={<Tabs items={BROWSER_TABS} value={tab} onChange={goTab} label={t.views} idBase="browser" variant="segment" />} />
       {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.action}>{notice.text}</Toast>}
       {!connected && pushed !== null && <p role="status" className="text-xs text-muted-foreground">{t.reconnecting}</p>}
       {tab === "history" && (

@@ -16,6 +16,8 @@ import { PackHireDialog, PackHiredNotice, type PackHired, type PackTarget } from
 import { PacksTab } from "@/components/market.packs.tab.tsx";
 import { MarketWelcome } from "@/components/market.welcome.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
+import { pillClass, PillNav } from "@/components/ui/tabs.tsx";
+import { cn } from "@/lib/cn.ts";
 import { useWriteMode, type Notice } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
@@ -111,20 +113,20 @@ export function MarketPage({ dataVersion, params }: Pick<PageProps, "dataVersion
           {list.length > 0 && <a href={settingsHref("market")} className="text-sm underline underline-offset-4 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{SAY().manage}</a>}
         </>}
         tabs={
-          <nav aria-label={SAY().sections}className="flex overflow-x-auto border-b">
+          <PillNav label={SAY().sections} current={tab}>
             {MARKET_TABS.map((t) => {
               const Icon = TAB_ICON[t.id];
               const count = t.id === "installed" ? installed.data?.items.length : undefined;
               return (
                 <a key={t.id} href={hashHref(MARKET_PATH, { tab: t.id === "browse" ? undefined : t.id, market: market?.name })} aria-current={t.id === tab ? "page" : undefined}
-                  className={`flex min-h-11 shrink-0 items-center gap-1.5 border-b-2 px-3 text-sm outline-hidden focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring ${t.id === tab ? "border-foreground font-medium text-foreground" : "border-transparent text-muted-foreground hover:text-foreground"}`}>
+                  className={cn(pillClass(t.id === tab), "gap-1.5")}>
                   <Icon aria-hidden className="size-4" />{t.label}
-                  {count !== undefined && count > 0 && <span className="rounded-full bg-muted px-1.5 text-xs tabular-nums">{count}</span>}
+                  {count !== undefined && count > 0 && <span className="rounded-full bg-background px-1.5 text-xs tabular-nums">{count}</span>}
                   {t.id === "installed" && attention > 0 && <span className="size-2 rounded-full bg-tone-warning-fg" title={SAY().attention}><span className="sr-only">{SAY().needAttention(attention)}</span></span>}
                 </a>
               );
             })}
-          </nav>
+          </PillNav>
         }
       />
       <AgentNotice notice={notice} onClose={() => setNotice(null)} toast />

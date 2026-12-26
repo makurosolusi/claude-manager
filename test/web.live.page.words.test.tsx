@@ -10,10 +10,14 @@ import { SessionStatusBadge } from "../src/web/components/status.badge.tsx";
 import { OverviewTable, WorkOverviewPage } from "../src/web/components/work.overview.page.tsx";
 import { mergeOverview, type OverviewRow } from "../src/web/lib/work.overview.ts";
 import { levelLabel } from "../src/web/lib/live.table.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { LivePage } from "../src/web/pages/live.page.tsx";
 import { shownStrings } from "./shown.strings.ts";
 
-afterEach(() => setCurrentLang("en"));
+afterEach(() => {
+  setCurrentLang("en");
+  closeManagersSocket(); // a static render of Live opens it and runs no effect that would close it
+});
 
 const NOW = Date.parse("2026-12-25T12:00:00Z");
 const session = (min: number, used: number): LiveSession => ({
@@ -34,7 +38,7 @@ const draw = () => [
   levelLabel("ok"),
 ].join("\n");
 
-const ENGLISH = ["Live sessions", "Claude sessions", "Untitled session", "Context used", "Used", "Last active", "Session", "Context", "Cost", ">Live<", ">Idle<", ">Ended<", ">live<", ">idle<", ">ended<", "% used", "Working…", "Under "];
+const ENGLISH = ["Live sessions", "Claude sessions", "Untitled chat","Context used", "Used", "Last active", "Session", "Context", "Cost", ">Live<", ">Idle<", ">Ended<", ">live<", ">idle<", ">ended<", "% used", "Working…", "Under "];
 
 const board = (stalled: boolean) => ({ line: "", step: "T-1", done: 1, total: 2, stalled, debt: 1, card: null });
 const overviewRow = (id: string, stalled: boolean) => ({ id, name: id, agent: "manager", cwd: "/a", board: board(stalled) }) as unknown as Parameters<typeof mergeOverview>[0][number];
@@ -66,8 +70,9 @@ describe("Live sessions tab", () => {
     setCurrentLang("id");
     const other = { sessionId: "99999999-aaaa", title: null, cwd: "/a/b", lastTs: new Date(NOW).toISOString(), continueOptions: ["resume"] } as unknown as OtherRow;
     const html = renderToStaticMarkup(<OtherSessions others={[other]} canWrite={false} busyId={null} fail={null} onContinue={() => {}} />);
-    expect(html).toContain("Sesi tanpa judul 99999999");
-    expect(html).not.toContain("Untitled session");
+    expect(html).toContain("Chat tanpa judul, ");
+    expect(html).not.toContain("99999999<");
+    expect(html).not.toContain("Untitled chat");
   });
 
   test("in Indonesian no English label is left", () => {
@@ -75,12 +80,12 @@ describe("Live sessions tab", () => {
     const html = draw();
     // "Live sessions" is the page's name, English in both languages.
     for (const word of ENGLISH.filter((w) => w !== "Live sessions")) expect(html).not.toContain(word);
-    for (const word of ["Live sessions","Sesi tanpa judul", "Konteks terpakai", "Terakhir aktif", "Langsung", "Diam", "Selesai", "% terpakai", "Memproses…", "Di bawah 70%"]) expect(html).toContain(word);
+    for (const word of ["Live sessions", "Chat tanpa judul","Konteks terpakai", "Terakhir aktif", "Langsung", "Diam", "Selesai", "% terpakai", "Memproses…", "Di bawah 70%"]) expect(html).toContain(word);
   });
 
   test("in English the labels are unchanged", () => {
     const html = draw();
-    for (const word of ["Live sessions", "Untitled session", "Context used", "Used", "Last active", "Session", "Cost (est.)", ">Live<", ">Idle<", ">Ended<", "% used", "Working…", "Under 70%"]) expect(html).toContain(word);
+    for (const word of ["Live sessions", "Untitled chat","Context used", "Used", "Last active", "Session", "Cost (est.)", ">Live<", ">Idle<", ">Ended<", "% used", "Working…", "Under 70%"]) expect(html).toContain(word);
   });
 
   test("no word on the tab stands outside a word table", async () => {

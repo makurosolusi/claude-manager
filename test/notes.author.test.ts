@@ -37,7 +37,7 @@ describe("author strings", () => {
     expect(authorName("owner", names)).toBe("You");
     expect(authorName("device:0a1b Phone", names)).toBe("Phone (device)");
     expect(authorName("manager:abc", names)).toBe("parrot");
-    expect(authorName("manager:zzzzzzzzzz", names)).toBe("manager zzzzzzzz");
+    expect(authorName("manager:zzzzzzzzzz", names)).toBe("a manager");
     expect(authorName("worker:coder@abc", names)).toBe("coder of parrot");
     expect(authorName(undefined, names)).toBe("Unknown");
   });

@@ -41,17 +41,15 @@ export interface ListControls {
 export function MemoryListControls({ c, hidden }: { c: ListControls; hidden: number }) {
   const t = SAY();
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs text-muted-foreground">
       {/* Esc also leaves the field, so ↑↓ move between projects again. */}
-      <div role="search" onKeyDownCapture={(e) => { if (e.key === "Escape") (e.target as HTMLElement).blur(); }}>
+      <div role="search" className="w-full text-sm sm:w-80" onKeyDownCapture={(e) => { if (e.key === "Escape") (e.target as HTMLElement).blur(); }}>
         <SearchField id={SEARCH_ID} shortcut label={t.search} value={c.q} onChange={c.setQ} />
       </div>
-      <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-        <ChoiceMenu label={t.sort} showLabel value={c.sort} onChange={c.setSort} options={SORTS.map((s) => ({ value: s, label: sortLabel(s) }))} />
-        <Switch checked={c.hideEmpty} onCheckedChange={c.setHideEmpty} label={t.hideEmpty} showLabel className="ml-auto" />
-      </div>
+      <ChoiceMenu label={t.sort} showLabel value={c.sort} onChange={c.setSort} options={SORTS.map((s) => ({ value: s, label: sortLabel(s) }))} />
+      <Switch checked={c.hideEmpty} onCheckedChange={c.setHideEmpty} label={t.hideEmpty} showLabel />
       {c.hideEmpty && hidden > 0 && (
-        <p role="status" className="flex items-center gap-1 px-1 text-xs text-muted-foreground">
+        <p role="status" className="flex items-center gap-1 px-1">
           {t.hidden(hidden)}
           <button type="button" onClick={() => c.setHideEmpty(false)} className="min-h-11 rounded-sm px-1 font-medium text-foreground underline-offset-2 outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring md:min-h-0">{t.show}</button>
         </p>

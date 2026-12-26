@@ -1,4 +1,6 @@
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { startCap } from "@/lib/plain.names.ts";
 import { byLabel, clock, isOver, timeLeft } from "@/lib/authority.client.ts";
 import { capVerb } from "@/lib/protection.text.ts";
 import { words } from "../../lang/lang.ts";
@@ -29,6 +31,7 @@ interface Props {
 
 /** Temporary permissions, one line each: who let which agent do what, until when, with Revoke (and Revoke all) unless read-only. */
 export function TemporaryList({ overlays, readOnly, busy = false, now, onRevoke, onRevokeAll }: Props) {
+  const manager = useManagerLabel();
   const t = SAY();
   if (!overlays.length) return <p className="text-sm text-muted-foreground">{t.none}</p>;
   return (
@@ -37,7 +40,7 @@ export function TemporaryList({ overlays, readOnly, busy = false, now, onRevoke,
         {overlays.map((o) => (
           <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <span className="min-w-0 break-words">
-              {byLabel(o.by)} {t.let} <strong>{o.row}</strong> {capVerb(o.cap)} {t.until}{" "}
+              {startCap(byLabel(o.by, manager))} {t.let} <strong>{o.row}</strong> {capVerb(o.cap)} {t.until}{" "}
               <time dateTime={o.until} title={new Date(o.until).toLocaleString()} className="tabular-nums">{clock(o.until)}</time>
               <span className="text-muted-foreground"> ({isOver(o.until, now) ? t.ended : t.left(timeLeft(o.until, now))})</span>
               {o.reason && <span className="block text-xs text-muted-foreground">{o.reason}</span>}

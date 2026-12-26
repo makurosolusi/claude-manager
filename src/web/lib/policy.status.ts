@@ -3,6 +3,7 @@ import { dismissedMark } from "./dismissed.ts";
 import { fmtInt, plural } from "./format.ts";
 import { words } from "../../lang/lang.ts";
 import { settingsHref } from "./settings.routes.ts";
+import { managerName, type ManagerLabel } from "./plain.names.ts";
 // policy.sleep.ts pulls in node modules, so the browser keeps its own clock format; the constants file is node-free.
 import { HOUR_MS, SLEEP_DEFAULT_HOURS, SLEEP_NO_END, SLEEP_NO_END_TEXT } from "../../policy/policy.sleep.constants.ts";
 
@@ -15,7 +16,7 @@ const SAY = words(
     notInstalled: "Not installed yet. Run: claude-manager install",
     endless: "no end", underMinute: "under a minute", mins: (m: number) => `${m}m`, hoursMins: (h: number, m: number) => `${h}h ${m}m`,
     hoursChip: (n: number) => `${n} h`, asleep: (at: string) => `Owner asleep until ${at}`, notWoken: "Sleep time is over, not woken yet",
-    you: "you", cli: "the command line", manager: (id: string) => `manager ${id}`,
+    you: "you", cli: "the command line",
   },
   {
     noEnd: "Anda bangunkan", sleeping: (at) => `Tidur sampai ${at}. Agent terus bekerja; apa pun yang perlu bertanya kepada Anda disimpan untuk laporan pagi.`,
@@ -25,7 +26,7 @@ const SAY = words(
     notInstalled: "Belum terpasang. Jalankan: claude-manager install",
     endless: "tanpa batas", underMinute: "kurang dari semenit", mins: (m) => `${m} mnt`, hoursMins: (h, m) => `${h} jam ${m} mnt`,
     hoursChip: (n) => `${n} jam`, asleep: (at) => `Pemilik tidur sampai ${at}`, notWoken: "Waktu tidur sudah habis, belum dibangunkan",
-    you: "Anda", cli: "baris perintah", manager: (id) => `manager ${id}`,
+    you: "Anda", cli: "baris perintah",
   },
 );
 
@@ -105,12 +106,12 @@ export function sleepStripText(s: SleepView | null | undefined, now: number = Da
   return s && s.state !== "ended" ? SAY().notWoken : null;
 }
 
-/** Who started the sleep, in words ("you", "manager <id>", "the command line"); "" for a sleep from an older build. */
-export function sleepStarter(by: string | undefined): string {
+/** Who started the sleep, in words ("you", a manager's name, "the command line"); "" for a sleep from an older build. */
+export function sleepStarter(by: string | undefined, manager: ManagerLabel = managerName): string {
   if (!by) return "";
   if (by === "dashboard") return SAY().you;
   if (by === "cli") return SAY().cli;
-  return by.startsWith("manager:") ? SAY().manager(by.slice("manager:".length)) : by;
+  return by.startsWith("manager:") ? manager(by.slice("manager:".length)) : by;
 }
 
 const CHOICE_SAY = words(

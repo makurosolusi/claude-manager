@@ -43,7 +43,7 @@ test("an old or silent node shows a dash row, a node with no managers shows none
   const rows = mergeOverview([], [remote("old", undefined), remote("empty", []), remote("down", [{ id: "d", name: "" }], { tunnelOn: false })]);
   expect(rows).toHaveLength(2);
   expect(rows[0]).toMatchObject({ machine: "old", name: NO_BOARD, board: null, href: null });
-  expect(rows[1]).toMatchObject({ name: "d", board: null, href: null });
+  expect(rows[1]).toMatchObject({ name: "Unnamed manager", managerId: "d", board: null, href: null });
   expect(progressOf(null)).toBe(NO_BOARD);
   expect(progressOf(sum({ total: 0 }))).toBe(NO_BOARD);
 });
@@ -225,6 +225,6 @@ test("the Tasks heading counts the team's queue like the card's header, never hi
   expect(onlyOwn).toContain("No tasks right now. Your requests are in My requests.");
 });
 
-test("the overview route has its own breadcrumb under Managers, not a manager named work", () => {
-  expect(crumbs("/managers/work")).toEqual([{ label: "Managers", path: "/managers" }, { label: "Work overview" }]);
+test("the overview route is a page of its own, not a manager named work", () => {
+  expect(crumbs("/managers/work")).toEqual([{ label: "Work overview" }]);
 });

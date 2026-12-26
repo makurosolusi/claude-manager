@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, Maximize2, MessageSquareShare, TriangleAlert } from "lucide-react";
+import { Archive, Copy, Maximize2, MessageSquareShare, TriangleAlert } from "lucide-react";
 import type { SessionListRow } from "../../server/dashboard.types.ts";
 import type { RequestsResponse, SessionDetailFull } from "../../server/session.detail.types.ts";
 import { Sheet } from "@/components/job.sheet.tsx";
@@ -13,6 +13,7 @@ import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { fmtSpan } from "@/lib/sessions.day.ts";
 import { useNow } from "@/lib/now.ts";
+import { chatName } from "@/lib/plain.names.ts";
 
 /** Requests the panel's timeline loads; the full page pages through the rest. */
 const TIMELINE_ROWS = 40;
@@ -43,14 +44,14 @@ export function SessionSidePanel({ id, row, tick, canWrite, actions, onArchive, 
   const detail = useApi<SessionDetailFull>(base, {}, tick + retry);
   const reqs = useApi<RequestsResponse>(base && `${base}/requests`, { sort: "ts", dir: "asc", pageSize: TIMELINE_ROWS }, tick + retry);
   const s = detail.data?.session;
-  const title = row?.title ?? s?.title ?? (id ? `Session ${id.slice(0, 8)}` : "");
+  const title = id ? chatName(row?.title ?? s?.title, row?.last_ts ?? s?.last_ts) : "";
   const cwd = row?.project_cwd ?? s?.project_cwd ?? null;
   return (
-    <Sheet open={!!id} title={title} description={id && <span className="font-mono text-xs">{id}</span>} onClose={onClose}>
+    <Sheet open={!!id} title={title} onClose={onClose}>
       {detail.error && !detail.data ? (
         <div role="alert" className="m-4 flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm sm:m-6">
           <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
-          <span className="min-w-0 flex-1 break-words">{isNotFound(detail.error) ? "This session no longer exists." : `Couldn't load session ${id?.slice(0, 8)}. ${detail.error.message}`}</span>
+          <span className="min-w-0 flex-1 break-words">{isNotFound(detail.error) ? "This session no longer exists." : `Couldn't load this chat. ${detail.error.message}`}</span>
           {!isNotFound(detail.error) && <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button>}
         </div>
       ) : (
@@ -59,7 +60,9 @@ export function SessionSidePanel({ id, row, tick, canWrite, actions, onArchive, 
             {canWrite && row && <Button size="sm" disabled={actions.busy !== null} onClick={() => void actions.resume(row)}><MessageSquareShare aria-hidden />Continue in Workspace</Button>}
             {id && <a href={detailHref(id)} className={buttonVariants({ size: "sm", variant: "outline" })}><Maximize2 aria-hidden />View full page</a>}
             {canWrite && id && !row?.archived && <Button size="sm" variant="ghost" onClick={() => onArchive(id)}><Archive aria-hidden />Archive</Button>}
+            {id && <Button size="sm" variant="ghost" title={id} onClick={() => void actions.copy(id)}><Copy aria-hidden />Copy id</Button>}
           </div>
+          {actions.notice}
           <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4 sm:px-6">
             {!s ? <div role="status" aria-label="Loading session" className="flex flex-col gap-3">{[0, 1, 2].map((i) => <div key={i} className="h-20 animate-pulse rounded-md bg-muted" />)}</div> : (
               <>

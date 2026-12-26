@@ -23,7 +23,7 @@ const SAY = words(
   {
     undo: "Undo", reload: "Reload", undone: "Undone · back as it was", title: "Protection", intro: "Pick what Claude does by itself and what it asks you first.",
     loading: "Loading…", failed: "Couldn't load the protection", again: tryAgain, retry: "Retry",
-    separate: "Protection is separate from presets: switching presets never changes it.", logs: "View in Logs", advanced: "Advanced", byHand: "Set by hand",
+    separate: "Protection is separate from presets: switching presets never changes it.", logs: "See it in Activity", advanced: "Advanced", byHand: "Set by hand",
   },
   {
     undo: "Batalkan", reload: "Muat ulang", undone: "Dibatalkan · kembali seperti semula", title: "Protection", intro: "Pilih apa yang Claude lakukan sendiri dan apa yang ditanyakannya dulu kepada Anda.",

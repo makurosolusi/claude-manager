@@ -232,7 +232,7 @@ const ALL: readonly SettingEntry[] = [
   { id: "models", section: "models", label: "Tier models", help: "The model behind each tier, kept on the newest unless you pin one.", keywords: ["tier", "opus", "sonnet", "haiku", "model", "newest", "latest", "pin", "think", "work", "basic", "hierarchy"], store: "config", scope: "machine", gate: "write", covers: TIER_ORDER.filter((t) => t !== "other").map((t) => `tiers.${t}`),
     spots: [
       { id: "models-check", label: "Check for new models", keywords: ["check", "refresh", "new", "update", "catalog", "list"] },
-      { id: "models-hierarchy", label: "Hierarchy", keywords: ["hierarchy", "main agent", "lanes", "owner", "agents", "tier"] },
+      { id: "models-hierarchy", label: "Who runs on which model", keywords: ["hierarchy", "hierarki", "main agent", "lanes", "owner", "agents", "tier"] },
     ] },
 
   { id: "statusline", section: "claude-code", label: "Status line", help: "The claude-manager line under Claude Code's prompt: model, project, context, limits and helpers. On by default.", keywords: ["statusline", "status bar", "footer", "context", "on", "off", "show", "hide"], store: "claude", scope: "machine", gate: "write" },

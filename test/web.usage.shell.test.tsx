@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { chartSummary } from "../src/web/components/cost.chart.tsx";
+import { chartSummary, CostLegend, limitFits } from "../src/web/components/cost.chart.tsx";
 import { leftoverLine } from "../src/web/components/overview.processes.tsx";
 import { presenceSummary } from "../src/web/components/presence.pill.tsx";
 import { teamFills, teamHref, TeamSpendPanel } from "../src/web/components/team.spend.tsx";
@@ -58,6 +58,17 @@ test("the cost chart names its total and busiest day for screen readers", () => 
   expect(chartSummary(series, [{ day: "2026-12-01", opus: 0, sonnet: 0 }])).toBe("Cost per day: $0.00 over 1 day.");
 });
 
+test("the legend names a limit line only when it is drawn, else says it is above the chart", () => {
+  const series = [{ key: "opus" as const, label: "Opus", color: "red" }];
+  const points = [{ day: "2026-12-01", opus: 4 }, { day: "2026-12-02", opus: 10 }];
+  expect(limitFits(series, points, 20)).toBe(true);
+  expect(limitFits(series, points, 20.01)).toBe(false);
+  const above = renderToStaticMarkup(createElement(CostLegend, { series, limitUsd: 50, limitAbove: true }));
+  expect(above).toContain("Daily limit $50.00 (above the chart)");
+  expect(above).not.toContain("border-dashed");
+  expect(renderToStaticMarkup(createElement(CostLegend, { series, limitUsd: 15, limitAbove: false }))).toContain("border-dashed");
+});
+
 test("presence pill: managers that are on, working first, with a sentence", () => {
   const m = (status: string, workers = 0) => ({ status, workers, exit: null, lastEventAt: null, createdAt: "2026-12-05T11:00:00Z" }) as never;
   const s = presenceSummary([m("waiting"), m("working", 2), m("exited")], NOW);
@@ -67,6 +78,11 @@ test("presence pill: managers that are on, working first, with a sentence", () =
   expect(presenceSummary([m("waiting")], NOW)).toMatchObject({ text: "1 manager idle", live: false });
   expect(presenceSummary([m("needs_you")], NOW).text).toBe("Needs you");
   expect(presenceSummary([m("exited")], NOW).bots).toEqual([]);
+  // None on: said plainly; one stopped by an error asks for him.
+  expect(presenceSummary([], NOW).text).toBe("No managers running");
+  expect(presenceSummary([m("exited")], NOW).text).toBe("No managers running");
+  const crashed = { status: "exited", workers: 0, exit: { code: 1, signal: null, at: "2026-12-05T11:00:00Z", reason: "crash" }, lastEventAt: null, createdAt: "2026-12-05T11:00:00Z" } as never;
+  expect(presenceSummary([crashed], NOW).text).toBe("Needs you");
 });
 
 test("presence pill: each division manager keeps its own face; phones get one link with a spoken summary", () => {

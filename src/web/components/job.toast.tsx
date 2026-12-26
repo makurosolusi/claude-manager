@@ -8,7 +8,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { browserTimeZone, fmtRun } from "@/lib/job.schedule.ts";
-import { jobSubject, kindLabel, runNowDone } from "@/lib/jobs.client.ts";
+import { jobTitle, kindLabel, runNowDone } from "@/lib/jobs.client.ts";
 import { useInbox } from "@/lib/use.managers.ts";
 import type { BudgetLevel } from "../../host/host.smart.types.ts";
 import type { BudgetView } from "../../server/smart.budget.api.ts";
@@ -34,7 +34,7 @@ const SAY = words(
     spent: (usd: number) => `Today's $${usd} limit for this job is spent: the host pauses it (budget) instead of running it.`,
     tick: (agent: string) => `${agent} runs on the host's next tick, within the job's limits.`,
     nextRun: (at: string) => `Next run ${at}.`, firstRun: (at: string) => `First run ${at}.`,
-    requested: (id: string) => `Run requested for job ${id}`, job: (id: string, what: string) => `Job ${id} ${what}`,
+    requested: (name: string) => `Run requested for the ${name} job`, job: (name: string, what: string) => `The ${name} job ${what}`,
     checking: "Checking the host and the budget…", open: "Open job",
   },
   {
@@ -45,7 +45,7 @@ const SAY = words(
     spent: (usd) => `Batas ${fmtUsd(usd)} hari ini untuk jadwal ini sudah habis: host menjedanya (anggaran), bukan menjalankannya.`,
     tick: (agent) => `${agent} berjalan pada putaran host berikutnya, dalam batas jadwal ini.`,
     nextRun: (at) => `Berikutnya ${at}.`, firstRun: (at) => `Pertama kali ${at}.`,
-    requested: (id) => `Jadwal ${id} diminta berjalan`, job: (id, what) => `Jadwal ${id} ${what}`,
+    requested: (name) => `Jadwal ${name} diminta berjalan`, job: (name, what) => `Jadwal ${name} ${what}`,
     checking: "Memeriksa host dan anggaran…", open: "Buka jadwal",
   },
 );
@@ -55,13 +55,13 @@ export function doneText({ job, how }: JobDone, wait: RunWait = null): string {
   if (how === "ran") return runNowDone({ job, ran: true });
   const t = SAY();
   if (how === "started") {
-    return wait === "host" ? t.hostBack(job.agent)
-      : wait === "budget" ? t.budgetLifts(job.agent)
+    return wait === "host" ? t.hostBack(jobTitle(job))
+      : wait === "budget" ? t.budgetLifts(jobTitle(job))
       : wait === "cap" ? t.spent(job.caps.usdPerDay)
-      : t.tick(job.agent);
+      : t.tick(jobTitle(job));
   }
   const when = job.nextDueAt ? ` ${(how === "edited" ? t.nextRun : t.firstRun)(fmtRun(new Date(job.nextDueAt), browserTimeZone()))}` : "";
-  return `${jobSubject(job)}: ${kindLabel(job)}.${when}`;
+  return `${jobTitle(job)}: ${kindLabel(job)}.${when}`;
 }
 
 /** The budget as answered for this Run now, never a held one: the toast must not speak from an old level. Undefined until answered. */
@@ -94,7 +94,7 @@ export function JobToast({ done, onClose, link = true }: { done: JobDone | null;
   const wait = pending ? null : state;
   return (
     <Toast tone={done.warning || wait ? "warning" : pending ? "info" : "success"} onClose={onClose}>
-        <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />{pending ? t.requested(done.job.id) : t.job(done.job.id, wait ? t.wait[wait] : t.title[done.how])}</p>
+        <p className="flex items-center gap-1.5 font-medium"><CircleCheck aria-hidden className="size-4" />{pending ? t.requested(jobTitle(done.job)) : t.job(jobTitle(done.job),wait ? t.wait[wait] : t.title[done.how])}</p>
         <p className="text-xs">{pending ? t.checking : doneText(done, wait)}</p>
         {done.warning && <p className="mt-1 text-xs">{done.warning}</p>}
         {link && <a className="mt-1 inline-flex min-h-9 items-center underline underline-offset-2 max-sm:min-h-11" href={hashHref(`/jobs/${done.job.id}`)}>{t.open}</a>}

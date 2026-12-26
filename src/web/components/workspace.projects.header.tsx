@@ -1,6 +1,7 @@
 import { Bell, Brush, ChevronsLeft, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags, type LucideIcon } from "lucide-react";
 import { NextChatButton } from "@/components/chat.next.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { MoreEntry } from "@/components/workspace.header.more.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -110,15 +111,15 @@ function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSor
         </fieldset>
         {groups.length > 0 && (
           <label className="flex flex-col gap-1 px-2"><span className="text-xs font-medium text-muted-foreground">{t.group}</span>
-            <select value={filters.group ?? "*"} onChange={(e) => onFilters({ ...filters, group: e.target.value === "*" ? null : e.target.value })} className="h-8 rounded-md border bg-background px-1 max-sm:h-11">
+            <Select label={t.group} value={filters.group ?? "*"} onChange={(e) => onFilters({ ...filters, group: e.target.value === "*" ? null : e.target.value })}>
               <option value="*">{t.allGroups}</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}<option value="">{t.ungrouped}</option>
-            </select>
+            </Select>
           </label>
         )}
         <label className="flex flex-col gap-1 px-2"><span className="text-xs font-medium text-muted-foreground">{t.hideIdle}</span>
-          <select value={filters.idleDays ?? 0} onChange={(e) => onFilters({ ...filters, idleDays: Number(e.target.value) || null })} className="h-8 rounded-md border bg-background px-1 max-sm:h-11">
+          <Select label={t.hideIdle} value={filters.idleDays ?? 0} onChange={(e) => onFilters({ ...filters, idleDays: Number(e.target.value) || null })}>
             <option value={0}>{t.showAll}</option>{IDLE_DAYS.map((d) => <option key={d} value={d}>{t.idleOver(d)}</option>)}
-          </select>
+          </Select>
         </label>
         {removed.length > 0 && (
           <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">{t.removed}</legend>

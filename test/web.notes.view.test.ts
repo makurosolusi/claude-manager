@@ -192,7 +192,7 @@ describe("projects in the filter", () => {
   const roots = [{ id: "/Users/me/Projects/shop", name: "shop", path_display: "~/Projects/shop" }, { id: "/Users/me/old/shop", name: "shop", path_display: "~/old/shop" }];
   test("a path, its masked form and the note's key are one project; an unknown key loses the home folder", () => {
     expect(new Set(["/Users/me/Projects/shop", "~/Projects/shop", "-Users-me-Projects-shop"].map(projectSlug))).toEqual(new Set(["Projects-shop"]));
-    expect(projectNamer([])("-Users-me-Projects-gone")).toBe("Projects-gone");
+    expect(projectNamer([])("-Users-me-Projects-gone")).toBe("gone");
     expect(projectNamer([])("_global")).toBe("Global");
   });
   test("open folders and projects with notes, most notes first, same names told apart, with no counts from an older host", () => {

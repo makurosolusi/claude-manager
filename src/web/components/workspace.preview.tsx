@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ExternalLink, RefreshCw, Trash2 } from "lucide-react";
+import { Select } from "@/components/ui/select.tsx";
 import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import { fileFromUrl, parsePreviewMessage, previewOrigin, pushLog, type PreviewInfo, type PreviewMsg, type PreviewsApi } from "@/lib/workspace.preview.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -99,10 +100,10 @@ export function PreviewTab({ pv, entry, onError, onOpenFile, onAsk }: {
     <>
       <div className="flex flex-none flex-wrap items-center gap-1.5 border-b px-2 py-1">
         <span role="img" aria-label={info ? (up ? t.up : t.isDown) : t.none} data-marker="status" className={`size-2 flex-none rounded-full ${!info ? "bg-muted-foreground/40" : up ? "bg-tone-success-fg" : "bg-tone-danger-fg"}`} />
-        <select aria-label={t.target}value={info?.id ?? ""} onChange={(e) => setSelected(e.target.value)} disabled={pv.items.length === 0} className={`h-7 max-w-48 rounded-md border bg-background px-1.5 text-[13px] max-sm:min-h-11 ${FOCUS}`}>
+        <Select label={t.target} value={info?.id ?? ""} onChange={(e) => setSelected(e.target.value)} disabled={pv.items.length === 0} className="max-w-48">
           {pv.items.length === 0 && <option value="">{t.nothing}</option>}
           {pv.items.map((p) => <option key={p.id} value={p.id}>{p.state === "down" ? t.down(label(p)) : label(p)}</option>)}
-        </select>
+        </Select>
         <div role="group" aria-label={t.width} className="flex rounded-md bg-muted p-0.5">
           {WIDTHS.map((px) => <button key={px} type="button" aria-pressed={width === px} onClick={() => setWidth(px)} className={`h-6 rounded px-2 text-xs max-sm:min-h-11 ${FOCUS} ${width === px ? "bg-tone-info-bg font-medium text-tone-info-fg" : "text-muted-foreground hover:text-foreground"}`}>{px || t.fill}</button>)}
         </div>

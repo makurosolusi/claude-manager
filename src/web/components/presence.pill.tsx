@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { managerStatus } from "@/lib/managers.status.ts";
 
 const ORDER: Presence[] = ["working", "waiting", "idle"];
 /** Faces the phone pill shows (no "+N" there: the whole pill is the link). */
@@ -20,12 +21,12 @@ const PHONE_FACES = 2;
 
 const SAY = words(
   {
-    working: (n: number) => `${n} working`, needs: "Needs you", idle: (n: number) => `${plural(n, "manager")} idle`,
+    working: (n: number) => `${n} working`, needs: "Needs you", idle: (n: number) => `${plural(n, "manager")} idle`, none: "No managers running",
     helpers: (head: string, n: number) => `${head} · ${plural(n, "helper")}`,
     show: "Show companion", managers: (text: string) => `Managers: ${text}`, now: "Working now", minimized: " · companion minimized", onNow: "Managers on now", minimizedRead: ", companion minimized",
   },
   {
-    working: (n) => `${fmtInt(n)} bekerja`, needs: "Menunggu Anda", idle: (n) => `${fmtInt(n)} manager menganggur`, helpers: (head, n) => `${head} · ${fmtInt(n)} helper`,
+    working: (n) => `${fmtInt(n)} bekerja`, needs: "Menunggu Anda", idle: (n) => `${fmtInt(n)} manager menganggur`, none: "Tidak ada manager yang berjalan", helpers: (head, n) => `${head} · ${fmtInt(n)} helper`,
     show: "Tampilkan pendamping", managers: (text) => `Manager: ${text}`, now: "Sedang berjalan", minimized: " · pendamping diperkecil", onNow: "Manager yang aktif", minimizedRead: ", pendamping diperkecil",
   },
 );
@@ -40,7 +41,9 @@ export function presenceSummary(managers: readonly ManagerRow[], now: number): {
   const working = on.filter((x) => x.running).length;
   const workers = on.reduce((s, x) => s + (x.m.workers ?? 0), 0);
   const t = SAY();
-  const head = working ? t.working(working) : on.some((x) => x.presence === "waiting") ? t.needs : t.idle(on.length);
+  // With none on, one stopped by an error still asks for him.
+  const stopped = () => managers.some((m) => ["crashed", "crash-loop"].includes(managerStatus(m, now).key));
+  const head = working ? t.working(working) : on.some((x) => x.presence === "waiting") ? t.needs : on.length ? t.idle(on.length) : stopped() ? t.needs : t.none;
   return {
     bots: on.map((x) => ({ name: x.m.agent || "manager", manager: true, presence: x.running && x.presence !== "waiting" ? "working" : x.presence })),
     text: workers ? t.helpers(head, workers) : head,
@@ -71,7 +74,8 @@ export function PresencePill() {
       {minimized && (
         <button type="button" {...dock} aria-label={SAY().show} title={SAY().show} onClick={() => setCompanionMinimized(false)}
           className={cn("relative inline-flex min-h-11 min-w-11 items-center justify-center rounded-full sm:hidden", LINK)}>
-          <AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />{dot}
+          {/* The dot sits on the face's corner: on the 44 px button's corner the scrolling top bar cuts it off. */}
+          <span className="relative inline-flex"><AgentAvatar role="manager" manager size={22} decorative className="rounded-full" />{dot}</span>
         </button>
       )}
       {/* Phones: the whole pill is one link to Managers; the faces are pictures and the summary is read out. */}

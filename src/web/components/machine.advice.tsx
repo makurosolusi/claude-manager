@@ -1,32 +1,18 @@
 // "Worth doing": each suggestion as a smart row with its gain, why, one button and the rest under "⋯".
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { AppWindow, Eraser, Images, PowerOff, Trash2, type LucideIcon } from "lucide-react";
 import type { UsageRow } from "../../server/machine.types.ts";
+import { AdviceRow } from "@/components/advice.row.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
-import { CardActions, type CardMenuItem } from "@/components/card.actions.tsx";
+import type { CardMenuItem } from "@/components/card.actions.tsx";
 import { Panel } from "@/components/panel.tsx";
-import { SmartRow } from "@/components/smart.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
-import type { ToneKey } from "@/lib/color.tokens.ts";
 import { HEAD_SAY } from "@/lib/machine.head.words.ts";
 import type { Advice } from "@/lib/machine.judge.ts";
 import { SMART_SAY } from "@/lib/machine.smart.words.ts";
 import { fmtBytes } from "@/lib/machine.ts";
-
-/** One suggestion's frame; knows nothing of what is suggested. `children` opens under the row. */
-export function AdviceRow({ name, gain, why, tone, Icon, main, more, moreLabel, children }: {
-  name: string; gain: string; why: string; tone: ToneKey; Icon: LucideIcon; main?: ReactNode; more?: readonly CardMenuItem[]; moreLabel: string; children?: ReactNode;
-}) {
-  return (
-    // On a phone the reason and the gain wrap instead of being cut.
-    <li className="min-w-0 py-1 max-sm:[&_.line-clamp-2]:line-clamp-none max-sm:[&_.truncate]:whitespace-normal">
-      <SmartRow name={name} sub={gain} sentence={{ text: why, tone, Icon, quiet: true }} actions={<CardActions main={main} more={more} moreLabel={moreLabel} />} />
-      {children}
-    </li>
-  );
-}
 
 const iconOf = (a: Advice): LucideIcon =>
   a.app ? AppWindow : a.id === "leftovers" ? PowerOff : a.id === "tidy" ? Eraser : a.id === "deleted-pictures" ? Images : Trash2;

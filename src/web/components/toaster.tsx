@@ -8,11 +8,36 @@ export const TOASTER_ID = "cm-toaster";
 // At most 3 toasts show (`nth-last-child(n+4)` hides older ones until a newer one closes); a static class, so Tailwind can see it.
 // The region is a manual popover in the browser's top layer, so a toast shows above a modal <dialog> (a drawer, a confirm); the
 // popover defaults (centered, bordered, full inset) are reset here.
-// It is the only place for a small notice, so the owner knows where to look: the top middle. Not the right: the floating windows, the
-// file panel and the terminal's suggestion chip are there. Not the bottom: the chat composer's Send button, page footers and bottom
-// bars are there. It starts below the 3rem app header and the PageHeader action row (top-36), which ends about 124 px down (48 px
-// header + 24 px page padding + title and description): at top-14 and at top-28 (112 px) a toast covered the page's own buttons.
-export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-36 bottom-auto m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:items-center [&>*:nth-last-child(n+4)]:hidden`;
+// It is the only place for a small notice, so the owner knows where to look: the bottom right corner, on phones along the bottom edge.
+// Never at the top, where it covered page titles and header buttons. It sits above the page footer (bottom-16) and a phone's floating
+// button (bottom-20), and `clearComposer` lifts it over a message box it would cover.
+export const TOASTER_REGION = `pointer-events-none fixed inset-x-4 top-auto bottom-20 m-0 h-auto max-h-none w-auto max-w-none overflow-visible border-0 bg-transparent p-0 ${Z.toast} flex flex-col items-stretch gap-2 sm:right-4 sm:bottom-16 sm:left-auto sm:items-end [&>*:nth-last-child(n+4)]:hidden`;
+const COMPOSER_GAP_PX = 8;
+
+/** Moves the region above any message box (with what sits on it) that its default corner would cover. */
+export function clearComposer(el: HTMLElement, boxes: Iterable<Element>, viewport: number): void {
+  el.style.bottom = "";
+  const toasts = el.getBoundingClientRect();
+  const tops = [...boxes].map((box) => box.getBoundingClientRect())
+    .filter((r) => r.left < toasts.right && r.right > toasts.left && r.top < toasts.bottom && r.bottom > toasts.top)
+    .map((r) => r.top);
+  if (tops.length) el.style.bottom = `${viewport - Math.min(...tops) + COMPOSER_GAP_PX}px`;
+}
+
+/** Keeps the region clear of the message box while a toast shows; returns the cleanup. */
+function watchComposer(el: HTMLElement): (() => void) | undefined {
+  // The tests' tiny page has no layout to measure.
+  if (typeof el.getBoundingClientRect !== "function" || typeof document.querySelectorAll !== "function") return;
+  const boxes = () => document.querySelectorAll("[data-composer-stack]");
+  const place = () => clearComposer(el, boxes(), window.innerHeight);
+  const later = () => requestAnimationFrame(place);
+  place();
+  const sizes = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+  for (const box of boxes()) sizes?.observe(box);
+  const events = ["resize", "hashchange", "focusin"] as const;
+  for (const type of events) window.addEventListener(type, later);
+  return () => { sizes?.disconnect(); for (const type of events) window.removeEventListener(type, later); };
+}
 
 /** The shared region at the end of `<body>`, created on first use (no provider to mount). */
 function region(): HTMLElement {
@@ -40,7 +65,11 @@ export function raiseRegion(el: HTMLElement): void {
 
 /** Raises the region when a toast mounts (a child, so Toast itself stays hook-free). */
 function RaiseOnMount() {
-  useLayoutEffect(() => { raiseRegion(region()); }, []);
+  useLayoutEffect(() => {
+    const el = region();
+    raiseRegion(el);
+    return watchComposer(el);
+  }, []);
   return null;
 }
 
@@ -69,7 +98,7 @@ export interface ToastProps {
 const toastBoxClass = (wide: boolean | undefined): string =>
   `pointer-events-auto w-full rounded-md shadow-lg ${wide ? "sm:w-[28rem]" : "sm:w-96"} [&>div]:bg-card motion-safe:transition motion-safe:duration-200 motion-safe:starting:translate-y-2 motion-safe:starting:opacity-0`;
 
-/** A floating notice in the shared stack at the top middle (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
+/** A floating notice in the shared stack at the bottom right (full width on phones); success and info are polite, danger is an alert. Render it while it should show. */
 export function Toast({ tone, onClose, autoDismissMs, action, children, wide }: ToastProps) {
   const item = (
     <div className={toastBoxClass(wide)}>

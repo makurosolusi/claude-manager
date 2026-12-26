@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import { ApprovalCard } from "../src/web/components/approval.card.tsx";
 import { settledText } from "../src/web/components/approval.parts.tsx";
+import { QuestionForm } from "../src/web/components/approval.question.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 
 beforeEach(resetSession);
@@ -65,5 +66,16 @@ describe("the approval card in plain words", () => {
   });
   test("nothing on the card takes the focus by itself", () => {
     expect(html(approval()).toLowerCase()).not.toContain("autofocus");
+  });
+});
+
+describe("the question form", () => {
+  const ask = (question: string, multiSelect = false) => ({ question, header: "", multiSelect, options: [{ label: "Yes" }, { label: "No" }] });
+  test("one Send, beside the last free-text field, off while nothing is chosen", () => {
+    const h = renderToStaticMarkup(<QuestionForm questions={[ask("First?", true), ask("Second?")]} busy={false} onSubmit={() => {}} />);
+    expect(h.match(/type="submit"/g)).toHaveLength(1);
+    expect(h.indexOf('type="submit"')).toBeGreaterThan(h.lastIndexOf("<input"));
+    expect(h.indexOf('type="submit"')).toBeLessThan(h.lastIndexOf("</fieldset>"));
+    expect(h.match(/<button[^>]*type="submit"[^>]*>/)![0]).toContain('disabled=""');
   });
 });

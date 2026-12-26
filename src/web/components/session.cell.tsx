@@ -2,9 +2,8 @@ import { LIVE_SAY } from "@/components/live.page.words.ts";
 import { SessionStatusBadge } from "@/components/status.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { fmtProject } from "@/lib/format.ts";
-import { SHORT_ID_LEN } from "@/lib/session.title.ts";
+import { chatName } from "@/lib/plain.names.ts";
 import { sessionStatus } from "@/lib/status.level.ts";
-
 
 interface SessionCellProps {
   id: string;
@@ -17,16 +16,13 @@ interface SessionCellProps {
   now?: number;
 }
 
-/** Session label: title (or "Untitled session" + short id) and dimmed `acme/web`; two lines below sm when `lastTs`/`now` are given. */
+/** Session label: title (or "Untitled chat" and when it was last active; the id stays in the tooltip) and dimmed `acme/web`; two lines below sm when `lastTs`/`now` are given. */
 export function SessionCell({ id, title, projectCwd, href, lastTs, now }: SessionCellProps) {
   const name = title?.trim();
   const label = name ? (
     <span className="text-foreground">{name}</span>
   ) : (
-    <>
-      <span className="text-muted-foreground italic">{LIVE_SAY().untitled}</span>{" "}
-      <span className="font-mono text-xs text-fg-subtle">{id.slice(0, SHORT_ID_LEN)}</span>
-    </>
+    <span className="text-muted-foreground italic">{chatName(null, lastTs)}</span>
   );
   const twoLines = lastTs !== undefined && now !== undefined;
   return (

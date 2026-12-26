@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { LearningStats } from "../src/learn/learn.types.ts";
-import { LearningView, learningLines, learningMeta, NOT_REPORTED } from "../src/web/components/workspace.dock.learning.tsx";
+import { LearningView, learningLines, learningVerdict,learningMeta, NOT_REPORTED } from "../src/web/components/workspace.dock.learning.tsx";
 import { DOCK_CARD_TITLES } from "../src/web/lib/workspace.layout.ts";
 
 // test-only fixture: one fortnight's numbers
@@ -31,6 +31,18 @@ describe("the Learning widget", () => {
     expect(out).toContain("Helpers' claims checked true 92% (was 88%) of 25 reports");
     expect(out).toContain("Memory 61 notes, uses 58% of its startup budget");
     expect(out).toContain("mistake came back after a lesson: 8%");
+  });
+
+  test("one sentence says what the numbers show, and the rows are folded under Details", () => {
+    expect(learningVerdict(stats())).toEqual({ level: "good", title: "Your manager repeated 2 mistakes, 5 before" });
+    expect(learningVerdict(stats({ owner: { repeats: 3, repeatsPrev: 0 } }))).toEqual({ level: "warn", title: "Your manager repeated 3 mistakes, 0 before" });
+    const none = { repeats: 0, repeatsPrev: 0 };
+    expect(learningVerdict(stats({ owner: none }))).toEqual({ level: "good", title: "Helpers' claims checked true: 92%, 88% before" });
+    expect(learningVerdict(stats({ owner: none, workers: { accPrev: null } }))).toEqual({ level: "unknown", title: "Too early to say: nothing to compare yet" });
+    const html = renderToStaticMarkup(createElement(LearningView, { stats: stats() }));
+    expect(html).toContain("<details");
+    expect(html).not.toContain("<details open");
+    expect(html.indexOf("repeated 2 mistakes")).toBeLessThan(html.indexOf("<details"));
   });
 
   test("fewer repeats and more true claims both read as better; the reverse as worse", () => {

@@ -156,7 +156,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     ...row.buttons.map((b) => b.twice ? (
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
     ) : (
-      <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={WRAP} disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
+      <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
         {b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
       </Button>
     )),

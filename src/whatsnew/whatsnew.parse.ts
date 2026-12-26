@@ -39,6 +39,14 @@ export function itemId(text: string): string {
 const tidy = (s: string) => s.replace(/[ \t]+/g, " ").replace(/^[\s,;:.]+/, "").trim();
 const plain = (s: string) => s.replace(/\*\*|__|`/g, "").trim();
 
+/** "Open X" stays on a link that closes the line after a full stop; inside a sentence the link is just the page's name. */
+const pageNames = (text: string): string =>
+  text.replace(JUMP_LINK, (link: string, label: string, href: string, at: number) => {
+    const before = plain(text.slice(0, at).replace(JUMP_LINK, ""));
+    const after = text.slice(at + link.length).replace(JUMP_LINK, "").replace(/[\s.,;:]/g, "");
+    return /[.!?]$/.test(before) && !after ? link : `[${label.replace(/^Open /, "")}](${href})`;
+  });
+
 /**
  * Splits a bullet's text into title and body. A leading bold run is the title when it stands alone (`**Lead.** rest`,
  * `**Lead**, rest`); a bold word inside a sentence (`**⌘K** finds…`) is not. Otherwise the first sentence is the title.
@@ -78,6 +86,7 @@ export function parseItem(raw: string, category: NoteCategory): NoteItem | null 
     if (!image && !/^[a-z]+:/i.test(src) && SAFE_MEDIA.test(name)) image = name;
     return " ";
   });
+  text = pageNames(text);
   const links: NoteItem["links"] = [...text.matchAll(JUMP_LINK)].map((m) => ({ label: plain(m[1]!), href: m[2]! }));
   text = linksKept(text);
   const [first = "", ...rest] = text.split("\n");

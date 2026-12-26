@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 import type { Note, SpokenPassage } from "../../notes/notes.types.ts";
 import { createAutosave, type Autosave, type NotePatch, type SaveState } from "./notes.autosave.ts";
 import { addSpoken, ANY_VERSION, createNote, getNote, isConflict, saveNote, type NoteReply } from "./notes.client.ts";
-import { whyFailed } from "./workspace.files.ts";
+import { FilesError, whyFailed } from "./workspace.files.ts";
 
 const SAY = words({ notStored: "The note is not stored yet." }, { notStored: "Catatan belum tersimpan." });
 
@@ -15,6 +15,10 @@ export interface OpenNote {
   title: string;
   loading: boolean;
   loadError: string | null;
+  /** The load failed because there is no such note. */
+  loadGone?: boolean;
+  /** Reads the note again after a failed load. */
+  retry?: () => void;
   save: SaveState;
   saveError: string | null;
   /** Changes whenever the editor must load `body` again (another version came in); the page keys the editor on it. */
@@ -95,6 +99,9 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
   const [title, setTitle] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [loadGone, setLoadGone] = useState(false);
+  const [tries, setTries] = useState(0);
+  const retry = useCallback(() => setTries((n) => n + 1), []);
   const [save, setSave] = useState<SaveState>("saved");
   const [saveError, setSaveError] = useState<string | null>(null);
   const [rev, setRev] = useState(0);
@@ -116,7 +123,7 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
   useEffect(() => {
     idRef.current = id;
     auto.current = null;
-    setNote(null); setLoadError(null); setSave("saved"); setSaveError(null);
+    setNote(null); setLoadError(null); setLoadGone(false); setSave("saved"); setSaveError(null);
     if (!id && draftProject !== undefined) {
       let alive = true, at = DRAFT_KEY, version = ANY_VERSION;
       const mine = createAutosave(ANY_VERSION, {
@@ -154,10 +161,10 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
       take(r, true);
       const back = takeUnstored(id, r.etag);
       if (back) { const { title, body } = back; setTitle(title); setBody(body); text.current = { title, body }; mine.edit(text.current); }
-    }, (e: unknown) => alive && setLoadError(whyFailed(e))).finally(() => alive && setLoading(false));
+    }, (e: unknown) => { if (alive) { setLoadError(whyFailed(e)); setLoadGone(e instanceof FilesError && e.status === 404); } }).finally(() => alive && setLoading(false));
     // Leaving the note (another note, another page) saves what is pending first, then stops the autosave.
     return () => { alive = false; const words = text.current; if (mine) void leaveNote(mine, () => ({ key: id, ...words, etag: version })); };
-  }, [id, take, draftProject]);
+  }, [id, take, draftProject, tries]);
 
   const edit = useCallback((patch: NotePatch) => {
     if (patch.body !== undefined) setBody(patch.body);
@@ -178,5 +185,5 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
     setNote((cur) => (cur?.id === at ? withSpoken(cur, { at: Date.now(), text }) : cur));
   }, [flush, draftProject]);
 
-  return { note, body, title, loading, loadError, save, saveError, rev, edit, flush, adopt, reload, keepMine, keepSpoken };
+  return { note, body, title, loading, loadError, loadGone, retry, save, saveError, rev, edit, flush, adopt, reload, keepMine, keepSpoken };
 }

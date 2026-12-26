@@ -9,7 +9,7 @@ import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
 import { CLAUDE_NEWEST_UNDO_VERB, CLAUDE_RECHECK_VERB, checkedText, recheckClaude, undoNewestClaude } from "@/lib/claude.version.client.ts";
 import { sayWarning } from "@/lib/host.say.ts";
 import { isClosable } from "@/lib/health.closed.ts";
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
+import { isLoopbackHost } from "@/lib/loopback.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -75,6 +75,8 @@ interface Props {
   handlers: HealthHandlers;
   /** He closes a warning that does not stop the chat; the caller keeps what is closed (health.closed.ts). */
   onClose?: (code: string) => void;
+  /** Over the message box, whose column already sets the edges. */
+  inStack?: boolean;
 }
 
 /** A Claude Code warning's binary, "Last checked" and Re-check: the host reads the version again and the pushed health follows. */
@@ -90,7 +92,7 @@ function ClaudeCheck({ item, readOnly, recheck, onRecheck }: { item: HealthItem;
 }
 
 /** Health warnings under the header (spec §7.5), each with its one primary action. */
-export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props) {
+export function HealthStrip({ health, readOnly, busy, handlers, onClose, inStack }: Props) {
   const [update, setUpdate] = useState<UpdateState>(null);
   const [recheck, setRecheck] = useState(false);
   const onRecheck = () => {
@@ -119,7 +121,7 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props
   if (health.length === 0 && !done) return null;
   const t = SAY();
   return (
-    <ul aria-label={t.region} className="flex flex-col gap-1.5 border-b px-3 py-2 sm:px-4">
+    <ul aria-label={t.region} className={cn("flex flex-col gap-1.5", !inStack && "border-b px-3 py-2 sm:px-4")}>
       {done && (
         <li role="status" className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[done.ok ? "success" : "danger"].badge)}>
           {done.ok ? <CircleCheck aria-hidden className="size-4 shrink-0" /> : <CircleAlert aria-hidden className="size-4 shrink-0" />}
@@ -130,8 +132,9 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props
       {health.map((h) => {
         const s = SEVERITY[h.severity];
         const { text, action } = sayWarning(h);
+        const closable = onClose && isClosable(h);
         return (
-          <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge)}>
+          <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge, closable && "max-sm:relative max-sm:pr-12")}>
             <s.icon aria-hidden className="size-4 shrink-0" />
             <span className={MESSAGE}>{text}</span>
             {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly
@@ -139,8 +142,8 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose }: Props
               : h.primaryAction.verb === CLAUDE_NEWEST_UNDO_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onUndoNewest} className="max-sm:min-h-11">{action}</Button>
               : <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />}
-            {onClose && isClosable(h) && (
-              <Button size="sm" variant="ghost" aria-label={t.dismiss} title={t.dismiss} onClick={() => onClose(h.code)} className="size-8 p-0 max-sm:size-11">
+            {closable && (
+              <Button size="sm" variant="ghost" aria-label={t.dismiss} title={t.dismiss} onClick={() => onClose(h.code)} className="size-8 p-0 max-sm:absolute max-sm:top-0 max-sm:right-0 max-sm:size-11">
                 <X aria-hidden />
               </Button>
             )}

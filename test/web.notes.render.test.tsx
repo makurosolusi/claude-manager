@@ -95,7 +95,7 @@ describe("notes list", () => {
   });
   test("the project shows in All projects only, and Global notes carry no label", () => {
     const n = [meta({ project: "-Users-me-Projects-shop" })];
-    expect(html(createElement(NotesList, { ...listProps, items: n }))).toContain(">Projects-shop<");
+    expect(html(createElement(NotesList, { ...listProps, items: n }))).toContain(">shop<");
     expect(html(createElement(NotesList, { ...listProps, items: n, filter: { ...NO_FILTER, scope: { kind: "project", id: "-Users-me-Projects-shop" } } }))).not.toContain("lucide-folder");
     expect(html(createElement(NotesList, { ...listProps, items }))).not.toContain("lucide-folder");
   });

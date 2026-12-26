@@ -3,6 +3,7 @@ import { ApiWriteError } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { fileInbox, whyFailed, type FileInboxInput } from "@/lib/tasks.client.ts";
 import { CHANNEL_LABEL, excerpt, inboxAge, suggestTitle, titleProblem } from "@/lib/tasks.inbox.ts";
 import type { InboxSuggestion } from "@/lib/tasks.signals.ts";
@@ -99,10 +100,10 @@ export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }
       )}
       {mode === "merge" && (
         <form className="flex min-w-0 flex-wrap gap-2 @2xl:basis-full" onSubmit={(e) => { e.preventDefault(); if (into) void send({ action: "merge", into: Number(into) }); }}>
-          <select aria-label={say.mergeTask} value={into} onChange={(e) => setInto(e.target.value)} className={FIELD}>
+          <Select label={say.mergeTask} className="flex-1" value={into} onChange={(e) => setInto(e.target.value)}>
             <option value="">{say.choose}</option>
             {open.map((t) => <option key={t.id} value={t.id}>{taskRef(t.id)} {t.title}</option>)}
-          </select>
+          </Select>
           <Button type="submit" size="sm" disabled={busy || !into}>{say.doMerge}</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => { setMode(null); setError(null); }}>{say.cancel}</Button>
         </form>

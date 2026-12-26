@@ -4,6 +4,8 @@ import type { DivisionsResponse, DivisionView } from "../src/server/divisions.ty
 import { DeleteForm } from "../src/web/components/division.delete.tsx";
 import { DivisionHeader } from "../src/web/components/division.header.tsx";
 import { DivisionLook } from "../src/web/components/division.look.tsx";
+import { overviewStats, quietSince } from "../src/web/components/division.overview.tsx";
+import type { ManagerRow } from "../src/server/managers.types.ts";
 import { DivisionProjects, projectsNote } from "../src/web/components/division.projects.tsx";
 import { DivisionSettings } from "../src/web/components/division.settings.tsx";
 import { DivisionTeam } from "../src/web/components/division.team.tsx";
@@ -44,6 +46,29 @@ function recordingWrite() {
 const realFetch = globalThis.fetch;
 // sendJson caches the stub's `/api/session`-less reply as the session (no `write` = read-only); drop it so later files in the same process start clean.
 afterEach(() => { globalThis.fetch = realFetch; resetSession(); });
+
+describe("division detail: overview facts", () => {
+  const limits = { warn: 15, max: 30 };
+  const stats = (division: DivisionView, managers: ManagerRow[] | null, working: string[] = []) =>
+    overviewStats({ division, limits, managers, working, tabHref: (t) => t }).map((s) => `${s.label}=${s.value}`);
+  const manager = (at: string, status = "exited") => ({ agent: "frontend-manager", status, lastEventAt: at, createdAt: at }) as unknown as ManagerRow;
+
+  test("zeros are left out; a division with no work has no tiles", () => {
+    expect(stats(base, [])).toEqual([]);
+    expect(stats({ ...base, projects: ["/p"] }, [manager("2026-01-01T00:00:00Z", "working")], ["coder"]))
+      .toEqual(["Working now=1", "Managers running=1", "Projects using it=1"]);
+  });
+  test("the team size is a tile only near its limit; an unreadable managers list still says so", () => {
+    expect(stats({ ...base, roster: Array.from({ length: 16 }, (_, i) => `a${i}`) }, [])).toEqual(["Agents=16"]);
+    expect(stats(base, null)).toEqual(["Managers running=—"]);
+  });
+  test("quiet means no manager event in the last 30 days", () => {
+    const now = Date.parse("2026-12-31T00:00:00Z");
+    expect(quietSince([], now)).toBe(true);
+    expect(quietSince([manager("2026-11-01T00:00:00Z")], now)).toBe(true);
+    expect(quietSince([manager("2026-11-01T00:00:00Z"), manager("2026-12-20T00:00:00Z")], now)).toBe(false);
+  });
+});
 
 describe("division detail: route and tabs", () => {
   test("crumbs lead back to Divisions and the nav item stays active", () => {

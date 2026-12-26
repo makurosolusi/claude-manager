@@ -1,9 +1,15 @@
 import { useState } from "react";
 import type { PageProps } from "@/lib/page.props.ts";
 import { TriangleAlert } from "lucide-react";
-import type { SessionDetailFull } from "../../server/session.detail.types.ts";
+import type { Page, TimelineItem } from "../../server/dashboard.types.ts";
+import type { RequestsResponse, SessionDetailFull } from "../../server/session.detail.types.ts";
+import { hashHref } from "@/lib/hash.route.ts";
+import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { useNow } from "@/lib/now.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
+import { sessionSentence } from "@/lib/session.sentence.ts";
 import { RequestsTable } from "@/components/requests.table.tsx";
-import { SessionHeader, SessionKpis } from "@/components/session.summary.tsx";
+import { SessionHeader, SessionKpis, SessionLine } from "@/components/session.summary.tsx";
 import { SessionAgentsTable } from "@/components/session.agents.table.tsx";
 import { ModelsPanel, RolesPanel, ToolsPanel } from "@/components/session.panels.tsx";
 import { SessionTabs, type SessionTabDef } from "@/components/session.tabs.tsx";
@@ -41,6 +47,25 @@ const tabs = (requests: number, agents: number): SessionTabDef[] => [
   { id: "prompts", label: "Prompts", icon: UI_ICON.prompt },
 ];
 
+/** Prompts read at a time for the sentence; the server takes at most 200. */
+const PROMPT_PAGE = 100;
+
+/** The sentence under the header, from the newest prompts and the newest request; a failed read drops only its part. */
+function SessionSummaryLine({ session, tick }: { session: SessionDetailFull["session"]; tick: number }) {
+  const base = `/api/sessions/${encodeURIComponent(session.id)}`;
+  const first = useApi<Page<TimelineItem>>(`${base}/timeline`, { pageSize: PROMPT_PAGE }, tick);
+  const pages = Math.ceil((first.data?.total ?? 0) / PROMPT_PAGE);
+  // Prompts come oldest first, so a long session needs its last page too.
+  const tail = useApi<Page<TimelineItem>>(pages > 1 ? `${base}/timeline` : null, { page: pages, pageSize: PROMPT_PAGE }, tick);
+  const newest = useApi<RequestsResponse>(`${base}/requests`, { sort: "ts", dir: "desc", pageSize: 1 }, tick);
+  const manager = useManagerRows()?.find((m) => m.id === session.id);
+  const hidePaths = usePrivacy();
+  const now = useNow();
+  const prompts = pages > 1 ? tail.data?.items : first.data?.items;
+  const text = sessionSentence({ prompts, last: newest.data?.items[0], lastTs: session.last_ts, manager, now, hidePaths });
+  return <SessionLine text={text} loading={first.loading || tail.loading || newest.loading} chatHref={manager && hashHref(`/managers/${encodeURIComponent(manager.id)}`)} />;
+}
+
 /** Shell page props plus the session id; uses the id, the data version (live refresh) and the role roster. */
 type Props = PageProps & { id: string };
 
@@ -73,6 +98,7 @@ export function SessionDetailPage({ id, dataVersion, roles, params }: Props) {
   return (
     <div className="flex flex-col gap-6">
       <SessionHeader session={session} models={models} roles={roles} />
+      <SessionSummaryLine session={session} tick={dataVersion + retry} />
       <SessionKpis session={session} compactions={compactions} context={context} />
       <div className="grid items-start gap-4 md:grid-cols-3">
         <ModelsPanel models={models} />

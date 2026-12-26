@@ -18,6 +18,9 @@ export interface FilterChipsProps<T extends string> {
 
 const CHIP = "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs max-sm:min-h-11 max-sm:px-3 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 
+/** The chip's look, on or off: also worn by the multi-choice facet button. */
+export const chipClass = (on: boolean): string => cn(CHIP, on ? SELECTED : "text-muted-foreground hover:bg-surface-hover");
+
 /** Renders nothing when there is nothing to filter: fewer than two chips left. */
 export function FilterChips<T extends string>({ label, options, value, onChange, allValue, className }: FilterChipsProps<T>) {
   const shown = options.filter((o) => o.count === undefined || o.count > 0 || o.value === value);
@@ -26,7 +29,7 @@ export function FilterChips<T extends string>({ label, options, value, onChange,
     <div role="group" aria-label={label} className={cn("flex min-w-0 flex-wrap gap-1", className)}>
       {shown.map((o) => (
         <button key={o.value} type="button" aria-pressed={o.value === value} onClick={() => onChange(o.value === value && allValue !== undefined ? allValue : o.value)}
-          className={cn(CHIP, o.value === value ? SELECTED : "text-muted-foreground hover:bg-surface-hover")}>
+          className={chipClass(o.value === value)}>
           {o.label}
           {o.count !== undefined && <span className="tabular-nums">{fmtInt(o.count)}</span>}
         </button>

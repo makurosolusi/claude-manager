@@ -2,6 +2,8 @@ import { CliError } from "../cli.error.ts";
 import { DEFAULT_CONCURRENT_RUNS } from "../jobs/job.limits.ts";
 import { getRun, listRuns, runningRuns } from "../jobs/job.ledger.ts";
 import { jobNotice } from "../commands/job.format.ts";
+import { callNameOf } from "../web/lib/manager.callname.ts";
+import { managerName } from "../web/lib/plain.names.ts";
 import { changedNothing, passingFailure, RETRY_WAIT_MS } from "../jobs/job.retry.ts";
 import { expireJobs, finishRun, listJobs, pauseJob, recordCheck, skipRun, startRun, takeNotices } from "../jobs/job.store.ts";
 import type { Job } from "../jobs/job.types.ts";
@@ -22,7 +24,7 @@ export interface JobTickDeps extends JobRunnerDeps {
   /** Tells the owner a job failed or paused (the notify command). */
   notify: (text: string) => void;
   /** Tells the owner a manager made or changed a job that starts at once (dashboard notice and Telegram); called before the job's first run. */
-  announce: (title: string, body: string) => void;
+  announce: (title: string, body: string, dash: Pick<ReturnType<typeof jobNotice>, "code" | "message" | "facts" | "href">) => void;
   /** Queues a telegram job's text to the owner's paired Telegram (masked, sent once per `dedupe`); "off" when not paired. */
   ownerText: (text: string, dedupe: string) => "queued" | "duplicate" | "refused" | "off";
   now?: () => Date;
@@ -61,8 +63,9 @@ export async function jobTick(d: JobTickDeps): Promise<void> {
     const now = (d.now ?? (() => new Date()))();
     for (const j of await expireJobs(now)) d.notify(`Job ${j.id} expired`);
     for (const { job, notice } of await takeNotices()) {
-      const { title, body } = jobNotice(job, notice);
-      d.announce(title, body);
+      const maker = d.registry.list().find((m) => `manager:${m.id}` === job.createdBy);
+      const { title, body, ...dash } = jobNotice(job, notice, maker ? callNameOf(maker) : managerName(job.createdBy));
+      d.announce(title, body, dash);
     }
     await sweepRuns(d, now);
     if (d.budgetPaused()) return;

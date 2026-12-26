@@ -4,6 +4,7 @@ import type { RequestDecision, RequestRow, RequestState } from "../../tasks/requ
 import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
+import { FILTERS, type RequestFilter } from "./requests.filter.ts";
 import { DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
 import { dayOf } from "./requests.store.ts";
 import { words } from "../../lang/lang.ts";
@@ -143,6 +144,9 @@ export const REQUEST_WORDS = words(
     until: (date) => `sampai ${date}`, why: (why) => `Alasan: ${why}`, decisions: "Keputusan",
   },
 );
+
+/** The state filter's chips, one per state with its count ("All" has none). */
+export const requestChips = (counts: Record<RequestFilter, number>) => FILTERS.map((f) => ({ value: f, label: REQUEST_WORDS().filters[f], count: f === "all" ? undefined : counts[f] }));
 
 /** "2 Jan" in the page's language. No year: a request is put off a year at most. */
 export const dateText = (ms: number): string => new Date(ms).toLocaleDateString(REQUEST_WORDS().locale, { day: "numeric", month: "short" });

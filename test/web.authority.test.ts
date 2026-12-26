@@ -47,7 +47,7 @@ test("temporary permissions: who, what, until and Revoke; the grant count lives 
   const html = body();
   expect(html).toContain("Temporary permissions");
   expect(html).not.toContain("Active overlays");
-  expect(html).toMatch(/Manager 11111111 let <strong>coder<\/strong> run shell commands until <time dateTime="2999-01-01T00:00:00.000Z"/);
+  expect(html).toMatch(/Manager let <strong>coder<\/strong> run shell commands until <time dateTime="2999-01-01T00:00:00.000Z"/);
   expect(html).toContain("run the build");
   expect(html).toContain(">Revoke</button>");
   expect(html).toMatch(/role="tooltip"[^>]*>Managers granted 3 times · 12 uses today</);
@@ -83,7 +83,7 @@ test("temporary permissions in Indonesian: the helpers and the list follow the l
     expect(timeLeft("2026-12-01T16:00:00.000Z", NOW)).toBe("3 hari 4 jam");
     expect(todayLine({ granted: 1, used: 2 })).toBe("Hari ini manager memberi izin 1 kali · dipakai 2 kali");
     const html = body({ overlays: [overlay, { ...overlay, id: "o2", until: "2000-01-01T00:00:00.000Z" }] });
-    expect(html).toMatch(/Manager 11111111 mengizinkan <strong>coder<\/strong> menjalankan perintah shell sampai <time/);
+    expect(html).toMatch(/Manager mengizinkan <strong>coder<\/strong> menjalankan perintah shell sampai <time/);
     expect(html).toContain("(sisa ");
     expect(html).toContain("(sudah berakhir)");
     expect(html).toContain(">Cabut semua</button>");

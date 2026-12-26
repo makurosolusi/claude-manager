@@ -3,6 +3,8 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { TierSummary } from "../../server/tiers.types.ts";
+import { botName } from "@/lib/bot.persona.ts";
+import { CENTRAL_NAME } from "@/lib/central.ts";
 import { FAMILY_CLASSES, TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
@@ -15,14 +17,14 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     autoTitle: "Moves to the newest model of this family by itself", auto: "Auto · newest", edit: "Edit",
-    agents: (n: number) => plural(n, "agent"), requests: (n: string) => `${n} req`, per30d: "/ 30d",
+    agents: (n: number) => plural(n, "agent"), requests: (n: string) => `${n} requests`, spent: "est.", per30d: "in 30 days",
     use: (model: string) => `Use ${model}`, newer: (model: string) => `Newer: ${model}`,
     cliHint: (tier: string) => `Change with claude-manager tier set ${tier} <model-id>`,
     label: (tier: string) => `${tier} tier`, mainAgent: "Main agent", pinned: (alias: string) => `Pinned to the ${alias} alias: still follows this tier's model`,
   },
   {
     autoTitle: "Pindah sendiri ke model terbaru dari keluarga ini", auto: "Auto · terbaru", edit: "Edit",
-    agents: (n) => `${fmtInt(n)} agent`, requests: (n) => `${n} permintaan`, per30d: "/ 30 hari",
+    agents: (n) => `${fmtInt(n)} agent`, requests: (n) => `${n} permintaan`, spent: "perkiraan", per30d: "dalam 30 hari",
     use: (model) => `Pakai ${model}`, newer: (model) => `Lebih baru: ${model}`,
     cliHint: (tier) => `Ubah dengan claude-manager tier set ${tier} <model-id>`,
     label: (tier) => `Tier ${tier}`, mainAgent: "Agent utama", pinned: (alias) => `Dipatok ke alias ${alias}: tetap mengikuti model tier ini`,
@@ -32,6 +34,9 @@ const SAY = words(
 const MAX_CHIPS = 8;
 const MAX_CHIPS_NARROW = 4;
 const FOCUS = "focus-ring-inset";
+
+/** The name an agent goes by on the Models page; Central is a proper name. */
+export const properName = (agent: string, otherwise: string): string => (agent === CENTRAL_NAME.toLowerCase() ? CENTRAL_NAME : otherwise);
 
 interface Props {
   tier: Tier;
@@ -81,7 +86,7 @@ export function TierCard({ tier, summary, agents, price, newer: hinted, write, e
         <span className="text-xs text-muted-foreground tabular-nums">
           {t.agents(agents.length)}
           {summary ? (
-            <> · {t.requests(fmtInt(summary.requests_30d))} · <CostCell usd={summary.cost_30d} unpriced={summary.unpriced_30d} /> {t.per30d}</>
+            <> · {t.requests(fmtInt(summary.requests_30d))} · {t.spent} <CostCell usd={summary.cost_30d} unpriced={summary.unpriced_30d} /> {t.per30d}</>
           ) : ` · ${t.requests("—")} · —`}
         </span>
         {newer && (write ? (
@@ -94,10 +99,10 @@ export function TierCard({ tier, summary, agents, price, newer: hinted, write, e
       </div>
       <ul className="flex flex-wrap gap-1.5">
         {agents.slice(0, MAX_CHIPS).map((a, i) => (
-          <li key={a.name} className={cn("flex items-center gap-1", a.status === "disabled" && "opacity-60", i >= MAX_CHIPS_NARROW && "max-sm:hidden")}>
+          <li key={a.name} className={cn("flex items-center gap-1 whitespace-nowrap",a.status === "disabled" && "opacity-60", i >= MAX_CHIPS_NARROW && "max-sm:hidden")}>
             {a.main_agent && <UI_ICON.crown aria-label={t.mainAgent} className="size-3.5 shrink-0" />}
-            <a href={`#/agents/${encodeURIComponent(a.name)}`} className={cn("rounded-sm max-sm:inline-flex max-sm:min-h-11 max-sm:items-center", FOCUS)}><span className="inline-flex items-center gap-1.5"><AgentAvatar role={a.name} size={20} decorative /><span className="text-xs">{a.name}</span></span></a>
-            {a.pin && <span title={t.pinned(a.pin)} className="rounded-sm border border-border px-1 text-xs text-muted-foreground">Pin</span>}
+            <a href={`#/agents/${encodeURIComponent(a.name)}`} className={cn("inline-flex items-center rounded-sm max-sm:min-h-11", FOCUS)}><span className="inline-flex items-center gap-1.5"><AgentAvatar role={a.name} size={20} decorative /><span className="text-xs" title={a.name}>{properName(a.name, botName(a.name, a.kind))}</span></span></a>
+            {a.pin && <span title={t.pinned(a.pin)} className="shrink-0 rounded-sm border border-border px-1 text-xs text-muted-foreground">Pin</span>}
           </li>
         ))}
         {extra(MAX_CHIPS_NARROW) > 0 && <li className="text-xs text-muted-foreground sm:hidden">+{extra(MAX_CHIPS_NARROW)}</li>}

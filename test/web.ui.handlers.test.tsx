@@ -1,6 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PageTabs, tabStep } from "../src/web/components/page.header.tsx";
 import { Toast, TOASTER_ID } from "../src/web/components/toaster.tsx";
 import { botIcon, botName, managerPersona } from "../src/web/lib/bot.persona.ts";
 import { useUrlPref } from "../src/web/lib/use.layout.pref.ts";
@@ -11,31 +10,6 @@ import { useUrlPref } from "../src/web/lib/use.layout.pref.ts";
 const g = globalThis as Record<string, unknown>;
 const saved = { document: g.document, history: g.history, location: g.location, localStorage: g.localStorage };
 afterEach(() => { for (const [k, v] of Object.entries(saved)) { if (v === undefined) delete g[k]; else g[k] = v; } });
-
-describe("PageTabs keys", () => {
-  const tabs = [{ id: "a", label: "A" }, { id: "b", label: "B" }, { id: "c", label: "C" }] as const;
-  function press(value: string, key: string) {
-    const changed: string[] = [];
-    const focused: string[] = [];
-    g.document = { getElementById: (id: string) => ({ focus: () => focused.push(id) }) };
-    let prevented = false;
-    const row = PageTabs({ tabs, value, onChange: (id) => changed.push(id), label: "Views", idBase: "v" })!;
-    (row.props as { onKeyDown: (e: unknown) => void }).onKeyDown({ key, preventDefault: () => { prevented = true; } });
-    return { changed, focused, prevented };
-  }
-  test("arrows wrap, Home and End jump; the new tab is selected and focused", () => {
-    expect(press("a", "ArrowRight")).toEqual({ changed: ["b"], focused: ["v-tab-b"], prevented: true });
-    expect(press("c", "ArrowRight").changed).toEqual(["a"]);
-    expect(press("a", "ArrowLeft").changed).toEqual(["c"]);
-    expect(press("b", "Home").changed).toEqual(["a"]);
-    expect(press("a", "End")).toMatchObject({ changed: ["c"], focused: ["v-tab-c"] });
-  });
-  test("other keys are left alone; no tabs renders nothing", () => {
-    expect(press("a", "Enter")).toEqual({ changed: [], focused: [], prevented: false });
-    expect(tabStep("ArrowRight", 0, 0)).toBe(-1);
-    expect(PageTabs({ tabs: [], value: "a", onChange: () => {}, label: "None", idBase: "n" })).toBeNull();
-  });
-});
 
 describe("Toast portal", () => {
   test("every toast lands in one polite region at the end of body, created once", () => {

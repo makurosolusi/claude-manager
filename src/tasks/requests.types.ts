@@ -10,7 +10,8 @@ export interface ProjectPlace { root: string; name: string } // root is masked b
 export interface RequestRow {
   key: string; // "T:12", or "M:34" when unfiled
   id: number|null; managerId: string|null; chatOpen: boolean;
-  title: string; label: string|null; state: RequestState; status: TaskStatus|null;
+  project?: string; // the task's project key; absent for an unfiled message and from an older host
+  title: string;label: string|null; state: RequestState; status: TaskStatus|null;
   askedAt: number; updatedAt: number; closedAt: number|null;
   movedAt?: number; // at least askedAt: his message, a run, a status change or a decision; absent from an older host
   priority?: TaskPriority; // filed only

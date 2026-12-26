@@ -1,6 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
+import { words } from "../../lang/lang.ts";
 
 /** Auto-dismiss delay per tone; danger/warning/info stay until closed. */
 export const NOTICE_AUTO_DISMISS_MS = { success: 8000 } as const;
@@ -35,17 +36,23 @@ export function pausableTimer(ms: number, onDone: () => void, now: () => number 
 interface Props {
   tone: "success" | "danger" | "warning" | "info";
   children: ReactNode;
-  onClose: () => void;
+  /** Omitted: the notice can't be closed here. */
+  onClose?: () => void;
   /** Override the tone default; 0 disables auto-dismiss. */
   autoDismissMs?: number;
+  /** The one thing to do about it: a link (`href`) or a button (`onClick`). */
+  action?: { label: string; href?: string; onClick?: () => void };
 }
 
+const SAY = words({ dismiss: "Dismiss notice" }, { dismiss: "Tutup pemberitahuan" });
+const ACTION = "shrink-0 self-center rounded-sm font-medium underline underline-offset-2 outline-hidden hover:opacity-70 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:-my-2 max-sm:inline-flex max-sm:min-h-11 max-sm:items-center";
+
 /** Inline notice bar; success/info are polite status, danger is an alert. The auto-dismiss pauses while hovered or focused. */
-export function NoticeBar({ tone, children, onClose, autoDismissMs }: Props) {
-  const ms = autoDismissMs ?? (tone === "success" ? NOTICE_AUTO_DISMISS_MS.success : 0);
+export function NoticeBar({ tone, children, onClose, autoDismissMs, action }: Props) {
+  const ms = onClose ? (autoDismissMs ?? (tone === "success" ? NOTICE_AUTO_DISMISS_MS.success : 0)) : 0;
   const timer = useRef<PausableTimer | null>(null);
   useEffect(() => {
-    if (!ms) return;
+    if (!ms || !onClose) return;
     const t = pausableTimer(ms, onClose);
     timer.current = t;
     return () => { t.cancel(); timer.current = null; };
@@ -69,14 +76,17 @@ export function NoticeBar({ tone, children, onClose, autoDismissMs }: Props) {
       className={`flex items-start gap-3 rounded-md border px-3 py-2 text-sm ${TONE_CLASSES[tone].badge}`}
     >
       <div className="min-w-0 flex-1">{children}</div>
-      <button
+      {action && (action.href
+        ? <a href={action.href} onClick={action.onClick} className={ACTION}>{action.label}</a>
+        : <button type="button" onClick={action.onClick} className={ACTION}>{action.label}</button>)}
+      {onClose && <button
         type="button"
-        aria-label="Dismiss notice"
+        aria-label={SAY().dismiss}
         onClick={onClose}
         className="flex shrink-0 items-center justify-center rounded-sm p-0.5 outline-hidden hover:opacity-70 max-sm:-my-2 max-sm:-mr-2 max-sm:min-h-11 max-sm:min-w-11 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring"
       >
         <X aria-hidden className="size-4" />
-      </button>
+      </button>}
     </div>
   );
 }

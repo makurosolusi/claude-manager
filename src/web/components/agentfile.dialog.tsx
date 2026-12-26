@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
-import { AgentFileBody } from "@/components/agentfile.body.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { pickableDivisions } from "@/components/division.choice.tsx";
 import { toFailure } from "@/lib/agent.write.ts";
@@ -11,6 +11,9 @@ import {
 } from "@/lib/agentfile.plan.ts";
 import { getJson } from "@/lib/api.client.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
+
+// Shown only once a file is offered: downloaded right after first paint (lazy.page.tsx).
+const AgentFileBody = lazyPage("AgentFileBody", () => import("@/components/agentfile.body.tsx").then((m) => m.AgentFileBody), { quiet: true });
 
 type View =
   | { phase: "loading" }

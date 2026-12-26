@@ -6,7 +6,6 @@ import type { DivisionView, DivisionsResponse } from "../src/server/divisions.ty
 import { ContinueCell, type Outside } from "../src/web/components/live.outside.tsx";
 import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
 import { managerFace, projectOf, sharedTeams, TEAMS_SHARE_MS } from "../src/web/components/managers.persona.ts";
-import { takeRefocus, ViewSwitch } from "../src/web/components/managers.switch.tsx";
 import { managerProfileTeam } from "../src/web/pages/agent-detail.page.tsx";
 import { ApiRequestError } from "../src/web/lib/api.client.ts";
 import { polledTerminals } from "../src/web/lib/home.workers.ts";
@@ -53,23 +52,6 @@ describe("row actions", () => {
     const reload = noop;
     const render = hookHarness(() => useRowActions(reload));
     expect(render().clear).toBe(render().clear);
-  });
-});
-
-describe("Managers ↔ Live tabs", () => {
-  test("the tab picked is focused again once, after the route changed", () => {
-    const g = globalThis as Record<string, unknown>;
-    const had = "location" in g;
-    const saved = g.location;
-    g.location = { hash: "" };
-    try {
-      const row = hookHarness(() => ViewSwitch({ active: "managers" }))() as React.ReactElement<{ onChange: (id: string) => void }>;
-      // ViewSwitch renders PageTabs; its onChange is the switch.
-      row.props.onChange("live");
-      expect((g.location as { hash: string }).hash).toBe("#/live");
-      expect(takeRefocus("live")).toBe("live");
-      expect(takeRefocus("live")).toBeNull();
-    } finally { if (had) g.location = saved; else delete g.location; } // an own `location: undefined` would leak into later files
   });
 });
 

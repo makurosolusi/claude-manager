@@ -1,0 +1,1 @@
+The daily pages say what is true: an older time shows its day, a task you hand over reads "Given to", Try again reloads what failed, and privacy mode also hides folders in a blocked task's reason. [Open Tasks](#/tasks)

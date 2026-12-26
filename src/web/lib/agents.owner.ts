@@ -89,6 +89,14 @@ export function openTab(params: URLSearchParams, rows: AgentRow[], state: TableS
   return AGENT_TABS.find((t) => t.id !== "usage" && hits.has(t.id))?.id ?? "team";
 }
 
+const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+
+/** How the team stands: its size, how many worked in the last 7 days, and who cost the most in the usage window (if anyone cost anything). */
+export function teamFacts(rows: readonly AgentRow[], now: number) {
+  const top = rows.reduce<AgentRow | undefined>((best, r) => (r.usage.cost_usd > (best?.usage.cost_usd ?? 0) ? r : best), undefined);
+  return { total: rows.length, week: rows.filter((r) => r.usage.last_ts && now - Date.parse(r.usage.last_ts) < WEEK_MS).length, top };
+}
+
 /** Count, requests and cost of one tab's agents; tabs are never added together. */
 export const tabTotals = (rows: readonly AgentRow[]) => ({
   count: rows.length,
