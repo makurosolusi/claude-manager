@@ -77,6 +77,13 @@ A missing name is said in words ("a manager that is gone", "Untitled chat", "Sch
 - **Empty states** say "No X yet." and give a next step: "No managers yet. Start one to delegate work." plus a button when the user can act. In read-only mode, say what is missing and drop the button. Reference: `EmptyManagers`.
 - **Destructive actions** sit apart from the others (own row or far end), use the destructive style (section 5) and never share a row with the primary action.
 - Group by task, not by data model. Put the most common thing first.
+- **Judge, don't list.** A page that shows a state opens with one sentence that judges it ("Within today's limit, $0.64 of $15.00"), then what is worth doing with the button that does it, then the details. No sentence when there is nothing to judge.
+- **Colour only what needs attention.** A good or normal value is neutral.
+- **A row is one sentence and one button.** What it is, how it stands, the one next step; the rest sits in "⋯". Repeated events fold into one row with a count.
+- **Zeros and blanks don't get a box.** Leave out a tile, section or row that holds nothing, or name the empty ones together in one line.
+- **Numbers lead somewhere.** A tile that counts things filters or opens those things.
+- **Open where the user left off** (last project, last note, last chat), and say so in the address.
+- **One left edge.** Title, tabs and content start at the same x; a page may have a maximum width but is not centred.
 - Keep page state in the URL hash, as the dashboard already does, so a reload or shared link restores the view.
 
 ## 4. Confirm vs undo
@@ -133,6 +140,12 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 | Empty state | `EmptyState` | What is missing and the next step |
 | Skeleton | `ui/skeleton.tsx` | Placeholder in the shape of the content |
 | Fold | `ui/fold.tsx` | Disclosure with a chevron and `aria-expanded` |
+| Row of facts | `StatStrip` (`kpi.card.tsx`) | One bordered strip, not separate cards; `empty` replaces it when every number is zero |
+| Page verdict | `VerdictLine` (`verdict.line.tsx`) | Icon, one sentence, at most one action |
+| Suggestion | `AdviceRow` (`advice.row.tsx`) | What, why, what it gains, one button, the rest in "⋯" |
+| Row with one sentence | `SmartRow` (`smart.row.tsx`) | Name, sentence, actions; wraps on phones |
+| Several agents in little room | `FaceStack` (`face.stack.tsx`) | Faces with a solid ring and "+N"; the names are its label |
+| Selected state | `SELECTED*` (`lib/selected.style.ts`) | One blue tint for segments, chips, cards and toggles |
 
 **Colour meaning** (use tone tokens, not raw colours):
 - Red: deny or danger. Amber: ask or attention. Green: allow or ok. Muted: default or unset.
