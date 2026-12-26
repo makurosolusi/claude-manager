@@ -99,6 +99,9 @@ export function useChatPlace(chatId: string, scroll: Scroll, o: { ready: boolean
         }
         if (live && onPage(place)) restore(place);
       }
+      if (!live) return;
+      // Done once: the effects run again when a hidden page is shown, and that must not bring back the place it was opened at.
+      kept.current!.held = true;
       keeps = true;
     })();
     return () => { live = false; box.removeEventListener("scroll", onScroll); write(); };

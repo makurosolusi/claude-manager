@@ -62,6 +62,8 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   }, [m.id, focus?.id]);
   // The host's "Host restarted" line in the words of the strip; the same view object while there is none.
   const view = useMemo(() => (chat.messages.some(isRestartLine) ? { ...s.view, chat: { ...chat, messages: chat.messages.map((x) => (isRestartLine(x) ? { ...x, text: restartWords(x.text) } : x)) } } : s.view), [s.view, lang]);
+  // A new list when `checking` changes: the thread redraws its kept rows by the list, and their cards must know.
+  const sys = useMemo(() => ({ approvals: [...s.approvals], deviceNames, readOnly, checking: d.catching.checking }), [s.approvals, deviceNames, readOnly, d.catching.checking]);
   const after = (
     <>
       {stoppedAsleep(m, chat.messages, act.earlier.items) && <StoppedLine by="owner" />}
@@ -84,10 +86,10 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
             {f.empty ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
               <ChatThread
                 chatId={readOnly ? undefined : m.id} view={view} topics={d.board.board?.topics} only={focus?.id} restarts={restarts} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
-                crew={f.crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
+                crew={f.crew} sys={sys} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
                 pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
                 onRetryPending={f.canSend ? (key) => { setStopped(false); dropCarried(m.id, out.pending.find((p) => p.key === key)?.text); out.retry(key); } : undefined}
-                onRetry={f.canSend ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill}
+                onRetry={f.canSend && d.catching.checking !== "stale" ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill} // his question may still be running
               />
             )}
             <GoesOnIn to={m.continuedIn} hidePaths={hidePaths} />

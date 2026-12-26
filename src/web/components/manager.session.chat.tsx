@@ -23,11 +23,12 @@ const SAY = words({ readOnly: "Read-only dashboard. Continue this manager from t
 /** The conversation: chat with inline cards and the composer, or the terminal; pending cards pinned below either. */
 export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: Fill | undefined; onPrompt: (text: string) => void }) {
   const { manager: m, view, actions: a } = p;
-  const scroll = useStickToEnd(view.chat.messages.length);
+  const own = useStickToEnd(view.chat.messages.length);
+  const scroll = p.scroll ?? own;
   const sending = p.pending.some((x) => !x.error && !(x.uuid && view.chat.messages.some((msg) => msg.id === x.uuid)));
   // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
   const inChat = approvalIdsInChat(view.chat.messages.map((x) => x.text));
-  const cards = { approvals: p.approvals.filter((x) => !inChat.has(x.id)), requests: p.requests, deviceNames: p.deviceNames, readOnly: p.readOnly };
+  const cards = { approvals: p.approvals.filter((x) => !inChat.has(x.id)), requests: p.requests, deviceNames: p.deviceNames, readOnly: p.readOnly, checking: p.checking };
   const after: ReactNode = <AnsweredCards {...cards} />;
   const restarts = systemRows(m, crashMaxOf(m), view.chat.messages.flatMap((x) => (x.system ? [x.system] : [])));
   const terminal = m.mode === "terminal";
@@ -39,7 +40,7 @@ export function SessionChat({ p, fill, onPrompt }: { p: SessionViewProps; fill: 
       ) : (
         <ScrollPane scroll={scroll} className="overscroll-contain">
           <div className={`${CHAT_COLUMN} py-4`}>
-            <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} restarts={restarts} hasTranscript={m.transcriptPath !== null} readOnly={p.readOnly} onPrompt={onPrompt} sys={{ approvals: p.approvals, deviceNames: p.deviceNames, readOnly: p.readOnly }} />
+            <MessageList view={view} earlier={p.earlier} onLoadEarlier={a.loadEarlier} pending={p.pending} onDismissPending={a.dismissPending} after={after} restarts={restarts} hasTranscript={m.transcriptPath !== null} readOnly={p.readOnly} onPrompt={onPrompt} sys={{ approvals: p.approvals, deviceNames: p.deviceNames, readOnly: p.readOnly, checking: p.checking }} />
           </div>
         </ScrollPane>
       )}

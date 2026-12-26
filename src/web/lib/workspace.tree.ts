@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
+import { useKeyEffect } from "./key.effect.use.ts";
 import { listDir, whyFailed, type TreeItem } from "./workspace.files.ts";
 
 /** One loaded folder: its entries so far, the cursor for more, and whether a load is running or failed. */
@@ -73,7 +74,7 @@ export function useTreeState(root: string, ignored: ReadonlySet<string> = DEFAUL
     );
   }, [root]);
 
-  useEffect(() => {
+  useKeyEffect(() => {
     inflight.current.clear();
     setDirs({});
     setOpen(new Set());

@@ -226,8 +226,11 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
     el.style.height = `${Math.min(el.scrollHeight, MAX_HEIGHT_PX)}px`;
   }, [text, live]);
   useEffect(() => onDraft?.(text), [text]);
+  // Effects run again when a hidden page shows: a fill already applied must not overwrite what he typed since.
+  const filled = useRef<number>(undefined);
   useEffect(() => {
-    if (!fill) return;
+    if (!fill || fill.n === filled.current) return;
+    filled.current = fill.n;
     setText((cur) => withFill(cur, fill));
     // After the frame: a popover that filled the box hands focus back to its trigger as it closes.
     requestAnimationFrame(() => { const el = ref.current; if (!el) return; el.focus(); el.setSelectionRange(el.value.length, el.value.length); });

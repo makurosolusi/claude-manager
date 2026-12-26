@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
+import { useKeyEffect } from "@/lib/key.effect.use.ts";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { LazyChatDetails } from "@/components/workspace.chat.details.lazy.ts";
 import { handOver } from "@/components/workspace.next.chat.tsx";
@@ -173,10 +174,10 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const writable = !!live && !readOnly;
   // Header rename/delete: a failure shows above the chat, as the rail shows its own.
   const [headerFailure, setHeaderFailure] = useState<string | null>(null);
-  useEffect(() => setHeaderFailure(null), [chat]);
+  useKeyEffect(() => setHeaderFailure(null), [chat]);
   // Chat details, for the chat it was opened on only.
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
-  useEffect(() => setDetailsOf(null), [chat]);
+  useKeyEffect(() => setDetailsOf(null), [chat]);
   const headerAct = (what: string, run: () => Promise<unknown>, then: () => void) => {
     setHeaderFailure(null);
     run().then(then, (e: unknown) => setHeaderFailure(SAY().couldnt(what, whyOf(e))));

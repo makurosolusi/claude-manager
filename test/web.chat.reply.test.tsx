@@ -165,9 +165,9 @@ describe("retrying a failed message in the chat", () => {
       const retried: (ReplyRef | null)[] = [];
       const failed = { key: "p1", text: `${replyBlock(ref)}ship it`, error: "offline" };
       const data = {
-        s: { view: view() }, act: { earlier, actions: {} }, scroll: { ref: { current: null }, atBottom: true, jump: noop, follow: noop },
+        s: { view: view(), approvals: [] }, act: { earlier, actions: {} }, scroll: { ref: { current: null }, atBottom: true, jump: noop, follow: noop },
         out: { pending: [failed], retry: () => retried.push(getReply("c1")), dismiss: noop }, locator: { clearNote: noop }, board: {},
-        paths: {}, standing: false,readOnly: false, deviceNames: {}, hidePaths: false, setFill: noop, setStopped: noop,
+        paths: {}, standing: false,readOnly: false, deviceNames: {}, hidePaths: false, setFill: noop, setStopped: noop, catching: {},
       };
       const facts = { startup: null, empty: false, central: false, turnRuns: false, cards: { approvals: [], requests: [] }, canSend: true };
       flushSync(() => root.render(<ActiveBody manager={{ id: "c1", transcriptPath: null, restarts: [] } as never} data={data as never} facts={facts as never} over={null} />));

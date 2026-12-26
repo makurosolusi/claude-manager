@@ -3,6 +3,7 @@ import type { DivisionChoices } from "../../server/managers.types.ts";
 import { getDivisionChoices, whyOf } from "./managers.client.ts";
 import { migrateSavedAgents, newChatAgent } from "./workspace.agent.ts";
 import { readLastAgent, rememberAgent, type AgentKey } from "./workspace.model.ts";
+import { useKeyEffect } from "./key.effect.use.ts";
 
 type Choices = DivisionChoices & { unverified?: true };
 
@@ -15,7 +16,7 @@ export function useNewChatAgent(rootId: string | undefined, param: string | null
   const [choices, setChoices] = useState<{ root: string | undefined; value: Choices }>();
   // A pick made on this screen: it replaces the link's agent until the link changes (localStorage holds it across visits).
   const [picked, setPicked] = useState<{ root: string; key: AgentKey }>();
-  useEffect(() => setPicked(undefined), [param]);
+  useKeyEffect(() => setPicked(undefined), [param]);
   useEffect(() => {
     let alive = true;
     getDivisionChoices(rootId).then(

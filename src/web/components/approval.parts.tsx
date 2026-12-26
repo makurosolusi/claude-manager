@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Check, Lock, ShieldBan, SquareTerminal } from "lucide-react";
 import type { Approval } from "../../host/approvals.ts";
 import { words } from "../../lang/lang.ts";
+import { GONE_BY } from "@/components/manager.session.model.tsx";
 import { denialKind, denialText } from "../../policy/policy.denial.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -22,7 +23,7 @@ export const GONE_TEXT = "approval-gone";
 
 const SAY = words(
   {
-    gone: "No longer waiting (answered elsewhere or expired)", readOnly: "Read-only: answer from the terminal with",
+    checking: "Checking if this still needs you…", gone:"No longer waiting (answered elsewhere or expired)", readOnly: "Read-only: answer from the terminal with",
     answeredFrom: (allowed: boolean, who: string) => `${allowed ? "Allowed" : "Denied"} from ${who}`,
     verdict: (allowed: boolean) => (allowed ? "Allowed" : "Denied"),
     planReady: "Plan ready —", review: "review the plan above", inChat: "in the chat",
@@ -31,7 +32,7 @@ const SAY = words(
     changed: "Not allowed: the project or file changed while this waited, so nothing ran", expired: "Not allowed: this request had already expired, so nothing ran",
   },
   {
-    gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
+    checking: "Memeriksa apakah masih menunggu Anda…", gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
     answeredFrom: (allowed, who) => `${allowed ? "Diizinkan" : "Ditolak"} dari ${who}`,
     verdict: (allowed) => (allowed ? "Diizinkan" : "Ditolak"),
     planReady: "Rencana siap —", review: "tinjau rencana di atas", inChat: "di chat",
@@ -43,6 +44,10 @@ const SAY = words(
     changed: "Tidak diizinkan: proyek atau filenya berubah selama menunggu, jadi tidak ada yang dijalankan", expired: "Tidak diizinkan: permintaan ini sudah kedaluwarsa, jadi tidak ada yang dijalankan",
   },
 );
+/** The chat was not read since it was shown or linked: an open card is not to be pressed. `stale`: for long enough to say so. */
+export type Checking = "quiet" | "stale";
+export const CheckingLine = () => <p role="status" className="text-xs text-muted-foreground">{SAY().checking}</p>;
+
 /** Button class shared by the cards: full-width tap targets at phone width. */
 export const BTN = "max-sm:min-h-11 max-sm:flex-1";
 
@@ -63,6 +68,7 @@ export const voidedText = (a: Pick<Approval, "voided" | "by">): string | null =>
 export const settledText = (a: Pick<Approval, "status" | "by" | "voided">, names: Record<string, string>): string => {
   const ended = voidedText(a) ?? endedByItself(a.by);
   if (ended) return ended;
+  if (a.by === GONE_BY) return SAY().gone;
   const allowed = a.status === "allowed";
   const manager = decidedByManager(a.by, names);
   return manager ? `${SAY().verdict(allowed)} · ${manager}` : SAY().answeredFrom(allowed, whoAnswered(a.by, names));
