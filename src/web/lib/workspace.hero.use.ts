@@ -3,6 +3,7 @@ import type { Page, RoleRow } from "../../server/dashboard.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { getJson, rereading } from "./api.client.ts";
+import { heldKey, hold, peek } from "./api.store.ts";
 import { useRetriedApi } from "./workspace.agent.use.ts";
 import { listManagers, whyOf } from "./managers.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
@@ -45,16 +46,19 @@ export async function busyAgents(d: { list: typeof listManagers; workers: typeof
 /** `waits`: the teams are those from before a reload, not read again yet: no chat starts with one of them. */
 export interface HeroData { snap?: DivisionsResponse; waits: boolean; busy: ReadonlySet<string>; roles: RoleRow[] }
 
+/** Who was busy at the last read, held over a page change only: no rule in view.tab.allow.ts lets it outlive a reload. */
+const BUSY = "busy";
+
 /** The divisions snapshot, kept over a reload, then who is busy and today's spend per role, polled while the page is visible. */
 export function useHeroData(): HeroData {
   const teams = useRetriedApi<DivisionsResponse>("/api/divisions");
-  const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
+  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set(peek(heldKey(BUSY))?.data as string[] | undefined));
   const [roles, setRoles] = useState<RoleRow[]>([]);
   useEffect(() => { if (teams.error) console.warn(`teams unavailable: ${whyOf(teams.error)}`); }, [teams.error]);
   useEffect(() => {
     let alive = true;
     const live = () => Promise.all([
-      busyAgents().then((b) => alive && setBusy(b), (e: unknown) => console.warn(`busy bots unavailable: ${whyOf(e)}`)),
+      busyAgents().then((b) => { hold(BUSY, [...b]); if (alive) setBusy(b); }, (e: unknown) => console.warn(`busy bots unavailable: ${whyOf(e)}`)),
       getJson<Page<RoleRow>>("/api/roles", { since: startOfDay(new Date()), page: 1, pageSize: ROLES_PAGE })
         .then((r) => alive && setRoles(r.items), (e: unknown) => console.warn(`today's team spend unavailable: ${whyOf(e)}`)),
     ]);
