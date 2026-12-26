@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { TriangleAlert } from "lucide-react";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import type { ApiState } from "@/lib/api.client.ts";
@@ -51,15 +52,21 @@ export function ClaudeNotice({ notice, onClose, onReload }: { notice: { tone: "s
   );
 }
 
+/** A failed load: icon, what went wrong and Retry. */
+export function LoadFailed({ message, onRetry, busy }: { message: string; onRetry?: () => void; busy?: boolean }) {
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">
+      <TriangleAlert aria-hidden className="size-4 shrink-0" />
+      <span className="min-w-0 flex-1 break-words">{message}</span>
+      {onRetry && <Button size="xs" variant="outline" disabled={busy} onClick={onRetry} className={TAP}>{SAY().retry}</Button>}
+    </div>
+  );
+}
+
 /** Loading and failure states of one tab's fetch; renders `children(data)` once data is there. */
 export function Async<T>({ state, what, reload, children }: { state: ApiState<T>; what: string; reload: () => void; children: (data: T) => ReactNode }) {
   if (state.error && state.data === undefined) {
-    return (
-      <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
-        {SAY().failed(what, state.error.message)}
-        <Button size="xs" variant="outline" onClick={reload} className={TAP}>{SAY().retry}</Button>
-      </p>
-    );
+    return <LoadFailed message={SAY().failed(what, state.error.message)} onRetry={reload} />;
   }
   if (state.data === undefined) return <p role="status" className="py-4 text-sm text-muted-foreground">{SAY().loading}</p>;
   return <>{children(state.data)}</>;

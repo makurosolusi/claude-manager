@@ -5,7 +5,7 @@ import { ClaudeList, type ClaudeListItem } from "@/components/claude.list.tsx";
 import { ClaudeListToolbar } from "@/components/claude.list.toolbar.tsx";
 import { BrowseMarketplaces } from "@/components/claude.marketplaces.tsx";
 import { builtinTitle, groupByMarket, isBuiltin, isSelected, pluginItem, splitId, type Act, type PluginActionName } from "@/components/claude.plugins.row.tsx";
-import { Async, ClaudeNotice, Empty, TAP } from "@/components/claude.ui.tsx";
+import { Async, ClaudeNotice, Empty, LoadFailed, TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { pluginAction, refreshPlugins, updateMarketplace, useClaude, useClaudeWrite, type PluginAction } from "@/lib/claude.api.ts";
 import { matchesQuery } from "@/lib/claude.params.ts";
@@ -21,6 +21,8 @@ type PluginsData = PluginsView & { message?: string; busy?: { action: BusyAction
 interface PanelProps {
   view: PluginsData; project?: string; readOnly: boolean; pending: string | null; q?: string; onAction: Act;
   onAskUninstall: (id: string, scope: string, projectPath: string | null) => void; onUpdateMarketplace?: (name: string) => void;
+  /** Lists the plugins again after the CLI failed to. */
+  onRetry?: () => void;
 }
 
 /** Built-in plugins folded into one quiet "N built-in plugins" line; open it to see or switch them. Nothing when there are none. */
@@ -39,9 +41,10 @@ export function BuiltinPlugins({ rows, items }: { rows: PluginsView["installed"]
 }
 
 /** Installed plugins grouped by marketplace, then the collapsed browse section. Hook-free; the tab owns state and the toolbar. */
-export function PluginsPanel({ view, project, readOnly, pending, q = "", onAction, onAskUninstall, onUpdateMarketplace = () => {} }: PanelProps) {
+export function PluginsPanel({ view, project, readOnly, pending, q = "", onAction, onAskUninstall, onUpdateMarketplace = () => {}, onRetry }: PanelProps) {
   const t = PLUGIN_SAY();
-  if (view.cli !== "ok") return <Empty>{view.cli === "missing" ? t.cliMissing : couldnt(t.listPlugins, view.message ?? t.cliError)}</Empty>;
+  if (view.cli === "missing") return <Empty>{t.cliMissing}</Empty>;
+  if (view.cli !== "ok") return <LoadFailed message={couldnt(t.listPlugins, view.message ?? t.cliError)} onRetry={onRetry} busy={pending !== null} />;
   const running = view.busy ?? null;
   const locked = pending !== null || running !== null;
   // Project/local rows of other projects stay hidden while a project is selected; under "All projects" they show read-only.
@@ -82,17 +85,18 @@ export function PluginsTab({ project, readOnly, q = "" }: { project: string | un
     void w.run(`${action}:${id}`, async () => (await pluginAction(project, body)).message);
   };
   const t = PLUGIN_SAY();
+  const refresh = () => void w.run("refresh", async () => { await refreshPlugins(project); });
   return (
     <div className="flex flex-col gap-3">
       <ClaudeNotice notice={w.notice} onClose={w.clear} onReload={reload} />
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <ClaudeListToolbar tab="plugins" project={project} q={q} placeholder={t.search} />
-        <Button size="xs" variant="outline" disabled={w.pending !== null} onClick={() => void w.run("refresh", async () => { await refreshPlugins(project); })} className={TAP}>{w.pending === "refresh" ? t.refreshing : t.refresh}</Button>
+        <Button size="xs" variant="outline" disabled={w.pending !== null} onClick={refresh} className={TAP}>{w.pending === "refresh" ? t.refreshing : t.refresh}</Button>
       </div>
       <Async state={state} what={t.what} reload={reload}>
         {(view) => (
           <PluginsPanel
-            view={view} project={project} readOnly={readOnly} pending={w.pending} q={q} onAction={act} onAskUninstall={(id, scope, projectPath) => setAsk({ id, scope, projectPath })}
+            view={view} project={project} readOnly={readOnly} pending={w.pending} onRetry={refresh} q={q} onAction={act} onAskUninstall={(id, scope, projectPath) => setAsk({ id, scope, projectPath })}
             onUpdateMarketplace={(name) => void w.run(`marketplace:${name}`, async () => (await updateMarketplace(project, name)).message)}
           />
         )}
