@@ -147,7 +147,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           insert={insert}
           placeholder={replyPlaceholder(central, speakerName(f.speaker))}
           onBrowse={onBrowse}
-          blockedReason={readOnly ? SAY().readOnly : signInReason(signInGate) ?? (m.status === "exited" && !startup ? SAY().stopped : undefined)}
+          blockedReason={readOnly ? SAY().readOnly : signInReason(signInGate, m.pid !== null && m.lastError?.class !== "auth") ??(m.status === "exited" && !startup ? SAY().stopped : undefined)}
           options={<ChatOptions agent={m.agent} cwd={m.cwd}
             role={central ? { fixed: CENTRAL_NAME, reason: centralAgentHint() } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
             model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}

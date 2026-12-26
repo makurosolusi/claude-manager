@@ -257,13 +257,13 @@ chat
 
 | State (`l/claude.auth.ts:16`) | What he sees |
 |---|---|
-| signed in, or not known yet | no card; nothing is blocked |
+| signed in, not known yet, or `connection` (only token connections are listed; chats use them) | no card; nothing is blocked |
 | ready | "Sign in to Claude to start" / "Masuk ke Claude untuk mulai", Sign in |
-| waiting, failed, timeout, local-only, connection, missing | the existing `SIGN_IN_COPY` text and buttons (`c/workspace.signin.tsx:35`) |
+| waiting, failed, timeout, local-only, missing | the existing `SIGN_IN_COPY` text and buttons (`c/workspace.signin.tsx:35`) |
 | done | card goes away, focus moves to the message box, nothing is sent |
 | read-only | no card |
 
-Send is blocked with "Sign in first; your text stays here." / "Masuk dulu; teks Anda tetap di sini." The dialog remains where he presses for it: the rail status (`c/workspace.rail.auth.tsx:35-51`) and the problem card (`c/workspace.states.tsx:124-127`).
+Send is blocked only where a message cannot be answered, never for a chat that is running and answering, nor when the view says `mayAnswer` (locked ssh keychain, or a token connection listed). Signed out: "Sign in first; your text stays here." / "Masuk dulu; teks Anda tetap di sini." Claude Code missing: "Claude Code was not found; your text stays here." / "Claude Code tidak ditemukan; teks Anda tetap di sini." The dialog remains where he presses for it: the rail status (`c/workspace.rail.auth.tsx:35-51`) and the problem card (`c/workspace.states.tsx:124-127`).
 
 ---
 

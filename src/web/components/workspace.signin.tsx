@@ -23,6 +23,7 @@ const SAY = words(
     local: "Sign in on the computer that runs claude-manager.", refused: "Your custom connection was refused", check: "Check it on the Claude page.",
     close: "Close", noBrowser: "Browser didn't open? Open the sign-in page.", copy: "Copy the command", settings: "Open Claude Code settings", signIn: "Sign in", retry: "Try again", cancel: "Cancel",
     start: "Sign in to Claude to start", first: "Sign in first; your text stays here.", done: "Signed in to Claude.",
+    notFound: "Claude Code was not found; your text stays here.",
   },
   {
     title: "Masuk ke Claude", ready: "Claude perlu akun Claude Anda sebelum bisa menjawab. Anda masuk lewat browser; tidak ada yang diketik di sini.",
@@ -30,6 +31,7 @@ const SAY = words(
     local: "Masuk di komputer yang menjalankan claude-manager.", refused: "Koneksi khusus Anda ditolak", check: "Periksa di halaman Claude.",
     close: "Tutup", noBrowser: "Browser tidak terbuka? Buka halaman masuk.", copy: "Salin perintah", settings: "Buka pengaturan Claude Code", signIn: "Masuk", retry: "Coba lagi", cancel: "Tidak jadi",
     start: "Masuk ke Claude untuk mulai", first: "Masuk dulu; teks Anda tetap di sini.", done: "Sudah masuk ke Claude.",
+    notFound: "Claude Code tidak ditemukan; teks Anda tetap di sini.",
   },
 );
 
@@ -47,13 +49,16 @@ export const SIGN_IN_COPY: Readonly<Record<Shown, { title: string; body: string 
 
 /** The page's sign-in state as the message box's card needs it; `dialogOpen` while the sheet shows the same steps. */
 export interface SignInGate { auth: Auth; dialogOpen: boolean }
-/** States in which Claude cannot answer. Not known yet (or unknown) blocks nothing. */
-const blocks = (gate?: SignInGate): boolean => {
+/** States that need him. Not known yet or unknown does not, nor does `connection`: only token connections are listed, and chats use those. */
+const needsSignIn = (gate?: SignInGate): boolean => {
   const state = gate?.auth.view?.state;
-  return state === "signed-out" || state === "missing" || state === "connection";
+  return state === "signed-out" || state === "missing";
 };
-/** Why Send is off while signed out, or undefined. */
-export const signInReason = (gate?: SignInGate): string | undefined => (blocks(gate) ? SAY().first : undefined);
+/** Why Send is off, or undefined. `answering` is a chat whose process runs and answers, whatever the status says. */
+export const signInReason = (gate?: SignInGate, answering = false): string | undefined => {
+  if (answering || !needsSignIn(gate) || gate!.auth.view!.mayAnswer) return undefined;
+  return gate!.auth.view!.state === "missing" ? SAY().notFound : SAY().first;
+};
 
 /** A "done" step still on screen (a stale "signed in" status, or a sign-in that did not stick) offers Sign in again. */
 const shownStep = (step: SignInStep): Shown => (step === "done" ? "ready" : step);
@@ -95,7 +100,7 @@ function StepButtons({ shown, auth, primary, onClose }: { shown: Shown; auth: Au
  * A finished sign-in removes it, says so and puts the focus in the message box; nothing is sent.
  */
 export function SignInCard({ gate }: { gate?: SignInGate }) {
-  const blocked = blocks(gate);
+  const blocked = needsSignIn(gate);
   const dialogOpen = gate?.dialogOpen ?? false;
   const state = gate?.auth.view?.state;
   const waited = useRef(false);

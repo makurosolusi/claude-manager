@@ -26,7 +26,20 @@ test("signed out: the card says so with one Sign in button, and Send gives the r
   expect(html).toContain(">Sign in</button>");
   expect(signInReason(gate("signed-out"))).toBe("Sign in first; your text stays here.");
   expect(card(gate("missing"))).toContain("Claude Code not found");
-  expect(card(gate("connection"))).toContain('href="#/settings/claude-code"');
+});
+
+test("only token connections listed (his own gateway): no card and Send stays on", () => {
+  expect(card(gate("connection"))).not.toContain("<button");
+  expect(signInReason(gate("connection"))).toBeUndefined();
+});
+
+test("Claude Code not found: the reason under Send says that, not Sign in", () => {
+  expect(signInReason(gate("missing"))).toBe("Claude Code was not found; your text stays here.");
+});
+
+test("a chat that is running and answering keeps Send on; the card may still show", () => {
+  expect(signInReason(gate("signed-out"), true)).toBeUndefined();
+  expect(card(gate("signed-out"))).toContain(">Sign in</button>");
 });
 
 test("signed in, not known, unknown or read-only: no card and nothing blocked", () => {
@@ -39,6 +52,13 @@ test("signed in, not known, unknown or read-only: no card and nothing blocked", 
 test("while the sheet is open the card hides its steps, and Send stays off", () => {
   expect(card(gate("signed-out", true))).not.toContain("<button");
   expect(signInReason(gate("signed-out", true))).toBeDefined();
+});
+
+test("signed out but a message may still be answered: the card shows and Send stays on", () => {
+  const g = gate("signed-out");
+  g.auth.view!.mayAnswer = true;
+  expect(card(g)).toContain(">Sign in</button>");
+  expect(signInReason(g)).toBeUndefined();
 });
 
 test("Send is off with the reason and the draft stays in the box", () => {

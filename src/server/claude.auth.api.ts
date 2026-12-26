@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
-import { authStatus, type StatusDeps } from "../claude/claude.auth.ts";
+import { authStatus, sshKeychainLocked, type StatusDeps } from "../claude/claude.auth.ts";
+import { readList } from "../claude/connection.store.ts";
 import { cancelLogin, loginView, LoginRefused, startLogin, type LoginDeps } from "../claude/claude.auth.login.ts";
 import type { AuthView } from "../claude/claude.auth.types.ts";
 import { callerOfRequest, PROXY_HEADERS, requestInfo } from "./access.guard.ts";
@@ -35,11 +36,14 @@ export const isLocal = (req: Request | undefined, url: URL, port?: number): bool
 
 const reply = (error: string, code: string, status: number) => Response.json({ error, code }, { status });
 
-export function makeClaudeAuthModule(deps: { status?: StatusDeps; login?: LoginDeps } = {}): ApiModule {
+export function makeClaudeAuthModule(deps: { status?: StatusDeps; login?: LoginDeps; locked?: () => boolean } = {}): ApiModule {
+  // "signed-out" is only what `claude auth status` saw here: a locked ssh keychain hides a login, and a token connection answers without one.
+  const mayAnswer = (): boolean => (deps.locked ?? sshKeychainLocked)() || readList().entries.some((e) => e.kind === "token" && !e.paused);
   // The sign-in URL carries a one-time login; only the computer that runs the browser gets it.
   const view = async (local: boolean): Promise<AuthView> => {
     const login = loginView();
-    return { ...(await authStatus(deps.status)), login: local ? login : { ...login, url: null } };
+    const status = await authStatus(deps.status);
+    return { ...status, ...(status.state === "signed-out" && mayAnswer() ? { mayAnswer: true as const } : {}), login: local ? login : { ...login, url: null } };
   };
   const isWrite = (m: string, p: string) => m === "POST" && WRITE_PATHS.includes(trim(p));
   return {
