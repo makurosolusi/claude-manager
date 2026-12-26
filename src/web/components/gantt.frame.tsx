@@ -16,7 +16,7 @@ import { Z } from "@/lib/layers.ts";
 import type { Span } from "@/lib/journey.timeline.scale.ts";
 import { TIMELINE_WORDS } from "@/lib/journey.timeline.words.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
+import { CHIP_FILL, CHIP_ON } from "@/lib/chip.style.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
 const UNITS: readonly GanttUnit[] = ["hour", "day", "week", "month"];
@@ -238,16 +238,16 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
         <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
           {UNITS.map((u) => (
             <button key={u} type="button" aria-pressed={u === unit} onClick={() => onUnit(u)}
-              className={cn("min-h-6 cursor-pointer rounded-md border px-2 text-xs max-sm:min-h-11 max-sm:px-3", u === unit ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{t.scale[u]}</button>
+              className={cn("min-h-6 cursor-pointer rounded-md px-2 text-xs max-sm:min-h-11 max-sm:px-3", u === unit ? CHIP_ON : cn("text-muted-foreground", CHIP_FILL), FOCUS)}>{t.scale[u]}</button>
           ))}
         </div>
-        <Button type="button" size="xs" variant="outline" className={tool} aria-label={t.previous} title={t.previous} onClick={() => by(-1)}><ChevronLeft aria-hidden /></Button>
-        <Button type="button" size="xs" variant="outline" className={tool} aria-label={t.next} title={t.next} onClick={() => by(1)}><ChevronRight aria-hidden /></Button>
-        <Button type="button" size="xs" variant="outline" className={tool} onClick={today}>{REQUEST_WORDS().today}</Button>
+        <Button type="button" size="xs" variant="secondary" className={tool} aria-label={t.previous} title={t.previous} onClick={() => by(-1)}><ChevronLeft aria-hidden /></Button>
+        <Button type="button" size="xs" variant="secondary" className={tool} aria-label={t.next} title={t.next} onClick={() => by(1)}><ChevronRight aria-hidden /></Button>
+        <Button type="button" size="xs" variant="secondary" className={tool} onClick={today}>{REQUEST_WORDS().today}</Button>
         <Button type="button" size="xs" variant="ghost" className={cn("ml-auto", tool)} onClick={onOpenAll}>{t.openAll}</Button>
         <Button type="button" size="xs" variant="ghost" className={tool} onClick={onCloseAll}>{t.closeAll}</Button>
         {screenful.can && (
-          <Button type="button" size="xs" variant="outline" className={tool} aria-label={screenful.full ? t.exitFullScreen : t.fullScreen} title={screenful.full ? t.exitFullScreen : t.fullScreen} onClick={screenful.toggle}>
+          <Button type="button" size="xs" variant="secondary" className={tool} aria-label={screenful.full ? t.exitFullScreen : t.fullScreen} title={screenful.full ? t.exitFullScreen : t.fullScreen} onClick={screenful.toggle}>
             {screenful.full ? <Minimize2 aria-hidden /> : <Maximize2 aria-hidden />}
           </Button>
         )}
