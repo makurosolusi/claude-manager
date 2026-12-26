@@ -17,7 +17,7 @@ const SAY = words(
 export function NeedsListedTile({ title, count, wide, controls }: { title: string; count: number; wide: boolean; controls?: ReactNode }) {
   return (
     <div data-widget="needs" className={cn("group/slot relative min-w-0", wide && "col-span-full")}>
-      <button type="button" id={dockCardDomId("needs")} onClick={focusNeedsList} className={cn("flex h-full min-h-14 w-full flex-col gap-0.5 rounded-lg bg-muted/40 px-2.5 py-2 text-left hover:bg-accent motion-safe:transition-colors", FOCUS)}>
+      <button type="button" id={dockCardDomId("needs")} onClick={focusNeedsList} className={cn("flex h-full min-h-14 w-full flex-col gap-0.5 rounded-lg bg-widget-head px-2.5 py-2 text-left hover:bg-widget-hover motion-safe:transition-colors", FOCUS)}>
         <span className="flex min-w-0 items-center gap-1.5 pr-6 text-xs text-muted-foreground">
           <BellRing aria-hidden className="size-3.5 shrink-0" />
           <TitleRow title={title} />

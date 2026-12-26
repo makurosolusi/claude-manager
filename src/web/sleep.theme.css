@@ -8,6 +8,11 @@
 html:root[data-sleep] {
   --background: oklch(0.93 0.025 275);
   --card: oklch(0.965 0.018 275);
+  --widget: oklch(0.98 0.012 275);
+  --widget-head: oklch(0.89 0.035 275);
+  --widget-hover: oklch(0.865 0.04 275);
+  --widget-inset: oklch(0.935 0.025 275);
+  --widget-inset-hover: oklch(0.925 0.028 275);
   --popover: oklch(0.965 0.018 275);
   --surface-hover: oklch(0.9 0.03 275);
   --muted: oklch(0.9 0.03 275);
@@ -31,6 +36,11 @@ html:root[data-sleep] {
   html:root[data-sleep]:not([data-theme="light"]) {
     --background: oklch(0.15 0.035 275);
     --card: oklch(0.19 0.04 275);
+    --widget: oklch(0.22 0.042 275);
+    --widget-head: oklch(0.28 0.05 275);
+    --widget-hover: oklch(0.31 0.052 275);
+    --widget-inset: oklch(0.265 0.048 275);
+    --widget-inset-hover: oklch(0.325 0.055 275);
     --popover: oklch(0.19 0.04 275);
     --surface-hover: oklch(0.235 0.045 275);
     --muted: oklch(0.235 0.045 275);
@@ -52,6 +62,11 @@ html:root[data-sleep] {
 html:root[data-sleep][data-theme="dark"] {
   --background: oklch(0.15 0.035 275);
   --card: oklch(0.19 0.04 275);
+  --widget: oklch(0.22 0.042 275);
+  --widget-head: oklch(0.28 0.05 275);
+  --widget-hover: oklch(0.31 0.052 275);
+  --widget-inset: oklch(0.265 0.048 275);
+  --widget-inset-hover: oklch(0.325 0.055 275);
   --popover: oklch(0.19 0.04 275);
   --surface-hover: oklch(0.235 0.045 275);
   --muted: oklch(0.235 0.045 275);

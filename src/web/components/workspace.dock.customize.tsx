@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronUp, SlidersHorizontal } from "lucide-react";
+import { WIDGET_INSET } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { WidgetState } from "@/lib/workspace.dock.rule.ts";
@@ -93,7 +94,7 @@ export function CustomizePanel({ id, widgets, hidden, states = {}, onShow, onMov
     return states[w] && t.states[states[w]];
   };
   return (
-    <section id={id} aria-label={t.customize} className="flex flex-col gap-2 rounded-lg bg-card p-3"
+    <section id={id} aria-label={t.customize} className={cn("flex flex-col gap-2 rounded-lg bg-widget p-3 [--accent:var(--widget-inset-hover)]", WIDGET_INSET)}
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <p className="text-xs font-medium tabular-nums" data-widgets="">{widgetsLine(cards, hidden, states)}</p>
       <p className="text-xs text-muted-foreground">{t.hint}</p>

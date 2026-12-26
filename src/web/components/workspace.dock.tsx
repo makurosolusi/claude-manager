@@ -204,7 +204,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
             const open = isOpen(id);
             const tool = open ? view(id).tool : undefined;
             return (
-              <DockTile key={id} id={id} title={titleOf(id)} head={view(id).head} fact={fact(id)} warn={view(id).warn ?? view(id).count?.warn} open={open} wide={full.has(id)} onToggle={toggle} anchor={parts(id)[1]} pending={view(id).facts.loading}
+              <DockTile key={id} id={id} title={titleOf(id)} head={view(id).head} fact={fact(id)} count={view(id).count} warn={view(id).warn ?? view(id).count?.warn} open={open} wide={full.has(id)} onToggle={toggle} anchor={parts(id)[1]} pending={view(id).facts.loading}
                 controls={<CardControls><span className={cn("flex items-center gap-1", !open && ON_HOVER)}>{tool}{menu(id)}</span></CardControls>}>
                 {view(id).body}
               </DockTile>
