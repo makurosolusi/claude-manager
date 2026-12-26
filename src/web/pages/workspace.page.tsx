@@ -101,7 +101,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // A bare link stays loading until it is settled where it lands. Once its new-chat box is shown, a later read moves nothing.
   const landed = useRef(false);
   if (!bare) landed.current = false;
-  const restoring = bare && !landed.current && !!root && (!placed ||lastKnown || (!!lastChat && !recents.fresh && !recents.failure));
+  const restoring = bare && !landed.current && !!root && (!placed || lastKnown || (!!lastChat && !recents.fresh && !recents.failure));
   // Waiting on a read that failed: it is not waited for again.
   const listRead = recents.fresh || !!recents.failure;
   // Central has its own page: a link to its chat goes there, and it is never remembered as a project's chat.
