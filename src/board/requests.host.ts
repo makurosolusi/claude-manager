@@ -122,8 +122,10 @@ export function reading(db: Database, chatOf: ChatOf, now: number) {
     const hold = holdOf(db, request.id);
     const state: RequestRow["state"] = hold ? (hold.until === null ? "kept" : "later") : (fateOf(request, viewOf(rows)) as RequestRow["state"]);
     const decision = standingDecision(db, request, hold);
-    const next = nextOf({ open: isOpen(request.status), state, journey, hasSteps: rows.steps.some((s) => s.status !== "cancelled"), decision });
-    return { journey, open, verified, state, decision, next };
+    // Nobody else can check it: its chat is gone.
+    const yourCheck = request.status === "review" && state === "checking" && !open;
+    const next = nextOf({ open: isOpen(request.status), state, journey, hasSteps: rows.steps.some((s) => s.status !== "cancelled"), decision, yourCheck });
+    return { journey, open, verified, state, decision, next, yourCheck };
   };
 }
 
@@ -138,6 +140,8 @@ export function nextOf(r: {
   /** Steps were filed under the request; without them its own title is the one step, never repeated. */
   hasSteps: boolean;
   decision?: RequestRow["decision"];
+  /** Finished, and no manager is left to check it. */
+  yourCheck?: boolean;
 }): RequestRow["next"] {
   if (!r.open || r.state === "later" || r.state === "kept" || r.state === "working") return undefined;
   const { waiting, steps } = r.journey;
@@ -147,6 +151,7 @@ export function nextOf(r: {
     const parked = steps.find((s) => s.state === "waiting" && s.why && `${s.title} (${s.why})` === first);
     return { who: "owner", what: parked?.title ?? first };
   }
+  if (r.yourCheck) return { who: "owner", what: null };
   // What was not right is news only until a step moves after he said so; the decision itself stands much longer.
   const since = r.decision?.at ?? 0;
   const moved = steps.some((s) => (s.startedAt ?? 0) > since || (s.endedAt ?? 0) > since);
@@ -176,7 +181,7 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       };
     }
     const task = getTask(db, e.id)!;
-    const { journey, open, verified, state, decision, next } = read(task, true);
+    const { journey, open, verified, state, decision, next, yourCheck } = read(task, true);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     const family = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1").all(task.id).map((r) => r.id);
     const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
@@ -186,7 +191,7 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       priority: task.priority, movedAt, askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
-      ...resultOf(task), ...(next ? { next } : {}),
+      ...resultOf(task), ...(next ? { next } : {}), ...(yourCheck ? { yourCheck: true as const } : {}),
     };
   };
 }
