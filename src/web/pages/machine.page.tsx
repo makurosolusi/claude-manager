@@ -163,8 +163,8 @@ export function MachinePage() {
           {[tidied.moved ? `${h.moved(fmtBytes(tidied.bytes))} ${h.freeLater(trash.data?.retentionDays ?? TRASH_DAYS)}` : h.nothingTidied, tidied.left.length ? h.leftOut(tidied.left.join(", ")) : ""].join(" ").trim()}
         </Toast>
       )}
-      <MachineHead facts={facts} advice={advice} history={history.data ?? null} now={now} readOnly={readOnly} busy={busy} settled={settled} pending={pending}
-        ignored={close.ignored} forceQuit={t.forceQuit} failed={sysFailed && { error: h.failed(t.what.system, sysFailed.error), retry: sysFailed.retry }} onRun={run} onJump={jump} />
+      <MachineHead facts={facts} advice={advice} history={history.data ?? null} now={now} settled={settled}
+        failed={sysFailed && { error: h.failed(t.what.system, sysFailed.error), retry: sysFailed.retry }} onJump={jump} />
       <MachineAdvice advice={advice} loading={!settled} readOnly={readOnly} busy={busy} pending={pending} ignored={close.ignored} forceQuit={t.forceQuit} rows={usage.data?.rows ?? []}
         onRun={run} onShow={(a) => a.app && close.show(a.app)} onSeeLeftovers={() => { setMemoryOpen("processes"); jump("memory"); }}
         onDismiss={(id) => { dismiss(DISMISS_KEY, id, Date.now()); setDismissals((n) => n + 1); }} />

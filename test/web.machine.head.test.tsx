@@ -23,8 +23,7 @@ const facts: MachineFacts = { sys, procs: [], apps: null, usage: null, trash: nu
 const advice: Advice = { id: "tidy", tone: "info", name: "Tidy up leftovers", why: "Only machine files.", gainBytes: GB, gainText: "Frees 1.0 GB", action: "Tidy up", items: ["debug-logs"] } as Advice;
 const history: MachineHistory = { points: [], tidied: { at: "2026-12-26T09:00:00Z", moved: 3, size: "1.5 GB" } };
 const head = (over: Partial<HeadProps> = {}) => renderToStaticMarkup(createElement(MachineHead, {
-  facts, advice: [advice], history: null, now: NOW, readOnly: false, busy: false, settled: true, pending: null,
-  ignored: new Set<string>(), forceQuit: "Force quit", onRun: noop, onJump: noop, ...over,
+  facts, advice: [advice], history: null, now: NOW, settled: true, onJump: noop, ...over,
 }));
 const list = (over: Partial<AdviceListProps> = {}) => renderToStaticMarkup(createElement(MachineAdvice, {
   advice: [advice], loading: false, readOnly: false, busy: false, pending: null, ignored: new Set<string>(), forceQuit: "Force quit",
@@ -85,16 +84,15 @@ describe("head", () => {
     expect(runsOf(line, (v) => v)).toEqual(["0.00,24.00 0.00,24.00", "100.00,0.00 100.00,0.00"]);
   });
 
-  test("loading has no gauges; loaded has three, one main button and no line without an hour of samples", () => {
+  test("loading has no gauges; loaded has three, no action of its own and no line without an hour of samples", () => {
     expect(head({ facts: { ...facts, sys: null } })).not.toContain("data-gauge");
     const out = head({ history });
     expect(out.split("data-gauge=").length - 1).toBe(3);
-    expect(out).toContain("Tidy up · 1.0 GB");
+    expect(out).not.toContain("Tidy up");
     expect(out).not.toContain('role="slider"');
   });
 
-  test("read-only offers no button; other platforms have no processor gauge", () => {
-    expect(head({ readOnly: true })).not.toContain("Tidy up ·");
+  test("other platforms have no processor gauge", () => {
     expect(head({ facts: { ...facts, sys: { ...sys, platform: "other" } } })).not.toContain('data-gauge="cpu"');
   });
 
@@ -111,10 +109,13 @@ describe("head", () => {
 describe("worth doing", () => {
   test("a row with its button; gone when empty; read-only keeps the row without the button", () => {
     expect(list()).toContain("Frees 1.0 GB");
-    expect(list()).toContain(">Tidy up</button>");
+    expect(list()).toContain(">Tidy up · 1.0 GB</button>");
+    const two = list({ advice: [advice, { ...advice, id: "empty-trash", action: "Empty Trash" }] });
+    expect(two.split("Tidy up · 1.0 GB").length - 1).toBe(1);
+    expect(two).toContain(">Empty Trash</button>");
     expect(list({ advice: [] })).toBe("");
     const ro = list({ readOnly: true });
     expect(ro).toContain("Only machine files.");
-    expect(ro).not.toContain(">Tidy up</button>");
+    expect(ro).not.toContain(">Tidy up · 1.0 GB</button>");
   });
 });

@@ -27,7 +27,8 @@ import { privacyHidden } from "@/lib/privacy.ts";
 type ShareId = Exclude<Share["id"], "free">;
 type Source = "sys" | "procs" | "apps";
 
-const COLOR: Record<ShareId, string> = { managers: SHARE_COLORS[0], self: SHARE_COLORS[1], sessions: SHARE_COLORS[2], apps: SHARE_COLORS[3], system: SHARE_COLORS[4] };
+// Grey is for the system only; the role hues keep sessions and apps apart from it and from each other.
+const COLOR: Record<ShareId, string> = { managers: SHARE_COLORS[0], self: SHARE_COLORS[1], sessions: "var(--role-2)", apps: "var(--role-1)", system: SHARE_COLORS[3] };
 const MS_PER_MIN = 60_000;
 const MB = 1024 ** 2;
 
@@ -61,7 +62,6 @@ function Line({ name, sub, value, children }: { name: ReactNode; sub?: ReactNode
 function Managers({ rows }: { rows: ProcRow[] }) {
   const list = useApi<ManagersList>(rows.length ? "/api/managers" : null);
   const t = MEMORY_SAY();
-  if (!rows.length) return <Note>{t.noManagers}</Note>;
   const now = Date.now();
   const groups = byManager(rows).map(([id, procs]) => ({ id, rss: total(procs, (p) => p.rssMb), cpu: total(procs, (p) => p.cpu) })).sort((a, b) => b.rss - a.rss);
   return (
@@ -138,12 +138,19 @@ function System({ parts }: { parts: { name: string; bytes: number }[] }) {
 
 const Swatch = ({ color }: { color?: string }) => (color ? <LegendDot color={color} /> : <span aria-hidden className="size-2.5 shrink-0 rounded-full border bg-muted" />);
 
-function Figures({ share }: { share: Share | undefined }) {
+/** The name and its figures: side by side when there is room, the figures on a second line on a phone. */
+function ShareLine({ name, meta, share }: { name: string; meta?: string; share: Share | undefined }) {
   return (
-    <>
-      <span className="shrink-0 text-sm tabular-nums">{fmtBytes(share?.bytes ?? 0)}</span>
-      <span className="w-10 shrink-0 text-right text-xs tabular-nums text-muted-foreground">{pctText(share?.pct ?? 0)}</span>
-    </>
+    <span className="flex min-w-0 flex-1 flex-col @md:flex-row @md:items-center @md:gap-2">
+      <span className="flex min-w-0 flex-col @md:flex-1">
+        <span className="text-sm font-medium break-words">{name}</span>
+        {meta && <span className="text-xs text-muted-foreground">{meta}</span>}
+      </span>
+      <span className="flex shrink-0 items-baseline gap-2">
+        <span className="text-sm tabular-nums">{fmtBytes(share?.bytes ?? 0)}</span>
+        <span className="text-xs tabular-nums text-muted-foreground @md:w-10 @md:text-right">{pctText(share?.pct ?? 0)}</span>
+      </span>
+    </span>
   );
 }
 
@@ -155,11 +162,7 @@ function ShareRow({ id, name, meta, share, open, onToggle, children }: { id: Sha
       <button type="button" id={`machine-memory-${id}`} aria-expanded={open} aria-controls={body} onClick={onToggle} {...props}
         className={cn("flex min-h-11 w-full min-w-0 items-center gap-2 rounded-md px-1 text-left focus-ring-inset hover:bg-muted/50", active && "bg-muted/50")}>
         <Swatch color={COLOR[id]} />
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-medium">{name}</span>
-          {meta && <span className="truncate text-xs text-muted-foreground">{meta}</span>}
-        </span>
-        <Figures share={share} />
+        <ShareLine name={name} meta={meta} share={share} />
         <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
       </button>
       {open && <div id={body} className="pb-2 pl-5">{children}</div>}
@@ -248,7 +251,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
   const system = systemParts(appsRead?.apps ?? [], shares.get("system")?.bytes ?? 0);
   const rows: { id: ShareId; meta?: string; body: ReactNode }[] = [];
   if (procs) {
-    rows.push({ id: "managers", body: <Managers rows={g.managers} /> });
+    if (shares.get("managers")?.bytes) rows.push({ id: "managers", body: <Managers rows={g.managers} /> });
     for (const id of ["self", "sessions"] as const) if (own[id].length) rows.push({ id, body: <Named rows={own[id]} /> });
   }
   if (appsRead) {
@@ -262,7 +265,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
   }
   if (shares.has("system")) rows.push({ id: "system", meta: system.length ? t.parts(system.length) : undefined, body: <System parts={system} /> });
 
-  const parts: SharePart[] = split.shares.filter((s) => s.id !== "free").map((s) => ({ id: s.id, label: s.label, pct: s.pct, color: COLOR[s.id as ShareId], text: `${fmtBytes(s.bytes)} · ${pctText(s.pct)}` }));
+  const parts: SharePart[] = split.shares.filter((s) => s.id !== "free" && s.bytes > 0).map((s) => ({ id: s.id, label: s.label, pct: s.pct, color: COLOR[s.id as ShareId], text: `${fmtBytes(s.bytes)} · ${pctText(s.pct)}` }));
   const reclaim = split.reclaimBytes;
   const after = [...parts].reverse().find((p) => p.id !== "system")?.id;
   const toggle = (id: string) => setOpened((s) => { const next = new Set(s); if (!next.delete(id)) next.add(id); return next; });
@@ -287,8 +290,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
         ))}
         <li data-row="free" className="flex min-h-11 items-center gap-2 px-1">
           <Swatch />
-          <span className="min-w-0 flex-1 truncate text-sm font-medium">{free.label}</span>
-          <Figures share={free} />
+          <ShareLine name={free.label} share={free} />
           <span aria-hidden className="size-4 shrink-0" />
         </li>
       </ul>

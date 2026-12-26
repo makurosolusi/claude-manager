@@ -68,6 +68,19 @@ describe("Disk section", () => {
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Clean up…/);
     expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Check again"/);
   });
+  test("everything else is grey, ours the accent with a visible width, and an empty part draws nothing", () => {
+    const html = view(facts());
+    expect(html).toMatch(/min-width:4px" data-share="ours".*?var\(--chart-1\)/);
+    expect(html).toMatch(/data-share="rest".*?var\(--chart-5\)/);
+    const none = view(facts({ usage: usage({ totalBytes: 0, rows: [] }) }));
+    expect(none).not.toContain('data-share="ours"');
+  });
+  test("a batch is named like its part on this page", () => {
+    const html = view(facts({ trash: trash([batch("a", { item: "shell-snapshots" })]) })) + renderToStaticMarkup(
+      <TrashLine view={trash([batch("a", { item: "shell-snapshots", restorable: false, attention: "In the way" })])} readOnly={false} busy={false} now={NOW} onRestore={noop} onEmpty={noop} />);
+    expect(html).toContain("Terminal leftovers");
+    expect(html).not.toContain("Shell snapshots");
+  });
   test("a batch that needs attention stays visible with its sentence", () => {
     const html = renderToStaticMarkup(<TrashLine view={trash([batch("a"), batch("b", { restorable: false, attention: "A file is in the way" })])} readOnly={false} busy={false} now={NOW} onRestore={noop} onEmpty={noop} />);
     expect(html).toContain("A file is in the way");

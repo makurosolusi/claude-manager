@@ -8,7 +8,7 @@ export const SHARE_COLORS = ["var(--chart-1)", "var(--chart-2)", "var(--chart-3)
 
 /** Diagonal stripes in the card colour, so they read over every segment colour in both themes. */
 const STRIPES = "repeating-linear-gradient(135deg, var(--card) 0 2px, transparent 2px 5px)";
-const MIN_SEGMENT_PX = 3;
+const MIN_SEGMENT_PX = 4;
 
 interface Highlight { active: string | null; setActive: (id: string | null) => void }
 const HighlightContext = createContext<Highlight>({ active: null, setActive: () => {} });

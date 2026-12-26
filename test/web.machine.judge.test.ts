@@ -96,6 +96,12 @@ describe("advice", () => {
     expect(a.why).toContain("scheduled job");
     expect(adviceOf(facts({ procs: [proc()] }), NONE)[0]!.why).not.toContain("scheduled job");
   });
+  test("a dashboard with no parent is never offered to stop: it may be open in another window or home", () => {
+    const dash = proc({ pid: 9, cls: "dashboard-leftover" });
+    expect(ids(facts({ procs: [dash] }))).toEqual([]);
+    expect(adviceOf(facts({ procs: [dash, proc()] }), NONE)[0]).toMatchObject({ name: "1 leftover of ended work", gainBytes: 100 * MB, why: "The work it belonged to has ended, but it still holds memory." });
+    expect(memoryShares(facts({ procs: [dash], apps: apps([]) }))!.reclaimBytes).toBe(0);
+  });
   test("apps: only suggested ones, with today's closing facts; unsupported and privacy give none", () => {
     const a = adviceOf(facts({ apps: apps([app(), app({ bundleId: "b", suggest: null })]) }), NONE);
     expect(a).toHaveLength(1);

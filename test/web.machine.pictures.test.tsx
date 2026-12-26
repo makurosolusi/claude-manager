@@ -33,6 +33,13 @@ describe("Pictures section", () => {
     expect(ro).not.toContain("Delete older than");
     expect(ro).not.toContain("Empty deleted pictures");
   });
+  test("files on disk but none in chats: said plainly, with no By project fold or footnote", () => {
+    const html = section(summary({ live: { files: 0, bytes: 0 } }));
+    expect(html).toContain("No pictures in chats yet · 4 deleted");
+    expect(html).not.toContain("0 pictures");
+    expect(html).not.toContain("By project");
+    expect(html).not.toContain("To delete one picture");
+  });
   test("privacy and no pictures say so without a frame; loading keeps the grid's shape", () => {
     const hidden = section(summary(), { privacy: true });
     expect(hidden).toContain("Hidden in privacy mode");

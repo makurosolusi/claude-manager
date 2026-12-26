@@ -29,7 +29,7 @@ export function picturesLine(s: StorageSummary): string {
   const deleted = deletedTotals(s);
   const loose = { files: s.orphans.files + s.unreferenced.files, bytes: s.orphans.bytes + s.unreferenced.bytes };
   return `${[
-    t.live(s.live.files, fmtBytes(s.disk.bytes)),
+    s.live.files > 0 ? t.live(s.live.files, fmtBytes(s.disk.bytes)) : t.noneInChats,
     ...(deleted.files > 0 ? [t.deleted(deleted.files, fmtBytes(deleted.bytes), s.trashKeepDays)] : []),
     ...(s.heldByTrashedChats.files > 0 ? [t.held(s.heldByTrashedChats.files, fmtBytes(s.heldByTrashedChats.bytes))] : []),
     ...(loose.files > 0 ? [t.loose(loose.files, fmtBytes(loose.bytes), s.orphanKeepDays)] : []),
@@ -125,10 +125,14 @@ export function PicturesSection({ summary, readOnly, busy, now, tick, onEmptyDel
             <>
               <p className="text-xs text-muted-foreground">{picturesLine(summary)}</p>
               <Strip tick={tick} />
-              <Fold title={t.byProject} className="rounded-md border">
-                <div className="px-3 py-1"><GroupsList now={now} tick={tick} /></div>
-              </Fold>
-              <p className="text-xs text-muted-foreground">{t.oneByOne}</p>
+              {summary.live.files > 0 && (
+                <>
+                  <Fold title={t.byProject} className="rounded-md border">
+                    <div className="px-3 py-1"><GroupsList now={now} tick={tick} /></div>
+                  </Fold>
+                  <p className="text-xs text-muted-foreground">{t.oneByOne}</p>
+                </>
+              )}
             </>
           )}
       </Panel>

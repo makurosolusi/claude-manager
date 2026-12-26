@@ -34,7 +34,7 @@ describe("share bar", () => {
     expect(out).toContain('role="group" aria-label="Disk"');
     expect(out).toContain('aria-label="B, 8 MB"');
     expect(out).toContain('role="tooltip"');
-    expect(out).toContain("min-width:3px");
+    expect(out).toContain("min-width:4px");
     expect(out).not.toContain('data-share="c"');
     expect(out).not.toContain("data-striped");
   });
@@ -90,7 +90,8 @@ describe("memory section", () => {
   test("nothing open, nothing running", () => {
     const out = render({ open: "apps", facts: facts({ procs: [], apps: apps({ apps: [] }) }) });
     expect(out).toContain("No apps open.");
-    expect(out).toContain("No managers running.");
+    expect(out).not.toContain('data-row="managers"');
+    expect(out).not.toContain("Managers and helpers");
   });
 
   test("loading is a skeleton; a failed source says so and the rest stays", () => {
@@ -100,7 +101,7 @@ describe("memory section", () => {
     const noApps = render({ facts: facts({ apps: null }), failed: { apps: { error: "boom", retry: noop } } });
     expect(noApps).toContain("Could not read the apps. boom");
     expect(noApps).toContain("Try again");
-    expect(noApps).toContain("Managers and helpers");
+    expect(noApps).toContain('data-row="managers"');
     expect(noApps).not.toContain("Still reading");
     const noProcs = render({ facts: facts({ procs: null }), failed: { procs: { error: "boom", retry: noop } } });
     expect(noProcs).toContain("Could not read the processes. boom");

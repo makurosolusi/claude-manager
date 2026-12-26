@@ -137,11 +137,15 @@ export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
 
 type Found = Omit<Advice, "tone" | "gainText"> & { gainText?: string; remedies: Gauge["id"][] };
 
+/** A dashboard without a parent may be the one open in another window or home: it is only stopped by hand, from All processes. */
+const offered = (leftovers: readonly ProcRow[]) => leftovers.filter((p) => p.cls !== "dashboard-leftover");
+
 function leftoverAdvice(procs: ProcRow[] | null): Found[] {
-  const rows = groupProcs(procs ?? []).leftovers;
+  const rows = offered(groupProcs(procs ?? []).leftovers);
   if (!rows.length) return [];
   const t = SMART_SAY();
-  const why = rows.some((p) => p.cls === "claude-detached") ? `${t.leftoverWhy} ${MACHINE_SAY().detached}` : t.leftoverWhy;
+  const ended = t.leftoverWhy(rows.length);
+  const why = rows.some((p) => p.cls === "claude-detached") ? `${ended} ${MACHINE_SAY().detached}` : ended;
   return [{ id: "leftovers", name: t.leftoverName(rows.length), why, gainBytes: Math.round(sum(rows, (p) => p.rssMb) * MB), action: t.stop, procs: rows, remedies: ["memory", "cpu"] }];
 }
 
@@ -221,7 +225,7 @@ export function memoryShares(f: MachineFacts): { shares: Share[]; reclaimBytes: 
   }));
   const ours = taken.get("self")! + taken.get("sessions")!;
   const suggested = sum(apps.filter((a) => a.suggest && !a.protected), (a) => a.freedBytes);
-  return { shares, reclaimBytes: clamp(rss(g.leftovers), ours) + clamp(suggested, taken.get("apps")!) };
+  return { shares, reclaimBytes: clamp(rss(offered(g.leftovers)), ours) + clamp(suggested, taken.get("apps")!) };
 }
 
 export function diskParts(u: UsageView, pictures: StorageSummary | null): { big: DiskPart[]; small: DiskPart[]; smallBytes: number } {

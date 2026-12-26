@@ -8,6 +8,7 @@ const REASONS = words(
   {
     detached: "Bukan dijalankan oleh claude-manager. Kalau ini job terjadwal Anda, jangan dihentikan.",
     dashboardLeftover: "dashboard yang induknya sudah tidak ada",
+    dashboardRecorded: "dashboard yang tercatat dan sedang berjalan; hentikan dari tempat ia dijalankan",
     dashboard: "dashboard yang dijalankan dari terminal yang masih hidup; hentikan dari sana",
     chromeInUse: "Chrome tanpa jendela yang induknya masih jalan atau tidak terlihat; hentikan induknya saja",
     qaBrowser: "browser QA dengan profil sementara yang ditinggalkan test atau agent",

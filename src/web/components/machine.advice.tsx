@@ -4,11 +4,11 @@ import { AppWindow, Eraser, Images, PowerOff, Trash2, type LucideIcon } from "lu
 import type { UsageRow } from "../../server/machine.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
 import { CardActions, type CardMenuItem } from "@/components/card.actions.tsx";
-import { actionLabel } from "@/components/machine.head.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { SmartRow } from "@/components/smart.row.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
+import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { HEAD_SAY } from "@/lib/machine.head.words.ts";
 import type { Advice } from "@/lib/machine.judge.ts";
@@ -20,7 +20,8 @@ export function AdviceRow({ name, gain, why, tone, Icon, main, more, moreLabel, 
   name: string; gain: string; why: string; tone: ToneKey; Icon: LucideIcon; main?: ReactNode; more?: readonly CardMenuItem[]; moreLabel: string; children?: ReactNode;
 }) {
   return (
-    <li className="min-w-0 py-1">
+    // On a phone the reason and the gain wrap instead of being cut.
+    <li className="min-w-0 py-1 max-sm:[&_.line-clamp-2]:line-clamp-none max-sm:[&_.truncate]:whitespace-normal">
       <SmartRow name={name} sub={gain} sentence={{ text: why, tone, Icon }} actions={<CardActions main={main} more={more} moreLabel={moreLabel} />} />
       {children}
     </li>
@@ -45,6 +46,9 @@ function TidyList({ advice, rows }: { advice: Advice; rows: readonly UsageRow[] 
   );
 }
 
+/** The words of a suggestion's button: Force quit once its app ignored the close. */
+const actionLabel = (a: Advice, ignored: ReadonlySet<string>, forceQuit: string): string => (a.app && ignored.has(a.app.asn) ? forceQuit : a.action);
+
 export interface AdviceListProps {
   advice: readonly Advice[]; loading: boolean; readOnly: boolean; busy: boolean; pending: string | null;
   ignored: ReadonlySet<string>; forceQuit: string; rows: readonly UsageRow[];
@@ -60,7 +64,7 @@ export function MachineAdvice({ advice, loading, readOnly, busy, pending, ignore
     <div id="machine-advice" className="@container min-w-0">
       <Panel title={t.worth} count={advice.length}>
         <ul className="flex flex-col divide-y">
-          {advice.map((a) => {
+          {advice.map((a, i) => {
             const more: CardMenuItem[] = [];
             if (a.id === "leftovers") more.push({ label: t.seeThem, onClick: onSeeLeftovers });
             if (a.app && !readOnly) more.push({ label: t.showIt, disabled: busy, onClick: () => onShow(a) });
@@ -68,7 +72,12 @@ export function MachineAdvice({ advice, loading, readOnly, busy, pending, ignore
             more.push({ label: t.notNow, onClick: () => onDismiss(a.id) });
             return (
               <AdviceRow key={a.id} name={a.name} gain={a.gainText} why={a.why} tone={a.tone} Icon={iconOf(a)} more={more} moreLabel={t.moreFor(a.name)}
-                main={!readOnly && <Button type="button" size="xs" variant="outline" disabled={busy} onClick={() => onRun(a)} className={TAP}>{pending === a.id ? t.working : actionLabel(a, ignored, forceQuit)}</Button>}>
+                main={!readOnly && (
+                  // The first row is the page's one primary action, so it says what it gains.
+                  <Button type="button" size="xs" variant={i === 0 ? "default" : "outline"} disabled={busy} onClick={() => onRun(a)} className={cn(TAP, "max-sm:min-w-32 max-sm:text-sm")}>
+                    {pending === a.id ? t.working : i === 0 ? `${actionLabel(a, ignored, forceQuit)} · ${fmtBytes(a.gainBytes)}` : actionLabel(a, ignored, forceQuit)}
+                  </Button>
+                )}>
                 {a.id === "tidy" && listed && <TidyList advice={a} rows={rows} />}
               </AdviceRow>
             );

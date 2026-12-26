@@ -14,6 +14,7 @@ import { fmtInt, fmtRelative, fmtTime } from "@/lib/format.ts";
 import { DISK_SAY } from "@/lib/machine.disk.words.ts";
 import { diskParts, diskShares, type DiskPart, type DiskVolume, type MachineFacts } from "@/lib/machine.judge.ts";
 import { daysLeft, fmtBytes } from "@/lib/machine.ts";
+import { SMART_SAY } from "@/lib/machine.smart.words.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
 import { privacyHidden } from "@/lib/privacy.ts";
 
@@ -145,14 +146,14 @@ const volumeName = (mount: string): string => (mount === "/" ? DISK_SAY().mainDi
 
 function Volume({ volume, several }: { volume: DiskVolume; several: boolean }) {
   const t = DISK_SAY();
-  const colors = { ours: SHARE_COLORS[0], rest: SHARE_COLORS[1], free: "var(--muted)" };
+  const colors = { ours: SHARE_COLORS[0], rest: SHARE_COLORS[4], free: "var(--muted)" };
   const free = volume.shares.find((s) => s.id === "free")?.bytes ?? 0;
   const name = several ? volumeName(volume.mount) : t.disk;
   return (
     <ShareHighlightProvider>
       <div className="flex flex-col gap-2" data-volume={volume.mount}>
         <p className="text-sm">{several && <span className="font-medium">{name} · </span>}{t.freeOf(fmtBytes(free), fmtBytes(volume.totalBytes))}</p>
-        <ShareBar label={t.barLabel(name)} parts={volume.shares.filter((s) => s.id !== "free").map((s) => ({ id: s.id, label: s.label, pct: s.pct, color: colors[s.id], text: fmtBytes(s.bytes) }))} />
+        <ShareBar label={t.barLabel(name)} parts={volume.shares.filter((s) => s.id !== "free" && s.bytes > 0).map((s) => ({ id: s.id, label: s.label, pct: s.pct, color: colors[s.id], text: fmtBytes(s.bytes) }))} />
         <ul className="flex flex-wrap gap-x-3 gap-y-1">
           {volume.shares.map((s) => <Legend key={s.id} id={s.id} color={colors[s.id]} label={s.label} bytes={s.bytes} />)}
         </ul>
@@ -167,7 +168,8 @@ const daysOf = (b: TrashBatch, view: TrashView, now: number) => Math.min(daysLef
 
 function Batch({ batch, view, readOnly, busy, now, onRestore, onEmpty }: TrashProps & { batch: TrashBatch }) {
   const t = DISK_SAY();
-  const name = MACHINE_SAY().itemLabel[batch.item] ?? batch.item;
+  const parts: Partial<Record<string, { name: string }>> = SMART_SAY().part;
+  const name = parts[batch.item]?.name ?? MACHINE_SAY().itemLabel[batch.item] ?? batch.item;
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 py-2">
       <span className="min-w-0 flex-1">
