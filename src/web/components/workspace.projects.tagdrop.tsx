@@ -1,5 +1,4 @@
 import type { CSSProperties } from "react";
-import { pinProject } from "@/lib/workspace.board.ts";
 import { setGroup, togglePin, type Edit, type SidebarDoc } from "@/lib/workspace.sidebar.ops.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -14,20 +13,15 @@ export const tagUndo = (doc: SidebarDoc, project: string, group: string | null, 
 /** The same for Pin and Unpin; `pinned` is how it was before. */
 export const pinUndo = (project: string, pinned: boolean) => ({ text: pinned ? SAY().unpinned : SAY().pinned, edit: togglePin(project) });
 
-// What a drop on the Workspace board does (the board itself is workspace.board.tsx): a drop on a tag column assigns the
-// project through the same edit as "Move to group…" (setGroup); a drop on the Pinned strip pins it and keeps its tag.
+// The tag pieces the Workspace board shares (the board itself is workspace.board.tsx): a tag column's "+" assigns a
+// project through the same edit as "Move to group…" (setGroup). Drops are planned in workspace.board.ts (planMove).
 
 /** Soft tag background as an inline custom property, so light and dark each pick their own strength in CSS. */
 export const bgStyle = (bg: string | undefined): CSSProperties | undefined => (bg ? ({ "--tag-bg": bg } as CSSProperties) : undefined);
 /** Class that paints `--tag-bg` as a tint that reads in both themes. */
 export const BG_CLASS = "bg-[color-mix(in_srgb,var(--tag-bg)_60%,transparent)] dark:bg-[color-mix(in_srgb,var(--tag-bg)_22%,transparent)]";
 
-/** What a drop on a tag column does: moves the project into the tag (null = Untagged) through the existing assign edit. */
+/** What a column "+" does: moves the project into the tag (null = Untagged) through the existing assign edit. */
 export function dropOnTag(apply: (edit: Edit) => void, project: string, group: string | null): void {
   apply(setGroup(project, group));
-}
-
-/** What a drop on the Pinned strip does: pins the project, its tag unchanged. */
-export function dropOnPinned(apply: (edit: Edit) => void, project: string): void {
-  apply(pinProject(project));
 }
