@@ -1,0 +1,151 @@
+// Pages that were filled once are filled at once when he comes back (T-1774): the last content on the first draw, what changes
+// something waits for this visit's read, and a failed read keeps the content.
+import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
+import type { ReactNode } from "react";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import { smartDefaults } from "../src/config/config.smart.ts";
+import type { CentralOverview } from "../src/host/host.types.ts";
+import { CentralSide } from "../src/web/components/central.side.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { BudgetPage } from "../src/web/pages/budget.page.tsx";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+
+const LONG = `${"a-very-long-project-name-".repeat(6)}end`;
+const ISO = "2026-12-24T12:00:00.000Z";
+
+const overview: CentralOverview = {
+  projects: [{ project: LONG, projectKey: "shop", cwd: "/p/shop", openTasks: 2, topTasks: [], reports: [], notes: [], manager: { id: "m-shop", label: "shop", status: "working", lastActivity: ISO } }],
+  more: 0, handoffs: [],
+};
+const budget = {
+  state: { level: "ok", spentTodayUsd: 4.2, limitTodayUsd: 20, perManager: {} },
+  settings: { ...smartDefaults().budget, enabled: true, dailyUsd: 20 }, override: { date: null, extraUsd: 0 },
+  smart: { ...smartDefaults(), budget: { ...smartDefaults().budget, enabled: true, dailyUsd: 20 } }, etag: "e1", warnings: [],
+};
+
+const ANSWERS: Record<string, unknown> = {
+  "/api/central": overview,
+  "/api/budget": budget,
+  "/api/managers": { managers: [], others: [] },
+};
+
+let mode: "answers" | "holds" | "fails" = "answers";
+let waiting: (() => void)[] = [];
+let asked: string[] = [];
+const answer = (path: string) => (path in ANSWERS ? Response.json(ANSWERS[path]) : Response.json({ error: "not in this test" }, { status: 404 }));
+const fakeFetch = (async (input: string | URL | Request) => {
+  const { pathname } = new URL(String(input), "http://localhost");
+  if (pathname === "/api/session") return Response.json({ token: "test-only", write: true });
+  asked.push(pathname);
+  if (mode === "holds") await new Promise<void>((done) => waiting.push(done));
+  if (mode === "fails") return Response.json({ error: "broken" }, { status: 500 });
+  return answer(pathname);
+}) as unknown as typeof fetch;
+
+const tick = () => Bun.sleep(25);
+/** Every read left open answers now. */
+const land = async () => {
+  mode = "answers";
+  for (const done of waiting.splice(0)) done();
+  await tick();
+};
+
+const names = ["fetch", "WebSocket"] as const;
+const real = names.map((n) => [n, globalThis[n]] as const);
+let restore = () => {};
+let quiet: { mockRestore(): void };
+let root: Root | null = null;
+let box = tinyBox();
+beforeAll(async () => {
+  restore = installTinyDom();
+  Object.assign(globalThis, { fetch: fakeFetch, WebSocket: class { readyState = 0; send() {} close() {} } });
+  quiet = spyOn(console, "warn").mockImplementation(() => {}); // the failing server is meant
+  await loadSession();
+});
+const open = (page: ReactNode) => {
+  box = tinyBox();
+  root = createRoot(box);
+  flushSync(() => root!.render(page));
+};
+const leave = async () => { flushSync(() => root?.unmount()); root = null; await tick(); };
+afterEach(async () => {
+  await land();
+  await leave();
+  resetStore();
+  asked = [];
+});
+afterAll(async () => {
+  closeManagersSocket();
+  resetSession();
+  await Bun.sleep(30); // React's scheduler looks at `window` once after the last unmount
+  quiet.mockRestore();
+  Object.assign(globalThis, Object.fromEntries(real));
+  restore();
+});
+
+interface Node { nodeName: string; childNodes: Node[]; parentNode: Node | null; textContent: string; getAttribute?(k: string): string | null }
+const all = (n: Node = box as unknown as Node): Node[] => [n, ...n.childNodes.flatMap((c) => all(c))];
+const off = (n: Node | null): boolean => !!n && ((n.getAttribute?.("disabled") ?? null) !== null || off(n.parentNode));
+const named = (label: string) => {
+  const found = all().filter((n) => ["BUTTON", "INPUT", "SELECT"].includes(n.nodeName) && (n.getAttribute?.("aria-label") ?? n.textContent).startsWith(label));
+  expect([label, found.length > 0]).toEqual([label, true]);
+  return found;
+};
+const text = () => box.textContent;
+
+/** First visit loads, he leaves, and comes back while the server does what `next` says. */
+const visitAgain = async (page: ReactNode, next: "holds" | "fails") => {
+  open(page);
+  await tick();
+  await leave();
+  mode = next;
+  asked = [];
+  open(page);
+};
+
+const central = <CentralSide readOnly={false} onNavigate={() => {}} />;
+
+test("Central: the projects are there at once, and what they do is not said until it is read", async () => {
+  await visitAgain(central, "holds");
+  expect(text()).toContain(LONG);
+  expect(text()).toContain("Not checked yet");
+  expect(text()).not.toMatch(/Working|Loading your projects|Nothing needs you/);
+  await tick();
+  expect(asked.filter((p) => p === "/api/central")).toHaveLength(1);
+  await land();
+  expect(text()).toContain("Working");
+  expect(text()).not.toContain("Not checked yet");
+});
+
+test("Central: a failed read keeps the projects, says so and offers to try again", async () => {
+  await visitAgain(central, "fails");
+  await tick();
+  expect(text()).toContain(LONG);
+  expect(text()).toContain("This may be out of date");
+  expect(text()).toContain("Not checked yet");
+  expect(off(named("Try again")[0]!)).toBe(false);
+});
+
+test("Budget: the settings are there at once, and can be changed after the read", async () => {
+  await visitAgain(<BudgetPage />, "holds");
+  expect(text()).toContain("$4.20");
+  expect(text()).not.toMatch(/Loading|Saving/);
+  expect(named("Save").every(off)).toBe(true);
+  expect(all().filter((n) => n.getAttribute?.("role") === "switch").every(off)).toBe(true);
+  await tick();
+  expect(asked.filter((p) => p === "/api/budget")).toHaveLength(1);
+  await land();
+  expect(named("Save").some(off)).toBe(false);
+});
+
+test("Budget: a failed read keeps the settings, locked, with Retry", async () => {
+  await visitAgain(<BudgetPage />, "fails");
+  await tick();
+  expect(text()).toContain("$4.20");
+  expect(text()).toContain("Couldn't load the budget");
+  expect(named("Save").every(off)).toBe(true);
+  expect(off(named("Retry")[0]!)).toBe(false);
+});

@@ -70,7 +70,7 @@ function useToday({ overview, chat, readOnly }: Args): { items: TodayItem[]; ret
   const board = useBoard(chat, { turns: 0, workers: String(attempt.board) }, !!chat);
   const items = needs.view?.items ?? [];
   const asked = new Set(items.map((i) => i.taskId));
-  const loading = (!overview.data && !overview.problem) || (!budget.view && !budget.error) || (!!chat && !board.board && !board.error) || (!readOnly && !since.okAt && !since.fail);
+  const loading = ((!overview.data || overview.unchecked) && !overview.problem) || (!budget.fresh && !budget.error) || (!!chat && !board.board && !board.error) || (!readOnly && !since.okAt && !since.fail);
   const failed = !!overview.problem || !!budget.error || !!board.error || !!since.fail;
   const others: ReadState = failed ? "failed" : loading ? "loading" : "ok";
   const needsState: ReadState = !needs.view && !needs.error ? "loading" : needs.allClear || needs.count > 0 ? "ok" : "failed";
@@ -86,8 +86,9 @@ function useToday({ overview, chat, readOnly }: Args): { items: TodayItem[]; ret
     waits: needs.count,
     note: needs.allClear ? undefined : needsNote(needs) ?? undefined,
     readOnly,
-    stuckProjects: (overview.data?.projects ?? []).flatMap((p) => (p.manager && projectState(p, rows, items, now) === "stuck" ? [{ name: p.project, managerId: p.manager.id }] : [])),
-    budget: budgetOf(budget.view),
+    // From an earlier visit only what the live list confirms counts.
+    stuckProjects: (overview.data?.projects ?? []).flatMap((p) => (p.manager && (!overview.unchecked || rows.some((r) => r.id === p.manager!.id)) && projectState(p, rows, items, now) === "stuck" ? [{ name: p.project, managerId: p.manager.id }] : [])),
+    budget: budget.fresh ? budgetOf(budget.view) : null,
     due: reminders.data?.due ?? 0,
     reminders: reminders.error ? "failed" : reminders.data ? "ok" : "loading",
     stuckTasks: board.board ? workSummary(board.board).stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length : 0,
