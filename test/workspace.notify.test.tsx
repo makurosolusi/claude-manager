@@ -5,6 +5,7 @@ import type { UiMessage } from "../src/managers/transcript.read.ts";
 import { emptyView } from "../src/web/components/manager.session.model.tsx";
 import { ChatThread } from "../src/web/components/workspace.chat.tsx";
 import { DelegatedCard } from "../src/web/components/workspace.delegation.tsx";
+import { CURRENT } from "../src/web/components/workspace.projects.box.ts";
 import { WorkspaceRail } from "../src/web/components/workspace.rail.tsx";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { isInjected, noteLine, noteState, notesByCard, parseNotification } from "../src/web/lib/workspace.notify.ts";
@@ -73,6 +74,8 @@ test("the project in view and its open chat are both current and filled, each in
   const chat = { id: "c1", cwd: "/p/api", title: "chat c1", status: "waiting", createdAt: "2026-12-06T09:00:00Z" } as ManagerRow;
   const html = renderToStaticMarkup(<WorkspaceRail roots={[root]} root={root} chatId="c1" recents={{ live: [chat], past: [], loaded: true, more: false, loadMore: () => {} }} onNavigate={() => {}} />);
   // The project's chats stay folded here, so its row is the one highlight in that list.
-  expect(html).toMatch(/aria-label="api[^"]*"[^>]*aria-current="page"[^>]*><div class="[^"]*bg-tone-info-bg"/);
+  // The tree's fill is its own (workspace.projects.box.ts): stronger than the list's, whose tint does not show on a group's ground.
+  const row = /aria-label="api[^"]*"[^>]*aria-current="page"[^>]*><div class="([^"]*)"/.exec(html)?.[1];
+  expect(row?.split(" ")).toContain(CURRENT.split(" ")[0]!);
   expect(html).toMatch(/data-chat-row="c1"[^>]*><a [^>]*aria-current="page"[^>]*class="[^"]*bg-tone-info-bg"/);
 });
