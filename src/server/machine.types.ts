@@ -17,9 +17,19 @@ export interface ProcRow { pid: number; ppid: number; cls: ProcClass; label: str
 /** Catalogue ids; the browser only ever sends one of these, never a path. */
 export type CleanupId = "transcripts" | "file-history" | "shell-snapshots" | "debug-logs" | "legacy-dirs" | "plans" | "paste-cache"
   | "session-env" | "plugin-orphans" | "vault-forgotten" | "cm-leftovers";
+/** What a trash batch holds. Wider than CleanupId on purpose: browser profiles are never a clean-up item. */
+export type TrashItemId = CleanupId | typeof PROFILE_TRASH_ITEM;
+/** The item of a trash batch of deleted browser profiles: it holds saved logins. */
+export const PROFILE_TRASH_ITEM = "browser-profiles";
 /** One measured area. `cleanup` is null when the area is shown only. */
 export interface UsageRow { id: string; group: "claude" | "claude-manager" | "temp"; label: string; path_display: string; bytes: number;
-  files: number; partial: boolean; cleanup: CleanupId | null; note: string | null }
+  files: number; partial: boolean; cleanup: CleanupId | null; note: string | null;
+  /** What its clean-up would move now; null = not known or no clean-up. */
+  reclaimBytes: number | null; reclaimCount: number | null }
+/** One 5-minute bucket: the worst moment in it. */
+export interface LoadPoint { at: number; memUsedPct: number | null; loadPct: number | null; diskFreeBytes: number | null }
+/** GET /api/machine/history. */
+export interface MachineHistory { points: LoadPoint[] /* oldest first, ≤ 288 */; tidied: { at: string; moved: number; size: string } | null }
 /** Transcripts per `~/.claude/projects/<slug>`, the 50 largest. */
 export interface ProjectUsage { slug: string; path_display: string; bytes: number; sessions: number; oldestAt: string | null; newestAt: string | null }
 /** GET /api/machine/usage. */
@@ -32,11 +42,12 @@ export interface CleanupPreview { planId: string; item: CleanupId; olderThanDays
 /** POST /api/machine/cleanup/run answer: what moved to the trash and what was skipped (`partialReason` as in the preview). */
 export interface CleanupResult { batch: string; moved: number; bytes: number; skipped: { reason: string; count: number }[]; partialReason: string | null }
 /** One trash batch; `attention` set = it needs a person (never auto-purged) and Restore walks its files. */
-export interface TrashBatch { id: string; item: CleanupId; createdAt: string; expiresAt: string; count: number; bytes: number; restorable: boolean; attention?: string }
+export interface TrashBatch { id: string; item: TrashItemId; createdAt: string; expiresAt: string; count: number; bytes: number; restorable: boolean; attention?: string }
 /** GET /api/machine/trash. */
 export interface TrashView { batches: TrashBatch[]; totalBytes: number; retentionDays: number }
 /** POST /api/machine/trash/restore: the trash afterwards plus how many went back, stayed, and why. */
-export type RestoreResult = TrashView & { restored: number; kept: number; skipped: { reason: string; count: number }[] };
+/** `renamed`: browser profiles that came back under another name because theirs is in use again. */
+export type RestoreResult = TrashView & { restored: number; kept: number; skipped: { reason: string; count: number }[]; renamed?: { from: string; to: string }[] };
 /** A process the browser asks to stop; `startedAt` guards against pid reuse. */
 export interface KillTarget { pid: number; startedAt: string }
 /** Per-pid outcome of POST /api/machine/kill. */

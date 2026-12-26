@@ -111,16 +111,16 @@ describe("the menu", () => {
     expect(pathActions(info({ open: false }), ctx, true).open).toBe(false); // a script is only revealed, though its text previews
   });
 
-  test("a path with nothing to offer is plain text; one with actions is a menu button", async () => {
+  test("a found path is always a button; with actions its popover holds the menu", async () => {
     resetSession();
-    expect(renderToStaticMarkup(<ChatPath info={info()} label="src/a.ts" line={null} />)).not.toContain("<button");
+    expect(renderToStaticMarkup(<ChatPath info={info()} label="src/a.ts" line={null} />)).toContain(">src/a.ts</button>");
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => Response.json({ write: true, token: "t", local: true })) as never;
     try {
       await loadSession();
       const html = renderToStaticMarkup(<PathContext.Provider value={{ root: "/p/proj", onOpenFile: () => undefined }}><ChatPath info={info()} label="src/a.ts:12" line={12} /></PathContext.Provider>);
       expect(html).toContain("<button");
-      expect(html).toContain('aria-haspopup="menu"');
+      expect(html).toContain('aria-haspopup="dialog"');
       const menu = renderToStaticMarkup(<PathContext.Provider value={{ root: "/p/proj", onOpenFile: () => undefined }}><PathMenu info={info()} label="src/a.ts:12" line={12} /></PathContext.Provider>);
       for (const item of ["Open in Files panel", "line 12", "Open</button>"]) expect(menu).toContain(item);
       expect(menu).toMatch(/Reveal in Finder|Show in file manager/);
@@ -147,7 +147,7 @@ describe("markdown replies (the Workspace chat)", () => {
   test("a path in text or inline code links under a provider that found it, and stays text without one", () => {
     expect(renderToStaticMarkup(<Markdown text="edit `src/a.ts` or src/a.ts now" />)).not.toContain("<button");
     const html = within(<Markdown text="edit `src/a.ts` or src/a.ts now" />);
-    expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(2); // one menu trigger per path
+    expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(2); // one popover trigger per path
     expect(html).toContain("<code");
     expect(within(<PathText text="no path" />)).toBe("no path");
   });
@@ -199,5 +199,30 @@ describe("previews", () => {
     expect(html).toContain("Loading preview");
     expect(html).not.toContain("<audio");
     expect(renderToStaticMarkup(<PathPreviews infos={[]} />)).toBe("");
+  });
+
+  const picture = (n: string) => info({ real: `/m/${n}`, preview: "image" });
+  const draw = (...infos: FileInfo[]) => renderToStaticMarkup(<PathPreviews infos={infos} />);
+
+  test("two pictures: one above the other on a phone, two equal columns with a lower box from there up, in the message's order", () => {
+    const html = draw(picture("before.png"), picture("after.png"));
+    expect(html).toContain("grid-cols-1 gap-2 [--picture-h:13rem] sm:grid-cols-2 sm:[--picture-h:7.5rem]");
+    expect(html).not.toContain("grid-cols-3");
+    expect(html.indexOf("Preview of before.png")).toBeLessThan(html.indexOf("Preview of after.png"));
+  });
+
+  test("three pictures: two columns, three where the row (not the window) has room", () => {
+    const html = draw(picture("a.png"), picture("b.png"), picture("c.png"));
+    expect(html).toContain("@container w-xl max-w-full");
+    expect(html).toContain("sm:@md:[--picture-h:11rem] sm:@md:grid-cols-3");
+  });
+
+  test("one picture stays a full card, and other files keep their own row outside the pictures'", () => {
+    expect(draw(picture("a.png"))).not.toContain("grid-cols");
+    const html = draw(info({ real: "/m/doc.pdf", preview: "pdf" }), picture("a.png"), picture("b.png"), info({ real: "/m/n.txt", preview: "text" }));
+    const row = html.indexOf("grid-cols-2");
+    expect(html.indexOf("Preview of doc.pdf")).toBeLessThan(row);
+    expect(html).toContain("Preview of b.png");
+    expect(html).toMatch(/b\.png.*<\/figure><\/div><\/div><figure[^>]*Preview of n\.txt/);
   });
 });

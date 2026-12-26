@@ -33,7 +33,7 @@ decision: DECISION_EN, session: agentLabel("main", "en"), otherAgent: agentLabel
     notKnown: (worker: string) => `Not recognised: ${worker} is not one of your agents, so the rule for any other agent applies`,
     revoke: "Change or revoke in Protection", nothing: "Nothing was changed", expiredNothing: "Expired before an answer; nothing was changed",
     ended: (at: string) => `Ended ${at}`, checking: "Checking…", stillIn: (until: string | null) => `Still in effect${until ? ` until ${until}` : ""}`, noLonger: "No longer in effect: changed since",
-    denied: "Denied", notAnswered: "Not answered", forDay: "Allowed for 24 h", always: "Always", once: "Allowed once", timedOut: "Timed out", away: "Not answered (away)",
+    denied: "Denied", notAnswered: "Not answered", forDay: "Allowed for 24 h", always: "Always", once: "Allowed once", timedOut: "Timed out", away: "Not answered (away)", chatStopped: "Chat stopped",
     thisChat: "This chat", thisProject: "This project", everywhere: "Everywhere",
     watcher: "claude-manager (you kept being asked for this)", itsManager: "Its manager", projectAt: (dir: string) => `This project (${dir})`, changeIt: "Change the protection",
     question: "Ask you a question", plan: "Go ahead with its plan", use: (tool: string, object: string) => `Use ${tool}${object ? `: ${object}` : ""}`,
@@ -55,7 +55,7 @@ decision: DECISION_EN, session: agentLabel("main", "en"), otherAgent: agentLabel
     notKnown: (worker) => `Tidak dikenali: ${worker} bukan salah satu agent Anda, jadi yang berlaku aturan untuk agent lain`,
     revoke: "Ubah atau cabut di Protection", nothing: "Tidak ada yang diubah", expiredNothing: "Kedaluwarsa sebelum dijawab; tidak ada yang diubah",
     ended: (at) => `Berakhir ${at}`, checking: "Memeriksa…", stillIn: (until) => `Masih berlaku${until ? ` sampai ${until}` : ""}`, noLonger: "Tidak berlaku lagi: sudah diubah",
-    denied: "Ditolak", notAnswered: "Tidak dijawab", forDay: "Diizinkan 24 jam", always: "Selalu", once: "Diizinkan sekali", timedOut: "Waktunya habis", away: "Tidak dijawab (tidak di tempat)",
+    denied: "Ditolak", notAnswered: "Tidak dijawab", forDay: "Diizinkan 24 jam", always: "Selalu", once: "Diizinkan sekali", timedOut: "Waktunya habis", away: "Tidak dijawab (tidak di tempat)", chatStopped: "Chat berhenti",
     thisChat: "Chat ini", thisProject: "Proyek ini", everywhere: "Di mana saja",
     watcher: "claude-manager (Anda terus ditanya soal ini)", itsManager: "Manager-nya", projectAt: (dir) => `Proyek ini (${dir})`, changeIt: "Ubah perlindungan",
     question: "Mengajukan pertanyaan kepada Anda", plan: "Lanjut dengan rencananya", use: (tool, object) => `Memakai ${tool}${object ? `: ${object}` : ""}`,
@@ -101,6 +101,8 @@ export interface AnswerRow {
   temporary?: NonNullable<RequestView["temporary"]>;
   /** "Decided by Manager parrot" when a manager answered, not the owner. */
   decidedBy?: string;
+  /** Closed because its chat stopped: nobody refused it. */
+  stopped?: true;
 }
 
 /** The agent a change is about, as a person reads it. */
@@ -162,12 +164,15 @@ export function policyAnswer(r: RequestView, policy: PolicyResponse | undefined,
 }
 
 const QUIET_BY = new Set(["timeout", "away"]);
+/** The host stores a stop as "denied" with this note (STOPPED_MESSAGE in host/manager.lifecycle.ts, too heavy to import here). */
+const CHAT_STOPPED = "manager stopped";
 
 /** One answered approval (a single tool call the CLI asked about) as an answer row. */
 export function approvalAnswer(a: Approval, names: Record<string, string>): AnswerRow {
   const quiet = QUIET_BY.has(a.by ?? "");
   const t = SAY();
-  const answer = quiet ? (a.by === "timeout" ? t.timedOut : t.away) : a.status === "denied" ? t.denied : a.always ? t.always : t.once;
+  const stopped = a.by === "host" && a.message === CHAT_STOPPED;
+  const answer = stopped ? t.chatStopped : quiet ? (a.by === "timeout" ? t.timedOut : t.away) : a.status === "denied" ? t.denied : a.always ? t.always : t.once;
   const object = summarizeInput(a.input ?? {});
   const what = a.kind === "question" ? t.question : a.kind === "plan" ? t.plan : t.use(a.tool, object);
   const scope: Scope = a.always ? t.thisProject : t.thisChat;
@@ -177,12 +182,13 @@ export function approvalAnswer(a: Approval, names: Record<string, string>): Answ
   const decidedBy = decidedByManager(a.by, names);
   const fields: [string, string | undefined][] = [
     [t.askedBy, a.agentId ? t.workerOf : t.theManager], [t.worker, a.agentId], [t.tool, a.tool], [t.what, object || undefined],
-    [decidedBy ? t.decided : t.yours, answer], [t.answeredBy, whoAnswered(a.by, names)], [t.applies, scope], [t.note, a.message], [t.manager, a.managerId],
+    [decidedBy || stopped ? t.decided : t.yours, answer], [t.answeredBy, stopped ? undefined : whoAnswered(a.by, names)], [t.applies, scope], [t.note, stopped ? undefined : a.message], [t.manager, a.managerId],
     [t.asked, fmtTime(a.createdAt)], [t.answered, a.answeredAt && fmtTime(a.answeredAt)],
   ];
   return {
     id: a.id, kind: "approval", who: { face: a.agentId ? "unknown" : "main", name: a.agentId ? t.aWorker : t.manager }, what, answer,
-    answerTone: a.status === "denied" ? "danger" : quiet ? "warning" : "success", scope, effect, managerId: a.managerId, at: a.answeredAt, askedAt: a.createdAt,
+    // A timeout or an away owner is stored as "denied", yet nobody refused it: quiet is checked first.
+    ...(stopped ? { stopped } : {}), answerTone: quiet || stopped ? "warning" : a.status === "denied" ? "danger" : "success", scope, effect, managerId: a.managerId, at: a.answeredAt, askedAt: a.createdAt,
     fields: fields.filter((f): f is [string, string] => !!f[1]), partial: !object && a.kind === "tool", ...(decidedBy ? { decidedBy } : {}),
   };
 }

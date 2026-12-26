@@ -143,7 +143,7 @@ export function useNeedAsk({ item, title, detail, chats, open, readOnly, onLeave
   );
 
   const form = !readOnly && shown && to && (
-    <div role="group" aria-label={t.box(title)} onKeyDown={onKeyDown} className="flex min-w-0 flex-col gap-1.5 rounded-md border border-dashed p-2">
+    <div role="group" aria-label={t.box(title)} onKeyDown={onKeyDown} className="flex min-w-0 flex-col gap-1.5 rounded-md bg-foreground/[0.04] p-2">
       <button type="button" aria-expanded={listing} aria-label={`${t.to} ${whoText(to)}, ${t.pick}`} onClick={() => setPicking((p) => !p)} className="flex max-w-full min-w-0 items-center gap-1 self-start rounded-sm px-1 py-0.5 text-left text-xs hover:bg-accent focus-ring max-sm:min-h-11 max-sm:min-w-11">
         <span className="shrink-0 text-muted-foreground">{t.to} </span>
         <Who chat={to} />

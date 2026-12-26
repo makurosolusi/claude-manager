@@ -1,7 +1,7 @@
 // The shared head and section headings of a smart list (docs/plans/smart-request-cards.md): a share bar, at most a few names with
 // counts that filter, the rest under "More", and a heading with its count. It knows nothing of requests or tasks.
 import type { ReactNode } from "react";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -12,8 +12,10 @@ import { SELECTED } from "@/lib/selected.style.ts";
 
 export interface SmartPart<K extends string> { key: K; label: string; count: number }
 
-const CHIP = cn(TAP, "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs");
-const chip = (on: boolean) => cn(CHIP, on ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS);
+interface Look { tone: ToneKey; Icon: LucideIcon }
+
+const CHIP = cn(TAP, "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full px-2 text-xs");
+const chip = (on: boolean) => cn(CHIP, on ? SELECTED : "bg-foreground/[0.04] text-muted-foreground hover:bg-surface-hover", FOCUS);
 /** The head's touch areas reach over the bar above and the gap below, so the list starts close under it. */
 const NO_ROOM = "max-sm:py-0 pointer-coarse:py-0";
 
@@ -26,8 +28,8 @@ export interface SmartChoice<V extends string> { label: string; value: V; option
  */
 export function SmartHead<K extends string, V extends string = string>({ label, shown, more, moreLabel, active, onPick, choice }: {
   label: string;
-  /** The names always in view, each with the tone of its part of the bar. */
-  shown: readonly (SmartPart<K> & { tone: ToneKey })[];
+  /** The names always in view, each with the tone and icon of its part of the bar: the chips are the legend. */
+  shown: readonly (SmartPart<K> & Look)[];
   more: readonly SmartPart<K>[];
   moreLabel: string;
   active: K | null;
@@ -37,16 +39,21 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
   const there = <P extends SmartPart<K>>(parts: readonly P[]) => parts.filter((p) => p.count > 0 || p.key === active);
   const rest = there(more);
   const picked = rest.find((p) => p.key === active);
-  const button = (p: SmartPart<K>) => (
+  const button = (p: SmartPart<K> & Partial<Look>) => (
     <button key={p.key} type="button" aria-pressed={p.key === active} onClick={() => onPick(p.key === active ? null : p.key)} className={chip(p.key === active)}>
+      {p.Icon && p.tone && <p.Icon aria-hidden className={cn("size-3 shrink-0", TONE_CLASSES[p.tone].text)} />}
       {p.label} <span className="tabular-nums">{fmtInt(p.count)}</span>
     </button>
   );
+  const segments = shown.filter((p) => p.count > 0);
   return (
     <div className="@container flex min-w-0 flex-col gap-1.5">
-      <div aria-hidden className="flex h-1 min-w-0 gap-px overflow-hidden rounded-full bg-muted">
-        {shown.filter((p) => p.count > 0).map((p) => <span key={p.key} className={TONE_CLASSES[p.tone].dot} style={{ flexGrow: p.count }} />)}
-      </div>
+      {/* One segment compares nothing and reads as a stray thick line. */}
+      {segments.length > 1 && (
+        <div aria-hidden className="flex h-1 min-w-0 gap-px overflow-hidden rounded-full bg-muted">
+          {segments.map((p) => <span key={p.key} className={TONE_CLASSES[p.tone].dot} style={{ flexGrow: p.count }} />)}
+        </div>
+      )}
       <div className={cn("flex min-w-0 flex-wrap items-center gap-1.5", TAP_ROW, NO_ROOM)}>
         <div role="group" aria-label={label} className={cn("flex min-w-0 flex-wrap gap-1.5", TAP_ROW, NO_ROOM)}>
           {there(shown).map(button)}
@@ -69,7 +76,7 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
         {choice && (
           <div role="group" aria-label={choice.label} className="ml-auto hidden gap-1 @[40rem]:flex">
             {choice.options.map((o) => (
-              <button key={o.value} type="button" aria-pressed={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md border px-2 text-xs", o.value === choice.value ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{o.label}</button>
+              <button key={o.value} type="button" aria-pressed={o.value === choice.value} onClick={() => choice.onPick(o.value)} className={cn(TAP, "min-h-6 cursor-pointer rounded-md px-2 text-xs", o.value === choice.value ? SELECTED : "bg-foreground/[0.04] text-muted-foreground hover:bg-surface-hover", FOCUS)}>{o.label}</button>
             ))}
           </div>
         )}

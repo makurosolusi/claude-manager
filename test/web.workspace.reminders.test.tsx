@@ -91,7 +91,7 @@ describe("reminders list render", () => {
 
 describe("trigger badges", () => {
   test("a count shows, 9+ past 9, nothing at zero", () => {
-    expect(renderToStaticMarkup(<HeaderBadge mark={remindersMark({ open: 3, due: 1 })} />)).toContain(">3<");
+    expect(renderToStaticMarkup(<HeaderBadge mark={remindersMark({ open: 3, due: 1 })} />)).toContain(">1<");
     expect(badgeText(150)).toBe("9+");
     expect(renderToStaticMarkup(<HeaderBadge mark={notesMark(0)} />)).toBe("");
   });

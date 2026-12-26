@@ -13,13 +13,13 @@ const lum = (hex: string) => {
 const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p) as [number, number]; return (x + 0.05) / (y + 0.05); };
 const block = (marker: string) => { const s = botCss.indexOf(marker); return botCss.slice(s, botCss.indexOf("\n}", s)); };
 const hex = (b: string, name: string) => new RegExp(`--${name}: (#[0-9a-f]{6});`).exec(b)![1]!;
-const BOTS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "default"];
+const BOTS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic", "default"];
 const LIGHT = ":root {", OS_DARK = ':root:not([data-theme="light"]) {', DARK = ':root[data-theme="dark"] {';
 
 test("bot tokens: eye 7:1 on the screen; head 3:1 on the page and outline ink 2.5:1 on the head, light and dark", () => {
   const fixed = block(LIGHT);
   expect(ratio(hex(fixed, "bot-eye"), hex(fixed, "bot-screen"))).toBeGreaterThanOrEqual(7);
-  for (const [marker, page] of [[LIGHT, "#fcfcfc"], [DARK, "#0a0a0a"]] as const) {
+  for (const [marker, page] of [[LIGHT, "#f7f7f7"],[DARK, "#0a0a0a"]] as const) {
     for (const n of BOTS) {
       const head = hex(block(marker), `bot-${n}`);
       expect(ratio(head, page)).toBeGreaterThanOrEqual(3);
@@ -28,9 +28,9 @@ test("bot tokens: eye 7:1 on the screen; head 3:1 on the page and outline ink 2.
   }
 });
 
-test("role slots 7-12 have fg on bg >= 4.5:1, light and dark", () => {
+test("role slots 7-13 have fg on bg >= 4.5:1, light and dark", () => {
   for (const marker of [LIGHT, DARK])
-    for (const n of [7, 8, 9, 10, 11, 12]) expect(ratio(hex(block(marker), `role-${n}-fg`), hex(block(marker), `role-${n}-bg`))).toBeGreaterThanOrEqual(4.5);
+    for (const n of [7, 8, 9, 10, 11, 12, 13]) expect(ratio(hex(block(marker), `role-${n}-fg`), hex(block(marker), `role-${n}-bg`))).toBeGreaterThanOrEqual(4.5);
 });
 
 test("tokens exist in all three theme places; blink is guarded; index.css imports the file", () => {
@@ -57,7 +57,7 @@ const kitBlock = (marker: string) => { const s = kitCss.indexOf(marker); return 
 
 test("bot kit palette: every colour in all three theme places, head 3:1 on the page and ink 2.5:1 on the head", () => {
   const ink = hex(block(LIGHT), "bot-ink");
-  const places = [[":root,", "#fcfcfc"], [OS_DARK, "#0a0a0a"], [':root[data-theme="dark"],', "#0a0a0a"]] as const;
+  const places = [[":root,", "#f7f7f7"],[OS_DARK, "#0a0a0a"], [':root[data-theme="dark"],', "#0a0a0a"]] as const;
   for (const [marker, page] of places)
     for (const c of PALETTE) {
       const head = hex(kitBlock(marker), `bot-${c}`);

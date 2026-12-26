@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Camera } from "lucide-react";
 import { words } from "../../lang/lang.ts";
-import { ScreenshotEditor } from "@/components/screenshot.editor.tsx";
+import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { captureFrame } from "@/lib/screenshot.capture.ts";
 import { screenshotKeyLabel } from "@/lib/screenshot.keys.ts";

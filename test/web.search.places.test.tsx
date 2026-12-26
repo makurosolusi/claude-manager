@@ -9,6 +9,7 @@ import { JourneyTimeline } from "../src/web/components/journey.timeline.view.tsx
 import { NeedsSection } from "../src/web/components/needs.list.tsx";
 import type { CardSearch } from "../src/web/components/search.results.tsx";
 import { DockCard } from "../src/web/components/workspace.dock.cards.tsx";
+import { CardMenu } from "../src/web/components/workspace.dock.menu.tsx";
 import { WorkBody } from "../src/web/components/workspace.dock.work.tsx";
 import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
@@ -23,10 +24,10 @@ const found = (q: string): CardSearch => ({ q, button: null, field: null, clear:
 
 describe("the header button of a dock card", () => {
   const card = (collapsed: boolean, tool?: string) => renderToStaticMarkup(createElement(DockCard, {
-    id: "work", title: "Tasks", collapsed, onToggle: () => {}, onExpand: () => {}, tool: tool && createElement("button", null, tool), children: "BODY",
+    id: "work", title: "Tasks", collapsed, onToggle: () => {}, menu: createElement(CardMenu, { id: "work", title: "Tasks", expand: [{ title: "Tasks", open: () => {} }] }), tool: tool && createElement("button", null, tool), children: "BODY",
   }));
 
-  test("sits in the title bar beside Expand, not in the card's body", () => {
+  test("sits in the title bar before the menu with Expand, not in the card's body", () => {
     const html = card(false, "FIND");
     const head = html.slice(html.indexOf("</details>"));
     expect(head.indexOf("FIND")).toBeGreaterThan(0);

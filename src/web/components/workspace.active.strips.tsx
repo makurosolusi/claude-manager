@@ -46,7 +46,7 @@ export function ActiveStrips({ chat, stand, rest, readOnly, act, onStand, coming
   const held = line?.button?.act.do === "send" ? why : null;
   return (
     <>
-      <HealthStrip health={stand?.kind === "warning" ? [stand.item, ...beside] : beside} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} onClose={closed.close} />
+      <HealthStrip inStack health={stand?.kind === "warning" ? [stand.item, ...beside] : beside} readOnly={readOnly} busy={act.busy === "recover" || act.busy === "checkpoint"} handlers={act.actions} onClose={closed.close} />
       <ShowMore left={open.length - beside.length} onMore={() => setAll(true)} />
       {line && (
         <Strip tone={line.tone} icon={line.button?.act.do === "send" ? Send : ICON[line.tone]} role={line.tone === "danger" ? "alert" : "status"}

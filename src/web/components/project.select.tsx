@@ -60,7 +60,7 @@ export function BulkBar({ count, unhide, onApply, onClear }: { count: number; un
   if (count === 0) return null;
   const Icon = unhide ? Eye : EyeOff;
   return (
-    <div role="region" aria-label={SAY().selection}className="sticky top-12 z-20 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm shadow-sm">
+    <div role="region" aria-label={SAY().selection}className="sticky top-12 z-20 flex flex-wrap items-center gap-2 rounded-md bg-card px-3 py-2 text-sm shadow-md">
       <span className="font-medium tabular-nums">{SAY().selected(fmtInt(count))}</span>
       <span aria-hidden className="text-muted-foreground">·</span>
       <Button type="button" size="sm" variant="outline" onClick={onApply} className={cn("max-sm:h-11", FOCUS)}>

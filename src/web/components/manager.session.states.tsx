@@ -62,7 +62,7 @@ export function HostDown({ cause, canStart, onStarted, stoppedByOwner = false }:
   return (
     <div className="flex flex-col gap-3 p-4">
       <a href="#/managers" className={BACK}>{SAY().list}</a>
-      <div role="alert" className="flex flex-col gap-2rounded-lg border border-tone-warning-border bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
+      <div role="alert" className="flex flex-col gap-2 rounded-lg bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
         <p className="flex items-start gap-2"><WifiOff aria-hidden className="mt-0.5 size-4 shrink-0" /><span className="min-w-0 break-words">{stoppedByOwner ? SAY().stopped : isHostDownText(cause) ? cause : SAY().down(cause)}</span></p>
         {canStart && (
           <div className="flex flex-wrap gap-2">
@@ -81,7 +81,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   return (
     <div className="flex flex-col gap-3 p-4">
       <a href="#/managers" className={BACK}>{SAY().list}</a>
-      <div role="alert" className="flex items-center gap-2rounded-md border border-destructive/50 p-3 text-sm">
+      <div role="alert" className="flex items-center gap-2 rounded-md bg-tone-danger-bg p-3 text-sm text-tone-danger-fg">
         <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
         <span className="min-w-0 flex-1 break-words">{SAY().failed(message)}</span>
         <Button size="xs" variant="outline" onClick={onRetry} className="max-sm:min-h-11">{SAY().retry}</Button>
@@ -93,7 +93,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 /** Thin banner while the live socket reconnects (it backs off 1–15 s and re-subscribes by itself). */
 export function ReconnectingBanner() {
   return (
-    <p role="status" className="flex items-center justify-center gap-1.5 border-b border-tone-warning-border bg-tone-warning-bg px-3 py-0.5 text-xs text-tone-warning-fg">
+    <p role="status" className="flex items-center justify-center gap-1.5 bg-tone-warning-bg px-3 py-0.5 text-xs text-tone-warning-fg">
       <LoaderCircle aria-hidden className="size-3 motion-safe:animate-spin" /> {SAY().reconnecting}
     </p>
   );

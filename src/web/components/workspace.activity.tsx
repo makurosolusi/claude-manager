@@ -1,4 +1,7 @@
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
+import { toggleLabel } from "@/lib/activity.strip.ts";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { TopicTag, topicAbout } from "@/components/topic.tag.tsx";
 import { ENDED } from "@/components/activity.outcome.tsx";
@@ -34,21 +37,21 @@ export function jumpToDelegation(toolUseId: string): void {
   card.querySelector("summary")?.focus({ preventScroll: true });
 }
 
-const CHIP = "flex h-7 w-48 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0";
-const CHIP_ROW = "flex min-h-8 max-sm:min-h-11 w-full min-w-0 items-center gap-2 rounded-md border bg-background py-1 pr-2 pl-1.5 text-left text-sm"; // pl-1.5: the face's badge is drawn outside its box and must stay inside the card
+const CHIP = "flex h-7 w-48 shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.06] py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:bg-transparent max-sm:p-0";
+const CHIP_ROW = "flex min-h-8 max-sm:min-h-11 w-full min-w-0 items-center gap-2 rounded-md bg-foreground/[0.04] py-1 pr-2 pl-1.5 text-left text-sm"; // pl-1.5: the face's badge is drawn outside its box and must stay inside the card
 const who = (b: ActiveBot) => `${b.nickname}${b.task ? `, ${plainTaskTitle(b.task)}` : ""}, ${b.step}`;
 const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
 /** A working bot's face, name, task (else step) and time. A strip chip folds to its face on a phone; a dock row has the width and keeps its text. */
 const BotChip = ({ bot: b, row, topic, hidePaths }: { bot: ActiveBot; row?: boolean; topic?: Topic; hidePaths?: boolean }) => {
   if (row) {
-    // Line 1: "Rita (coder)" and the time (never wraps). Line 2: what it works on, two lines at most (the full text is the tooltip).
+    // "Rita (coder)" and the time; in a narrow row the role, then the time, drop to the next line. Then what it works on, two lines at most (the full text is the tooltip).
     return (
       <>
         <Face role={b.name} size={22} act={actOfTool(b.tool)} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 items-baseline gap-1">
-            <span className="min-w-0 flex-1 truncate font-medium">{b.nickname} <span className="font-normal text-muted-foreground">({b.name})</span></span>
-            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">· <Elapsed since={b.since} /></span>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <span className="max-w-full min-w-0 font-medium break-words">{b.nickname} <span className="font-normal text-muted-foreground">({b.name})</span></span>
+            <span className="ml-auto whitespace-nowrap text-xs text-muted-foreground"><Elapsed since={b.since} /></span>
           </span>
           {topic && <TopicTag topic={topic} hidePaths={hidePaths} className="text-xs" />}
           <span className="line-clamp-2 break-words text-xs text-muted-foreground">{b.task ? SAY().working(plainTaskTitle(b.task)) : b.step}</span>
@@ -97,6 +100,8 @@ interface Props {
   onOpenWorker?: (taskId: string) => void;
   /** The manager chat's strip: worker chips, a Team toggle and the turn's outcome (see `TeamStrip`); replaces the plain strip. */
   team?: Pick<TeamStripProps, "workers" | "pool" | "entries" | "lastUserId" | "hidePaths" | "onOpenChanges" | "compact">;
+  /** The chat right above lists these bots already: the chips wait behind a toggle. */
+  listed?: boolean;
 }
 
 /** The working bots as chips; they wrap onto more lines rather than hide. */
@@ -112,17 +117,28 @@ function StripChips({ bots, onOpenWorker }: { bots: ActiveBot[]; onOpenWorker?: 
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
  * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, outcome, onOpenWorker, team }: Props) {
+export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, outcome, onOpenWorker, team, listed }: Props) {
+  /** What he chose with the toggle; until then the chips follow `listed`. */
+  const [chosen, setChosen] = useState<boolean>();
+  const folds = !!listed && bots.length > 0;
+  const open = chosen ?? !folds;
   if (team) return <TeamStrip {...team} speaker={speaker} live={live} mood={mood} label={label} summary={summary} outcome={outcome} onOpenWorker={onOpenWorker} />;
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
   return (
-    <section aria-label={SAY().team} className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+    <section aria-label={SAY().team} className="flex min-w-0 items-center gap-2 rounded-xl bg-card/80 px-2.5 py-1.5 text-xs shadow-md backdrop-blur">
       {live ? (
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />
-          <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speakerName(speaker)}<span className="font-normal text-muted-foreground"> · {label}</span></span>
-          <StripChips bots={bots} onOpenWorker={onOpenWorker} />
+          <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speakerName(speaker)}{!folds && <span className="font-normal text-muted-foreground"> · {label}</span>}</span>
+          {open && <StripChips bots={bots} onOpenWorker={onOpenWorker} />}
+          {folds && (
+            <button type="button" aria-expanded={open} onClick={() => setChosen(!open)}
+              className={`ml-auto inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11 ${CHIP_CLICKABLE}`}>
+              {toggleLabel(bots.length, open)}
+              <ChevronDown aria-hidden className={`size-3.5 motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
+            </button>
+          )}
         </>
       ) : (
         <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground tabular-nums">

@@ -19,11 +19,11 @@ export const TAP_SPACE = "max-sm:my-2.5 pointer-coarse:my-2.5";
 /** Icon buttons side by side: each area reaches 10 px past its button. */
 const ICONS = "flex items-center gap-1.5 max-sm:gap-5 pointer-coarse:gap-5";
 
-/** The Ask button: an icon, named for the item it asks about. */
+/** The Ask button: its icon and word (`title`), named for the item it asks about. */
 export function AskButton({ ref, label, title, expanded, onClick }: { ref?: Ref<HTMLButtonElement>; label: string; title: string; expanded?: boolean; onClick: () => void }) {
   return (
-    <Button ref={ref} type="button" size="icon-xs" variant="ghost" className={cn(TAP, "text-muted-foreground")} aria-label={label} title={title} aria-expanded={expanded} onClick={onClick}>
-      <MessageCircleQuestion aria-hidden />
+    <Button ref={ref} type="button" size="xs" variant="ghost" className={cn(TAP, "text-muted-foreground")} aria-label={label} title={title} aria-expanded={expanded} onClick={onClick}>
+      <MessageCircleQuestion aria-hidden />{title}
     </Button>
   );
 }

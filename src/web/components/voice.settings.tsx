@@ -1,8 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
-import { SELECT } from "@/components/budget.panel.tsx";
 import { Switch } from "@/components/claude.ui.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { BLOCKED_TEXT } from "@/lib/voice.browser.ts";
 import { canSpeak, statusLines, summaryLine, WHERE_LABELS, type VoiceSettings as Settings, type VoiceView, type VoiceWhere } from "@/lib/voice.client.ts";
 
@@ -75,9 +75,9 @@ export function VoiceRows({ view, now, disabled, message, browser, onSet }: {
       <div className="grid grid-cols-1 gap-3 px-4 py-3 sm:grid-cols-2 sm:gap-6">
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor={whereId} className="text-sm font-medium text-foreground">Where</label>
-          <select id={whereId} className={SELECT} value={s.where} disabled={disabled} onChange={(e) => onSet("where", e.target.value as VoiceWhere)}>
+          <Select id={whereId} label="Where" value={s.where} disabled={disabled} onChange={(e) => onSet("where", e.target.value as VoiceWhere)}>
             {(Object.keys(WHERE_LABELS) as VoiceWhere[]).map((w) => <option key={w} value={w}>{WHERE_LABELS[w]}</option>)}
-          </select>
+          </Select>
         </div>
         <div className="flex min-w-0 flex-col gap-1">
           <label htmlFor={awayId} className="text-sm font-medium text-foreground">Away after (minutes)</label>

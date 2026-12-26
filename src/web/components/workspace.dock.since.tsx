@@ -6,8 +6,9 @@ import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
-import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { onScreen } from "@/components/keep.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, fmtUsd } from "@/lib/format.ts";
@@ -31,7 +32,7 @@ const SAY = words(
     finished: "finished", stuck: "stuck or failed", spent: (about: boolean, usd: string) => `${about ? "About " : ""}${usd} spent`, needs: (n: number) => `${n} new in Needs you`,
     more: (n: number) => `${n} more on the Tasks page`, finishedHead: (n: number) => `${n} finished`, stuckHead: (n: number) => `${n} stuck or failed`, usage: "Open Usage",
     written: (cost: string) => `Written by Claude from the titles above. Cost ${cost}.`, busy: "Summarising…", ask: "Summarise in two sentences", price: "One small Claude call",
-    got: "Got it", what: "what happened since you left", last: "Last", lastAway: "Last time you were away", never: "Fills in when you are away",
+    got: "Got it", what: "what happened since you left", last: "Last", lastAway: "Last time you were away", never: "Nothing yet",
     about: "When you are away for 30 minutes or more, this shows what finished, what got stuck and what it cost.",
   },
   {
@@ -39,7 +40,7 @@ const SAY = words(
     finished: "selesai", stuck: "macet atau gagal", spent: (about, usd) => `${about ? "Sekitar " : ""}${usd} terpakai`, needs: (n) => `${fmtInt(n)} baru di Menunggu Anda`,
     more: (n) => `${fmtInt(n)} lagi di halaman Tasks`, finishedHead: (n) => `${fmtInt(n)} selesai`, stuckHead: (n) => `${fmtInt(n)} macet atau gagal`, usage: "Buka Usage",
     written: (cost) => `Ditulis Claude dari judul di atas. Biaya ${cost}.`, busy: "Meringkas…", ask: "Ringkas dalam dua kalimat", price: "Satu panggilan kecil ke Claude",
-    got: "Mengerti", what: "apa yang terjadi sejak Anda pergi", last: "Terakhir", lastAway: "Terakhir Anda pergi", never: "Terisi saat Anda pergi",
+    got: "Mengerti", what: "apa yang terjadi sejak Anda pergi", last: "Terakhir", lastAway: "Terakhir Anda pergi", never: "Belum ada",
     about: "Saat Anda pergi 30 menit atau lebih, di sini muncul apa yang selesai, apa yang macet, dan biayanya.",
   },
 );
@@ -56,7 +57,7 @@ export const sinceCount = (v: SinceView | null) => cardCount(v ? v.finished.coun
 export const offersSummary = (s: Span): boolean => s.to - s.from >= SUMMARY_AWAY_MS;
 
 /** The closed card: "4 finished · 1 stuck or failed". */
-export const sinceMeta = (v: SinceView, count?: CardCount): string => [v.finished.count && countedWords(v.finished.count, SAY().finished, count), v.stuck.count && countedWords(v.stuck.count, SAY().stuck, count)].filter(Boolean).join(" · ");
+export const sinceMeta = (v: SinceView): string => [v.finished.count && `${v.finished.count} ${SAY().finished}`, v.stuck.count && `${v.stuck.count} ${SAY().stuck}`].filter(Boolean).join(" · ");
 
 /** "About $4.20 spent" when a part has no price yet or work still runs. */
 const costWords = (c: NonNullable<SinceView["cost"]>): string => SAY().spent(!!c.about, fmtUsd(c.usd));
@@ -95,7 +96,7 @@ function Tasks({ list, label }: { list: SinceList; label: string }) {
     <Paged items={list.items} label={label}
       row={(t: SinceItem) => (
         <li key={t.taskId} className="min-w-0">
-          <a href={href(`T-${t.taskId}`)} title={t.title} className={cn(ROW, "hover:underline", FOCUS)}>
+          <a href={href(`T-${t.taskId}`)} data-task-walk={list.items.map((i) => i.taskId).join(" ")} title={t.title} className={cn(ROW, "hover:underline", FOCUS)}>
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
             <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{t.project}</span>
           </a>
@@ -143,12 +144,17 @@ export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary
   );
 }
 
-function Summary({ from, onAsk }: { from: number; onAsk: () => void }) {
+export function Summary({ from, onAsk }: { from: number; onAsk: () => void }) {
   const [said, setSaid] = useState<SinceSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
-  useEffect(() => () => run.current?.abort(), []); // the card is gone: nobody reads it, so nothing more is spent
+  const box = useRef<HTMLDivElement>(null);
+  // The card is gone: nobody reads it, so nothing more is spent. A page only held hidden reads it when he is back.
+  useEffect(() => {
+    const el = box.current;
+    return () => { if (!el || onScreen(el)) run.current?.abort(); };
+  }, []);
   const ask = () => {
     onAsk();
     setBusy(true);
@@ -156,7 +162,7 @@ function Summary({ from, onAsk }: { from: number; onAsk: () => void }) {
     const mine = (run.current = new AbortController());
     call<SinceSummary>("POST", `${SINCE_PATH}/summary`, { from }, mine.signal).then(setSaid, (e: unknown) => setProblem(whyOf(e))).finally(() => setBusy(false));
   };
-  return <SummaryPart said={said} busy={busy} problem={problem} onAsk={ask} />;
+  return <div ref={box} className="contents"><SummaryPart said={said} busy={busy} problem={problem} onAsk={ask} /></div>;
 }
 
 /** Calls `onSeen` once the element was on screen for SEEN_AFTER_MS in all, counted from his first sign on this page: a screen nobody looks at has not shown it. */
@@ -206,11 +212,11 @@ export function SinceBody({ view, onSeen, onDone }: { view: SinceView; onSeen: (
   );
 }
 
-const readSince = () => getJson<{ view?: SinceView | null }>(SINCE_PATH).then((r) => r.view ?? null);
+export const readSince = () => getJson<{ view?: SinceView | null }>(SINCE_PATH).then((r) => r.view ?? null);
 
 /** What happened while he was away. The host keeps one absence for all his devices, so what he saw on one is seen on the others. A page that may not write cannot say he saw it, and shows none. */
 export function useSinceCard(on: boolean, readOnly: boolean): CardView {
-  const read = useDockRead(readSince, { on: on && !readOnly, ms: SINCE_POLL_MS });
+  const read = useDockRead(readSince, { on: on && !readOnly, ms: SINCE_POLL_MS, name: "card:since" });
   /** The one he has seen and still reads: the host gives it as a seen one now. */
   const [reading, setReading] = useState<SinceView | null>(null);
   const [done, setDone] = useState<number | null>(null);
@@ -221,7 +227,7 @@ export function useSinceCard(on: boolean, readOnly: boolean): CardView {
   const view: SinceView | null = held && !held.seen && held.span.from === done ? { ...held, seen: true, newNeeds: 0 } : held;
   const facts = { content: view !== null && !view.seen, fail: read.fail, okAt: read.okAt };
   const count = read.fail || view?.seen ? undefined : sinceCount(view);
-  const meta = !view ? SAY().never : view.seen ? `${SAY().last}: ${awayWords(view.span, Date.now())} · ${sinceMeta(view)}` : sinceMeta(view, count);
+  const meta = !view ? SAY().never : view.seen ? `${SAY().last}: ${awayWords(view.span, Date.now())} · ${sinceMeta(view)}` : sinceMeta(view);
   return {
     facts,
     count,

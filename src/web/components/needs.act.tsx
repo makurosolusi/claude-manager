@@ -9,7 +9,8 @@ import { jobAction } from "@/lib/jobs.client.ts";
 import { answerApproval, ManagersApiError, recover, whyOf } from "@/lib/managers.client.ts";
 import { answerQuestions, closeFinished, putOff, refreshNeeds, undoAnswers, undoFinished, UNDO_ANSWER_MS, type OwnerAnswer } from "@/lib/needs.store.ts";
 import type { NeedAct } from "@/lib/overview.suggest.ts";
-import { sendBack, setStatus } from "@/lib/tasks.client.ts";
+import { readStepLists } from "@/lib/requests.act.ts";
+import { backTo, sendBack, setStatus } from "@/lib/tasks.client.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { clockAt, COULDNT } from "@/lib/workspace.dock.read.ts";
 import { currentLang, words } from "../../lang/lang.ts";
@@ -19,8 +20,9 @@ const SAY = words(
   {
     closedOne: (title: string) => `Closed “${title}”`, closedMany: (n: number) => `Closed ${plural(n, "finished request")}`, closedList: "Closed requests",
     answered: (answer: string) => `Answered: ${answer}`, sent: (n: number) => `Sent ${plural(n, "answer")}`, allowed: "Allowed", denied: "Denied", approved: "Approved",
-    ran: "Started a new run", resumed: "Resumed", accepted: (title: string) => `Accepted “${title}”`, sentBack: (title: string) => `Sent back “${title}”`,
-    what: { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "send it back" },
+    ran: "Started a new run", resumed: "Resumed", accepted: (title: string) => `Accepted “${title}”`, sentBack: (title: string) => `Marked “${title}” not right yet`,
+    did: (title: string) => `Marked “${title}” done`, notYet: (title: string) => `The team has “${title}” again`,
+    what: { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "mark it not right yet", did: "mark it done", notyet: "send it back to the team" },
     today: (at: string) => `today at ${at}`, tomorrow: (at: string) => `tomorrow at ${at}`, onDay: (day: string, at: string) => `${day} at ${at}`,
     dismissed: "Dismissed", putOff: (title: string, at: string) => `${title}: back ${at}`,
     undo: "Undo", undoIt: "undo it", bringBack: "bring it back", sendAnswers: "send the answers", dismissIt: "dismiss it", putItOff: "put it off",
@@ -28,8 +30,9 @@ const SAY = words(
   {
     closedOne: (title) => `“${title}” ditutup`, closedMany: (n) => `${fmtInt(n)} permintaan yang selesai ditutup`, closedList: "Permintaan yang ditutup",
     answered: (answer) => `Dijawab: ${answer}`, sent: (n) => `${fmtInt(n)} jawaban terkirim`, allowed: "Diizinkan", denied: "Ditolak", approved: "Disetujui",
-    ran: "Dijalankan lagi", resumed: "Dilanjutkan", accepted: (title) => `“${title}” diterima`, sentBack: (title) => `“${title}” dikirim balik`,
-    what: { answer: "mengirim jawaban", approve: "menjawab permintaan izin", policy: "menjawab permintaan", run: "menjalankan pekerjaan terjadwal", resume: "melanjutkan chat", close: "menutup permintaan", accept: "menerimanya", back: "mengirim balik tugasnya" },
+    ran: "Dijalankan lagi", resumed: "Dilanjutkan", accepted: (title) => `“${title}” diterima`, sentBack: (title) => `“${title}” ditandai belum beres`,
+    did: (title) => `“${title}” ditandai sudah beres`, notYet: (title) => `Tim mengerjakan “${title}” lagi`,
+    what: { answer: "mengirim jawaban", approve: "menjawab permintaan izin", policy: "menjawab permintaan", run: "menjalankan pekerjaan terjadwal", resume: "melanjutkan chat", close: "menutup permintaan", accept: "menerimanya", back: "menandai belum beres", did: "menandai sudah beres", notyet: "mengirim kembali ke tim" },
     today: (at) => `hari ini pukul ${at}`, tomorrow: (at) => `besok pukul ${at}`, onDay: (day, at) => `${day} pukul ${at}`,
     dismissed: "Diabaikan", putOff: (title, at) => `${title}: kembali ${at}`,
     undo: "Batalkan", undoIt: "membatalkannya", bringBack: "memunculkannya lagi", sendAnswers: "mengirim jawaban", dismissIt: "mengabaikannya", putItOff: "menundanya",
@@ -108,6 +111,13 @@ export async function runNeedAct(act: NeedAct, item: NeedItem, requests: readonl
     case "back":
       await sendBack(act.task, act.note);
       return { text: SAY().sentBack(sayOf(item).title), undo: () => setStatus(act.task, "review", "in_progress", true) };
+    case "did":
+      await setStatus(act.task, "done", act.from);
+      void readStepLists();
+      return { text: SAY().did(sayOf(item).title), undo: () => setStatus(act.task, act.from, "done", true).finally(() => void readStepLists()) };
+    case "notyet":
+      await sendBack(act.task, act.note, act.from).finally(() => void readStepLists());
+      return { text: SAY().notYet(sayOf(item).title), undo: () => setStatus(act.task, act.from, backTo(act.from), true).finally(() => void readStepLists()) };
   }
 }
 

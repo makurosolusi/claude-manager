@@ -5,6 +5,8 @@ import type { Board, Step } from "../src/board/board.types.ts";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { DOCK_CARDS_KEY } from "../src/web/lib/workspace.layout.ts";
+import { moveBlock, pairUp } from "../src/web/lib/workspace.dock.order.ts";
+import { spans, weightOf } from "../src/web/lib/workspace.dock.rule.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 
 // test-only fixtures
@@ -26,10 +28,10 @@ afterEach(() => { store.clear(); g.localStorage = real; });
 describe("the dock", () => {
   /** Work and Working now have something to say. */
   const busy: Partial<DockData> = { board: board([{ id: "T-1", text: "Pay", state: "review" }]), run: { speaker, live: true, mood: "planning", label: "Planning…", bots: [], shells: [], shellInfos: [] } };
-  test("docked it is the 280 px aside#chat-dock with every card open", () => {
+  test("docked it is the 340 px aside#chat-dock with every block open", () => {
     const out = dock(true, busy);
     expect(out).toContain('<aside id="chat-dock"');
-    expect(out).toContain("width:280px");
+    expect(out).toContain("width:340px");
     for (const id of ["now", "work"]) expect(out).toMatch(new RegExp(`<details id="dock-${id}" open=""`));
   });
   test("in the drawer it is a plain div with the same id, never an aside", () => {
@@ -43,6 +45,26 @@ describe("the dock", () => {
     const out = dock(true, busy);
     expect(out).toMatch(/<details id="dock-now" open=""/);
     expect(out).toMatch(/<details id="dock-work" class/);
+  });
+});
+
+describe("blocks and tiles", () => {
+  test("news makes a block; a still or quiet card is a tile, and the video is a block while open", () => {
+    expect(weightOf("work", { content: true })).toBe("block");
+    expect(weightOf("work", { content: false })).toBe("tile");
+    expect(weightOf("requests", { content: true, still: true })).toBe("tile");
+    expect(weightOf("video", { content: true, still: true })).toBe("block");
+    expect(weightOf("notes", { content: true })).toBe("tile");
+  });
+  test("a tile left alone in its row takes the whole row", () => {
+    const tiles = (wide: string) => [...spans((["coming", "people", "browser"] as const).map((id) => ({ id, wide: id === wide })))];
+    expect(tiles("")).toEqual(["browser"]);
+    expect(tiles("people")).toEqual(["coming", "people", "browser"]);
+  });
+  test("Tasks and My requests stay side by side and move together", () => {
+    expect(pairUp(["work", "now", "requests"])).toEqual(["work", "requests", "now"]);
+    expect(moveBlock(["work", "requests", "now"], "requests", { after: "now" })).toEqual(["now", "work", "requests"]);
+    expect(moveBlock(["now", "work", "requests"], "now", { after: "work" })).toEqual(["work", "requests", "now"]);
   });
 });
 

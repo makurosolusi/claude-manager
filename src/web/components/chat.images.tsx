@@ -61,7 +61,7 @@ const deletedIn = (im: AttachmentRef, i: number, owner: string | undefined, mark
 export function ImagePlaceholder({ label, why: reason, className }: { label: string; why: string; className?: string }) {
   const why = SAY().why(reason);
   return (
-    <div role="img" aria-label={`${label}: ${why}`} className={cn("flex flex-col items-center justify-center gap-1 rounded-md border border-dashed bg-muted/40 p-2 text-center text-xs text-muted-foreground", className)}>
+    <div role="img" aria-label={`${label}: ${why}`} className={cn("flex flex-col items-center justify-center gap-1 rounded-md bg-foreground/[0.06] p-2 text-center text-xs text-muted-foreground", className)}>
       <ImageOff aria-hidden className="size-5 shrink-0" />
       <span>{why}</span>
     </div>
@@ -147,9 +147,9 @@ function Thumb({ image, label, badge, onOpen, deleted: marked, onRestored }: Thu
       {/* With a mouse only: on touch the picture opens, and Use again is in the viewer. */}
       {again && !why && <button type="button" aria-label={SAY().useAgain(label)} title={SAY().again}onClick={() => again({ key: image.key!, mime: image.mime, name: image.name })}
         className="absolute top-1 right-1 z-10 hidden size-7 items-center justify-center rounded-md border bg-background text-foreground opacity-0 outline-hidden group-focus-within/thumb:opacity-100 group-hover/thumb:opacity-100 hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring [@media(hover:hover)]:inline-flex"><ImagePlus aria-hidden className="size-4" /></button>}
-      {badge !== null && <span aria-hidden className="pointer-events-none absolute top-1 left-1 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-sm border bg-background px-1 text-xs font-semibold text-foreground tabular-nums">{badge}</span>}
+      {badge !== null && <span aria-hidden className="pointer-events-none absolute top-1 left-1 z-10 inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-background px-1 text-xs font-semibold text-foreground tabular-nums">{badge}</span>}
       {why ? <ImagePlaceholder label={label} why={why} className="size-28 max-sm:size-24" /> : (
-        <button type="button" onClick={onOpen} aria-label={SAY().open(label, image.name ? badge : null)}className="relative block size-28 overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-24">
+        <button type="button" onClick={onOpen} aria-label={SAY().open(label, image.name ? badge : null)}className="relative block size-28 overflow-hidden rounded-md bg-muted outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-24">
           {state === "loading" && <span aria-hidden data-testid="image-skeleton" className="absolute inset-0 animate-pulse bg-muted-foreground/15" />}
           <img key={attempt} src={thumbUrl(image.key!)} alt={label} loading="lazy" decoding="async" onLoad={() => setState("ok")} onError={failed}
             className={cn("size-full object-cover motion-safe:transition-opacity", state !== "ok" && "opacity-0")} />

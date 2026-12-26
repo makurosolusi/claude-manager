@@ -1,0 +1,1 @@
+**Every task says where it stands.** Open a task to read it in one sentence, with the button that moves it on; give a waiting task to a manager in one press, and an empty Backlog no longer takes a whole column. [Open Tasks](#/tasks) <!-- highlight -->

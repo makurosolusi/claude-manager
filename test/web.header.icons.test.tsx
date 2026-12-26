@@ -12,8 +12,8 @@ const frame = () => renderToStaticMarkup(createElement(WorkspaceFrame, {
 }));
 
 describe("badge rules", () => {
-  test("Reminders: every open one, amber when any is due, nothing with none open", () => {
-    expect(remindersMark({ open: 3, due: 1 })).toEqual({ text: "3", tone: "warning" });
+  test("Reminders: the due count in amber, else every open one; nothing with none open", () => {
+    expect(remindersMark({ open: 6, due: 1 })).toEqual({ text: "1", tone: "warning" });
     expect(remindersMark({ open: 3, due: 0 })).toEqual({ text: "3", tone: "neutral" });
     expect(remindersMark({ open: 0, due: 0 })).toBeNull();
   });
@@ -52,7 +52,7 @@ describe("desktop triggers", () => {
     const html = renderToStaticMarkup(<RemindersFloat badge={{ open: 12, due: 1 }} tick={0} refresh={() => {}} />);
     expect(html).toContain('aria-label="Reminders: 12 open, 1 due"');
     expect(html).toContain('data-badge="warning"');
-    expect(html).toContain(">9+<");
+    expect(html).toContain(">1<");
   });
 });
 

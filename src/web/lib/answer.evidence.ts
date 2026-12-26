@@ -57,7 +57,7 @@ function traceOf(calls: readonly ToolCall[]): TraceEvent[] {
 
 /** The checked reports of a chat's helpers, read again when `key` changes. One that cannot be read says nothing. */
 export function useCheckedReports(chat: string, on: boolean, key: string): readonly CheckedReport[] | undefined {
-  const read = useDockRead(() => apiJson<{ reports: CheckedReport[] }>("GET", `/api/managers/${encodeURIComponent(chat)}/checked`).then((r) => r.reports), { on, ms: 0, key: `${chat}:${key}` });
+  const read = useDockRead(() => apiJson<{ reports: CheckedReport[] }>("GET", `/api/managers/${encodeURIComponent(chat)}/checked`).then((r) => r.reports), { on, ms: 0, key: chat, stamp: key, name: "card:checked" });
   return on && !read.fail && read.data ? read.data : undefined;
 }
 

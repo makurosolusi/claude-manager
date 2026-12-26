@@ -37,7 +37,7 @@ export function ServiceCardView({ status, readOnly, pending, error, confirming, 
         )}
       </div>
       {v?.notice && <NoticeBar tone="warning" onClose={() => {}} autoDismissMs={0}>{v.notice}</NoticeBar>}
-      {readOnly && status?.supported && <span className={`w-fit rounded-full border px-2 py-0.5 text-xs ${TONE_CLASSES.neutral.badge}`}>{t.readOnlyChip}</span>}
+      {readOnly && status?.supported && <span className={`w-fit rounded-full px-2 py-0.5 text-xs ${TONE_CLASSES.neutral.badge}`}>{t.readOnlyChip}</span>}
       {v && v.buttons.length > 0 && (
         <div className="flex flex-wrap items-center gap-2">
           {v.buttons.map((b) => b === "uninstall"

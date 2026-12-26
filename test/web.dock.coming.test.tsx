@@ -8,6 +8,7 @@ import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 import { ComingView, comingMeta, comingOf, failReason, hasComing, JobRow, nextWords, remindAction } from "../src/web/components/workspace.dock.coming.tsx";
 import { DockCard, openAndFocus } from "../src/web/components/workspace.dock.cards.tsx";
+import { CardMenu } from "../src/web/components/workspace.dock.menu.tsx";
 import { ServerGone } from "../src/web/components/workspace.dock.tsx";
 import type { JobRun, JobView } from "../src/web/lib/jobs.client.ts";
 import type { Reminder } from "../src/web/lib/reminders.client.ts";
@@ -79,6 +80,7 @@ describe("Reminders", () => {
   });
   test("nothing planned: one sentence, no examples for programmers", () => {
     expect(text(view(of([])))).toBe("No reminders and no scheduled jobs.");
+    expect(comingMeta(of([]), NOW)).toBe("Nothing planned");
   });
   test("more than 5 rows wait on the next page", () => {
     const jobs = Array.from({ length: 7 }, (_, i) => job(`j${i}`));
@@ -110,19 +112,20 @@ describe("Remind me… in one line (W7)", () => {
     expect(line("bayar server")).toBeNull();
   });
   const card = (onAdded: (() => void) | undefined, collapsed: boolean) => renderToStaticMarkup(createElement(DockCard, {
-    id: "coming", title: "Reminders", action: remindAction(onAdded), collapsed, onToggle: noop, children: createElement(RemindLine, { onAdded: noop }),
+    id: "coming", title: "Reminders", menu: createElement(CardMenu, { id: "coming", title: "Reminders", action: remindAction(onAdded) }), collapsed,onToggle: noop, children: createElement(RemindLine, { onAdded: noop }),
   }));
   test("the card's title stays on one line, cut with the full name on hover", () => {
-    expect(card(noop, true)).toContain('<span title="Reminders" class="min-w-0 truncate text-sm font-medium">Reminders</span>');
+    expect(card(noop, true)).toContain('<span title="Reminders" class="max-w-full min-w-0 truncate leading-5 text-sm font-semibold">Reminders</span>');
   });
-  test("the card's header has the button, open or closed, outside the line that toggles; none on a page that may not write", () => {
+  test("the card's menu has the action, open or closed, outside the line that toggles; none on a page that may not write", () => {
     for (const collapsed of [true, false]) {
       const out = card(noop, collapsed);
-      expect(out).toContain('aria-label="Remind me" title="Remind me"');
-      expect(out.indexOf('title="Remind me"')).toBeGreaterThan(out.indexOf("</details>"));
+      expect(out).toContain('aria-label="Actions for Reminders"');
+      expect(out.indexOf('role="menuitem"')).toBeGreaterThan(out.indexOf("</details>"));
+      expect(out).toContain("Remind me</span>");
       expect(out).toContain("pr-11");
     }
-    expect(card(undefined, false)).not.toContain('title="Remind me"');
+    expect(card(undefined, false)).not.toContain("Actions for Reminders");
   });
   test("the button opens the card and focuses the field, and never closes it", () => {
     const field = remindAction(noop)!.focus;
@@ -157,8 +160,8 @@ describe("Working now: other projects (W19)", () => {
   test("work there never brings the card up in a quiet chat; somebody who waits for him does", () => {
     const working = rows.filter((r) => !r.waits);
     expect(nowCard(quiet, undefined, working).facts.content).toBe(false);
-    expect(nowCard(quiet, undefined, rows)).toMatchObject({ facts: { content: true }, count: { n: 1, warn: true }, meta: "waits for you" });
-    expect(nowCard({ ...quiet, live: true, mood: "planning" }, undefined, working)).toMatchObject({ facts: { content: true }, count: { n: 1 }, meta: "working" });
+    expect(nowCard(quiet, undefined, rows)).toMatchObject({ facts: { content: true }, warn: true, meta: "1 waits for you" });
+    expect(nowCard({ ...quiet, live: true, mood: "planning" }, undefined, working)).toMatchObject({ facts: { content: true }, count: { n: 1 }, meta: "1 working" });
   });
 });
 

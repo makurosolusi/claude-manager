@@ -43,7 +43,7 @@ export function PromptPanel({ agent }: { agent: AgentDetail }) {
   return (
     <Panel
       title={t.title}
-      action={<span className="flex items-center gap-2 text-xs text-fg-subtle">{promptSourceLabel(agent) && <span className="rounded-sm border px-1.5 py-0.5">{promptSourceLabel(agent)}</span>}{prompt && <CopyButton text={prompt} label={t.copy} withLabel />}</span>}
+      action={<span className="flex items-center gap-2 text-xs text-fg-subtle">{promptSourceLabel(agent) && <span className="rounded-sm bg-foreground/[0.06] px-1.5 py-0.5">{promptSourceLabel(agent)}</span>}{prompt && <CopyButton text={prompt} label={t.copy} withLabel />}</span>}
     >
       {!prompt ? <p className="text-sm text-muted-foreground">{missing(agent, t.none)}</p> : (
         <>
@@ -55,7 +55,7 @@ export function PromptPanel({ agent }: { agent: AgentDetail }) {
           )}
           <div className="flex max-h-[70vh] flex-col gap-3 overflow-auto"><Sections text={own} prefix="prompt" /></div>
           {shared && (
-            <details className="rounded-md border px-3 py-2">
+            <details className="rounded-md bg-foreground/[0.04] px-3 py-2">
               <summary className="cursor-pointer text-sm font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">{t.shared} <span className="font-normal text-muted-foreground">{t.sharedNote}</span></summary>
               <pre className={PRE}>{shared}</pre>
             </details>

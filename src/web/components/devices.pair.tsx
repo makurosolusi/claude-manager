@@ -21,11 +21,6 @@ const SAY = words(
   },
 );
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-
-/** True when this page was opened on the computer that runs claude-manager. */
-export const isLoopbackHost = (hostname: string): boolean => LOOPBACK.has(hostname);
-
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** The code, the address to open and both as a QR code. With several addresses the owner picks the network the other device is on. */
@@ -36,10 +31,10 @@ export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expi
   const qr = useMemo(() => (address ? qrPath(pairLink(address, pair.code)) : null), [address, pair.code]);
   const t = SAY();
   if (expired) {
-    return <p role="status" className="rounded-md border bg-background p-3 text-sm text-muted-foreground">{t.expired}</p>;
+    return <p role="status" className="rounded-md bg-foreground/[0.04] p-3 text-sm text-muted-foreground">{t.expired}</p>;
   }
   return (
-    <div className="flex flex-col gap-4 rounded-md border bg-background p-4">
+    <div className="flex flex-col gap-4 rounded-md bg-foreground/[0.04] p-4">
       {usable.length > 1 && (
         <fieldset className="flex flex-col gap-1">
           <legend className="mb-1 text-sm font-medium">{t.which}</legend>
@@ -53,7 +48,7 @@ export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expi
       )}
       {address && qr && (
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <svg role="img" aria-label={t.qr} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-40 shrink-0 rounded-md border bg-white">
+          <svg role="img" aria-label={t.qr} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-40 shrink-0 rounded-md bg-white">
             <path d={qr.d} fill="#000" />
           </svg>
           <div className="flex min-w-0 flex-col gap-3">

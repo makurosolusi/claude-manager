@@ -6,6 +6,8 @@ type Props = Record<string, unknown>;
 class TinyNode {
   childNodes: TinyNode[] = [];
   parentNode: TinyNode | null = null;
+  // On the base class: a test that puts its own focus on the element prototype and deletes it falls back to this one.
+  focus(): void {}
   constructor(readonly nodeType: number, readonly nodeName: string, public nodeValue: string | null = null) {}
   get ownerDocument(): unknown { return doc; }
   get firstChild(): TinyNode | null { return this.childNodes[0] ?? null; }
@@ -37,12 +39,15 @@ class TinyElement extends TinyNode {
   scrollHeight = 0; clientHeight = 0; scrollTop = 0; scrollLeft = 0;
   constructor(name: string, readonly namespaceURI: string) { super(1, name.toUpperCase()); }
   get tagName(): string { return this.nodeName; }
+  /** React reads these when it draws a `<select>`. */
+  get options(): TinyNode[] { return this.childNodes; }
   setAttribute(k: string, v: unknown): void { this.attributes.set(k, String(v)); }
   removeAttribute(k: string): void { this.attributes.delete(k); }
   getAttribute(k: string): string | null { return this.attributes.get(k) ?? null; }
   hasAttribute(k: string): boolean { return this.attributes.has(k); }
   querySelector(): null { return null; }
   querySelectorAll(): [] { return []; }
+  closest(): null { return null; }
   scrollTo(): void {}
   getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
 }
@@ -80,13 +85,34 @@ export const tinyBox = () => new TinyElement("div", HTML) as unknown as HTMLElem
 export function press(box: HTMLElement, text: string): void {
   const find = (n: TinyNode): (() => void) | null => {
     const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onClick?: (e: object) => void } | undefined;
-    if (props?.onClick && (n.textContent === text || (n instanceof TinyElement && n.getAttribute("aria-label") === text))) return () => props.onClick!({ currentTarget: { closest: () => null } });
+    if (props?.onClick && (n.textContent === text || (n instanceof TinyElement && n.getAttribute("aria-label") === text))) return () => props.onClick!({ stopPropagation() {}, currentTarget: { closest: () => null } });
     for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
     return null;
   };
   const go = find(box as unknown as TinyNode);
   if (!go) throw new Error(`nothing to press says "${text}"`);
   go();
+}
+
+/** Presses the button that opens a window and whose text holds `name`. */
+export function pressOpener(box: HTMLElement, name: string): void {
+  const find = (n: TinyNode): boolean => {
+    if (n instanceof TinyElement && n.getAttribute("aria-haspopup") === "dialog" && n.textContent.includes(name)) {
+      const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as { onClick: () => void };
+      props.onClick();
+      return true;
+    }
+    return n.childNodes.some(find);
+  };
+  if (!find(box as unknown as TinyNode)) throw new Error(`nothing opens a window for "${name}"`);
+}
+
+/** Gives the tiny page's `<dialog>` its two methods; returns what takes them away again. */
+export function stubDialog(): () => void {
+  const proto = Object.getPrototypeOf(tinyBox()) as { showModal?: () => void; close?: () => void };
+  proto.showModal = function (this: { open?: boolean }) { this.open = true; };
+  proto.close = function (this: { open?: boolean }) { this.open = false; };
+  return () => { delete proto.showModal; delete proto.close; };
 }
 
 /** What stands in the box, as text to compare; the numbers React gives its own ids are left out. */

@@ -102,7 +102,7 @@ function Skeleton() {
   return (
     <div role="status" aria-busy="true" aria-label={SAY().loading} className={GRID}>
       {[0, 1, 2, 3].map((i) => (
-        <div key={i} className="flex h-64 flex-col gap-3 rounded-xl border p-4">
+        <div key={i} className="flex h-64 flex-col gap-3 rounded-xl bg-card p-4">
           <div className="flex gap-3"><div className="size-16 shrink-0 rounded-full bg-muted motion-safe:animate-pulse sm:size-24" /><div className="flex flex-1 flex-col gap-2"><div className="h-5 w-1/2 rounded bg-muted motion-safe:animate-pulse" /><div className="h-4 w-3/4 rounded bg-muted motion-safe:animate-pulse" /></div></div>
           <div className="flex gap-1.5">{[0, 1, 2].map((j) => <div key={j} className="h-5 w-16 rounded-sm bg-muted motion-safe:animate-pulse" />)}</div>
           <div className="mt-auto h-4 w-2/3 rounded bg-muted motion-safe:animate-pulse" />
@@ -166,7 +166,7 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
         <ChoiceMenu label={say.sort} showLabel icon={ArrowDownUp} value={SORTS.some((s) => s.value === sortValue) ? sortValue : "name:asc"} options={SORTS}
           onChange={(v) => { const [sort, dir] = v.split(":") as [string, "asc" | "desc"]; view.go({ sort, dir }); }} />
       )}
-      <div role="group" aria-label={say.layout} className="flex rounded-md border p-0.5">
+      <div role="group" aria-label={say.layout} className="flex rounded-md bg-foreground/[0.04] p-0.5">
         <Button size="sm" className={cn("h-7 max-sm:min-h-11", !table && SELECTED_BUTTON)} variant="ghost" aria-pressed={!table} onClick={() => layout("grid")}><LayoutGrid aria-hidden />{say.grid}</Button>
         <Button size="sm" className={cn("h-7 max-sm:min-h-11", table && SELECTED_BUTTON)} variant="ghost" aria-pressed={table} onClick={() => layout("list")}><List aria-hidden />{say.list}</Button>
       </div>
@@ -186,9 +186,9 @@ export function AgentsList({ tab, params, view, rows, data, ctx, divisions, role
         <div className={cn("min-w-0 flex-1", CHIPS_FADE)}><TableToolbar search={{ value: state.q, onChange: (q) => view.go({ q }), placeholder: search, label: say.searchLabel }} facets={facets} onReset={view.reset} summary={error ? undefined : summary} /></div>
         {controls}
       </div>
-      {failure && !result ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl border p-4 text-sm"><AgentAvatar role="error" size={64} decorative />{failure.message}<Button size="sm" variant="outline" onClick={onRetry}>{say.retry}</Button></div>
+      {failure && !result ? <div role="alert" className="flex flex-wrap items-center gap-3 rounded-xl bg-card p-4 text-sm"><AgentAvatar role="error" size={64} decorative />{failure.message}<Button size="sm" variant="outline" onClick={onRetry}>{say.retry}</Button></div>
         : !result ? <Skeleton />
-        : !result.total ? <div className="rounded-xl border border-dashed p-6 text-center text-sm text-muted-foreground">{filtering ? <NoMatchState noun={say.noun} onReset={view.reset} /> : empty}</div>
+        : !result.total ? <div className="rounded-xl bg-card p-6 text-center text-sm text-muted-foreground">{filtering ? <NoMatchState noun={say.noun} onReset={view.reset} /> : empty}</div>
         : <section aria-label={say.agents} className={cn(GRID, "items-stretch")}>{result.page.map((r) => <div key={r.name} className="grid min-w-0">{card(r)}</div>)}</section>}
       {result && result.total > 0 && <TablePagination label={say.agents} noun={say.noun} page={state.page} pageSize={state.size} total={result.total} onPage={(page) => view.go({ page })} onPageSize={(size) => view.go({ size })} />}
     </>

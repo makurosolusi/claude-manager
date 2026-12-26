@@ -201,7 +201,7 @@ export function QueueCard({ view, disabled, onChanged, now = Date.now() }: { vie
     <div className="flex flex-col gap-2 text-sm">
       <p role="status" className="font-medium">{q.waiting ? t.waiting(q.waiting) : t.delivered}</p>
       {q.waiting > 0 && q.reason && (
-        <div className="rounded-md border border-tone-warning-border bg-tone-warning-bg p-3 text-tone-warning-fg">
+        <div className="rounded-md bg-tone-warning-bg p-3 text-tone-warning-fg">
           {oldServer ? <p>{t.oldServer}</p> : <><p>{REASON_TEXT()[q.reason]}</p><p className="mt-1 text-xs">{REASON_FIX()[q.reason]}</p></>}
         </div>
       )}

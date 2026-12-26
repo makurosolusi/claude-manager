@@ -5,6 +5,7 @@ import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { getJson } from "./api.client.ts";
 import { awaitRead, type Entry } from "./api.store.ts";
+import { useRetry } from "./read.retry.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
 import { createSidebarSync, type SidebarSync } from "./workspace.sidebar.sync.ts";
@@ -35,10 +36,10 @@ let lastFacts: ProjectFacts = { git: {}, cost: {}, lastActive: {}, known: false 
 /** `lastDoc` comes from an earlier visit and has not been read since. */
 let restoredDoc = false;
 
-/** Takes the sidebar document kept from an earlier visit out of `entries`, to be drawn until its read. */
+/** Takes the sidebar document kept from an earlier visit out of `entries`, to be drawn until its read; without one there, none is. */
 export function seedSidebar(entries: Entry[]): Entry[] {
   const kept = entries.find((e) => e.path === "/api/workspace/sidebar")?.data as { doc: SidebarDoc } | undefined;
-  lastDoc = kept?.doc ?? lastDoc;
+  lastDoc = kept?.doc;
   restoredDoc = !!kept;
   return entries.filter((e) => e.path !== "/api/workspace/sidebar");
 }
@@ -55,14 +56,31 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   const [first] = useState(() => {
     let open = () => {};
     const answered = new Promise<void>((resolve) => { open = resolve; });
-    return { answered, open, waiting: lastDoc !== undefined, read: false };
+    return { answered, open, waiting: lastDoc !== undefined, held: lastDoc !== undefined, read: false };
   });
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  /** Failed reads in a row, and whether he closed the note about them. */
+  const outage = useRef({ misses: 0, closed: false });
+  const retry = useRetry(() => void sync.reload());
+  const onRead = useCallback((failure: string | null) => {
+    if (failure === null) {
+      retry.done();
+      outage.current = { misses: 0, closed: false };
+      first.read = true;
+      setReadError(null);
+      return;
+    }
+    retry.failed(true);
+    // Rows from an earlier read are still on screen: a single miss is not worth a note.
+    const quiet = ++outage.current.misses === 1 && (first.held || first.read);
+    if (!quiet && !outage.current.closed) setReadError(failure);
+  }, [first, retry]);
   const changed = useRef(onRemovedChange);
   changed.current = onRemovedChange;
   const [sync] = useState(() => {
-    const own = createSidebarSync({ onDoc: setDoc, onError: setError, onRemovedChange: () => changed.current?.(), onSaved: (v) => { for (const c of copies) if (c !== own) c.adopt(v); } });
+    const own = createSidebarSync({ onDoc: setDoc, onError: setSaveError, onRead, onRemovedChange: () => changed.current?.(), onSaved: (v) => { for (const c of copies) if (c !== own) c.adopt(v); } }, lastDoc);
     return own;
   });
   useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
@@ -70,11 +88,21 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
     // Held by the effect, not by a state initializer: StrictMode runs those twice and one hold would never be released.
     const release = restoredDoc ? awaitRead() : undefined;
     const answer = () => { first.waiting = false; first.open(); release?.(); setLoaded(true); restoredDoc = false; };
-    sync.load().then(() => { first.read = true; answer(); }, (e: unknown) => { answer(); setError(SAY().noLoad(whyFailed(e))); });
+    // StrictMode runs this twice: only the run that stays counts its result, so one failure is not two.
+    let alive = true;
+    sync.load().then(
+      () => { if (alive) onRead(null); answer(); },
+      (e: unknown) => { if (alive) onRead(SAY().noLoad(whyFailed(e))); answer(); },
+    );
+    return () => { alive = false; };
   }, [sync]);
   useEffect(() => { if (first.read) lastDoc = doc; }, [doc, loaded]);
   const apply = useCallback((edit: Edit) => { if (first.waiting) void first.answered.then(() => sync.apply(edit)); else sync.apply(edit); }, [sync]);
-  return { doc, loaded, error, apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError: useCallback(() => setError(null), []) };
+  const clearError = useCallback(() => {
+    setSaveError(null);
+    setReadError((shown) => { if (shown) outage.current.closed = true; return null; });
+  }, []);
+  return { doc, loaded, error: saveError ?? readError, apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError };
 }
 
 /** Per-project facts, read on mount and whenever the page regains focus (never on a timer per row). */
@@ -121,9 +149,11 @@ export interface SidebarPrefs { collapsed: boolean; folded: string[]; sort: Sort
   /** The chat last open per project: a click on the project row selects it. */
   lastChat: Record<string, string>;
   /** The monthly offer to take leftover projects off the list. */
-  tidy: Tidy | null }
+  tidy: Tidy | null;
+  /** The Workspace board opens on this view. */
+  boardView: "status" | "tag" }
 export const PREFS_KEY = "cm-workspace-sidebar";
-export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], sort: "manual", filters: NO_FILTERS, lastChat: {}, tidy: null };
+export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], sort: "manual", filters: NO_FILTERS, lastChat: {}, tidy: null, boardView: "status" };
 
 /** Parses stored prefs; anything unreadable falls back to the defaults field by field. */
 export function parsePrefs(text: string | null | undefined): SidebarPrefs {
@@ -141,17 +171,26 @@ export function parsePrefs(text: string | null | undefined): SidebarPrefs {
     },
     lastChat: Object.fromEntries(Object.entries(raw.lastChat && typeof raw.lastChat === "object" ? raw.lastChat : {}).filter((e): e is [string, string] => typeof e[1] === "string")),
     tidy: typeof raw.tidy?.at === "number" ? { at: raw.tidy.at, done: raw.tidy.done === true } : null,
+    boardView: raw.boardView === "tag" ? "tag" : "status",
   };
 }
+
+/** The copies of the prefs on this page (the projects pane's, the People card's): a choice made in one shows in the others. */
+const prefCopies = new Set<(p: SidebarPrefs) => void>();
 
 /** Prefs read after mount (never during render: there may be no localStorage there), written on every change. */
 export function useSidebarPrefs(): [SidebarPrefs, (fn: (p: SidebarPrefs) => SidebarPrefs) => void] {
   const [prefs, setPrefs] = useState<SidebarPrefs>(DEFAULT_PREFS);
+  const chosen = useRef<SidebarPrefs | null>(null); // the last choice made through this copy
   useEffect(() => {
     try { setPrefs(parsePrefs(localStorage.getItem(PREFS_KEY))); } catch { /* storage blocked: defaults for this page view */ }
+    prefCopies.add(setPrefs);
+    return () => void prefCopies.delete(setPrefs);
   }, []);
+  useEffect(() => { if (prefs === chosen.current) for (const copy of prefCopies) if (copy !== setPrefs) copy(prefs); }, [prefs]);
   const update = useCallback((fn: (p: SidebarPrefs) => SidebarPrefs) => setPrefs((p) => {
     const next = fn(p);
+    chosen.current = next;
     try { localStorage.setItem(PREFS_KEY, JSON.stringify(next)); } catch { /* storage blocked: the choice holds for this page view */ }
     return next;
   }), []);

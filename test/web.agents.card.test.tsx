@@ -12,6 +12,20 @@ import { builtin, cardProps, custom, installed, mk, own, plugin, preset } from "
 /** Tab of a row when coder, ui-ux and mine are on a team (as in the owner tests). */
 const tabOf = (r: AgentRow) => agentTab(r, new Set(["manager", "coder", "ui-ux", "mine"]));
 
+describe("card says things once", () => {
+  const idle: AgentRow = { ...preset, status: "enabled", usage: { ...preset.usage, requests: 0, last_ts: null } };
+
+  test("'not used in 30 days' appears once", () => {
+    const out = renderToStaticMarkup(<AgentCard {...cardProps(idle)} />);
+    expect(out.match(/not used in 30 days/gi)).toHaveLength(1);
+  });
+  test("the select box waits for hover, focus or touch until something is selected", () => {
+    const card = (selecting: boolean) => renderToStaticMarkup(<AgentCard {...cardProps(idle)} selected={false} onSelect={() => {}} selecting={selecting} />);
+    expect(card(false)).toContain("opacity-0 group-focus-within:opacity-100 group-hover:opacity-100");
+    expect(card(true)).not.toContain("opacity-0 group-focus-within");
+  });
+});
+
 describe("hired agents in the pool", () => {
   const hired = mk({ name: "acme-lint", kind: "custom", tier: "work", scopes: installed, hired_from: { source: "plugin", ref: "acme:lint", hired_at: "2026-12-01T00:00:00Z" } });
   const hiredFile = mk({ name: "mine-copy", kind: "custom", tier: "work", scopes: installed, hired_from: { source: "file", ref: "/h/.claude/agents/mine.md", hired_at: "2026-12-01T00:00:00Z" } });

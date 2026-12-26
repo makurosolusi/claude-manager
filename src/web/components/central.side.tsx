@@ -1,7 +1,9 @@
 import { CentralHandoffs } from "@/components/central.handoffs.tsx";
 import { CentralNewsList } from "@/components/central.news.tsx";
 import { CentralProjects } from "@/components/central.projects.tsx";
-import { NeedsSection } from "@/components/needs.list.tsx";
+import { CentralToday } from "@/components/central.today.tsx";
+import { useNeedsActions } from "@/components/needs.act.tsx";
+import { NeedsFoot, NeedsSection } from "@/components/needs.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useCentralOverview, type OverviewState } from "@/lib/central.overview.ts";
 import { useManagerRows } from "@/lib/managers.list.store.ts";
@@ -15,12 +17,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    loading: "Loading your projects…", error: "Your projects could not be loaded.", down: "Your projects can't be shown while the background service is off.",
-    old: "This may be out of date: it could not be refreshed.", again: "Try again",
+    loading: "Loading your projects…", error: "Your projects could not be loaded.",
+    old: "This may be out of date: it could not be refreshed.", again: "Try again", empty: "Ask Central to pass work to a project.",
   },
   {
-    loading: "Memuat proyek Anda…", error: "Proyek Anda tidak bisa dimuat.", down: "Proyek Anda tidak bisa ditampilkan selagi layanan latar belakang mati.",
-    old: "Ini mungkin sudah lama: belum bisa diperbarui.", again: "Coba lagi",
+    loading: "Memuat proyek Anda…", error: "Proyek Anda tidak bisa dimuat.",
+    old: "Ini mungkin sudah lama: belum bisa diperbarui.", again: "Coba lagi", empty: "Minta Central meneruskan pekerjaan ke proyek.",
   },
 );
 
@@ -40,16 +42,18 @@ export function CentralOverviewView({ state, onRetry, rows, needs, now, onNaviga
   if (!data && !problem) return <p role="status" className="px-2 text-xs text-muted-foreground">{t.loading}</p>;
   return (
     <>
-      {problem && (
+      {/* A stopped host is said once, in "Today" above, and started beside the chat: no button here. */}
+      {problem && (data || problem === "error") && (
         <div role="status" className="flex min-w-0 flex-col items-start gap-2 px-2 text-xs text-muted-foreground">
-          <p>{data ? t.old : problem === "down" ? t.down : t.error}</p>
-          <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{t.again}</Button>
+          <p>{data ? t.old : t.error}</p>
+          {problem === "error" && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{t.again}</Button>}
         </div>
       )}
+      {data && !data.projects.length && !data.more && !data.handoffs?.length && !data.news?.length && <p className="px-2 text-xs text-muted-foreground">{t.empty}</p>}
       {data && (
         <>
-          <CentralProjects projects={data.projects} more={data.more} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
-          <CentralHandoffs handoffs={data.handoffs ?? []} now={now} onNavigate={onNavigate} />
+          <CentralProjects projects={data.projects} more={data.more} rows={rows} needs={needs} now={now} unchecked={state.unchecked} onNavigate={onNavigate} />
+          <CentralHandoffs handoffs={data.handoffs ?? []} onNavigate={onNavigate} />
           <CentralNewsList news={data.news ?? []} rows={rows} projects={data.projects} now={now} />
         </>
       )}
@@ -57,15 +61,32 @@ export function CentralOverviewView({ state, onRetry, rows, needs, now, onNaviga
   );
 }
 
-export function CentralSide({ readOnly, onNavigate }: { readOnly: boolean; /** A link was followed (closes the drawer on a phone). */ onNavigate: () => void }) {
-  const { data, problem, retry } = useCentralOverview();
+interface SideProps {
+  readOnly: boolean;
+  /** A link was followed (closes the drawer on a phone). */
+  onNavigate: () => void;
+  /** Central's chat. */
+  chat?: string;
+  /** Told while the "Today" block is on screen. */
+  onShown?: (shown: boolean) => void;
+}
+
+export function CentralSide({ readOnly, onNavigate, chat, onShown }: SideProps) {
+  const { retry, ...overview } = useCentralOverview();
   const rows = useManagerRows() ?? [];
-  const needs = useNeeds().view?.items ?? [];
+  const needsState = useNeeds();
+  const actions = useNeedsActions(retry);
+  const needs = needsState.view?.items ?? [];
   const now = useNow();
   return (
     <div className="flex min-w-0 flex-col gap-4 p-2">
-      <div className="px-2"><NeedsSection readOnly={readOnly} onDone={retry} /></div>
-      <CentralOverviewView state={{ data, problem }} onRetry={retry} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
+      {/* No limit is reached: it only makes the list take no room at zero (needs.list.tsx). What was closed or put off stays. */}
+      <CentralToday overview={overview} chat={chat} readOnly={readOnly} onRetryOverview={retry} onNavigate={onNavigate} onShown={onShown}
+        list={<>
+          <NeedsSection bare readOnly={readOnly} onDone={retry} limit={Infinity} />
+          {needsState.count === 0 && <>{actions.said}<NeedsFoot needs={needsState} actions={actions} readOnly={readOnly} /></>}
+        </>} />
+      <CentralOverviewView state={overview} onRetry={retry} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
     </div>
   );
 }

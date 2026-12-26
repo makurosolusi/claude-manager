@@ -1,10 +1,12 @@
-import type { DragEvent, ReactNode } from "react";
+import { useRef, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, GripVertical } from "lucide-react";
-import { ExpandButton } from "@/components/dock.expand.tsx";
+import { CardControls, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
+import { Stamp } from "@/components/stamp.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useKeptHeight } from "@/lib/workspace.dock.height.ts";
 import type { DockFacts } from "@/lib/workspace.dock.rule.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
@@ -29,8 +31,11 @@ const COUNT_MAX = 999;
 /** Nothing at zero: never "0". */
 export const cardCount = (n: number, one: string, many: string, how: Pick<CardCount, "more" | "warn"> = {}): CardCount | undefined => (n > 0 ? { n, one, many, ...how } : undefined);
 
-/** A part of the closed line: without its number when the title says that number already. */
-export const countedWords = (n: number, words: string, count?: CardCount): string => (count && n === count.n && !count.more && n <= COUNT_MAX ? words : `${n} ${words}`);
+/** A block's closed line beside its number: without the number it starts with, when the title says that one already. A tile keeps it. */
+export const beside = (meta: string, count?: CardCount): string => (count && !count.more && count.n <= COUNT_MAX && meta.startsWith(`${count.n} `) ? meta.slice(`${count.n} `.length) : meta);
+
+/** The number as text, for a tile's fact and its mark. */
+export const countText = ({ n, more }: CardCount): string => (n > COUNT_MAX ? `${COUNT_MAX}+` : `${n}${more ? "+" : ""}`);
 
 /** The number as seen; a screen reader hears what it counts. */
 export function CountMark({ count }: { count?: CardCount }) {
@@ -39,7 +44,7 @@ export function CountMark({ count }: { count?: CardCount }) {
   const over = n > COUNT_MAX;
   return (
     <span className={cn("shrink-0 text-sm tabular-nums", warn ? "font-semibold text-tone-warning-fg" : "text-muted-foreground")}>
-      <span aria-hidden>{over ? `${COUNT_MAX}+` : `${n}${more ? "+" : ""}`}</span>
+      <span aria-hidden>{countText(count)}</span>
       <span className="sr-only">, {over ? SAY().over(COUNT_MAX, many) : more ? SAY().orMore(n, many) : `${n} ${n === 1 ? one : many}`}</span>
     </span>
   );
@@ -52,6 +57,10 @@ export interface CardView {
   count?: CardCount;
   /** One line beside the title while the card is closed. */
   meta?: string;
+  /** A tile's fact until the first read: one neutral line instead of a grey bar. */
+  unread?: string;
+  /** Somebody waits for him though the count does not say so: a tile's fact takes the warning tone. */
+  warn?: boolean;
   /** Beside the title, open or closed (the faces of Working now). */
   head?: ReactNode;
   /** A button in the card's header, open or closed. */
@@ -59,6 +68,8 @@ export interface CardView {
   /** A control of the body that sits in the header, such as its search button; pressing it opens the card. */
   tool?: ReactNode;
   body: ReactNode;
+  /** Reads the card again. */
+  retry?: () => void;
   /** Shown whether the card is on screen or not: the toast of its last action. */
   toast?: ReactNode;
 }
@@ -72,8 +83,12 @@ export function openAndFocus(card: Pick<HTMLDetailsElement, "open" | "querySelec
   card.querySelector<HTMLElement>(selector)?.focus();
 }
 
-/** The summary's right padding, by the number of header buttons over it. */
-const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", "pr-[4.5rem] max-sm:pr-[6.75rem]", "pr-[6.75rem] max-sm:pr-[9.75rem]"];
+/**
+ * The summary's right padding, by the number of header buttons over it. In a narrow column all but "⋯" make room only while they are
+ * seen (pointed at, focused, or always for a finger), so that the title stays whole.
+ */
+const NARROW_ROOM = "@max-[15rem]:pr-11 pointer-fine:@max-[15rem]:group-hover/slot:pr-[var(--room)] @max-[15rem]:group-focus-within/slot:pr-[var(--room)] pointer-coarse:@max-[15rem]:pr-[var(--room)]";
+const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", `pr-[4.5rem] max-sm:pr-[6.75rem] [--room:4.5rem] ${NARROW_ROOM}`, `pr-[6.75rem] max-sm:pr-[9.75rem] [--room:6.75rem] ${NARROW_ROOM}`];
 
 /** DOM id of a dock card (the status line scrolls to and focuses `now`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;
@@ -98,39 +113,63 @@ function ReorderHandle({ title, r }: { title: string; r: CardReorder }) {
   );
 }
 
-/** One collapsible dock card: a `<details>` whose title row shows a one-line summary while closed; the open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, head, action, tool, collapsed, onToggle, onExpand, reorder, children }: {
-  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; action?: CardAction; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
+/**
+ * A card's title and what stands beside it, on one line: what has no room wraps out of sight, the last first (faces, then the number),
+ * so the title is cut only when it has no room by itself.
+ */
+export const TitleRow = ({ title, className, children }: { title: string; className?: string; children?: ReactNode }) => (
+  <span className="flex h-5 min-w-0 flex-[0_1_auto] flex-wrap items-center gap-x-2 overflow-hidden">
+    <span title={title} className={cn("max-w-full min-w-0 truncate leading-5", className)}>{title}</span>
+    {children}
+  </span>
+);
+
+// The one frame of a widget, told apart by tone only: page, body, header band. A folded card is all band.
+/** Around the card and its header buttons, whose hover must show on the band. */
+export const WIDGET_SLOT = "group/slot relative min-w-0 [--accent:var(--widget-inset-hover)]";
+export const WIDGET_CARD = "group/card rounded-lg bg-widget";
+export const WIDGET_BAND = "cursor-pointer list-none rounded-lg bg-widget-head hover:bg-widget-hover group-open/card:rounded-b-none motion-safe:transition-colors [&::-webkit-details-marker]:hidden";
+/** What a body draws (hover rows, chips, skeleton bars, meters) takes tones that show on the body. */
+export const WIDGET_INSET = "[--muted:var(--widget-inset)] [--secondary:var(--widget-inset)]";
+export const WIDGET_BODY = cn("flex flex-col gap-2 p-3", WIDGET_INSET);
+/** The header's row; the summary around it adds its right padding for the buttons over it. */
+export const WIDGET_HEAD = cn(WIDGET_BAND, "flex min-h-10 items-center gap-2 pl-3 max-sm:min-h-11", FOCUS);
+
+/** What the header of an open or big card says, on one line. */
+export const WidgetHead = ({ title, children }: { title: string; children?: ReactNode }) => (
+  <>
+    <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
+    <TitleRow title={title} className="text-sm font-semibold">{children}</TitleRow>
+  </>
+);
+
+/** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
+export function DockCard({ id, title, count, meta, head, tool, menu, anchor, collapsed, onToggle, reorder, chat, unread, children }: {
+  id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
-  /** Enlarges the card into the expanded layer (the header's Expand button). */ onExpand?: () => void;
+  /** The "⋯" menu. */ menu?: ReactNode;
+  /** A second card drawn inside this one keeps its DOM id. */ anchor?: DockCardId;
+  /** Whose column it is in, and whether the card was not read yet: until then it is as tall as it was. */ chat?: string; unread?: boolean;
   children: ReactNode;
 }) {
+  const card = useRef<HTMLDetailsElement>(null);
+  const minHeight = useKeptHeight(card, id, { chat, open: !collapsed, unread });
   return (
     // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
     // details hides everything but its summary. The summary keeps room for them.
-    <div data-widget={id} className={cn("relative", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
-    <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
-      <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", HEADER_ROOM[[action, tool, reorder, onExpand].filter(Boolean).length], FOCUS)}>
-        <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
-        <span title={title} className="min-w-0 truncate text-sm font-medium">{title}</span>
-        <CountMark count={count} />
-        {head}
-        {meta && <span title={meta} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{meta}</span>}
+    <div data-widget={id} className={cn(WIDGET_SLOT, "col-span-full motion-safe:transition-opacity motion-safe:starting:opacity-0", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
+    <details ref={card} id={dockCardDomId(id)} style={{ minHeight }} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className={WIDGET_CARD}>
+      <summary className={cn(WIDGET_HEAD, HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length])}>
+        <WidgetHead title={title}><CountMark count={count} />{head}</WidgetHead>
+        {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{beside(meta, count)}</span>}
       </summary>
-      <div className="flex flex-col gap-2 border-t p-3">{children}</div>
+      <div className={WIDGET_BODY}>{anchor && <span id={dockCardDomId(anchor)} />}{children}</div>
     </details>
-    {(action || tool || onExpand || reorder) && (
-      <div className="absolute top-1.5 right-2 flex items-center gap-1.5 max-sm:top-0">
-        {action && (
-          <button type="button" aria-label={action.label} title={action.label}
-            onClick={() => { const card = document.getElementById(dockCardDomId(id)); if (card instanceof HTMLDetailsElement) openAndFocus(card, action.focus); }}
-            className={cn("inline-flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-accent max-sm:size-11", FOCUS)}>
-            {action.icon}
-          </button>
-        )}
-        {reorder && <ReorderHandle title={title} r={reorder} />}
+    {(tool || reorder || menu) && (
+      <CardControls>
+        {reorder && <span className={ON_HOVER}><ReorderHandle title={title} r={reorder} /></span>}
         {tool && (
-          <span className="contents" onClickCapture={(e) => {
+          <span className={cn("inline-flex", ON_HOVER)} onClickCapture={(e) => {
             const card = document.getElementById(dockCardDomId(id));
             if (!(card instanceof HTMLDetailsElement) || card.open) return;
             card.open = true;
@@ -138,8 +177,8 @@ export function DockCard({ id, title, count, meta, head, action, tool, collapsed
             if ((e.target as Element).closest('[aria-pressed="true"]')) e.stopPropagation();
           }}>{tool}</span>
         )}
-        {onExpand && <ExpandButton id={id} title={title} onClick={onExpand} />}
-      </div>
+        {menu}
+      </CardControls>
     )}
     </div>
   );
@@ -150,7 +189,7 @@ export function StaleNote({ what, facts, onRetry }: { what: string; facts: Pick<
   if (!facts.fail || facts.fail.offline) return null;
   return (
     <div role="alert" title={facts.fail.message} className={cn("flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg", TAP_ROW)}>
-      <span>{SAY().stale(what, !!facts.okAt)}</span>
+      <span>{SAY().stale(what, !!facts.okAt)}{facts.okAt && <>{" "}<Stamp at={new Date(facts.okAt).toISOString()} className="text-inherit" /></>}</span>
       <Button size="xs" variant="outline" className={TAP} onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );

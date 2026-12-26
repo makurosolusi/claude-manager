@@ -56,6 +56,11 @@ function presetGear(accessory: string, mini: boolean): ReactNode {
       <Ln d="M32 16V9" w={3} /><path d="M29 0c-6 2-6 9 0 11h6c6-2 6-9 0-11v5h-6z" {...STICKER} />
       <Detail mini={mini}><circle cx={32} cy={8} r={1.4} fill={INK} /></Detail>
     </>;
+    case "glasses": return <>
+      <Ln d="M31 33h2" w={2} />
+      {[25.5, 38.5].map((x) => <g key={x} fill="none"><circle cx={x} cy={34} r={6.2} stroke={INK} strokeWidth={5} /><circle cx={x} cy={34} r={6.2} stroke={ACC} strokeWidth={2.5} /></g>)}
+      <Detail mini={mini}><Ln d="M19 32l-8-3M45 32l8-3" w={2} /></Detail>
+    </>;
     default: return extraGear(accessory, mini);
   }
 }

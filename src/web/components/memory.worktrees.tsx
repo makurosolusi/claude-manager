@@ -32,13 +32,13 @@ export function MemoryWorktrees({ row, readOnly, d, onChanged }: Props) {
   if (!list.length) return null;
   const t = SAY();
   return (
-    <section aria-labelledby="memory-worktrees" className="rounded-lg border bg-card px-3 py-3 sm:px-4">
+    <section aria-labelledby="memory-worktrees" className="rounded-lg bg-card px-3 py-3 sm:px-4">
       <h3 id="memory-worktrees" className="flex items-center gap-2 px-2 text-sm font-semibold">
         <GitBranch aria-hidden className="size-4 text-muted-foreground" />
         {t.title(worktreeNotes(row))}
       </h3>
       <p className="px-2 text-xs text-muted-foreground">{t.about}</p>
-      <ul className="mt-2 flex flex-col divide-y">
+      <ul className="mt-2 flex flex-col gap-1">
         {list.map((w) => (
           <li key={w.key} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 px-2 py-2">
             <a href={memoryHref(w.key)} className="min-w-0 flex-1 rounded-sm outline-hidden hover:underline focus-visible:ring-2 focus-visible:ring-ring">

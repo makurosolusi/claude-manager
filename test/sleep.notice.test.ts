@@ -49,7 +49,7 @@ describe("sleepNoticeText", () => {
     expect(starterOf("cli", list)).toBe("owner");
     expect(starterOf("dashboard", list)).toBe("owner");
     expect(starterOf("manager:abcdef1234567890", list)).toBe("manager fox");
-    expect(starterOf("manager:0123456789abcdef", list)).toBe("manager 01234567");
+    expect(starterOf("manager:0123456789abcdef", list)).toBe("a manager that is gone");
   });
 });
 
@@ -90,7 +90,7 @@ describe("sleepNotifier", () => {
   test("the manager that made the change and a budget-paused one are not told", async () => {
     const h = harness({ projectDir: proj, scope: "all" }, [rec("a", proj), rec("b", proj), rec("c", proj)], { paused: ["c"] });
     expect(await h.notify(ev("on", "manager:a"))).toEqual(["b"]);
-    expect(h.sent[0]!.text).toContain("(started by manager a)");
+    expect(h.sent[0]!.text).toContain("(started by manager Max)");
     expect(h.logs.some((l) => l.includes("manager c") && l.includes("budget-paused"))).toBe(true);
   });
 

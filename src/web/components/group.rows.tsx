@@ -20,6 +20,8 @@ export interface GroupSpec<T> {
   action?: ReactNode;
   /** The label already says the count: no count pill. */
   hideCount?: boolean;
+  /** Set (even to null) when the name needs the header on a phone: the count and `action` leave it, and this shows in the open group instead. */
+  phoneBelow?: ReactNode;
 }
 
 interface GroupRowsProps<T> {
@@ -40,6 +42,7 @@ export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellC
   const Chevron = g.open ? ChevronDown : ChevronRight;
   // A table with a checkbox column keeps the group's box there, under the others, instead of after the label.
   const boxed = !!g.action && columns.some((c) => c.id === "select");
+  const tight = g.phoneBelow !== undefined;
   return (
     <tbody id={id}>
       <tr className="h-9 max-sm:h-11 border-b bg-muted/40">
@@ -57,9 +60,9 @@ export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellC
                   <span className="sr-only">Subtotal </span>
                   <Chevron aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
                   <span className="truncate">{g.label}</span>
-                  {!g.hideCount && <span className="rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums">{fmtInt(g.count)}</span>}
+                  {!g.hideCount && <span className={cn("rounded-full bg-muted px-1.5 text-xs text-muted-foreground tabular-nums", tight && "max-sm:hidden")}>{fmtInt(g.count)}</span>}
                 </button>
-                {!boxed && g.action}
+                {!boxed && g.action && <span className={cn("contents", tight && "max-sm:hidden")}>{g.action}</span>}
               </div>
             ) : boxed && c.id === "select" ? g.action : (
               g.totals[c.id] !== undefined && (
@@ -77,6 +80,11 @@ export function GroupRows<T>({ spec: g, columns, primary, rowH, renderRow, cellC
         </tr>
       ))}
       {g.open && g.rows?.map(renderRow)}
+      {g.open && g.phoneBelow && (
+        <tr className="border-b sm:hidden">
+          <td colSpan={columns.length} className="px-3 pl-8 text-xs">{g.phoneBelow}</td>
+        </tr>
+      )}
       {g.open && g.footer && (
         <tr className="border-b">
           <td colSpan={columns.length} className="h-9 px-3 pl-8 text-xs text-muted-foreground">{g.footer}</td>

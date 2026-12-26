@@ -47,7 +47,7 @@ export const ENTRY_TEXT_ID: Readonly<Record<string, EntryText>> = {
   brainMirrorToAutoMemory: { label: "Salin brain ke ingatan otomatis", help: "Salin brain proyek ke ingatan otomatis Claude Code." },
   memoryLatelyHidden: { label: "Baris Belakangan yang disembunyikan", help: "Baris tentang kegiatan Anda belakangan ini yang tidak diberitahukan ke manager." },
   budget: { label: "Budget dan routing", help: "Batas biaya harian dan mingguan, apakah kerja yang terpotong lanjut sendiri, routing helper, dan penjaga plan mode." },
-  models: { label: "Model per tier", help: "Model di balik tiap tier, selalu yang terbaru kecuali Anda menguncinya.", spots: { "models-check": "Cek model baru", "models-hierarchy": "Hierarki" } },
+  models: { label: "Model per tier", help: "Model di balik tiap tier, selalu yang terbaru kecuali Anda menguncinya.", spots: { "models-check": "Cek model baru", "models-hierarchy": "Siapa memakai model apa" } },
   statusline: { label: "Status line", help: "Baris claude-manager di bawah prompt Claude Code: model, proyek, context, limit, dan helper. Awalnya nyala." },
   claude: { label: "Claude Code", help: "Koneksi, lokasi, settings.json, plugin, MCP, hook, skill, command, dan CLAUDE.md." },
   marketAgentPublish: { label: "Manager boleh publish dengan token saya", help: "Manager boleh mem-publish dan memperbarui bot dan divisi Anda di akun Anda, dan setiap publish dicatat. Awalnya nyala." },

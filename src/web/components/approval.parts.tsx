@@ -1,7 +1,9 @@
 import { useState } from "react";
-import { Check, Lock, ShieldBan, SquareTerminal } from "lucide-react";
+import { Check, Lock, Shield, ShieldBan, SquareTerminal } from "lucide-react";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { words } from "../../lang/lang.ts";
+import { GONE_BY } from "@/components/manager.session.model.tsx";
 import { denialKind, denialText } from "../../policy/policy.denial.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -22,7 +24,8 @@ export const GONE_TEXT = "approval-gone";
 
 const SAY = words(
   {
-    gone: "No longer waiting (answered elsewhere or expired)", readOnly: "Read-only: answer from the terminal with",
+    request: "Approval request",
+    checking: "Checking if this still needs you…", gone:"No longer waiting (answered elsewhere or expired)", readOnly: "Read-only: answer from the terminal with",
     answeredFrom: (allowed: boolean, who: string) => `${allowed ? "Allowed" : "Denied"} from ${who}`,
     verdict: (allowed: boolean) => (allowed ? "Allowed" : "Denied"),
     planReady: "Plan ready —", review: "review the plan above", inChat: "in the chat",
@@ -31,7 +34,8 @@ const SAY = words(
     changed: "Not allowed: the project or file changed while this waited, so nothing ran", expired: "Not allowed: this request had already expired, so nothing ran",
   },
   {
-    gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
+    request: "Permintaan persetujuan",
+    checking: "Memeriksa apakah masih menunggu Anda…", gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
     answeredFrom: (allowed, who) => `${allowed ? "Diizinkan" : "Ditolak"} dari ${who}`,
     verdict: (allowed) => (allowed ? "Diizinkan" : "Ditolak"),
     planReady: "Rencana siap —", review: "tinjau rencana di atas", inChat: "di chat",
@@ -43,6 +47,10 @@ const SAY = words(
     changed: "Tidak diizinkan: proyek atau filenya berubah selama menunggu, jadi tidak ada yang dijalankan", expired: "Tidak diizinkan: permintaan ini sudah kedaluwarsa, jadi tidak ada yang dijalankan",
   },
 );
+/** The chat was not read since it was shown or linked: an open card is not to be pressed. `stale`: for long enough to say so. */
+export type Checking = "quiet" | "stale";
+export const CheckingLine = () => <p role="status" className="text-xs text-muted-foreground">{SAY().checking}</p>;
+
 /** Button class shared by the cards: full-width tap targets at phone width. */
 export const BTN = "max-sm:min-h-11 max-sm:flex-1";
 
@@ -63,6 +71,7 @@ export const voidedText = (a: Pick<Approval, "voided" | "by">): string | null =>
 export const settledText = (a: Pick<Approval, "status" | "by" | "voided">, names: Record<string, string>): string => {
   const ended = voidedText(a) ?? endedByItself(a.by);
   if (ended) return ended;
+  if (a.by === GONE_BY) return SAY().gone;
   const allowed = a.status === "allowed";
   const manager = decidedByManager(a.by, names);
   return manager ? `${SAY().verdict(allowed)} · ${manager}` : SAY().answeredFrom(allowed, whoAnswered(a.by, names));
@@ -91,14 +100,29 @@ export function PlanLink({ planId }: { planId: string }) {
   );
 }
 
+/** The surface of a card that needs the owner: amber, at half strength in the dark so a wide card is not a brown slab. */
+export const NEEDS_YOU_BG = "bg-tone-warning-bg dark:bg-tone-warning-bg/50";
+/** A badge or mark on that surface: the amber fill would vanish, so one neutral step darker. */
+export const ON_AMBER = "bg-foreground/[0.08]";
+
+/** The head of an approval card, the same wherever it shows: a shield and what kind of answer is asked. */
+export function ApprovalMark({ label }: { label?: string }) {
+  return (
+    <>
+      <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${ON_AMBER} ${TONE_CLASSES.warning.text}`}><Shield className="size-4" /></span>
+      <ToneBadge tone="warning" className={ON_AMBER}>{label ?? SAY().request}</ToneBadge>
+    </>
+  );
+}
+
 /** A prompt waiting in a terminal manager's TUI: answered only there, so the card opens the terminal instead of Allow/Deny. */
 export function TerminalWaitCard({ approval, compact }: { approval: Approval; compact: boolean }) {
   return (
-    <article aria-label={SAY().waiting(approval.tool)} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+    <article aria-label={SAY().waiting(approval.tool)} className={cn("flex min-w-0 flex-col rounded-lg", NEEDS_YOU_BG, compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
-        <ToneBadge tone="warning" icon={SquareTerminal}>{approval.tool}</ToneBadge>
+        <ToneBadge tone="warning" icon={SquareTerminal} className={ON_AMBER}>{approval.tool}</ToneBadge>
         <span className="text-sm font-medium text-foreground">{SAY().waitingIn}</span>
-        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} /></span>
+        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} clock /></span>
       </header>
       <a href={hashHref(`/managers/${encodeURIComponent(approval.managerId)}`)} className={cn(buttonVariants({ size: "sm" }), "min-h-11 sm:min-h-8 sm:self-start")}>
         {SAY().openTerminal}
@@ -115,7 +139,7 @@ export function TerminalWaitCard({ approval, compact }: { approval: Approval; co
 export function BlockedRow({ tool, reason }: { tool: string; reason?: string | null }) {
   const kind = denialKind(reason ?? undefined);
   return (
-    <div role="status" className="flex flex-col gap-1 rounded-lg border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+    <div role="status" className="flex flex-col gap-1 rounded-lg bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
       <p className="flex items-center gap-2">
         <ShieldBan aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 break-words">
@@ -137,7 +161,7 @@ export function AnsweredLine({ text, at }: { text: string; at?: string }) {
   const now = useNow(SECOND_TICK_MS);
   const t = at ? Date.parse(at) : NaN;
   return (
-    <p role="status" className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">
+    <p role="status" className="flex items-center gap-2 rounded-lg bg-foreground/[0.04] px-3 py-2 text-sm text-muted-foreground">
       <Check aria-hidden className="size-4 shrink-0 text-tone-success" />
       <span className="min-w-0 break-words">{text === GONE_TEXT ? SAY().gone : text}{Number.isNaN(t) ? "" : ` · ${fmtDuration(now - t)}`}</span>
     </p>

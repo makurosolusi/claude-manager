@@ -58,7 +58,7 @@ export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, al
   return (
     <div className="flex flex-wrap items-center gap-2">
       <ScrollFade className="max-w-full shrink-0" keep="[aria-pressed=true]" keepKey={f.tab}>
-        <div role="group" aria-label={say.views}className="inline-flex w-max overflow-hidden rounded-md border">
+        <div role="group" aria-label={say.views}className="inline-flex w-max overflow-hidden rounded-md bg-foreground/[0.04]">
           {TASKS_TABS.map((tab) => (
             <button key={tab} type="button" aria-pressed={f.tab === tab} onClick={() => go({ ...f, tab, mode: timeline && tab !== "all" ? "board" : f.mode })} className={seg(f.tab === tab)}>
               {TAB_LABEL()[tab]}{tab === "needs" && needs != null && <span className="tabular-nums">({needs})</span>}
@@ -81,13 +81,13 @@ export function TasksToolbar({ f, go, q, setQ, searchRef, needs, projectName, al
           <Select label={say.agent} value={f.agent} onChange={(e) => go({ ...f, agent: e.target.value })}>
             <option value="">{say.allAgents}</option>{agents.map((a) => <option key={a} value={a}>{a}</option>)}
           </Select>
-          {machines && <div role="group" aria-label={say.machines} className="inline-flex overflow-hidden rounded-md border">
+          {machines && <div role="group" aria-label={say.machines} className="inline-flex overflow-hidden rounded-md bg-foreground/[0.04]">
             <button type="button" aria-pressed={!f.allMachines} onClick={() => go({ ...f, allMachines: false })} className={cn(seg(!f.allMachines), "flex-1 justify-center")}>{say.thisMachine}</button>
             <button type="button" aria-pressed={f.allMachines} onClick={() => go({ ...f, allMachines: true })} className={cn(seg(f.allMachines), "flex-1 justify-center")}>{say.allMachines}</button>
           </div>}</>}
         </div>
       </details>}
-      {f.tab !== "needs" && <div role="group" aria-label={say.layout}className="inline-flex overflow-hidden rounded-md border">
+      {f.tab !== "needs" && <div role="group" aria-label={say.layout}className="inline-flex overflow-hidden rounded-md bg-foreground/[0.04]">
         <button type="button" aria-pressed={f.mode === "board"} aria-label={say.board} onClick={() => go({ ...f, mode: "board" })} className={seg(f.mode === "board")}><LayoutGrid aria-hidden className="size-4" /><span className="max-sm:sr-only">{say.board}</span></button>
         <button type="button" aria-pressed={f.mode === "list"} aria-label={say.list} onClick={() => go({ ...f, mode: "list" })} className={seg(f.mode === "list")}><List aria-hidden className="size-4" /><span className="max-sm:sr-only">{say.list}</span></button>
         <button type="button" aria-pressed={timeline} aria-label={say.timeline} onClick={() => go({ ...f, tab: "all", mode: "timeline" })} className={seg(timeline)}><ChartGantt aria-hidden className="size-4" /><span className="max-sm:sr-only">{say.timeline}</span></button>

@@ -104,7 +104,7 @@ export function TerminalChat({ sessionId, session }: { sessionId: string; sessio
       </ScrollPane>
       <div className="pb-[env(safe-area-inset-bottom)]">
         <div className={`${CHAT_COLUMN} flex flex-col gap-2 pt-2 pb-6`}>
-          <ActivityStrip speaker={CLAUDE_SPEAKER} live={workingNow(workers).length > 0} mood={activity.mood} label={activity.label} bots={activity.bots} onOpenWorker={setOpenWorker} />
+          <ActivityStrip speaker={CLAUDE_SPEAKER} live={workingNow(workers).length > 0} mood={activity.mood} label={activity.label} bots={activity.bots} onOpenWorker={setOpenWorker} listed={activity.bots.length > 0} />
           {session?.status === "waiting" && <Strip tone="warning" icon={CircleAlert}>{SAY().waiting}</Strip>}
           <TerminalCard sessionId={sessionId} session={session} note={SAY().note} />
         </div>

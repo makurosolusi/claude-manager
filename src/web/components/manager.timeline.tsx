@@ -38,13 +38,13 @@ export function TimelineList({ items }: { items: readonly TimelineItem[] }) {
       {byDay(items, now).map((d) => (
         <section key={d.key} aria-label={d.label}>
           <h3 className="text-xs font-semibold text-muted-foreground">{d.label}</h3>
-          <ol className="flex flex-col divide-y">
+          <ol className="flex flex-col gap-1">
             {d.items.map((i) => {
               const Icon = ICON[i.kind];
               const kind = SAY().kind[i.kind];
               return (
                 <li key={i.id} className="flex min-w-0 flex-col gap-0.5 py-2">
-                  <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"><Icon aria-hidden className="size-3.5" />{kind}<RelativeTime iso={i.at} /></span>
+                  <span className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground"><Icon aria-hidden className="size-3.5" />{kind}<RelativeTime iso={i.at} clock /></span>
                   <span className="text-sm break-words">{i.title}</span>
                   {i.text && <span className="text-xs break-words text-muted-foreground">{i.text}</span>}
                 </li>

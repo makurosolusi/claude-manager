@@ -1,6 +1,8 @@
 // The Work board's shapes (workboard-spec §1, re-based on tasks by tasks-plan §12). Types and constants only, no node imports.
 
+import type { TaskStatus } from "../tasks/tasks.types.ts";
 import type { Journey, MessageFate } from "./journey.types.ts";
+import type { RequestCard } from "./request.card.types.ts";
 import type { WorkView } from "./work.state.ts";
 
 export type StepState = "done" | "doing" | "review" | "next" | "blocked";
@@ -99,6 +101,8 @@ export interface Board {
   journeys?: Journey[];
   /** What became of the owner's newest messages, for those that are a request (`board` verb only); absent when there are none. */
   fates?: MessageFate[];
+  /** The live cards of this chat's recent requests (`board` verb only); absent from an older host, when there are none, or when their read fails. */
+  cards?: RequestCard[];
   managerId: string;
   at: string;
   now: NowRow[];

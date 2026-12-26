@@ -95,7 +95,7 @@ export function ToolsPage({ dataVersion, params }: { dataVersion: number; params
         {noneMade && <p role="status" className="text-sm text-muted-foreground">{BOX_SAY().none}</p>}
         {!rows.length ? <EmptyState title={say.emptyTitle} icon={Wrench} />
           : noneMade && !shown!.length ? null
-          : shown!.length ? <ToolsList rows={shown!} filtering={isFiltering(filter)}use={use} useFailed={useFailed} now={now} hrefOf={(name) => withParams(route, { tool: name })} />
+          : shown!.length ? <ToolsList rows={shown!} all={rows} filtering={isFiltering(filter)} use={use} useFailed={useFailed} now={now} hrefOf={(name) => withParams(route, { tool: name })} />
           : filter.show === "unused" && !use ? <p role="status" className="text-sm text-muted-foreground">{useFailed ? say.useFailed : say.loading}</p>
           : <EmptyState title={say.noMatchTitle} line={say.noMatch} action={{ label: say.clear, onClick: () => onFilter({ q: "", show: "", origin: [], reach: [], role: [] }) }} />}
         {unseen.length > 0 && <p className="text-xs break-words text-muted-foreground">{say.unseenServers(unseen.join(", "))}</p>}

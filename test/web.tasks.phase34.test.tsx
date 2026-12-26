@@ -56,6 +56,9 @@ test("the Done column shows its group headings; other columns do not", () => {
   expect(html).toContain(">Today<");
   expect(html).toContain(">Older<");
   expect(html).not.toContain(">This week<");
+  // A long time beside the number is cut; the number itself never wraps.
+  expect(html).toContain('class="shrink-0 font-mono whitespace-nowrap">T-3<');
+  expect(html).toContain('class="ml-auto min-w-0 truncate"><time');
 });
 
 const cost = (id: number, bounces: number): TaskCost => ({ id, title: `T${id}`, status: "done", estMin: null, runs: 1, workMin: 10, wallMin: 10, tokens: 100, bounces });
@@ -68,7 +71,7 @@ test("analytics numbers become links: the list view, the most sent back task, an
   const html = renderToStaticMarkup(createElement(AnalyticsSummaryLine, { a, onDetails: () => {}, links: { list: "#/list", task: (id: number) => `#/task/${id}` } }));
   expect(html).toContain('href="#/list"');
   expect(html).toContain('href="#/task/2"');
-  expect(html).toContain("4 sent back");
+  expect(html).toContain("Not right yet: 4");
   expect(html).toMatch(/<button[^>]*>1 of 2 runs passed<\/button>/);
   const plain = renderToStaticMarkup(createElement(AnalyticsSummaryLine, { a, onDetails: () => {} }));
   expect(plain).not.toContain("href=");

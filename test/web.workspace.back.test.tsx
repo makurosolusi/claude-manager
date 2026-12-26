@@ -125,7 +125,7 @@ describe("20: the chats under every project", () => {
   const managers = [chat("a", "/p/api"), ...Array.from({ length: 7 }, (_, n) => chat(`w${n}`, "/p/web"))];
   test("folded until he opens them, also for the project he is in", () => {
     const html = tree({ managers });
-    expect(html).toContain('aria-label="api, kambing-gunung-yang-tinggi"'); // the project's own row still names its manager
+    expect(html).toContain('aria-label="api, kambing-gunung-yang-tinggi, 1 chat in api, folded"'); // the project's own row still names its manager
     expect(html).toMatch(/aria-label="1 chat in api, folded"/);
     expect(html).not.toContain("Chat a");
     expect(html).not.toContain("Chat w0");
@@ -151,7 +151,9 @@ describe("15: an empty Overview card stays as one calm line", () => {
   test("every card he did not hide is on screen, closed, and says so", () => {
     const out = dock();
     const drawn = [...out.matchAll(/<details id="dock-([a-z]+)"( open="")?/g)].filter((m) => m[1] !== "session");
-    expect(drawn.map((m) => m[1])).toEqual(DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files"));
+    // Every widget he did not hide, itself or inside My work, whose second part keeps its id for links.
+    expect(drawn.map((m) => m[1])).toEqual(DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files" && id !== "requests"));
+    expect(out).toMatch(/<details id="dock-work"(?:(?!<\/details>)[\s\S])*<span id="dock-requests"><\/span>/);
     expect(drawn.some((m) => m[2])).toBe(false);
   });
 });

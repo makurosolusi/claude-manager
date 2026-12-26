@@ -75,7 +75,7 @@ export function McpTab({ project, readOnly, q = "" }: { project: string | undefi
           const shown = filterServers(view.servers, q);
           return (
           <>
-            {(view.warnings ?? []).map((m) => <p key={m} role="alert" className="rounded-md border border-destructive/40 px-3 py-2 text-sm text-destructive">{m}</p>)}
+            {(view.warnings ?? []).map((m) => <p key={m} role="alert" className="rounded-md bg-destructive/10 px-3 py-2 text-sm text-destructive">{m}</p>)}
             {!view.servers.length ? <Empty>{t.empty}</Empty> : !shown.length ? <Empty>{HOOK_SAY().noMatches}</Empty> : (
               <ClaudeList
                 label={t.what}

@@ -10,7 +10,7 @@ import { SleepActive, SleepEnded } from "../src/web/components/policy.sleep.stat
 import { PresetCards } from "../src/web/components/preset.cards.tsx";
 import { PresetEditor } from "../src/web/components/preset.editor.tsx";
 import { SettingsNav } from "../src/web/components/settings.nav.tsx";
-import { cardText, nameProblemText, skipRisk, whyText } from "../src/web/lib/presets.text.ts";
+import { cardText, nameProblemText, skipRisk, whyNot } from "../src/web/lib/presets.text.ts";
 import { SECTIONS, searchSettings } from "../src/web/lib/settings.registry.ts";
 import type { PolicyResponse, SleepView } from "../src/server/policy.types.ts";
 import type { PresetView } from "../src/server/presets.types.ts";
@@ -54,10 +54,10 @@ test("preset cards and editor are Indonesian, the mode names stay Claude Code's"
 
 test("the reason presets can't be applied is chosen from the server's fields, not from its text", () => {
   const project = { scope: "project" } as PolicyResponse["config"];
-  expect(whyText("server words", { can_apply: false, config: null })).toContain("jalankan claude-manager dashboard");
-  expect(whyText("server words", { can_apply: true, config: project })).toContain("hanya terpasang di satu proyek");
-  expect(whyText("server words", { can_apply: true, config: null })).toBe("Penyiapan claude-manager belum dilakukan. Jalankan claude-manager install.");
-  expect(whyText(null, { can_apply: true, config: null })).toBeNull();
+  expect(whyNot("server words", { can_apply: false, config: null })).toBeNull();
+  expect(whyNot("server words", { can_apply: true, config: project })!.text).toContain("hanya terpasang di satu proyek");
+  expect(whyNot("server words", { can_apply: true, config: null })).toEqual({ text: "Penyiapan claude-manager belum dilakukan.", setUp: true });
+  expect(whyNot(null, { can_apply: true, config: null })).toBeNull();
 });
 
 test("sleep form, sleep status and grants are Indonesian", () => {

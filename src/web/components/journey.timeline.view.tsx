@@ -12,7 +12,7 @@ import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { isHostDownText } from "@/lib/host.down.ts";
 import { GanttTask } from "@/components/gantt.row.tsx";
 import { TimelineDays } from "@/components/journey.timeline.days.tsx";
-import { FilterChips } from "@/components/requests.chips.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -23,8 +23,8 @@ import { includesNow, SCALES, spanOf, step, type JourneyRange, type Span } from 
 import { longDay, shortDay, TIMELINE_WORDS, timelineStateWord, timelineTone } from "@/lib/journey.timeline.words.ts";
 import type { RequestFilter } from "@/lib/requests.filter.ts";
 import { timeZone } from "@/lib/requests.store.ts";
-import { REQUEST_WORDS } from "@/lib/requests.words.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
+import { REQUEST_WORDS, requestChips } from "@/lib/requests.words.ts";
+import { CHIP_FILL, CHIP_ON } from "@/lib/chip.style.ts";
 
 /** The chart's "now" moves once a minute, so a redraw for anything else leaves the memoised rows alone. */
 export const chartNow = (): number => Math.ceil(Date.now() / 60_000) * 60_000;
@@ -60,7 +60,7 @@ export function Legend({ states }: { states: readonly TimelineState[] }) {
       {states.map((state) => {
         const Icon = STATE_ICON[state];
         return (
-          <li key={state} className={cn("inline-flex items-center gap-1 rounded border px-1.5 text-[11px] leading-5", state === "unknown" && "border-dashed", TONE_CLASSES[timelineTone(state)].badge)}>
+          <li key={state} className={cn("inline-flex items-center gap-1 rounded px-1.5 text-[11px] leading-5", TONE_CLASSES[timelineTone(state)].badge)}>
             <Icon aria-hidden className="size-3" />{timelineStateWord(state)}
           </li>
         );
@@ -84,12 +84,12 @@ export function RangeBar({ range, onRange }: Pick<JourneyTimelineProps, "range" 
       <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
         {SCALES.map((s) => (
           <button key={s} type="button" aria-pressed={s === range.scale} onClick={() => onRange({ scale: s, at: range.at })}
-            className={cn("min-h-6 cursor-pointer rounded-md border px-2 text-xs max-sm:min-h-11 max-sm:px-3", s === range.scale ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS)}>{t.scale[s]}</button>
+            className={cn("min-h-6 cursor-pointer rounded-md px-2 text-xs max-sm:min-h-11 max-sm:px-3", s === range.scale ? CHIP_ON : cn("text-muted-foreground", CHIP_FILL), FOCUS)}>{t.scale[s]}</button>
         ))}
       </div>
-      <Button ref={previous} type="button" size="xs" variant="outline" className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
-      <Button type="button" size="xs" variant="outline" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={(e) => { const to = step(range, 1, now, tz); if (spanOf(to, now, tz).to > now) keepFocus(e.currentTarget); onRange(to); }}><ChevronRight aria-hidden /></Button>
-      {range.at !== null && <Button type="button" size="xs" variant="outline" className={nav} onClick={(e) => { keepFocus(e.currentTarget); onRange({ scale: range.scale, at: null }); }}>{t.today}</Button>}
+      <Button ref={previous} type="button" size="xs" variant="secondary"className={nav} aria-label={t.previous} title={t.previous} onClick={() => onRange(step(range, -1, now, tz))}><ChevronLeft aria-hidden /></Button>
+      <Button type="button" size="xs" variant="secondary" className={nav} aria-label={t.next} title={t.next} disabled={span.to > now} onClick={(e) => { const to = step(range, 1, now, tz); if (spanOf(to, now, tz).to > now) keepFocus(e.currentTarget); onRange(to); }}><ChevronRight aria-hidden /></Button>
+      {range.at !== null && <Button type="button" size="xs" variant="secondary"className={nav} onClick={(e) => { keepFocus(e.currentTarget); onRange({ scale: range.scale, at: null }); }}>{t.today}</Button>}
       <span className="text-xs text-muted-foreground tabular-nums">{range.scale === "hour" ? longDay(span.from) : `${shortDay(span.from)} – ${shortDay(span.to - 1)}`}</span>
     </div>
   );
@@ -145,7 +145,7 @@ export function GanttLines({ rows, isOpen, selected, onAskFor, ...shared }: Gant
   // Only request lines carry Ask, so the bar handed back is the row itself.
   const ask = useStable((bar: TimelineBar) => onAskFor?.(bar as TimelineRow)?.());
   return (
-    <div className="relative">
+    <div className="relative" data-requests={rows.map((r) => r.id).join()}>
       <GanttArrows bars={rows.flatMap((r) => [r, ...r.steps])} now={shared.now} from={shared.from} unit={shared.unit} />
       {rows.map((row) => <GanttTask key={row.id} {...shared} row={row} open={isOpen(row.id)} selected={selected ?? undefined} onAsk={onAskFor?.(row) ? ask : undefined} />)}
     </div>
@@ -223,7 +223,7 @@ function Rows({ project, kind, range, onRange, hidePaths, renderDetails, onAskFo
     <div className={cn("flex min-w-0 flex-col gap-2", !narrow && "min-h-0 flex-1")}>
       {read.fail && <TimelineFailed message={read.fail.message} retry={() => void read.reload()} />}
       {found !== null && !onFound && <MatchLine q={q!} n={found} />}
-      {!find.length && (counts.all > 0 || filter !== "all") && <FilterChips counts={counts} filter={filter} onPick={onFilter} />}
+      {!find.length && (counts.all > 0 || filter !== "all") && <FilterChips label={REQUEST_WORDS().filterLabel} value={filter} allValue="all" onChange={onFilter} options={requestChips(counts)} />}
       {narrow ? (
         <>
           {note}

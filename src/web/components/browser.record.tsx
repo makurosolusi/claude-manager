@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Video } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { fetchServed } from "@/lib/chat.paths.lookup.ts";
 import { call, whyOf } from "@/lib/managers.client.ts";
 import { words } from "../../lang/lang.ts";
@@ -68,9 +69,9 @@ export function RecordButton({ id, disabled }: { id: string; disabled?: boolean 
   const t = SAY();
   return (
     <span className="inline-flex flex-wrap items-center gap-1">
-      <select aria-label={t.length} value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))} className="h-8 rounded-md border border-input bg-background px-1 text-xs max-sm:h-11">
+      <Select label={t.length} value={seconds} disabled={busy} onChange={(e) => setSeconds(Number(e.target.value))}>
         {RECORD_CHOICES.map((n) => <option key={n} value={n}>{t.secs(n)}</option>)}
-      </select>
+      </Select>
       <Button size="sm" variant="outline" disabled={busy || disabled} onClick={() => void record()} className="max-sm:min-h-11"><Video aria-hidden />{busy ? t.busy(seconds) : t.record}</Button>
       {clip && <button type="button" disabled={opening} onClick={() => void open(clip.path)} className="cursor-pointer text-left text-xs underline disabled:cursor-progress max-sm:min-h-11">{opening ? t.opening : t.saved(clip.summary)}</button>}
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}

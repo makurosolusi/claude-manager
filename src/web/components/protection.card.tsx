@@ -5,8 +5,8 @@ import type { PolicyResponse, Protect } from "../../server/policy.types.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { title: "Protection", byDefault: "default", needsBinary: "Needs the installed binary: run" },
-  { title: "Protection", byDefault: "bawaan", needsBinary: "Perlu aplikasi yang terpasang: jalankan" },
+  { title: "Protection", byDefault: "default" },
+  { title: "Protection", byDefault: "bawaan" },
 );
 
 interface Props { policy: Pick<PolicyResponse, "protect" | "can_apply">; writable: boolean; busy: boolean; onChange: (mode: Protect) => void }
@@ -22,7 +22,6 @@ export function ProtectionCard({ policy, writable, busy, onChange }: Props) {
             badge={m === "off" ? t.byDefault : undefined} text={PROTECT_TEXT[m][1]} onChange={() => onChange(m)} />
         ))}
       </div>
-      {writable && !policy.can_apply && <p className="text-xs text-muted-foreground">{t.needsBinary} <code className="font-mono">claude-manager dashboard</code>.</p>}
     </Panel>
   );
 }

@@ -31,18 +31,24 @@ afterEach(() => { store.clear(); g.localStorage = real; });
 const OLD = "work,reminders,nextup,running,browser,team,session,files,notes,jobs,learning,threads,telegram,contacts".split(",");
 const ids = (list: readonly string[]) => list.join(",");
 
-describe("the rule: a card with nothing to say is one closed line, none ever vanishes", () => {
+describe("the rule: a card with nothing to say is one closed tile, none ever vanishes", () => {
   /** The ids of the cards that are open. */
   const open = (html: string) => cards([...html.matchAll(/<details id="dock-[a-z]+" open=""/g)].map((m) => m[0]).join(""));
-  const LINES = layout.DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files"); // Needs you has its own calm line, Results needs a chat's files, Video an open video
-  test("nothing going on: every card as a line", () => {
+  // Needs you at zero is told by the headline, Results needs a chat's files, Video an open video; My requests shares the Tasks card.
+  const LINES = layout.DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files" && id !== "requests");
+  test("nothing going on: every card as a tile", () => {
     expect(cards(dock())).toEqual(LINES);
+    expect(dock()).toContain('<span id="dock-requests">');
     expect(open(dock())).toEqual([]);
   });
   test("a task waits: only Work is open", () => {
     const out = dock({ board: board([{ id: "T-1", text: "Pay", state: "review" }]) });
     expect(open(out)).toEqual(["work"]);
-    expect(cards(out)).toEqual(LINES);
+    expect(cards(out)).toEqual(["work", ...LINES.filter((id) => id !== "work")]); // blocks first, then tiles
+  });
+  test("tiles start closed; the ones he opened are open again, a collapsed block stays collapsed", () => {
+    seeded({ [layout.DOCK_OPEN_KEY]: "people", [layout.DOCK_CARDS_KEY]: "work" });
+    expect(open(dock({ board: board([{ id: "T-1", text: "Pay", state: "review" }]) }))).toEqual(["people"]);
   });
   test("this chat is one line in the head, never a card with three rows of nothing", () => {
     const out = dock({ session: { model: "claude-opus-4-7", usedPct: 38, costUsd: 0.42, today: { usd: 3.1, at: Date.now() } } });

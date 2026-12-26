@@ -180,6 +180,9 @@ export function decide(input: HookInput, snap: PolicySnapshot, fs: PolicyFs, env
   if (!main && tool === "mcp__cm__chat_recall") { // the manager's chat holds the owner's words: not a helper's to read
     return { decision: "deny", row, cap: null, rule: "worker:chat-recall", reason: "claude-manager: only your manager searches its own chat. Stop this step and ask your manager for what you need." };
   }
+  if (!main && tool === "mcp__cm__proof_share") { // a card in the owner's chat: the manager looks at a picture before he does
+    return { decision: "deny", row, cap: null, rule: "worker:proof", reason: "claude-manager: only your manager shows proof to the owner. Stop this step and report the file paths to your manager." };
+  }
   if (!main && sendsToOwner(input)) return workerChannelDeny(row); // screenshots and texts: the main manager session only
   if (usesOwnerChannel(input, { photo: main })) {
     // Agents and workers alike, every protection level (H2, H3). A worker's file write whose heredoc body only mentions the channel

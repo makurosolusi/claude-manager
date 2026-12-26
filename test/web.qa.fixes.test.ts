@@ -9,7 +9,6 @@ import { SessionHeader } from "../src/web/components/manager.session.header.tsx"
 import { emptyView } from "../src/web/components/manager.session.model.tsx";
 import { WorkerRow } from "../src/web/components/manager.session.worker.row.tsx";
 import { costText } from "../src/web/components/managers.cells.tsx";
-import { NeedsYouStrip } from "../src/web/components/managers.needs.tsx";
 import { SelectBox } from "../src/web/components/project.select.tsx";
 import { managerIdOf, withName } from "../src/web/components/shell.breadcrumb.tsx";
 import { Input } from "../src/web/components/ui/input.tsx";
@@ -90,16 +89,9 @@ describe("plain words", () => {
   });
   test("the trail shows the manager's name, other pages keep theirs", () => {
     expect(withName(crumbs(`/managers/${ID}`), "Payments").map((c) => c.label)).toEqual(["Managers", "Payments"]);
-    expect(withName(crumbs(`/managers/${ID}`), null).at(-1)!.label).toBe(ID);
+    expect(withName(crumbs(`/managers/${ID}`), null).at(-1)!.label).toBe("Manager");
     expect(managerIdOf(`/managers/${ID}`)).toBe(ID);
     expect([managerIdOf("/managers/budget"), managerIdOf("/managers/needs-you"), managerIdOf("/agents/coder")]).toEqual([null, null, null]);
-  });
-  test("Needs you names the manager as the owner did, else its folder", () => {
-    const strip = (o: Partial<ManagerRecord>) => renderToStaticMarkup(createElement(NeedsYouStrip, {
-      approvals: [], requests: [], managers: [rec({ status: "needs_you", ...o })], deviceNames: {}, canWrite: true, onAnswered: noop,
-    }));
-    expect(strip({ name: "Checkout" })).toContain("Checkout");
-    expect(strip({})).toContain("app");
   });
 });
 

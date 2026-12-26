@@ -16,8 +16,9 @@ import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-function ForwardRow({ f, notify, onChanged }: { f: ForwardView; notify: Notify; onChanged: () => void }) {
-  const [busy, setBusy] = useState(false);
+function ForwardRow({ f, stale, notify, onChanged }: { f: ForwardView; stale: boolean; notify: Notify; onChanged: () => void }) {
+  const [running, setBusy] = useState(false);
+  const busy = running || stale;
   const [editing, setEditing] = useState(false);
   const [confirmPause, setConfirmPause] = useState(false);
   const t = REMOTES_SAY();
@@ -31,7 +32,7 @@ function ForwardRow({ f, notify, onChanged }: { f: ForwardView; notify: Notify; 
   const open = f.stats?.active ?? 0;
   const togglePause = () => run(f.paused ? t.resumeWhat : t.pauseWhat, f.paused ? t.resumed(f.localPort) : t.pausedDone(f.localPort), () => patchForward(f.node, f.localPort, { paused: !f.paused }));
   return (
-    <li className="flex flex-col gap-1 rounded-md border px-2 py-1.5 text-sm">
+    <li className="flex flex-col gap-1 rounded-md bg-foreground/[0.04] px-2 py-1.5 text-sm">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center gap-1 font-mono text-primary hover:underline max-sm:min-h-11">{url}<ExternalLink aria-hidden className="size-3" /></a>
         <CopyButton text={url} label={t.copy(url)} />
@@ -72,7 +73,7 @@ export function portHint(s: PortCheckState): { text: string; bad: boolean } | nu
   }
 }
 
-function AddForward({ node, notify, onChanged }: { node: string; notify: Notify; onChanged: () => void }) {
+function AddForward({ node, stale, notify, onChanged }: { node: string; stale: boolean; notify: Notify; onChanged: () => void }) {
   const [local, setLocal] = useState("");
   const [remote, setRemote] = useState("");
   const [host, setHost] = useState("");
@@ -82,7 +83,7 @@ function AddForward({ node, notify, onChanged }: { node: string; notify: Notify;
   const check = usePortCheck(local);
   const hint = portHint(check);
   const lp = parsePortText(local), rp = parsePortText(remote);
-  const can = lp !== null && rp !== null && !busy && !(check.kind === "done" && !check.check.free);
+  const can = lp !== null && rp !== null && !busy && !stale && !(check.kind === "done" && !check.check.free);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (lp === null || rp === null) return;
@@ -110,7 +111,7 @@ function AddForward({ node, notify, onChanged }: { node: string; notify: Notify;
 }
 
 /** A remote's port forwards: stored rows merged with the live ones (so they show while the host is stopped), each with link, copy, state, warnings and a move to a free port, and a row to add one with the laptop port checked as you type. */
-export function RemoteForwards({ node, forwards, notify }: { node: string; /** null = the engine is older and says nothing about forwards. */ forwards: ForwardView[] | null; notify: Notify }) {
+export function RemoteForwards({ node, stale = false, forwards, notify }: { node: string; stale?: boolean; /** null = the engine is older and says nothing about forwards. */ forwards: ForwardView[] | null; notify: Notify }) {
   const t = REMOTES_SAY();
   const key = forwards ? forwards.map((f) => `${f.localPort}:${f.state}:${f.paused ? "p" : ""}`).join(",") : "none";
   const { stored, reload } = useStoredForwards(node, key, (e) => notify("danger", COULDNT()(t.readForwards, msg(e))));
@@ -122,10 +123,10 @@ export function RemoteForwards({ node, forwards, notify }: { node: string; /** n
       {(forwards !== null || rows.length > 0) && (
         <>
           {rows.length === 0 && <p className="text-sm text-muted-foreground">{t.none(node)}</p>}
-          <ul className="flex flex-col gap-1">{rows.map((f) => <ForwardRow key={f.localPort} f={f} notify={notify} onChanged={reload} />)}</ul>
+          <ul className="flex flex-col gap-1">{rows.map((f) => <ForwardRow key={f.localPort} f={f} stale={stale} notify={notify} onChanged={reload} />)}</ul>
         </>
       )}
-      {forwards !== null && <AddForward node={node} notify={notify} onChanged={reload} />}
+      {forwards !== null && <AddForward node={node} stale={stale} notify={notify} onChanged={reload} />}
     </section>
   );
 }

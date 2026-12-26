@@ -43,7 +43,7 @@ test("an old or silent node shows a dash row, a node with no managers shows none
   const rows = mergeOverview([], [remote("old", undefined), remote("empty", []), remote("down", [{ id: "d", name: "" }], { tunnelOn: false })]);
   expect(rows).toHaveLength(2);
   expect(rows[0]).toMatchObject({ machine: "old", name: NO_BOARD, board: null, href: null });
-  expect(rows[1]).toMatchObject({ name: "d", board: null, href: null });
+  expect(rows[1]).toMatchObject({ name: "Unnamed manager", managerId: "d", board: null, href: null });
   expect(progressOf(null)).toBe(NO_BOARD);
   expect(progressOf(sum({ total: 0 }))).toBe(NO_BOARD);
 });
@@ -98,7 +98,7 @@ test("card colours and headlines: green Done, amber Done with N questions, neutr
   // Amber is for unverified chips only, never the frame; git debt is muted info, not an owner action.
   expect(debt).not.toContain("tone-warning");
   expect(debt).toContain("Also open");
-  expect(debt).not.toContain("Waiting on you");
+  expect(debt).not.toContain("Waiting for you");
   expect(debt).toContain("2 commits not pushed");
   expect(debt).toContain("push");
   const open = html(card({ state: "open", next: ["a"], open: 2 }));
@@ -120,7 +120,7 @@ test("verify debt reads as a sentence plus chips with Verify now and Details, ne
   expect(text).toContain("1 of 3 claims verified");
   expect(text).toContain("Verify now");
   expect(text).toContain("Details");
-  expect(text).toContain("Waiting on you");
+  expect(text).toContain("Waiting for you");
   expect(text).toContain("Bash");
   expect(text).toContain("2 bots · 4m 12s");
   for (const bad of ["[verify", "r-a0ffe33c", "key=", "T-7"]) expect(markup).not.toContain(bad);
@@ -225,6 +225,6 @@ test("the Tasks heading counts the team's queue like the card's header, never hi
   expect(onlyOwn).toContain("No tasks right now. Your requests are in My requests.");
 });
 
-test("the overview route has its own breadcrumb under Managers, not a manager named work", () => {
-  expect(crumbs("/managers/work")).toEqual([{ label: "Managers", path: "/managers" }, { label: "Work overview" }]);
+test("the overview route is a page of its own, not a manager named work", () => {
+  expect(crumbs("/managers/work")).toEqual([{ label: "Work overview" }]);
 });

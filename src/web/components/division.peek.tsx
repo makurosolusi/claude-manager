@@ -32,13 +32,13 @@ export function DivisionPeek({ division: d, onClose, live, onStart }: DivisionPe
       {d && (
         <>
           <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-4 py-4 sm:px-6">
-            <section aria-label="Manager" className="flex flex-col gap-2 rounded-lg border bg-muted/30 p-3">
+            <section aria-label="Manager" className="flex flex-col gap-2 rounded-lg bg-foreground/[0.04] p-3">
               <BotIdentity name="manager" manager size="lg" presence={live?.get(d.agent)?.presence ?? "offline"} line={leadLine(d, live)} href={leadHref(d)} />
             </section>
             <section aria-labelledby="peek-team" className="flex flex-col gap-2">
               <h3 id="peek-team" className="text-xs font-medium text-muted-foreground">{say.team} · {agentsText(d.roster.length)}</h3>
               {d.roster.length === 0 ? <p className="text-sm text-muted-foreground">{say.nobody}</p> : (
-                <ul className="flex flex-col divide-y">
+                <ul className="flex flex-col gap-1">
                   {d.roster.map((name) => {
                     const p = live?.get(name)?.presence;
                     return (

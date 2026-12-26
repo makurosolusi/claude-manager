@@ -4,23 +4,28 @@ import { forgetManagers, nextPollMs, pollManagers, readManagers, rememberedManag
 import type { ManagersSocket } from "./managers.socket.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
+import { calmRow } from "./view.tab.allow.ts";
 
-/** Host rows shared by the top-bar pill and the tab status; `null` until the first fetch, `[]` when the host is down. */
+/** Host rows shared by the top-bar pill and the tab status; `null` until the first good read. When the host is down they stay, see `managersFailed`. */
 export type StoreRows = readonly ManagerRow[] | null;
 
 /** Injection points for tests; the app uses the defaults. */
 export interface StoreDeps { fetchRows?: () => Promise<readonly ManagerRow[]>; doc?: PollDoc; timers?: PollTimers; pollMs?: number }
 
 let rows: StoreRows = null;
+/** The last read got no answer. */
+let failed = false;
 const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
 /** Bumped by every patch and by the last unsubscribe: a response that started before it is stale and dropped. */
 let gen = 0;
 
-/** Notifies only when the rows differ, so an unchanged poll leaves the tab icon alone. */
-const publish = (next: StoreRows) => {
-  if (rows && next && JSON.stringify(rows) === JSON.stringify(next)) return;
-  rows = next;
+/** Notifies only when something differs, so an unchanged poll leaves the tab icon alone. */
+const publish = (next: StoreRows, down = failed) => {
+  const same = next === rows || (!!rows && !!next && JSON.stringify(rows) === JSON.stringify(next));
+  if (same && down === failed) return;
+  if (!same) rows = next;
+  failed = down;
   listeners.forEach((fn) => fn());
 };
 
@@ -32,10 +37,10 @@ const patch = (list: readonly ManagerRow[], m: ManagerRow): ManagerRow[] =>
 export function subscribeManagerRows(socket: ManagersSocket, listener: () => void, deps: StoreDeps = {}): () => void {
   listeners.add(listener);
   if (!stop) {
-    // A failed fetch (host down) shows as no managers, as the presence pill did before.
+    // A failed fetch (host down) says nothing about which managers there are: the rows stay, but none is shown at work.
     const load = (read: typeof readManagers = readManagers) => {
       const g = gen;
-      return (deps.fetchRows ? deps.fetchRows() : read().then((d) => d.managers)).then((r) => g === gen && publish(r), () => g === gen && publish([]));
+      return (deps.fetchRows ? deps.fetchRows() : read().then((d) => d.managers)).then((r) => g === gen && publish(r, false), () => g === gen && publish(rows && rows.map(calmRow), true));
     };
     void load();
     const stopPoll = startVisiblePoll(() => load(pollManagers), deps.pollMs ?? nextPollMs, deps.doc, deps.timers);
@@ -56,6 +61,18 @@ export function subscribeManagerRows(socket: ManagersSocket, listener: () => voi
 
 /** Before the first read after a reload, the list kept from the last visit. */
 export const getManagerRows = (): StoreRows => rows ?? rememberedManagers()?.managers ?? null;
+
+/** True when the last read of the list failed: the rows are the ones from before. */
+export const managersFailed = (): boolean => failed;
+
+/** `managersFailed`, for a component that also reads the rows: this starts no read of its own. */
+export const useManagersFailed = (): boolean =>
+  useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, managersFailed, managersFailed);
+
+const managersUnread = (): boolean => rows === null || managersFailed();
+/** True while no read on this visit says how the managers are now: still reading, or the last one failed. */
+export const useManagersUnread = (): boolean =>
+  useSyncExternalStore((fn) => { listeners.add(fn); return () => { listeners.delete(fn); }; }, managersUnread, managersUnread);
 
 /** The shared managers list; mounting it starts the single poll, the last unmount stops it. */
 export function useManagerRows(): StoreRows {

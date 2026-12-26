@@ -18,7 +18,8 @@ export function withQuery(path: string, query: Query = {}): string {
 
 /** A non-2xx GET: the message keeps the `GET path failed (status): reason` format, `status` is for callers that branch on it (404). */
 export class ApiRequestError extends Error {
-  constructor(readonly path: string, readonly status: number, reason: string) {
+  /** `unanswered`: the body held no reason of the server's own (read.retry.ts). */
+  constructor(readonly path: string, readonly status: number, reason: string, readonly unanswered = false) {
     super(`GET ${path} failed (${status}): ${reason}`);
     this.name = "ApiRequestError";
   }
@@ -97,7 +98,7 @@ async function fetchJson<T>(url: string, path: string, signal?: AbortSignal): Pr
   if (!res.ok) {
     // A non-JSON error body (e.g. proxy page) falls back to statusText; the request still throws below.
     const body = (await res.json().catch(() => null)) as ApiError | null;
-    throw new ApiRequestError(path, res.status, body?.error ?? res.statusText);
+    throw new ApiRequestError(path, res.status, body?.error ?? res.statusText, !body?.error);
   }
   return (await res.json()) as T;
 }
@@ -113,6 +114,9 @@ export interface ApiState<T> {
   /** Shown from the last browser view, not read on this page yet. */
   restored?: boolean;
 }
+
+/** From before a reload and still being read again: nothing may start or be saved from it yet. A read that failed holds nothing off. */
+export const rereading = (s: Pick<ApiState<unknown>, "restored" | "error">): boolean => !!s.restored && !s.error;
 
 /** Query params that slide on every refresh (the range's lower bound) and so don't identify the resource. Callers also pass `range`, which does: a new range is a new resource, the same range recomputing `since` is a refresh. */
 const VOLATILE_PARAMS = ["since"];
@@ -157,7 +161,7 @@ export function skipsRead(last: { key: string; tick: number } | undefined, key: 
   return held?.data !== undefined && !held.error && !held.restored && isUnchanged(url);
 }
 
-/** Fetches `path` whenever it, `query`, or `tick` changes (stale-while-revalidate): a refresh of the same resource (identity ignores the sliding `since`) keeps the old data silently; a new query on the same endpoint keeps it flagged `stale` until the new data lands; another endpoint drops it. The data is shared (api.store.ts), so a resource read before shows at once. A `null` path skips the fetch. */
+/** Fetches `path` whenever it, `query`, or `tick` changes (stale-while-revalidate): a refresh of the same resource (identity ignores the sliding `since`) keeps the old data silently; a new query on the same endpoint keeps it flagged `stale` until the new data lands; another endpoint drops it. The data is shared (api.store.ts), so a resource read before shows at once, and a read that failed for a passing reason is asked again by itself. A `null` path skips the fetch. */
 export function useApi<T>(path: string | null, query: Query = {}, tick = 0): ApiState<T> {
   const url = path === null ? "" : withQuery(path, query);
   const key = identityOf(url);

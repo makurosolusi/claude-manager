@@ -38,6 +38,8 @@ export interface Recents {
   all?: ManagerRow[];
   /** Claude Code sessions running outside the host (the owner's terminal), every project; absent in older callers' fixtures. */
   terminal?: OutsideSession[];
+  /** The live list was read since the mount; absent in older callers' fixtures. */
+  fresh?: boolean;
 }
 
 /** A live chat's name everywhere (sidebar, chat header, tasks view, "Needs you"): the owner's, else the step it is on when its own title says nothing ("lanjut"), else the title the host keeps on the record (server/chat.title.ts), else "<folder> · <day>" until it has one. */

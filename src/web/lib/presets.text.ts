@@ -17,6 +17,14 @@ const SAY = words(
     } satisfies Record<PermissionMode, unknown>,
     bestFor: { auto: bestFor("auto"), manual: bestFor("manual"), "accept-edits": bestFor("accept-edits"), plan: bestFor("plan"), skip: bestFor("skip") },
     own: "Your own preset.",
+    means: {
+      auto: "Claude does the work after a safety check and asks you rarely.",
+      default: "Claude reads by itself and asks you before edits and most commands.",
+      acceptEdits: "Claude edits files in your project and asks you before other commands.",
+      plan: "Claude reads and plans, and waits for your OK before it edits.",
+      bypassPermissions: "Claude does everything at once, with no safety check.",
+      dontAsk: "Claude does only what you allowed before and refuses the rest.",
+    } satisfies Record<PermissionMode, string>,
     itself: "By itself:", asks: "Asks:", never: "Never:",
     byHand: (n: number) => `${n} ${n === 1 ? "choice" : "choices"} set by hand.`,
     risk: SKIP_RISK,
@@ -24,9 +32,8 @@ const SAY = words(
     badName: "Use letters, numbers, spaces and punctuation, without a slash.",
     takenName: (name: string) => `"${name}" is already used. Choose another name.`,
     claudeDefault: "Claude Code's default",
-    needsBinary: "Needs the installed binary: run claude-manager dashboard.",
-    oneProject: "claude-manager is installed in one project only, and presets set your user settings. Run claude-manager install.",
-    notSetUp: "claude-manager is not set up yet. Run claude-manager install.",
+    oneProject: "claude-manager is installed in one project only, and presets set your user settings.",
+    notSetUp: "claude-manager is not set up yet.",
   },
   {
     mode: {
@@ -45,6 +52,14 @@ const SAY = words(
       skip: "Paling cocok demi kecepatan bila Anda tahu risikonya, di dalam container atau VM.",
     },
     own: "Preset buatan Anda.",
+    means: {
+      auto: "Claude mengerjakan setelah pemeriksaan keamanan dan jarang bertanya.",
+      default: "Claude membaca sendiri dan bertanya sebelum mengubah file dan sebagian besar perintah.",
+      acceptEdits: "Claude mengubah file di proyek Anda dan bertanya sebelum perintah lain.",
+      plan: "Claude membaca dan menyusun rencana, lalu menunggu persetujuan Anda sebelum mengubah.",
+      bypassPermissions: "Claude mengerjakan semuanya langsung, tanpa pemeriksaan keamanan.",
+      dontAsk: "Claude hanya melakukan yang sudah Anda izinkan dan menolak sisanya.",
+    },
     itself: "Sendiri:", asks: "Bertanya:", never: "Tidak pernah:",
     byHand: (n) => `${n} pilihan diatur sendiri.`,
     risk: "Claude bisa mengubah atau menghapus apa pun yang bisa diubah atau dihapus akun Anda, dan halaman web atau file berbahaya bisa mengendalikannya, tanpa ada yang menghentikannya lebih dulu.",
@@ -52,9 +67,8 @@ const SAY = words(
     badName: "Pakai huruf, angka, spasi, dan tanda baca, tanpa garis miring.",
     takenName: (name) => `"${name}" sudah dipakai. Pilih nama lain.`,
     claudeDefault: "Bawaan Claude Code",
-    needsBinary: "Perlu aplikasi yang terpasang: jalankan claude-manager dashboard.",
-    oneProject: "Saat ini claude-manager hanya terpasang di satu proyek, sedangkan preset mengatur pengaturan pengguna Anda. Jalankan claude-manager install.",
-    notSetUp: "Penyiapan claude-manager belum dilakukan. Jalankan claude-manager install.",
+    oneProject: "Saat ini claude-manager hanya terpasang di satu proyek, sedangkan preset mengatur pengaturan pengguna Anda.",
+    notSetUp: "Penyiapan claude-manager belum dilakukan.",
   },
 );
 
@@ -133,11 +147,20 @@ export function cardText(p: PresetView): Pick<PresetView, "bestFor" | "itself" |
   return { ...t.mode[p.mode], bestFor: p.ready ? (known[p.id] ?? p.bestFor) : t.own };
 }
 
+/** What a mode means in one sentence, plus how many choices were set by hand on top of it. */
+export function meaningText(mode: PermissionMode, overrides: PresetDef["overrides"] = {}): string {
+  const t = SAY();
+  const n = countByHand(overrides);
+  return n ? `${t.means[mode]} ${t.byHand(n)}` : t.means[mode];
+}
+
+const countByHand = (overrides: PresetDef["overrides"]): number => Object.values(overrides).reduce((sum, cells) => sum + Object.keys(cells).length, 0);
+
 /** `previewLines` of preset.builtin.ts in the page's language. */
 export function previewText(d: PresetDef): string[] {
   const t = SAY();
   const mode = t.mode[d.mode];
-  const n = Object.values(d.overrides).reduce((sum, cells) => sum + Object.keys(cells).length, 0);
+  const n = countByHand(d.overrides);
   return [`${t.itself} ${mode.itself}`, `${t.asks} ${mode.asks}`, `${t.never} ${mode.never}`, ...(n ? [t.byHand(n)] : [])];
 }
 
@@ -151,13 +174,16 @@ export function nameProblemText(name: string, others: readonly string[]): string
   return /\p{Cc}|\//u.test(n) ? t.badName : t.takenName(n);
 }
 
-/** Why presets can't be applied: the server says whether (`why`), the policy's fields say which, in presets.api.ts' order. The presets' `can_apply` is false for every reason; only the policy's means the installed binary. */
-export function whyText(why: PresetsResponse["why"], { can_apply, config }: Pick<PolicyResponse, "can_apply" | "config">): string | null {
-  if (!why) return null;
+/**
+ * Why presets can't be applied: the server says whether (`why`), the policy's fields say which, in presets.api.ts' order. The
+ * presets' `can_apply` is false for every reason; only the policy's means the installed binary, and a run from source says
+ * nothing. `setUp` marks the reasons that setting claude-manager up solves.
+ */
+export function whyNot(why: PresetsResponse["why"], { can_apply, config }: Pick<PolicyResponse, "can_apply" | "config">): { text: string; setUp: boolean } | null {
+  if (!why || !can_apply) return null;
   const t = SAY();
-  if (!can_apply) return t.needsBinary;
-  if (config?.scope === "project") return t.oneProject;
-  return config ? why : t.notSetUp;
+  if (config?.scope === "project") return { text: t.oneProject, setUp: true };
+  return config ? { text: why, setUp: false } : { text: t.notSetUp, setUp: true };
 }
 
 /** The label of the mode in effect; unset is said in words, a set one is Claude Code's own name. */

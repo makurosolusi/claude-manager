@@ -43,7 +43,7 @@ export function DialogView({ dialog, text, enabled, onText, onAnswer, error }: D
   return (
     <div role="alertdialog" aria-modal="true" aria-label={t.title[dialog.kind]} className="absolute inset-0 z-10 flex items-center justify-center bg-black/60 p-4">
       <form
-        className="flex w-full max-w-sm flex-col gap-3 rounded-lg border border-white/20 bg-neutral-900 p-4 text-sm text-white"
+        className="flex w-full max-w-sm flex-col gap-3 rounded-lg border border-white/20 bg-neutral-900 p-4 text-sm text-white shadow-lg"
         onSubmit={(e) => { e.preventDefault(); if (enabled) onAnswer(true); }}
       >
         <h3 className="text-xs font-semibold text-white/70">{t.title[dialog.kind]}</h3>

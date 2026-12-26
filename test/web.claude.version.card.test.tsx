@@ -31,6 +31,12 @@ describe("Claude Code version card", () => {
     expect(out).not.toContain("Re-check");
   });
 
+  test("version, auto-update and last check share one line; updating is the quiet button", () => {
+    const out = renderToStaticMarkup(createElement(VersionBody, { view: claudeVersionView(status), busy: false, readOnly: false, error: null, onRecheck: () => {}, auto: { state: "on", text: "Auto-updates: on" }, onUpdateNow: () => {} }));
+    expect(out.match(/<p[^>]*>.*?<\/p>/)?.[0]).toMatch(/2\.1\.0.*Auto-updates: on.*Not checked yet/);
+    expect(out).toMatch(/data-variant="ghost"[^>]*>Update if newer|hover:bg-[^"]*"[^>]*>Update if newer/);
+  });
+
   test("the normal status still renders the binary, Re-check and every install", () => {
     const out = body(status);
     expect(out).toContain("/usr/local/bin/claude");

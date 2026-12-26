@@ -9,9 +9,9 @@ import { words } from "../../lang/lang.ts";
 const REASON_TONE = { danger: TONE_CLASSES.danger.text, warning: TONE_CLASSES.warning.text, muted: "text-muted-foreground" } as const;
 
 /** The reason under a status; a health warning brings its own button ("Transcript missing · Restore"). */
-export function ReasonLine({ r, canWrite, busy, onAction }: { r: Reason | null; canWrite: boolean; busy: boolean; onAction: (a: NonNullable<Reason["action"]>) => void }) {
+export function ReasonLine({ r, canWrite, busy, onAction, clamp }: { r: Reason | null; canWrite: boolean; busy: boolean; onAction: (a: NonNullable<Reason["action"]>) => void; /** At most 3 lines, all of it in `title`. */ clamp?: boolean }) {
   if (!r) return null;
-  const text = <span className={cn("text-xs", REASON_TONE[r.tone])}>{r.text}</span>;
+  const text = <span title={clamp ? r.text : undefined} className={cn("text-xs [overflow-wrap:anywhere]", REASON_TONE[r.tone], clamp && "line-clamp-3")}>{r.text}</span>;
   return (
     <span className="flex min-w-0 flex-col items-start">
       {r.tip ? <Tooltip content={r.tip} focusable>{text}</Tooltip> : text}

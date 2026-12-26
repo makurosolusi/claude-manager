@@ -2,6 +2,7 @@ import type { RoleExtra, Tier } from "../config/config.store.ts";
 import { ARCHITECT_PROMPT } from "./prompts/architect.prompt.ts";
 import { CENTRAL_PROMPT } from "./prompts/central.prompt.ts";
 import { CODER_PROMPT } from "./prompts/coder.prompt.ts";
+import { CRITIC_PROMPT } from "./prompts/critic.prompt.ts";
 import { DEBUGGER_PROMPT } from "./prompts/debugger.prompt.ts";
 import { MANAGER_PROMPT } from "./prompts/manager.prompt.ts";
 import { RELEASER_PROMPT } from "./prompts/releaser.prompt.ts";
@@ -166,6 +167,15 @@ export const PRESET_ROLES: Role[] = [
     description: "Makes and maintains small shared tools, with test cases, that other agents can run. Use when agents repeat the same chore by script; not for project code (coder) or judging a tool (reviewer).",
     tools: ["Read", "Grep", "Glob", "Edit", "Write", "Bash"],
     prompt: TOOLSMITH_PROMPT,
+    source: "preset",
+  },
+  {
+    name: "critic",
+    tier: "think",
+    color: "blue", // shares architect's colour: Claude Code accepts only 8 colours
+    description: "The owner's stand-in: judges finished visible work (a screen, a report, a document, a plan) as he would, from his own words and the pictures, and says pass or send back with the fixes. Use before reporting visible work to the owner; not for code correctness (reviewer) or proving it runs (tester).",
+    tools: ["Read"],
+    prompt: CRITIC_PROMPT,
     source: "preset",
   },
   {

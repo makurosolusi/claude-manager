@@ -28,7 +28,7 @@ export function ExpandedBody({ id, data, files, search }: { id: DockCardId; data
   const team = data.team && { ...data.team, onOpenWorker: leave(data.team.onOpenWorker), onJump: leave(data.team.onJump) };
   const onAsk = data.onAsk && (() => { flushSync(() => layer?.close()); data.onAsk!(); });
   switch (id) {
-    case "now": return <><NowBody run={run} team={team} panel />{team && <TeamView {...team} className="w-full rounded-lg border" />}</>;
+    case "now": return <><NowBody run={run} team={team} panel />{team && <TeamView {...team} className="w-full rounded-lg bg-card" />}</>;
     case "requests": return <RequestsView project={data.root} hidePaths={data.hidePaths} readOnly={data.run.readOnly === true} onAsk={onAsk} search={search} />;
     case "browser": return <BrowserPanel />;
     case "work": return <BoardBody board={data.board} loading={false} error={null} shells={data.run.shellInfos} onOpenShell={run.onOpenShell} onAsk={data.run.readOnly ? undefined : onAsk} roomy search={search} />;

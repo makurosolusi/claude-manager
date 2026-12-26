@@ -40,7 +40,7 @@ export const faceColor = (device: string): string => ROLE_CLASSES[[...device].re
 /** Initials on the device's colour. Decoration: the name is written beside it. */
 export function PeopleFace({ chat, size = 44 }: { chat: Pick<ChatSummary, "device" | "name" | "nickname">; size?: number }) {
   return (
-    <span aria-hidden data-people-face="" style={{ width: size, height: size, fontSize: size * 0.36 }} className={cn("flex shrink-0 items-center justify-center rounded-full border font-semibold select-none", faceColor(chat.device))}>
+    <span aria-hidden data-people-face="" style={{ width: size, height: size, fontSize: size * 0.36 }} className={cn("flex shrink-0 items-center justify-center rounded-full font-semibold select-none", faceColor(chat.device))}>
       {initials(chatName(chat))}
     </span>
   );

@@ -5,6 +5,7 @@ import { SidePanel } from "@/components/side.panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { confirmPublish, dryRun, listingHref, outcomeOf, waitText, type Preview, type PublishForm, type PublishResult, type PublishTarget } from "@/lib/market.publish.ts";
 import { SAY } from "@/lib/market.publish.words.ts";
@@ -76,7 +77,7 @@ export function PublishDialog({ open, target, markets, onClose, onDone }: Props)
           <form id="publish-form" className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void check(); }}>
             {markets.length > 1 && (
               <label className={FIELD}>{t.market}
-                <select className="h-11 rounded-md border bg-background px-2 sm:h-9" value={form.market} onChange={set("market")}>{markets.map((m) => <option key={m.url} value={m.url}>{m.name}</option>)}</select>
+                <Select label={t.market} value={form.market} onChange={set("market")}>{markets.map((m) => <option key={m.url} value={m.url}>{m.name}</option>)}</Select>
               </label>
             )}
             <label className={FIELD}>{t.marketName}<Input value={form.slug} onChange={set("slug")} placeholder={target.local} /></label>

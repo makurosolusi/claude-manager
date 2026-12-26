@@ -19,6 +19,9 @@ import { ProblemCard } from "@/components/workspace.states.tsx";
 import { stoppedAsleep } from "@/lib/answer.facts.ts";
 import { PathContext } from "@/lib/chat.paths.context.ts";
 import { dropCarried } from "@/lib/chat.reply.ts";
+import { useRequestCards } from "@/lib/request.cards.use.ts";
+import { RequestOpenContext } from "@/lib/request.open.ts";
+import { RequestStateContext } from "@/lib/request.state.ts";
 import { CHAT_COLUMN, READING_LINES } from "@/lib/workspace.layout.ts";
 
 const SAY = words(
@@ -47,6 +50,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   const chosen = useTopicFocus(m.id);
   const focus = d.board.board?.topics?.find((t) => t.id === chosen);
   const showAll = () => focusTopic(m.id, null);
+  const requests = useRequestCards(m.id, d.board, { project: m.cwd, hidePaths, readOnly });
   // Sending a message shows the whole chat again, and ends the offer to go back.
   const sends = useRef({ chat: m.id, keys: new Set(out.pending.map((p) => p.key)) });
   useEffect(() => {
@@ -62,6 +66,8 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   }, [m.id, focus?.id]);
   // The host's "Host restarted" line in the words of the strip; the same view object while there is none.
   const view = useMemo(() => (chat.messages.some(isRestartLine) ? { ...s.view, chat: { ...chat, messages: chat.messages.map((x) => (isRestartLine(x) ? { ...x, text: restartWords(x.text) } : x)) } } : s.view), [s.view, lang]);
+  // A new list when `checking` changes: the thread redraws its kept rows by the list, and their cards must know.
+  const sys = useMemo(() => ({ approvals: [...s.approvals], deviceNames, readOnly, checking: d.catching.checking }), [s.approvals, deviceNames, readOnly, d.catching.checking]);
   const after = (
     <>
       {stoppedAsleep(m, chat.messages, act.earlier.items) && <StoppedLine by="owner" />}
@@ -70,7 +76,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
   );
   const restarts = f.startup ? [] : systemRows(m, crashMaxOf(m), chat.messages.flatMap((x) => (x.system ? [x.system] : []))).map((r) => ({ ...r, text: restartWords(r.text) }));
   return (
-    <PathContext.Provider value={d.paths}>
+    <PathContext.Provider value={d.paths}><RequestOpenContext.Provider value={requests.open}><RequestStateContext.Provider value={requests.states}>
       <div className="relative flex min-h-0 flex-1 flex-col">
         {focus && (
           <div className={`${CHAT_COLUMN} flex items-center gap-2 py-1 text-xs text-muted-foreground`}>
@@ -84,10 +90,10 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
             {f.empty ? (!f.startup && <div className="flex flex-col gap-5 pt-[12vh]"><Greeting /><Starters central={f.central} onPick={(text) => setFill((p) => ({ text, n: (p?.n ?? 0) + 1 }))} /></div>) : (
               <ChatThread
                 chatId={readOnly ? undefined : m.id} view={view} topics={d.board.board?.topics} only={focus?.id} restarts={restarts} earlier={act.earlier} onLoadEarlier={act.actions.loadEarlier} hasTranscript={m.transcriptPath !== null} running={f.turnRuns} newAt={d.newAt}
-                crew={f.crew} sys={{ approvals: s.approvals, deviceNames, readOnly }} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
+                crew={f.crew} sys={sys} connection={m.conn?.name} fates={d.board.board?.fates} cards={requests.cards} unreadSince={requests.unreadSince} onGo={requests.go} onShowCard={(uuid) => void d.locator.locate({ kind: "user", uuid })} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
                 pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
                 onRetryPending={f.canSend ? (key) => { setStopped(false); dropCarried(m.id, out.pending.find((p) => p.key === key)?.text); out.retry(key); } : undefined}
-                onRetry={f.canSend ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill}
+                onRetry={f.canSend && d.catching.checking !== "stale" ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill} // his question may still be running
               />
             )}
             <GoesOnIn to={m.continuedIn} hidePaths={hidePaths} />
@@ -97,7 +103,8 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
         {/* In place of ScrollPane's wordless arrow while the view stands on a new answer. */}
         {standing && <JumpToEnd onJump={scroll.jump} />}
         {over}
+        {requests.sheet}
       </div>
-    </PathContext.Provider>
+    </RequestStateContext.Provider></RequestOpenContext.Provider></PathContext.Provider>
   );
 }

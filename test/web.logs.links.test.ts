@@ -10,7 +10,7 @@ const props = { since: "2026-11-01T00:00:00.000Z", range: "7d" as const, dataVer
 test("Protection links to Logs and no longer embeds the log views", () => {
   const html = renderToStaticMarkup(createElement(PolicyPage, props));
   expect(html).toContain('href="#/logs"');
-  expect(html).toContain("View in Logs");
+  expect(html).toContain("See it in Activity");
   expect(html).not.toContain("what-happened");
 });
 

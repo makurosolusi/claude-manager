@@ -17,16 +17,16 @@ const SAY = words(
   {
     back: "Back to all projects", project: "Project", missing: "Folder missing", mirroredTip: "A copy of this brain sits in Claude Code's auto memory, so Claude sees it outside claude-manager too.", mirrored: "Mirrored to Claude auto-memory",
     open: "Open in Workspace", undo: "Undo", stale: "Changed elsewhere since this page loaded it.", reload: "Reload", loading: "Loading notes…", noBrain: "There is no brain with this key.",
-    loadFailed: (name: string, why: string) => `Couldn't load the notes of ${name}: ${why}`, empty: "No notes here yet. Managers fill this in as they work on the project", emptyAdd: "; press n or Add to write the first one yourself.",
+    loadFailed: (name: string, why: string) => `Couldn't load the notes of ${name}: ${why}`, empty: "No notes here yet. Managers fill this in as they work on the project", emptyAdd: "; press n or Add to write the first one yourself.", add: "Add",
   },
   {
     back: "Kembali ke semua proyek", project: "Proyek", missing: "Folder tidak ada", mirroredTip: "Salinan catatan ini juga dipakai Claude Code, jadi Claude melihatnya di luar claude-manager.", mirrored: "Disalin ke Claude Code",
     open: "Buka di Workspace", undo: "Batalkan", stale: "Sudah diubah di tempat lain sejak halaman ini memuatnya.", reload: "Muat ulang", loading: "Memuat catatan…", noBrain: "Tidak ada ingatan dengan kunci ini.",
-    loadFailed: (name, why) => `Tidak bisa memuat catatan ${name}: ${why}`, empty: "Belum ada catatan. Manager mengisinya sambil mengerjakan proyek", emptyAdd: "; tekan n atau Tambah untuk menulis yang pertama.",
+    loadFailed: (name, why) => `Tidak bisa memuat catatan ${name}: ${why}`, empty: "Belum ada catatan. Manager mengisinya sambil mengerjakan proyek", emptyAdd: "; tekan n atau Tambah untuk menulis yang pertama.", add: "Tambah",
   },
 );
 
-const BADGE ="inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs";
+const BADGE ="inline-flex items-center gap-1 rounded-sm bg-foreground/[0.06] px-1.5 py-0.5 text-xs";
 const BACK = "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden";
 
 /** The back arrow that turns the stacked phone layout back into the list. */
@@ -101,7 +101,7 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
         </Toast>
       )}
       {d.stale && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
           <span className="min-w-0 flex-1">{t.stale}</span>
           <Button size="sm" variant="outline" onClick={d.reload}>{t.reload}</Button>
         </div>
@@ -109,14 +109,15 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
       {d.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{d.error}</p>}
       {d.load.state === "loading" && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {d.load.state === "host-down" && <HostDown cause={d.load.message} stoppedByOwner={d.load.stoppedByOwner} canStart={!readOnly} onStarted={d.reload} />}
-      {d.load.state === "none" && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{t.noBrain}</p>}
+      {d.load.state === "none" && <p className="rounded-lg bg-card p-4 text-sm text-muted-foreground">{t.noBrain}</p>}
       {d.load.state === "error" && <p role="alert" className="text-sm break-words text-tone-danger-fg">{t.loadFailed(name, d.load.message)}</p>}
       {d.load.state === "ready" && (
         <>
           {isEmptyBrain(d.load.view.sections) && (
-            <p className="flex items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            <p className="flex items-start gap-2 rounded-lg bg-card p-4 text-sm text-muted-foreground">
               <BookOpen aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>{t.empty}{readOnly ? "." : t.emptyAdd}</span>
+              <span className="min-w-0 flex-1">{t.empty}{readOnly ? "." : t.emptyAdd}</span>
+              {!readOnly && !composing && <Button size="sm" variant="outline" className="shrink-0 max-sm:min-h-11" onClick={() => setComposing(BRAIN_SECTIONS.find((x) => x === focusSection) ?? "tasks")}>{t.add}</Button>}
             </p>
           )}
           {row && <MemoryWorktrees row={row} readOnly={readOnly} d={d} onChanged={onListChanged} />}

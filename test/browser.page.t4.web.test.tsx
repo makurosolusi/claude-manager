@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { BrowserStage } from "../src/web/components/browser.stage.tsx";
 import { BrowserTile, endLabel } from "../src/web/components/browser.tile.tsx";
 import { showChip } from "../src/web/components/browser.canvas.tsx";
-import { NEW_BROWSER_HINT } from "../src/web/components/browser.new.tsx";
 import { ACTING_MS, activityStatus, lastStepText } from "../src/web/lib/browser.activity.ts";
 import { defaultProfile, LAST_PROFILE_KEY, readLastProfile, readRecentUrls, RECENT_MAX, RECENT_URLS_KEY, recentForm, rememberStart, withRecent } from "../src/web/lib/browser.recent.ts";
 import { statusOf } from "../src/web/lib/browser.view.ts";
@@ -122,10 +121,5 @@ describe("New browser memory (B15)", () => {
     expect(localStorage.getItem(RECENT_URLS_KEY)).not.toContain("abc");
     localStorage.setItem(RECENT_URLS_KEY, "{not json");
     expect(readRecentUrls()).toEqual([]);
-  });
-
-  test("the form says in one line what starting does", () => {
-    expect(NEW_BROWSER_HINT).toContain("drive from this page");
-    expect(NEW_BROWSER_HINT.split("\n")).toHaveLength(1);
   });
 });

@@ -23,8 +23,9 @@ const pages: { preload(): Promise<void> }[] = [];
 /**
  * A component that loads its page on first use, and renders it in the same pass once loaded. `name` stays the element's type name.
  * `quiet`: for a panel or dialog, which draws nothing until loaded, so the layout around it never moves.
+ * `fallback`: drawn instead until loaded; `problem` is the failed load's line with Try again.
  */
-export function lazyPage<P extends object>(name: string, load: () => Promise<ComponentType<P>>, { quiet = false } = {}): LazyPage<P> {
+export function lazyPage<P extends object>(name: string, load: () => Promise<ComponentType<P>>, { quiet = false, fallback }: { quiet?: boolean; fallback?: (props: P, problem: JSX.Element | null) => JSX.Element } = {}): LazyPage<P> {
   let state: { Page?: ComponentType<P>; failed: boolean } = { failed: false };
   let pending: Promise<void> | undefined;
   const listeners = new Set<() => void>();
@@ -47,15 +48,17 @@ export function lazyPage<P extends object>(name: string, load: () => Promise<Com
     const { Page, failed } = useSyncExternalStore(subscribe, snapshot, snapshot);
     useEffect(() => { if (!Page) show(); }, [Page]);
     if (Page) return <Page {...props} />;
+    if (!failed && fallback) return fallback(props, null);
     if (!failed && quiet) return <></>;
     if (!failed) return <p role="status" className="p-4 text-sm text-muted-foreground">{SAY().loading}</p>;
-    return (
+    const problem = (
       <div role="alert" className="flex flex-col items-start gap-3 p-4 text-sm">
         <p>{SAY().failed}</p>
         {/* A browser may remember a failed import for good: with the server there, only a reload brings the page. */}
         <Button variant="outline" size="sm" onClick={() => void retryMissingPage().then((reloading) => { if (!reloading) show(); })}>{SAY().retry}</Button>
       </div>
     );
+    return fallback ? fallback(props, problem) : problem;
   }
   Object.defineProperty(Lazy, "name", { value: name });
   const page = Object.assign(Lazy, { preload });

@@ -15,8 +15,8 @@ export function CandidateBody({ candidate: c }: { candidate: MarketCandidateView
   const count = agentCountText(c.agents, c.agentsMore);
   return (
     <div className="flex flex-col gap-3 text-foreground">
-      <div className="flex items-start gap-3 rounded-lg border bg-muted/30 p-3">
-        <span className="flex size-10 shrink-0 items-center justify-center rounded-md border bg-card"><Store aria-hidden className="size-5" /></span>
+      <div className="flex items-start gap-3 rounded-lg bg-foreground/[0.04] p-3">
+        <span className="flex size-10 shrink-0 items-center justify-center rounded-md bg-card"><Store aria-hidden className="size-5" /></span>
         <div className="min-w-0">
           <p className="font-semibold">{c.name}</p>
           <p className="break-all text-xs text-muted-foreground">{c.url}</p>
@@ -25,7 +25,7 @@ export function CandidateBody({ candidate: c }: { candidate: MarketCandidateView
       </div>
       <div>
         <p className="mb-1 flex items-center gap-1.5 font-medium"><KeyRound aria-hidden className="size-4" />{SAY().fingerprint}</p>
-        <code className="block rounded-md border p-2 font-mono text-xs break-all">{c.fingerprint}</code>
+        <code className="block rounded-md bg-foreground/[0.04] p-2 font-mono text-xs break-all">{c.fingerprint}</code>
         <p className="mt-1 text-xs text-muted-foreground">{SAY().pins}</p>
       </div>
       <p className="text-xs text-muted-foreground">{SAY().compare}</p>

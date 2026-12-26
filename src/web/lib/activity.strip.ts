@@ -77,9 +77,9 @@ export function splitChips(chips: readonly Chip[], max = MAX_CHIPS): { shown: Ch
 
 const SAY = words(
   { hide: "Hide", team: (working: number) => (working > 0 ? `Team · ${working} working` : "Team") },
-  { hide: "Sembunyikan", team: (working) => (working > 0 ? `Team · ${fmtInt(working)} bekerja` : "Team") },
+  { hide: "Sembunyikan", team: (working) => (working > 0 ? `${fmtInt(working)} helper bekerja` : "Helper") },
 );
-/** The Team toggle's words: "Hide" when open, else "Team · 3 working" (or plain "Team" when none work). */
+/** The Team toggle's words: "Hide" when open, else "Team · 3 working" (Indonesian: "3 helper bekerja"), without the count when none work. */
 export const toggleLabel = (working: number, expanded: boolean): string => (expanded ? SAY().hide : SAY().team(working));
 
 /** The entries one owner message produced: its turn entry and any entry filed under that turn. */

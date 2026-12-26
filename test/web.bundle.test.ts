@@ -14,6 +14,8 @@ test("dashboard bundles with Tailwind utilities, theme tokens, and production Re
   // Utilities used only in .tsx files prove the plugin scanned the UI sources.
   for (const cls of [".bg-background", ".text-muted-foreground", ".whitespace-pre-wrap", ".animate-spin"]) expect(css).toContain(cls);
   expect(css).toContain("prefers-color-scheme");
+  // The cost legend wraps the header around it on phones, so the card title keeps its own line.
+  expect(css).toMatch(/:has\(\s*>\s*\.max-sm\\:/);
   expect(js).not.toContain('unique "key" prop'); // React dev-build warning text
 }, 60_000);
 

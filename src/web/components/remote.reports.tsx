@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { fmtRelative } from "@/lib/format.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { ackReports, fetchNodeReports, type NodeReports, type ReportView } from "@/lib/nodes.client.ts";
 import { groupReports, type ReportGroup } from "@/lib/nodes.reports.group.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
@@ -34,7 +34,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
   return (
     <>
     {g.day && <li aria-hidden className="px-1 pt-2 text-xs font-medium text-muted-foreground">{g.day}</li>}
-    <li className={cn("rounded-md border", !unread && "opacity-70")}>
+    <li className={cn("rounded-md bg-foreground/[0.04]", !unread && "opacity-70")}>
       <div className="flex flex-wrap items-center gap-x-1 pr-1">
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           className="flex min-h-11 min-w-0 basis-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9 sm:basis-0 sm:flex-1">
@@ -46,7 +46,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
         {/* Meta sits beside the button, not in it: under the title on a phone, after it from sm up; it truncates, the action never shrinks. */}
         <span className="flex min-w-0 flex-1 items-center gap-2 truncate pl-8 text-xs text-muted-foreground sm:order-none sm:flex-none sm:pl-0">
           {r.from && <span className="min-w-0 truncate sm:max-w-40">{t.from(r.from)}</span>}
-          <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
+          <span className="flex-none"><RelativeTime iso={new Date(r.createdAt).toISOString()} /></span>
         </span>
         {unread ? <Button size="sm" variant="outline" disabled={busy} className="flex-none" aria-label={t.markDoneAria(r.title)} onClick={() => onAck(g.ids)}>{t.done}</Button> : <span className="flex-none px-2 text-xs text-muted-foreground">{t.handled}</span>}
       </div>
@@ -62,7 +62,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
 }
 
 /** Reports of one remote: unread first, 20 one-line rows grouped by day then Show more, filters by kind and unread, Mark all read. The text is the remote's own: markdown without links, never HTML. */
-export function RemoteReports({ name, unread, now, notify, onChanged }: { name: string; unread: number; now: number; notify: Notify; onChanged: () => void }) {
+export function RemoteReports({ name, stale = false, unread, now, notify, onChanged }: { name: string; stale?: boolean; unread: number; now: number; notify: Notify; onChanged: () => void }) {
   const [kind, setKind] = useState<string | undefined>();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [data, setData] = useState<NodeReports | null>(null);
@@ -118,7 +118,7 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
           options={[{ value: ALL_KINDS, label: t.all }, ...kinds.map(([k, n]) => ({ value: k, label: k, count: n }))]} />}
         <label className="ml-1 flex min-h-6 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />{t.unreadOnly}</label>
         <span className="ml-auto flex items-center gap-1">
-          <Button size="xs" variant="outline" disabled={busy || (filtered ? markIds.length === 0 : !data?.unread)} onClick={() => void ack(filtered ? { ids: markIds } : { all: true })}>{markLabel}</Button>
+          <Button size="xs" variant="outline" disabled={busy || stale || (filtered ? markIds.length === 0 : !data?.unread)} onClick={() => void ack(filtered ? { ids: markIds } : { all: true })}>{markLabel}</Button>
           <FieldHint text={t.help.markDone} label={markLabel} />
         </span>
       </div>
@@ -128,7 +128,7 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
       {!data && !problem && <p role="status" className="text-sm text-muted-foreground">{t.loadingReports}</p>}
       <ul className="flex flex-col gap-1">
         <PaginatedList items={groups} pageSize={REPORTS_PAGE} noun={t.reportsNoun} inList hasMore={data?.next != null} more={() => data?.next != null && void load(data.next)}
-          render={(g) => <ReportRow key={g.head.id} g={g} now={now} busy={busy} onAck={(ids) => void ack({ ids })} />} />
+          render={(g) => <ReportRow key={g.head.id} g={g} now={now} busy={busy || stale} onAck={(ids) => void ack({ ids })} />} />
       </ul>
     </section>
   );

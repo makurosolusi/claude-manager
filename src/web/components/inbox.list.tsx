@@ -7,6 +7,7 @@ import { ManagerAvatar, animalOf } from "@/components/manager.avatar.tsx";
 import { PeopleFace } from "@/components/people.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -18,8 +19,8 @@ import { PEERS_PATH } from "@/lib/peers.client.ts";
 import { apiJson } from "@/lib/workspace.files.ts";
 
 const SEARCH_DEBOUNCE_MS = 300;
-/** A row of the list pane; the open one is tinted with a bar on its left edge. */
-export const INBOX_ROW = "focus-ring-inset relative flex min-h-11 items-center gap-3 px-3 py-2 hover:bg-accent/50 aria-[current=true]:bg-tone-info-bg aria-[current=true]:before:absolute aria-[current=true]:before:inset-y-0 aria-[current=true]:before:left-0 aria-[current=true]:before:w-[3px] aria-[current=true]:before:bg-tone-info-fg";
+/** A row of the list pane; the open one is tinted and in stronger text. */
+export const INBOX_ROW = "focus-ring-inset relative flex min-h-11 items-center gap-3 px-3 py-2 hover:bg-accent/50 aria-[current=true]:bg-tone-info-bg aria-[current=true]:font-semibold aria-[current=true]:hover:bg-tone-info-bg";
 
 /** `#/inbox?show=&c=`; "all" and no conversation are left out of the address. */
 export const listHref = (show: InboxFilter, c?: string): string => hashHref("/inbox", { show: show === "all" ? undefined : show, c });
@@ -117,9 +118,9 @@ export function InboxRows({ items, show, current }: { items: readonly Conversati
   const need = sorted.filter(needsYou);
   const rest = sorted.filter((c) => !needsYou(c));
   const list = (label: string, rows: Conversation[]) => (
-    <ul aria-label={label} className="divide-y border-t">{rows.map((c) => <Row key={c.id} c={c} current={isOpen(c, current)} show={show} />)}</ul>
+    <ul aria-label={label} className="flex flex-col gap-1">{rows.map((c) => <Row key={c.id} c={c} current={isOpen(c, current)} show={show} />)}</ul>
   );
-  const heading = (text: string) => <h2 className="border-t bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{text}</h2>;
+  const heading = (text: string) => <h2 className="bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{text}</h2>;
   const t = LIST_SAY();
   if (!need.length) return list(t.conversations, rest);
   return <>{heading(t.needs)}{list(t.needs, need)}{rest.length > 0 && <>{heading(t.recent)}{list(t.recent, rest)}</>}</>;
@@ -131,9 +132,9 @@ export interface MessageHit { id: string; threadId: string; device: string; titl
 export function MessageHits({ hits, show, query = "" }: { hits: readonly MessageHit[]; show: InboxFilter; query?: string }) {
   return (
     <>
-      <h2 className="border-t bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{LIST_SAY().inMessages}</h2>
+      <h2 className="bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{LIST_SAY().inMessages}</h2>
       {hits.length === 0 ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{LIST_SAY().noHit}</p> : (
-        <ul aria-label={LIST_SAY().found} className="divide-y border-t">
+        <ul aria-label={LIST_SAY().found} className="flex flex-col gap-1">
           {hits.map((h) => (
             <li key={`${h.device}:${h.id}`}>
               <a href={listHref(show, `t:${h.threadId}`)} data-inbox-row data-companion-row="" className="focus-ring-inset flex min-h-11 min-w-0 flex-col justify-center px-3 py-2 hover:bg-accent/50">
@@ -166,10 +167,10 @@ function useMessageSearch(query: string): { hits: MessageHit[] | null; error: st
   return q && state.query === q ? state : { hits: null, error: null };
 }
 
-interface Props { items: readonly Conversation[]; show: InboxFilter; current?: string; feedbackNew?: number; searchRef?: Ref<HTMLInputElement> }
+interface Props { items: readonly Conversation[]; show: InboxFilter; current?: string; feedbackNew?: number; searchRef?: Ref<HTMLInputElement>; /** A read failed: an empty list is not known to be empty. */ unread?: boolean }
 
 /** The list pane: search on top, the filter chips, then the conversations. Names filter at once, message text comes from the server. */
-export function InboxList({ items, show, current, feedbackNew, searchRef }: Props) {
+export function InboxList({ items, show, current, feedbackNew, searchRef, unread }: Props) {
   const [query, setQuery] = useState("");
   const { hits, error } = useMessageSearch(query);
   const rows = searchRows(filterRows(items, show), query);
@@ -181,7 +182,7 @@ export function InboxList({ items, show, current, feedbackNew, searchRef }: Prop
       <InboxChips items={items} show={show} feedbackNew={feedbackNew} />
       <div className="min-h-0 flex-1 overflow-y-auto max-md:pb-20">
         {rows.length > 0 ? <InboxRows items={rows} show={show} current={current} />
-          : <p role="status" className="border-t px-3 py-4 text-sm text-muted-foreground">{query.trim() ? LIST_SAY().noName : show === "needs" ? LIST_SAY().nothingNeeds : items.length ? LIST_SAY().nothingHere : LIST_SAY().noConversations}</p>}
+          : <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{query.trim() ? LIST_SAY().noName : unread ? notChecked() : show === "needs" ? LIST_SAY().nothingNeeds : items.length ? LIST_SAY().nothingHere : LIST_SAY().noConversations}</p>}
         {error && <p role="alert" className="px-3 py-2 text-sm text-tone-danger-fg">{error}</p>}
         {hits && <MessageHits hits={hits} show={show} query={query} />}
       </div>

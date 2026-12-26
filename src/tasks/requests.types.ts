@@ -1,18 +1,33 @@
 // The read side of "Your requests" (docs/plans/your-requests-build.md). Plain data, shared by the host and the page.
 
+import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import type { Journey, JourneyEvent, JourneyState } from "../board/journey.types.ts";
 import type { TaskPriority, TaskStatus } from "./tasks.types.ts";
 
 export type RequestState = JourneyState | "received" | "checking" | "cancelled" | "later" | "kept";
 export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen" | "accept";
 export interface RequestDecision { act: DecisionAct; by: "owner"|"manager"|"host"; at: number; until?: number; why?: string }
+/** How many of the requests he wrote about last stand first in the list; the host sends them however old they are. */
+export const NEWEST_ROWS = 3;
 export interface ProjectPlace { root: string; name: string } // root is masked by send()
+/** The task parked on him that a request waits on, for "It's done" and "Not yet" on its row. */
+export interface ParkedStep { id: number; status: TaskStatus }
+/** How many pictures a row carries; `total` says how many there are. Refs only, never bytes. */
+export const ROW_PICTURES = 6;
+/** A picture of his on a request: its ref, the message it is on and its place in it. */
+export type RequestPicture = AttachmentRef & { uuid: string; idx: number };
 export interface RequestRow {
+  /** His pictures on the request, oldest first, deleted and unreadable ones left out; absent without one and from an older host. */
+  pictures?: { items: RequestPicture[]; total: number };
+  /** Absent when it needs him for another reason, and from a host older than the page. */
+  step?: ParkedStep
   key: string; // "T:12", or "M:34" when unfiled
   id: number|null; managerId: string|null; chatOpen: boolean;
-  title: string; label: string|null; state: RequestState; status: TaskStatus|null;
+  project?: string; // the task's project key; absent for an unfiled message and from an older host
+  title: string;label: string|null; state: RequestState; status: TaskStatus|null;
   askedAt: number; updatedAt: number; closedAt: number|null;
   movedAt?: number; // at least askedAt: his message, a run, a status change or a decision; absent from an older host
+  saidAt?: number; // his latest message on it, at least askedAt; absent from an older host
   priority?: TaskPriority; // filed only
   done: number; total: number; waiting: number; unverified: boolean;
   checked: boolean; // done, not unverified, and a run of it or of a step ended 'verified'
@@ -24,4 +39,6 @@ export interface RequestRow {
 export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
 export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz
 export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[]; closed?: { done: number; cancelled: number }; /** With `q` only: the matches from `before` on. Absent from a host that ignored `q`. */ matched?: number } // openEarlier, closed: first page only
-export interface RequestDetail { journey: Journey; messages: { managerId: string; at: number; text: string }[]; decisions?: RequestDecision[]; result?: string|null }
+/** One message of his on a request. `uuid` and `images` (as the chat shows them) are absent from an older host, `images` also without a picture. */
+export interface RequestMessage { managerId: string; at: number; text: string; uuid?: string; images?: AttachmentRef[] }
+export interface RequestDetail { journey: Journey; messages: RequestMessage[];decisions?: RequestDecision[]; result?: string|null; /** The request as a list shows it; absent from an older host. */ row?: RequestRow }

@@ -21,7 +21,7 @@ Write the line in plain user words: what you get and where to find it.
 ```
 
 - `**Lead.** rest`: the bold lead is the title, the rest is the body. Without bold, the first sentence is the title.
-- `[Open Tasks](#/tasks)`: a link whose target starts with `#/` becomes a jump button to that dashboard page. Other links stay in the text.
+- `[Open Tasks](#/tasks)`: a link whose target starts with `#/` stays where you wrote it, as a link to that dashboard page. Write it as part of a sentence or after it.
 - `<!-- highlight -->`: pins the item on top of its release with a Try it button (which uses the first jump link). Only the first 3 highlights of a release are pinned.
 - `![alt](docs/whatsnew/board.png)`: an optional screenshot. Put the file in `docs/whatsnew/`; one image may be at most 200 KB, all images together at most 2 MB, or the build fails.
 - Never edit `CHANGELOG.md` for a new change; the release does that.

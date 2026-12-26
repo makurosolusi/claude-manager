@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { MemoryItem } from "../../brain/brain.memory.types.ts";
 import { globalBrainApi, type GlobalBrainApi, type GlobalView } from "@/lib/brain.global.client.ts";
+import { useHeld } from "@/lib/held.use.ts";
 
 /** "Saved · Undo" after a write; `undo` reverses it (absent when it can't be undone). */
 export interface SavedNotice {
@@ -10,7 +11,11 @@ export interface SavedNotice {
 
 export interface GlobalNotesState {
   view: GlobalView | null;
+  /** `view` is from an earlier visit and was not read on this one yet: shown, not changed. */
+  stale?: boolean;
   error: string | null;
+  /** Reads the notes again; there while the last read failed. */
+  retry?: () => void;
   notice: SavedNotice | null;
   closeNotice: () => void;
   add: (text: string) => Promise<string | null>;
@@ -26,15 +31,25 @@ export interface GlobalNotesState {
 
 /** Global notes for the Brain page's Global tab; every write reloads and offers Undo for 8 s (the notice bar's timer). */
 export function useGlobalNotes(brainKey: string | null, api: GlobalBrainApi = globalBrainApi, onProjectChange?: () => void): GlobalNotesState {
-  const [view, setView] = useState<GlobalView | null>(null);
+  // The start-of-session line of the answer belongs to one project.
+  const name = brainKey === null ? "page:brain.global" : `page:brain.global?key=${encodeURIComponent(brainKey)}`;
+  const { data: view = null, hold } = useHeld<GlobalView>(name);
+  /** The name read on this visit. */
+  const [read, setRead] = useState<string | null>(null);
+  const [unread, setUnread] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<SavedNotice | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let alive = true;
-    api.get(brainKey ?? undefined).then((v) => alive && setView(v), (e: unknown) => alive && setError(`Couldn't load global notes. ${(e as Error).message}`));
+    api.get(brainKey ?? undefined).then((v) => {
+      if (!alive) return;
+      hold(v);
+      setRead(name);
+      setUnread(null);
+    }, (e: unknown) => alive && setUnread(`Couldn't load global notes. ${(e as Error).message}`));
     return () => { alive = false; };
-  }, [api, brainKey, tick]);
+  }, [api, brainKey, name, hold, tick]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
 
   /** Runs a write; returns an error message or null, and on success shows `text` with its undo. */
@@ -54,7 +69,7 @@ export function useGlobalNotes(brainKey: string | null, api: GlobalBrainApi = gl
   const res = <T,>(out: unknown) => (out as { result: T }).result;
 
   return {
-    view, error, notice, closeNotice: () => setNotice(null),
+    view, stale: !!view && read !== name, error: error ?? unread, ...(unread ? { retry: reload } : {}), notice, closeNotice: () => setNotice(null),
     add: (text) => run(() => api.add(text), "Saved", (out) => {
       const r = res<{ item: MemoryItem; merged: boolean }>(out);
       return () => (r.merged ? Promise.resolve() : api.item(r.item.id, "remove"));

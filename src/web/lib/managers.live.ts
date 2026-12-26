@@ -3,13 +3,13 @@ import type { Severity } from "../../host/health.ts";
 import type { HealthItem, ManagersList } from "../../server/managers.types.ts";
 import { keepRef } from "./api.client.ts";
 import { listManagers } from "./managers.client.ts";
+import { LIST_POLL_MS, rememberedManagers } from "./managers.list.shared.ts";
 import { withManager } from "./managers.list.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { applyEvent, applySnapshot, emptyChat, type ChatState, type WireEvent } from "./managers.model.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 
-/** Fallback refresh of the list (other sessions have no socket frames). */
-export const LIST_POLL_MS = 10_000;
+export { LIST_POLL_MS };
 const WORKER_TOOLS = ["Agent", "Task"];
 
 /** What a row shows besides the host record: cost of the last turn end and workers still running. */
@@ -39,6 +39,8 @@ export function activityOf(c: ChatState): Activity {
 
 export interface ManagersLive {
   data: ManagersList | undefined;
+  /** `data` was read since this mount; until then it is a list from before, which may be shown but starts nothing. */
+  read?: boolean;
   error: Error | undefined;
   loading: boolean;
   /** False once the socket dropped (it reconnects with backoff on its own). */
@@ -57,7 +59,8 @@ export const worstOf = <T extends { severity: Severity }>(items: readonly T[]): 
 
 /** The managers list kept live: fetch + poll, `status` frames patch rows, one socket subscription per manager feeds cost and workers. */
 export function useManagersLive(socket: ManagersSocket): ManagersLive {
-  const [data, setData] = useState<ManagersList>();
+  const [data, setData] = useState(rememberedManagers); // the list held from before, until it is read again
+  const [read, setRead] = useState(false);
   const [error, setError] = useState<Error>();
   const [connected, setConnected] = useState(true);
   const [summaries, setSummaries] = useState<Record<string, RowSummary>>({});
@@ -67,7 +70,7 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
 
   const reload = useCallback(() => {
     listManagers().then(
-      (d) => { setData(d); setError(undefined); },
+      (d) => { setData(d); setRead(true); setError(undefined); },
       (e: unknown) => setError(e instanceof Error ? e : new Error(String(e))),
     );
   }, []);
@@ -106,5 +109,5 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
     return () => list.forEach((id) => socket.unsubscribe(id));
   }, [socket, ids]);
 
-  return { data, error, loading: !data && !error, connected, summaries, activity, health, reload };
+  return { data, read, error, loading: !data && !error, connected, summaries, activity, health, reload };
 }

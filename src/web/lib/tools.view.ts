@@ -73,6 +73,19 @@ export const shortDate = (iso: string): string => new Date(iso).toLocaleDateStri
 /** A skill is never called unused: its use is not recorded. */
 const isUnused = (row: ToolRow, use: NonNullable<UseMap>): boolean => !isSkill(row) && !use.has(toolKey(row));
 
+/** What a closed group says about its tools: how many were used and how many send out or can't be undone; "" for nothing to say. */
+export function groupFacts(rows: readonly ToolRow[], use: UseMap): string {
+  const say = TOOLS_SAY();
+  // Skill use is not recorded, so a group of skills is never called unused.
+  const counted = use && rows.filter((r) => !isSkill(r));
+  const used = counted?.filter((r) => use!.has(toolKey(r))).length;
+  const risky = rows.filter(isRisky).length;
+  return [
+    counted?.length ? (used ? say.groupUsed(used) : say.groupUnused) : "",
+    risky ? say.groupRisky(risky) : "",
+  ].filter(Boolean).join(" · ");
+}
+
 /** The numbers of the summary; `unused` is undefined until use is known. */
 export const toolStats = (rows: readonly ToolRow[], use: UseMap) => ({
   all: rows.length,

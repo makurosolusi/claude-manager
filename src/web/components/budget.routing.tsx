@@ -1,6 +1,7 @@
 import { useId } from "react";
 import type { RoutingMode } from "../../config/config.smart.ts";
-import { FIELD_ROW, Panel, SELECT, useSaved } from "@/components/budget.panel.tsx";
+import { FIELD_ROW, Panel, useSaved } from "@/components/budget.panel.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import type { SmartPatch } from "@/lib/smart.client.ts";
 import { words } from "../../lang/lang.ts";
@@ -45,9 +46,9 @@ export function RoutingSettings({ routing, planGuard, readOnly, busy, onSave }: 
     <Panel title={t.title} hint={t.hint} saved={saved}>
       <label className={FIELD_ROW}>
         <span className="w-28 shrink-0">{t.mode}</span>
-        <select value={routing} disabled={readOnly || busy} aria-describedby={`${id}-r`} className={SELECT} onChange={(e) => void save({ routing: e.target.value as RoutingMode })}>
+        <Select label={t.mode} value={routing} disabled={readOnly || busy} aria-describedby={`${id}-r`} onChange={(e) => void save({ routing: e.target.value as RoutingMode })}>
           {MODES.map((m) => <option key={m} value={m}>{t.modes[m].label}</option>)}
-        </select>
+        </Select>
       </label>
       <p id={`${id}-r`} className="text-xs text-muted-foreground">{t.modes[mode].text}</p>
       <Switch showLabel label={t.guard} checked={planGuard} disabled={readOnly} busy={busy} onCheckedChange={(on) => void save({ planGuard: on })} />

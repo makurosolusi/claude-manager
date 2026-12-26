@@ -1,10 +1,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ListChecks, LoaderCircle, Play, Square, TriangleAlert, Volume2 } from "lucide-react";
-import { SELECT } from "@/components/budget.panel.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { Field } from "@/components/voice.step.tsx";
-import { cn } from "@/lib/cn.ts";
 import { fmtMs } from "@/lib/speech.client.ts";
 import { sampleText } from "@/lib/speech.models.client.ts";
 import {
@@ -41,7 +40,7 @@ export function CheckResult({ reads, state }: { reads: readonly TrialRead[]; sta
       </p>
       {s.missed.length > 0 && (
         <ul aria-label="Not read word for word" className="flex flex-col gap-2">
-          {s.missed.map((r) => <li key={r.text} className="flex min-w-0 flex-col items-start gap-2 rounded-md border bg-card px-3 py-2"><SameBadge read={r} /><BothTexts read={r} /></li>)}
+          {s.missed.map((r) => <li key={r.text} className="flex min-w-0 flex-col items-start gap-2 rounded-md bg-foreground/[0.04] px-3 py-2"><SameBadge read={r} /><BothTexts read={r} /></li>)}
         </ul>
       )}
     </div>
@@ -89,9 +88,9 @@ export function TryRealtime({ saved, lang, disabled, own }: {
     <div className="flex flex-col gap-4">
       <p className="text-sm text-muted-foreground"><span className="font-medium text-foreground">This is only a trial of the voice.</span> {own ? <span className="[overflow-wrap:anywhere]">{own.model} on your server ({own.address})</span> : "OpenAI's realtime model"} reads a sentence, and claude-manager checks that it said exactly that. Your manager keeps the voice it has now.</p>
       <Field label="Voice" htmlFor={`${id}-voice`}>
-        <select id={`${id}-voice`} className={cn(SELECT, "w-full max-w-full")} value={voice} disabled={off} onChange={(e) => { forget(); setReads([]); setVoice(e.target.value as RealtimeVoice); }}>
+        <Select id={`${id}-voice`} label="Voice" className="w-full" value={voice} disabled={off} onChange={(e) => { forget(); setReads([]); setVoice(e.target.value as RealtimeVoice); }}>
           {REALTIME_VOICES.map((v) => <option key={v} value={v}>{cap(v)}</option>)}
-        </select>
+        </Select>
       </Field>
       <div className="flex flex-col gap-1">
         <label htmlFor={`${id}-text`} className="text-xs font-medium text-muted-foreground">What it should say</label>
@@ -106,7 +105,7 @@ export function TryRealtime({ saved, lang, disabled, own }: {
         {heard && <Button type="button" variant="outline" className={ACTION} disabled={busy === "one"} onClick={() => void play(heard.url)}><Play aria-hidden />Play again, free</Button>}
       </div>
       {heard && (
-        <div role="status" className="flex min-w-0 flex-col items-start gap-2 rounded-md border bg-card px-3 py-2">
+        <div role="status" className="flex min-w-0 flex-col items-start gap-2 rounded-md bg-foreground/[0.04] px-3 py-2">
           <SameBadge read={heard} />
           <BothTexts read={heard} />
           <span className="text-xs tabular-nums text-muted-foreground">{fmtMs(heard.ms)} · {usdWords(heard.usd)}</span>

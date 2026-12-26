@@ -1,6 +1,7 @@
 import { Bell, Brush, ChevronsLeft, Ellipsis, FolderOpen, FolderPlus, LayoutGrid, ListFilter, Tags, type LucideIcon } from "lucide-react";
 import { NextChatButton } from "@/components/chat.next.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { closeMenu, ICON_BTN, MENU_ITEM } from "@/components/workspace.header.tsx";
 import { MoreEntry } from "@/components/workspace.header.more.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -27,7 +28,7 @@ const SAY = words(
     lead: "Needs you, then finished while you were away", list: "Attention", finished: "Finished", clear: "Nothing needs you right now.", notKnown: "What waits for you is not known right now.", seeAll: (count: number) => `See all ${count} that need you`,
     filterSort: "Filter and sort projects", order: "Order of projects and chats", status: "Status", group: "Group", allGroups: "All groups", ungrouped: "Ungrouped",
     hideIdle: "Hide idle projects", showAll: "Show all", idleOver: (d: number) => `Idle over ${d} days`, removed: "Removed projects", restoreOne: (folder: string) => `Restore ${folder}`, restore: "Restore", clear_: "Clear filters",
-    filtersOn: (n: number) => `${plural(n, "filter")} on`, more: "More", moreWith: (on: string) => `More: ${on}`, collapse: "Collapse projects", projects: "Projects", filter: "Filter and sort",
+    filtersOn: (n: number) => `${plural(n, "filter")} on`, more: "More", moreWith: (on: string) => `More: ${on}`, collapse: "Collapse projects", filter: "Filter and sort",
     openFolder: "Open folder…", newProject: "New project…", newGroup: "New group", board: "Workspace board", clean: "Remove finished worktrees…", running: "running", tools: "Project tools",
   },
   {
@@ -36,7 +37,7 @@ const SAY = words(
     lead: "Menunggu Anda, lalu yang selesai selagi Anda pergi", list: "List tunggu", finished: "Selesai", clear: "Belum ada yang menunggu Anda.", notKnown: "Yang menunggu Anda belum bisa diperiksa sekarang.", seeAll: (count) => `Lihat semua ${fmtInt(count)} yang menunggu Anda`,
     filterSort: "Saring dan urutkan proyek", order: "Urutan proyek dan chat", status: "Status", group: "Grup", allGroups: "Semua grup", ungrouped: "Tanpa grup",
     hideIdle: "Sembunyikan proyek diam", showAll: "Tampilkan semua", idleOver: (d) => `Diam lebih dari ${d} hari`, removed: "Proyek yang dikeluarkan", restoreOne: (folder) => `Pulihkan ${folder}`, restore: "Pulihkan", clear_: "Bersihkan filter",
-    filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", projects: "Proyek", filter: "Saring dan urutkan",
+    filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", filter: "Saring dan urutkan",
     openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Workspace board", clean: "Hapus worktree yang sudah selesai…", running: "berjalan", tools: "Tool proyek",
   },
 );
@@ -110,15 +111,15 @@ function FilterMenu({ filters, sort, groups, removed, editable, onFilters, onSor
         </fieldset>
         {groups.length > 0 && (
           <label className="flex flex-col gap-1 px-2"><span className="text-xs font-medium text-muted-foreground">{t.group}</span>
-            <select value={filters.group ?? "*"} onChange={(e) => onFilters({ ...filters, group: e.target.value === "*" ? null : e.target.value })} className="h-8 rounded-md border bg-background px-1 max-sm:h-11">
+            <Select label={t.group} value={filters.group ?? "*"} onChange={(e) => onFilters({ ...filters, group: e.target.value === "*" ? null : e.target.value })}>
               <option value="*">{t.allGroups}</option>{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}<option value="">{t.ungrouped}</option>
-            </select>
+            </Select>
           </label>
         )}
         <label className="flex flex-col gap-1 px-2"><span className="text-xs font-medium text-muted-foreground">{t.hideIdle}</span>
-          <select value={filters.idleDays ?? 0} onChange={(e) => onFilters({ ...filters, idleDays: Number(e.target.value) || null })} className="h-8 rounded-md border bg-background px-1 max-sm:h-11">
+          <Select label={t.hideIdle} value={filters.idleDays ?? 0} onChange={(e) => onFilters({ ...filters, idleDays: Number(e.target.value) || null })}>
             <option value={0}>{t.showAll}</option>{IDLE_DAYS.map((d) => <option key={d} value={d}>{t.idleOver(d)}</option>)}
-          </select>
+          </Select>
         </label>
         {removed.length > 0 && (
           <fieldset><legend className="px-2 pb-1 text-xs font-medium text-muted-foreground">{t.removed}</legend>
@@ -170,7 +171,6 @@ export function ProjectsHeader(p: HeaderProps) {
           <button type="button" onClick={p.onCollapse} aria-label={t.collapse} aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
-      <h2 className="sr-only">{t.projects}</h2>
       {/* On a phone these are entries of More only: there is no room for five touch targets. */}
       <div role="toolbar" aria-label={t.tools} className="flex items-center max-sm:hidden">
         <Tool id={FILTER_BUTTON_ID} icon={ListFilter} name={[t.filter, on].filter(Boolean).join(": ")} pressed={n > 0} popup onClick={openFilter} />

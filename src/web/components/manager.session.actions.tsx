@@ -14,6 +14,8 @@ export interface PendingSend {
   key: string;
   text: string;
   uuid?: string;
+  /** When he sent it from here, in ms since the epoch; unset for one only listed by the host. */
+  at?: number;
   error?: string;
   /** The send's outcome is unknown (nobody answered, even when asked again): the list says "Not confirmed", not "Not sent". */
   unconfirmed?: boolean;
@@ -64,6 +66,10 @@ export interface SwitchBlock {
 }
 
 const CONFLICT = 409;
+
+/** A catch-up reads at most this many transcript pages of this many rows; what is older stays behind "Load earlier". */
+export const CATCH_UP_PAGE = 50;
+export const CATCH_UP_PAGES = 10;
 
 /** How long the "Queued" note stays up, in ms. */
 export const NOTE_MS = 5000;
@@ -131,13 +137,59 @@ export function useSessionActions(id: string, onForgot: () => void = () => { loc
       return "failed";
     }
   };
+  const hold = (read: Promise<Loaded>): Promise<Loaded> => {
+    const coming: Promise<Loaded> = read.finally(() => { if (cursor.current.coming === coming) cursor.current.coming = null; });
+    return (cursor.current.coming = coming);
+  };
   /** Loads the previous page. Whoever asks while one is on its way gets that one's outcome. */
-  const loadEarlier = (): Promise<Loaded> => cursor.current.coming ??= fetchPage().finally(() => { cursor.current.coming = null; });
+  const loadEarlier = (): Promise<Loaded> => cursor.current.coming ?? hold(fetchPage());
+
+  const latest = useRef(earlier);
+  latest.current = earlier;
+  /**
+   * Reads the transcript again from its newest page until `until` has seen what it needs, then replaces `earlier` once, calling
+   * `swap` in the same commit. Resolves to why it failed, else null; nothing changes on a failure or once `alive` is false.
+   */
+  const catchUp = async (until: (ids: Set<string>) => boolean, swap: () => void, alive: () => boolean): Promise<string | null> => {
+    let failed: string | null = null;
+    const read = async (): Promise<Loaded> => {
+      let items: UiMessage[] = [];
+      let before: number | null | undefined;
+      let found = false;
+      try {
+        for (let n = 0; n < CATCH_UP_PAGES && !found && before !== null && alive(); n++) {
+          const page = await fetchTranscript(id, before, CATCH_UP_PAGE).catch((e: unknown) => {
+            if (e instanceof ManagersApiError && e.status === 404) return { items: [], before: null };
+            throw e;
+          });
+          items = [...page.items, ...items];
+          before = page.before;
+          found = until(new Set(items.map((m) => m.id)));
+        }
+      } catch (e) {
+        failed = whyOf(e);
+        return "failed";
+      }
+      if (!alive()) return false;
+      // Older pages he already loaded stay in front of the new ones, unless the read never reached them (that would leave a hole).
+      const old = latest.current;
+      const fetched = new Set(items.map((m) => m.id));
+      const cut = old.items.findIndex((m) => fetched.has(m.id));
+      const kept = found ? (cut < 0 ? old.items : old.items.slice(0, cut)) : [];
+      const next = kept.length && old.before !== undefined ? old.before : before;
+      cursor.current.before = next;
+      setEarlier({ items: [...kept, ...items], before: next, loading: false, error: null });
+      swap();
+      return true;
+    };
+    await hold((cursor.current.coming ?? Promise.resolve()).then(read));
+    return failed;
+  };
 
   const actions: SessionActions = {
     send: (text) => {
       const key = crypto.randomUUID();
-      setPending((list) => [...list, { key, text }]);
+      setPending((list) => [...list, { key, text, at: Date.now() }]);
       const uuid = crypto.randomUUID(); // kept across asks: a send nobody answered is asked again under it, never sent twice
       sendUntilLanded(() => sendMessage(id, text, uuid)).then(
         (r) => patch(key, { uuid: r.uuid }),
@@ -182,5 +234,5 @@ export function useSessionActions(id: string, onForgot: () => void = () => { loc
         }
       }),
   };
-  return { pending, busy, error, note, switchBlock, clearError: () => setError(null), earlier, loadEarlier, actions };
+  return { pending, busy, error, note, switchBlock, clearError: () => setError(null), earlier, loadEarlier, catchUp, actions };
 }

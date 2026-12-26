@@ -23,7 +23,7 @@ export const NO_REMINDERS = SAY("en").none;
 export function RemindersEmpty({ canWrite, onExample }: { canWrite: boolean; onExample: (text: string) => void }) {
   const t = SAY();
   return (
-    <section aria-labelledby="rem-empty-h" className="flex flex-col items-center gap-5 rounded-lg border border-dashed px-4 py-10 text-center sm:px-8">
+    <section aria-labelledby="rem-empty-h" className="flex flex-col items-center gap-5 rounded-lg bg-card px-4 py-10 text-center sm:px-8">
       <span aria-hidden className="inline-flex size-12 items-center justify-center rounded-full bg-muted"><BellRing className="size-6 text-muted-foreground" /></span>
       <div className="flex max-w-md flex-col gap-1.5">
         <h2 id="rem-empty-h" className="text-lg font-semibold">{t.none}</h2>

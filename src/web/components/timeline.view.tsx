@@ -43,7 +43,7 @@ export function Timeline({ sessionId, tick = 0 }: { sessionId: string; tick?: nu
   const { data: d, error, loading } = useApi<Page<TimelineItem>>(`/api/sessions/${encodeURIComponent(sessionId)}/timeline`, { page, pageSize: size }, tick + retry);
   if (!d) {
     return error ? (
-      <div role="alert" className="flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm">
+      <div role="alert" className="flex items-center gap-2 rounded-md bg-tone-danger-bg p-3 text-sm">
         <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
         <span className="min-w-0 break-words">Couldn't load prompts. {error.message}</span>
         <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)} className="max-sm:min-h-11">Try again</Button>
@@ -59,7 +59,7 @@ export function Timeline({ sessionId, tick = 0 }: { sessionId: string; tick?: nu
   if (d.items.length === 0) return <EmptyState size="compact" icon={NAV_ICON.sessions} title="No prompts yet" line="They appear after you send one in this session." />;
   return (
     <>
-      <ol className="flex flex-col divide-y">
+      <ol className="flex flex-col gap-1">
         {d.items.map((t) => (
           <li key={t.uuid} className="flex flex-col gap-2 py-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">

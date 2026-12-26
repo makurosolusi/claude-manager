@@ -5,7 +5,7 @@ import { cleanText } from "./tasks.owner.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import { addHistory, applyStep, getTask, runsOf, subtasksOf, UNDONE } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
-import { TASK_STATUSES, WHY_MAX, isOpen, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
+import { REOPEN_WHY_MAX, TASK_STATUSES, WHY_MAX, isOpen, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The owner's (or the manager's) decision about one request: put off, keep, continue, drop, not right yet, and undo
@@ -99,7 +99,7 @@ const writeHold = (db: Database, id: number, h: Hold | null): void => {
 function write(db: Database, t: Task, act: DecisionAct | "undo", ref: Ref, why: string | null, taskWhy: string | null, by: string, at: number, unverified?: boolean, takes?: number): void {
   const statusRef = takes === undefined ? `decide:${act}` : `decide:${UNDONE}${takes}`;
   const history = t.status === ref.to ? [] : [{ kind: "status" as const, field: "status", old: t.status, new: ref.to, why: null, ref: statusRef }];
-  if (!applyStep(db, t, { status: ref.to, why: taskWhy, history, ...(unverified === undefined ? {} : { unverified }) }, by, at)) {
+  if (!applyStep(db, t, { status: ref.to, why: taskWhy, undo: act === "undo", history, ...(unverified === undefined ? {} : { unverified }) }, by, at)) {
     throw conflict(`task ${taskRef(t.id)} changed meanwhile; reload and try again`);
   }
   addHistory(db, t.id, { kind: "field", field: "decision", new: act, why, ref: JSON.stringify(ref) }, by, at);
@@ -211,7 +211,7 @@ export function decisions(d: DecideDeps) {
     if (act === "later") {
       if (!Number.isSafeInteger(a.until) || a.until! <= at || a.until! > at + HOLD_MAX_MS) throw new CliError("until must be a time in the future, at most one year ahead (epoch milliseconds)");
     } else if (a.until !== undefined) throw new CliError("until only goes with later");
-    const why = a.why === undefined || a.why === "" ? null : cleanText(a.why, "why", WHY_MAX, true);
+    const why = a.why === undefined || a.why === "" ? null : cleanText(a.why, "why", act === "reopen" ? REOPEN_WHY_MAX : WHY_MAX, true);
     const decision = db.transaction((): RequestDecision | null => {
       const t = taskFor(a);
       if (t.status !== a.from) throw conflict(`task ${taskRef(t.id)} is ${t.status} now, not ${a.from}; reload and try again`);

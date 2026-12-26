@@ -21,14 +21,14 @@ const SAY = words(
 );
 
 /** A background command keeps its text on a phone (no icon-only square): the label is the only thing that says what runs. Same shape and hover as a worker chip: a fixed 256px so a strip never squeezes it. */
-const SHELL_CHIP = "flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:h-11";
+const SHELL_CHIP = "flex h-7 w-64 shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.06] py-0.5 pr-2.5 pl-0.5 max-sm:h-11";
 
 /** What every clickable chip (a worker's, a shell's) looks like under the pointer and the keyboard. */
 export const CHIP_CLICKABLE = `cursor-pointer hover:bg-accent ${FOCUS}`;
 /** A command can be 4000 characters: the accessible name keeps the start of it. */
 const LABEL_MAX = 300;
 /** The row form (in the chat dock): the whole width, two lines, so nothing needs cutting short. */
-const SHELL_ROW = "flex w-full min-w-0 items-center gap-2 rounded-md border bg-background px-2 py-1 text-left";
+const SHELL_ROW = "flex w-full min-w-0 items-center gap-2 rounded-md bg-foreground/[0.04] px-2 py-1 text-left";
 const cut = (text: string) => (text.length > LABEL_MAX ? `${text.slice(0, LABEL_MAX)}…` : text);
 
 /** The progress text ("7/40 · ~18m left", "4m / ~20m"), else the plain clock; a component of its own because ShellChip itself is called as a plain function (no hooks in it). */

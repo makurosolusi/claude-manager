@@ -7,7 +7,8 @@ import { ShareBar } from "@/components/share.bar.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { jobSubject, statusOf, type JobView } from "@/lib/jobs.client.ts";
+import { jobTitle, statusOf, type JobView } from "@/lib/jobs.client.ts";
+import { chatName } from "@/lib/plain.names.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -23,7 +24,7 @@ const SAY = words(
   },
 );
 const ROW ="flex min-h-11 min-w-0 items-center gap-3 px-3 py-2 text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-10";
-const LIST = "flex flex-col divide-y overflow-hidden rounded-md border";
+const LIST = "flex flex-col gap-1 overflow-hidden rounded-md";
 
 /** Titled block of the panel; `action` sits on the right of the title. */
 export function Section({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) {
@@ -70,7 +71,7 @@ export function SessionList({ sessions }: { sessions: SessionRow[] }) {
       {sessions.map((s) => (
         <li key={s.id}>
           <a href={hashHref(`/sessions/${encodeURIComponent(s.id)}`)} className={ROW}>
-            <span className="min-w-0 flex-1 truncate">{s.title || s.id.slice(0, 8)}</span>
+            <span className="min-w-0 flex-1 truncate" title={s.id}>{chatName(s.title, s.last_ts)}</span>
             <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={s.last_ts} /></span>
             <span className="w-20 shrink-0 text-right tabular-nums">{fmtUsd(s.cost_usd)}</span>
           </a>
@@ -118,7 +119,7 @@ export function JobList({ jobs }: { jobs: JobView[] }) {
         return (
           <li key={j.id}>
             <a href={hashHref(`/jobs/${encodeURIComponent(j.id)}`)} className={ROW}>
-              <span className="min-w-0 flex-1 truncate">{jobSubject(j)} <span className="text-xs text-muted-foreground">{j.id}</span></span>
+              <span className="min-w-0 flex-1 truncate" title={j.id}>{jobTitle(j)}</span>
               <ToneBadge tone={s.tone}>{s.text}</ToneBadge>
             </a>
           </li>
@@ -131,7 +132,7 @@ export function JobList({ jobs }: { jobs: JobView[] }) {
 /** Memory note count and a link to the notes. */
 export function MemoryLine({ notes, href }: { notes: number | null; href: string }) {
   return (
-    <a href={href} className={`${ROW} rounded-md border`}>
+    <a href={href} className={`${ROW} rounded-md bg-foreground/[0.04]`}>
       <span className="min-w-0 flex-1">{notes === null ? SAY().noNotes : SAY().notes(notes)}</span>
       <span className="text-xs text-muted-foreground">{SAY().openMemory}</span>
     </a>

@@ -25,7 +25,7 @@ export function MdGroups({ label, entries, ctx }: { label: string; entries: MdEn
     <div className="flex flex-col gap-3">
       {own.length > 0 && <ClaudeList label={label} items={own.map((e) => mdItem(e, ctx))} />}
       {plugins.map(([plugin, rows]) => (
-        <details key={plugin} className="min-w-0 rounded-md border p-3">
+        <details key={plugin} className="min-w-0 rounded-md bg-foreground/[0.04] p-3">
           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium break-words md:min-h-0">From the {plugin} plugin ({rows.length})</summary>
           <div className="mt-2"><ClaudeList heading="h4" label={`${label} from ${plugin}`} items={rows.map((e) => mdItem(e, ctx))} /></div>
         </details>

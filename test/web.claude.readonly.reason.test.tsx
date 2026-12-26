@@ -35,7 +35,7 @@ describe("auto-update status", () => {
   test("the card shows Update now, the status line and a Turn on button for brew", () => {
     const status: ClaudeStatus = { path: "/opt/homebrew/bin/claude", version: "2.1.0", method: "brew", checkedAt: null, error: null, rule: null, floor: "2.0.0", installs: [] };
     const out = renderToStaticMarkup(createElement(VersionBody, { view: claudeVersionView(status), busy: false, readOnly: false, error: null, onRecheck: () => {}, auto: autoUpdateInfo("brew", new Set()), onTurnOn: () => {}, onUpdateNow: () => {} }));
-    expect(out).toContain("Update now");
+    expect(out).toContain("Update if newer");
     expect(out).toContain("Auto-updates: manual");
     expect(out).toContain("Turn on");
   });

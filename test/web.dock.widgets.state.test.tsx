@@ -47,7 +47,7 @@ describe("the line on top of Customize widgets equals the cards drawn", () => {
   test("the chat's line is marked as no widget, and the explanation is one sentence", () => {
     const c = column(quiet);
     expect(c.out).toMatch(/\/>This chat<span[^>]*>line above</);
-    expect(c.out).toContain(">Empty ones stay as one line.</p>");
+    expect(c.out).toContain(">Quiet ones become small tiles.</p>");
   });
   test("a card that waits to join is shown soon, not empty; one still being read says nothing", () => {
     expect(widgetState(false, true, false)).toBe("soon");

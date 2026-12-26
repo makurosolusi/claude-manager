@@ -32,6 +32,7 @@ export const CM_WORDS = [
   t("job_report", "schedule", ["changes"], "Closes one run of a scheduled job as succeeded or failed, with a short summary.", "Menutup satu kali jalan pekerjaan terjadwal sebagai berhasil atau gagal, dengan ringkasan singkat."),
   t("job_list", "schedule", ["reads"], "Shows this project's scheduled jobs: when each runs next and how the last run went.", "Menampilkan pekerjaan terjadwal proyek ini: kapan jalan lagi dan hasil terakhirnya."),
   t("tasks_close", "tasks", ["changes"], "Marks a task as finished or cancelled. You can open it again.", "Menandai tugas sebagai selesai atau batal. Anda bisa membukanya lagi."),
+  t("proof_share", "tasks", ["changes"], "Shows you pictures or a video of finished work as one card in the chat.", "Menampilkan gambar atau video hasil kerja sebagai satu kartu di chat."),
   t("requests_pending", "tasks", ["reads"], "Shows your messages that are not yet filed as tasks.", "Menampilkan pesan Anda yang belum dicatat sebagai tugas."),
   t("request_decide", "tasks", ["changes"], "Records what the manager decided on your request, such as later or drop, and shows you why.", "Mencatat keputusan manager atas permintaan Anda, misalnya ditunda atau dibatalkan, beserta alasannya."),
   t("request_file", "tasks", ["changes"], "Files your messages as a new task, adds them to an open task, or marks them as a question.", "Mencatat pesan Anda sebagai tugas baru, menambahkannya ke tugas terbuka, atau menandainya pertanyaan."),

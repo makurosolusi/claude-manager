@@ -28,7 +28,7 @@ const item = (id: string, over: Partial<TrayItem> = {}): TrayItem => ({ id, root
 describe("a minimized chat reads its live state", () => {
   test("working, needs you and idle, each with where it runs and its last activity", () => {
     const items = trayItems([entry("a"), entry("b"), entry("c")], [mgr("a", state("working", "turn")), mgr("b", state("waiting", "question")), mgr("c")], NOW, "this computer");
-    expect(items.map((i) => [i.status, i.line])).toEqual([["working", "Working · 10m ago"], ["needs", "Waiting on you · 10m ago"], ["idle", "Idle · 10m ago"]]);
+    expect(items.map((i) => [i.status, i.line])).toEqual([["working", "Working · 10m ago"], ["needs", "Waiting for you · 10m ago"], ["idle", "Idle · 10m ago"]]);
     expect(items[0]).toMatchObject({ title: "Chat a", where: "this computer · web" });
   });
   test("it is new when it moved after it was put away; one that is gone or on screen never shows", () => {
@@ -64,10 +64,10 @@ describe("the row", () => {
   const html = (items: TrayItem[], over: Partial<Parameters<typeof ChatTray>[0]> = {}) => renderToStaticMarkup(createElement(ChatTray, { items, onRestore: noop, onClose: noop, ...over }));
   test("absent when empty; an item can be restored, or closed while the manager keeps working", () => {
     expect(html([])).toBe("");
-    const out = html([item("a", { status: "needs", line: "Waiting on you · 10m ago" })]);
+    const out = html([item("a", { status: "needs", line: "Waiting for you · 10m ago" })]);
     expect(out).toContain('aria-label="Minimized chats"');
     expect(out).toContain('data-badge="needs"');
-    expect(out).toContain('aria-label="Restore Chat a, Waiting on you · 10m ago, this computer · web"');
+    expect(out).toContain('aria-label="Restore Chat a, Waiting for you · 10m ago, this computer · web"');
     expect(out).toContain('aria-label="Close view: the manager keeps working"');
   });
   test("the newest three side by side, the rest behind +N, which says when one there needs him", () => {

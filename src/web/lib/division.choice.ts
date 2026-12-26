@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { DivisionChoices } from "../../server/managers.types.ts";
-import { useApi } from "./api.client.ts";
+import { rereading, useApi } from "./api.client.ts";
 
 /** Id of the implicit Default division (`DEFAULT_DIVISION_ID` of the server, repeated so the page does not import server config code). */
 export const DEFAULT_DIVISION = "default";
@@ -41,12 +41,13 @@ export function startTarget(agent: string, division: string | undefined): { agen
 
 /**
  * Division choices for a folder and the picked value. `value` is undefined while no explicit division exists (nothing to choose, so
- * a start sends no division and behaves as before).
+ * a start sends no division and behaves as before). `waits`: the choices are from before a reload, so no start goes out on them yet.
  */
 export function useDivision(cwd: string) {
-  const { data } = useApi<DivisionChoices>("/api/managers/divisions", cwd ? { cwd } : {});
+  const state = useApi<DivisionChoices>("/api/managers/divisions", cwd ? { cwd } : {});
+  const { data } = state;
   const [picked, setPicked] = useState<{ cwd: string; id: string } | null>(null);
   const has = !!data && data.divisions.length > 0;
   const value = !has ? undefined : picked && picked.cwd === cwd ? picked.id : initialDivision(data, cwd);
-  return { choices: data, value, set: (id: string) => setPicked({ cwd, id }) };
+  return { choices: data, value, waits: rereading(state), set: (id: string) => setPicked({ cwd, id }) };
 }

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { daySections, type FeedItem, fromAnswers, fromReminders, fromWork, groupProblems, mergeFeed, mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
+import { daySections, type FeedItem, foldDays, fromAnswers, fromReminders, fromWork, mergeFeed,mergeFirstPage, type SourceState } from "../src/web/lib/activity.feed.ts";
 import type { HistoryLine } from "../src/web/lib/reminders.client.ts";
 
 const line = (at: string, id = "r1"): HistoryLine => ({ at, by: "owner", op: "add", id });
@@ -48,24 +48,48 @@ test("work rows sort into the feed by last activity, and a refreshed first page 
   expect(mergeFirstPage([{ id: "a", v: 1 }, { id: "b", v: 1 }], [{ id: "c", v: 2 }, { id: "a", v: 2 }], id)).toEqual([{ id: "c", v: 2 }, { id: "a", v: 2 }, { id: "b", v: 1 }]);
 });
 
-test("equal problems become one row, the newest, with their times added up", () => {
-  const problem = (id: string, h: number, text: string, times: number, where: "host" | "dashboard" = "host") => ({ kind: "problem" as const, id, at: T(h), where, text, times });
-  const rows = groupProblems(fromWork([problem("a", 12, "run 41 failed", 2), problem("b", 11, "disk slow", 1), problem("c", 10, "run 7 failed", 3), problem("d", 9, "run 7 failed", 1, "dashboard")]));
-  expect(rows.map((r) => r.source === "work" && r.item.kind === "problem" && [r.item.id, r.item.times])).toEqual([["a", 5], ["b", 1], ["d", 1]]);
+const NOW = Date.parse(T(13));
+const problem = (id: string, h: number, text: string, times: number, where: "host" | "dashboard" = "host") => ({ kind: "problem" as const, id, at: T(h), where, text, times });
+const chat = (id: string, h: number, over: { title?: string; costUsd?: number | null; sessionId?: string } = {}) => ({
+  kind: "work" as const, id, at: T(h), firstAt: T(h), day: "2026-12-20", sessionId: "s", who: "main", title: "Fix the cart", project: "api",
+  counts: { commands: 1, files: 0, web: 0, helpers: 0, other: 0 }, costUsd: 0.5, ...over,
+});
+const ids = (items: FeedItem[]) => items.map((i) => i.key);
+
+test("equal problems become one row in the newest one's place, with their times added up", () => {
+  const rows = foldDays(fromWork([problem("a", 12, "run 41 failed", 2), problem("b", 11, "disk slow", 1), problem("c", 10, "run 7 failed", 3), problem("d", 9, "run 7 failed", 1, "dashboard")]), NOW);
+  expect(rows.map((r) => [ids(r.items), r.times])).toEqual([[["w:a", "w:c"], 5], [["w:b"], 1], [["w:d"], 1]]);
 });
 
-test("failed background calls with one purpose and reason become one row; other calls stay", () => {
-  const call = (id: string, state: "failed" | "ok", purpose: string, why?: string) => ({ kind: "model" as const, id, at: T(9), purpose, why, state, model: "m", costUsd: 0.5 });
-  const rows = groupProblems(fromWork([
-    call("a", "failed", "memory_update", "other"), call("b", "failed", "memory_update", "other"), call("c", "failed", "memory_update", "timeout"),
-    call("d", "ok", "memory_update"), call("e", "ok", "memory_update"), call("f", "failed", "memory_update", "other"),
-  ]));
-  expect(rows.map((r) => r.source === "work" && r.item.kind === "model" && [r.item.id, r.times ?? 1, r.item.costUsd])).toEqual([["a", 3, 1.5], ["c", 1, 0.5], ["d", 1, 0.5], ["e", 1, 0.5]]);
+test("the same chat folds although not next to itself, adding cost and keeping the newest time", () => {
+  const rows = foldDays(fromWork([chat("a", 12), chat("b", 11, { title: "Other" }), chat("c", 10, { sessionId: "resumed" })]), NOW);
+  expect(rows.map((r) => [ids(r.items), r.times, r.costUsd, r.at])).toEqual([[["w:a", "w:c"], 2, 1, T(12)], [["w:b"], 1, 0.5, T(11)]]);
+});
+
+test("a row keeps its key when newer events join it or older pages arrive, and moves up", () => {
+  const before = foldDays(fromWork([chat("b", 11, { title: "Other" }), chat("c", 10)]), NOW);
+  const after = foldDays(fromWork([chat("a", 12), chat("b", 11, { title: "Other" }), chat("c", 10), chat("d", 9)]), NOW);
+  expect(after[0]!.key).toBe(before[1]!.key);
+  expect(after[1]!.key).toBe(before[0]!.key);
+  expect(after[0]!.times).toBe(3);
+});
+
+test("equal events of different days stay apart", () => {
+  const yesterday = { ...chat("y", 9), at: "2026-12-18T09:00:00.000Z" };
+  expect(foldDays(fromWork([chat("a", 12), yesterday]), NOW)).toHaveLength(2);
+});
+
+test("background calls fold by purpose, state and reason", () => {
+  const call = (id: string, state: "failed" | "ok", why?: string) => ({ kind: "model" as const, id, at: T(9), purpose: "memory_update", why, state, model: "m", costUsd: 0.5 });
+  const rows = foldDays(fromWork([call("a", "failed", "other"), call("b", "failed", "other"), call("c", "failed", "timeout"), call("d", "ok"), call("e", "ok")]), NOW);
+  expect(rows.map((r) => [ids(r.items), r.costUsd])).toEqual([[["w:a", "w:b"], 1], [["w:c"], 0.5], [["w:d", "w:e"], 1]]);
 });
 
 test("answers without a time are left out", () => {
   const row = { id: "a", kind: "policy", at: undefined } as never;
   expect(fromAnswers([row, { id: "b", kind: "approval", at: T(9) } as never]).map((i) => i.key)).toEqual(["a:approval:b"]);
+  // The Answers view keeps them, under their own heading.
+  expect(daySections(fromAnswers([row], true), Date.parse(T(9))).map((d) => d.label)).toEqual(["Time unknown"]);
 });
 
 test("daySections cuts by local day with Today and Yesterday labels", () => {

@@ -11,6 +11,7 @@ import type { NeedsActions } from "@/components/needs.act.tsx";
 import { useNeedAsk } from "@/components/needs.ask.tsx";
 import { Pager, useCardPager } from "@/components/pager.tsx";
 import { SwipeRow, type SwipeActs } from "@/components/needs.swipe.tsx";
+import { ChatQuestion } from "@/components/workspace.dock.question.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -20,6 +21,7 @@ import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import type { NeedRow } from "@/lib/overview.suggest.ts";
 import { refreshNeeds } from "@/lib/needs.store.ts";
 import { ago } from "@/lib/reminders.view.ts";
+import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtDuration, fmtInt } from "@/lib/format.ts";
@@ -47,13 +49,13 @@ const SAY = words(
   {
     answerFor: (title: string) => `Your answer: ${title}`, answer: "Your answer", send: "Send", dismiss: "Dismiss", later: "Later", tonight: "Tonight", tomorrow: "Tomorrow",
     about: (name: string, title: string) => `${name}: ${title}`, justNow: "just now", waits: (ms: number) => `waits ${ago(ms)}`, until: (at: string) => `until ${at}`,
-    problem: "Problem", needs: "Needs you", recommended: "recommended", back: "Send back", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
+    problem: "Problem", needs: "Needs you", recommended: "recommended", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
     more: (n: number) => `${n} more on Tasks`, all: "Show all", less: "Show less", open: "Open", moreOf: (title: string) => `More actions: ${title}`,
   },
   {
     answerFor: (title) => `Jawaban Anda: ${title}`, answer: "Jawaban Anda", send: "Kirim", dismiss: "Abaikan", later: "Nanti", tonight: "Malam ini", tomorrow: "Besok",
     about: (name, title) => `${name}: ${title}`, justNow: "baru saja", waits: (ms) => `menunggu ${fmtDuration(ms)}`, until: (at) => `sampai ${at}`,
-    problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", back: "Kirim balik", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
+    problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
     more: (n) => `${fmtInt(n)} lainnya di Tasks`, all: "Tampilkan semua", less: "Ringkas lagi", open: "Buka", moreOf: (title) => `Aksi lain: ${title}`,
   },
 );
@@ -111,6 +113,13 @@ function putOffItems(item: NeedItem, now: number, busy: boolean, onPick: (until:
   return dismiss ? [...times, entry(t.dismiss, "dismiss")] : times;
 }
 
+/** The tasks an item's row stands for: its own, and those its keys name ("task:76", "finished:76:<at>"). */
+export const needTaskIds = (item: NeedItem): number[] =>
+  [...(item.taskId === null ? [] : [item.taskId]), ...item.keys.flatMap((k) => { const id = /^(?:task|finished):(\d+)/.exec(k)?.[1]; return id ? [Number(id)] : []; })];
+
+/** `data-spot` of an item's row, for spotlight(). */
+export const needSpot = (key: string): string => `need-row:${key}`;
+
 /** One thing that waits: its own words, who asks and since when, then what he can do about it right here. */
 export function NeedRowView({ row, who, animal, now, readOnly, actions, requests, onLeave, fold, chats = [], open }: NeedRowProps) {
   const { item, link, field, tasks } = row;
@@ -129,7 +138,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   useEffect(() => { if (back === null && refocus.current) { refocus.current = false; moreButton.current?.focus(); } }, [back]);
   const busy = item.keys.some((k) => actions.busy.has(k));
   const batch = useCardPager(tasks ?? []);
-  const meta = [who, now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
+  const meta = [who, clockAt(item.at), now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
   const leave = (e: MouseEvent) => {
     if (link?.jump) {
       if (chatIsOpen(location.hash, item.managerId)) e.preventDefault();
@@ -146,7 +155,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const asking = useNeedAsk({ item, title, detail: row.what ?? said.detail, chats, open, readOnly, onLeave });
   const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
   const cut = long && !whole && "line-clamp-3";
-  const close = row.buttons.find((b) => b.act.kind === "close");
+  const close = row.buttons.find((b) => b.act.kind === "close" || b.act.kind === "did");
   const swipe: SwipeActs = busy ? {} : {
     ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
     ...(close && { done: () => actions.act(item, close.act, requests) }),
@@ -155,14 +164,15 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     ...row.buttons.map((b) => b.twice ? (
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
     ) : (
-      <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={WRAP} disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
+      <Button key={b.label} type="button" size="xs" variant={b.best || b.main ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
         {b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
       </Button>
     )),
+    ...(row.notYet ? [<Button key="not-yet" type="button" size="xs" variant="outline" className={WRAP} disabled={busy || back !== null} onClick={() => setBack(kept)}>{REQUEST_WORDS().step.not}</Button>] : []),
     ...(namedMain ? [<a key="link" href={named.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)} aria-label={t.about(named.label, title)}>{named.label}</a>] : []),
   ];
   const more: CardMenuItem[] = [
-    ...(row.back !== undefined && back === null ? [{ label: t.back, disabled: busy, onClick: () => setBack(kept) }] : []),
+    ...(row.back !== undefined && back === null ? [{ label: REQUEST_WORDS().act.reopen, disabled: busy, onClick: () => setBack(kept) }] : []),
     ...(tasks && tasks.length > 1 ? [{ label: showing ? t.hide : t.show, onClick: () => setShowing((s) => !s) }] : []),
     ...(tasks?.length === 1 ? [{ label: t.show, href: taskHref(`T-${tasks[0]!.id}`), onClick: onLeave }] : []),
     ...(field && !field.open && !writing ? [{ label: t.write, onClick: () => setWriting(true) }] : []),
@@ -183,17 +193,19 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {row.details !== undefined && <RequestDetails warning={row.warning} details={row.details} shown={row.shown} />}
         {detail && <p className={cn("text-xs [overflow-wrap:anywhere] text-muted-foreground", FIRST_COLUMN, cut)}>{detail}</p>}
         {long && <button type="button" aria-expanded={whole} onClick={() => setWhole((w) => !w)} className="self-start rounded-sm text-xs text-primary hover:underline focus-ring max-sm:min-h-11 max-sm:min-w-11">{whole ? t.less : t.all}</button>}
-        {!readOnly && row.ask && <BlockingQuestion ask={row.ask} />}
+        {/* The open chat shows this question's whole card already. */}
+        {!readOnly && row.ask && (link && open && item.managerId === open ? <ChatQuestion ask={row.ask} href={link.href} onGo={leave} /> : <BlockingQuestion ask={row.ask} />)}
         {!row.buttons.length && own}
         {!readOnly && <div className={ACTIONS_COLUMN}><CardActions main={main.length > 0 && main} ask={asking.button} more={more} moreLabel={t.moreOf(title)} moreRef={moreButton} /></div>}
-        {!readOnly && row.back !== undefined && back !== null && (
-          <SendBackForm size="xs" note={back} onNote={setBack} busy={busy} onSend={(note) => actions.act(item, { kind: "back", task: row.back!, note })}
+        {!readOnly && (row.back !== undefined || row.notYet) && back !== null && (
+          <SendBackForm size="xs" note={back} onNote={setBack} busy={busy} optional={!!row.notYet}
+            onSend={(note) => actions.act(item, row.notYet ? { kind: "notyet", ...row.notYet, note } : { kind: "back", task: row.back!, note })}
             onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} onCancel={() => { setKept(""); refocus.current = true; setBack(null); }} />
         )}
         {row.buttons.length > 0 && own}
         {asking.box}
         {tasks && tasks.length > 1 && (showing || readOnly) && (
-          <ul aria-label={t.finished} className="flex min-w-0 flex-col">
+          <ul aria-label={t.finished} data-task-walk={tasks.map((x) => x.id).join(" ")} className="flex min-w-0 flex-col">
             {batch.visible.map((x) => <li key={x.id} className="min-w-0"><a href={taskHref(`T-${x.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{x.title}</a></li>)}
             {!!row.unnamed && <li><a href={tasksLink({ status: "todo,in_progress,review" })} onClick={onLeave} className="block py-1 text-xs text-muted-foreground hover:underline focus-ring max-sm:min-h-11">{t.more(row.unnamed)}</a></li>}
           </ul>
@@ -202,5 +214,5 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
       </div>
     </div>
   );
-  return <li className="@container min-w-0 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>{readOnly ? body : <SwipeRow acts={swipe}>{body}</SwipeRow>}</li>;
+  return <li data-spot={needSpot(item.key)} className="@container min-w-0 py-2 first:pt-0 last:pb-0" aria-busy={busy || undefined}>{readOnly ? body : <SwipeRow acts={swipe}>{body}</SwipeRow>}</li>;
 }

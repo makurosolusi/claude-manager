@@ -4,8 +4,8 @@ import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.ver
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { fmtRelative } from "@/lib/format.ts";
 import { NODES_PATH } from "@/lib/nodes.client.ts";
+import { stampOf, stampText } from "@/lib/stamp.ts";
 import { linkRemotes, recoveryText, unlinkRemotes } from "@/lib/telegram.client.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -49,7 +49,8 @@ const SAY = words(
 export function linkText(r: RemoteRow, now: number): string {
   if (!r.linked) return SAY().notLinked;
   if (!r.current) return SAY().old;
-  return SAY().linked(fmtRelative(r.linkedAt, now));
+  const stamp = stampOf(r.linkedAt, now);
+  return SAY().linked(stamp ? stampText(stamp) : "—");
 }
 
 /** What one remote answered, as the owner reads it. */
@@ -90,7 +91,7 @@ export function TelegramRemotes({ status, disabled, onChange }: Props) {
       {rows.length === 0
         ? <p className="text-sm text-muted-foreground">{t.none}</p>
         : (
-          <ul aria-label={t.links} className="flex flex-col divide-y">
+          <ul aria-label={t.links} className="flex flex-col gap-1">
             {rows.map((r) => (
               <li key={r.node} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 flex-col">

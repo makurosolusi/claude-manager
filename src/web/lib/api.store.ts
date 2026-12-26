@@ -1,4 +1,5 @@
 import { getUrl, identityOf, keepRef } from "./api.client.ts";
+import { createRetry, isPassing, type Retry } from "./read.retry.ts";
 
 /** One resource held for every component that reads it. Replaced (never edited, `okAt` aside) when what is shown changes. */
 export interface Entry {
@@ -16,17 +17,23 @@ export interface Entry {
 export const FRESH_MS = 2_000;
 export const MAX_ENTRIES = 200;
 export const MAX_BYTES = 24 * 1024 * 1024;
-export const IDLE_MS = 10 * 60_000;
+/** Shown data older than this, whose read is not back after LATE_MS, says how old it is. */
+export const OLD_MS = 60_000;
+export const LATE_MS = 3_000;
 
 /** What is allowed or waiting, and who is signed in or connected: an old answer would mislead, so these start empty. */
-const NEVER_OLD = [
+export const NEVER_OLD: readonly string[] = [
   "/api/approvals", "/api/needs", "/api/policy", "/api/authority", "/api/privacy", "/api/session", "/api/devices",
   "/api/workspace/shells", "/api/browser", "/api/claude/auth", "/api/claude/connections",
 ];
-const neverOld = (path: string) => NEVER_OLD.some((p) => path === p || path.startsWith(`${p}/`));
+export const neverOld = (path: string): boolean => NEVER_OLD.some((p) => path === p || path.startsWith(`${p}/`));
+
+/** The keys of answers given to `hold`, so they never mix with the ones `read` gets. */
+const HELD = "cm:";
 
 interface Flight {
   url: string;
+  at: number;
   ctrl: AbortController;
   epoch: number;
   /** True during the synchronous turn that started it: the readers of one commit share it even when forced. */
@@ -38,6 +45,8 @@ interface Slot {
   flight?: Flight;
   listeners: Set<() => void>;
   release?: ReturnType<typeof setTimeout>;
+  /** Set while the last read failed and somebody still shows it: one for all its readers. */
+  retry?: Retry;
   /** A write or a failure happened since the last good read: the next mount reads again however young the data. */
   dirty: boolean;
   bytes: number;
@@ -50,21 +59,24 @@ let epoch = 0;
 let revs = 0;
 let held = 0;
 
-const expired = (s: Slot) => !s.listeners.size && Date.now() - s.usedAt > IDLE_MS;
+function endRetry(s: Slot): void {
+  s.retry?.done();
+  s.retry = undefined;
+}
 
 function drop(key: string): void {
   const s = slots.get(key);
   if (!s) return;
   clearTimeout(s.release);
+  endRetry(s);
   s.flight?.ctrl.abort();
   s.flight = undefined; // a settling answer must not land in a dropped slot
   held -= s.bytes;
   slots.delete(key);
 }
 
-/** Drops idle entries, then the least recently used ones over the bound; an entry on screen stays. */
+/** Drops the least recently used entries over the bound; an entry on screen stays. */
 function trim(): void {
-  for (const [key, s] of slots) if (expired(s)) drop(key);
   if (slots.size <= MAX_ENTRIES && held <= MAX_BYTES) return;
   const unused = [...slots].filter(([, s]) => !s.listeners.size && !s.flight).sort((a, b) => a[1].usedAt - b[1].usedAt);
   for (const [key] of unused) {
@@ -75,8 +87,6 @@ function trim(): void {
 
 function slotOf(key: string): Slot {
   let s = slots.get(key);
-  if (s && expired(s)) drop(key);
-  s = slots.get(key);
   if (!s) slots.set(key, (s = { listeners: new Set(), dirty: false, bytes: 0, usedAt: Date.now() }));
   return s;
 }
@@ -91,14 +101,28 @@ function put(s: Slot, entry: Entry): void {
   for (const cb of s.listeners) cb();
 }
 
-export function peek(key: string): Entry | undefined {
-  const s = slots.get(key);
-  return s && !expired(s) ? s.entry : undefined;
+export const peek = (key: string): Entry | undefined => slots.get(key)?.entry;
+
+export const heldKey = (name: string): string => identityOf(`${HELD}${name}`);
+
+/** Keeps an answer read outside `useApi`, for `useHeld(name)`. `name` is the URL it came from, or `chat:<id>`, `ui:<what>`. */
+export function hold(name: string, data: unknown): void {
+  const path = name.split("?", 1)[0]!;
+  const key = heldKey(name);
+  if (neverOld(path) && !slots.get(key)?.listeners.size) return;
+  const s = slotOf(key);
+  s.usedAt = Date.now();
+  const prev = s.entry;
+  const next = keepRef(prev?.data, data);
+  if (prev && next === prev.data && !prev.restored) prev.okAt = Date.now();
+  else put(s, { url: `${HELD}${name}`, path, data: next, okAt: Date.now() });
+  trim();
 }
 
 /** After the last listener is gone: stop the read, forget the failure, and forget what must not be shown again. */
 function release(key: string, s: Slot): void {
   s.release = undefined;
+  endRetry(s);
   s.flight?.ctrl.abort();
   s.flight = undefined;
   if (!s.entry || s.entry.data === undefined || neverOld(s.entry.path)) return drop(key);
@@ -131,7 +155,8 @@ export function read(url: string, o: { force: boolean }): void {
   const running = s.flight;
   if (running && running.url === url && running.epoch === epoch && (!o.force || running.young)) return;
   running?.ctrl.abort();
-  const flight: Flight = { url, ctrl: new AbortController(), epoch, young: true };
+  s.retry?.busy();
+  const flight: Flight = { url, at: Date.now(), ctrl: new AbortController(), epoch, young: true };
   s.flight = flight;
   queueMicrotask(() => (flight.young = false));
   const path = url.split("?", 1)[0]!;
@@ -146,6 +171,7 @@ export function read(url: string, o: { force: boolean }): void {
       const prev = s.entry;
       const data = keepRef(prev?.data, value);
       s.dirty = flight.epoch !== epoch;
+      endRetry(s);
       if (prev && data === prev.data && !prev.error && !prev.restored) {
         prev.url = url;
         prev.okAt = Date.now();
@@ -155,6 +181,8 @@ export function read(url: string, o: { force: boolean }): void {
     (cause: unknown) => settle(() => {
       const error = cause instanceof Error ? cause : new Error(`GET ${path} failed: ${String(cause)}`, { cause });
       put(s, { ...s.entry, url, path, error });
+      s.retry ??= createRetry(() => read(s.entry?.url ?? url, { force: true }));
+      s.retry.failed(isPassing(error) && s.listeners.size > 0);
     }),
   );
 }
@@ -165,7 +193,28 @@ export function noteWrite(): void {
   for (const s of slots.values()) if (!s.listeners.size) s.dirty = true;
 }
 
+/** Everything held with data, for the copy of this tab (view.tab.ts). */
+export const heldEntries = (): { entry: Entry; onScreen: boolean; usedAt: number }[] =>
+  [...slots.values()].flatMap((s) => (s.entry?.data === undefined ? [] : [{ entry: s.entry, onScreen: s.listeners.size > 0, usedAt: s.usedAt }]));
+
+/** When the newest answer held was read. */
+export const lastHeard = (): number | null => heldEntries().reduce<number | null>((max, { entry }) => Math.max(max ?? 0, entry.okAt ?? 0) || null, null);
+
+let seededAt = 0;
+
+/** When the oldest answer on screen was read that is over OLD_MS old and whose read has not landed after LATE_MS; null when there is none. */
+export function lateSince(now = Date.now()): number | null {
+  let oldest: number | null = null;
+  for (const { entry: e, listeners, flight } of slots.values()) {
+    if (!listeners.size || !e?.okAt || e.error || now - e.okAt <= OLD_MS || /^(ui|chat):/.test(e.path)) continue; // those two have no read that could be late
+    const asked = flight?.at ?? (e.restored ? seededAt : now);
+    if (now - asked >= LATE_MS) oldest = Math.min(oldest ?? e.okAt, e.okAt);
+  }
+  return oldest;
+}
+
 export function seed(entries: Entry[]): void {
+  seededAt = Date.now();
   for (const e of entries) {
     const key = identityOf(e.url);
     if (neverOld(e.path) || slots.get(key)?.entry) continue;
@@ -190,10 +239,11 @@ export function awaitRead(): () => void {
 
 /**
  * Resolves once no restored entry on screen is still waiting for its read, and after `maxMs` at the latest. A page that is
- * closing or in the background does not wait: its timers may be slowed or never run.
+ * closing or in the background does not wait: its timers may be slowed or never run. What `hold` keeps is not waited for: nothing
+ * here knows when it is read again, so its reader disables what may not start from `restored` data.
  */
 export function whenFresh(maxMs: number): Promise<void> {
-  const fresh = () => !elsewhere && ![...slots.values()].some((s) => s.listeners.size && s.entry?.restored && !s.entry.error);
+  const fresh = () => !elsewhere && ![...slots.values()].some((s) => s.listeners.size && s.entry?.restored && !s.entry.error && !s.entry.url.startsWith(HELD));
   const page = globalThis.document;
   if (fresh() || page?.visibilityState === "hidden") return Promise.resolve();
   return new Promise((resolve) => {
@@ -224,6 +274,7 @@ export function resetStore(): void {
       drop(key);
       continue;
     }
+    endRetry(s);
     s.flight?.ctrl.abort();
     s.flight = undefined;
     held -= s.bytes;

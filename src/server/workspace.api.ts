@@ -3,6 +3,7 @@ import type { Database } from "bun:sqlite";
 import { knownProjects } from "../claude/claude.projects.ts";
 import { openedFolders } from "../claude/projects.opened.ts";
 import { PLAIN_AGENT } from "../host/chat.argv.ts";
+import { commandLine } from "../host/chat.events.tasks.ts";
 import { projectLabel, sessionName } from "../host/session.name.ts";
 import { CliError, REASON_STATUS } from "../cli.error.ts";
 import { MANUAL_SQL } from "../db/sessions.archive.repository.ts";
@@ -61,9 +62,18 @@ export interface HistoryItem { sessionId: string; title: string; lastTs: string 
 /** The `first` column of a `sessions s` query: the owner's first prompt of the chat. */
 export const FIRST_PROMPT_SQL = `(SELECT p.text FROM prompts p WHERE p.session_id = s.id AND p.agent_id IS NULL AND p.text IS NOT NULL ORDER BY ${HOST_NOTE_SQL}, p.ts LIMIT 1)`;
 
+/** A slash-command replay may open with this block, before its `<command-name>`. */
+const COMMAND_MESSAGE_RE = /^\s*<command-message>[^<]*<\/command-message>/;
+
+/** Stored title or prompt text as one plain line: a command replay reads as the command ("/compact"), other markup tags are dropped. */
+export function titleLine(text: string | null): string {
+  const own = titleText(text ?? "").replace(COMMAND_MESSAGE_RE, "");
+  return (commandLine(own) ?? own.replace(/<[^>]*>/g, " ")).replace(/\s+/g, " ").trim();
+}
+
 /** A chat's title: Claude's own, else the first words of the first prompt, else the agent and project name. */
 export const chatTitle = (r: { title: string | null; first: string | null; main_agent: string | null }, root: string): string =>
-  titleText(r.title ?? "").trim() || titleText(r.first ?? "").trim().replace(/\s+/g, " ").slice(0, TITLE_CHARS) || sessionName({ role: r.main_agent || PLAIN_AGENT, project: projectLabel(root) });
+  titleLine(r.title) || titleLine(r.first).slice(0, TITLE_CHARS) || sessionName({ role: r.main_agent || PLAIN_AGENT, project: projectLabel(root) });
 
 /**
  * GET /api/workspace/history?root=&before=&limit=: every recorded session of the project, newest first. `before` is the last

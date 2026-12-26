@@ -3,6 +3,7 @@ import { GitBranch } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { ClaudeRowMenu, type RowMenuItem } from "@/components/claude.row.menu.tsx";
+import { STACK_FACE, stackOverlap } from "@/components/face.stack.tsx";
 import { KindBadge } from "@/components/project.cells.tsx";
 import { Spark } from "@/components/project.spark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -39,9 +40,10 @@ export const cacheExplainer = (): string => SAY().explain(fmtPct(CACHE_GOOD), fm
 
 /** Cache-hit ratio as a small badge with an explainer; red when poor. */
 export function CacheBadge({ ratio }: { ratio: number }) {
+  const tone = cacheLevel(ratio);
   return (
     <Tooltip content={cacheExplainer()} focusable side="top">
-      <ToneBadge tone={cacheLevel(ratio)}><span className="sr-only">{SAY().cacheHit}</span><span aria-hidden>Cache </span>{fmtPct(ratio)}</ToneBadge>
+      <ToneBadge tone={tone === "success" ? "neutral" : tone}><span className="sr-only">{SAY().cacheHit}</span><span aria-hidden>Cache </span>{fmtPct(ratio)}</ToneBadge>
     </Tooltip>
   );
 }
@@ -61,8 +63,12 @@ export function Activity({ lastTs, now }: { lastTs: string | null; now: number }
 export function Faces({ faces }: { faces: { name: string; manager: boolean }[] }) {
   if (!faces.length) return <span className="text-xs text-fg-subtle">{SAY().noAgents}</span>;
   return (
-    <span role="img" aria-label={SAY().agents(faces.map((f) => f.name).join(", "))}title={faces.map((f) => f.name).join(", ")} className="flex -space-x-1.5">
-      {faces.map((f) => <AgentAvatar key={f.name} role={f.name} manager={f.manager} size={22} decorative className="rounded-full ring-2 ring-card" />)}
+    <span role="img" aria-label={SAY().agents(faces.map((f) => f.name).join(", "))}title={faces.map((f) => f.name).join(", ")} className="flex">
+      {faces.map((f, i) => (
+        <span key={f.name} style={{ marginLeft: i > 0 ? stackOverlap(22) : undefined }} className={cn("relative inline-flex ring-card", STACK_FACE)}>
+          <AgentAvatar role={f.name} manager={f.manager} size={22} decorative />
+        </span>
+      ))}
     </span>
   );
 }
@@ -88,13 +94,13 @@ export const ProjectCard = memo(function ProjectCard({ card, insight, now, total
   const share = totalCost > 0 ? t.cost_usd / totalCost : 0;
   const name = projectName(r);
   return (
-    <article aria-label={name} className="group/card relative flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 transition-colors hover:border-ring/60 hover:bg-surface-hover/40 focus-within:border-ring/60">
+    <article aria-label={name} className="group/card relative flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4 transition-colors hover:bg-surface-hover/40 focus-within:ring-2 focus-within:ring-ring/60">
       <header className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             {/* Stretched link: the whole card opens the panel; controls above it stay clickable. */}
             <a href={href} className={cn("min-w-0 truncate text-[15px] font-semibold after:absolute after:inset-0 after:rounded-lg after:content-['']", FOCUS)}>{name}</a>
-            {r.synthetic && <span className="relative z-10 shrink-0 rounded border border-dashed px-1 text-[10px] text-muted-foreground" title={SAY().notOpenedTip}>{SAY().notOpened}</span>}
+            {r.synthetic && <span className="relative z-10 shrink-0 rounded bg-foreground/[0.06] px-1 text-[10px] text-muted-foreground" title={SAY().notOpenedTip}>{SAY().notOpened}</span>}
             {r.kind !== "project" && <span className="relative z-10 shrink-0"><KindBadge kind={r.kind} repo={r.repo} /></span>}
           </span>
           <span className="truncate font-mono text-[11px] text-muted-foreground" title={r.path_display}>{r.parent}</span>
@@ -126,7 +132,7 @@ export const ProjectCard = memo(function ProjectCard({ card, insight, now, total
 /** Placeholder card while projects load. */
 export function ProjectCardSkeleton() {
   return (
-    <div aria-hidden className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <div aria-hidden className="flex flex-col gap-3 rounded-lg bg-card p-4">
       <div className="h-4 w-2/5 animate-pulse rounded-sm bg-muted" />
       <div className="h-3 w-3/5 animate-pulse rounded-sm bg-muted" />
       <div className="h-9 w-full animate-pulse rounded-sm bg-muted/70" />

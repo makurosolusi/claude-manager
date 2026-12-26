@@ -13,6 +13,7 @@ import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { PEOPLE_SAY } from "@/lib/inbox.words.ts";
 import {
   acceptDevice, cancelInvite, contactLine, fetchPeers, fetchThreads, groupContacts, mainManager, makeInvite, managerName, phoneHint, presenceText, refreshDirectories, setBlocked, splitInvites, unlinkDevice,
@@ -63,7 +64,7 @@ export interface PeopleListProps {
 const Group = ({ title, children }: { title: string; children: ReactNode }) => (
   <section aria-label={title} className="flex flex-col gap-1">
     <h3 className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">{title}</h3>
-    <ul className="flex flex-col divide-y rounded-lg border">{children}</ul>
+    <ul className="flex flex-col gap-1 rounded-lg bg-card">{children}</ul>
   </section>
 );
 
@@ -105,7 +106,7 @@ function Person({ face, name, line, note, managers, children }: { face: ReactNod
   );
 }
 
-const NOTE = "rounded-md border bg-muted/40 px-3 py-2 text-sm text-muted-foreground";
+const NOTE = "rounded-md bg-muted/40 px-3 py-2 text-sm text-muted-foreground";
 
 /** The panel's list. A plain view: every change is a callback. */
 export function PeopleList({ data, threads, now, manageHint, links, onWrite, onDetails, onAccept, onDecline, onUnblock, onCancelInvite, onConnect }: PeopleListProps) {
@@ -171,8 +172,8 @@ interface PanelProps {
 export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps) {
   const [code, setCode] = useState(join?.trim() ?? "");
   const [view, setView] = useState<AddKind | null>(join !== undefined ? "join" : add ? "friend" : null);
-  const [data, setData] = useState<PeersOverview | null>(null);
-  const [threads, setThreads] = useState<PeerThread[]>([]);
+  const { data = null, hold: holdData } = useHeld<PeersOverview>("page:inbox.peers");
+  const { data: threads = [], hold: holdThreads } = useHeld<PeerThread[]>("page:inbox.threads");
   const [selected, setSelected] = useState<string | null>(null);
   const [made, setMade] = useState<MadeInvite | null>(null);
   const [links, setLinks] = useState<ReadonlyMap<number, string>>(new Map());
@@ -192,13 +193,12 @@ export function InboxPeople({ onClose, onWrite, join, add, onUsed }: PanelProps)
   const load = useCallback(async () => {
     try {
       const [overview, list] = await Promise.all([fetchPeers(), fetchThreads()]);
-      setData(overview);
-      setThreads(list.threads);
+      holdData(overview), holdThreads(list.threads);
       setError(null);
     } catch (e) {
       failed(PEOPLE_SAY().load, e);
     }
-  }, [failed]);
+  }, [failed, holdData, holdThreads]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => startVisiblePoll(load, view ? CONNECT_POLL_MS : PEOPLE_POLL_MS), [load, view]);
   useEffect(() => onPeerDirectory(() => void load()), [load]);

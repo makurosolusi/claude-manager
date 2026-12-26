@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { History, LoaderCircle, Terminal, TriangleAlert, Undo2 } from "lucide-react";
 import type { ChangeEntry, ChangedFile } from "../../host/shadow.types.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -77,7 +78,7 @@ const COMMAND = /(xcode-select --install)/;
 function GitMissing({ guidance }: { guidance: string }) {
   const t = SAY();
   return (
-    <div role="status" className="m-3 flex flex-col gap-2 rounded-xl border border-tone-warning-border bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
+    <div role="status" className="m-3 flex flex-col gap-2 rounded-xl bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
       <p className="flex items-center gap-2 font-medium"><Terminal aria-hidden className="size-4" />{t.gitTitle}</p>
       <p>{guidance.split(COMMAND).map((part, i) => (i % 2 ? <code key={i} className="rounded bg-background/60 px-1.5 py-0.5 font-mono text-xs">{part}</code> : part))}</p>
       <p className="text-xs">{t.gitKeeps}</p>
@@ -90,7 +91,7 @@ function FileRow({ f, disabled, busy, onView, onUndo }: { f: ChangedFile; disabl
   const dir = parentOf(f.path);
   const t = SAY();
   return (
-    <li className="group/file flex items-center gap-1 border-t pr-1.5 first:border-t-0 hover:bg-accent/50">
+    <li className="group/file flex items-center gap-1 pr-1.5 hover:bg-accent/50">
       <button type="button" onClick={onView} aria-label={t.viewIn(f.path)} title={f.path}
         className="flex h-8 min-w-0 flex-1 items-center gap-2 pl-3 text-left text-[13px] focus-ring-inset max-sm:h-11">
         <FileIcon name={baseName(f.path)} />
@@ -116,11 +117,11 @@ function EntryCard({ e, part, focused, undo, onView }: { e: ChangeEntry; /** Its
   // One of several entries of a reply: its Undo reaches this entry only, so it never says "reply".
   const undoLabel = part && e.kind === "turn" ? t.undoPart : undoAllLabel(e.kind);
   return (
-    <section id={`change-${e.id}`} aria-label={t.section(t.kind[e.kind], fmtRelative(e.at, Date.now()))} className={`overflow-hidden rounded-[10px] border bg-card ${focused ? "ring-2 ring-ring" : ""}`}>
+    <section id={`change-${e.id}`} aria-label={t.section(t.kind[e.kind], fmtRelative(e.at, Date.now()))} className={`overflow-hidden rounded-[10px] bg-card ${focused ? "ring-2 ring-ring" : ""}`}>
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pr-1.5 pl-3">
         <h3 className="flex min-w-0 flex-1 flex-col text-[13px] font-medium">
           <span className="truncate">{open && e.kind === "manual" ? t.saving : (e.label ?? t.kind[e.kind])}</span>
-          <span className="text-xs font-normal text-muted-foreground">{fmtRelative(e.at, Date.now())}{stats && <> · {stats}</>}</span>
+          <span className="text-xs font-normal text-muted-foreground"><RelativeTime iso={e.at} clock />{stats && <> · {stats}</>}</span>
         </h3>
         {!open && !untracked && e.files.length > 0 && (
           <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11" disabled={undo.busy !== null} onClick={() => undo.ask(e, undefined, undoLabel)}>
@@ -159,7 +160,7 @@ export function ChangesTab({ root, state, focusEntry, onToast }: { root: string;
   const { list, error } = state;
   const t = SAY();
   if (error) return <Notice icon="warn" title={t.cantShow} body={error} action={<Button size="sm" variant="outline" onClick={state.reload}>{t.retry}</Button>} />;
-  if (!list) return <div className="flex flex-col gap-3 p-3">{[0, 1, 2].map((i) => <Skeleton key={i} label={t.loading} rows={3} className="rounded-[10px] border" />)}</div>;
+  if (!list) return <div className="flex flex-col gap-3 p-3">{[0, 1, 2].map((i) => <Skeleton key={i} label={t.loading} rows={3} className="rounded-[10px] bg-card" />)}</div>;
   if (!list.available) return <GitMissing guidance={list.guidance} />;
   if (list.entries.length === 0) return <Notice icon="history" title={t.noneTitle} body={t.noneBody} />;
   const fileCount = new Set(list.entries.flatMap((e) => e.files.map((f) => f.path))).size;
@@ -168,7 +169,7 @@ export function ChangesTab({ root, state, focusEntry, onToast }: { root: string;
       <p className="sticky top-0 z-10 border-b bg-background/95 px-3 py-2 text-xs text-muted-foreground backdrop-blur">
         {t.totals(list.entries.length, fileCount, !!list.next)}
       </p>
-      {undo.message && <p role={undo.message.ok ? "status" : "alert"} className={`m-3 mb-0 rounded-lg border px-3 py-2 text-[13px] ${undo.message.ok ? "border-border bg-muted text-muted-foreground" : "border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg"}`}>{undo.message.text}</p>}
+      {undo.message && <p role={undo.message.ok ? "status" : "alert"} className={`m-3 mb-0 rounded-lg px-3 py-2 text-[13px] ${undo.message.ok ? "bg-muted text-muted-foreground" : "bg-tone-danger-bg text-tone-danger-fg"}`}>{undo.message.text}</p>}
       <div className="flex flex-col gap-2 p-3">
         {groupByReply(list.entries).map((g) => (
           <div key={g.key} className="flex flex-col gap-2">

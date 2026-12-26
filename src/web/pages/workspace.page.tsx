@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentProps } from "react";
 import { CircleAlert, FolderOpen, FolderPlus } from "lucide-react";
+import { useKeyEffect } from "@/lib/key.effect.use.ts";
 import { ActiveChat } from "@/components/workspace.active.tsx";
 import { LazyChatDetails } from "@/components/workspace.chat.details.lazy.ts";
 import { handOver } from "@/components/workspace.next.chat.tsx";
@@ -29,6 +30,7 @@ import { ManagersApiError, rename, whyOf } from "@/lib/managers.client.ts";
 import { hasNativeBridge, rootForOpened } from "@/lib/native.bridge.ts";
 import { isOpenFolderKey } from "@/lib/workspace.folders.ts";
 import type { PageProps } from "@/lib/page.props.ts";
+import { isPassing } from "@/lib/read.retry.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
 import { mentionToken } from "@/lib/workspace.mention.ts";
 import { usePanelController } from "@/lib/workspace.panel.ts";
@@ -45,7 +47,6 @@ import { settle, workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { RefreshBanner } from "@/components/workspace.refresh.tsx";
 import { chatActionsShown, closeHref, tasksPlace } from "@/lib/tasks.route.ts";
-import { RequestsScreen } from "@/components/requests.screen.tsx";
 import { REQUESTS_NAME, requestsShown } from "@/components/requests.toggle.tsx";
 import { PhoneFirst } from "@/components/workspace.phone.tsx";
 import { usePhoneFirst } from "@/lib/phone.first.ts";
@@ -54,9 +55,11 @@ import { words } from "../../lang/lang.ts";
 
 // Not on screen at first paint: downloaded right after it (lazy.page.tsx).
 const WorkspacePanel = lazyPage("WorkspacePanel", () => import("@/components/workspace.panel.tsx").then((m) => m.WorkspacePanel), { quiet: true });
-const TasksView = lazyPage("TasksView", () => import("@/components/tasks.view.tsx").then((m) => m.TasksView));
+export const TasksView = lazyPage("TasksView", () => import("@/components/tasks.view.tsx").then((m) => m.TasksView));
+export const RequestsScreen = lazyPage("RequestsScreen", () => import("@/components/requests.screen.tsx").then((m) => m.RequestsScreen));
 const OpenFolderDialog = lazyPage("OpenFolderDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.OpenFolderDialog), { quiet: true });
 const NewProjectDialog = lazyPage("NewProjectDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.NewProjectDialog), { quiet: true });
+const TaskOpen = lazyPage("TaskOpen", () => import("@/components/task.window.tsx").then((m) => m.TaskOpen), { quiet: true });
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
 const SAY = words(
@@ -81,7 +84,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const chat = params.get("chat") ?? undefined;
   const first = usePhoneFirst(usePhone(), chat);
   // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
-  const root = pickRoot(roots, rootId, readLastRoot());
+  const lastRoot = readLastRoot();
+  const root = pickRoot(roots, rootId, lastRoot);
   // Tasks shows beside the chat (`tasks=1`) or instead of it (`view=tasks`); either way `chat` stays, so closing returns to it.
   const place = tasksPlace(params);
   const tasksTab = place === "full";
@@ -93,10 +97,21 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   // A list from memory can show a chat, not say that one is gone: that waits for this visit's read (`fresh`).
   const lastKnown = !!lastChat && recents.live.some((m) => m.id === lastChat && !isCentralRow(m));
+  // Projects from memory can place a bare link when the last used one is among them; without it another project would stand in.
+  const placed = rootsFresh || !!refreshError || (bare && root?.id === lastRoot);
   // A bare link stays loading until it is settled where it lands. Once its new-chat box is shown, a later read moves nothing.
   const landed = useRef(false);
   if (!bare) landed.current = false;
-  const restoring = bare && !landed.current && !!root && ((!rootsFresh && !refreshError) || lastKnown || (!!lastChat && !recents.fresh && !recents.failure));
+  const restoring = bare && !landed.current && !!root && (!placed || lastKnown || (!!lastChat && !recents.fresh && !recents.failure));
+  // A landing made from kept lists is checked by the read: a project or chat that is gone ends where a bare link does.
+  const fromKept = useRef<{ root: string; chat: string } | null>(null);
+  const kept = fromKept.current?.root === rootId && fromKept.current?.chat === chat ? fromKept.current : null;
+  const lost = !!kept && rootsFresh && (!roots?.some((r) => r.id === kept.root) || (recents.fresh && !recents.live.some((m) => m.id === kept.chat)));
+  useEffect(() => {
+    if (!kept) return;
+    if (lost) { rememberChat(kept.root, null); location.replace(workspaceHref(undefined)); }
+    else if (rootsFresh && recents.fresh) fromKept.current = null;
+  }, [kept, lost, rootsFresh, recents.fresh]);
   // Waiting on a read that failed: it is not waited for again.
   const listRead = recents.fresh || !!recents.failure;
   // Central has its own page: a link to its chat goes there, and it is never remembered as a project's chat.
@@ -105,7 +120,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // Until the list is read, a link that jumps to a message waits: the chat would use the jump up before the page changes.
   const toCentral = useCentralRedirect(params, managers) || (params.has("locate") && !listRead);
   // A link that names a chat but no known project (feedback, reminders, notes): the chat's own project, not the last one used.
-  const linkOnly = !!chat && !central && rootsFresh && !!roots && !roots.some((r) => r.id === rootId);
+  const linkOnly = !lost && !!chat && !central && rootsFresh &&!!roots && !roots.some((r) => r.id === rootId);
   const ownRoot = linkOnly ? rootOfChat(roots, [...(recents.all ?? []), ...(recents.terminal ?? []).map((o) => ({ id: terminalChatId(o.sessionId), cwd: o.cwd }))], chat)?.id : undefined;
   // A project the list from memory does not have may be new: a link to it waits for the read, or for its failure.
   const unlisted = !central && !rootsFresh && !roots?.some((r) => r.id === rootId);
@@ -115,16 +130,20 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   // The read succeeded and has no such project: said so, never another project's new chat in its place.
   const absent = !chat && !!rootId && !!root && rootsFresh && !roots!.some((r) => r.id === rootId);
   const here = elsewhere || absent ? undefined : root;
-  const finding = unknownRoot || (elsewhere && !chat) || (linkOnly && (!!ownRoot || !listRead));
+  const finding = lost || unknownRoot ||(elsewhere && !chat) || (linkOnly && (!!ownRoot || !listRead));
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
-    if (!root || !roots || finding || absent || (!rootsFresh && !refreshError)) return;
+    if (!root || !roots || finding || absent || !placed) return;
     if (!bare) { if (rootsFresh) { rememberRoot(root.id); rememberChat(root.id, central ? null : chat ?? null); } return; }
     if (!lastChat) return;
-    if (lastKnown) { if (!landed.current) location.replace(workspaceHref(root.id, lastChat)); }
+    if (lastKnown) {
+      if (landed.current) return;
+      fromKept.current = rootsFresh && recents.fresh ? null : { root: root.id, chat: lastChat };
+      location.replace(workspaceHref(root.id, lastChat));
+    }
     // A chat that was deleted since is forgotten instead of opened, and so is Central's.
     else if (recents.fresh && rootsFresh) rememberChat(root.id, null);
-  }, [root?.id, roots, rootsFresh, refreshError, bare, chat, central, lastChat, lastKnown, recents.fresh, finding, absent]);
+  }, [root?.id, roots, rootsFresh, placed, bare, chat, central, lastChat, lastKnown, recents.fresh, finding, absent]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
@@ -134,8 +153,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const [mention, setMention] = useQuoteInsert();
   usePanelLink(ctl, root?.id, params);
   // Who answers a new chat: the link's `agent`, the owner's pick for this project, its default team, else Manager (never plain by fallback).
-  const { agent, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
-  const { auth, signIn, setSignIn, openSignIn } = useSignIn(readOnly);
+  const { agent, waits: agentWaits, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
+  const { auth, signIn, setSignIn, openSignIn, gate } = useSignIn(readOnly);
   // Open folder… / New project…: web dialogs; in the macOS app Open folder… is the native panel (its menu owns ⌘O).
   const [folder, setFolder] = useState<FolderDialogKind | null>(null);
   const onFolder = readOnly ? undefined : setFolder;
@@ -172,10 +191,10 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const writable = !!live && !readOnly;
   // Header rename/delete: a failure shows above the chat, as the rail shows its own.
   const [headerFailure, setHeaderFailure] = useState<string | null>(null);
-  useEffect(() => setHeaderFailure(null), [chat]);
+  useKeyEffect(() => setHeaderFailure(null), [chat]);
   // Chat details, for the chat it was opened on only.
   const [detailsOf, setDetailsOf] = useState<string | null>(null);
-  useEffect(() => setDetailsOf(null), [chat]);
+  useKeyEffect(() => setDetailsOf(null), [chat]);
   const headerAct = (what: string, run: () => Promise<unknown>, then: () => void) => {
     setHeaderFailure(null);
     run().then(then, (e: unknown) => setHeaderFailure(SAY().couldnt(what, whyOf(e))));
@@ -211,7 +230,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   let body;
   if (error) body = error instanceof ManagersApiError && error.startHost
     ? <HostDownCard cause={error.serverMessage} stoppedByOwner={error.stoppedByOwner} canStart={!readOnly} onStarted={reload} />
-    : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
+    : <ProblemCard readOnly={readOnly} problem={classifyProblem(error.message)} detail={error.message} passing={isPassing(error)} onRetry={reload} onSignIn={openSignIn && (() => openSignIn(reload))} />;
   else if (!roots || restoring || finding || awaitingOpen || toCentral) body = <ConnectingSkeleton />;
   else if (absent) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
@@ -226,7 +245,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   else if (termId) body = <TerminalChat key={termId} sessionId={termId} session={term} />;
   // A link that asks to reopen a chat that is not open (Locate, Locate its chat) continues it as the sidebar does a past chat.
   else if (chat && wantsReopen(params) && recents.fresh && !readOnly && !(recents.all ?? recents.live).some((m) => m.id === chat)) body = <ReopenChat key={chat} chat={chat} root={root?.id} locate={params.get("locate")} />;
-  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} onNext={onNext} />;
+  else if (chat) body = <ActiveChat key={chat} id={chat} filesRev={live ? `${live.workers ?? ""}:${live.outside?.lastTs ?? ""}:${live.lastEventAt ?? ""}` : ""} root={here} divisions={divisions} changes={changes} onOpenChanges={ctl.openChanges} onOpenFile={showPanel ? ctl.openFile : undefined} insert={mention} onBrowse={browse} onSignIn={openSignIn} signInGate={gate} onNext={onNext} />;
   else if (!root) body = (
     <div className="mx-auto flex max-w-[560px] flex-col items-center gap-3 px-4 py-16 text-center">
       <h2 className="text-lg font-medium">{SAY().empty}</h2>
@@ -243,7 +262,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   );
   else {
     landed.current = bare;
-    body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} />;
+    body = <NewChat key={root.id} root={root} agent={agent} agentWaits={agentWaits} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} signInGate={gate} />;
   }
 
   const header = chatHeader(!tasksTab && !requestsTab && !termId && central,
@@ -280,6 +299,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       {folder === "new" && <NewProjectDialog onClose={() => setFolder(null)} />}
       {chat && detailsOf === chat && <LazyChatDetails id={chat} onClose={() => setDetailsOf(null)} onForgot={recents.reload} />}
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
+      <TaskOpen readOnly={readOnly} managers={recents.loaded && !recents.outage ? recents.all ?? recents.live : undefined} />
     </WorkspaceFrame>
   );
 }

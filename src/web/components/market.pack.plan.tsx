@@ -48,8 +48,8 @@ export function PlanBody({ plan, divisionId, onDivisionId, disabled }: Props) {
         <p className="text-xs text-muted-foreground">{SAY().divisionIdHint}</p>
       </div>
       {plan.warnings.map((w) => <p key={w} role="alert" className="text-sm text-tone-warning-fg">{w}</p>)}
-      <ul aria-label={SAY().planAgents} tabIndex={0} className="flex max-h-72 flex-col divide-y overflow-y-auto rounded-lg border">{plan.members.map((m) => <PlanMember key={m.id} m={m} />)}</ul>
-      <details className="rounded-lg border p-3">
+      <ul aria-label={SAY().planAgents} tabIndex={0} className="flex max-h-72 flex-col gap-1 overflow-y-auto rounded-lg bg-foreground/[0.04]">{plan.members.map((m) => <PlanMember key={m.id} m={m} />)}</ul>
+      <details className="rounded-lg bg-foreground/[0.04] p-3">
         <summary className="min-h-6 cursor-pointer font-medium">{SAY().rules}</summary>
         <pre tabIndex={0} aria-label={SAY().rules} className="mt-2 max-h-56 overflow-auto font-sans break-words whitespace-pre-wrap text-muted-foreground">{plan.pack.rules || SAY().noRules}</pre>
       </details>

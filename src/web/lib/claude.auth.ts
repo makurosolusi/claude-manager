@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { AuthView } from "../../claude/claude.auth.types.ts";
 import { call, ManagersApiError } from "./managers.client.ts";
+import { isPassing, useRetry } from "./read.retry.ts";
 
 // Client of /api/claude/auth*: sign-in state and the browser login. The server never returns a credential or the e-mail.
 
@@ -28,18 +29,22 @@ export function signInStep(view: AuthView | null, err?: unknown): SignInStep {
   return "ready";
 }
 
-/** The auth view, polled every LOGIN_POLL_MS while a login waits; `signIn` and `cancel` keep the last request error in `err`. */
+/** The auth view, polled every LOGIN_POLL_MS while a login waits and read again by itself when the server was away; `signIn` and `cancel` keep the last request error in `err`. */
 export function useAuth() {
   const [view, setView] = useState<AuthView | null>(null);
   const [err, setErr] = useState<unknown>(null);
+  const retry = useRetry(() => void run(getAuth));
   const run = useCallback(async (f: () => Promise<AuthView>) => {
+    retry.busy();
     try {
       setView(await f());
       setErr(null);
+      retry.done();
     } catch (e) {
       setErr(e);
+      retry.failed(isPassing(e));
     }
-  }, []);
+  }, [retry]);
   const waiting = view?.login.state === "waiting";
   useEffect(() => void run(getAuth), [run]);
   useEffect(() => {

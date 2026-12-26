@@ -8,6 +8,7 @@ import { NeedGroups } from "../src/web/components/needs.list.tsx";
 import { NeedRowView } from "../src/web/components/needs.row.tsx";
 import { originOf, splitByChat } from "../src/web/lib/need.origin.ts";
 import { needRow } from "../src/web/lib/overview.suggest.ts";
+import { clockAt } from "../src/web/lib/workspace.dock.read.ts";
 
 // Whose an item of "Needs you" is, and the two groups of the card beside a chat (T-1312).
 
@@ -27,7 +28,7 @@ describe("origin", () => {
     const row = needRow(item(1, "m2"), { chats: [], approvals: [], requests: [], taskHref: () => "#/t" });
     const out = renderToStaticMarkup(createElement(NeedRowView, { row, who: "kambing · toko-online", animal: "kambing", now: 0, readOnly: true, actions, requests: [] }));
     expect(out).toMatch(/<span aria-hidden="true"[^>]*><span[^>]*data-animal="kambing"/);
-    expect(out).toContain("kambing · toko-online · just now");
+    expect(out).toContain(`kambing · toko-online · ${clockAt(0)} · just now`);
   });
 });
 

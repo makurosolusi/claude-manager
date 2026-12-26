@@ -4,6 +4,7 @@ import { LIVE_SPEC, levelOf, liveTableOptions, usedPct } from "../src/web/lib/li
 import { bucketOf, folderOf, groupFromUrl, groupToUrl, orderBuckets, orderGroups, PROJECTS_SPEC, projectTableOptions, projectTotals } from "../src/web/lib/projects.table.ts";
 import { parseTableQuery } from "../src/web/lib/table.query.ts";
 import { runClientTable } from "../src/web/lib/table.client.ts";
+import { nothingToList } from "../src/web/pages/live.page.tsx";
 
 const NOW = Date.parse("2026-11-27T12:00:00Z");
 const ago = (min: number) => new Date(NOW - min * 60_000).toISOString();
@@ -18,6 +19,17 @@ const proj = (project: string, cost: number, min: number, over: Partial<ProjectR
 test("usedPct rounds and survives a zero window", () => {
   expect(usedPct({ context_used: 142, context_window: 200 })).toBe(71);
   expect(usedPct({ context_used: 5, context_window: 0 })).toBe(0);
+});
+
+test("the toolbar goes only when there is no session and nothing to clear", () => {
+  const bare = (rows: LiveSession[] | undefined, qs = "", error?: Error) => nothingToList(rows, error, parseTableQuery(new URLSearchParams(qs), LIVE_SPEC));
+  expect(bare([])).toBe(true);
+  expect(bare([], "group=project")).toBe(true);
+  expect(bare([], "q=abc")).toBe(false);
+  expect(bare([], "status=idle")).toBe(false);
+  expect(bare([live("a", 1, 1)])).toBe(false);
+  expect(bare(undefined)).toBe(false); // still loading: the skeleton stays
+  expect(bare([], "", new Error("x"))).toBe(false); // a failed read keeps Retry
 });
 
 test("level maps 70/90 thresholds", () => {

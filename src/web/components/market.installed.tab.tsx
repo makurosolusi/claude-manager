@@ -86,7 +86,7 @@ export function InstalledTab({ items, markets, etag, write, onNotice, onReload }
         <p className="text-sm text-muted-foreground">{SAY().fromMarkets(items.length)}{updates > 0 && ` · ${SAY().updates(updates)}`}{revoked > 0 && ` · ${SAY().revokedCount(revoked)}`}</p>
         {write && <Button variant="outline" disabled={checking} onClick={() => void check()}><RefreshCw aria-hidden className={checking ? "animate-spin" : ""} />{checking ? SAY().checking : SAY().checkUpdates}</Button>}
       </div>
-      <ul aria-label={SAY().hiredList} className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card">
+      <ul aria-label={SAY().hiredList} className="flex flex-col gap-1 overflow-hidden rounded-xl bg-card">
         {items.map((i) => <Row key={i.name} item={i} checkedAt={fetchedAt(i.market?.url)} etag={etag} write={write} onNotice={onNotice} onReload={onReload} />)}
       </ul>
     </div>

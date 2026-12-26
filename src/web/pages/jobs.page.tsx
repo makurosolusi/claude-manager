@@ -6,36 +6,38 @@ import { JobsEmpty } from "@/components/job.empty.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { jobColumns, type JobAction } from "@/components/job.row.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
+import { useJobUndo } from "@/components/job.undo.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
-import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { VerdictLine } from "@/components/verdict.line.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
-import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
-import { fetchJobs, jobAction, JOBS_PATH, type JobView } from "@/lib/jobs.client.ts";
+import { jobOrder, jobsVerdict } from "@/lib/job.sentence.ts";
+import { fetchJobs, jobAction, JOBS_PATH, jobTitle, type JobView } from "@/lib/jobs.client.ts";
+import { useNow } from "@/lib/now.ts";
 import type { JobListResponse } from "../../server/jobs.types.ts";
 
 const SAY = words(
   {
     none: "No jobs. Schedule an agent here, or from its page, and it runs on its own within the limits you set.",
     title: "Scheduled jobs", what: "Agents that run on a schedule or in a loop, each run on its own, within the limits you set.", newJob: "New job",
-    count: (n: number, more: boolean) => `${plural(n, "job")}${more ? ", more available" : ""}`, loading: "Loading…", loadMore: "Load more", del: "Delete", delTitle: "Delete this job?",
-    delBody: (agent: string, id: string) => `The ${agent} job ${id} stops and leaves the list. Its run history stays.`,
-    couldnt: (what: "run" | "pause" | "resume" | "extend" | "more" | "load" | "delete", why: string, id: string) =>
-      couldnt({ run: `start job ${id} now`, pause: "pause the job", resume: "resume the job", extend: "extend the job", more: "load more jobs", load: "load jobs", delete: "delete the job" }[what], why),
+    loading: "Loading…", loadMore: "Load more", del: "Delete", delTitle: "Delete this job?",
+    delBody: (name: string) => `The ${name} job stops and leaves the list. Its run history stays.`,
+    couldnt: (what: "run" | "pause" | "resume" | "extend" | "more" | "load" | "delete", why: string, name: string) =>
+      couldnt({ run: `start the ${name} job now`, pause: "pause the job", resume: "resume the job", extend: "extend the job", more: "load more jobs", load: "load jobs", delete: "delete the job" }[what], why),
   },
   {
     none: "Belum ada tugas terjadwal. Jadwalkan agent di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
     title: "Scheduled jobs", what: "Agent yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
-    count: (n, more) => `${fmtInt(n)} tugas terjadwal${more ? ", masih ada lagi" : ""}`, loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
-    delBody: (agent, id) => `Tugas terjadwal ${id}${agent ? ` (${agent})` : ""} berhenti dan hilang dari list. Riwayat jalannya tetap ada.`,
-    couldnt: (what, why, id) =>
-      COULDNT("id")({ run: `menjalankan tugas terjadwal ${id} sekarang`, pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", more: "memuat tugas terjadwal lainnya", load: "memuat tugas terjadwal", delete: "menghapus tugas terjadwal" }[what], why),
+    loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
+    delBody: (name) => `Tugas terjadwal ${name} berhenti dan hilang dari list. Riwayat jalannya tetap ada.`,
+    couldnt: (what, why, name) =>
+      COULDNT("id")({ run: `menjalankan tugas terjadwal ${name} sekarang`,pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", more: "memuat tugas terjadwal lainnya", load: "memuat tugas terjadwal", delete: "menghapus tugas terjadwal" }[what], why),
   },
 );
 export const noJobs = (): string => SAY().none;
@@ -74,15 +76,17 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   }, [highlight]);
 
   const refresh = () => setVersion((n) => n + 1);
+  const undo = useJobUndo(refresh);
+  const now = useNow();
   const t = SAY();
-  const run = async (what: Parameters<typeof t.couldnt>[0], fn: () => Promise<unknown>, reload = true, id = "") => {
+  const run = async (what: Parameters<typeof t.couldnt>[0], fn: () => Promise<unknown>, reload = true, name = "") => {
     setBusy(true);
     setProblem(null);
     try {
       await fn();
       if (reload) refresh();
     } catch (e) {
-      setProblem(SAY().couldnt(what, e instanceof Error ? e.message : String(e), id));
+      setProblem(SAY().couldnt(what, e instanceof Error ? e.message : String(e), name));
     } finally {
       setBusy(false);
     }
@@ -90,8 +94,11 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const onAct = (a: JobAction, j: JobView) => {
     if (a === "delete") setDeleting(j);
     else if (a === "edit") setSheet({ editing: j });
-    else if (a === "run") void run("run", async () => setDone(doneOfRun(await jobAction("run", j.id))), true, j.id);
-    else void run(a, () => jobAction(a, j.id));
+    else if (a === "run") void run("run", async () => setDone(doneOfRun(await jobAction("run", j.id))), true, jobTitle(j));
+    else void run(a, async () => {
+      await jobAction(a, j.id);
+      if (a === "pause" || a === "resume") undo.answer(a, j);
+    });
   };
   const loadMore = () => run("more", async () => {
     const page = await fetchJobs(next);
@@ -108,20 +115,21 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title={t.title} description={t.what}
+      <PageHeader icon={NAV_ICON.jobs} title={t.title} description={rows?.length ? <VerdictLine {...jobsVerdict(rows, next !== undefined, now)} /> : t.what}
         actions={canWrite && !empty && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />{t.newJob}</Button>} />
       {empty ? <JobsEmpty canWrite={canWrite} onStart={(initial) => setSheet({ initial })} /> : (
-        <Panel title={t.title}>
-          <p className="text-sm text-muted-foreground tabular-nums">{rows ? t.count(rows.length, next !== undefined) : t.loading}</p>
-          <DataTable label={t.title} rows={rows} columns={jobColumns(canWrite, onAct, highlight)} rowKey={(j) => j.id} rowHref={(j) => hashHref(`/jobs/${j.id}`)} loading={loading && !data}
+        // One named column: a header row would only repeat the page title, so it is left to screen readers.
+        <div className="flex flex-col gap-3 [&_thead]:sr-only">
+          <DataTable label={t.title} rows={rows && jobOrder(rows)} columns={jobColumns(canWrite, onAct, highlight, busy)} rowKey={(j) => j.id} loading={loading && !data}
             error={error && !data ? new Error(t.couldnt("load", error.message, "")) : undefined} onRetry={refresh} empty={noJobs()} />
           {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
           {data && next !== undefined && <div><Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void loadMore()}>{busy ? t.loading : t.loadMore}</Button></div>}
-        </Panel>
+        </div>
       )}
       <JobSheet open={sheet !== null} initial={sheet?.initial} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />
       <JobToast done={done} onClose={closeToast} />
-      <ConfirmDialog open={deleting !== null} title={t.delTitle} destructive busy={busy} confirmLabel={t.del} body={t.delBody(deleting?.agent ?? "", deleting?.id ?? "")}
+      {undo.toast}
+      <ConfirmDialog open={deleting !== null} title={t.delTitle} destructive busy={busy} confirmLabel={t.del} body={t.delBody(deleting ? jobTitle(deleting) : "")}
         onConfirm={() => void run("delete",() => jobAction("delete", deleting!.id)).then(() => setDeleting(null))} onCancel={() => setDeleting(null)} />
     </div>
   );

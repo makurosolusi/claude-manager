@@ -38,7 +38,7 @@ describe("Global tab", () => {
     const html = render(state({ view: { items, candidates: [], etag: "e", budget: BUDGET } }));
     expect(html).toContain("Global 620/1000 · Project 1400/1600 · 2 in the archive");
     expect(html).toContain("Unpin note");
-    expect(html).toContain("Manager abcdef12");
+    expect(html).not.toContain("abcdef12");
     expect(html).toContain("Move to this project only");
     expect(render(state({ view: { items, candidates: [], etag: "e" } }), false, null)).not.toContain("Move to this project only");
     expect(budgetLine({ ...BUDGET, project: { ...BUDGET.project, archived: 0 } })).toBe("Global 620/1000 · Project 1400/1600");

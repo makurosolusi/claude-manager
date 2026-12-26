@@ -4,6 +4,7 @@ import type { ProjectRow } from "../../server/dashboard.types.ts";
 import { Field } from "@/components/managers.dialog.tsx";
 import { FIELDS_SAY } from "@/components/managers.new.words.ts";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { useApi } from "@/lib/api.client.ts";
 
 export const OTHER = "__other__";
@@ -20,9 +21,9 @@ function AgentPicker({ value, onChange }: { value: string; onChange: (agent: str
   const { data } = useApi<AgentsResponse>("/api/agents");
   const names = new Set([DEFAULT_AGENT, value, ...(data?.items ?? []).filter((a) => a.status === "enabled").map((a) => a.name)]);
   return (
-    <select value={value} onChange={(e) => onChange(e.target.value)} className={`h-11 sm:h-9 ${CONTROL}`}>
+    <Select label={FIELDS_SAY().agent} value={value} onChange={(e) => onChange(e.target.value)} className="w-full">
       {[...names].map((n) => <option key={n} value={n}>{n}</option>)}
-    </select>
+    </Select>
   );
 }
 
@@ -32,10 +33,10 @@ export function NewManagerFields({ values, projects, onChange, division }: { val
   return (
     <>
       <Field label={t.project}>
-        <select autoFocus value={values.choice} onChange={(e) => onChange({ choice: e.target.value })} className={`h-11 sm:h-9 ${CONTROL}`}>
+        <Select label={t.project} autoFocus value={values.choice} onChange={(e) => onChange({ choice: e.target.value })} className="w-full">
           {projects.map((p) => <option key={p.project} value={p.project}>{p.path_display}</option>)}
           <option value={OTHER}>{t.otherFolder}</option>
-        </select>
+        </Select>
       </Field>
       {values.choice === OTHER && (
         <Field label={t.folder} hint={t.folderHint}>

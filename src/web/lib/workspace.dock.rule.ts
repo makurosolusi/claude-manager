@@ -11,6 +11,8 @@ export interface DockFacts {
   still?: boolean;
   /** Nothing was read yet. */
   loading?: boolean;
+  /** Not read on this visit yet: what it says is from before, or nothing. */
+  unread?: boolean;
   /** The last read failed; the card keeps what it had. */
   fail?: ReadFail | null;
   /** When it was last read (ms). */
@@ -24,6 +26,31 @@ export type DockPlace = "card" | "line" | "none";
 export function placeOf(f: DockFacts, stays: boolean): DockPlace {
   if (f.content || (f.fail && !f.fail.offline)) return "card";
   return stays ? "line" : "none";
+}
+
+/** A card with news is a full-width block, open; every other one is a tile: a title and one live fact. */
+export type Weight = "block" | "tile";
+const BLOCKS: readonly DockCardId[] = ["video", "needs", "since", "now", "work", "requests"];
+
+/**
+ * The video is `still` (it never ends the quiet) and yet a block: he asked for it and watches it. A card that was a block (`was`) stays
+ * one until it is read: only a fresh read may fold it.
+ */
+export const weightOf = (id: DockCardId, f: DockFacts, was = false): Weight =>
+  (BLOCKS.includes(id) && ((f.unread && was) || (f.content && (!f.still || id === "video"))) ? "block" : "tile");
+
+/** Which cards of a two-column grid take a whole row: the wide ones (blocks, opened tiles) and a tile left alone in its row. */
+export function spans(cards: readonly { id: DockCardId; wide: boolean }[]): Set<DockCardId> {
+  const full = new Set<DockCardId>();
+  let alone: DockCardId | null = null;
+  for (const c of cards) {
+    if (!c.wide) { alone = alone ? null : c.id; continue; }
+    if (alone) full.add(alone);
+    alone = null;
+    full.add(c.id);
+  }
+  if (alone) full.add(alone);
+  return full;
 }
 
 /** What a ticked card does now: a whole card, joining when he looks away, or a line with nothing to say. */

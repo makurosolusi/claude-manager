@@ -3,7 +3,7 @@ import { stoppedExit } from "../host/drive.rules.ts";
 import type { ExitReason, ManagerRecord, ManagerStatus, TurnError } from "../host/host.types.ts";
 import type { ManagerRow } from "../server/managers.types.ts";
 import { isOpen, type TaskListItem, type TaskStatus } from "../tasks/tasks.types.ts";
-import { calmError } from "../web/lib/managers.status.ts";
+import { calmError, errorPassed } from "../web/lib/managers.status.ts";
 import type { StepState } from "./board.types.ts";
 
 // The one source of "what is it doing": a state plus a reason for a chat, a request, a step and a project, used by the host and
@@ -18,7 +18,7 @@ export type WorkReason =
   | "not-started" | "ready" | "finished"; // next, idle, done
 
 /** `since` = when that state began, null when the facts do not say; `workers` = runs going now; `asks` = open filed questions, also while working. */
-export interface WorkView { state: WorkState; reason: WorkReason; since: number | null; workers: number; asks: number; detail?: string }
+export interface WorkView { state: WorkState; reason: WorkReason; since: number | null; workers: number; asks: number; detail?: string; /** When it starts again by itself (ISO); only on paused/resuming. */ until?: string }
 
 export interface ChatFacts {
   status: ManagerStatus;
@@ -26,6 +26,8 @@ export interface ChatFacts {
   resumeAt?: string;
   lastTurnOk?: boolean;
   lastError?: TurnError;
+  /** `conn.at`: when its child was last started, which ends an earlier failure (`errorPassed`). */
+  conn?: ManagerRecord["conn"];
   turnOpen: boolean;
   workers: number;
   shells: number;
@@ -62,9 +64,9 @@ const time = (iso: string | null | undefined): number | null => {
 /** Ended by a crash, or cut mid-work. A budget cut is also marked `interrupted`, but it is the budget's pause. */
 const crashed = (exit: ChatFacts["exit"]): boolean => !!exit && (CRASHES.has(exit.reason) || (exit.problem === "interrupted" && exit.reason !== "budget"));
 
-/** A turn that failed by itself. A cut turn (`interrupted`) and a chat parked with no usable connection are told by their exit. */
+/** A turn that failed by itself and still stands. A cut turn (`interrupted`) and a chat parked with no usable connection are told by their exit. */
 const turnFailed = (f: ChatFacts): boolean =>
-  f.lastTurnOk === false && f.exit?.reason !== "connection" && f.lastError?.class !== "interrupted" && !(f.lastError && calmError(f.lastError));
+  f.lastTurnOk === false && f.exit?.reason !== "connection" && f.lastError?.class !== "interrupted" && !(f.lastError && calmError(f.lastError)) && !errorPassed(f);
 
 /** The state of one chat; the first match wins, in the order of the design's table. `now` only tells whether `resumeAt` is ahead. */
 export function chatState(f: ChatFacts, now: number = Date.now()): WorkView {
@@ -77,7 +79,7 @@ export function chatState(f: ChatFacts, now: number = Date.now()): WorkView {
     const oldest = f.approvals.reduce((a, b) => (b.at < a.at ? b : a));
     return view("waiting", oldest.kind === "question" ? "question" : "approval", oldest.at);
   }
-  if (crashed(f.exit)) return (time(f.resumeAt) ?? 0) > now ? exited("paused", "resuming") : exited("failed", "crash");
+  if (crashed(f.exit)) return (time(f.resumeAt) ?? 0) > now ? { ...exited("paused", "resuming"), until: f.resumeAt } : exited("failed", "crash");
   if (f.lastError?.retrying) return view("working", "switching", time(f.lastError.at));
   if (f.turnOpen || f.status === "starting") return view("working", "turn", null);
   if (f.workers > 0) return view("working", "workers", null);
@@ -162,7 +164,7 @@ export const factsOfRow = (m: ManagerRow): ChatFacts => {
   const owner = m.waitingOn?.kind === "owner" ? m.waitingOn : null;
   const asking = !!owner || m.status === "needs_you" || m.outside?.status === "waiting";
   return {
-    status: m.status, exit: m.exit, resumeAt: m.resumeAt, lastTurnOk: m.lastTurnOk, lastError: m.lastError,
+    status: m.status, exit: m.exit, resumeAt: m.resumeAt, lastTurnOk: m.lastTurnOk, lastError: m.lastError, conn: m.conn,
     turnOpen: m.status === "working" || m.outside?.status === "busy",
     workers: m.workers ?? m.outside?.workers ?? (m.waitingOn?.kind === "workers" ? m.waitingOn.workers.length : 0),
     shells: 0, budgetPaused: budgetHolds(m.exit), ownerStopped: stoppedExit(m) || m.ownerStopHeld === true,

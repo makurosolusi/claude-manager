@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import { RotateCcw } from "lucide-react";
-import { SELECT } from "@/components/budget.panel.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { Switch } from "@/components/ui/switch.tsx";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { LanguagePicker } from "@/components/language.picker.tsx";
@@ -75,7 +75,7 @@ export function SettingGroup({ title, children }: { title?: string; children: Re
   return (
     <section className="flex flex-col gap-2">
       {title && <h2 className="px-1 text-[13px] font-medium text-muted-foreground">{title}</h2>}
-      <div className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">{children}</div>
+      <div className="flex flex-col gap-1 overflow-hidden rounded-lg bg-card">{children}</div>
     </section>
   );
 }
@@ -83,7 +83,7 @@ export function SettingGroup({ title, children }: { title?: string; children: Re
 /** Rare settings of a section, collapsed. A link to a row inside opens it (see useFocusEntry). */
 export function AdvancedFold({ children }: { children: ReactNode }) {
   return (
-    <Fold title={SAY().advanced} className="overflow-hidden rounded-lg border bg-card">{children}</Fold>
+    <Fold title={SAY().advanced} className="overflow-hidden rounded-lg bg-card">{children}</Fold>
   );
 }
 
@@ -152,9 +152,9 @@ export function GenericSettingRow({ entry, row, etag, write, onSaved, lockNoted 
     control = <Switch showState label={entry.label} checked={row.value === true} disabled={locked} busy={busy} onCheckedChange={(value) => void save({ value })} />;
   } else if (row.values) {
     control = (
-      <select aria-label={entry.label} value={String(row.value ?? "")} disabled={off} className={SELECT} onChange={(e) => request({ value: e.target.value })}>
+      <Select label={entry.label} value={String(row.value ?? "")} disabled={off} onChange={(e) => request({ value: e.target.value })}>
         {visibleValues(row.key, row.values, row.value).map((v) => <option key={v} value={v}>{valueLabel(row.key, v)}</option>)}
-      </select>
+      </Select>
     );
   } else {
     const dirty = draft !== draftOf(row);

@@ -28,7 +28,7 @@ export function ReportRow({ item, current }: { item: InboxRow; current: boolean 
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
-            <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={new Date(item.updatedAt).toISOString()} /></span>
+            <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={new Date(item.updatedAt).toISOString()} clock /></span>
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">{project} · {item.kind}</span>
@@ -70,7 +70,7 @@ export function InboxFeedback({ current, chips, listClass, paneClass }: Props) {
           {readerSet && !items && !error && <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().loading}</p>}
           {items && items.length === 0 && <p role="status" className="p-3 text-sm text-muted-foreground">{REPORTS_SAY().none}</p>}
           {items && items.length > 0 && (
-            <ul aria-label={REPORTS_SAY().reports} className="divide-y border-t">
+            <ul aria-label={REPORTS_SAY().reports} className="flex flex-col gap-1">
               {items.map((i) => <ReportRow key={i.id} item={i} current={reportConversation(i.id) === current} />)}
             </ul>
           )}
@@ -82,7 +82,7 @@ export function InboxFeedback({ current, chips, listClass, paneClass }: Props) {
         )}
         <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
           {note && <NoticeBar tone={note.tone} onClose={() => setNote(null)}>{note.text}</NoticeBar>}
-          {picked ? <div className="min-w-0 rounded-lg border [overflow-wrap:anywhere]"><ReportPlace item={picked} /><ul><ReportDetail key={picked.id} item={picked} busy={busyId === picked.id} onAct={act} onAsked={refresh} /></ul></div>
+          {picked ? <div className="min-w-0 rounded-lg bg-card [overflow-wrap:anywhere]"><ReportPlace item={picked} /><ul><ReportDetail key={picked.id} item={picked} busy={busyId === picked.id} onAct={act} onAsked={refresh} /></ul></div>
             : <p role="status" className="m-auto text-sm text-muted-foreground">{current ? REPORTS_SAY().hidden : REPORTS_SAY().choose}</p>}
         </div>
       </section>

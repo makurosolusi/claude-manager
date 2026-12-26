@@ -26,8 +26,9 @@ describe("note authors on the page", () => {
       meta({ id: "id000002", title: "Old" }),
       meta({ id: "id000003", title: "Theirs", createdBy: "manager:abcdef123456" }),
     ] }));
-    expect(out).toContain("Written by manager abcdef12");
-    expect(out).toContain("\nEdited by manager abcdef12");
+    expect(out).toContain("Written by Manager");
+    expect(out).toContain("\nEdited by Manager");
+    expect(out).not.toContain("manager abcdef12");
     expect(out).not.toContain("Unknown");
     expect(out.match(/Written by /g)).toHaveLength(1);
   });
@@ -37,7 +38,7 @@ describe("note authors on the page", () => {
     expect(other).toContain(">You</span>");
     expect(other).not.toContain("(device)");
     expect(renderToStaticMarkup(createElement(NoteAuthorLine, { note: { createdBy: "owner", updatedBy: "device:0a1b Phone", updated: "2026-12-18T11:55:00Z" }, now: NOW }))).not.toContain("edited by");
-    expect(other).toContain("edited by coder of manager abcdef12, 5 min ago");
+    expect(other).toContain("edited by coder of Manager, 5 min ago");
     expect(renderToStaticMarkup(createElement(NoteAuthorLine, { note: { createdBy: "owner", updatedBy: "owner", updated: "2026-12-18T11:55:00Z" }, now: NOW }))).not.toContain("edited by");
     expect(editedByOther({ createdBy: undefined, updatedBy: "owner" })).toBe(true);
     expect(editedByOther({ createdBy: "owner", updatedBy: undefined })).toBe(false);

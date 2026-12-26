@@ -25,6 +25,6 @@ describe("opus needs a reason", () => {
   test("lets a real reason, another model and the other roles through", () => {
     expect(call({ subagent_type: "coder", model: "opus", prompt: "Fix it.\nWhy opus: a race across three processes" })).toBeNull();
     for (const model of [undefined, "sonnet", "haiku"]) expect(call({ subagent_type: "coder", model, prompt: "x" })).toBeNull();
-    for (const subagent_type of ["architect", "reviewer", "my-agent"]) expect(call({ subagent_type, model: "opus", prompt: "x" })).toBeNull();
+    for (const subagent_type of ["architect", "reviewer", "critic", "my-agent"]) expect(call({ subagent_type, model: "opus", prompt: "x" })).toBeNull();
   });
 });

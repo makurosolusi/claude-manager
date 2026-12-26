@@ -37,10 +37,11 @@ describe("Protection card", () => {
     expect(out.match(/<label class="flex min-h-11/g)).toHaveLength(3);
     expect(out).not.toMatch(/disabled=""|<button/);
   });
-  test("read-only and a source run can't change it; only the source run says why", () => {
-    expect(card({}, false).match(/disabled=""/g)).toHaveLength(3);
-    expect(card({}, false)).not.toContain("installed binary");
-    expect(card({ can_apply: false })).toContain("Needs the installed binary");
+  test("read-only and a source run can't change it, and neither shows a command", () => {
+    for (const out of [card({}, false), card({ can_apply: false })]) {
+      expect(out.match(/disabled=""/g)).toHaveLength(3);
+      expect(out).not.toContain("claude-manager");
+    }
   });
   test("Undo shows while it may, and not after it was used", () => {
     const undo = (canUndo: boolean) => html(createElement(UndoNotice, { text: modeSaved("ask", false), canUndo, busy: false, onUndo: noop, onClose: noop }));

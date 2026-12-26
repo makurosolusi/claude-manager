@@ -60,9 +60,9 @@ test("run job lists matching non-telegram jobs; send now lists telegram jobs", a
   const jobs = [job("j1", "schedule", "nightly report"), job("j2", "telegram", "good morning"), job("j3", "schedule", "old", "done")];
   expect(verbItems("run job night", ctx({ jobs })).map((i) => i.id)).toEqual(["verb:job:j1"]);
   expect(verbItems("run job", ctx({ jobs })).map((i) => i.id)).toEqual(["verb:job:j1"]);
+  expect(verbItems("run job", ctx({ jobs }))[0]!.label).toBe("Run now: Cody · nightly report");
   const send = verbItems("send now", ctx({ jobs }));
-  expect(send.map((i) => i.label)).toEqual(["Send now: good morning"]);
-  send[0]!.run!();
+  expect(send.map((i) => i.label)).toEqual(["Send now: good morning"]);  send[0]!.run!();
   await flush();
   expect(calls).toEqual(["run:j2"]);
   expect(toasts[0]).toEqual({ tone: "success", text: "Job j2 started" });

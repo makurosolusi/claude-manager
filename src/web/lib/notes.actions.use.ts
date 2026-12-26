@@ -122,7 +122,7 @@ export function useNoteActions({ open, cwd, chat, onTrashed }: Opts) {
       return { tone: "success", text: SAY().promoted(kind, r.path), href: hashHref("/workspace", { view: "tasks", task: String(r.task.id), root: cwd }), linkText: SAY().open(taskRef(r.task.id)) };
     }),
     pin: () => run(async () => {
-      if (!open.note) return null;
+      if (!open.note || (open.unread && !(await saved()))) return null; // from the list: wait for the note's read
       open.edit({ pinned: !open.note.pinned });
       return (await open.flush()) ? null : { tone: "danger", text: SAY().pinFailed };
     }),

@@ -7,6 +7,8 @@ export interface AuthView {
   /** `authMethod` from `claude auth status` (e.g. "claude.ai"); null when not signed in. */
   method: string | null;
   checkedAt: string;
+  /** Set on `signed-out` when a message may still be answered (locked ssh keychain, or a token connection is listed). */
+  mayAnswer?: true;
   login: { state: LoginState; url: string | null; reason?: "timeout" | "exited" };
 }
 

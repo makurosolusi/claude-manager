@@ -1,7 +1,5 @@
 import type { BrowserDeps } from "../browser/browser.deps.ts";
 import { realDeps } from "../browser/browser.deps.ts";
-import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
-import { listProfiles, removeProfile } from "../browser/browser.profiles.ts";
 import { finishSession } from "../browser/browser.owner.ts";
 import { sessionCap } from "../browser/browser.session.ts";
 import type { Anomaly, SessionSignals } from "../browser/browser.signals.ts";
@@ -14,6 +12,7 @@ import type { Caller } from "../control/control.caller.ts";
 import { callerOfRequest, hostOf } from "./access.guard.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { openRoute } from "./browser.open.api.ts";
+import { isProfilesWrite, PROFILES_PATH, profilesResponse, profilesWrite, RECENT_PATH, recentResponse } from "./browser.profiles.api.ts";
 import { isVideoWrite, STATS_BODY_MAX, VIDEO_PATH, videoRead, videoWrite } from "./browser.video.api.ts";
 import { STATS_PATH } from "../web/lib/video.stats.ts";
 import { NAVIGATE_RE, navigateRoute } from "./browser.navigate.api.ts";
@@ -31,7 +30,7 @@ import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute
 
 // The Browser page's REST side (the live view is on the hub socket, browser.broker.ts):
 //   GET    /api/browser/sessions       -> { sessions: BrowserSessionView[], seen: SeenView[], cap: number } (seen: browsers we did not start; cap: most browsers at once on this machine)
-//   GET    /api/browser/profiles       -> { profiles: ProfileInfo[] }
+//   GET    /api/browser/profiles, /recent, DELETE and POST /profiles/... (saved profiles and recent pages: browser.profiles.api.ts)
 //   GET    /api/browser/history[/:id[/thumbs/:name]] -> closed and live sessions with their timeline and thumbnails (browser.history.api.ts)
 //   GET    /api/browser/ledger        -> { rows, total, limit, offset } (one row per agent action; filters agent, profile, session, from, to; browser.ledger.api.ts)
 //   POST   /api/browser/sessions       -> { session } (owner only; { profile, url?, login? }: a headless browser the owner holds, browser.open.api.ts)
@@ -43,14 +42,10 @@ import { isDownloadsRead, readDownloads, UPLOAD_BODY_MAX, UPLOAD_RE, uploadRoute
 //   POST and GET /api/browser/video, POST /api/browser/video/act, /stream, /stream/answer, /stats (owner only: the short-video session, browser.video.api.ts)
 //   DELETE /api/browser/sessions/:id   ->{ closed: id } (owner only; closes that exact session; Done on a login session records lastLoginAt;
 //                                       a b-seen-N id stops a detected browser only under stopSeen's pid checks, else 409)
-//   DELETE /api/browser/profiles/:name -> { removed: name } (owner only; 409 while a session uses it)
 //   GET    /api/browser/sessions/:id/downloads[/:name], POST /api/browser/sessions/:id/upload (owner only; browser.downloads.api.ts)
 
 const SESSIONS_PATH = "/api/browser/sessions";
-const PROFILES_PATH = "/api/browser/profiles";
 const SESSION_RE = /^\/api\/browser\/sessions\/([^/]+)$/;
-const PROFILE_RE = /^\/api\/browser\/profiles\/([^/]+)$/;
-const BAD_PROFILE = "profile: lowercase letters, digits, - and _, up to 32";
 const FORBIDDEN = 403;
 export const BROWSER_AGENT_REFUSED = "Only the owner opens or closes a browser from the dashboard; agents use `claude-manager browser`.";
 const OWNER_PAGE: Caller = { agent: false, id: null, by: "dashboard" };
@@ -104,7 +99,7 @@ let shared: BrowserDeps | undefined;
 /** The browser wiring the API and the broker use; tests replace `deps`. */
 export const browserApiDeps: { deps: () => BrowserDeps } = { deps: () => (shared ??= realDeps()) };
 
-const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || isVideoWrite(p) || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p) || POINT_RE.test(p) || GATE_RE.test(p) || PERMISSION_RE.test(p) || SITE_PERMISSIONS_RE.test(p))) || (method === "DELETE" && (SESSION_RE.test(p) || PROFILE_RE.test(p)));
+const isWrite = (method: string, p: string) => (method === "POST" && (p === SESSIONS_PATH || isVideoWrite(p) || UPLOAD_RE.test(p) || NAVIGATE_RE.test(p) || RECORD_RE.test(p) || POINT_RE.test(p) || GATE_RE.test(p) || PERMISSION_RE.test(p) || SITE_PERMISSIONS_RE.test(p))) || (method === "DELETE" && SESSION_RE.test(p)) || isProfilesWrite(method, p);
 
 function read(url: URL, req?: Request, session?: WriteSession): Response | Promise<Response> {
   const path = trim(url.pathname);
@@ -124,7 +119,8 @@ function read(url: URL, req?: Request, session?: WriteSession): Response | Promi
     return checkRead(req, session) ?? videoRead();
   }
   if (path === SESSIONS_PATH) return Response.json({ sessions: readSessions().map((s) => sessionView(s)), seen: freshSeen().map(seenView), cap: sessionCap(browserApiDeps.deps().totalMem()) });
-  if (path === PROFILES_PATH) return Response.json({ profiles: listProfiles().map((p) => ({ ...p, note: maskPaths(p.note) })) });
+  if (path === PROFILES_PATH) return profilesResponse();
+  if (path === RECENT_PATH) return recentResponse(url);
   return fail(STATUS.notFound, `unknown endpoint ${path}`);
 }
 
@@ -142,18 +138,6 @@ async function close(id: string, caller: Caller): Promise<Response> {
   if (readSeen().some((s) => s.id === id)) return stopDetected(id);
   if (!(await finishSession(id, caller, browserApiDeps.deps()))) return fail(STATUS.notFound, `no browser session ${id}`);
   return Response.json({ closed: id });
-}
-
-async function removeNamed(name: string): Promise<Response> {
-  if (!PROFILE_NAME_RE.test(name)) return fail(STATUS.badRequest, BAD_PROFILE);
-  try {
-    await removeProfile(name);
-  } catch (err) {
-    // removeProfile refuses a profile a live session or clone holds; anything else is a real failure for the caller.
-    if (/in use/.test((err as Error).message)) return fail(STATUS.conflict, (err as Error).message);
-    throw new Error(`remove browser profile ${name}: ${(err as Error).message}`);
-  }
-  return Response.json({ removed: name });
 }
 
 export const browserModule: ApiModule = {
@@ -183,8 +167,7 @@ export const browserModule: ApiModule = {
       if (nav !== undefined) return await navigateRoute(decodeURIComponent(nav), checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));
       if (isVideoWrite(path)) return await videoWrite(path, checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps());
       if (path === SESSIONS_PATH) return await openRoute(checked.body, caller ?? OWNER_PAGE, browserApiDeps.deps(), (s) => sessionView(s));
-      const profile = PROFILE_RE.exec(path)?.[1];
-      if (profile !== undefined) return await removeNamed(decodeURIComponent(profile));
+      if (isProfilesWrite(req.method, path)) return await profilesWrite(path, checked.body);
       return await close(decodeURIComponent(SESSION_RE.exec(path)![1]!), caller ?? OWNER_PAGE);
     } catch (err) {
       return hostErrorResponse(err, `${req.method} ${path}`);

@@ -75,7 +75,7 @@ export function TryListen({ target, name, disabled }: { target: SpeechModel | nu
       {cards.length > 0 && (
         <ul aria-label="What was heard" aria-live="polite" className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {cards.map((c, i) => (
-            <li key={`${i}-${c.line}`} className="flex min-w-0 flex-col gap-1 rounded-md border bg-card px-3 py-2">
+            <li key={`${i}-${c.line}`} className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] px-3 py-2">
               <span className="text-sm [overflow-wrap:anywhere] text-foreground">“{c.h.text}”</span>
               <span className="text-xs [overflow-wrap:anywhere] text-muted-foreground">{c.line}</span>
             </li>

@@ -57,11 +57,26 @@ describe("chatState: the table", () => {
     expect(of(chatState(chat({ status: "exited", exit: exit("crash"), resumeAt: iso(-1) }), NOW))).toEqual(["failed", "crash"]);
   });
 
+  test("a resume ahead carries its time; no other state does", () => {
+    expect(chatState(chat({ status: "exited", exit: exit("crash"), resumeAt: iso(1) }), NOW).until).toBe(iso(1));
+    expect(chatState(chat({ status: "exited", exit: exit("crash"), resumeAt: iso(-1) }), NOW)).not.toHaveProperty("until");
+    expect(chatState(chat({ status: "working", turnOpen: true, resumeAt: iso(1) }), NOW)).not.toHaveProperty("until");
+  });
+
   test("starting is a turn, a shell alone is work, and a calm error is no failure", () => {
     expect(of(chatState(chat({ status: "starting" }), NOW))).toEqual(["working", "turn"]);
     expect(of(chatState(chat({ shells: 1 }), NOW))).toEqual(["working", "shell"]);
     expect(of(chatState(chat({ shells: 1, workers: 1 }), NOW))).toEqual(["working", "workers"]);
     expect(of(chatState(chat({ lastTurnOk: false, lastError: error({ next: "ignore" }) }), NOW))).toEqual(["idle", "ready"]);
+  });
+
+  test("a died child's failure is past once a child is back; an API failure on a live chat stays", () => {
+    const failed = (cls: TurnError["class"], started: number) => of(chatState(chat({ lastTurnOk: false, lastError: error({ class: cls }), conn: { id: null, name: null, fp: null, source: "login", at: iso(started) } }), NOW));
+    expect(failed("exit", -1)).toEqual(["idle", "ready"]);
+    expect(failed("stream", -1)).toEqual(["idle", "ready"]);
+    // Started before the failure and still alive: the answer that broke off stands.
+    expect(failed("stream", -30)).toEqual(["failed", "turn-failed"]);
+    expect(failed("api", -30)).toEqual(["failed", "turn-failed"]);
   });
 
   test("a filed question does not hide running work: working, with asks above 0", () => {

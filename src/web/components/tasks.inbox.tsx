@@ -3,6 +3,7 @@ import { ApiWriteError } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { Z } from "@/lib/layers.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { fileInbox, whyFailed, type FileInboxInput } from "@/lib/tasks.client.ts";
 import { CHANNEL_LABEL, excerpt, inboxAge, suggestTitle, titleProblem } from "@/lib/tasks.inbox.ts";
 import type { InboxSuggestion } from "@/lib/tasks.signals.ts";
@@ -29,15 +30,18 @@ interface RowProps {
   suggest?: InboxSuggestion;
   /** One line on top saying why it needs the owner. */
   reason?: string;
+  /** The row is from before a reload: nothing is filed until it is read again. */
+  stale?: boolean;
 }
 type Mode = "task" | "merge" | null;
 
 /** One unfiled request: its words, then File (editable title), Merge into an open task, or Just a question. */
-export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }: RowProps) {
+export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason, stale = false }: RowProps) {
   const [mode, setMode] = useState<Mode>(null);
   const [title, setTitle] = useState(() => suggestTitle(item.text));
   const [into, setInto] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [sending, setBusy] = useState(false);
+  const busy = sending || stale;
   const [error, setError] = useState<string | null>(null);
   const [repeat, setRepeat] = useState(false);
   const problem = mode === "task" ? titleProblem(title) : null;
@@ -99,10 +103,10 @@ export function InboxRow({ item, now, readOnly, open, onFiled, suggest, reason }
       )}
       {mode === "merge" && (
         <form className="flex min-w-0 flex-wrap gap-2 @2xl:basis-full" onSubmit={(e) => { e.preventDefault(); if (into) void send({ action: "merge", into: Number(into) }); }}>
-          <select aria-label={say.mergeTask} value={into} onChange={(e) => setInto(e.target.value)} className={FIELD}>
+          <Select label={say.mergeTask} className="flex-1" value={into} onChange={(e) => setInto(e.target.value)}>
             <option value="">{say.choose}</option>
             {open.map((t) => <option key={t.id} value={t.id}>{taskRef(t.id)} {t.title}</option>)}
-          </select>
+          </Select>
           <Button type="submit" size="sm" disabled={busy || !into}>{say.doMerge}</Button>
           <Button type="button" size="sm" variant="ghost" onClick={() => { setMode(null); setError(null); }}>{say.cancel}</Button>
         </form>

@@ -36,7 +36,7 @@ export function BackupsDialog({ open, busy, onClose, onRestore }: { open: boolea
         {!error && rows === null && <p role="status" className="mt-2 text-sm text-muted-foreground">{t.loading}</p>}
         {rows?.length === 0 && <p className="mt-2 text-sm text-muted-foreground">{t.noBackups}</p>}
         {rows && rows.length > 0 && (
-          <ul className="mt-2 max-h-[50dvh] divide-y overflow-y-auto rounded-md border text-sm">
+          <ul className="mt-2 flex max-h-[50dvh] flex-col gap-1 overflow-y-auto rounded-md bg-foreground/[0.04] text-sm">
             {rows.map((b) => (
               <li key={b.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <span className="flex min-w-0 flex-1 flex-col">

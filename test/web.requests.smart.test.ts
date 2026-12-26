@@ -20,7 +20,11 @@ describe("still-time", () => {
   });
   test("work under way and held rows stay neutral however old; waiting and checking do not", () => {
     for (const state of ["working", "later", "kept"] as const) expect(tone({ state, ...moved(9 * DAY_MS) })).toBe("neutral");
-    for (const state of ["waiting", "checking", "stuck"] as const) expect(tone({ state, ...moved(9 * DAY_MS) })).toBe("danger");
+    for (const state of ["waiting", "checking", "stuck"] as const) expect(tone({ state, status: "review", ...moved(9 * DAY_MS) })).toBe("danger");
+  });
+  test("steps done but not in review: it runs with the manager, never to check", () => {
+    const theirs = row(1, { state: "checking", status: "in_progress", ...moved(9 * DAY_MS) });
+    expect([sectionOf(theirs, NOW), sentenceOf(theirs, NOW), tone(theirs), mainAction(theirs, NOW)]).toEqual(["running", "reviewing", "neutral", null]);
   });
   test("an older host sends no movedAt: nothing is shown, the order counts it as moved at updatedAt", () => {
     const old = row(1, { movedAt: undefined, updatedAt: NOW - 2 * DAY_MS });

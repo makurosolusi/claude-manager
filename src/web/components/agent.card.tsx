@@ -15,6 +15,7 @@ import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, purposeTex
 import { personaText } from "@/lib/persona.text.ts";
 import { words } from "../../lang/lang.ts";
 import { cn } from "@/lib/cn.ts";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -101,6 +102,8 @@ export interface AgentCardProps extends Omit<MenuProps, "here"> {
   /** Bulk selection; omitted where rows can't be selected. */
   selected?: boolean;
   onSelect?: (on: boolean) => void;
+  /** Something is selected, so every card shows its box. */
+  selecting?: boolean;
   /** The line from `routedText`, when routing changes this agent's model. */
   routed?: string | null;
   /** Name of the pool copy hired from this (external) agent, for the "Hired as" badge. */
@@ -111,7 +114,7 @@ export interface AgentCardProps extends Omit<MenuProps, "here"> {
   live?: LiveBot;
 }
 
-const CHIP = "relative z-10 inline-flex h-7 items-center gap-1 rounded-full border bg-card px-2.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11";
+const CHIP = cn("relative z-10 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11", CHIP_FILL);
 const ICON_BTN = "relative z-10 inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
 
 /** Presence line of a card: live work first ("Working for Max on shop-web"), else Off/Unknown when it can't run, else when it last worked. */
@@ -127,7 +130,7 @@ function StateLine({ row, live }: { row: AgentRow; live?: LiveBot }) {
  * One agent as a bot: face with its activity badge, nickname, role, tagline, what it is doing now and its division chips. Model, cost
  * and permissions live in the peek panel. The name's link covers the card; the checkbox, chips, peek, "⋯" and the action sit above it.
  */
-export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, routed, hiredAs, action, live }: AgentCardProps) {
+export function AgentCard({ row, write, ops, market, compare, divisions, selected, onSelect, selecting, routed, hiredAs, action, live }: AgentCardProps) {
   const [peek, setPeek] = useState(false);
   const persona = personaFor(row.name, row.kind);
   const said = personaText(row.name, persona);
@@ -135,11 +138,13 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
   const off = statusText(row).word === "Off";
   const href = hashHref(`/agents/${encodeURIComponent(row.name)}`);
   const u = row.usage;
+  // The state line already says an agent was not used; the footer then says nothing.
+  const saidUnused = !u.last_ts && statusText(row).word === "Active" && !liveLine(row.name, live);
   const hired = sourceKey(row) === "market" || sourceKey(row) === "plugin";
   const act = live && live.presence !== "offline" ? actOfPresence(live.presence) : undefined;
   return (
     <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined} data-live={live?.presence}
-      className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/50 focus-within:border-ring/60", selected && "border-ring ring-2 ring-ring/30")}>
+      className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl bg-card p-4 transition-colors hover:bg-surface-hover/40 focus-within:ring-2 focus-within:ring-ring/60", selected && "bg-accent ring-2 ring-ring/30")}>
       <header className="relative flex items-start gap-3">
         <span className={cn("relative flex shrink-0 rounded-full bg-muted p-1", off && "opacity-70 grayscale")}>
           <ActFace act={act} size={64}>
@@ -154,13 +159,14 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
           </h3>
           <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             {row.kind === "preset" && said.title && <span>{said.title}</span>}
-            <span className={cn("max-w-full truncate rounded-sm border px-1 text-[11px]", hired && "border-tone-info-border text-tone-info-fg")}>{sourceBadge(row)}</span>
+            <span className={cn("max-w-full truncate rounded-sm bg-foreground/[0.06] px-1 text-[11px]", hired && "bg-tone-info-bg text-tone-info-fg")}>{sourceBadge(row)}</span>
           </p>
           <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? said.tagline : purposeText(row)}</p>
         </div>
         <div className="absolute -top-1 -right-1 flex items-center gap-0.5">
           {onSelect && (
-            <label className="relative z-10 flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11">
+            <label className={cn("relative z-10 flex size-8 cursor-pointer items-center justify-center rounded-md hover:bg-surface-hover max-sm:size-11",
+              !selecting && "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 [@media(hover:none)]:opacity-100")}>
               <input type="checkbox" className="size-4" checked={!!selected} onChange={(e) => onSelect(e.target.checked)} aria-label={t.select(row.name)} />
             </label>
           )}
@@ -177,14 +183,14 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
         <ul aria-label={t.teamsOf(persona.nickname)} className="flex min-w-0 flex-wrap gap-1.5">
           {divisions.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}>{d.name}</a></li>)}
           {write && (
-            <li><button type="button" className={cn(CHIP, "border-dashed text-muted-foreground")} onClick={() => ops.askDivisions([row.name])}>
+            <li><button type="button" className={cn(CHIP, "text-muted-foreground")} onClick={() => ops.askDivisions([row.name])}>
               <Plus aria-hidden className="size-3" />{divisions.length ? t.team : t.addTeam}<span className="sr-only"> {t.forName(row.name)}</span>
             </button></li>
           )}
         </ul>
       )}
-      <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
-        <span>{u.requests ? <>{t.requests(u.requests)} · {t.est} <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> {t.inMonth}</> : t.unusedMonth}</span>
+      <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-3 text-xs text-muted-foreground">
+        <span>{u.requests ? <>{t.requests(u.requests)} · {t.est} <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> {t.inMonth}</> : saidUnused ? null : t.unusedMonth}</span>
         <span className="ml-auto flex items-center gap-1">
           {action && <span className="relative z-10">{action}</span>}
           <button type="button" className={ICON_BTN} aria-label={t.peekAt(persona.nickname)} title={t.peek} onClick={() => setPeek(true)}><PanelRightOpen aria-hidden className="size-4" /></button>

@@ -24,11 +24,12 @@ test("roleColor: neutral, presets, hashed non-preset", () => {
   expect(roleColor("main")).toEqual({ slot: null, ext: null, custom: false });
   expect(roleColor("subagent")).toEqual({ slot: null, ext: null, custom: false });
   expect(roleColor("coder")).toEqual({ slot: 3, ext: null, custom: false });
-  expect(Object.keys(PRESET_SLOTS)).toHaveLength(12);
-  expect(new Set(Object.values(PRESET_SLOTS)).size).toBe(12);
+  expect(Object.keys(PRESET_SLOTS)).toHaveLength(13);
+  expect(new Set(Object.values(PRESET_SLOTS)).size).toBe(13);
   expect(roleColor("tester").slot).toBe(9);
   expect(roleColor("seo")).toEqual({ slot: 11, ext: null, custom: false });
   expect(roleColor("toolsmith")).toEqual({ slot: 12, ext: null, custom: false });
+  expect(roleColor("critic")).toEqual({ slot: 13, ext: null, custom: false });
   const c = roleColor("Explore");
   expect(c.custom).toBe(true);
   expect(c.slot).toBeNull();

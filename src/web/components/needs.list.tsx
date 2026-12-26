@@ -116,7 +116,7 @@ function NeedRows({ items, chat, readOnly, now, actions, onLeave, fold, label }:
     return m && { who: originOf(m), animal: m.animal };
   };
   return (
-    <ul aria-label={label ?? SAY().needs} className="flex min-w-0 flex-col divide-y">
+    <ul aria-label={label ?? SAY().needs} className="flex min-w-0 flex-col gap-1">
       {items.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} {...who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} fold={fold} chats={chats} open={chat} />)}
     </ul>
   );
@@ -138,7 +138,7 @@ export function NeedGroups(p: RowsProps & { chat: string }) {
     <>
       {own.length > 0 && <NeedPages {...p} items={own} />}
       {others.length > 0 && (
-        <div className={`flex min-w-0 flex-col gap-2${own.length ? " mt-1 border-t pt-3" : ""}`}>
+        <div className={`flex min-w-0 flex-col gap-2${own.length ? " mt-1 pt-3" : ""}`}>
           <h3 className="text-sm font-semibold">{t.elsewhere} <span className="text-muted-foreground tabular-nums">{fmtInt(others.length)}</span></h3>
           <NeedPages {...p} items={others} label={t.elsewhere} />
         </div>
@@ -153,19 +153,24 @@ function NeedMore(p: RowsProps) {
   return <><NeedRows {...p} items={visible} /><ShowMore left={left} onMore={more} /></>;
 }
 
+/** What the Overview's headline needs of this list. `foot`: what stands under it while the card itself is not there. */
+export interface NeedsBrief { count: number; allClear: boolean; loading: boolean; note?: string; foot?: ReactNode }
+
 /** The Overview's first card. `calm`: the one line that stands in its place at zero, never a claim that is not known. */
-export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () => void }): CardView & { calm: ReactNode } {
+export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () => void }): CardView & { calm: ReactNode; brief: NeedsBrief } {
   const needs = useNeeds();
   const actions = useNeedsActions();
   const readOnly = useWriteMode() === false;
   const now = useNow();
-  const { view, count, error } = needs;
+  const { view, count, error, allClear } = needs;
+  const loading = !view && !error;
+  const tail = actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0));
   const fail = error && failOf(error);
   const note = needsNote(needs);
   const foot = <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />;
   const line = note && <p role="status" className="text-sm text-muted-foreground">{note}</p>;
   return {
-    facts: { content: count > 0, loading: !view && !error, fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
+    facts: { content: count > 0, loading,fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
     head: <CountMark count={cardCount(count, SAY().thing, SAY().things, { warn: true })} />, // not `count`: the phone's title shows `head` too
     meta: count > 0 && !needs.fresh ? asOf(view!.at) : "",
     body: (
@@ -179,7 +184,11 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
         {foot}
       </CardPageSize>
     ),
-    calm: (line || actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0))) && <CardPageSize value={NEEDS_PAGE}><div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div></CardPageSize>,
+    calm: (line || tail) && <CardPageSize value={NEEDS_PAGE}><div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div></CardPageSize>,
+    brief: {
+      count, allClear, loading, note: (!allClear && note) || undefined, // when all is clear, the headline itself says so
+      foot: tail ? <CardPageSize value={NEEDS_PAGE}><div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{foot}</div></CardPageSize> : undefined,
+    },
   };
 }
 
@@ -196,6 +205,8 @@ interface SectionProps {
   project?: NeedProject;
   /** A search of the page: only the items matching by title or number; none, no block. */
   q?: string;
+  /** Inside a box that already counts them and says how old they are: the rows alone, no heading, note or card of their own. */
+  bare?: boolean;
 }
 
 /** What "Needs you" holds for a page: everything, or with `project` its own items and how many wait elsewhere. */
@@ -209,7 +220,7 @@ export function useProjectNeeds(project?: NeedProject): { view: NeedsView | null
 }
 
 /** The list on a page of its own (Tasks, Needs you). With a `limit` it takes no room at zero. */
-export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, onDone, project, q }: SectionProps) {
+export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, onDone, project, q, bare = false }: SectionProps) {
   const needs = useNeeds();
   const { view, count, elsewhere } = useProjectNeeds(project);
   const actions = useNeedsActions(onDone);
@@ -222,16 +233,16 @@ export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, 
   if (!items.length && (searching || (!elsewhere && (limit != null || skipApprovals)))) return actions.said;
   return (
     <section aria-label={t.needs} className="flex flex-col gap-2">
-      {skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">{t.also}</h2> : (
+      {bare ? null : skipApprovals ? needs.count > items.length && <h2 className="text-sm font-semibold">{t.also}</h2> : (
         <h2 className="flex items-center gap-2 text-sm font-semibold">{t.needs} {count > 0 && <span className="text-muted-foreground tabular-nums">{searching ? items.length : count}</span>}
           {limit != null && allHref && items.length > limit && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{t.seeAll(searching ? items.length : count)}</a>}
         </h2>
       )}
       {actions.said}
-      {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
+      {note && !bare && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
       {/* "Accept all", the count elsewhere and what was closed are not of the matches. */}
       {!readOnly && !skipApprovals && !searching && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
-      {items.length > 0 && <div className="rounded-md border bg-card p-3"><NeedMore items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} /></div>}
+      {items.length > 0 && <div className={bare ? "min-w-0 pb-2" : "rounded-lg bg-card p-3"}><NeedMore items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} /></div>}
       {elsewhere > 0 && !searching && <a href={NEEDS_HREF} className={`${LINE} inline-flex items-center self-start rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11`}>{t.otherProjects(elsewhere)}</a>}
       {!searching && <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />}
     </section>

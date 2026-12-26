@@ -59,7 +59,7 @@ export function elsewhereLine(rows: readonly ElsewhereRow[]): string {
 
 /** The managers of other projects, for the Working now card. A list that cannot be read now shows nobody: old news is not "working now". */
 export function useElsewhere(on: boolean, chat: string | undefined): ElsewhereRow[] {
-  const read = useDockRead(listManagers, { on: on && !!chat, ms: ELSEWHERE_POLL_MS });
+  const read = useDockRead(listManagers, { on: on && !!chat, ms: ELSEWHERE_POLL_MS, name: "card:managers" });
   useEffect(() => (on && chat ? onWork(() => void read.reload()) : undefined), [on, chat, read.reload]);
   return read.fail || !read.data ? [] : elsewhereOf(read.data.managers, chat, Date.now());
 }

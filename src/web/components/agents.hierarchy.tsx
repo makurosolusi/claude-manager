@@ -3,7 +3,8 @@ import { useId, useState } from "react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
-import { TierCard } from "@/components/tier.card.tsx";
+import { MainAgentStart } from "@/components/main.agent.start.tsx";
+import { properName, TierCard } from "@/components/tier.card.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { buildHierarchy, TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -18,13 +19,11 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    mainIn: "Main agent in at least one install", unmanaged: (n: number) => `Not managed (${n})`, title: "Hierarchy", you: "You (owner)",
-    noMain: "No main agent. Sessions start as plain Claude Code and delegate to agents by their description. To start a project's sessions as its manager, set a default division there, then run plain",
+    mainIn: "Main agent in at least one install", unmanaged: (n: number) => `Not managed (${n})`, title: "Who runs on which model", you: "You (owner)",
     loadTiers: "load tier models", retry: "Try again", tiersFailed: "Tier models failed to load", tiersLoading: "Loading tier models…", pinned: "Pinned (not affected by tier edits)",
   },
   {
-    mainIn: "Agent utama di setidaknya satu pemasangan", unmanaged: (n) => `Tidak dikelola (${n})`, title: "Susunan", you: "Anda",
-    noMain: "Tidak ada agent utama. Sesi mulai sebagai Claude Code biasa dan menyerahkan tugas ke agent menurut deskripsinya. Agar sesi sebuah proyek mulai sebagai manager-nya, atur divisi default di sana, lalu jalankan",
+    mainIn: "Agent utama di setidaknya satu pemasangan", unmanaged: (n) => `Tidak dikelola (${n})`, title: "Siapa memakai model apa", you: "Anda",
     loadTiers: "memuat model tier", retry: "Coba lagi", tiersFailed: "Model tier gagal dimuat", tiersLoading: "Memuat model tier…", pinned: "Dikunci (tidak terpengaruh perubahan tier)",
   },
 );
@@ -41,17 +40,17 @@ interface Props {
 
 /** Bot link: 40 px face and nickname (custom agents keep their own name), 44 px tall on phones. */
 function BotLink({ a }: { a: AgentRow }) {
-  const nick = personaOf(a.name, a.kind).nickname;
+  const nick = properName(a.name, personaOf(a.name, a.kind).nickname);
   return (
     <a href={`#/agents/${encodeURIComponent(a.name)}`} className="inline-flex min-h-11 items-center gap-2 rounded-sm text-sm outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
       <AgentAvatar role={a.name} size={40} decorative />
       <Truncate className="min-w-0 font-medium">{nick}</Truncate>
-      {nick !== a.name && <code className="font-mono text-xs text-muted-foreground">{a.name}</code>}
+      {nick.toLowerCase() !== a.name && <code className="font-mono text-xs text-muted-foreground">{a.name}</code>}
     </a>
   );
 }
 
-const NODE = "flex min-w-0 items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm";
+const NODE = "flex min-w-0 items-center gap-2 rounded-lg bg-card px-3 py-2 text-sm";
 
 function MainNode({ a, multiple }: { a: AgentRow; multiple: boolean }) {
   const Icon = a.tier ? TIER_ICON[a.tier] : TIER_ICON.other;
@@ -115,14 +114,11 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
         {h.mains.length ? (
           <div className="flex flex-col gap-2">{h.mains.map((a) => <MainNode key={a.name} a={a} multiple={h.mains.length > 1} />)}</div>
         ) : (
-          <div className="rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
-            <p>{say.noMain} <code className="font-mono text-xs">claude</code>:</p>
-            <code className="font-mono text-xs">claude-manager divisions default default</code>
-          </div>
+          <MainAgentStart write={write} />
         )}
       </div>
       {tiersError && !tiers && (
-        <p role="alert" className={cn("flex items-center gap-2 rounded-md border p-2 text-sm", TONE_CLASSES.danger.badge)}>
+        <p role="alert" className={cn("flex items-center gap-2 rounded-md p-2 text-sm", TONE_CLASSES.danger.badge)}>
           <span className="min-w-0 flex-1">{couldnt(say.loadTiers, tiersError.message)}</span>
           {onRetry && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{say.retry}</Button>}
         </p>
@@ -132,7 +128,7 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
           const summary = tiers?.tiers.find((s) => s.tier === t);
           const price = summary && tiers?.models.find((m) => m.id === normalizeModelId(summary.model));
           return loading ? (
-            <div key={t} aria-hidden className="h-40 animate-pulse rounded-lg border border-border bg-muted" />
+            <div key={t} aria-hidden className="h-40 animate-pulse rounded-lg bg-muted" />
           ) : (
             <TierCard
               key={t}

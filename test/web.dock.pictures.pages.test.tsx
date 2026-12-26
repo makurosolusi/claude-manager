@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import type { AttachmentItem } from "../src/attachments/attachments.types.ts";
 import { ChatAttachments } from "../src/web/components/chat.attachments.list.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1500: the pictures of the card turn pages, and Next reads older ones from the server.
@@ -12,7 +13,7 @@ let restore: () => void;
 let root: Root | null = null;
 beforeAll(() => { restore = installTinyDom(); });
 afterAll(async () => { await Bun.sleep(20); restore(); });
-afterEach(() => { flushSync(() => root?.unmount()); root = null; globalThis.fetch = realFetch; });
+afterEach(() => { flushSync(() => root?.unmount()); root = null; resetStore(); globalThis.fetch = realFetch; });
 
 const item = (n: number): AttachmentItem => ({ key: "a".repeat(64), mime: "application/zip", size: 10, uuid: `u${n}`, idx: 0, kind: "user", by: "loopback", at: 0, name: `item-${String(n).padStart(2, "0")}.zip` }) as AttachmentItem;
 const items = (from: number, n: number) => Array.from({ length: n }, (_, i) => item(from + i));

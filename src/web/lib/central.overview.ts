@@ -5,6 +5,7 @@ import type { NeedItem } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { TASK_STATUSES, type TaskStatus } from "../../tasks/tasks.types.ts";
 import { CENTRAL_API } from "./central.ts";
+import { useHeld } from "./held.use.ts";
 import { managerStatus, type StatusKey } from "./managers.status.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { apiJson, FilesError } from "./workspace.files.ts";
@@ -15,7 +16,12 @@ import { apiJson, FilesError } from "./workspace.files.ts";
 /** "down": the background service is stopped; "error": any other failed read. */
 export type OverviewProblem = "down" | "error";
 /** `data` is the last answer that could be read: a later failure keeps it and sets `problem`. */
-export interface OverviewState { data: CentralOverview | null; problem: OverviewProblem | null }
+export interface OverviewState {
+  data: CentralOverview | null;
+  problem: OverviewProblem | null;
+  /** `data` is from an earlier visit: no read of this one landed yet. */
+  unchecked?: boolean;
+}
 
 export async function readCentralOverview(
   previous: CentralOverview | null,
@@ -30,25 +36,32 @@ export async function readCentralOverview(
   }
 }
 
+const reloaders = new Set<() => void>();
+/** Every mounted overview reads again now (the host was just started). */
+export const reloadCentralOverviews = (): void => reloaders.forEach((reload) => reload());
+
 export function useCentralOverview(): OverviewState & { retry: () => void } {
-  const [state, setState] = useState<OverviewState>({ data: null, problem: null });
+  const { data = null, hold } = useHeld<CentralOverview>("page:central.overview");
+  const [read, setRead] = useState<{ fresh: boolean; problem: OverviewProblem | null }>({ fresh: false, problem: null });
   const [tick, setTick] = useState(0);
   useEffect(() => {
     let live = true;
-    let last = state.data;
     const load = async () => {
-      const next = await readCentralOverview(last);
+      const next = await readCentralOverview(null);
       if (!live) return;
-      last = next.data;
-      setState(next);
+      if (next.data) hold(next.data);
+      setRead((r) => ({ fresh: r.fresh || !next.problem, problem: next.problem }));
     };
     void load();
     const stop = startVisiblePoll(load, OVERVIEW_REFRESH_MS);
     return () => { live = false; stop(); };
-    // `state.data` is only the starting point of a new round (`tick`), never a reason for one.
-  }, [tick]);
+  }, [tick, hold]);
   const retry = useCallback(() => setTick((t) => t + 1), []);
-  return { ...state, retry };
+  useEffect(() => {
+    reloaders.add(retry);
+    return () => void reloaders.delete(retry);
+  }, [retry]);
+  return { data, problem: read.problem, unchecked: !!data && !read.fresh, retry };
 }
 
 /** In the order the page lists them. */

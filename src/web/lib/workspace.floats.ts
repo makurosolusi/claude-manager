@@ -59,8 +59,9 @@ export type BadgeMark = { text: string; tone: "neutral" | "warning" | "danger" }
 export const chatMark = (unread: number): BadgeMark => (unread > 0 ? { text: badgeText(unread), tone: "neutral" } : null);
 /** Notes: new or changed since last seen; nothing at 0 (there are many notes). */
 export const notesMark = (changed: number): BadgeMark => (changed > 0 ? { text: badgeText(changed), tone: "neutral" } : null);
-/** Reminders: every open one, amber when any is due. */
-export const remindersMark = (r: { open: number; due: number }): BadgeMark => (r.open > 0 ? { text: badgeText(r.open), tone: r.due > 0 ? "warning" : "neutral" } : null);
+/** Reminders: the due ones in amber; with none due, every open one. */
+export const remindersMark = (r: { open: number; due: number }): BadgeMark =>
+  r.due > 0 ? { text: badgeText(r.due), tone: "warning" } : r.open > 0 ? { text: badgeText(r.open), tone: "neutral" } : null;
 /** Jobs: the running ones; with none running, a red "!" only when a run failed. */
 export const jobsMark = (j: { running: number; failed: boolean }): BadgeMark =>
   j.running > 0 ? { text: badgeText(j.running), tone: "neutral" } : j.failed ? { text: "!", tone: "danger" } : null;

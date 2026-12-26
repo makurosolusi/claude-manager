@@ -34,6 +34,11 @@ describe("status vocabulary", () => {
     const s = managerStatus(src("suspended", { lastEventAt: ago(40), exit: exit("reaped", { at: ago(10) }) }), NOW);
     expect(s).toMatchObject({ key: "sleeping", label: "Sleeping", tone: "neutral", reason: `Stopped after 30 min idle. A message wakes it. · since ${clock(ago(10))}` });
   });
+  test("since says the day when the stop was not today", () => {
+    const at = ago(3 * 24 * 60);
+    const reason = managerStatus(src("suspended", { exit: exit("owner", { at }) }), NOW).reason!;
+    expect(reason).toContain("since Nov 27, ");
+  });
   test("owner and host restart are Stopped with their reason and since when", () => {
     expect(managerStatus(src("suspended", { exit: exit("owner") }), NOW)).toMatchObject({ label: "Stopped", tone: "neutral", reason: `Stopped by you · since ${clock(ago(0))}` });
     expect(managerStatus(src("suspended", { exit: exit("host-restart") }), NOW)).toMatchObject({ label: "Stopped", reason: `Cut off by a restart · send a message to continue · since ${clock(ago(0))}` });
@@ -80,6 +85,12 @@ describe("reason line", () => {
   });
   test("a failed state keeps speaking first", () => {
     expect(reasonOf(managerStatus(src("exited", { exit: exit("crash", { detail: "boom" }) }), NOW), warn)).toMatchObject({ text: "boom", tone: "danger" });
+  });
+  test("an info note's button (Move to Connections) is not offered as the fix for a failure", () => {
+    const note = { code: "connection-host-env-ignored", severity: "info" as const, message: "The host's environment sets X", primaryAction: { label: "Move to Connections", verb: "connections.importHostEnv", args: {} } };
+    const failed = managerStatus(src("exited", { exit: exit("crash", { detail: "boom" }) }), NOW);
+    expect(reasonOf(failed, note)).toEqual({ text: "boom", tone: "danger" });
+    expect(reasonOf(idle, note)?.action?.label).toBe("Move to Connections");
   });
   test("doing the work itself is an amber reason with its tooltip", () => {
     const r = reasonOf(idle, undefined, { edit: 20, shell: 5, read: 3, other: 0, dispatch: 1 });

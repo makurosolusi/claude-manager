@@ -13,7 +13,8 @@ import { allChips, chipCapacity, CHIP_COLUMNS_GUESS, CHIP_GAP_PX, CHIP_MIN_PX, g
 import { CompactTeamStrip } from "@/components/activity.team.compact.tsx";
 import { watchWidth } from "@/lib/workspace.layout.ts";
 import type { Speaker } from "@/lib/workspace.persona.ts";
-import { personaFor, speakerName } from "@/lib/workspace.persona.ts";
+import { speakerName } from "@/lib/workspace.persona.ts";
+import { roleName } from "@/lib/roles.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import type { Mood, Outcome } from "@/lib/workspace.turn.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
@@ -57,7 +58,7 @@ function FullTeamStrip(p: TeamStripProps) {
   const [columns, setColumns] = useState(CHIP_COLUMNS_GUESS);
   useEffect(() => (grid ? watchWidth(grid, (px) => setColumns(gridColumns(px))) : undefined), [grid]);
   const now = useNow(SECOND_TICK_MS);
-  const nickOf = (type: string) => personaFor(type, p.pool).nickname;
+  const nickOf = (type: string) => roleName(type, p.pool);
   const chips = allChips(p.workers, nickOf).map((c) => ({ ...c, title: taskText(c.title, p.hidePaths) }));
   const working = chips.filter((c) => c.state === "running" || c.state === "blocked").length;
   const inline = inlineChips(chips, now);
@@ -66,7 +67,7 @@ function FullTeamStrip(p: TeamStripProps) {
   const showOutcome = !p.live && !!p.outcome && !!(p.summary || changes);
   if (!p.live && !showOutcome && !shown.length) return null;
   return (
-    <section aria-label={SAY().region}className="flex min-w-0 flex-col gap-1.5 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+    <section aria-label={SAY().region} className="flex min-w-0 flex-col gap-1.5 rounded-xl bg-card px-2.5 py-1.5 text-xs">
       <div className="flex min-w-0 items-center justify-between gap-x-2">
         {p.live && (
           <span className="flex min-w-0 items-center gap-2">
@@ -89,7 +90,7 @@ function FullTeamStrip(p: TeamStripProps) {
         </ul>
       )}
       {open && (
-        <ul id={listId} aria-label={SAY().everyone}className="flex max-h-60 flex-col gap-1.5 overflow-auto border-t pt-1.5">
+        <ul id={listId} aria-label={SAY().everyone} className="flex max-h-60 flex-col gap-1.5 overflow-auto pt-1.5">
           {chips.map((c) => <li key={c.taskId}><WorkerPopover chip={c} row onOpenWorker={p.onOpenWorker} /></li>)}
         </ul>
       )}

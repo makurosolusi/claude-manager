@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { CircleAlert, File as FileIcon, Image as ImageIcon, Pencil, Undo2, X } from "lucide-react";
 import { Lightbox, LIGHTBOX_BTN } from "@/components/chat.lightbox.tsx";
-import { ScreenshotEditor } from "@/components/screenshot.editor.tsx";
+import { ScreenshotEditor } from "@/components/screenshot.editor.lazy.tsx";
 import { isGenericName } from "../../attachments/picture.marks.ts";
 import type { Source } from "@/lib/screenshot.render.ts";
 import type { Attachment } from "@/lib/workspace.attach.ts";
@@ -55,7 +55,7 @@ function Chip({ a, n, onRemove, onInsert, onDraw, onUndoDraw }: { a: Attachment;
   const close = () => { setCanvas(null); requestAnimationFrame(() => pencil.current?.focus()); };
   const undo = () => { setOpen(false); onUndoDraw(a.key); requestAnimationFrame(() => pencil.current?.focus()); };
   return (
-    <li className="flex shrink-0 items-center gap-1 rounded-lg border bg-background p-0.5 text-xs" data-status={a.status}>
+    <li className="flex shrink-0 items-center gap-1 rounded-lg bg-foreground/[0.06] p-0.5 text-xs" data-status={a.status}>
       {preview
         ? <button type="button" aria-label={t.open(label)} onClick={() => setOpen(true)} className="size-8 shrink-0 overflow-hidden rounded-md outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11"><img src={preview} alt="" draggable={false} className="size-full object-cover" /></button>
         : <Icon aria-hidden className={a.status === "error" ? "ml-1 size-4 shrink-0 text-destructive" : "ml-1 size-4 shrink-0 text-muted-foreground"} />}
@@ -72,7 +72,7 @@ function Chip({ a, n, onRemove, onInsert, onDraw, onUndoDraw }: { a: Attachment;
         {/* Pressing the number must not take the cursor out of the text: that is where the mark goes. */}
         {n > 0 && (
           <button type="button" aria-label={t.insert(n)} title={t.insert(n)} disabled={a.status === "error"} onMouseDown={(e) => e.preventDefault()} onClick={() => onInsert(n)} className={`${SMALL} disabled:pointer-events-none disabled:opacity-60`}>
-            <span aria-hidden className="inline-flex h-5 min-w-5 items-center justify-center rounded-sm border bg-secondary px-1 font-semibold text-secondary-foreground tabular-nums">{n}</span>
+            <span aria-hidden className="inline-flex h-5 min-w-5 items-center justify-center rounded-sm bg-secondary px-1 font-semibold text-secondary-foreground tabular-nums">{n}</span>
           </button>
         )}
         {drawable && <button ref={pencil} type="button" aria-label={t.drawOn(label)} title={t.drawIt} onClick={draw} className={SMALL}><Pencil aria-hidden className="size-3.5" /></button>}

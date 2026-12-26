@@ -7,6 +7,7 @@ import { picturesOf } from "@/lib/picture.trail.ts";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { PathsProvider } from "@/components/chat.path.tsx";
+import { Stamp } from "@/components/stamp.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
 import { plainMarkers } from "../../voice/voice.plain.ts";
 import { useLang } from "@/lib/lang.use.ts";
@@ -22,21 +23,22 @@ const SAY = words(
 );
 
 /** A reply in the page's reading style: headings, lists and code from the dashboard's markdown renderer (text nodes only, no HTML). Its markdown is read again only when the text changes (or the page's language, for the buttons on code). */
-export const Prose = memo(({ text, caret = false, quiet = false }: { text: string; caret?: boolean; quiet?: boolean }) => {
+export const Prose = memo(({ text, caret = false, quiet = false, noPreviews = false }: { text: string; caret?: boolean; quiet?: boolean; noPreviews?: boolean }) => {
   useLang();
   return (
     <div className={`flex min-w-0 flex-col break-words ${quiet ? "gap-2 text-sm leading-6 text-muted-foreground" : "gap-3 text-[15px] leading-[1.7]"} [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0`}>
-      <PathsProvider text={text} caret={caret}><Markdown text={plainMarkers(text)} /></PathsProvider>
+      <PathsProvider text={text} caret={caret} noPreviews={noPreviews}><Markdown text={plainMarkers(text)} sources={!caret} /></PathsProvider>
       {caret && <p className="-mt-3"><StreamCaret /></p>}
     </div>
   );
 });
 
-/** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open; `owner` is the message uuid once it is stored. */
-export const UserBubble = ({ children, images, owner }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string }) => (
+/** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open, and its time below; `owner` is the message uuid once it is stored. */
+export const UserBubble = ({ children, images, owner, at }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string; at?: string | null }) => (
   <div className="flex w-full min-w-0 flex-col items-end gap-2">
     {images && images.length > 0 && <div className="max-w-[85%]"><ImageGrid images={images} align="end" owner={owner} numbered /></div>}
     <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground"><PictureContext.Provider value={picturesOf(images, owner)}>{children}</PictureContext.Provider></div>
+    <Stamp at={at} className="-mt-1" />
   </div>
 );
 

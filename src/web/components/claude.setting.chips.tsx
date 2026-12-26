@@ -17,7 +17,7 @@ export function ChipsControl({ name, items, busy, onChange }: { name: string; it
       {items.length > 0 && (
         <ul aria-label={name} className="flex flex-wrap gap-1.5">
           {items.map((item) => (
-            <li key={item} className="inline-flex max-w-full items-center gap-1 rounded-full border bg-muted px-2 py-0.5 text-xs">
+            <li key={item} className="inline-flex max-w-full items-center gap-1 rounded-full bg-muted px-2 py-0.5 text-xs">
               <code className="min-w-0 break-all">{item}</code>
               <button type="button" aria-label={SETTINGS_SAY().removeItem(item)} disabled={busy} onClick={() => onChange(items.filter((i) => i !== item))} className="shrink-0 px-1 text-muted-foreground hover:text-foreground max-sm:min-h-11">x</button>
             </li>

@@ -1,3 +1,4 @@
+import type { Proof, ProofShareArgs } from "../proofs/proofs.types.ts";
 import type { DecisionAct, RequestDecision, RequestDetail, RequestsPage } from "./requests.types.ts";
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 import type { HostSample } from "./tasks.usual.ts";
@@ -43,11 +44,18 @@ export interface RequestsVerbs {
  */
 export interface TasksVerbs {
   "tasks.list": { args: TasksListArgs; result: TaskPage };
+  /** A manager shares proof of a task of its own project (proofs.host.ts). */
+  "tasks.proof.add": { args: ProofShareArgs; result: Proof };
   "tasks.get": { args: { id: number; historyBefore?: number }; result: TaskDetail };
   "tasks.create": { args: { cwd: string; /** Absent: the task stays unassigned in todo and no manager is told. */ managerId?: string; title: string; body?: string; priority?: TaskPriority; parentId?: number; by: string }; result: { task: Task } };
   "tasks.priority": { args: { id: number; priority: TaskPriority; by: string }; result: { task: Task } };
   /** The owner moves a task to any status (board drag or Alt+←/→); `from` is the status the board showed, 409 when it moved since. */
   "tasks.status": { args: { id: number; status: TaskStatus; from: TaskStatus; by: string; /** His Undo of his last move: reason and time come back too. */ undo?: true }; result: { task: Task } };
+  /**
+   * The owner gives an open task to a manager of its project, or with `managerId` null takes it back. `from` is the manager the
+   * page showed (409 when it changed). `was` in the reply: the give also moved the task out of backlog; Undo sends it as `back`.
+   */
+  "tasks.assign": { args: { id: number; managerId: string | null; from: string | null; by: string; back?: "backlog" }; result: { task: Task; was?: { status: "backlog" } } };
   "tasks.comment": { args: { id: number; text: string; by: string }; result: { history: TaskHistory } };
   /** `since` in epoch ms. */
   "tasks.analytics": { args: { since: number; project?: string; visible?: true }; result: TaskAnalytics };

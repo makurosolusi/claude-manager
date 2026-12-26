@@ -1,5 +1,8 @@
 import { loadConfig } from "../config/config.store.ts";
+import type { SayFacts } from "../needs/needs.types.ts";
+import type { PrimaryAction } from "./health.ts";
 import { APPS_SAMPLE_MS, sampleFront } from "../machine/apps.activity.ts";
+import { sampleLoad } from "../machine/load.history.ts";
 import { scanApps } from "../machine/apps.scan.ts";
 import { holdAlertTick } from "./apps.alert.ts";
 import { lessonsTick } from "../lessons/lessons.learn.ts";
@@ -64,7 +67,7 @@ export interface HostTimerDeps {
   /** A telegram job's text to the owner's paired Telegram ("off" when not paired). */
   ownerText: JobTickDeps["ownerText"];
   /** One dismissable dashboard notice per code (the host's own `notice`). */
-  notice: (code: string, message: string) => void;
+  notice: (code: string, message: string, action?: PrimaryAction, facts?: SayFacts) => void;
 }
 
 /** After a refused alert (nothing could be filed) nothing is tried again for this long. */
@@ -105,8 +108,8 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
     registry: reg, log, loadConfig, budgetPaused: () => budget?.paused(null) ?? false,
     sessionSpendUsd: (id) => budget?.current()?.perManager[id]?.spentTodayUsd ?? null,
     notify: (text) => void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title: text }).then((r) => !r.ok && log(`notify job: ${r.error}`)),
-    announce: (title, body) => {
-      notice(`job:${title}`, `${title}. ${body}`); // the dashboard's notice; Telegram and the OS notifier follow
+    announce: (title, body, { code, message, facts, href }) => {
+      notice(code, message, { label: "Open job", verb: "open", args: { href } }, facts); // the dashboard's notice; Telegram and the OS notifier follow
       jobAlert.tellOrKeep(title, body);
       void runNotify(notifyCommand, { kind: "job", managerId: "jobs", title }).then((r) => !r.ok && log(`notify job: ${r.error}`));
     },
@@ -133,7 +136,8 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
     })), MARKET_REFRESH_INTERVAL_MS),
     setInterval(() => (markTick("apps"), void sampleFront(Date.now()).catch((err: unknown) => logOnce(log, `front-app sample failed: ${msg(err)}`)),
-      void holdAlertTick({ ownerAlert, telegramClose, scan: scanApps, log }).catch((err: unknown) => log(`memory hold alert tick failed: ${msg(err)}`))), APPS_SAMPLE_MS), // both do nothing off macOS
+      void holdAlertTick({ ownerAlert, telegramClose, scan: scanApps, log }).catch((err: unknown) => log(`memory hold alert tick failed: ${msg(err)}`)), // these two do nothing off macOS
+      void sampleLoad(Date.now()).catch((err: unknown) => logOnce(log, `load sample failed: ${msg(err)}`))), APPS_SAMPLE_MS),
     setInterval(() => {
       markTick("vault.copy");
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));

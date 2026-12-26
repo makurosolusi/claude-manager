@@ -41,7 +41,7 @@ function SkillFiles({ files }: { files: AgentPreview["files"] }) {
       {files.map((f) => (
         <details key={f.path}>
           <summary className="min-h-11 cursor-pointer text-sm sm:min-h-0"><code className="font-mono text-xs">{f.path}</code> <span className="text-muted-foreground">{SAY().bytes(f.size, f.mode)}</span></summary>
-          <pre aria-label={f.path} className="mt-2 max-h-72 overflow-auto rounded-md border bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap">{f.content}</pre>
+          <pre aria-label={f.path} className="mt-2 max-h-72 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs whitespace-pre-wrap">{f.content}</pre>
         </details>
       ))}
     </section>
@@ -61,7 +61,7 @@ export function AgentReview({ p, previous }: { p: AgentPreview; previous: string
       {previous !== null && p.action !== "unchanged" && (<><h4 className="text-xs font-medium text-muted-foreground">{SAY().sinceLast}</h4><PromptDiff current={previous} next={p.agentMd} /></>)}
       <details open={previous === null}>
         <summary className="min-h-11 cursor-pointer text-sm font-medium sm:min-h-0">{SAY().exact}</summary>
-        <pre aria-label="agent.md" className="mt-2 max-h-72 overflow-auto rounded-md border bg-muted/30 p-2 font-mono text-xs whitespace-pre-wrap">{p.agentMd}</pre>
+        <pre aria-label="agent.md" className="mt-2 max-h-72 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs whitespace-pre-wrap">{p.agentMd}</pre>
       </details>
       <SkillFiles files={p.files} />
     </section>

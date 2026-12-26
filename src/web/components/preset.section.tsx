@@ -5,7 +5,8 @@ import { PresetCards } from "@/components/preset.cards.tsx";
 import { PresetEditor } from "@/components/preset.editor.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { create, duplicate, edit, pick, type PresetChange, type PresetDraft, remove } from "@/lib/presets.use.ts";
-import { currentMode, noteText, skipRisk, whyText } from "@/lib/presets.text.ts";
+import { PolicySetup } from "@/components/policy.setup.tsx";
+import { currentMode, meaningText, noteText, skipRisk, whyNot } from "@/lib/presets.text.ts";
 import { MODE_TEXT, NAME_MAX, nameProblem } from "../../policy/preset.builtin.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
 import type { PresetsResponse, PresetView } from "../../server/presets.types.ts";
@@ -67,16 +68,22 @@ export function PresetSection({ data, policy, writable, busy, error, onChange }:
   const t = SAY();
   const skipLabel = MODE_TEXT.bypassPermissions.label;
   const blocked = Object.fromEntries(Object.entries(data.blocked).map(([mode, why]) => [mode, noteText(why)]));
+  const active = data.presets.find((p) => p.id === data.active);
+  const reason = writable ? whyNot(data.why, policy) : null;
   return (
     <Panel title={t.title}>
-      <p className="text-sm text-muted-foreground">{t.intro}</p>
-      {!data.active && <p className="text-sm"><strong className="font-medium">{t.yours}</strong> {t.inEffect(currentMode(current))}</p>}
+      {active ? (
+        <p className="text-sm"><strong className="font-medium">{active.name}.</strong> {meaningText(active.mode, active.overrides)}</p>
+      ) : (
+        <p className="text-sm"><strong className="font-medium">{t.yours}</strong> {t.inEffect(currentMode(current))}{current.mode && ` ${meaningText(current.mode, current.overrides)}`}</p>
+      )}
       {data.notes.map((n) => <p key={n} className="text-sm text-tone-warning-fg">{noteText(n)}</p>)}
       <PresetCards presets={data.presets} active={data.active} writable={writable} canApply={data.can_apply} busy={busy} onPick={choose}
         onEdit={(p) => setEditing({ kind: "edit", id: p.id, draft: draftOf(p, p.name) })}
         onDuplicate={(p) => setEditing({ kind: "duplicate", id: p.id, draft: draftOf(p, freeName(t.copyName(p.name), names)) })}
         onDelete={(p) => void onChange(remove(p.id, p.name, p.id === data.active))} />
-      {writable && data.why && <p className="text-xs text-muted-foreground">{whyText(data.why, policy)}</p>}
+      <p className="text-xs text-muted-foreground">{t.intro}</p>
+      {reason && (reason.setUp ? <PolicySetup reason={reason.text} /> : <p className="text-xs text-muted-foreground">{reason.text}</p>)}
       {data.projects.length > 0 && (
         <div className="text-sm">
           <p className="font-medium">{t.projects}</p>

@@ -40,7 +40,7 @@ export function PolicyRequestGroup({ requests, goneIds, project, deviceNames, re
   const open = requests.filter((r) => !goneIds?.has(r.id));
   const all = (decision: "approve" | "deny") => send(() => answerAll(open, decision), () => setHandled(decision === "approve" ? "Approved all" : "Denied all"));
   return (
-    <article aria-label="Policy change requests" className="flex min-w-0 flex-col gap-3 rounded-lg border bg-muted/30 p-3">
+    <article aria-label="Policy change requests" className="flex min-w-0 flex-col gap-3 rounded-lg bg-foreground/[0.04] p-3">
       <header className="flex flex-wrap items-center gap-2">
         <h3 className="text-sm font-medium text-foreground">{requests.length} policy changes from {project}</h3>
         {!ro && !handled && open.length > 1 && (

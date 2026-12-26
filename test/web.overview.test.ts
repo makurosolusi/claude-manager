@@ -105,9 +105,11 @@ const emptyHtml = (noUsageAtAll: boolean) => renderToStaticMarkup(createElement(
 
 test("Overview with no usage at all shows the three getting-started steps", () => {
   const html = emptyHtml(true);
-  expect(html).toContain("claude-manager install");
-  expect(html).toContain("just work");
-  expect(html).toContain("Data appears here on its own");
+  expect(html).toContain("Open a project in Workspace");
+  expect(html).toContain("Ask for something in a chat");
+  expect(html).toContain("The numbers appear here on their own");
+  expect(html).toMatch(/<a href="#\/workspace"[^>]*>Open Workspace<\/a>/);
+  expect(html).not.toContain("claude-manager");
   expect(html).not.toContain("No usage in this range");
 });
 

@@ -1,13 +1,14 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserProfiles } from "../src/web/components/browser.profiles.tsx";
+import { BrowserProfiles, searchProfiles } from "../src/web/components/browser.profiles.tsx";
 import { BrowserStage } from "../src/web/components/browser.stage.tsx";
-import { BrowserGrid, BrowserTile, livePageSummary } from "../src/web/components/browser.tile.tsx";
+import { BrowserGrid, BrowserTile } from "../src/web/components/browser.tile.tsx";
 import { ShowMore, showMoreSlice, SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
-import { showsBanner } from "../src/web/pages/browser.page.tsx";
+import { BOXES, showsBanner } from "../src/web/pages/browser.page.tsx";
+import { RecentCards } from "../src/web/components/browser.recent.cards.tsx";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
-import { NewBrowserDialog } from "../src/web/components/browser.new.tsx";
+import { LoginDialog } from "../src/web/components/browser.new.tsx";
 import { ownerSession, session } from "./web.browser.view.test.ts";
 
 const noop = () => {};
@@ -59,7 +60,7 @@ describe("grid", () => {
     const html = renderToStaticMarkup(<BrowserGrid sessions={[session(), session({ id: "b-2" })]} loading={false} feed={null} stageId={null} onOpen={noop} onNew={noop} />);
     expect(html.match(/<article/g)).toHaveLength(2);
   });
-  test("browsers started outside claude-manager get a watch-only tile, and the header counts them", () => {
+  test("browsers started outside claude-manager get a watch-only tile", () => {
     const outside = { id: "b-seen-3", kind: "chrome-debug-port" as const, starter: null, firstSeen: 0 };
     const pipe = { ...outside, id: "b-seen-4", kind: "firefox-juggler" as const, starter: { agentType: "claude", cwd: "/work/site" } };
     const html = renderToStaticMarkup(<BrowserGrid sessions={[session()]} seen={[outside, pipe]} loading={false} feed={null} stageId={null} onOpen={noop} onNew={noop} now={61_000} />);
@@ -67,27 +68,17 @@ describe("grid", () => {
     expect(html.match(/<article/g)).toHaveLength(3);
     expect(html).toContain("Started outside claude-manager");
     expect(html).toContain("Started by claude · site");
-    expect(html.match(/Watch only\./g)).toHaveLength(2);
+    expect(html.match(/>Watch only</g)).toHaveLength(2);
+    expect(html.match(/Close it where it was opened\./g)).toHaveLength(2);
+    expect(html.match(/role="tooltip"[^>]*>Not started here/g)).toHaveLength(2);
     expect(html).toContain("This browser runs without a way to watch it");
     expect(html).toContain("line-clamp-3 min-w-0 break-words text-sm"); // a long starter line cannot overflow the tile
-    expect(livePageSummary([session()], 2, 1)).toBe("3 live · 2 started outside · 1 profile");
-    expect(livePageSummary([], 1, 0)).toBe("1 live · 1 started outside · no profiles");
-    expect(livePageSummary([], 0, 0)).toBe("none live · no profiles");
   });
 });
 
-describe("new browser form", () => {
-  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null };
-  test("offers the profiles and a new name, with an optional start page", () => {
-    const html = renderToStaticMarkup(<NewBrowserDialog open profiles={[p]} loginTo={null} busy={false} error={null} onStart={noop} onCancel={noop} />);
-    expect(html).toContain("New browser");
-    expect(html).toContain('<option value="admin"');
-    expect(html).toContain("New profile…");
-    expect(html).toContain("Start page (optional)");
-    expect(html).toContain(">Start<");
-  });
+describe("log in form", () => {
   test("log in to a profile: fixed profile, Open, a refusal shown", () => {
-    const html = renderToStaticMarkup(<NewBrowserDialog open profiles={[p]} loginTo="admin" busy={false} error="profile admin is in use" onStart={noop} onCancel={noop} />);
+    const html = renderToStaticMarkup(<LoginDialog profile="admin" busy={false} error="profile admin is in use" onStart={noop} onCancel={noop} />);
     expect(html).toContain("Log in to admin");
     expect(html).toContain("press Done");
     expect(html).not.toContain("<select");
@@ -147,25 +138,52 @@ describe("stage", () => {
 });
 
 describe("profiles panel", () => {
-  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null };
-  const render = (sessions = [] as ReturnType<typeof session>[]) => renderToStaticMarkup(<BrowserProfiles profiles={[p]} sessions={sessions} managers={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
-  test("lists the profile with Log in and Delete", () => {
-    const html = render();
-    expect(html).toContain("admin");
-    expect(html).toContain("Never logged in");
-    expect(html).toContain("Log in");
-    expect(html).not.toMatch(/Delete[^<]*<\/button>[^]*disabled/);
+  const p = { name: "admin", note: "", createdAt: "x", lastLoginAt: null, lastUsedAt: null, heldBy: null, bytes: null, sessions: 0, lastBy: null, own: false, ownerUsed: false };
+  const panel = (profiles = [p], over: { sessions?: ReturnType<typeof session>[]; readOnly?: boolean } = {}) => renderToStaticMarkup(
+    <BrowserProfiles profiles={profiles} sessions={over.sessions ?? []} managers={[]} now={0} busy={false} readOnly={over.readOnly ?? false} onOpen={noop} onLogin={noop} onTrash={noop} onNote={noop} />);
+  test("a row has Open and a menu with Log in, permissions, note, history and Trash", () => {
+    const html = panel();
+    for (const text of ["admin", ">Open<", "Log in", "Site permissions", "Edit note", "Move to Trash", "#/browser?tab=history&amp;profile=admin"]) expect(html).toContain(text);
+    expect(html).not.toContain("Never logged in");
+    expect(html).not.toContain("Search profiles");
   });
-  test("delete is disabled and the reason shown while a session uses it", () => {
-    const html = render([session()]);
-    expect(html).toContain("In use by Otto");
-    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Delete admin"/);
+  test("Trash is disabled with the reason while a session uses it; the video panel's own has none", () => {
+    const html = panel([p], { sessions: [session()] });
+    expect(html).toContain("In use by Otto. End that session on the Live tab first.");
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Move to Trash</);
+    expect(panel([{ ...p, own: true }])).not.toContain("Move to Trash");
+  });
+  test("read-only: no open, log in or Trash", () => {
+    const html = panel([p], { readOnly: true });
+    expect(html).not.toContain(">Open<");
+    expect(html).not.toContain("Move to Trash");
+    expect(html).toContain("Show its history");
+  });
+  test("one profile takes the full width; two or more get two columns in a wide box", () => {
+    expect(panel([p])).not.toContain("@5xl:grid-cols-2");
+    expect(panel([p, { ...p, name: "shop" }])).toContain("@5xl:grid-cols-2");
+  });
+  test("search from nine profiles up, by name and note", () => {
+    const nine = Array.from({ length: 9 }, (_, i) => ({ ...p, name: `p${i}`, note: i === 3 ? "Shop admin" : "" }));
+    expect(panel(nine)).toContain("Search profiles");
+    expect(searchProfiles(nine, "shop").map((x) => x.name)).toEqual(["p3"]);
+    expect(searchProfiles(nine, "nothing")).toEqual([]);
   });
   test("no profiles: says how to make one, with no command line", () => {
-    const html = renderToStaticMarkup(<BrowserProfiles profiles={[]} sessions={[]} managers={[]} now={0} busy={false} onLogin={noop} onDelete={noop} />);
+    const html = panel([]);
     expect(html).toContain("No profiles yet");
     expect(html).not.toContain("claude-manager");
     expect(html).not.toContain("`");
+  });
+});
+
+describe("recent pages and profiles", () => {
+  test("a box alone takes the whole row; two share it", () => {
+    const beside = (cards: []) => renderToStaticMarkup(
+      <div className={BOXES}><RecentCards cards={cards} readOnly={false} busy={false} onOpen={noop} onRetry={noop} /><section>profiles</section></div>);
+    // No history: the recent box renders nothing, so Profiles is the only child and spans both columns.
+    expect(beside([])).toBe(`<div class="${BOXES.replaceAll("&", "&amp;").replaceAll(">", "&gt;")}"><section>profiles</section></div>`);
+    expect(BOXES).toContain("@5xl:grid-cols-2 [&>:only-child]:col-span-full");
   });
 });
 

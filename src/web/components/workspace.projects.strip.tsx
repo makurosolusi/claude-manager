@@ -29,7 +29,7 @@ function Tile({ p, color, selected, onOpen, n }: { p: ProjectNode; color?: strin
           className={cn(TILE, selected ? "bg-accent text-foreground ring-2 ring-primary" : "bg-muted text-muted-foreground")}>
           {color && <span aria-hidden className={cn("absolute -bottom-0.5 left-1/2 h-1 w-4 -translate-x-1/2 rounded-full", color)} />}
           {initials(p.root.name)}
-          {mark && <span aria-hidden className="absolute -top-1 -right-1 flex size-3.5 items-center justify-center rounded-full bg-background"><StateMark mark={mark} /></span>}
+          {mark && <span aria-hidden className="absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full bg-background"><StateMark mark={mark} /></span>}
           {!mark && m.unread && <span aria-hidden className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-primary ring-2 ring-background" />}
         </button>
     </li>

@@ -91,7 +91,7 @@ export function MentionChips({ items, onRemove, onEmpty }: { items: readonly Men
       {items.map((m, i) => {
         const shown = m.kind === "dir" ? `${m.path}/` : m.path;
         return (
-          <li key={m.path} title={shown} className="flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-background py-1 pr-1 pl-2 font-mono text-xs">
+          <li key={m.path} title={shown} className="flex max-w-full min-w-0 items-center gap-1.5 rounded-lg bg-foreground/[0.06] py-1 pr-1 pl-2 font-mono text-xs">
             <FileIcon name={m.path.split("/").pop() ?? m.path} kind={m.kind} />
             <span className="min-w-0 whitespace-nowrap">{middleEllipsis(shown)}</span>
             <button type="button" aria-label={SAY().remove(shown)} onClick={() => remove(m.path, i)} className="inline-flex size-7 flex-none items-center justify-center rounded-md outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11">
@@ -104,7 +104,7 @@ export function MentionChips({ items, onRemove, onEmpty }: { items: readonly Men
   );
 }
 
-const INLINE_CHIP = "mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md border bg-background/70 px-1.5 align-baseline font-mono text-[0.85em] leading-5";
+const INLINE_CHIP = "mx-0.5 inline-flex max-w-full items-center gap-1 rounded-md bg-background/70 px-1.5 align-baseline font-mono text-[0.85em] leading-5";
 
 /** A mentioned manager as a person: "@Peacock", project and device in the tooltip. An address nobody here has stays as written. */
 export function ManagerTag({ address, who }: { address: string; who: { name: string; project: string; device: string } | null }) {

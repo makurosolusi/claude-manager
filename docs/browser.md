@@ -30,9 +30,10 @@ The Workspace has a **Browser** tab too, with a switch between **My app** and **
 
 ## Live and History
 
-The Browser page has two tabs.
+The Browser page has two tabs, **Live** and **History**. The line under the title says where things stand: who needs you, how many browsers are open and how much room is left. If the list can't be refreshed for more than 2 minutes, the line says when it was last checked instead. A device that may only look says "This device can look, but not open or remove."
 
-- **Live**: one card per open browser. A card shows the live picture, the page title and where the page is (this machine reads "local app :5895/login" instead of `127.0.0.1`), the manager driving it (its animal, call name and project, or "You" for your own browser), the task, the state and how long it has been open (a ticking clock). Below that: the agent's last step, the profile, and **Take over** when the agent asks for you, plus the end button. Click the picture for the big view.
+- **Live**: at the top, one field to open a browser (below), then one card per open browser. A card shows the live picture, the page title and where the page is (this machine reads "local app :5895/login" instead of `127.0.0.1`), the manager driving it (its animal, call name and project, or "You" for your own browser), the task, the state and how long it has been open (a ticking clock). Below that: the agent's last step, the profile, and **Take over** when the agent asks for you, plus the end button, which asks first. Click the picture for the big view. A browser started outside claude-manager is marked **Watch only**: close it where it was opened.
+- Under the cards: **Worth doing** (leftover profiles of 10 MB or more together, with **Move to Trash**, or a session that failed in the last day with **See what happened**), **Pick up where it stopped** (recent pages with **Open again**, and **All history**) and **Profiles** (below).
 - **History**: every session, closed ones too, grouped by day (Today, Yesterday, then the date). Each row has an outcome pill (**Completed**, **Failed**, **Stopped** for one closed by the idle timer or the browser cap, or **Open now**), the driver, the first page, the number of steps and how long it ran. Filter by **Manager**, **Project** (every manager of that project), **Outcome** and dates. Click a row to see its steps as sentences ("Clicked 'Sign in'", "Waited for text 'Login' — timed out after 25 s") with a picture of each page where one was saved; click a picture to see it large. A failed session opens with a red note on why and on which page.
 - On a phone the cards stack in one column, the filters fold behind **Filters (n)**, and a picked session opens full screen with **Back to sessions**.
 - Sessions saved before this version have no driver recorded: they show the agent's persona name and the generic step wording, and a Manager or Project filter does not match them.
@@ -47,11 +48,11 @@ When the page asks a question (a `confirm`, a `prompt` or a "leave this page?" m
 
 ## Browsers you start
 
-On the Browser page, **New browser** opens a browser for you: pick a profile (or type a new name, which creates it) and an optional address (a blank page otherwise). Its tile says "started by you", you hold it from the start, and it is not handed back by itself. Close it when you are done. If nobody uses it for 15 minutes and no agent is attached, it is closed; it does not count as unused while a tile or the enlarged view of it is open. It counts toward the browser cap, and a full cap refuses it and lists the open ids, without closing an agent's browser.
+On the Browser page, type an address or words to search in **Search or type an address**, pick a profile (**New profile…** creates one) and press **Open** or Enter. An empty field opens Google, and `/` jumps to the field. The chips under it reopen recent and often visited pages. Its tile says "started by you", you hold it from the start, and it is not handed back by itself. Close it when you are done. If nobody uses it for 15 minutes and no agent is attached, it is closed; it does not count as unused while a tile or the enlarged view of it is open. It counts toward the browser cap, and a full cap refuses it and lists the open ids, without closing an agent's browser; **Close your idle one** makes room.
 
 To let an agent help, give it the session id (`b-owner-1`, say). The first agent that runs a command with `--session <id>` attaches; any other agent is refused, and no agent can close it. While you hold it, the agent can only read (`snapshot`, `get`, `screenshot`); anything else exits 75 as above. It can ask for you with `needs-you` and wait. Click **Hand back** to let it drive, **Take over** to take it back.
 
-**Log in to a profile** is a New browser on that profile with a **Done** button: log in by hand in the view, then click Done. The browser closes and the profile records the login time. It is refused while another browser uses the profile, because the login would land in a copy and be lost. Some sites refuse a login in a browser without a window; `claude-manager browser login <profile>` (below) opens a visible window instead.
+To log in to a profile, choose **Log in** in its "⋯" menu under **Profiles**, then press **Open**. Log in by hand in the view, then press **Done**. The browser closes and the profile records the login time. It is refused while another browser uses the profile, because the login would land in a copy and be lost. Some sites refuse a login in a browser without a window; `claude-manager browser login <profile>` (below) opens a visible window instead.
 
 ## When a page needs you
 
@@ -82,7 +83,7 @@ Limits: only `https` pages and `localhost` can use these at all (Chrome's rule).
 
 ## Profiles and logins
 
-A profile is a named Chrome folder (`browser/profiles/<name>/`, names `[a-z0-9][a-z0-9_-]`, up to 32 characters). Log in once by hand, with **Log in to a profile** on the Browser page (above) or in a visible window from the terminal:
+A profile is a named Chrome folder (`browser/profiles/<name>/`, names `[a-z0-9][a-z0-9_-]`, up to 32 characters). Log in once by hand, with **Log in** on the Browser page (above) or in a visible window from the terminal:
 
 ```bash
 claude-manager browser login admin https://example.com   # opens a visible window; log in, then close it
@@ -90,6 +91,10 @@ claude-manager browser profiles                          # list, note, rm
 ```
 
 On Linux with no display (a VPS) `browser login` runs the browser headless instead: it prints the Browser page link of that session, you log in in the live view and press **Done**, and the command confirms the saved profile. It gives up after `--timeout` minutes (default 15) and closes only that session. `--headed` and `--headless` override the detection.
+
+The **Profiles** list on the Browser page has **Open** on each row, and a "⋯" menu with **Log in**, **Site permissions**, **Edit note** (off in privacy mode), **Show its history** and **Move to Trash**. A profile in use can't be moved. A profile in the Trash keeps its logins and can be restored for 7 days: press **Undo** right after, or use **Restore** in the Trash on the [Machine page](dashboard.md#the-machine-page). If the name is taken by then, it comes back as `<name>-restored` and the page says so; nothing is overwritten. The Machine page's **Empty Trash** suggestion leaves profiles where they are; **Empty Trash** or deleting a batch in its Disk section removes them too, and the question says so.
+
+A profile looks like a leftover when it has not been used for 3 days, has no login recorded and no note, and you never used it. `default`, the video panel's profile, a profile in use and one claude-manager does not track are never called leftovers.
 
 Cookies and logins stay in the profile and are reused by later sessions. Passwords are never stored by claude-manager.
 

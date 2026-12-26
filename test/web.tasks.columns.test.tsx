@@ -1,10 +1,15 @@
-import { expect, onTestFinished, test } from "bun:test";
+import { expect, onTestFinished, spyOn, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
+import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import * as client from "../src/web/lib/tasks.client.ts";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { TasksBoard } from "../src/web/components/tasks.board.tsx";
+import { TASK_DRAG_TYPE } from "../src/web/components/tasks.board.card.tsx";
 import { appendColumn, COLUMN_LIMIT, columnStatuses, mergeColumns } from "../src/web/lib/tasks.columns.ts";
 import { DEFAULT_FILTERS, queryOf } from "../src/web/lib/tasks.view.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -58,6 +63,29 @@ test("a board with more than 200 busy Review and Done tasks still gets its Backl
   expect(inColumn("review")).toBe(counts.review);
   expect(state.nexts.review).toBeUndefined();
   expect(new Set(state.items.map((t) => t.id)).size).toBe(state.items.length);
+});
+
+test("an empty Backlog is a strip that takes a drop; with a card it is a column again", async () => {
+  const moved = spyOn(client, "setStatus").mockImplementation(async () => ({ task: {} as never }));
+  const restore = installTinyDom();
+  const box = tinyBox();
+  const root = createRoot(box);
+  try {
+    flushSync(() => root.render(createElement(TasksBoard, { now: 1, href: (id) => `#${id}`, readOnly: false, items: [item(1, "todo")] })));
+    const find = (n: Node): Node | undefined => ((n as Element).getAttribute?.("aria-label") === "Backlog" && n.nodeName === "SECTION" ? n : [...n.childNodes].map(find).find(Boolean));
+    const backlog = find(box)!;
+    const props = (backlog as unknown as Record<string, { onDrop: (e: unknown) => void }>)[Object.keys(backlog).find((k) => k.startsWith("__reactProps"))!]!;
+    flushSync(() => props.onDrop({ preventDefault() {}, target: { closest: () => null }, dataTransfer: { getData: (type: string) => (type === TASK_DRAG_TYPE ? "1" : "") } }));
+    expect(moved.mock.calls).toEqual([[1, "backlog", "todo"]]);
+  } finally {
+    root.unmount();
+    await Bun.sleep(20);
+    restore();
+    moved.mockRestore();
+  }
+  const html = (items: TaskListItem[]) => renderToStaticMarkup(createElement(TasksBoard, { now: 1, href: (id) => `#${id}`, items }));
+  expect(html([item(1, "todo")])).toContain("grid-template-columns:2.75rem minmax(12.5rem,1fr)");
+  expect(html([item(1, "backlog")])).not.toContain("grid-template-columns");
 });
 
 test("a poll keeps the rows Show more added and does not repeat a card that moved to another column", () => {

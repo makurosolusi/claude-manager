@@ -4,7 +4,7 @@ import { words } from "../../lang/lang.ts";
 export const LIST_SAY = words(
   {
     all: "All", needs: "Needs you", friends: "Friends", recent: "Recent", inMessages: "In messages", conversations: "Conversations",
-    replying: "Replying…", reading: "Reading…", paused: "Paused", notAnswered: "Not answered", waiting: "Waiting",
+    replying: "Replying…", reading: "Reading…", paused: "Paused", stopped: "Stopped", names: (list: readonly string[]) => list.join(" and "), notAnswered: "Not answered", waiting: "Waiting",
     asks: (what: string) => `Asks: ${what}`, readsLater: "Reads it when it is done", sentFile: "sent a file", noMessages: "No messages yet", you: "You",
     members: (n: number) => `${n} ${n === 1 ? "member" : "members"}`, friendMessage: "A friend's message", yourBot: "Your bot",
     private: "Private: your managers don't see this", muted: "Muted", unread: (n: number) => `${n} unread`,
@@ -14,13 +14,27 @@ export const LIST_SAY = words(
   },
   {
     all: "Semua", needs: "Perlu Anda", friends: "Teman", recent: "Terbaru", inMessages: "Di dalam pesan", conversations: "Percakapan",
-    replying: "Membalas…", reading: "Membaca…", paused: "Dijeda", notAnswered: "Belum dijawab", waiting: "Menunggu",
+    replying: "Membalas…", reading: "Membaca…", paused: "Dijeda", stopped: "Berhenti", names: (list) => list.join(" dan "), notAnswered: "Belum dijawab", waiting: "Menunggu",
     asks: (what) => `Meminta: ${what}`, readsLater: "Dibaca setelah selesai bekerja", sentFile: "mengirim file", noMessages: "Belum ada pesan", you: "Anda",
     members: (n) => `${n} anggota`, friendMessage: "Pesan dari teman", yourBot: "Bot Anda",
     private: "Pribadi: manager Anda tidak melihat ini", muted: "Disenyapkan", unread: (n) => `${n} belum dibaca`,
     filter: "Saring percakapan", search: "Cari percakapan dan pesan", searchShort: "Cari",
     noHit: "Tidak ada pesan yang berisi teks itu.", found: "Pesan yang ditemukan", conversation: "Percakapan", searchMessages: "mencari di pesan",
     noName: "Tidak ada nama yang cocok.", nothingNeeds: "Tidak ada yang perlu Anda.", nothingHere: "Belum ada apa-apa di sini.", noConversations: "Belum ada percakapan.",
+  },
+);
+
+/** A talk between managers on the People card. */
+export const TALK_SAY = words(
+  {
+    people: "Talks with people", between: (count: number, names: string) => `Talk ${count > 1 ? "between" : "with"} ${names}`, label: "Talks between managers",
+    going: "still going", stopped: "stopped", goOn: "stopped. Continue?", waits: "waits for your answer", notAnswered: "not answered", gone: "no longer here",
+    older: (n: number) => `${n} older ${n === 1 ? "talk" : "talks"}`,
+  },
+  {
+    people: "Obrolan dengan orang", between: (count, names) => `Obrolan ${count > 1 ? "antara" : "dengan"} ${names}`, label: "Obrolan antar manager",
+    going: "masih berjalan", stopped: "berhenti", goOn: "berhenti. Lanjutkan?", waits: "menunggu jawaban Anda", notAnswered: "belum dijawab", gone: "sudah tidak ada",
+    older: (n) => `${n} obrolan lama`,
   },
 );
 

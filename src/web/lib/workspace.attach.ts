@@ -173,9 +173,19 @@ export function useAttachments(rootId: string | undefined) {
   const count = useRef(0);
   const live = useRef(items);
   live.current = items;
-  useEffect(() => () => revokePreviews(live.current), []); // leaving the composer frees what is still attached
   /** Changes the list for the next render and, at once, for whoever counts it before that (two pastes in a row). */
   const update = (fn: (l: Attachment[]) => Attachment[]) => { live.current = fn(live.current); setItems(fn); };
+  const freed = useRef(false);
+  // Leaving frees what is still attached. A page that was only hidden shows again, so its dead previews are made anew.
+  useEffect(() => {
+    if (freed.current) {
+      const anew = (p: Pick<Attachment, "file" | "preview" | "thumb">) => (p.preview?.startsWith("blob:") ? (p.file ? URL.createObjectURL(p.file) : p.thumb) : p.preview);
+      const revived = new Map(live.current.map((a) => [a.key, { ...a, preview: anew(a), ...(a.original ? { original: { ...a.original, preview: anew(a.original) } } : {}) }]));
+      update((l) => l.map((a) => revived.get(a.key) ?? a));
+      freed.current = false;
+    }
+    return () => { revokePreviews(live.current); freed.current = true; };
+  }, []);
   const patch = (key: string, p: Partial<Attachment>) => update((l) => l.map((x) => (x.key === key ? { ...x, ...p } : x)));
 
   /** Takes the files that pass the checks, starts their uploads, and returns the numbers its pictures got. */

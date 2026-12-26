@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { cn } from "@/lib/cn.ts";
-import { placeTooltip, tooltipAt } from "@/lib/tooltip.place.ts";
+import { placeTooltip, placeWhenStill, tooltipAt } from "@/lib/tooltip.place.ts";
 import { Z } from "@/lib/layers.ts";
 
 interface TooltipProps {
@@ -27,13 +27,16 @@ export function Tooltip({ content, children, side = "top", focusable, className,
   const bubble = useRef<HTMLSpanElement>(null);
   const [place, setPlace] = useState({ dx: 0, flip: false });
   const wanted = useRef(false);
-  const showTop = () => {
+  const placeTop = () => {
     const el = bubble.current;
     if (!wanted.current || !el || !wrap.current) return;
     if (!el.matches(":popover-open")) el.showPopover();
     const at = tooltipAt(wrap.current.getBoundingClientRect(), { width: el.offsetWidth, height: el.offsetHeight }, { width: innerWidth, height: innerHeight }, side);
     el.style.left = `${at.left}px`;
     el.style.top = `${at.top}px`;
+  };
+  const showTop = () => {
+    if (wanted.current && wrap.current) placeWhenStill(wrap.current, document.getAnimations(), placeTop, hide);
   };
   const show = () => {
     const el = bubble.current;

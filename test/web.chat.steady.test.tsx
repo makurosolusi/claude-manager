@@ -100,7 +100,7 @@ describe("the chat keeps its place while a turn runs", () => {
     const view = play([asked, { type: "message", msgId: "m1", text: "Done.", toolUses: [] }]);
     expect(slotOf(draw(view, { running: false }))).toBeUndefined();
     const helper = { taskId: "t1", type: "coder", status: "running", startedAt: "2026-12-05T10:00:00.000Z", description: "x", toolUseId: "tu1" } as WorkerView;
-    expect(slotOf(draw({ ...view, workerViews: [helper] }, { running: false }))!.html).toContain("Waiting for 1 helper");
+    expect(slotOf(draw({ ...view, workerViews: [helper] }, { running: false }))!.html).toContain("Waiting on Cody");
   });
 
   test("a helper's card has one status line, whether it shows the step or the note", () => {

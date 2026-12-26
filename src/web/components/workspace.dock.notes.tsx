@@ -77,7 +77,7 @@ export function noteNews(news: readonly NoteMeta[], nameOf: ManagerNameOf, now: 
 }
 
 /** The notes, read with the page's token (`listNotes`) every BADGE_POLL_MS while the tab is visible; a failed read keeps the last list. */
-const useNotesRead = (on: boolean) => useDockRead(() => listNotes({ limit: NOTES_PAGE_MAX }), { on, ms: BADGE_POLL_MS });
+const useNotesRead = (on: boolean) => useDockRead(() => listNotes({ limit: NOTES_PAGE_MAX }), { on, ms: BADGE_POLL_MS, name: "card:notes" });
 type NotesRead = ReturnType<typeof useNotesRead>;
 
 /** The rows: kind icon and title (2 lines, full on hover), a 1-line preview, then a recording's length, who wrote it (when known) and when; a row opens the note in the Notes panel. */
@@ -89,12 +89,12 @@ export function NotesView({ items, now, size = NOTES_SHOWN, nameOf = () => undef
   }
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <ul aria-label={t.list}className="flex min-w-0 flex-col divide-y rounded-md border">
+      <ul aria-label={t.list}className="flex min-w-0 flex-col gap-1">
         {visible.map((n) => {
           const preview = previewOf(n);
           return (
             <li key={n.id} className="min-w-0">
-              <button type="button" onClick={() => onOpen(n.id)} className={cn("flex min-h-8 w-full min-w-0 flex-col items-start gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
+              <button type="button" onClick={() => onOpen(n.id)} className={cn("flex min-h-8 w-full min-w-0 flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
                 <span className="flex w-full min-w-0 items-start gap-1.5">
                   <NoteKindIcon kind={kindOf(n)} className="size-4 rounded-sm [&_svg]:size-3" />
                   {n.pinned && <Pin role="img" aria-label={t.pinned}className="mt-0.5 size-3 shrink-0 fill-current text-muted-foreground" />}

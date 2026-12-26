@@ -7,11 +7,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   { work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire",
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
-    connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live", roles: "Roles", market: "Market", notFound: "Not found" },
+    connect: "Connect a device", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Needs you", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Not found", chat: "Chat", manager: "Manager", job: "Scheduled job" },
   {
     // Menu and tab names are English in both languages (docs/plans/indonesian-interface.md, section 10); only what names no place is translated.
     reminders: "Reminders", jobs: "Scheduled jobs", notes: "Notes", memory: "Memory", overview: "Overview", projects: "Projects", sessions: "Sessions", machine: "Machine", remotes: "Remotes",
-    connect: "Hubungkan perangkat", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Menunggu Anda", brain: "Brain", global: "Global", live: "Live", roles: "Roles", market: "Market", notFound: "Tidak ditemukan",
+    connect: "Hubungkan perangkat", faces: "Bot faces", whatsnew: "What's new", workOverview: "Work overview", needsYou: "Menunggu Anda", brain: "Brain", global: "Global", live: "Live sessions", roles: "Roles", market: "Market", notFound: "Tidak ditemukan", chat: "Chat", manager: "Manager", job: "Scheduled job",
     work: "Work", workspace: "Workspace", central: "Central", tasks: "Tasks", myRequests: "My requests", inbox: "Inbox", manage: "Manage", team: "Team", schedule: "Schedule", knowledge: "Knowledge", insight: "Insight", activity: "Activity", usage: "Usage", devices: "Devices", settings: "Settings", managers: "Managers", agents: "Agents", divisions: "Divisions", tools: "Tools", hire: "Hire" },
 );
 
@@ -73,7 +73,9 @@ export const NAV_GROUPS: NavGroup[] = [
   ] },
   { id: "manage", get label() { return SAY().manage; }, items: [
     { path: "/managers", get label() { return SAY().team; }, icon: NAV_ICON.agents, badge: "needs", action: { get label() { return SAY().hire; }, path: "/market" }, tabs: [
-      { path: "/managers", get label() { return SAY().managers; }, also: ["/live", "/managers/needs-you", "/managers/work"] },
+      { path: "/managers", get label() { return SAY().managers; }, also: ["/managers/needs-you"] },
+      { path: "/live", get label() { return SAY().live; } },
+      { path: "/managers/work", get label() { return SAY().workOverview; } },
       { path: "/agents", get label() { return SAY().agents; }, also: ["/roles"] },
       { path: "/divisions", get label() { return SAY().divisions; } },
       { path: "/tools", get label() { return SAY().tools; } },
@@ -108,9 +110,9 @@ export const NAV_PAGES: { path: string; label: string }[] = NAV_GROUPS.flatMap((
 export const SETTINGS_NAV: NavItem = { path: "/settings", get label() { return SAY().settings; }, icon: NAV_ICON.settings };
 
 /** Routed pages kept out of the sidebar groups on purpose (reached from elsewhere and the palette); they keep their title. `hint` and `keywords` are for the palette. */
-export const OFF_NAV_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
-  { path: "/faces", get label() { return SAY().faces; }, get hint() { return SAY().agents; }, keywords: "bot faces" },
-  { path: "/whatsnew", get label() { return SAY().whatsnew; }, keywords: "what's new changelog release notes updates" },
+export const OFF_NAV_PAGES: { path: string; label: string; icon: LucideIcon; hint?: string; keywords?: string }[] = [
+  { path: "/faces", icon: NAV_ICON.faces, get label() { return SAY().faces; }, get hint() { return SAY().agents; }, keywords: "bot faces" },
+  { path: "/whatsnew", icon: NAV_ICON.whatsnew, get label() { return SAY().whatsnew; }, keywords: "what's new changelog release notes updates" },
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);
@@ -170,26 +172,23 @@ export const showsCost = (path: string, params?: URLSearchParams): boolean =>
 const MANAGERS: Crumb = { get label() { return SAY().managers; }, path: "/managers" };
 const decode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 
-/** Breadcrumb trail for a route: detail pages link to their parent, the last crumb is the current page. */
+/** Breadcrumb trail for a route: detail pages link to their parent, the last crumb is the current page. A chat, manager or job is never shown by its id. */
 export function crumbs(path: string): Crumb[] {
   const sub = (base: string) => path.startsWith(`${base}/`) ? decode(path.slice(base.length + 1)) : undefined;
   const session = sub("/sessions"), agent = sub("/agents");
   const t = SAY();
-  if (session) return [{ label: t.sessions, path: "/sessions" }, { label: session }];
+  if (session) return [{ label: t.sessions, path: "/sessions" }, { label: t.chat }];
   if (agent) return [{ label: t.agents, path: "/agents" }, { label: agent }];
   const division = sub("/divisions");
   if (division) return [{ label: t.divisions, path: "/divisions" }, { label: division }];
   if (sub(SETTINGS_NAV.path)) return crumbs(SETTINGS_NAV.path);
-  if (path === "/managers/work") return [MANAGERS, { label: t.workOverview }];
   if (path === "/managers/needs-you") return [MANAGERS, { label: t.needsYou }];
   if (path.startsWith("/managers/brain/")) return [{ label: t.memory, path: "/memory" }, { label: t.brain }];
   if (path === "/") return crumbs("/workspace");
-  const manager = sub("/managers");
-  if (manager) return [MANAGERS, { label: manager }];
-  if (path === "/live") return [MANAGERS, { label: t.live }];
+  // `/managers/work` is a page of its own, not a manager.
+  if (path !== "/managers/work" && sub("/managers")) return [MANAGERS, { label: t.manager }];
   if (path === "/roles") return [{ label: t.agents, path: "/agents" }, { label: t.roles }];
-  const job = sub("/jobs");
-  if (job) return [{ label: t.jobs, path: "/jobs" }, { label: job }];
+  if (sub("/jobs")) return [{ label: t.jobs, path: "/jobs" }, { label: t.job }];
   const memory = sub("/memory");
   if (memory) return [{ label: t.memory, path: "/memory" }, { label: memory === "_global" ? t.global : t.notes }];
   if (path === "/nodes") return crumbs("/remotes");

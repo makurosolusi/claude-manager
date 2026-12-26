@@ -38,13 +38,13 @@ export function useOutside(tick: number) {
 export type Outside = ReturnType<typeof useOutside>;
 
 /** The row action of a Live session that runs outside the dashboard: Continue in dashboard (or Copy to a new manager). */
-export function ContinueCell({ id, outside: x }: { id: string; outside: Outside }) {
+export function ContinueCell({ id, outside: x, primary }: { id: string; outside: Outside; primary?: boolean }) {
   const o = x.byId.get(id);
   if (!o || !x.canWrite) return null;
   const busy = x.cont.busyId === o.sessionId;
   const act = continueOf(o);
   return (
-    <Button size="sm" variant="outline" disabled={busy} title={act.help} onClick={(e) => { e.stopPropagation(); void x.cont.run(o); }} className="max-sm:min-h-11">
+    <Button size="sm" variant={primary ? "default" : "outline"} disabled={busy} title={act.help} onClick={(e) => { e.stopPropagation(); void x.cont.run(o); }} className="max-sm:min-h-11">
       {busy ? LIVE_SAY().working : act.label}
     </Button>
   );

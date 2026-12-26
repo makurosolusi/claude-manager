@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { Moon, Sunrise } from "lucide-react";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { clockOf, defaultWake, extendedUntil, SLEEP_EXTEND_HOURS, sleepChoices, sleepStarter, timeLeft, type SleepChoice } from "@/lib/policy.status.ts";
 import { policyFailure, startSleep, wakeUp } from "@/lib/policy.write.ts";
@@ -65,7 +66,7 @@ export function SleepPanel({ state, asleep, blockedBy, now = new Date() }: Props
       {asleep && <Details sleep={sleep!} now={now} />}
       {over && <p className="mt-1 text-muted-foreground">{t.stillNo}</p>}
       {!asleep && !over && <p className="mt-1 text-muted-foreground">{t.keep}</p>}
-      {blockedBy && <p role="note" className="mt-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5 text-xs text-tone-warning-fg">{blockedBy}</p>}
+      {blockedBy && <p role="note" className="mt-2 rounded-md bg-tone-warning-bg px-2 py-1.5 text-xs text-tone-warning-fg">{blockedBy}</p>}
       {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
       {asleep && <Asleep state={state} off={off} run={run} />}
       {over && <Over state={state} off={off} run={run} />}
@@ -76,7 +77,7 @@ export function SleepPanel({ state, asleep, blockedBy, now = new Date() }: Props
 }
 
 function Details({ sleep, now }: { sleep: NonNullable<SleepState["sleep"]>; now: Date }) {
-  const who = sleepStarter(sleep.by);
+  const who = sleepStarter(sleep.by, useManagerLabel());
   return (
     <ul className="mt-1 space-y-0.5 text-muted-foreground">
       <li>{SAY().left(timeLeft(sleep.until, now.getTime()))}</li>

@@ -27,6 +27,8 @@ export const PAGE_WORDS: Record<string, string> = {
   "/contacts": "kontak orang teman hubungkan perangkat undang",
   "/telegram": "pesan bot hp ponsel",
   "/managers": "tim manajer pengelola",
+  "/live": "sesi langsung sedang berjalan aktif",
+  "/managers/work": "ringkasan kerja semua manajer komputer",
   "/agents": "agen pembantu pekerja",
   "/divisions": "divisi bagian kelompok",
   "/tools": "alat tool perkakas kemampuan izin",

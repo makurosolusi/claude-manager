@@ -32,7 +32,11 @@ describe("preset cards", () => {
     expect(out.match(/tabindex="0"/g)).toHaveLength(1);
     expect(out.match(/<\/svg>Active</g)).toHaveLength(1);
     expect(out.match(/<button type="button" role="radio"[^>]*class="flex min-h-11/g)).toHaveLength(6);
-    for (const b of BUILTINS) for (const s of [b.name, b.bestFor, MODE_TEXT[b.mode].itself, MODE_TEXT[b.mode].asks, MODE_TEXT[b.mode].never]) expect(out).toContain(s);
+    for (const b of BUILTINS) for (const s of [b.name, b.bestFor]) expect(out).toContain(s);
+    // Only the picked choice spells out what it does; each of the others has a Details button for it.
+    expect(out.match(/By itself:/g)).toHaveLength(1);
+    expect(out.match(/aria-label="Details of /g)).toHaveLength(5);
+    expect(out).toContain("Claude does the work after a safety check and asks you rarely.");
     expect(out).toContain("sessions you start from now on, in all projects. Running sessions keep theirs: change one with Shift+Tab");
     expect(out).toContain("for reviews");
   });
@@ -46,23 +50,29 @@ describe("preset cards", () => {
     const out = section({ active: null, notes: ["Auto isn't available here: x."], presets: [view("skip", { disabled: "Turned off by your organization." })], projects: [{ name: "shop", path: "~/shop/.claude/settings.json", effect: "Sessions there start in Plan." }] });
     for (const s of ["Your settings", "They stay until you pick a preset", "Auto isn't available here", "Not available: Turned off by your organization.", 'aria-disabled="true"', "~/shop/.claude/settings.json", "Sessions there start in Plan."]) expect(out).toContain(s);
   });
-  test("read-only and a source run offer no change; only the source run says why", () => {
+  test("the dangerous choices come last, marked, whatever order they were made in", () => {
+    const out = section({ presets: [view("skip"), view("auto")] });
+    expect(out.indexOf('data-preset="auto"')).toBeLessThan(out.indexOf('data-preset="skip"'));
+    expect(out).toMatch(/text-tone-danger-fg">Dangerously skip permissions</);
+  });
+  test("read-only and a source run offer no change, and neither shows a command", () => {
     const source = section({ can_apply: false, why: "Needs the installed binary" }, true, { can_apply: false });
     for (const out of [section({}, false), source]) {
       expect(out).not.toMatch(/>(?:Edit|Delete|Duplicate|Create your own preset)</);
       expect(out.match(/aria-disabled="true"/g)).toHaveLength(6);
     }
-    expect(section({}, false)).not.toContain("installed binary");
-    expect(source).toContain("Needs the installed binary");
+    expect(source).not.toContain("installed binary");
+    expect(source).not.toContain("claude-manager dashboard");
   });
   test("an installed binary names the true reason: one project only, or not set up", () => {
     const blocked = { can_apply: false, why: "server words" };
     const oneProject = section(blocked, true, { config: { scope: "project" } as PolicyResponse["config"] });
     expect(oneProject).toContain("installed in one project only");
-    expect(oneProject).not.toContain("installed binary");
-    const notSetUp = section(blocked);
+    expect(oneProject).toContain("Show the set-up command");
+    const notSetUp = section({ can_apply: false, why: "server words" });
     expect(notSetUp).toContain("claude-manager is not set up yet");
-    expect(notSetUp).not.toContain("installed binary");
+    expect(notSetUp).toMatch(/aria-expanded="false"[^>]*>Show the set-up command</);
+    expect(notSetUp).not.toContain("Run claude-manager install");
   });
   test("freeName never collides and stays short", () => {
     expect(freeName("Plan copy", [])).toBe("Plan copy");

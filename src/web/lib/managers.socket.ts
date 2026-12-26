@@ -9,6 +9,26 @@ export const BACKOFF_MAX_MS = 15_000;
 export const BACKOFF_JITTER = 0.2;
 const OPEN = 1;
 
+/** Hidden at least this long, a page may have slept: a tab switch is shorter. */
+export const WAKE_AFTER_MS = 60_000;
+
+/** Calls `fn` when the network is back, or the page shows again after `WAKE_AFTER_MS` or more; returns the way to stop. */
+export function onWake(fn: () => void, now: () => number = Date.now): () => void {
+  let hiddenAt: number | null = null;
+  const turned = () => {
+    if (document.visibilityState === "hidden") return void (hiddenAt ??= now());
+    const slept = hiddenAt !== null && now() - hiddenAt >= WAKE_AFTER_MS;
+    hiddenAt = null;
+    if (slept) fn();
+  };
+  document.addEventListener("visibilitychange", turned);
+  window.addEventListener("online", fn);
+  return () => {
+    document.removeEventListener("visibilitychange", turned);
+    window.removeEventListener("online", fn);
+  };
+}
+
 /** The slice of the browser WebSocket this uses; tests pass a fake. */
 export interface SocketLike {
   readyState: number;
@@ -47,6 +67,7 @@ const defaultToken = async (fresh: boolean) => (fresh || !getSession() ? await l
 export class ManagersSocket {
   private ws: SocketLike | null = null;
   private ready = false;
+  private lost = false;
   /** This tab's keyboard-holder id from the last `ready` frame; null before it or from an older server. */
   you: string | null = null;
   private closed = false;
@@ -79,6 +100,11 @@ export class ManagersSocket {
   /** True between `ready` and the close of that connection. */
   get up(): boolean {
     return this.ready;
+  }
+
+  /** True while a connection that was up is lost and not back; false for one still being made for the first time. */
+  get dropped(): boolean {
+    return this.lost;
   }
 
   /** Subscribes `cb` to a frame type; returns the unsubscribe function. */
@@ -196,6 +222,7 @@ export class ManagersSocket {
     }
     if (frame.type === "ready") {
       this.ready = true;
+      this.lost = false;
       this.you = frame.you ?? null; // `?? null`: an older host sends none
       this.attempt = 0;
       this.tokenRetried = false;
@@ -217,6 +244,7 @@ export class ManagersSocket {
     if (this.ws !== ws) return;
     const wasReady = this.ready;
     this.ready = false;
+    this.lost ||= wasReady;
     if (wasReady) this.emit("connection", { up: false });
     if (this.closed) return;
     if (code === WS_CLOSE.revoked) {

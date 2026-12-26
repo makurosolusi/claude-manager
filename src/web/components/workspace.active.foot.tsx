@@ -15,6 +15,7 @@ import { HostDownBar } from "@/components/workspace.host.bar.tsx";
 import { NextStepLine } from "@/components/workspace.next.step.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { SideQuestion } from "@/components/workspace.side.question.tsx";
+import { SignInCard, signInReason, type SignInGate } from "@/components/workspace.signin.tsx";
 import { SilentLine } from "@/components/workspace.silent.tsx";
 import { ReplyStrip } from "@/components/workspace.reply.to.tsx";
 import { sendWithReply } from "@/lib/chat.reply.ts";
@@ -50,6 +51,7 @@ interface Props {
   facts: ChatFacts;
   insert?: ComposerInsert;
   onBrowse?: () => void;
+  signInGate?: SignInGate;
 }
 
 /** The message about to be sent leaves from the message box: its new bubble in the chat flies from there. */
@@ -85,7 +87,7 @@ function useStackGlide() {
 }
 
 /** Everything over and with the message box: what stands in the way, what waits for his answer, what the team does, and the box with its options. */
-export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f, insert, onBrowse }: Props) {
+export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f, insert, onBrowse, signInGate }: Props) {
   const { s, act, out, smart, meta, attach, side, draft, host, hosted, hidePaths, readOnly, scroll, unsent, waiting, modePick, setStopped } = d;
   const { startup, budgetStop, strip, crashed, live, pool, central } = f;
   const { chat } = s.view;
@@ -108,6 +110,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
       {/* On a window too low for all of it only the box's own wrapper shrinks, down to the Ideas list; the rest stays whole. */}
       <div ref={stack} data-composer-stack="" className={`${CHAT_COLUMN} flex min-h-0 flex-col gap-2 pt-2 pb-6 *:shrink-0 max-sm:pb-2`}>
         <HostDownBar host={host} canStart={!readOnly} onStarted={s.reload} />
+        <SignInCard gate={signInGate} />
         {still.stand?.kind === "budget" && <BudgetStrip manager={m} smart={smart} readOnly={readOnly} busy={act.busy === "recover"} onGoOn={() => act.actions.recover("resume", true)} />}
         <SilentLine managerId={id} workers={hosted} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onAsk={(t) => { scroll.follow(); void out.send(t, undefined, false, true); }} onWorkers={s.setWorkers} />
         <ActiveStrips
@@ -133,10 +136,11 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           allowQuestion
           onSend={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t), named(t)), typed); }}
           onAside={readOnly || side.running ? undefined : side.ask}
-          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed, undefined, named(t)), typed); }}
+          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, s.fresh, question, dictated, landed, undefined, named(t)), typed); }}
           working={f.working}
           waiting={waiting > 0}
-          onStop={() => { setStopped(true); act.actions.interrupt(); }}
+          // A turn held from before the last read may be over: Stop (and Escape) do nothing until the chat is read.
+          onStop={() => { if (!s.fresh) return; setStopped(true); act.actions.interrupt(); }}
           onNewChat={() => { location.hash = workspaceHref(root?.id); }}
           meta={meta}
           attach={attach}
@@ -144,7 +148,7 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           insert={insert}
           placeholder={replyPlaceholder(central, speakerName(f.speaker))}
           onBrowse={onBrowse}
-          blockedReason={readOnly ? SAY().readOnly : m.status === "exited" && !startup ? SAY().stopped : undefined}
+          blockedReason={readOnly ? SAY().readOnly : signInReason(signInGate, m.pid !== null && m.lastError?.class !== "auth") ?? (m.status === "exited" && !startup ? SAY().stopped : undefined)}
           options={<ChatOptions agent={m.agent} cwd={m.cwd}
             role={central ? { fixed: CENTRAL_NAME, reason: centralAgentHint() } : { value: agentKeyOf(m, divisions), cwd: m.cwd, confirm: true, onPick: (k: AgentKey) => { if (root) rememberAgent(root.id, k); location.hash = workspaceHref(root?.id, undefined, { agent: k }); } }}
             model={{ picked: m.model, running: chat.servedModel ?? meta.model ?? undefined, busy: smart.modelBusy, onPick: (pick) => { smart.onModel(pick); if (root) rememberModel(root.id, pick); } }}

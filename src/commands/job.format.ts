@@ -1,6 +1,7 @@
 import { CliError } from "../cli.error.ts";
 import { isWaitingForOk, jobSubject, type Job, type JobNotice, type JobRun } from "../jobs/job.types.ts";
 import { words } from "../lang/lang.ts";
+import { startCap } from "../web/lib/plain.names.ts";
 
 // Parsing and plain-text lines of `claude-manager jobs`.
 
@@ -94,11 +95,41 @@ const when = (iso: string | undefined, tz: string) => {
 
 const NOTICE_BRIEF_CHARS = 120;
 
-/** What the owner is told when a manager makes or changes a job that starts at once: the job, its schedule, its caps and how to pause it. */
-export function jobNotice(j: Job, kind: JobNotice): { title: string; body: string } {
+const NOTICE = words(
+  {
+    sentence: (who: string, created: boolean, subject: string, when: string) => `${who} ${created ? "started" : "changed"} a scheduled job: ${subject}, ${when}.`,
+    daily: (at: string) => `every day at ${at}`, onDays: (days: string, at: string) => `${days} at ${at}`, loop: (gap: string) => `in a loop, ${gap} apart`,
+  },
+  {
+    sentence: (who, created, subject, when) => `${who} ${created ? "memulai" : "mengubah"} tugas terjadwal: ${subject}, ${when}.`,
+    daily: (at) => `setiap hari pukul ${at}`, onDays: (days, at) => `${days} pukul ${at}`, loop: (gap) => `berulang dengan jeda ${gap}`,
+  },
+);
+
+/** The parts of the one-sentence notice; flat, so a page can say it again in its own language. */
+export type JobNoticeFacts = { who: string; created: boolean; subject: string; every: number | null; at: string | null; days: string | null; gap: number | null };
+
+export function jobSentence(f: JobNoticeFacts): string {
+  const days = daysLabel(f.days?.split(",").map(Number));
+  const when = f.every !== null ? SAY().every(every(f.every))
+    : f.at !== null ? (days ? NOTICE().onDays(days, f.at) : NOTICE().daily(f.at))
+    : NOTICE().loop(every(f.gap ?? 0));
+  return NOTICE().sentence(f.who, f.created, f.subject, when);
+}
+
+/**
+ * What the owner is told when a manager (`who`) makes or changes a job that starts at once: `body` has the job, its schedule, its caps
+ * and how to pause it (Telegram and the terminal); `message` is the dashboard's one sentence.
+ */
+export function jobNotice(j: Job, kind: JobNotice, who: string): { title: string; body: string; code: string; message: string; facts: JobNoticeFacts; href: string } {
   const c = j.caps;
+  const facts: JobNoticeFacts = {
+    who: startCap(who), created: kind === "created", subject: jobSubject(j),
+    every: j.schedule?.every ?? null, at: j.schedule?.at ?? null, days: j.schedule?.days?.join(",") ?? null, gap: j.loop?.gapMin ?? null,
+  };
   return {
-    title: `${j.createdBy} ${kind === "created" ? "started" : "changed"} job ${j.id}`,
+    code: `job:${j.id}:${kind}`, message: jobSentence(facts), facts, href: `#/jobs/${j.id}`,
+    title: `${startCap(who)} ${kind === "created" ? "started" : "changed"} job ${j.id}`,
     body: (j.type === "telegram" ? `Telegram text ${jobSubject(j, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most ${c.maxRuns} sends). `
       : `${j.agent}: ${clip(j.brief, NOTICE_BRIEF_CHARS)} (${whenLabel(j)}; at most $${c.usdPerDay} a day, ${c.maxRuns} runs, ${c.maxRuntimeMin} min each). `)
       + `Pause it: open #/jobs/${j.id} in the dashboard, or run claude-manager jobs pause ${j.id}.`,

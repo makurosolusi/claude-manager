@@ -31,18 +31,25 @@ const SAY = words(
 );
 
 /** The chips a task shows in a row and in the drawer: priority (when not normal), assignee, unverified, merge not detected. */
-export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assigneeName" | "unverified" | "status" | "updatedAt">; now: number }) {
+export function TaskChips({ t, now, noMerge }: { t: Pick<TaskListItem, "priority" | "assigneeName" | "unverified" | "status" | "updatedAt">; now: number; noMerge?: boolean }) {
   return (
     <>
       {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
       {t.assigneeName && <ToneBadge icon={User}>{t.assigneeName}</ToneBadge>}
       {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>{SAY().unverified}</ToneBadge>}
-      {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>{SAY().merge}</ToneBadge>}
+      {!noMerge && <MergeChip t={t} now={now} />}
     </>
   );
 }
 
+export function MergeChip({ t, now }: { t: Pick<TaskListItem, "status" | "updatedAt">; now: number }) {
+  return mergeNotDetected(t, now) ? <ToneBadge tone="warning" icon={GitMerge}>{SAY().merge}</ToneBadge> : null;
+}
+
 const CONFLICT = 409;
+/** The columns beside an empty Backlog: with its strip, six of them still fit the board of a 1440 px screen. */
+const STRIP_COL = "2.75rem";
+const NARROW_COL = "minmax(12.5rem,1fr)";
 /** Pixels from a scroll edge under which that edge counts as reached (no fade there). */
 const EDGE_PX = 4;
 const FADE = "2rem";
@@ -60,6 +67,8 @@ interface Props {
   now: number;
   /** A read-only dashboard: no drag, no Alt+arrow moves. */
   readOnly?: boolean;
+  /** The cards are from before a reload: the board looks the same, and moves nothing until they are read again. */
+  stale?: boolean;
   /** After a move was saved: reload the tasks. */
   onMoved?: () => void;
   /** The status columns shown, in order (default: all of them). */
@@ -72,7 +81,7 @@ interface Props {
  * count per column, Cancelled folded under them. The owner moves a card by dragging it (across: status; up or down: priority)
  * or with Alt+arrows on a focused card; arrows move the focus.
  */
-export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, onMoved, columns = BOARD_COLUMNS, showProject }: Props) {
+export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, stale = false, onMoved, columns = BOARD_COLUMNS, showProject }: Props) {
   const cols = useMemo(() => boardColumns(items, columns), [items, columns]);
   const cancelled = useMemo(() => columnOrder(items.filter((t) => t.status === "cancelled")), [items]);
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -92,7 +101,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
   };
   const run = useCallback(async (a: BoardAction) => {
     const t = items.find((x) => x.id === a.id);
-    if (!t || a.kind === "focus") return;
+    if (!t || a.kind === "focus" || stale) return;
     const say = SAY();
     const what = a.kind === "status" ? say.to(STATUS_LABEL()[a.to]) : say.toPriority(priorityLabel(a.to));
     setNotice(null);
@@ -108,7 +117,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
         onMoved?.();
       } else setNotice(say.failed(taskRef(a.id), what, whyFailed(e)));
     }
-  }, [items, onMoved]);
+  }, [items, onMoved, stale]);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const id = Number((e.target as HTMLElement).dataset?.taskId);
@@ -154,6 +163,8 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       if (a) void run(a);
     },
   });
+  // An empty Backlog is a strip, so it does not push Blocked off the screen; it still takes a drop, and widens with its first card.
+  const strip = columns.map((s, i) => s === "backlog" && cols[i]!.length === 0 && !counts?.backlog);
   const tabId = focusId != null && byId(focusId) ? focusId : cols.find((c) => c.length)?.[0]?.id;
   const t = SAY();
   const status = STATUS_LABEL();
@@ -163,7 +174,8 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       <p role="status" aria-live="polite" className="sr-only">{said}</p>
       {notice && <p role="alert" className="text-xs text-tone-danger-fg">{notice}</p>}
       <div ref={scroller} role="list" aria-label={t.board} aria-describedby={readOnly ? undefined : "board-keys"} onScroll={onScroll} data-start={edges.start || undefined} data-end={edges.end || undefined}
-        style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end) }}
+        style={{ maskImage: fadeMask(edges.start, edges.end), WebkitMaskImage: fadeMask(edges.start, edges.end),
+          gridTemplateColumns: strip.includes(true) ? strip.map((thin) => (thin ? STRIP_COL : NARROW_COL)).join(" ") : undefined }}
         className="grid min-h-0 flex-1 auto-cols-[minmax(14rem,1fr)] grid-flow-col gap-3 overflow-auto overscroll-x-contain pb-2">
         {columns.map((s, i) => {
           const all = cols[i]!;
@@ -171,15 +183,15 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
           return (
             <section key={s} role="listitem" aria-label={status[s]}{...dropOn(s)}
               className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-muted/40 px-2 pb-2", over === s && "ring-2 ring-ring/50")}>
-              <h3 className="sticky top-0 z-10 -mx-2 flex items-center gap-2 rounded-t-lg bg-muted px-3 py-2 text-xs font-semibold">
-                <ToneBadge tone={STATUS_TONE[s]}>{status[s]}</ToneBadge>
+              <h3 className={cn("sticky top-0 z-10 -mx-2 flex items-center gap-2 rounded-t-lg bg-muted py-2 text-xs font-semibold", strip[i] ? "flex-col px-1" : "px-3")}>
+                {strip[i] ? <span className="[writing-mode:vertical-rl]">{status[s]}</span> : <ToneBadge tone={STATUS_TONE[s]}>{status[s]}</ToneBadge>}
                 <span className="text-muted-foreground tabular-nums" aria-label={t.tasks(n)}>{n}</span>
               </h3>
-              {all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">{t.nothing}</p>
+              {strip[i] ? null : all.length === 0 ? <p className="px-1 py-2 text-xs text-muted-foreground">{t.nothing}</p>
                 : (s === "done" ? doneGroups(all, now) : [{ label: null, cards: all }]).map((g) => (
                   <div key={g.label ?? s} role="group" aria-label={g.label ? t.done[g.label] : undefined} className="flex flex-col gap-2">
                     {g.label && <h4 className="px-1 pt-1 text-xs font-medium text-muted-foreground">{t.done[g.label]}</h4>}
-                    {g.cards.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={c.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}
+                    {g.cards.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={c.id === tabId} draggable={!readOnly && !stale} onFocus={() => setFocusId(c.id)} />)}
                   </div>))}
               {nexts?.[s] && <button type="button" onClick={() => onMore?.(s)} className="min-h-8 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">{t.more(Math.max(n - all.length, 0))}</button>}
             </section>
@@ -188,9 +200,9 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       </div>
       {!readOnly && <p id="board-keys" className="sr-only">{t.keys}</p>}
       {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0 || !readOnly) && (
-        <details {...dropOn("cancelled")} className={cn("rounded-lg border p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
+        <details {...dropOn("cancelled")} className={cn("rounded-lg bg-muted/40 p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
           <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">{t.cancelled(counts?.cancelled ?? cancelled.length)}{!readOnly && <span className="ml-2 font-normal text-muted-foreground">{t.drop}</span>}</summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}</div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly && !stale} onFocus={() => setFocusId(c.id)} />)}</div>
         </details>
       )}
     </div>

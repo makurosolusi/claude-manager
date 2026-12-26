@@ -6,7 +6,7 @@ import { ColumnMenu } from "../src/web/components/column.menu.tsx";
 import { liveColumns } from "../src/web/components/live.columns.tsx";
 import { managerFace } from "../src/web/components/managers.persona.ts";
 import { ManagersView } from "../src/web/components/managers.view.tsx";
-import { budgetLine, levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
+import { levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
 import { sayWarning } from "../src/web/lib/host.say.ts";
 import { confirmWords } from "../src/web/lib/managers.actions.ts";
 import { reasonOf } from "../src/web/lib/managers.reason.ts";
@@ -42,7 +42,6 @@ describe("in Indonesian no English is left on the Managers page", () => {
     expect(overrideLabel()).not.toContain("today");
     expect(todayText(state)).toStartWith("Hari ini ");
     expect(levelNote("paused")).toBe("Dijeda oleh anggaran");
-    expect(budgetLine({ enabled: false, dailyUsd: 5 } as never, state)).not.toContain("Budget is off");
   });
 
   test("the main agent, the tab title, the forget text and the clock", () => {
@@ -78,8 +77,8 @@ describe("one wording for a manager that stopped on an error", () => {
 describe("today's cost never reads $0 by mistake", () => {
   const view = (spentToday?: number) => renderToStaticMarkup(<ManagersView
     live={{ data: { managers: [], others: [] } as never, error: undefined, loading: false, connected: true, summaries: {}, health: {}, reload: noop }}
-    approvals={[]} requests={[]} deviceNames={{}} canWrite={false} readOnly hostBusy={false} busyId={null} otherFail={null}
-    onStartHost={noop} onNew={noop} onContinue={noop} onAnswered={noop} spentToday={spentToday} />);
+    canWrite={false} readOnly hostBusy={false} busyId={null} otherFail={null}
+    onStartHost={noop} onNew={noop} onContinue={noop} spentToday={spentToday} />);
 
   test("shows the database total, also with no manager running", () => {
     expect(view(3.5)).toContain("est. $3.50");
@@ -120,6 +119,13 @@ describe("saved managers table at 1280 px", () => {
     expect(html).not.toContain("·");
     expect(html).toContain("flex-col");
     expect(html).toMatch(/<button[^>]*class="[^"]*whitespace-normal/);
+  });
+
+  test("a long path wraps in at most three lines, whole in the title, and the button stays outside the cut", () => {
+    const text = `Claude Code not readable at /opt/${"a".repeat(200)}`;
+    const html = renderToStaticMarkup(<ReasonLine r={{ text, tone: "warning", action: { label: "Re-check" } as never }} canWrite busy={false} onAction={noop} clamp />);
+    expect(html).toMatch(new RegExp(`<span title="${text}" class="[^"]*\\[overflow-wrap:anywhere\\][^"]*line-clamp-3`));
+    expect(html).toMatch(/<\/span><button[^>]*>Re-check</);
   });
 
   test("below xl the source sits under the name instead of in its own column", () => {

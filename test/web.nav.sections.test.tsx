@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { Breadcrumb } from "../src/web/components/shell.breadcrumb.tsx";
 import { revealCurrent, SectionTabs }from "../src/web/components/shell.section.tabs.tsx";
 import { navLive } from "../src/web/lib/nav.live.ts";
 import { activeNav } from "../src/web/lib/shell.routes.ts";
 import { parsePresence, PRESENCE_KEY } from "../src/web/lib/use.nav.presence.ts";
 
-const strip = (path: string) => renderToStaticMarkup(createElement(SectionTabs, { path, range: "30d", tick: 0 }));
+const rawStrip = (path: string) => renderToStaticMarkup(createElement(SectionTabs, { path, range: "30d", tick: 0 }));
+/** A label and its unseen bold copy, which holds the bold width. */
+const SIZED = /<span class="grid justify-items-center"><span class="col-start-1 row-start-1">([^<]*)<\/span><span aria-hidden="true" class="invisible col-start-1 row-start-1 font-semibold">\1<\/span><\/span>/g;
+/** The strip as it reads: each label once. */
+const strip = (path: string) => rawStrip(path).replace(SIZED, "$1");
 const read = (f: string) => Bun.file(new URL(`../src/web/${f}`, import.meta.url)).text();
 
 describe("section strip", () => {
@@ -18,6 +23,12 @@ describe("section strip", () => {
     expect(html).toContain('href="#/managers');
     expect(html).toContain('href="#/divisions');
     expect(html).toMatch(/href="#\/market[^"]*"[^>]*>Hire</);
+  });
+
+  test("every tab and the action keep their bold width, the copy hidden from screen readers", () => {
+    const sized = [...rawStrip("/agents").matchAll(SIZED)].map((m) => m[1]);
+    expect(sized).toEqual(["Managers", "Live sessions", "Work overview", "Agents", "Divisions", "Tools", "Hire"]);
+    expect(sized).toHaveLength(rawStrip("/agents").match(/<a /g)!.length);
   });
 
   test("the Inbox is one page: no strip", () => {
@@ -32,8 +43,9 @@ describe("section strip", () => {
     expect(await read("lib/use.nav.live.ts")).not.toMatch(/feedback/i);
   });
 
-  test("extra paths keep their tab: /live is Managers, /roles is Agents", () => {
-    expect(strip("/live")).toMatch(/aria-current="page"[^>]*>Managers/);
+  test("Live sessions and Work overview are tabs of their own; /roles stays on Agents", () => {
+    expect(strip("/live")).toMatch(/aria-current="page"[^>]*>Live sessions/);
+    expect(strip("/managers/work")).toMatch(/aria-current="page"[^>]*>Work overview/);
     expect(strip("/roles")).toMatch(/aria-current="page"[^>]*>Agents/);
   });
 
@@ -98,6 +110,14 @@ describe("presence cache", () => {
     expect(parsePresence(null)).toEqual({});
     expect(parsePresence("null")).toEqual({});
     expect(PRESENCE_KEY).toBe("cm-nav-presence");
+  });
+});
+
+describe("phone top bar", () => {
+  test("a page name with too little room is not drawn on phones, and stays read out", () => {
+    const out = renderToStaticMarkup(createElement(Breadcrumb, { path: "/usage", range: "30d" }));
+    expect(out).toContain('class="@container min-w-0 flex-1"');
+    expect(out).toMatch(/aria-current="page"[^>]*class="[^"]*max-sm:@max-\[4rem\]:sr-only/);
   });
 });
 

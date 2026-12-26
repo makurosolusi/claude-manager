@@ -35,14 +35,14 @@ test("an item that stops being pending stays as a gone line; its card collapses"
   expect(html.match(/>Allow</g)).toHaveLength(2);
 });
 
-test("manager label uses the project folder and a short id", () => {
-  expect(managerLabel("0123456789abcdef", "/Users/x/proj")).toBe("proj · 01234567");
-  expect(managerLabel("0123456789abcdef")).toBe("01234567");
+test("manager label is the project folder, never an id", () => {
+  expect(managerLabel("0123456789abcdef", "/Users/x/proj")).toBe("proj");
+  expect(managerLabel("0123456789abcdef")).toBe("a manager that is gone");
 });
 
 test("the view renders one section per manager with cards and an Open link", () => {
   const html = renderToStaticMarkup(createElement(NeedsView, { groups: groupPending(approvals, requests), cwds: { m1: "/w/alpha" }, deviceNames: {} }));
-  expect(html).toContain("alpha · m1");
+  expect(html).toContain(">alpha<");
   expect(html).toContain("Policy requests");
   expect(html).toContain('href="#/managers/m1"');
   expect(html.match(/>Allow</g)).toHaveLength(3);

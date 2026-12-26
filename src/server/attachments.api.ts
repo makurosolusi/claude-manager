@@ -8,7 +8,7 @@ import { findTranscript, isSafeSessionId } from "../managers/transcript.read.ts"
 import { sniffImage } from "../workspace.image.ts";
 import type { ApiModule } from "./api.routes.ts";
 
-// GET /api/attachments?manager=<id>[&before=&limit=]  a chat's stored images, newest first (by whom, when).
+// GET /api/attachments?manager=<id>[&before=&limit=&kind=user|tool]  a chat's stored images, newest first (by whom, when).
 // GET /api/attachments/<key>[?size=thumb]  one image: a stored blob by sha256 (or its thumbnail), or one image read back from a transcript line.
 // Read-only, behind the same access gate as the transcript API (loopback, paired device, tunnel); never cross-site.
 
@@ -92,7 +92,9 @@ function list(url: URL): Response {
   const limit = raw.limit === null ? undefined : Number(raw.limit);
   if (before === null) return fail(HTTP.badRequest, "invalid before: use the previous page's next");
   if (limit !== undefined && !(Number.isInteger(limit) && limit >= 1)) return fail(HTTP.badRequest, `invalid limit "${raw.limit}"`);
-  return Response.json(listFor(manager, { before, limit }), { headers: { "cache-control": "no-store" } });
+  const kind = url.searchParams.get("kind") ?? undefined;
+  if (kind !== undefined && kind !== "user" && kind !== "tool") return fail(HTTP.badRequest, `invalid kind "${kind}": expected user or tool`);
+  return Response.json(listFor(manager, { before, limit, kind }), { headers: { "cache-control": "no-store" } });
 }
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";

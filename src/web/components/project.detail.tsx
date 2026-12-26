@@ -15,6 +15,7 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { JOBS_PATH } from "@/lib/jobs.client.ts";
 import { projectLinks, projectName, UNKNOWN_PROJECT } from "@/lib/projects.view.ts";
 import { words } from "../../lang/lang.ts";
+import { localDate } from "../../config/config.smart.ts";
 
 /** Sessions listed in the panel, most expensive first. */
 const TOP_SESSIONS = 5;
@@ -73,8 +74,8 @@ function Body({ row: r, since, range, now, managers, memory, agents, tick, onHid
   const ss = useApi<Page<SessionRow>>("/api/sessions", { ...scope, sort: "cost", dir: "desc", pageSize: TOP_SESSIONS }, tick);
   const jobs = useApi<JobListResponse>(JOBS_PATH, { project: r.project }, tick);
   const links = projectLinks(r.project, managers, range, memory?.key);
-  const today = new Date(now).toISOString().slice(0, 10);
-  const startDay = ov.data ? ov.data.byDayModel.reduce((m, d) => (d.day < m ? d.day : m), Date.parse(since) > 0 ? since.slice(0, 10) : today) : today;
+  const today = localDate(new Date(now));
+  const startDay = ov.data ? ov.data.byDayModel.reduce((m, d) => (d.day < m ? d.day : m), Date.parse(since) > 0 ? localDate(new Date(since)) : today) : today;
   const chart = ov.data && pivotCostByDay(ov.data.byDayModel, startDay, today);
   const t = SAY();
   const fail = (what: string, e: Error) => <Note alert>{couldnt(what, e.message)}</Note>;
@@ -82,7 +83,7 @@ function Body({ row: r, since, range, now, managers, memory, agents, tick, onHid
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-6 overflow-y-auto px-4 py-4 sm:px-6">
       <div className="flex flex-col gap-2">
-        <div className="flex min-w-0 items-center gap-2 rounded-md border bg-muted/30 px-3 py-2">
+        <div className="flex min-w-0 items-center gap-2 rounded-md bg-foreground/[0.04] px-3 py-2">
           <span className="min-w-0 flex-1 truncate font-mono text-xs" title={r.path_display}>{r.path_display}</span>
           <CopyButton text={r.project} label={t.copyPath(r.name)} />
         </div>
@@ -96,9 +97,9 @@ function Body({ row: r, since, range, now, managers, memory, agents, tick, onHid
 
       <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         {[[t.cost, fmtUsd(r.cost_usd)], [t.requests, fmtInt(r.requests)], [t.sessions, fmtInt(r.sessions)]].map(([k, v]) => (
-          <div key={k} className="flex flex-col gap-0.5 rounded-md border p-2.5"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="text-lg font-semibold tabular-nums">{v}</dd></div>
+          <div key={k} className="flex flex-col gap-0.5 rounded-md bg-foreground/[0.04] p-2.5"><dt className="text-xs text-muted-foreground">{k}</dt><dd className="text-lg font-semibold tabular-nums">{v}</dd></div>
         ))}
-        <div className="flex flex-col gap-1 rounded-md border p-2.5"><dt className="text-xs text-muted-foreground">{t.status}</dt><dd className="flex flex-wrap items-center gap-2"><Activity lastTs={r.last_ts} now={now} /><CacheBadge ratio={cacheHitRate(r)} /></dd></div>
+        <div className="flex flex-col gap-1 rounded-md bg-foreground/[0.04] p-2.5"><dt className="text-xs text-muted-foreground">{t.status}</dt><dd className="flex flex-wrap items-center gap-2"><Activity lastTs={r.last_ts} now={now} /><CacheBadge ratio={cacheHitRate(r)} /></dd></div>
       </dl>
 
       <Section title={t.perDay} action={chart && <CostLegend series={chart.series} />}>

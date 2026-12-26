@@ -96,7 +96,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
             {!row.steps.length && !row.moreSteps && <li>{t.noSteps}</li>}
           </ul>
           {onAsk && <Button type="button" size="xs" variant="outline" className="h-11 self-start" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(row.id, row.title); onAsk(); }}>{REQUEST_WORDS().ask}</Button>}
-          {!ctx.onOpen && ctx.renderDetails && <div className="min-w-0 rounded-md border">{ctx.renderDetails(row)}</div>}
+          {!ctx.onOpen && ctx.renderDetails && <div className="min-w-0 rounded-md bg-foreground/[0.04]">{ctx.renderDetails(row)}</div>}
         </div>
       )}
     </li>
@@ -112,7 +112,8 @@ export function TimelineDays({ rows, ctx }: { rows: readonly TimelineRow[]; ctx:
   // Unfinished work is always there, also when nothing happened to it in this stretch.
   const quiet = rows.filter((r) => !seen.has(r.id));
   return (
-    <div data-timeline="days" className="flex min-w-0 flex-col gap-3">
+    // `data-requests`: the rows in the order shown, for the window's Previous and Next.
+    <div data-timeline="days" data-requests={[...quiet, ...days.flatMap((d) => d.entries.map((e) => e.row))].map((r) => r.id).join()} className="flex min-w-0 flex-col gap-3">
       {quiet.length > 0 && (
         <section className="min-w-0">
           <h3 className="text-xs font-semibold text-muted-foreground">{TIMELINE_WORDS().unchanged}</h3>

@@ -19,6 +19,8 @@ import { startArgs, startOrRefuse, workspaceFlag } from "./managers.start.api.ts
 import type { CrossAction } from "../host/central.rules.ts";
 import { crossProjectResponse, listVia } from "../host/central.guard.ts";
 import { heldOutside, dismissHostWarning, updateClaudeCode, hostErrorResponse, hostPingNow, isObject, outsideNow, str, stoppedFlag, titledManagers, workerCounts } from "./managers.service.ts";
+import { knownFolders } from "../claude/claude.projects.ts";
+import { listedSpelling } from "./folder.spelling.ts";
 import type { DivisionChoices, ManagersList } from "./managers.types.ts";
 import { pathOfId, privateRecord } from "./privacy.state.ts";
 import { closingChats } from "./workspace.chats.closing.ts";
@@ -59,7 +61,8 @@ export async function routeManagersRead(db: Database, url: URL, req?: Request, _
       const held = await heldOutside(managers, now);
       const divisionOf = new Map((config.divisions?.list ?? []).map((d) => [divisionAgentName(d.id), d.name]));
       const closing = new Set(closingChats().map((c) => c.id));
-      const rows = managers.map((m) => ({ ...privateRecord(m), ...(closing.has(m.id) ? { closing: true as const } : {}), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}), ...(held.has(m.id) ? { outside: held.get(m.id) } : {}) }));
+      const spelled = listedSpelling(knownFolders(db), now);
+      const rows = managers.map((m) => ({ ...privateRecord({ ...m, cwd: spelled(m.cwd) }), ...(closing.has(m.id) ? { closing: true as const } : {}), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}), ...(held.has(m.id) ? { outside: held.get(m.id) } : {}) }));
       return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth: ping.health, hostStartedAt: ping.startedAt, ...stoppedFlag() } satisfies ManagersList);
     }
     if (path === DIVISIONS_PATH) return Response.json(await divisionChoices(url.searchParams.get("cwd")));

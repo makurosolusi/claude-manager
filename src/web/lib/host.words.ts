@@ -86,8 +86,10 @@ const TASK_SAY = words(
     "stopped by the watchdog": "The app stopped the helper, which hung or was cut off",
     "watchdog escalated": "The helper seems to hang",
     "worker failed": "The helper ended with an error",
+    interrupted: "The app stopped the helper before it finished",
   },
   {
+    interrupted: "Aplikasi menghentikan helper sebelum selesai",
     "stopped by the watchdog": "Aplikasi menghentikan helper yang macet atau terputus",
     "watchdog escalated": "Helper sepertinya macet",
     "worker failed": "Helper berhenti karena error",

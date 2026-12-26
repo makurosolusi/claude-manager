@@ -5,8 +5,9 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeMenu, FOCUS } from "@/components/workspace.header.tsx";
-import { Face } from "@/components/workspace.team.tsx";
+import { Face, notChecked } from "@/components/workspace.team.tsx";
 import { TeamFace, TeamSwitcher } from "@/components/workspace.team.switcher.tsx";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { dismissedMark } from "@/lib/dismissed.ts";
 import { fmtInt, fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import type { AgentKey } from "@/lib/workspace.model.ts";
@@ -33,7 +34,7 @@ const SAY = words(
   },
 );
 
-const PILL = `inline-flex h-8 flex-none items-center gap-1.5 rounded-full border bg-background px-3 text-[13px] font-medium hover:bg-accent aria-expanded:bg-accent max-sm:h-11 ${FOCUS}`;
+const PILL = `inline-flex h-8 flex-none items-center gap-1.5 rounded-full px-3 text-[13px] font-medium max-sm:h-11 ${CHIP_FILL} ${FOCUS}`;
 /** The "How it works" strip was dismissed: "1". */
 const howDismissed = dismissedMark("browser", "cm-workspace-how-dismissed");
 
@@ -77,8 +78,8 @@ interface HeroProps {
   hero: Hero;
   cards: Hero[];
   onPick: (key: AgentKey) => void;
-  /** Agents busy in other chats right now. */
-  busy: ReadonlySet<string>;
+  /** Agents busy in other chats right now; null while not read. */
+  busy: ReadonlySet<string> | null;
   /** Today's spend of this team; undefined while unknown. */
   spendUsd?: number;
   /** Puts text in the composer. */
@@ -88,10 +89,10 @@ interface HeroProps {
 /** "Your team" on the new-chat screen: the manager large, the bots as a face row, live state, the team switcher, and plain Claude as a small opt-out. Collapses to a bar on phones. */
 export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroProps) {
   const m = hero.manager;
-  const busyBots = hero.bots.filter((b) => busy.has(b.name)).length + (hero.agent && busy.has(hero.agent) ? 1 : 0);
+  const busyBots = hero.bots.filter((b) => busy?.has(b.name)).length + (hero.agent && busy?.has(hero.agent) ? 1 : 0);
   const t = SAY();
   return (
-    <section aria-label={m ? t.teamNamed(divisionLabel(hero.name)) : hero.pending ? t.team : t.plain}aria-busy={hero.pending === "loading" || undefined} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm max-sm:gap-3 max-sm:p-3">
+    <section aria-label={m ? t.teamNamed(divisionLabel(hero.name)) : hero.pending ? t.team : t.plain}aria-busy={hero.pending === "loading" || undefined} className="flex flex-col gap-4 rounded-2xl bg-card p-5 max-sm:gap-3 max-sm:p-3">
       <div className="flex items-start gap-4 max-sm:items-center max-sm:gap-3">
         <span className="max-sm:hidden"><TeamFace hero={hero} size={72} /></span>
         <span className="sm:hidden"><TeamFace hero={hero} size={40} /></span>
@@ -111,15 +112,15 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
       </div>
       {m && hero.bots.length > 0 && (
           <ul aria-label={t.botsList}className="-mx-1 flex flex-wrap gap-1 max-sm:gap-0">
-            {hero.bots.map((b) => <BotButton key={b.name} bot={b} busy={busy.has(b.name)} onAsk={onAsk} />)}
+            {hero.bots.map((b) => <BotButton key={b.name} bot={b} busy={!!busy?.has(b.name)} onAsk={onAsk} />)}
           </ul>
       )}
       {m && hero.bots.length === 0 && <p className="text-sm text-muted-foreground">{t.noBots} <a href="#/divisions" className="underline underline-offset-2">{t.divisions}</a>.</p>}
       {m && (
-        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground tabular-nums max-sm:hidden">
+        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground tabular-nums max-sm:hidden">
           <span className="inline-flex items-center gap-1.5">
             {busyBots ? <ActMark act="think" size={12} /> : <span aria-hidden className="size-2 rounded-full bg-muted-foreground/40" />}
-            {busyBots ? t.busyNowCount(busyBots) : t.free}
+            {busyBots ? t.busyNowCount(busyBots) : busy ? t.free : notChecked()}
           </span>
           {spendUsd !== undefined && <span>{t.spent(fmtUsd(spendUsd))}</span>}
         </p>
@@ -141,7 +142,7 @@ export function HowItWorks() {
   const t = SAY();
   const steps = howItWorks();
   return (
-    <aside aria-label={t.how}className="flex items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground max-sm:items-start">
+    <aside aria-label={t.how}className="flex items-center gap-2 rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs text-muted-foreground max-sm:items-start">
       <ol className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
         {steps.map((s, i) => (
           <li key={s} className="inline-flex items-center gap-1.5">

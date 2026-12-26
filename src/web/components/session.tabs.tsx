@@ -21,7 +21,7 @@ export function SessionTabs({ tabs, active, onChange, children }: { tabs: Sessio
     refs.current[next]?.focus();
   };
   return (
-    <section className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 [--table-bg:var(--card)]">
+    <section className="flex min-w-0 flex-col gap-4 rounded-lg bg-card p-4 [--table-bg:var(--card)]">
       <div role="tablist" aria-label="Session details" onKeyDown={onKeyDown} className="flex gap-1 overflow-x-auto border-b">
         {SESSION_TABS.map((id) => {
           const t = tabs.find((x) => x.id === id)!;

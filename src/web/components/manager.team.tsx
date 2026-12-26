@@ -44,13 +44,13 @@ interface Props {
 function Roster({ roster, busy, lead }: { roster: readonly string[]; busy: Record<string, number>; lead: string }) {
   if (roster.length === 0) return null;
   return (
-    <section aria-labelledby="team-roster" className="flex flex-col gap-3 border-b px-4 py-4">
+    <section aria-labelledby="team-roster" className="flex flex-col gap-3 px-4 py-4">
       <h2 id="team-roster" className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Who {lead} can hand work to</h2>
       <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3 xl:grid-cols-4">
         {roster.map((r) => {
           const n = busy[r] ?? 0;
           return (
-            <li key={r} className={cn("relative flex min-w-0 items-center gap-2 rounded-lg border p-2", n ? "border-tone-info-border bg-tone-info-bg/40" : "opacity-70")}>
+            <li key={r} className={cn("relative flex min-w-0 items-center gap-2 rounded-lg p-2", n ? "bg-tone-info-bg" : "bg-foreground/[0.04] opacity-70")}>
               <ActFace act={n ? "think" : undefined} size={36}>
                 <AgentAvatar role={r} size={36} decorative className="rounded-full" />
               </ActFace>
@@ -73,7 +73,7 @@ export function TeamPanel({ manager: m, workers, workerViews, onWorkers, tools, 
   const f = managerFace(m.agent, m.name ?? projectOf(m.cwd), teams);
   return (
     <div aria-label="Team" role="group" className="flex flex-col">
-      <div className={cn("sticky top-0 flex min-w-0 flex-wrap items-center justify-between gap-3 border-b bg-background px-4 py-4", Z.sticky)}>
+      <div className={cn("sticky top-0 flex min-w-0 flex-wrap items-center justify-between gap-3 bg-background px-4 py-4", Z.sticky)}>
         <BotIdentity name={f.role} manager size="lg" label={callNameOf(m, f.nickname)} line={f.line} presence={presenceOf(status.key)} act={actOfStatus(status)} />
         <StatusPill status={status} mark={false} />
       </div>

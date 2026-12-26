@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ProtectionCells } from "@/components/protection.cells.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import type { PresetDraft } from "@/lib/presets.use.ts";
 import { CAPABILITIES } from "../../policy/policy.presets.ts";
 import type { PermissionMode, PolicyMatrix, PolicyRow } from "../../policy/policy.types.ts";
@@ -70,9 +71,9 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
         </label>
         <p id={`${id}-n`} role="status" className="-mt-2 text-xs text-tone-danger-fg empty:hidden">{tried && problem}</p>
         <label className="flex flex-col gap-1">{t.mode}
-          <select className={`${FIELD} h-11 sm:h-9`} value={d.mode} aria-invalid={!!modeProblem} aria-describedby={`${id}-m`} onChange={(e) => { set({ mode: e.target.value as PermissionMode }); setSure(false); }}>
+          <Select label={t.mode} value={d.mode} aria-invalid={!!modeProblem} aria-describedby={`${id}-m`} onChange={(e) => { set({ mode: e.target.value as PermissionMode }); setSure(false); }}>
             {MODES.map((m) => <option key={m} value={m} disabled={!!blocked[m]}>{MODE_TEXT[m].label}</option>)}
-          </select>
+          </Select>
         </label>
         <p id={`${id}-m`} role="status" className="-mt-2 text-xs text-tone-danger-fg empty:hidden">{modeProblem}</p>
         {risky && (
@@ -85,14 +86,14 @@ export function PresetEditor({ title, saveLabel, start, others, blocked, policy,
           <textarea className={`${FIELD} min-h-16 py-1.5`} value={d.notes} maxLength={NOTES_MAX} onChange={(e) => set({ notes: e.target.value })} />
         </label>
       </form>
-      <details className="mt-3 rounded-md border">
+      <details className="mt-3 rounded-md bg-foreground/[0.04]">
         <summary className={`min-h-11 cursor-pointer px-3 py-3 text-[13px] text-muted-foreground ${FOCUS}`}>{t.byHand}</summary>
         <div className="px-3 pb-3">
           <ProtectionCells policy={{ rows: withCells(policy.rows, d.overrides), config: { enabled: true, scope: "user", protect: policy.config?.protect ?? "off", overrides: d.overrides }, can_apply: true }}
             writable busy={busy} onSave={(overrides) => set({ overrides })} />
         </div>
       </details>
-      <div aria-live="polite" className="mt-3 rounded-md border p-3 text-xs">
+      <div aria-live="polite" className="mt-3 rounded-md bg-foreground/[0.04] p-3 text-xs">
         <p className="font-medium">{t.does}</p>
         <ul className="mt-1 flex flex-col gap-0.5">{previewText(d).map((l) => <li key={l}>{l}</li>)}</ul>
       </div>

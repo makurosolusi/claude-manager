@@ -41,9 +41,9 @@ export function MarketsTab({ markets, etag, write, onNotice, onReload }: Props) 
       </div>
       <ul className="grid gap-3 lg:grid-cols-2">
         {markets.map((m) => (
-          <li key={m.url} className="flex flex-col gap-3 rounded-xl border bg-card p-4 text-sm">
+          <li key={m.url} className="flex flex-col gap-3 rounded-xl bg-card p-4 text-sm">
             <div className="flex items-start gap-3">
-              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg border bg-muted/40"><Store aria-hidden className="size-5" /></span>
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-lg bg-foreground/[0.06]"><Store aria-hidden className="size-5" /></span>
               <div className="min-w-0 flex-1">
                 <h2 className="truncate text-base font-semibold">{m.name}</h2>
                 <p className="break-all text-xs text-muted-foreground">{m.url}</p>
@@ -56,7 +56,7 @@ export function MarketsTab({ markets, etag, write, onNotice, onReload }: Props) 
             </dl>
             <div>
               <p className="mb-1 text-xs text-muted-foreground">{SAY().fingerprintShort}</p>
-              <code className="block rounded-md border bg-muted/30 p-2 font-mono text-xs break-all">{m.fingerprint}</code>
+              <code className="block rounded-md bg-foreground/[0.04] p-2 font-mono text-xs break-all">{m.fingerprint}</code>
             </div>
             <MarketTokenField market={m} write={write} onNotice={onNotice} onReload={onReload} />
             {write && (

@@ -1,11 +1,13 @@
 import type { Database } from "bun:sqlite";
+import { storedImages } from "../attachments/attachments.resolve.ts";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
-import type { RequestDay, RequestDetail, RequestRow, RequestsPage, TalkRow } from "../tasks/requests.types.ts";
+import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, movedTimes } from "../tasks/tasks.store.ts";
 import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
@@ -29,6 +31,9 @@ export const OWNER_REQUEST = "source = 'owner' AND parent_id IS NULL AND (kind =
 
 /** One thing that happened on a day: a task, an unfiled message or a question. */
 interface Entry { kind: "task" | "open" | "question"; id: number; at: number; project: string; said?: number }
+
+/** When he last wrote about it. */
+const saidIn = (e: Entry): number => Math.max(e.at, e.said ?? 0);
 
 /** Matches the stored project keys, bound as one JSON array. */
 const IN_PROJECTS = "project IN (SELECT value FROM json_each(?))";
@@ -153,14 +158,20 @@ export function nextOf(r: {
 /** What a closed request came to; one closed before results were kept reads as its code. */
 const resultOf = (t: Task): { result?: string } => (isOpen(t.status) ? {} : { result: t.result ?? (t.status === "done" ? "finished" : "dropped") });
 
-function rowsOf(db: Database, chatOf: ChatOf, now: number) {
+/** The step of a request (else the request itself) that "Needs you" offers him "It's done" and "Not yet" on; one in review has its own buttons. */
+function parkedStep(db: Database, id: number): ParkedStep | undefined {
+  return db.query<ParkedStep, [number, string]>("SELECT id, status FROM tasks WHERE (id = ?1 OR parent_id = ?1) AND assignee_name = ?2 ORDER BY parent_id IS NULL, id")
+    .all(id, OWNER_ASSIGNEE).find((t) => isOpen(t.status) && t.status !== "review");
+}
+
+export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
   const read = reading(db, chatOf, now);
   return (e: Entry): RequestRow => {
     if (e.kind === "open") {
       const m = db.query<{ managerId: string; text: string }, [number]>("SELECT manager_id AS managerId, text FROM task_inbox WHERE id = ?").get(e.id)!;
       return {
         key: `M:${e.id}`, id: null, managerId: m.managerId, chatOpen: chatOf(m.managerId) !== null, title: words(m.text), label: null, state: "received", status: null,
-        askedAt: e.at, movedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
+        askedAt: e.at, saidAt: e.at, movedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
       };
     }
     const task = getTask(db, e.id)!;
@@ -168,13 +179,33 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     const family = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1").all(task.id).map((r) => r.id);
     const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
+    const step = journey.work?.reason === "parked" ? parkedStep(db, task.id) : undefined;
     return {
-      key: `T:${task.id}`, id: task.id, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
-      priority: task.priority, movedAt, askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
+      ...(step ? { step } : {}),
+      key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
+      priority: task.priority, movedAt, askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
       ...resultOf(task), ...(next ? { next } : {}),
     };
   };
+}
+
+/** `rows` with the pictures of his messages on each, read once for all of them. */
+function withPictures(db: Database, rows: readonly RequestRow[]): void {
+  const filed = new Map(rows.flatMap((r) => (r.id === null ? [] : [[r.id, r] as const])));
+  const unfiled = new Map(rows.flatMap((r) => (r.id === null ? [[Number(r.key.slice(2)), r] as const] : [])));
+  const said = db.query<{ id: number; task: number | null; uuid: string }, [string, string]>(
+    `SELECT id, task_id AS task, msg_uuid AS uuid FROM task_inbox
+     WHERE (task_id IN (SELECT value FROM json_each(?1)) AND state IN ('filed','merged')) OR id IN (SELECT value FROM json_each(?2)) ORDER BY at, id`,
+  ).all(JSON.stringify([...filed.keys()]), JSON.stringify([...unfiled.keys()]));
+  const stored = storedImages(said.map((m) => m.uuid));
+  for (const m of said) {
+    const row = unfiled.get(m.id) ?? filed.get(m.task!);
+    const found = (stored.get(m.uuid) ?? []).flatMap((ref) => (ref.key && !ref.deleted && !ref.missing ? [{ ...ref, uuid: m.uuid, idx: ref.idx! }] : []));
+    if (!row || !found.length) continue;
+    const had = row.pictures ?? { items: [], total: 0 };
+    row.pictures = { items: [...had.items, ...found].slice(0, ROW_PICTURES), total: had.total + found.length };
+  }
 }
 
 /** The board's handlers of both reads; 404 while the task system is off. */
@@ -229,12 +260,18 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
     }
   }
   const next = taken < all.length ? String(all[taken - 1]!.at) : null;
-  if (a.before !== undefined) return { days, next, ...matched };
+  if (a.before !== undefined) {
+    withPictures(db, days.flatMap((d) => d.rows));
+    return { days, next, ...matched };
+  }
   const found = find.length ? new Set(all.filter((e) => e.kind === "task").map((e) => e.id)) : null;
   const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`).all(projects)
     .filter((t) => found?.has(t.id) ?? true);
   const openIds = new Set(statuses.filter((t) => isOpen(t.status)).map((t) => t.id));
-  const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && openIds.has(e.id))).map(row);
+  // What he wrote about last stands first in the list, closed since and asked long ago too.
+  const newest = new Set(all.filter((e) => e.kind !== "question").sort((a, b) => saidIn(b) - saidIn(a)).slice(0, NEWEST_ROWS));
+  const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && (openIds.has(e.id) || newest.has(e)))).map(row);
+  withPictures(db, [...days.flatMap((d) => d.rows), ...openEarlier]);
   const closed = { done: statuses.filter((t) => t.status === "done").length, cancelled: statuses.filter((t) => t.status === "cancelled").length };
   return { days, next, closed, ...matched, ...(openEarlier.length ? { openEarlier } : {}) };
 }
@@ -245,9 +282,14 @@ export function requestDetail(db: Database, chatOf: ChatOf, id: unknown, now: nu
   if (!found) throw new CliError(`no request ${Number.isSafeInteger(id) ? `T-${id}` : "?"}`, 1, "not_found");
   const task = getTask(db, found.id)!;
   const { journey } = reading(db, chatOf, now)(task, false);
-  const messages = db.query<{ managerId: string; at: number; text: string }, [number]>(
-    "SELECT manager_id AS managerId, at, text FROM task_inbox WHERE task_id = ? AND state IN ('filed','merged') ORDER BY at, id",
-  ).all(found.id).map((m) => ({ ...m, text: stripPointing(m.text) }));
+  const said = db.query<{ managerId: string; at: number; text: string; uuid: string }, [number]>(
+    "SELECT manager_id AS managerId, at, text, msg_uuid AS uuid FROM task_inbox WHERE task_id = ? AND state IN ('filed','merged') ORDER BY at, id",
+  ).all(found.id);
+  const pictures = storedImages(said.map((m) => m.uuid));
+  const messages = said.map((m) => ({ ...m, text: stripPointing(m.text), ...(pictures.has(m.uuid) ? { images: pictures.get(m.uuid)! } : {}) }));
   const decisions = decisionsOf(db, found.id);
-  return { journey, messages, ...(decisions.length ? { decisions } : {}), ...resultOf(task) };
+  // The row too, for a page that does not have it in any list (a marker in an old chat).
+  const row = rowsOf(db, once(chatOf), now)({ kind: "task", id: task.id, at: said[0]?.at ?? task.createdAt, said: said.at(-1)?.at, project: task.project });
+  withPictures(db, [row]);
+  return { journey, messages, row, ...(decisions.length ? { decisions } : {}), ...resultOf(task) };
 }

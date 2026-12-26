@@ -9,7 +9,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { RAIL_KEY, WorkspaceFrame } from "../src/web/components/workspace.frame.tsx";
 import type { WriteStatus } from "../src/web/lib/agent.write.ts";
-import type { StoreRows } from "../src/web/lib/managers.list.store.ts";
+import { subscribeManagerRows, type StoreRows } from "../src/web/lib/managers.list.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import { CentralWaiting, OVERVIEW_KEY, useCentralChat } from "../src/web/pages/central.page.tsx";
@@ -98,16 +98,36 @@ test("a stale chat id is replaced with today's Central", async () => {
   expect(asks).toBe(0);
 });
 
-test("a stopped service shows the card and Try again, which asks again", async () => {
+test("a stopped service shows one Start button and no retry under it; starting asks again", async () => {
+  put("fetch", async (url: string) => Response.json(url === "/api/session" ? { token: "t" } : {}));
   answer = () => Promise.reject(new FilesError("POST", "/api/central", 503, "no socket", "host-down"));
   await open({ rows: [] });
-  expect(box.textContent).toContain("Try again");
+  expect(box.textContent!.split("Start Claude")).toHaveLength(2);
+  expect(box.textContent).not.toContain("Try again");
   expect(box.textContent).toContain("no socket");
   answer = async () => ({ id: "c-new" }) as ManagerRecord;
-  flushSync(() => press(box, "Try again"));
-  await settle();
+  flushSync(() => press(box, "Start Claude"));
+  await Bun.sleep(30);
   expect(asks).toBe(2);
   expect(box.textContent).toBe("chat c-new");
+});
+
+test("a fresh tab whose list read fails asks the host and says it is down, no endless skeleton", async () => {
+  answer = () => Promise.reject(new FilesError("POST", "/api/central", 503, "no socket", "host-down"));
+  await open({ rows: null });
+  expect(asks).toBe(0); // not read yet
+  let read = async (): Promise<ManagerRow[]> => { throw new Error("host down"); };
+  let up = (_: object) => {};
+  const socket = { on: (type: string, fn: typeof up) => { if (type === "connection") up = fn; return () => {}; } } as never;
+  const off = subscribeManagerRows(socket, () => {}, { fetchRows: () => read(), doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear() {} } });
+  await settle();
+  expect(asks).toBe(1);
+  expect(box.textContent).toContain("Start Claude");
+  expect(box.textContent).toContain("no socket");
+  read = async () => [];
+  up({ up: true });
+  await settle();
+  off();
 });
 
 test("another failure shows the problem card, and its retry asks again", async () => {

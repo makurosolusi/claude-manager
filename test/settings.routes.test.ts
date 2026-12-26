@@ -43,6 +43,11 @@ describe("settings routes", () => {
     expect(to("#/policy?sleep=report")).toBe("#/settings/protection?sleep=report");
     expect(to("#/policy/audit")).toBe("#/settings/protection");
     expect(to("#/managers/budget")).toBe("#/settings/budget");
+    expect(to("#/budget?range=7d")).toBe("#/settings/budget?range=7d");
+    expect(to("#/protection")).toBe("#/settings/protection");
+    expect(to("#/models?focus=models-check")).toBe("#/settings/models?focus=models-check");
+    for (const s of ["general", "notifications", "voice", "system", "claude-code"]) expect(to(`#/${s}`)).toBe(`#/settings/${s}`);
+    for (const real of ["#/market", "#/managers", "#/messages", "#/feedback"]) expect(to(real)).toBeNull();
     expect(to("#/settings/access")).toBe("#/settings/system");
     expect(to("#/settings/service?focus=service")).toBe("#/settings/system?focus=service");
     expect(to("#/claude")).toBe("#/settings/claude-code");

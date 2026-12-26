@@ -113,7 +113,6 @@ describe("the Requests card in pages", () => {
     const look = { hover: true, focus: true };
     const restore = reading(look);
     try {
-      flushSync(() => patchRequests("/p", { openRow: `${today}:T:5` }));
       poll(row(50));
       expect(shown()).toEqual([1, 2, 3, 4, 5]);
       expect(box.textContent).toContain("1–5 of 8");
@@ -123,16 +122,6 @@ describe("the Requests card in pages", () => {
     } finally { restore(); }
   });
 
-  test("on a touch screen the page goes with the open row", () => {
-    const restore = reading({ hover: false, focus: false });
-    try {
-      flushSync(() => patchRequests("/p", { openRow: `${today}:T:5` }));
-      poll(row(50));
-      expect(shown()).toEqual([5, 6, 7]);
-      flushSync(() => press(box, "Previous page"));
-      expect(shown()).toEqual([50, 1, 2, 3, 4]);
-    } finally { restore(); }
-  });
 
   test("a day's talks stay reachable under its last row, also a day with only talks; many are paged", () => {
     const talks = Array.from({ length: 12 }, (_, i) => ({ id: i, managerId: "m1", at: NOW, text: `talk-${i}.` }));

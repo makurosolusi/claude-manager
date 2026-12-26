@@ -3,6 +3,7 @@ import { CollapsibleCard } from "@/components/collapsible.card.tsx";
 import { RemoteDetail } from "@/components/remote.card.detail.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { seenText, type NodeSummary } from "@/lib/nodes.client.ts";
 import type { ForwardView, TunnelView } from "@/lib/remotes.client.ts";
@@ -12,13 +13,14 @@ import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 import { useNow } from "@/lib/now.ts";
 
 /** One remote: a compact row (health dot, name, version with a drift warning, last seen, tunnel, forwards, unread) that opens to the details. Collapsed by default; the choice is remembered per remote. */
-export function RemoteCard(p: { node: NodeSummary; tunnel: TunnelView | undefined; hostRunning: boolean; forwards: ForwardView[] | null; notify: Notify; onChanged: () => void }) {
+export function RemoteCard(p: { node: NodeSummary; /** From an earlier visit, not read again yet: nothing is said to be up, and nothing can be changed. */ stale?: boolean; tunnel: TunnelView | undefined; hostRunning: boolean; forwards: ForwardView[] | null; notify: Notify; onChanged: () => void }) {
   const { node, tunnel } = p;
   const now = useNow();
   const t = REMOTES_SAY();
-  const health = healthOf(node, tunnel);
+  const unchecked = { tone: "neutral" as const, label: notChecked(), text: notChecked() };
+  const health = p.stale ? unchecked : healthOf(node, tunnel);
   const drift = driftText(node.drift);
-  const badge = node.remote ? tunnelBadge({ state: tunnel?.state ?? (node.remote.tunnelOn ? "connecting" : "stopped") }, p.hostRunning) : null;
+  const badge = !node.remote ? null : p.stale && !tunnel ? unchecked : tunnelBadge({ state: tunnel?.state ?? (node.remote.tunnelOn ? "connecting" : "stopped") }, p.hostRunning);
   const count = p.forwards ? p.forwards.length : (node.forwards ?? 0);
   const summary = (
     <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -39,7 +41,7 @@ export function RemoteCard(p: { node: NodeSummary; tunnel: TunnelView | undefine
   return (
     <li>
       <CollapsibleCard id={`remote.${node.name}`} summary={summary}>
-        <RemoteDetail node={node} tunnel={tunnel} hostRunning={p.hostRunning} forwards={p.forwards} now={now} notify={p.notify} onChanged={p.onChanged} />
+        <RemoteDetail node={node} stale={p.stale} tunnel={tunnel} hostRunning={p.hostRunning} forwards={p.forwards} now={now} notify={p.notify} onChanged={p.onChanged} />
       </CollapsibleCard>
     </li>
   );

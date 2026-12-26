@@ -1,6 +1,7 @@
 import { ShieldAlert } from "lucide-react";
 import { useId } from "react";
 import { ToneBadge } from "@/components/tone.badge.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { type DelegationPatch, isHighRisk, SCOPE_CAPS, toggleCap } from "@/lib/authority.client.ts";
 import { CAP_PLAIN } from "@/lib/protection.text.ts";
 import type { Capability, DelegationConfig } from "../../policy/policy.types.ts";
@@ -47,10 +48,10 @@ export function ScopeEditor({ delegation, readOnly, busy, onSave }: Props) {
         <summary className={`min-h-11 cursor-pointer py-2 text-muted-foreground sm:min-h-0 ${FOCUS}`}>{SAY().advanced}</summary>
         <label htmlFor={`${id}-ttl`} className="mt-2 flex flex-wrap items-center gap-2">
           {SAY().upTo}
-          <select id={`${id}-ttl`} className={`min-h-11 rounded-md border bg-background px-2 text-sm sm:min-h-8 ${FOCUS}`} value={delegation.maxTtlMin} disabled={off}
+          <Select id={`${id}-ttl`} label={SAY().upTo} value={delegation.maxTtlMin} disabled={off}
             onChange={(e) => onSave({ maxTtlMin: Number(e.target.value) })}>
             {options.map((m) => <option key={m} value={m}>{grantLabel(m)}</option>)}
-          </select>
+          </Select>
         </label>
       </details>
     </div>

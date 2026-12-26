@@ -6,7 +6,8 @@ import { agentOptions, needsWho, projectOptions, WhatSection, WhoSection } from 
 import { WhenSection } from "@/components/job.form.when.tsx";
 import { Sheet } from "@/components/job.sheet.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { useApi } from "@/lib/api.client.ts";
+import { REREAD_SAY } from "@/components/reread.note.tsx";
+import { rereading, useApi } from "@/lib/api.client.ts";
 import { ApiWriteError } from "@/lib/api.write.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { useLang } from "@/lib/lang.use.ts";
@@ -81,8 +82,10 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
   const t = SAY();
 
   const agentsApi = useApi<AgentsResponse>("/api/agents");
-  const divisions = useApi<DivisionsResponse>("/api/divisions").data?.items ?? [];
+  const divisionsApi = useApi<DivisionsResponse>("/api/divisions");
+  const divisions = divisionsApi.data?.items ?? [];
   const projectsApi = useApi<ClaudeProject[]>("/api/claude/projects");
+  const waits = [agentsApi, divisionsApi, projectsApi].some(rereading);
   const agents = useMemo(() => agentOptions((agentsApi.data?.items ?? []).filter((a) => a.status === "enabled"),
     (n) => divisions.filter((d) => !d.implicit && d.roster.includes(n)).map((d) => d.name), agentsApi.data?.tiers), [agentsApi.data, divisions]);
   const projects = useMemo(() => {
@@ -136,6 +139,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
     runNow.current = submitter?.dataset.run === "now";
     setSubmitted(true);
     if (Object.keys(all).length) return showFirst(all);
+    if (waits) return;
     setBusy(true);
     setFailure(null);
     try {
@@ -156,12 +160,12 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
     return () => cancelAnimationFrame(f);
   }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once, when it opens
   const onKey = (e: KeyboardEvent) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); formRef.current?.requestSubmit(); } };
-  const reason = blockedReason(all);
+  const reason = blockedReason(all) ?? (waits ? REREAD_SAY().wait : null);
 
   return (
     <>
       <form ref={formRef} noValidate onSubmit={(e) => void submit(e)} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
           <WhatSection f={f} set={set} errors={errors} submitHint={editing ? t.hintSave : t.hintCreate} editing={!!editing} />
           {needsWho(f) && <WhoSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} />}
           <WhenSection n={needsWho(f) ? 3 : 2} f={f} set={set} errors={errors} tz={tz} now={now} />

@@ -3,6 +3,7 @@ import { chmodSync, existsSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
+import { addProofsTable } from "../proofs/proofs.store.ts";
 
 /** Latest `user_version` of tasks.db. */
 export const TASKS_SCHEMA_VERSION = 2;
@@ -198,6 +199,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addQuestionsAndSnooze(db);
       addCentralHandoffs(db);
       addCentralNews(db);
+      addProofsTable(db); // made on every open, like addRequestsAndDocs: an older binary ignores it
       addTaskHolds(db);
       addTaskLinks(db);
     }).immediate();

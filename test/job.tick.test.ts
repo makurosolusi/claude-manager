@@ -41,7 +41,7 @@ function harness(o: { paused?: boolean; spend?: Record<string, number>; check?: 
   };
   let clock = T0;
   const deps: JobTickDeps = {
-    registry, log: () => undefined, notify: (t) => void notes.push(t), announce: (title, body) => void announced.push({ title, body }), now: () => clock,
+    registry, log: () => undefined, notify: (t) => void notes.push(t), announce: (title, body, dash) => void announced.push({ title, body, ...dash }), now: () => clock,
     budgetPaused: () => paused, sessionSpendUsd: (id) => o.spend?.[id] ?? null, ...(o.check ? { check: o.check } : {}),
     ownerText: () => { throw new Error("no telegram job in this test"); },
   };
@@ -85,7 +85,8 @@ describe("starting runs", () => {
     await h.tick(0);
     expect(h.started).toHaveLength(1); // the loop job is due now, no OK needed
     expect(h.announced).toHaveLength(1);
-    expect(h.announced[0]!.title).toBe("manager:m1 started job j1");
+    expect(h.announced[0]!.title).toBe("A manager that is gone started job j1");
+    expect(h.announced[0]).toMatchObject({ code: "job:j1:created", href: "#/jobs/j1", message: "A manager that is gone started a scheduled job: researcher, in a loop, 5m apart." });
     expect(h.announced[0]!.body).toContain("researcher: summarise issues");
     expect(h.announced[0]!.body).toContain("loop, gap 5m");
     expect(h.announced[0]!.body).toContain("$1 a day");

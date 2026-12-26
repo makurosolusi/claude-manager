@@ -104,7 +104,7 @@ function Verdict({ review, works, now }: { review: ToolboxVersion["review"]; wor
 function Version({ v, live, now }: { v: ToolboxVersion; live: number | null; now: number }) {
   const say = BOX_SAY();
   return (
-    <li className="overflow-clip rounded-lg border">
+    <li className="overflow-clip rounded-lg bg-foreground/[0.04]">
       <div className="flex flex-col gap-0.5 px-4 py-2 text-sm break-words">
         <span className="font-medium">{say.version(v.version)}{v.state && ` · ${say.states[v.state]}`}</span>
         {v.at && <span className="text-xs text-muted-foreground">{fmtTime(v.at, now)} · {botName(whoName(v.madeBy))}</span>}
@@ -151,7 +151,7 @@ function History({ detail, hideProjects, now }: { detail: ToolboxDetail; hidePro
   const say = BOX_SAY();
   if (!detail.history.length) return <Muted>{say.noHistory}</Muted>;
   return (
-    <ol className="divide-y rounded-lg border">
+    <ol className="flex flex-col gap-1 rounded-lg bg-foreground/[0.04]">
       {detail.history.map((e, n) => (
         <li key={n} className="flex flex-col gap-0.5 px-3 py-2 text-sm break-words">
           <span className="font-medium">{(e.ok === false && say.notPassed[e.event]) || say.events[e.event]} · {say.version(e.version)}</span>
@@ -179,7 +179,7 @@ function Runs({ detail, hideProjects, now }: { detail: ToolboxDetail; hideProjec
   if (detail.runsFailed) return <Muted>{say.runsFailed}</Muted>;
   if (!detail.runs.length) return <Muted>{say.noRuns}</Muted>;
   return (
-    <ul className="divide-y rounded-lg border">
+    <ul className="flex flex-col gap-1 rounded-lg bg-foreground/[0.04]">
       {detail.runs.map((r, n) => {
         const { text, tone } = outcome(r);
         return (
@@ -219,7 +219,7 @@ export function ToolboxView(p: ToolboxViewProps) {
         </p>
         <ExactName name={row.name} />
       </div>
-      {row.toolbox.problem && <p role="alert" className={cn("rounded-lg border p-3 text-sm font-medium", TONE_CLASSES.danger.badge)}>{say.problems[row.toolbox.problem]}</p>}
+      {row.toolbox.problem && <p role="alert" className={cn("rounded-lg p-3 text-sm font-medium", TONE_CLASSES.danger.badge)}>{say.problems[row.toolbox.problem]}</p>}
       <Block title={tools.purpose}><p className="text-sm break-words">{purposeOf(row)}</p></Block>
       <Block title={say.about}>
         <Facts facts={row.toolbox} hideProjects={hideProjects} />
@@ -229,7 +229,7 @@ export function ToolboxView(p: ToolboxViewProps) {
       <Block title={say.meant}>
         {row.roles.length
           ? <ul className="flex flex-wrap gap-1.5">{row.roles.map((r) => (
-              <li key={r.name} className="inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-0.5 text-xs"><AgentAvatar role={r.name} size={20} decorative />{botName(r.name)}</li>
+              <li key={r.name} className="inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.06] py-0.5 pr-2.5 pl-0.5 text-xs"><AgentAvatar role={r.name} size={20} decorative />{botName(r.name)}</li>
             ))}</ul>
           : <Muted>{say.anyone}</Muted>}
       </Block>

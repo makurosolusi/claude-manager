@@ -35,7 +35,7 @@ export function OpenAddress() {
   const { busy, error, applied, apply } = useBindApply();
   const t = SAY();
   return (
-    <div className="flex flex-col items-start gap-3 rounded-md border bg-background p-4">
+    <div className="flex flex-col items-start gap-3 rounded-md bg-foreground/[0.04] p-4">
       <p className="text-sm text-muted-foreground">{t.note}</p>
       {error && <p role="alert" className="text-sm text-tone-danger-fg">{error}</p>}
       {applied ? <BindApplied applied={applied} /> : <Button type="button" disabled={busy} onClick={() => setAsking(true)} className="min-h-11 sm:min-h-0">{busy ? t.working : t.open}</Button>}

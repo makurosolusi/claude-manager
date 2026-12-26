@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shiftMarks } from "../../attachments/picture.marks.ts";
 import { words } from "../../lang/lang.ts";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
+import { useCatchUp } from "@/components/manager.session.catchup.tsx";
+import { useHoldChat } from "@/components/manager.session.held.ts";
 import { useManagerSession, type SessionData } from "@/components/manager.session.state.tsx";
 import { useDraftText } from "@/components/request.similar.tsx";
 import { useAnswerScroll } from "@/components/workspace.answer.scroll.tsx";
@@ -12,6 +14,7 @@ import { composerText, focusComposer, type ComposerFill, type ComposerInsert } f
 import { useHostState } from "@/components/workspace.host.bar.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useCheckedReports } from "@/lib/answer.evidence.ts";
+import { useKeyEffect } from "@/lib/key.effect.use.ts";
 import { lastStop } from "@/lib/answer.facts.ts";
 import { useBoard } from "@/lib/board.client.ts";
 import { stoppedByBudget } from "@/lib/budget.stop.ts";
@@ -48,7 +51,7 @@ import { useSilentCheck } from "@/lib/workspace.silent.ts";
 import { teamOf, useTeamData, workingNow } from "@/lib/workspace.team.ts";
 import { activityOf, botNamesOf, callsOf, outcomeOf, repliesOf, spanOf, summaryOf, totalsOf, workersOf } from "@/lib/workspace.turn.ts";
 import { useUnsent, type Unsent } from "@/lib/workspace.unsent.ts";
-import { findWorker, mergeWorkers, useSessionWorkers } from "@/lib/workspace.workers.ts";
+import { findWorker, useChatWorkers } from "@/lib/workspace.workers.ts";
 
 // What the page of one live chat knows and remembers. The conversation (workspace.active.body.tsx) and everything over and with the message
 // box (workspace.active.foot.tsx) are drawn from it.
@@ -68,7 +71,7 @@ interface Input {
 function useModePick(id: string, current: string | null | undefined) {
   const [mode, setMode] = useState<string | null>(null);
   // The host's own `mode` event is the truth once it arrives.
-  useEffect(() => { setMode(null); }, [current]);
+  useKeyEffect(() => { setMode(null); }, [current]);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const change = (next: Parameters<typeof setPermissionMode>[1], task = false) => {
@@ -81,12 +84,10 @@ function useModePick(id: string, current: string | null | undefined) {
 /** Everything read and kept for one chat: its session, its message box, its scroll, its dock and its team. */
 export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev }: Input) {
   const raw = useManagerSession(id);
-  // Without a child of its own the host lists none of the session's workers (they may run in a terminal that resumed
-  // it): the session's own files (heartbeats + subagents/) are the source, as in the terminal view.
-  const sid = raw.manager && raw.manager.pid === null ? raw.manager.sessionId ?? raw.manager.id : undefined;
-  const files = useSessionWorkers(sid, filesRev);
-  const s = files.length ? { ...raw, view: { ...raw.view, workerViews: mergeWorkers(raw.view.workerViews, files) } } : raw;
+  const { workers, files, sid } = useChatWorkers(id, raw, filesRev);
+  const s = workers === raw.view.workerViews ? raw : { ...raw, view: { ...raw.view, workerViews: workers } };
   const act = useSessionActions(id);
+  useHoldChat(id, raw.view, act.earlier.items);
   const smart = useSessionSmart(id);
   const meta = useChatMeta(id);
   const hidePaths = usePrivacy();
@@ -111,10 +112,11 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const host = useHostState();
   const runsOut = useRunsOut(s.view.chat.rateLimit, s.view.chat.turn === "running" || workingNow(s.view.workerViews).length > 0, useNow());
   // Only helpers the host runs: those of a session a terminal holds cannot be asked or stopped from here.
-  const hosted = files.length ? null : s.view.workerViews;
+  const hosted = files.length ? null : raw.view.workerViews;
   useSilentCheck(id, hosted, s.setWorkers);
   const { scroll, standing, answer, newAt } = useAnswerScroll(id, s.view.chat, act.earlier.items);
   useChatKeys(scroll);
+  const catching = useCatchUp(s, act, scroll);
   const draft = useDraftText();
   const phone = usePhone();
   // The request card is drawn (not hidden for this chat), so on a phone it can carry the team line.
@@ -123,7 +125,8 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const teamData = useTeamData(s.manager?.sessionId ?? s.manager?.id, !!s.manager && s.manager.agent !== "claude");
   const [fill, setFill] = useState<ComposerFill>();
   // A message handed over by Open on the "already running" confirm waits in the box, unsent.
-  useEffect(() => { const d = takeDraft(id); if (d) { const before = attach.restore(d.images); setFill({ text: shiftMarks(d.text, d.images.length, before), n: 1 }); } }, [id]);
+  // It can also be handed to a chat that was kept hidden: it then goes in front of what he typed there.
+  useEffect(() => { const d = takeDraft(id); if (d) { const before = attach.restore(d.images); setFill((f) => ({ text: shiftMarks(d.text, d.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" })); } }, [id]);
   const modePick = useModePick(id, meta.permissionMode);
   // The owner pressed Stop on the turn now ending: it ends as "Stopped", not as a green "Done". Cleared by the next send.
   const [stopped, setStopped] = useState(false);
@@ -162,7 +165,16 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   useChatPlace(id, scroll, { ready: placed, answer: answer.mark, unread: answer.unread, loadEarlier: act.loadEarlier });
   // The message he thought unsent did arrive (the service died after it took it): nothing is left to send.
   const arrived = !!unsent && [...s.view.chat.messages, ...act.earlier.items].some((x) => x.id === unsent.uuid);
-  useEffect(() => { if (arrived) { setUnsent(null); attach.clear(); setFill((f) => ({ text: "", n: (f?.n ?? 0) + 1 })); } }, [arrived]);
+  useEffect(() => {
+    if (!arrived) return;
+    setUnsent(null);
+    const box = composerText();
+    // What he wrote behind those words stays, with the pictures; a box he changed otherwise is left as it is.
+    if (!box.startsWith(unsent!.text)) return;
+    const added = box.slice(unsent!.text.length).trimStart();
+    if (!added) attach.clear();
+    setFill((f) => ({ text: added, n: (f?.n ?? 0) + 1 }));
+  }, [arrived]);
   /** The chat and the first page of its history are on the page. */
   const settled = shown && !act.earlier.loading;
   const locator = useChatLocate(act.loadEarlier, settled);
@@ -171,7 +183,8 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const fold = useComposerFold(phone && waiting > 0, `${fill?.n ?? 0}:${insert?.n ?? 0}`);
   const before = useRef(waiting);
   // An answered card takes the focus with it: put it back where the owner types.
-  useEffect(() => { if (before.current > 0 && waiting === 0) focusComposer(); before.current = waiting; }, [waiting]);
+  // A card that left while he was away (or the link was down) did not leave under his hand: the focus stays where it is.
+  useEffect(() => { if (!s.fresh) { before.current = 0; return; } if (before.current > 0 && waiting === 0) focusComposer(); before.current = waiting; }, [waiting, s.fresh]);
 
   // Bare @names (Makefile, @scope/pkg) become chips only once the project shows they exist.
   const said = [...s.view.chat.messages.filter((x) => x.role === "user").map((x) => x.text), ...act.earlier.items.filter((x) => x.role === "user").map((x) => x.text), ...out.pending.map((p) => p.text)];
@@ -182,7 +195,7 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const logFor = useCallback<NonNullable<Crew["logFor"]>>((w) => (files.includes(w) && sid ? { managerId: sid, terminal: true } : { managerId: id, terminal: false }), [files, sid, id]);
   const changesOf = useCallback((uuid: string) => <ChangesPill entry={changes.byTurn(uuid)} onOpen={onOpenChanges} undo={readOnly || !root ? undefined : { root: root.id, entries: changes.entries, onEntry: changes.upsert }} />, [changes.entries, onOpenChanges, readOnly, root?.id]);
   return {
-    s, act, smart, meta, hidePaths, attach, out, unsent, setUnsent, side, editPending, takeBack, deviceNames, readOnly, host, runsOut, hosted, scroll, standing, newAt, draft, phone, cardShown, setCardShown,
+    s, act, catching, smart, meta, hidePaths, attach, out, unsent, setUnsent, side, editPending, takeBack, deviceNames, readOnly, host, runsOut, hosted, scroll, standing, newAt, draft, phone, cardShown, setCardShown,
     teamData, fill, setFill, modePick, stopped, setStopped, panelWorker, setOpenWorker, showWorker, openShell, setOpenShell, dock, overviewShown, runningShown, board, checked, shellInfos, requests, settled, locator, waiting, fold,
     known, paths, logFor, changesOf,
   };
@@ -196,15 +209,17 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
   const sending = out.pending.some((x) => !x.error && x.back !== "done" && x.before === undefined && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
-  const turnRuns = !crashed && !stoppedByBudget(m) && chat.turn === "running"; // a dead child answers nothing: no stuck Working/Stop
-  const working = !crashed && (turnRuns || sending);
+  // A short wait for the next read changes nothing on screen; a long one stops what is held from reading as running.
+  const current = d.catching.checking !== "stale";
+  const turnRuns = current && !crashed && !stoppedByBudget(m) && chat.turn === "running"; // a dead child answers nothing: no stuck Working/Stop
+  const working = current && !crashed && (turnRuns || sending);
   const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
   const usage = d.runsOut ?? usageNote(chat.rateLimit);
   // A chat the spending limit stopped says so once, over the message box; its error line and health item would only repeat it.
   const budgetStop = stoppedByBudget(m) && !sending;
   // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
   const inChat = approvalIdsInChat(chat.messages.map((x) => x.text));
-  const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests: d.requests, deviceNames: d.deviceNames, readOnly };
+  const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests: d.requests, deviceNames: d.deviceNames, readOnly, checking: d.catching.checking };
   const team = teamData.divisions && teamOf(m.agent, teamData.divisions.items);
   const pool = teamData.divisions?.pool ?? [];
   const central = isCentralRow(m); // Central: fixed name, its own starters, no agent switch
@@ -217,10 +232,10 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
   // A background command (a full test run) keeps the chat live too: the strip names it, so a spinner never spins without a reason.
   // The host knows which of them still run: a command it found finished is no spinner, and it shows as "ended".
   const { running: shells, ended: endedShells } = reconcileShells(liveShells(s.view.shells, Date.now()), d.shellInfos, Date.now());
-  const live = working || workingNow(s.view.workerViews).length > 0 || shells.length > 0;
+  const live = current && (working || workingNow(s.view.workerViews).length > 0 || shells.length > 0);
   const idleShell = shells.length > 0 && !working && activity.bots.length === 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
-  const outcome = outcomeOf(totals, d.stopped || lastStop(chat.messages, s.view.footers) !== null, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
+  const outcome = current ? outcomeOf(totals, d.stopped || lastStop(chat.messages, s.view.footers) !== null, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error)) : null;
   const summary = team && totals.ms !== undefined ? summaryOf(botNamesOf(lastCalls).length, spanOf(totals.ms, turnWorkers), totals.costUsd) : undefined;
   const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
   const runMood = idleShell ? "waiting" as const : activity.mood;
@@ -231,7 +246,7 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
     workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: d.showWorker, card: d.board.board?.card ?? null, checked: d.checked,
     logFor: d.logFor,
   };
-  const strip = team && { speaker, live, mood: runMood, label: runLabel, summary, outcome, onOpenWorker: d.showWorker, team: { workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges: open.onOpenChanges } };
+  const strip = current && team ? { speaker, live, mood: runMood, label: runLabel, summary, outcome, onOpenWorker: d.showWorker, team: { workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges: open.onOpenChanges } } : undefined;
   return {
     sending, empty, crashed, turnRuns, working, startup, usage, budgetStop, cards, team, pool, central, speaker, activity, shells, endedShells, live, outcome, ask, runMood, runLabel, crew, strip,
     canSend: !readOnly && m.status !== "exited",

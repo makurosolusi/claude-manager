@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef } from "react";
 import type { CleanupId, CleanupPreview } from "../../server/machine.types.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { fmtBytes, OLDER_THAN, olderLabel } from "@/lib/machine.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
@@ -35,9 +36,9 @@ export function CleanupDialog({ item, older, preview, loading, busy, now, onOlde
       {item && <p className="mt-2 text-sm text-muted-foreground">{t.itemText[item]}</p>}
       <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         {t.olderThan}
-        <select value={older} onChange={(e) => onOlder(e.target.value)} disabled={busy} className={`h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-8 ${FOCUS}`}>
+        <Select label={t.olderThan} value={older} onChange={(e) => onOlder(e.target.value)} disabled={busy}>
           {OLDER_THAN.map((o) => <option key={o} value={o}>{olderLabel(o)}</option>)}
-        </select>
+        </Select>
       </label>
       <div className="mt-3 flex flex-col gap-2 text-sm" aria-live="polite">
         {loading && <p role="status" className="text-muted-foreground">{t.checking}</p>}
@@ -50,7 +51,7 @@ export function CleanupDialog({ item, older, preview, loading, busy, now, onOlde
             {preview.partialReason && <p className="text-tone-warning-fg">{t.partialPreview(preview.partialReason)}</p>}
             {preview.protectedSkipped > 0 && <p className="text-muted-foreground">{t.kept(fmtInt(preview.protectedSkipped))}</p>}
             {note && preview.count > 0 && <p className="text-muted-foreground">{note}</p>}
-            {preview.sample.length > 0 && <ul className="max-h-40 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs break-all">{preview.sample.map((s) => <li key={s}>{s}</li>)}</ul>}
+            {preview.sample.length > 0 && <ul className="max-h-40 overflow-auto rounded-md bg-muted/40 p-2 font-mono text-xs break-all">{preview.sample.map((s) => <li key={s}>{s}</li>)}</ul>}
           </>
         )}
       </div>

@@ -80,6 +80,6 @@ const LISTED_POLL_MS = 10_000;
 
 /** `GoesOnLine` over the host's list, read only for a chat that was handed over. */
 export function GoesOnIn({ to, hidePaths }: { to: string | undefined; hidePaths?: boolean }) {
-  const read = useDockRead(listManagers, { on: !!to, ms: LISTED_POLL_MS, key: to });
+  const read = useDockRead(listManagers, { on: !!to, ms: LISTED_POLL_MS, stamp: to, name: "card:managers" });
   return <GoesOnLine to={to} managers={read.data?.managers ?? []} hidePaths={hidePaths} />;
 }

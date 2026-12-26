@@ -34,7 +34,7 @@ export function readTheme(): ThemeChoice {
 }
 
 /** The page's background per theme (index.css --background). */
-const BAR_COLOR = { light: "#fcfcfc", dark: "#0a0a0a" } as const;
+const BAR_COLOR = { light: "#f7f7f7", dark: "#0a0a0a" } as const;
 
 /** Applies a choice to <html data-theme> (absent = follow OS) and persists it when storage allows. */
 export function applyTheme(choice: ThemeChoice): void {
@@ -80,7 +80,7 @@ export function ThemeToggle({ compact, tooltipSide = "top" }: { compact?: boolea
     );
   }
   return (
-    <div role="group" aria-label={t.theme} className="inline-flex shrink-0 rounded-md border p-0.5">
+    <div role="group" aria-label={t.theme} className="inline-flex shrink-0 rounded-md bg-foreground/[0.04] p-0.5">
       {OPTIONS.map(({ value, Icon }) => (
         <button
           key={value}

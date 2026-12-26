@@ -76,7 +76,7 @@ describe("parseChangelog", () => {
 
   test("a line of one long sentence is shown whole once, not cut and repeated", () => {
     const line = "A browser an agent opens no longer plays sound on your computer, while one you open yourself still does";
-    expect(parseItem(`${line}. [Open Browser](#/browser)`, "fixed")).toMatchObject({ title: line, body: "" });
+    expect(parseItem(`${line}. [Open Browser](#/browser)`, "fixed")).toMatchObject({ title: line, body: "[Open Browser](#/browser)" });
     const linked = parseItem(`${line}, see [docs](https://example.test/a).`, "fixed")!; // test-only URL
     expect(linked.title).toEndWith("…");
     expect(linked.body).toContain("[docs](https://example.test/a)");
@@ -90,15 +90,14 @@ describe("parseChangelog", () => {
 
   test("title and body: bold lead or first sentence; leading punctuation trimmed; nested lines join the body", () => {
     const [tasks, plain, , , breaking] = unreleased!.items;
-    expect(tasks!.body).toBe("Drag cards between columns.");
+    expect(tasks!.body).toBe("Drag cards between columns. [Open Tasks](#/tasks)");
     expect(plain!.body).toBe("And the rest of it.");
     expect(breaking!.body).toBe("only registered connections are.");
     expect(rel!.items[0]!.body).toBe("Rows stay.\n- **Nested:** a sub point.");
   });
 
-  test("jump links are pulled out, other links stay; the first image becomes the media name", () => {
+  test("jump links are listed and stay in the text; the first image becomes the media name", () => {
     expect(unreleased!.items[0]!.links).toEqual([{ label: "Open Tasks", href: "#/tasks" }]);
-    expect(unreleased!.items[0]!.body).not.toContain("#/tasks");
     expect(unreleased!.items[2]!.image).toBe("board.png");
     expect(unreleased!.items[2]!.body).toBe("From a repeated heading.");
     const other = parseItem("**X.** See [docs](https://example.test/x).", "new")!;
@@ -135,7 +134,7 @@ describe("parseChangelog", () => {
 describe("fragments and build notes", () => {
   test("a fragment takes its category from the name; a bad name or content throws naming the file", () => {
     const f = parseFragment({ name: "whatsnew-page.new.md", text: "**What's new.** A page. [Open What's new](#/whatsnew) <!-- highlight -->\n" });
-    expect(f).toMatchObject({ category: "new", title: "What's new", body: "A page.", highlight: true, links: [{ label: "Open What's new", href: "#/whatsnew" }] });
+    expect(f).toMatchObject({ category: "new", title: "What's new", body: "A page. [Open What's new](#/whatsnew)", highlight: true, links: [{ label: "Open What's new", href: "#/whatsnew" }] });
     expect(() => parseFragment({ name: "README.md", text: "x" })).toThrow("changes/README.md");
     expect(() => parseFragment({ name: "ab.new.md", text: "x" })).toThrow("not a fragment name");
     expect(() => parseFragment({ name: "two-lines.fixed.md", text: "a\nb\n" })).toThrow("exactly one non-empty line, found 2");

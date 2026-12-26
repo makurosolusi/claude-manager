@@ -121,7 +121,7 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
         {info && (
           <>
             <Row label={t.command}>
-              <pre className="max-h-48 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs break-all whitespace-pre-wrap">{info.cmd}</pre>
+              <pre className="max-h-48 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs break-all whitespace-pre-wrap">{info.cmd}</pre>
               <Button variant="outline" size="sm" onClick={copy} className="mt-1 max-sm:min-h-11"><Copy aria-hidden className="size-3.5" />{copied ? t.copied : t.copy}</Button>
             </Row>
             <Row label={t.folder}><code className="text-xs break-all">{info.cwd}</code></Row>
@@ -134,7 +134,7 @@ export function ShellDrawer({ taskId, shells, managerId, readOnly, onClose }: Pr
             <Row label={t.output}>
               {error && <p role="alert" className="text-xs text-tone-danger-fg">{t.failed(error)}</p>}
               {noOutput ? <p className="text-muted-foreground">{t.noOutput}{running && info.endedAt === undefined ? ` ${t.endsWith}` : ""}</p>
-                : <pre ref={out} aria-label={t.tail} className="max-h-72 min-h-24 overflow-auto rounded-md border bg-muted/40 p-2 font-mono text-xs break-all whitespace-pre-wrap">{tail ? tail.text || t.empty : t.loading}</pre>}
+                : <pre ref={out} aria-label={t.tail} className="max-h-72 min-h-24 overflow-auto rounded-md bg-foreground/[0.04] p-2 font-mono text-xs break-all whitespace-pre-wrap">{tail ? tail.text || t.empty : t.loading}</pre>}
             </Row>
             {!readOnly && running && stoppable && <StopControl managerId={managerId} taskId={info.taskId} />}
           </>

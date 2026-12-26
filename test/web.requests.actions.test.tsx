@@ -52,9 +52,9 @@ afterEach(() => { setFocusPick(null); resetRequests(); resetSession(); setCurren
   if (realLocation) Object.defineProperty(globalThis, "location", realLocation); else delete (globalThis as { location?: Location }).location;
 });
 
-const click = async (act: Parameters<typeof runAct>[1], until?: number, onAsk?: () => void) => {
+const click = async (act: Parameters<typeof runAct>[1], until?: number, why?: string) => {
   const notices: Notice[] = [];
-  await runAct({ project: "/p", row: shown(), tell: (n) => notices.push(n), onAsk }, act, until);
+  await runAct({ project: "/p", row: shown(), tell: (n) => notices.push(n) }, act, until, why);
   return notices;
 };
 const settle = () => new Promise((r) => setTimeout(r, 10));
@@ -88,7 +88,7 @@ describe("which buttons", () => {
     load(row());
     const html = view();
     for (const name of ['aria-label="More actions: Add login"', 'aria-label="Ask about Add login"']) expect(html).toContain(name);
-    const toggle = /<button type="button" aria-expanded="false" aria-controls="[^"]*"[\s\S]*?<\/button>/.exec(html)![0];
+    const toggle = /<button type="button" aria-haspopup="dialog"[\s\S]*?<\/button>/.exec(html)![0];
     expect(toggle.match(/<button/g)).toHaveLength(1);
     expect(toggle).not.toContain("More actions");
     expect(view(true)).not.toContain("More actions");
@@ -148,16 +148,14 @@ describe("a decision", () => {
     once({ detail: 2 }, () => runs++);
     expect(runs).toBe(1);
   });
-  test("Continue only claims the manager was asked; Not right yet asks for what is missing when the box points at it", async () => {
-    serve();
+  test("Continue only claims the manager was asked; Not right yet sends what is wrong", async () => {
+    const sent = serve();
     load(row({ state: "kept", status: "backlog" }));
     expect((await click("continue"))[0]!.text).toBe("The manager has been asked to go on.");
     await settle();
     load(row({ state: "done", status: "done" }));
-    expect((await click("reopen"))[0]!.text).toBe("Opened again.");
-    await settle();
-    load(row({ state: "done", status: "done" }));
-    expect((await click("reopen", undefined, () => {}))[0]!.text).toBe("Opened again. Write what is missing.");
+    expect((await click("reopen", undefined, "the footer is missing"))[0]!.text).toBe("Opened again.");
+    expect(sent.at(-1)!.body).toEqual({ act: "reopen", from: "done", why: "the footer is missing" });
   });
   test("the same words twice are two notices", () => {
     const said: Notice = { tone: "success", text: "Kept for later." };
@@ -176,16 +174,6 @@ describe("a decision", () => {
     notice!.undo!();
     await settle();
     expect(sent).toEqual([{ path: "/api/tasks/1/priority", body: { priority: 0 } }, { path: "/api/tasks/1/priority", body: { priority: 2 } }]);
-  });
-  test("Not right yet opens it again and points the message box at it, only when it worked", async () => {
-    let asked = 0;
-    serve({ status: 409, listed: row({ state: "done", status: "done" }) });
-    load(row({ state: "done", status: "done" }));
-    await click("reopen", undefined, () => asked++);
-    expect(asked).toBe(0);
-    serve();
-    await click("reopen", undefined, () => asked++);
-    expect(asked).toBe(1);
   });
 });
 

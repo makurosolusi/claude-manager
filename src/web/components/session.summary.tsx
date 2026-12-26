@@ -4,12 +4,15 @@ import type { SessionRow } from "../../server/dashboard.types.ts";
 import type { SessionDetailFull } from "../../server/session.detail.types.ts";
 import { ContextBar } from "@/components/context.bar.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
-import { KpiCard } from "@/components/kpi.card.tsx";
+import { StatStrip } from "@/components/kpi.card.tsx";
 import { ModelBadge } from "@/components/model.badge.tsx";
 import { RerouteChip } from "@/components/reroute.badge.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { RoleBadge } from "@/components/role.badge.tsx";
 import { SessionStatusBadge } from "@/components/status.badge.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
+import { cn } from "@/lib/cn.ts";
+import { SESSION_SAY } from "@/lib/session.sentence.ts";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
 import { fmtSpan } from "@/lib/detail.format.ts";
 import { cacheHitRate, fmtInt, fmtPct, fmtProject, fmtTime, fmtTokens } from "@/lib/format.ts";
@@ -88,19 +91,32 @@ export function SessionHeader({ session: s, models, roles }: Pick<SessionDetailF
   );
 }
 
+/** The page's plain sentence, with the way into a dashboard chat; a skeleton line while its facts load, nothing when there are none. */
+export function SessionLine({ text, loading, chatHref }: { text: string; loading: boolean; chatHref?: string }) {
+  const t = SESSION_SAY();
+  if (loading) return <div role="status" aria-busy aria-label={t.loading} className="h-5 w-2/3 animate-pulse rounded-sm bg-muted" />;
+  if (!text) return null;
+  return (
+    <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <p className="min-w-0 text-sm break-words">{text}</p>
+      {chatHref && <a href={chatHref} className={cn(buttonVariants({ size: "sm" }), "shrink-0 max-sm:min-h-11")}>{t.openChat}</a>}
+    </div>
+  );
+}
+
 const plural = (n: number, word: string) => `${fmtInt(n)} ${word}${n === 1 ? "" : "s"}`;
 
-/** Four KPI cards (cost, requests, tokens, agents) plus the context meter when the window is known. */
+/** Four facts (cost, requests, tokens, agents) plus the context meter when the window is known. */
 export function SessionKpis({ session: s, compactions, context }: { session: SessionRow } & Pick<SessionDetailFull, "compactions" | "context">) {
   const tokens = s.input + s.output + s.cache_read + s.cache_write;
   return (
     <>
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
-        <KpiCard icon={KPI_ICON.cost} label="Cost (est.)" value={<CostCell usd={s.cost_usd} unpriced={s.unpriced} />} />
-        <KpiCard icon={KPI_ICON.requests} label="Requests" value={fmtInt(s.requests)} />
-        <KpiCard icon={KPI_ICON.tokens} label="Tokens" value={fmtTokens(tokens)} hint={`Cache hit ${fmtPct(cacheHitRate(s))}`} />
-        <KpiCard icon={KPI_ICON.agents} label="Agents" value={fmtInt(s.agents)} hint={plural(compactions, "compaction")} />
-      </div>
+      <StatStrip label="Chat totals" empty={!s.cost_usd && !s.requests && !tokens && !s.agents && !compactions ? SESSION_SAY().empty : undefined} items={[
+        { icon: KPI_ICON.cost, label: "Cost (est.)", value: <CostCell usd={s.cost_usd} unpriced={s.unpriced} /> },
+        { icon: KPI_ICON.requests, label: "Requests", value: fmtInt(s.requests) },
+        { icon: KPI_ICON.tokens, label: "Tokens", value: fmtTokens(tokens), hint: `Cache hit ${fmtPct(cacheHitRate(s))}` },
+        { icon: KPI_ICON.agents, label: "Agents", value: fmtInt(s.agents), hint: plural(compactions, "compaction") },
+      ]} />
       {context && (
         <div className="flex items-center gap-3">
           <span className="text-[13px] font-medium text-muted-foreground">Context</span>

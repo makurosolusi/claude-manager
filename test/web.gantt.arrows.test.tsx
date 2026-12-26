@@ -161,7 +161,7 @@ describe("the layer", () => {
     const html = renderToStaticMarkup(createElement(GanttLines, {
       rows: [row(1), row(2, { waitsFor: [1] })], isOpen: () => false, selected: null, now: NOW, from: FROM, unit: "day", hidePaths: true, onToggle: () => {},
     }));
-    expect(html).toMatch(/<div class="relative"><svg data-gantt-arrows="true" aria-hidden="true" class="pointer-events-none /);
+    expect(html).toMatch(/<div class="relative" data-requests="1,2"><svg data-gantt-arrows="true" aria-hidden="true" class="pointer-events-none /);
     expect(html).not.toContain("z-(--z");
   });
 });

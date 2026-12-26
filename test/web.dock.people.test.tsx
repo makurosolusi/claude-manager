@@ -38,6 +38,12 @@ describe("People", () => {
     expect(out).toContain('href="#/inbox?c=t%3Aclaude-manager+5"');
     expect(rows([talk("x", { waiting: 1, ask: "Send the numbers" })])).toMatch(/text-tone-warning-fg">Asks: Send the numbers</);
   });
+  test("a stopped talk with another device asks to go on and says why; one between managers here only stopped", () => {
+    expect(rows([talk("x", { paused: true, why: "loop" })])).toMatch(/text-tone-warning-fg">Stopped after 40 automatic messages\. Continue\?</);
+    const here = talk("y", { paused: true, why: "loop", group: "local" });
+    expect(rows([here])).toMatch(/text-muted-foreground">Kambing · stopped</);
+    expect(peopleMeta(openTalks([here]), [])).toBe("Nothing new");
+  });
   test("a private chat with a person opens over the chat, not in the Inbox", () => {
     const out = rows([talk("Budi", { id: "p:d1", kind: "person", group: "person", people: [], title: "Budi", unread: 1 })]);
     expect(out).toMatch(/<button type="button"[^>]*>/);

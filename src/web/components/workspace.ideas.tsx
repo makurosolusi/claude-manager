@@ -11,7 +11,7 @@ import { UndoToast } from "@/components/workspace.toast.tsx";
 import { takeEscape } from "@/lib/escape.ts";
 import { deleteIdea, patchIdea, refreshIdeas, useIdeaList } from "@/lib/ideas.client.ts";
 import { keepOver, type IdeaBox } from "@/lib/ideas.use.ts";
-import { ago, stamp } from "@/lib/notes.view.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { useRoots } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
@@ -114,7 +114,7 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
   const saved = new Date(idea.createdAt).toISOString();
   const label = (i: number) => idea.pictures[i]!.name ?? `${t.picture} ${i + 1}`;
   const thumb = (i: number) => (
-    <button key={i} type="button" aria-label={label(i)} onClick={() => setPicture(i)} className={`size-11 shrink-0 overflow-hidden rounded border ${FOCUS}`}>
+    <button key={i} type="button" aria-label={label(i)} onClick={() => setPicture(i)} className={`size-11 shrink-0 overflow-hidden rounded bg-muted ${FOCUS}`}>
       <img src={idea.pictures[i]!.thumb ?? pictureUrl(idea.pictures[i]!.sha)} alt="" className="size-full object-cover" />
     </button>
   );
@@ -129,7 +129,7 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
         <div className="min-w-0 flex-1">
           <button type="button" aria-expanded={whole} title={title} onClick={() => setWhole(!whole)} className={`block w-full truncate rounded text-left text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{title}</button>
           <p className="text-xs text-muted-foreground">
-            <time dateTime={saved} title={stamp(saved)}>{ago(saved, Date.now())}</time>{idea.pictures.length > 0 && ` · ${t.pictures(idea.pictures.length)}`}
+            <RelativeTime iso={saved} clock />{idea.pictures.length > 0 && ` · ${t.pictures(idea.pictures.length)}`}
           </p>
           {(whole || saysMore(idea.text, title)) && <p className={`${whole ? "" : "line-clamp-2"} text-sm break-words whitespace-pre-wrap text-muted-foreground`}>{idea.text}</p>}
           {whole && idea.pictures.length > 1 && <div className="flex flex-wrap gap-1 pt-1">{idea.pictures.map((_, i) => thumb(i))}</div>}
@@ -251,7 +251,7 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   return (
     <div className="mb-1.5 flex min-h-0 max-w-full min-w-0 shrink-1! flex-col gap-1">
       {count > 0 && list && (
-        <div className="flex min-h-0 flex-col rounded-xl border bg-card" onKeyDown={onEsc}>
+        <div className="flex min-h-0 flex-col rounded-xl bg-card" onKeyDown={onEsc}>
           <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full min-w-0 shrink-0 justify-start gap-2`}>
             <Lightbulb aria-hidden className="size-3.5 shrink-0" />
             {open || !top ? `${t.strip} · ${list.open.length}` : (

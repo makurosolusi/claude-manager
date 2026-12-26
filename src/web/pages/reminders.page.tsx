@@ -134,12 +134,12 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
 
   const t = SAY();
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-24">
+    <div className="flex w-full max-w-4xl flex-col gap-4 pb-24">
       <PageHeader icon={NAV_ICON.reminders} title={t.title} description={t.what} />
       <DueBanner count={dueNow.length} canWrite={canWrite} busy={act.busy} onDone={() => void act.complete(dueNow)} onSnooze={(at, label) => void act.snooze(dueNow, at, label)} />
       {canWrite && <QuickAdd key={seed.n} initial={seed.text} project={quickProject} onAdded={refresh} onMore={(text) => setSheet({ initial: { text } })} />}
       {failed ? (
-        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm">
+        <div role="alert" className="flex flex-wrap items-center gap-3 rounded-lg bg-card px-4 py-3 text-sm">
           <span className="flex-1">{t.couldntLoad((open.error ?? done.error)!.message)}</span>
           <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={refresh}>{t.retry}</Button>
         </div>

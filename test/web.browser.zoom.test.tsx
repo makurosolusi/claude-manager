@@ -38,6 +38,8 @@ function page() {
   const restore = installTinyDom();
   const proto = Object.getPrototypeOf(tinyBox()) as Record<string, unknown>;
   const log: string[] = [];
+  // The tiny element has methods of its own (focus): they go back afterwards, for the other test files.
+  const own = ["showModal", "close", "focus"].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
   const name = (el: { getAttribute(k: string): string | null; nodeName: string }) => el.getAttribute("aria-label") ?? el.nodeName;
   Object.assign(proto, {
     showModal(this: never) { log.push(`modal ${name(this)}`); },
@@ -50,24 +52,29 @@ function page() {
     const walk = (n: Node): Node[] => [...(n.nodeName === tag ? [n] : []), ...n.childNodes.flatMap(walk)];
     return walk(box as unknown as Node);
   };
-  const props = (n: Node): Handlers => Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as Handlers;
+  const props = (n: Node): Handlers => (Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] ?? {}) as Handlers;
   const label = (n: Node) => (n as unknown as { getAttribute(k: string): string | null }).getAttribute("aria-label");
   return {
     log,
     draw: async (node: ReactNode) => { flushSync(() => root.render(node)); await Bun.sleep(20); },
-    /** Fires a handler on the element of `tag` named `named`. */
-    async fire(tag: string, named: string | null, handler: string, event: object = {}) {
-      const el = all(tag).find((n) => named === null || label(n) === named);
+    /** Fires a handler on the element of `tag` named `named` (and carrying `attr`). */
+    async fire(tag: string, named: string | null, handler: string, event: object = {}, attr?: string) {
+      const el = all(tag).find((n) => (named === null || label(n) === named) && (!attr || attr in props(n)));
       if (!el) throw new Error(`no ${tag} named "${named}" in ${markupOf(box)}`);
       flushSync(() => props(el)[handler]!({ preventDefault() {}, stopPropagation() {}, ...event }));
       await Bun.sleep(20);
     },
     dialogs: () => all("DIALOG").length,
+    /** The elements that are not buttons or links and answer a click: a click on a title bubbles up to these. */
+    clickAreas: () => ["DIALOG", "DIV", "P"].flatMap((tag) => all(tag).filter((n) => props(n).onClick).map((n) => ("data-zoom-picture" in props(n) ? "data-zoom-picture" : tag))),
     markup: () => markupOf(box),
     async end() {
       flushSync(() => root.unmount());
       await Bun.sleep(20);
-      for (const k of ["showModal", "close", "focus"]) delete proto[k];
+      for (const [k, d] of own) {
+        if (d) Object.defineProperty(proto, k, d);
+        else delete proto[k];
+      }
       restore();
     },
   };
@@ -77,7 +84,7 @@ let open: ReturnType<typeof page> | undefined;
 afterEach(async () => { await open?.end(); open = undefined; setCurrentLang("en"); });
 
 const panel = (feed: BrowserFeed, sessions: BrowserSession[]) => {
-  const state: BrowserListState = { list: { sessions, seen: [] }, fail: null, okAt: null, seenError: null, reload: async () => {}, feed, connected: true };
+  const state: BrowserListState = { list: { sessions, seen: [] }, fail: null, okAt: null, restored: false, seenError: null, reload: async () => {}, feed, connected: true };
   return createElement(BrowserPanelView, { state });
 };
 const NAME = "Enlarge example.com";
@@ -90,13 +97,13 @@ describe("a browser's picture, large", () => {
     return { p, ...f };
   }
 
-  test("a double-click opens it at the full rate; a single click does nothing", async () => {
+  /** A click on the picture area of the large view. */
+  const onPicture = (p: ReturnType<typeof page>, detail = 1) => p.fire("DIV", null, "onClick", { detail }, "data-zoom-picture");
+
+  test("one mouse click opens it at the full rate", async () => {
     const { p, sent } = await drawn();
-    expect(p.markup()).toContain('title="Double-click to enlarge"');
-    await p.fire("BUTTON", NAME, "onPointerDown", { pointerType: "mouse" });
+    expect(p.markup()).toContain('title="Click to enlarge"');
     await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
-    expect(p.dialogs()).toBe(0);
-    await p.fire("BUTTON", NAME, "onDoubleClick");
     expect(p.dialogs()).toBe(1);
     expect(p.log).toEqual(["modal Shop", "focus Close"]);
     expect(p.markup()).toContain('href="#/browser?session=o1"');
@@ -104,46 +111,50 @@ describe("a browser's picture, large", () => {
     expect(sent).toEqual(["sub o1 thumb", "sub o1 stage"]);
   });
 
-  test("the keyboard and one tap open it", async () => {
+  test("the keyboard opens it", async () => {
     const { p } = await drawn();
     await p.fire("BUTTON", NAME, "onClick", { detail: 0 });
     expect(p.dialogs()).toBe(1);
-    await p.fire("BUTTON", "Close", "onClick");
-    await p.fire("BUTTON", NAME, "onPointerDown", { pointerType: "touch" });
-    await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
-    expect(p.dialogs()).toBe(1);
   });
 
-  test("Esc, × and a double-click close it, give focus back and lower the rate without stopping the stream", async () => {
+  test("Esc, × and one click on the picture close it, give focus back and lower the rate without stopping the stream", async () => {
     const { p, sent } = await drawn();
-    const ways: [string, string | null, string, object?][] = [["DIALOG", null, "onKeyDown", { key: "Escape" }], ["DIALOG", null, "onCancel"], ["BUTTON", "Close", "onClick"], ["DIALOG", null, "onDoubleClick"]];
-    for (const [tag, named, handler, event] of ways) {
-      await p.fire("BUTTON", NAME, "onDoubleClick");
+    const ways = [
+      () => p.fire("DIALOG", null, "onKeyDown", { key: "Escape" }),
+      () => p.fire("DIALOG", null, "onCancel"),
+      () => p.fire("BUTTON", "Close", "onClick"),
+      () => onPicture(p),
+    ];
+    for (const close of ways) {
+      await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
       p.log.length = 0;
       sent.length = 0;
-      if (handler === "onDoubleClick") for (let i = 0; i < 2; i++) await p.fire("DIALOG", null, "onClick");
-      await p.fire(tag, named, handler, event);
+      await close();
       expect(p.dialogs()).toBe(0);
       expect(p.log).toEqual(["close Shop", `focus ${NAME}`]);
       expect(sent).toEqual(["sub o1 thumb"]);
     }
   });
 
-  test("the second tap of a double-tap does not shut what the first opened; a double-click made on the large view does", async () => {
+  test("a double-click or double-tap leaves it open, and one that closed it does not open it again", async () => {
     const { p } = await drawn();
-    await p.fire("BUTTON", NAME, "onPointerDown", { pointerType: "touch" });
     await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
-    await p.fire("DIALOG", null, "onClick", { detail: 2 });
-    await p.fire("DIALOG", null, "onDoubleClick");
+    await onPicture(p, 2);
     expect(p.dialogs()).toBe(1);
-    await p.fire("DIALOG", null, "onClick", { detail: 1 });
-    await p.fire("DIALOG", null, "onDoubleClick");
+    await onPicture(p);
+    await p.fire("BUTTON", NAME, "onClick", { detail: 2 });
     expect(p.dialogs()).toBe(0);
+  });
+
+  test("only the picture closes on a click: the dialog, its header and title do not", async () => {
+    const { p } = await drawn();
+    await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
+    expect(p.clickAreas()).toEqual(["data-zoom-picture"]);
   });
 
   test("it closes by itself when the browser is closed, and the stream stops", async () => {
     const { p, feed, sent } = await drawn();
-    await p.fire("BUTTON", NAME, "onDoubleClick");
+    await p.fire("BUTTON", NAME, "onClick", { detail: 1 });
     await p.draw(panel(feed, []));
     expect(p.dialogs()).toBe(0);
     expect(sent.at(-1)).toBe("unsub o1");
@@ -152,7 +163,7 @@ describe("a browser's picture, large", () => {
   test("a blank page with no picture yet still opens, with the same placeholder", async () => {
     const p = (open = page());
     await p.draw(panel(fakeFeed().feed, [{ ...session, url: "", title: "" }]));
-    await p.fire("BUTTON", "Enlarge the page", "onDoubleClick");
+    await p.fire("BUTTON", "Enlarge the page", "onClick", { detail: 1 });
     expect(p.dialogs()).toBe(1);
     expect(p.markup().split(">Blank</>").length).toBe(3); // the small picture and the large one
   });
@@ -161,7 +172,7 @@ describe("a browser's picture, large", () => {
     const p = (open = page());
     const f = fakeFeed();
     await p.draw(createElement(SeenTile, { seen, feed: f.feed, connected: true, now: 61_000 }));
-    await p.fire("BUTTON", "Enlarge example.org", "onDoubleClick");
+    await p.fire("BUTTON", "Enlarge example.org", "onClick", { detail: 1 });
     expect(p.dialogs()).toBe(1);
     expect(p.markup()).not.toContain("#/browser?session=");
     expect(f.sent).not.toContain("unsub b-seen-1");
@@ -175,8 +186,8 @@ describe("a browser's picture, large", () => {
     setCurrentLang("id");
     const p = (open = page());
     await p.draw(panel(fakeFeed().feed, [session]));
-    expect(p.markup()).toContain('title="Klik dua kali untuk memperbesar"');
-    await p.fire("BUTTON", "Perbesar example.com", "onDoubleClick");
+    expect(p.markup()).toContain('title="Klik untuk memperbesar"');
+    await p.fire("BUTTON", "Perbesar example.com", "onClick", { detail: 1 });
     expect(p.markup()).toContain('aria-label="Tutup"');
     expect(p.markup()).toContain(">Tonton</>");
   });

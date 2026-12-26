@@ -8,6 +8,7 @@ import { TeamStarters } from "@/components/workspace.starters.tsx";
 import { PastWork, useDraftText } from "@/components/request.similar.tsx";
 import { COMPOSER_ID, focusComposer, WorkspaceComposer, type ComposerFill, type ComposerInsert } from "@/components/workspace.composer.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
+import { SignInCard, signInReason, type SignInGate } from "@/components/workspace.signin.tsx";
 import { CapCard, ProblemCard } from "@/components/workspace.states.tsx";
 import { parseCap } from "@/lib/managers.list.ts";
 import { useAttachments } from "@/lib/workspace.attach.ts";
@@ -52,15 +53,18 @@ interface Props {
   root: WorkspaceRoot;
   /** Who answers the first message (`resolveAgent`); null while that is still being worked out, so Send waits. */
   agent: AgentKey | null;
+  /** `agent` comes from teams kept over a reload: it is shown, and Send waits until they are read. */
+  agentWaits?: boolean;
   /** Text the box starts with (a draft carried over by Open folder). */
   draft?: string;
   /** Told what is typed, that the carried text was taken (mount) and that this screen went away (unmount). */
   carry?: Pick<DraftCarry, "typed" | "settled" | "left">;
   readOnly: boolean; insert?: ComposerInsert; onAgent: (key: AgentKey) => void; onChat: () => void; onBrowse?: () => void; /** Opens the sign-in sheet; `retry` runs once the sign-in finished. */ onSignIn?: (retry: () => void) => void;
+  signInGate?: SignInGate;
 }
 
 /** The empty Workspace: the team that will work (switchable), the composer and starters from the team's roles. The chat is only started by the first message. */
-export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, onChat, onBrowse, onSignIn }: Props) {
+export function NewChat({ root, agent, agentWaits = false, draft, carry, readOnly, insert, onAgent, onChat, onBrowse, onSignIn, signInGate }: Props) {
   const attach = useAttachments(root.id);
   const [fill, setFill] = useState<ComposerFill | undefined>(() => (draft ? { text: draft, n: 1 } : undefined));
   const [model, setModel] = useState<string | undefined>(() => readLastModel(root.id));
@@ -78,6 +82,8 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   const typing = useDraftText();
   // Not resolved yet: the loading hero (a team face, Send off), never plain Claude as a stand-in.
   const hero = agent ? heroOf(agent, data.snap) : heroOf("manager", undefined);
+  // Plain Claude needs no team; a team from before a reload is only shown until it is read.
+  const waits = hero.pending === "loading" || agentWaits || (agent !== "claude" && data.waits);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
 
   /** Resolves true once the chat started (the box's saved draft goes then). */
@@ -116,12 +122,13 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           : failed && <ProblemCard readOnly={readOnly} problem={classifyProblem(failed.code)} detail={failed.detail} onRetry={failed.retry} onSignIn={onSignIn && (() => onSignIn(failed.retry))} />}
         {failed?.plain && !failed.existing && !cap && !readOnly && <PlainInstead name={hero.manager?.nickname ?? hero.name} onPick={failed.plain} />}
         <HostDownBar host={host} canStart={!readOnly} />
+        <SignInCard gate={signInGate} />
         <PastWork draft={typing} project={root.id} />
         <WorkspaceComposer
           draftKey={newChatDraftKey(root.id)}
           onSend={(t, i) => start(t, i)}
           working={false}
-          starting={starting || hero.pending === "loading"}
+          starting={starting || waits}
           onStop={() => {}}
           onNewChat={() => put("")}
           meta={EMPTY_META}
@@ -131,7 +138,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           placeholder={placeholderFor(hero, root.name)}
           onBrowse={onBrowse}
           onDraft={(t) => { typing.type(t); carry?.typed(withoutMarks(t)); }} // the pictures stay in this folder's own draft
-          blockedReason={readOnly ? SAY().readOnly :hero.pending === "unknown" ? pendingReason(hero) : undefined}
+          blockedReason={readOnly ? SAY().readOnly : signInReason(signInGate) ?? (hero.pending === "unknown" ? pendingReason(hero) : undefined)}
           options={<ChatOptions role={agent && { value: agent, cwd: root.id, confirm: false, onPick: onAgent }} agent={agent === "claude" ? agent : hero.agent ?? null} cwd={root.id}
             model={{ picked: model, busy: false, onPick: (m) => { setModel(m ?? undefined); rememberModel(root.id, m); } }}
             mode={{ changed: mode, running: null, picked: undefined, live: false, onPick: (m) => { setTaskOnly(false); setMode(m); }, task: { on: taskOnly, back: mode ?? undefined, onPick: () => setTaskOnly(true) } }} />}

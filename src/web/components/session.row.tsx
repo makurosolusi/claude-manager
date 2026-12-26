@@ -9,6 +9,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt, fmtModel, fmtPct, fmtProject, plural } from "@/lib/format.ts";
+import { chatName } from "@/lib/plain.names.ts";
 import { costShare, isOutlier, mixNote } from "@/lib/sessions.view.ts";
 import { sessionStatus } from "@/lib/status.level.ts";
 import { words } from "../../lang/lang.ts";
@@ -43,7 +44,7 @@ export function StatusDot({ lastTs, now }: { lastTs: string | null; now: number 
 
 /** Project as a quiet mono chip (`acme/web`). */
 export const ProjectTag = ({ cwd }: { cwd: string }) => (
-  <span title={cwd} className="inline-flex max-w-[18ch] shrink-0 items-center truncate rounded-sm border bg-muted/40 px-1.5 font-mono text-[11px] leading-5 text-muted-foreground">
+  <span title={cwd} className="inline-flex max-w-[18ch] shrink-0 items-center truncate rounded-sm bg-foreground/[0.04] px-1.5 font-mono text-[11px] leading-5 text-muted-foreground">
     {fmtProject(cwd)}
   </span>
 );
@@ -54,7 +55,7 @@ export function SessionTitle({ r, now }: { r: SessionListRow; now: number }) {
     <span className="flex min-w-0 flex-col gap-1 max-sm:py-2">
       <span className="flex min-w-0 items-center gap-2">
         <span className="sm:hidden"><StatusDot lastTs={r.last_ts} now={now} /></span>
-        <span title={r.title ?? r.id} className={cn("min-w-0 truncate font-medium text-foreground", r.title_source === "derived" && "font-normal text-muted-foreground")}>{r.title ?? r.id}</span>
+        <span title={r.title ?? r.id} className={cn("min-w-0 truncate font-medium text-foreground", r.title_source === "derived" && "font-normal text-muted-foreground")}>{chatName(r.title, r.last_ts)}</span>
         {r.project_cwd && <span className="max-sm:hidden"><ProjectTag cwd={r.project_cwd} /></span>}
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-fg-subtle sm:hidden">
@@ -91,7 +92,7 @@ export function ModelChip({ r }: { r: SessionListRow }) {
   if (!r.model) return <span className="text-fg-subtle">—</span>;
   const note = mixNote(r.mix, r.requests, r.rerouted);
   const chip = (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs">
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2 py-0.5 text-xs">
       <ModelDot model={r.model} />
       <span className="truncate font-mono">{fmtModel(r.model)}</span>
       {r.models > 1 && <span className="text-muted-foreground">+{r.models - 1}</span>}

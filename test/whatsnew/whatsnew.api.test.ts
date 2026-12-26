@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { markActor } from "../../src/server/access.guard.ts";
 import { MEDIA_PREFIX, SEEN_PATH, WHATSNEW_PATH, whatsnewModule } from "../../src/server/whatsnew.api.ts";
 import { appDir } from "../../src/app.paths.ts";
-import { defaultSeen, loadSeen, markAllSeen, MAX_SEEN_IDS, saveSeen, seenPath } from "../../src/whatsnew/whatsnew.seen.store.ts";
+import { defaultSeen, loadSeen, markAllSeen, markToast, MAX_SEEN_IDS,saveSeen, seenPath } from "../../src/whatsnew/whatsnew.seen.store.ts";
 import { loadNotes } from "../../src/whatsnew/whatsnew.source.ts";
 import type { ReleaseNotes, WhatsnewView } from "../../src/whatsnew/whatsnew.types.ts";
 import { MIN_PAGE, releasesSince, unreadCount, whatsnewView } from "../../src/whatsnew/whatsnew.view.ts";
@@ -34,11 +34,21 @@ describe("seen store and view", () => {
     expect(loadSeen(NOTES)).toEqual(defaultSeen(NOTES));
   });
 
+  test("a seen file from before `marked` is a returning user; the toast alone keeps a first visit", () => {
+    mkdirSync(appDir(), { recursive: true });
+    writeFileSync(seenPath(), JSON.stringify({ version: "3.1.0", unreleasedIds: [], toastFor: null }));
+    expect(loadSeen(NOTES).marked).toBe(true);
+    rmSync(seenPath());
+    markToast(NOTES, "k");
+    expect(loadSeen(NOTES).marked).toBeUndefined();
+  });
+
   test("Mark all as seen clears unread, keeps the toast key, caps ids, and writes an owner-only file", () => {
     saveSeen({ version: null, unreleasedIds: Array.from({ length: MAX_SEEN_IDS + 10 }, (_, i) => `old${i}`), toastFor: "k" });
     const seen = markAllSeen(NOTES);
     expect(seen.version).toBe("3.2.0");
     expect(seen.toastFor).toBe("k");
+    expect(markToast(NOTES, "k2").marked).toBe(true); // still not a first visit after the toast rewrites the file
     expect(seen.unreleasedIds).toHaveLength(MAX_SEEN_IDS);
     expect(seen.unreleasedIds.slice(-2)).toEqual(["u1", "u2"]);
     expect(unreadCount(NOTES.releases, loadSeen(NOTES))).toBe(0);

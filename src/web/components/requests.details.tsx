@@ -3,9 +3,8 @@ import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import type { TimelineState } from "../../tasks/timeline.types.ts";
 import { Pager, useCardPager } from "@/components/pager.tsx";
-import type { Notice } from "@/components/requests.actions.tsx";
-import { RequestTitle } from "@/components/requests.title.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { SaidWords } from "@/components/requests.said.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
 import { readDetail } from "@/lib/requests.store.ts";
 import { decisionText, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts";
@@ -15,8 +14,12 @@ import { taskText } from "@/lib/workspace.team.ts";
 /** Text compared for saying the same thing: spacing and a closing dot aside. */
 const plain = (t: string) => t.replace(/\s+/g, " ").trim().replace(/\.$/, "");
 
-/** The journey without what the row and "You asked" already say: its title, his words and their time. */
-export const bare = (j: Journey): Journey => ({ ...j, title: "", asked: "", askedAt: 0, cost: undefined, steps: j.steps.map((s) => (s.title === j.title ? { ...s, title: "" } : s)) });
+/** The journey without what the row and "You asked" already say: its title (in the steps and the history too), his words and their time. */
+export const bare = (j: Journey): Journey => ({
+  ...j, title: "", asked: "", askedAt: 0, cost: undefined,
+  steps: j.steps.map((s) => (s.title === j.title ? { ...s, title: "" } : s)),
+  events: j.events.map((e) => (e.say?.what === j.title ? { ...e, say: { ...e.say, what: "" } } : e)),
+});
 
 /** His messages with their time; a single one that is the title word for word shows its time only. */
 export function Asked({ messages, title, hidePaths }: { messages: RequestDetail["messages"]; title: string; hidePaths: boolean | undefined }) {
@@ -30,7 +33,7 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
       <ul className="flex flex-col gap-1.5">
         {visible.map((m, i) => (
           <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
-            {!same && <>{taskText(m.text, hidePaths)} </>}
+            <SaidWords message={m} hidePaths={hidePaths} text={!same} />{" "}
             <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{new Date(m.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
           </li>
         ))}
@@ -63,16 +66,12 @@ export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail[
 /** What the details read of a row without the rename; a timeline row has this and no more. */
 type ShownRow = Pick<RequestRow, "id" | "title"> & { state: TimelineState } & Partial<Pick<RequestRow, "updatedAt" | "result" | "unverified" | "checked">>;
 
-type DetailsProps = { hidePaths: boolean | undefined; now: number; project: string } & ({ row: RequestRow; tell?: (n: Notice) => void } | { row: ShownRow; tell?: undefined });
-
-/** What opens under a row: loading, the error with Retry, or his messages, the steps and the journey. */
-export function RequestDetails(props: DetailsProps) {
-  const { row, hidePaths, now, project } = props;
+/** A request's story, in its window or under a timeline row: loading, the error with Retry, or his messages, the steps and the journey. */
+export function RequestDetails({ row, hidePaths, now }: { row: ShownRow; hidePaths: boolean | undefined; now: number }) {
   const [allEvents, setAllEvents] = useState(false);
-  const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
+  const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: String(row.id), stamp: `${row.updatedAt}:${row.state}`, name: "card:request.detail" });
   const t = REQUEST_WORDS();
   const d = read.data;
-  const title = props.tell && <RequestTitle project={project} row={props.row} hidePaths={hidePaths} tell={props.tell} />;
   const result = row.state === "unknown" ? null : resultText({ state: row.state, unverified: !!row.unverified, checked: !!row.checked }, d?.result ?? row.result);
   if (!d) {
     const waiting = read.fail ? (
@@ -81,11 +80,10 @@ export function RequestDetails(props: DetailsProps) {
         <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>
       </div>
     ) : <p role="status" className="px-3 py-3 text-xs text-muted-foreground">{t.loading}</p>;
-    return <>{title}{waiting}</>;
+    return waiting;
   }
   return (
     <>
-      {title}
       {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}
       <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
       {d.decisions && <Decisions decisions={d.decisions} />}

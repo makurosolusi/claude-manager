@@ -49,6 +49,30 @@ describe("GET /api/claude/auth", () => {
     expect(text).not.toContain(EMAIL);
   });
 
+  const viewWith = async (locked: boolean, code = 1) =>
+    (await (await get(makeClaudeAuthModule({ status: { run: async () => ({ code, stdout: "{}" }), bin: "claude" }, locked: () => locked }))).json()) as Record<string, unknown>;
+
+  test("signed out with only a login to answer with: no mayAnswer", async () => {
+    saveEntries(LOGIN_ENTRY);
+    expect(await viewWith(false)).not.toHaveProperty("mayAnswer");
+  });
+
+  test("an ssh session with a locked keychain cannot see the login: mayAnswer", async () => {
+    expect(await viewWith(true)).toMatchObject({ state: "signed-out", mayAnswer: true });
+  });
+
+  test("a token connection beside the login entry: mayAnswer, and nothing else about the connection goes out", async () => {
+    saveEntries(TOKEN_ENTRY, LOGIN_ENTRY);
+    const v = await viewWith(false);
+    expect(v).toMatchObject({ state: "signed-out", mayAnswer: true });
+    expect(Object.keys(v).sort()).toEqual(["checkedAt", "login", "mayAnswer", "method", "state"]);
+  });
+
+  test("a paused token connection answers nothing: no mayAnswer", async () => {
+    saveEntries({ ...TOKEN_ENTRY, paused: true }, LOGIN_ENTRY);
+    expect(await viewWith(false)).not.toHaveProperty("mayAnswer");
+  });
+
   test("other paths are not read", () => {
     expect(setup().mod.read(db, new URL(`${BASE}/api/claude/auth/login`))).toBeUndefined();
   });

@@ -3,24 +3,29 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { JobRuns } from "@/components/job.runs.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
-import { JobStatus, type JobAction } from "@/components/job.row.tsx";
+import { JobLine, type JobAction } from "@/components/job.row.tsx";
+import { useJobUndo } from "@/components/job.undo.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtInt, fmtProject } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fmtNext, fmtTime, jobAction, JOBS_PATH, jobSubject, kindLabel, lastRunText, runNowBusy, runNowLabel, runSummary, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { jobButton } from "@/lib/job.sentence.ts";
+import { fmtNext, fmtTime, jobAction, JOBS_PATH, kindLabel, lastRunText, runNowBusy, runNowLabel, runSummary, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
+import { useManagerLabel } from "@/components/notes.author.tsx";
+import { jobName, startCap } from "@/lib/plain.names.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
     couldnt: (a: "run" | "pause" | "resume" | "extend" | "delete" | "load", why: string) =>
       couldnt({ run: "run the job", pause: "pause the job", resume: "resume the job", extend: "extend the job", delete: "delete the job", load: "load the job" }[a], why),
-    gone: (id: string) => `No job ${id}. It may have been deleted.`, loading: "Loading…", title: (id: string) => `Job ${id}`, edit: "Edit", pause: "Pause", resume: "Resume", extend: "Extend 7 days", del: "Delete",
+    gone: "This scheduled job no longer exists. It may have been deleted.", loading: "Loading…", edit: "Edit", pause: "Pause", resume: "Resume", extend: "Extend 7 days", del: "Delete",
     details: "Details", status: "Status", next: "Next run", last: "Last run", lastPrefix: "Last run: ", noRuns: "No runs yet", project: "Project", runs: "Runs",
     runCount: (runs: number, max: number, failed: number, pausesAt: number) => `${runs} of ${max}; ${failed} failed in a row (pauses at ${pausesAt})`,
     spend: "Spend today", limit: "Time limit per run", minutes: (n: number) => `${n} min`, expires: "Expires", addedBy: "Added by", you: "You", check: "Check command", brief: "Brief", result: "Last result",
@@ -28,7 +33,7 @@ const SAY = words(
   {
     couldnt: (a, why) =>
       COULDNT("id")({ run: "menjalankan tugas terjadwal", pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", delete: "menghapus tugas terjadwal", load: "memuat tugas terjadwal" }[a], why),
-    gone: (id) => `Tugas terjadwal ${id} tidak ada. Mungkin sudah dihapus.`, loading: "Memuat…", title: (id) => `Tugas terjadwal ${id}`, edit: "Ubah", pause: "Jeda", resume: "Lanjutkan", extend: "Perpanjang 7 hari", del: "Hapus",
+    gone: "Tugas terjadwal ini sudah tidak ada. Mungkin sudah dihapus.", loading: "Memuat…", edit: "Ubah", pause: "Jeda", resume: "Lanjutkan", extend: "Perpanjang 7 hari", del: "Hapus",
     details: "Rincian", status: "Status", next: "Jalan berikutnya", last: "Terakhir jalan", lastPrefix: "Terakhir: ", noRuns: "Belum pernah jalan", project: "Proyek", runs: "Riwayat jalan",
     runCount: (runs, max, failed, pausesAt) => `${fmtInt(runs)} dari ${fmtInt(max)}; ${fmtInt(failed)} gagal berturut-turut (dijeda pada ${fmtInt(pausesAt)})`,
     spend: "Biaya hari ini", limit: "Batas waktu sekali jalan", minutes: (n) => `${fmtInt(n)} mnt`, expires: "Berakhir", addedBy: "Ditambahkan oleh", you: "Anda", check: "Perintah cek", brief: "Pengarahan", result: "Hasil terakhir",
@@ -52,6 +57,8 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const [done, setDone] = useState<JobDone | null>(null);
   const closeToast = useCallback(() => setDone(null), []);
   const now = useNow();
+  const manager = useManagerLabel();
+  const undo = useJobUndo(() => setVersion((n) => n + 1));
   const j = data?.job;
 
   const act = async (a: JobAction, job: JobView) => {
@@ -62,6 +69,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
     try {
       const res = await jobAction(a, job.id);
       if (a === "run") setDone(doneOfRun(res));
+      if (a === "pause" || a === "resume") undo.answer(a, job);
       if (a === "delete") location.hash = "#/jobs";
       else setVersion((n) => n + 1);
     } catch (e) {
@@ -72,12 +80,17 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
     }
   };
   const t = SAY();
-  if (error && !j) return <p role="alert" className="text-sm">{isNotFound(error) ? t.gone(id) : t.couldnt("load", error.message)}</p>;
+  if (error && !j) return <p role="alert" className="text-sm">{isNotFound(error) ? t.gone : t.couldnt("load", error.message)}</p>;
   if (!j) return <p className="text-sm text-muted-foreground">{t.loading}</p>;
-  const btn = (a: JobAction, label: string) => <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
+  const main = jobButton(j, canWrite); // the same one button as the job's row, filled here
+  const btn = (a: JobAction, label: string) => <Button size="sm" variant={a === main ? "default" : "outline"} className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
+  const status = statusOf(j);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title={t.title(j.id)} description={<span className="inline-flex items-center gap-2"><AgentAvatar role={j.agent || j.type} size={20} decorative />{jobSubject(j)}. {kindLabel(j)}</span>}
+      <PageHeader icon={NAV_ICON.jobs} title={startCap(jobName(j))} description={<span className="flex flex-col gap-1" title={j.id}>
+          <span className="flex items-center gap-2"><AgentAvatar role={j.agent || j.type} size={20} decorative />{kindLabel(j)}</span>
+          <JobLine j={j} />
+        </span>}
         actions={canWrite && <div className="flex flex-wrap gap-2">
           {j.status !== "done" && btn("edit", t.edit)}
           {j.status === "active" && btn("run", busy && running ? runNowBusy(j) : runNowLabel(j))}
@@ -89,15 +102,15 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       <Panel title={t.details}>
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Fact label={t.status}><JobStatus j={j} canWrite={canWrite} onAct={(a, x) => void act(a, x)} /></Fact>
-          <Fact label={t.next}>{j.status === "active" ? fmtNext(j.nextDueAt, now) : "—"}</Fact>
+          <Fact label={t.status}><ToneBadge tone={status.tone}>{status.text}</ToneBadge></Fact>
+          {j.status === "active" && j.nextDueAt && <Fact label={t.next}>{fmtNext(j.nextDueAt, now)}</Fact>}
           <Fact label={t.last}>{j.lastRun ? `${lastRunText(j.lastRun, now).replace(t.lastPrefix, "")}. ${runSummary(j, j.lastRun)}` : t.noRuns}</Fact>
           <Fact label={t.project}><span title={j.project}>{fmtProject(j.project)}</span></Fact>
           <Fact label={t.runs}>{t.runCount(j.runs, j.caps.maxRuns, j.failStreak, j.caps.failPause)}</Fact>
           <Fact label={t.spend}>{spendText(j)}</Fact>
           <Fact label={t.limit}>{t.minutes(j.caps.maxRuntimeMin)}</Fact>
           <Fact label={t.expires}>{fmtTime(j.expiresAt)}</Fact>
-          <Fact label={t.addedBy}>{j.createdBy === "owner" ? t.you : j.createdBy}</Fact>
+          <Fact label={t.addedBy}>{j.createdBy === "owner" ? t.you : <span title={j.createdBy}>{j.createdBy.startsWith("manager:") ? startCap(manager(j.createdBy.slice("manager:".length))) : j.createdBy}</span>}</Fact>
           {j.loop?.checkCmd && <Fact label={t.check}><code className="font-mono">{j.loop.checkCmd}</code></Fact>}
           <div className="sm:col-span-2 lg:col-span-3"><Fact label={t.brief}><span className="whitespace-pre-wrap">{j.brief}</span></Fact></div>
           {j.lastResult && <div className="sm:col-span-2 lg:col-span-3"><Fact label={t.result}>{j.lastResult}</Fact></div>}
@@ -107,6 +120,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       <JobSheet open={editing} editing={j} usedProjects={[j.project]} onClose={() => setEditing(false)}
         onDone={(d) => { setEditing(false); setDone(d); setVersion((n) => n + 1); }} />
       <JobToast done={done} onClose={closeToast} link={false} />
+      {undo.toast}
     </div>
   );
 }

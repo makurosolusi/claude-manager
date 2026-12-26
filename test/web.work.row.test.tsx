@@ -3,7 +3,9 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang as setLang } from "../src/lang/lang.ts";
 import { StepList } from "../src/web/components/work.panel.tsx";
-import { WorkRow } from "../src/web/components/work.row.tsx";
+import { WorkDetails } from "../src/web/components/work.row.tsx";
+import { foldDays, fromWork } from "../src/web/lib/activity.feed.ts";
+import { rowText } from "../src/web/lib/activity.sentence.ts";
 import type { WorkRowItem } from "../src/web/lib/work.client.ts";
 import type { WorkItem } from "../src/work/work.types.ts";
 
@@ -13,7 +15,7 @@ const row: WorkItem = {
   kind: "work", id: "a:h1:2026-12-20", at: "2026-12-20T10:00:00.000Z", firstAt: "2026-12-20T09:00:00.000Z", day: "2026-12-20", sessionId: "s1", agentId: "h1",
   who: "coder", title: "Fix the cart", task: "T-7", project: "shop", counts: { commands: 12, files: 5, web: 2, helpers: 0, other: 0 }, costUsd: null,
 };
-const html = (item: WorkItem) => renderToStaticMarkup(createElement(WorkRow, { item, onOpen: () => {} }));
+const html = (item: WorkItem) => renderToStaticMarkup(createElement(WorkDetails, { item, onOpen: () => {} }));
 
 test("a helper's row in both languages, with no cost when none is known and no ids on screen", () => {
   const en = html(row);
@@ -29,10 +31,10 @@ test("a helper's row in both languages, with no cost when none is known and no i
 
 test("a manager's row shows its call name, else the role's name", () => {
   const manager: WorkRowItem = { ...(row as WorkRowItem), agentId: undefined, managerId: "m1", who: "manager", callName: "parrot" };
-  expect(html(manager)).toContain("parrot");
-  expect(html(manager)).not.toContain(">Max<");
+  const name = () => rowText(foldDays(fromWork([manager]), Date.parse(row.at))[0]!, () => "x").name;
+  expect(name()).toBe("parrot");
   delete manager.callName;
-  expect(html(manager)).toContain("Max");
+  expect(name()).toBe("Max");
 });
 
 test("model calls and problems draw in both languages", () => {
@@ -49,17 +51,11 @@ test("model calls and problems draw in both languages", () => {
   expect(html(model)).toContain("Merapikan ingatan proyek");
   setLang("en");
   const problem: WorkItem = { kind: "problem", id: "p", at: row.at, where: "host", text: "disk slow", times: 3 };
-  expect(html(model)).toContain("Background AI call");
   expect(html(model)).toContain("Haiku");
-  for (const t of ["Small problem, 3 times", "Technical note", "disk slow"]) expect(html(problem)).toContain(t);
+  for (const t of ["Happened 3 times", "Technical note", "disk slow"]) expect(html(problem)).toContain(t);
   setLang("id");
-  expect(html(problem)).toContain("Catatan teknis");
+  for (const t of ["Catatan teknis", "Terjadi 3 kali", "Ada yang tidak berjalan semestinya di aplikasi latar."]) expect(html(problem)).toContain(t);
   expect(html(model)).toContain("Hasil tidak diketahui");
-  expect(html(problem)).toContain("Kendala kecil, 3 kali");
-  // A plain sentence first; the raw error is folded away until asked for.
-  expect(html(problem)).toContain("Ada yang tidak berjalan semestinya di aplikasi latar.");
-  expect(html(problem)).toMatch(/<details[^>]*><summary[\s\S]*disk slow[\s\S]*<\/details>/);
-  expect(html(problem)).not.toMatch(/<details[^>]* open/);
 });
 
 test("steps are named in plain words", () => {

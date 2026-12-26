@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import { Plus } from "lucide-react";
 import { ItemEditor } from "@/components/brain.item.tsx";
 import { NoteRow } from "@/components/brain.note.row.tsx";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { PaginatedList } from "@/components/paginated.list.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -23,12 +24,12 @@ const SAY = words(
   {
     stale: (n: number) => `${n} stale (file changed)`, contradicting: (n: number) => `${n} contradicting`, start: "Start-of-session notes:", undo: "Undo",
     title: "Notes for every project", noun: "notes", confirm: "Confirm", replaced: (what: string) => `Replaced ${what}`, newNote: "New note for every project", add: "Add note",
-    evidence: (what: string) => `Evidence: ${what}`, promote: "Promote", dismiss: "Dismiss", expired: "expired",
+    evidence: (what: string) => `Evidence: ${what}`, promote: "Promote", dismiss: "Dismiss", expired: "expired", retry: "Retry",
   },
   {
     stale: (n) => `${n} usang (file berubah)`, contradicting: (n) => `${n} bertentangan`, start: "Catatan di awal session:", undo: "Batalkan",
     title: "Catatan untuk semua proyek", noun: "catatan", confirm: "Konfirmasi", replaced: (what) => `Menggantikan ${what}`, newNote: "Catatan baru untuk semua proyek", add: "Tambah catatan",
-    evidence: (what) => `Bukti: ${what}`, promote: "Pakai", dismiss: "Abaikan", expired: "kedaluwarsa",
+    evidence: (what) => `Bukti: ${what}`, promote: "Pakai", dismiss: "Abaikan", expired: "kedaluwarsa", retry: "Coba lagi",
   },
 );
 
@@ -39,6 +40,7 @@ const brainFlags = (b: { stale?: number; contradictions?: number }) =>
 /** The Global tab: budget line, Saved · Undo, notes, add, and the summarizer's suggestions with Promote / Dismiss. */
 export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
   const [adding, setAdding] = useState(false);
+  const manager = useManagerLabel();
   const v = s.view;
   return (
     <div className="flex flex-col gap-4">
@@ -51,19 +53,19 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
           </span>
         </NoticeBar>
       )}
-      {s.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{s.error}</p>}
-      <section aria-labelledby="brain-global" className="rounded-lg border bg-card p-4">
+      {s.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{s.error}{s.retry && <> <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={s.retry}>{SAY().retry}</Button></>}</p>}
+      <section aria-labelledby="brain-global" className="rounded-lg bg-card p-4">
         <h2 id="brain-global" className="text-sm font-semibold">{SAY().title}</h2>
         {v && !v.items.length && <p className="py-2 text-sm text-muted-foreground">{GLOBAL_EMPTY_TEXT}</p>}
         {v && v.items.length > 0 && (
-          <ul className="mt-1 flex flex-col divide-y">
+          <ul className="mt-1 flex flex-col gap-1">
             <PaginatedList items={v.items} noun={SAY().noun} inList render={(item) => (
               <Fragment key={item.id}>
-                <NoteRow item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
+                <NoteRow item={item} readOnly={readOnly} disabled={s.stale} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
                   {...(brainKey ? { onMove: () => s.move(item) } : {})} />
                 <li data-approver="" className="flex flex-wrap items-center gap-2 py-1.5 pl-2 text-xs text-muted-foreground">
                   <span>{approverText(item)}</span>
-                  {isUnverified(item) && !readOnly && <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={() => s.confirm(item)}>{SAY().confirm}</Button>}
+                  {isUnverified(item) && !readOnly && <Button size="xs" variant="outline" className="max-sm:min-h-11" disabled={s.stale} onClick={() => s.confirm(item)}>{SAY().confirm}</Button>}
                   {[item.replaces ? SAY().replaced(item.replaces) : null,conflictsText(item, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (
                     <span key={line} className="basis-full break-words">{line}</span>
                   ))}
@@ -75,24 +77,24 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
         {!readOnly && (adding ? (
           <ItemEditor label={SAY().newNote}onSave={async (t) => { const err = await s.add(t); if (!err) setAdding(false); return err; }} onCancel={() => setAdding(false)} />
         ) : (
-          <Button size="sm" variant="ghost" className="mt-1 w-fit max-sm:min-h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {SAY().add}</Button>
+          <Button size="sm" variant="ghost" className="mt-1 w-fit max-sm:min-h-11" disabled={s.stale} onClick={() => setAdding(true)}><Plus aria-hidden /> {SAY().add}</Button>
         ))}
       </section>
       {v && v.candidates.length > 0 && (
-        <section aria-labelledby="brain-suggested" className="rounded-lg border bg-card p-4">
+        <section aria-labelledby="brain-suggested" className="rounded-lg bg-card p-4">
           <h2 id="brain-suggested" className="text-sm font-semibold">{SUGGESTED_TITLE}</h2>
-          <ul className="mt-1 flex flex-col divide-y">
+          <ul className="mt-1 flex flex-col gap-1">
             {v.candidates.map((c) => (
               <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5">
                 <span className="min-w-0 basis-full text-sm break-words sm:basis-0 sm:flex-1">{c.text}</span>
-                <span className="text-xs text-muted-foreground">{sourceText(c)} · <RelativeTime iso={c.createdAt} /></span>
+                <span className="text-xs text-muted-foreground">{sourceText(c, manager)} · <RelativeTime iso={c.createdAt} /></span>
                 {[c.evidence ? SAY().evidence(c.evidence) : null,replacesText(c, v.items), conflictsText(c, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (
                   <p key={line} className="basis-full text-xs break-words text-muted-foreground">{line}</p>
                 ))}
                 {!readOnly && (
                   <span className="flex gap-2">
-                    <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => s.decide(c, true)}>{SAY().promote}</Button>
-                    <Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => s.decide(c, false)}>{SAY().dismiss}</Button>
+                    <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={s.stale} onClick={() => s.decide(c, true)}>{SAY().promote}</Button>
+                    <Button size="sm" variant="ghost" className="max-sm:min-h-11" disabled={s.stale} onClick={() => s.decide(c, false)}>{SAY().dismiss}</Button>
                   </span>
                 )}
               </li>
@@ -107,18 +109,19 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
 
 /** The weekly digest: how many suggestions wait and which expired undecided this week. Nothing here blocks work. */
 function ProfileDigest({ candidates, expired }: { candidates: number; expired: MemoryItem[] }) {
+  const manager = useManagerLabel();
   const line = digestLine(candidates, expired.length);
   if (!line) return null;
   return (
-    <section aria-labelledby="brain-digest" className="rounded-lg border bg-card p-4">
+    <section aria-labelledby="brain-digest" className="rounded-lg bg-card p-4">
       <h2 id="brain-digest" className="text-sm font-semibold">{DIGEST_TITLE}</h2>
       <p className="mt-1 text-xs text-muted-foreground">{line}</p>
       {expired.length > 0 && (
-        <ul className="mt-1 flex flex-col divide-y">
+        <ul className="mt-1 flex flex-col gap-1">
           {expired.map((c) => (
             <li key={c.id} className="flex min-w-0 flex-wrap items-center gap-2 py-1.5 text-sm">
               <span className="min-w-0 basis-full break-words text-muted-foreground sm:basis-0 sm:flex-1">{c.text}</span>
-              <span className="text-xs text-muted-foreground">{sourceText(c)} · {SAY().expired} <RelativeTime iso={c.expiredAt!} /></span>
+              <span className="text-xs text-muted-foreground">{sourceText(c, manager)} · {SAY().expired} <RelativeTime iso={c.expiredAt!} /></span>
             </li>
           ))}
         </ul>

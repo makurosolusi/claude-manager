@@ -20,7 +20,7 @@ import type { TaskDetail, TaskPage } from "../tasks/tasks.types.ts";
 import { cwdOf, decidePlan, fail, ID_MAX, INBOX, inboxArgs, inboxWritePlan, isDocWrite, isObject, renamePlan, str } from "./tasks.api.write.ts";
 
 // /api/tasks: the task system over the host (it owns the database). GET list (paginated, keyset cursor), /analytics, /usual, /inbox,
-// /requests, /requests/:id, /timeline, /timeline/projects, /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/comments, /:id/decide, /:id/rename, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
+// /requests, /requests/:id, /timeline, /timeline/projects, /:id, /:id/brief; POST create, /:id/priority, /:id/status, /:id/assign, /:id/comments, /:id/decide, /:id/rename, and (tasks.api.write.ts) /inbox/file, /docs, /:id/promote, /:id/close.
 // The host validates lengths; this boundary checks shapes only.
 
 const BASE = "/api/tasks";
@@ -33,8 +33,9 @@ const ITEM = /^\/api\/tasks\/(\d{1,9})$/;
 /** One task in short, by its number as people write it (`T-12` or `12`); any other word reaches the 400 that says so. */
 const BRIEF = /^\/api\/tasks\/([^/]{1,40})\/brief$/;
 // `\w`, as DOC_ACTION: the route parity scan has no all-digit ids; the host refuses a number that is none.
-const WRITE = /^\/api\/tasks(\/(\w{1,9})\/(priority|status|comments|decide|rename))?$/;
+const WRITE = /^\/api\/tasks(\/(\w{1,9})\/(priority|status|assign|comments|decide|rename))?$/;
 const NOT_FOUND = 404;
+const FORBIDDEN = 403;
 /** Analytics window when `since` is not given: 30 days. */
 const ANALYTICS_DEFAULT_MS = 30 * 24 * 60 * 60 * 1000;
 const PRIORITIES: readonly number[] = [0, 1, 2, 3];
@@ -161,6 +162,12 @@ function writePlan(path: string, body: unknown, by: string): { verb: string; arg
     if (!ok(b.status) || !ok(b.from)) return fail(`status and from: expected one of ${TASK_STATUSES.join(", ")}`);
     return { verb: "tasks.status", args: { id, status: b.status, from: b.from, by, ...(b.undo === true ? { undo: true } : {}) } };
   }
+  if (path.endsWith("/assign")) {
+    const ok = (v: unknown) => v === null || isSafeSessionId(v);
+    if (!ok(b.managerId) || !ok(b.from)) return fail("managerId and from: expected a manager id or null");
+    if (b.back !== undefined && b.back !== "backlog") return fail('back: expected "backlog"');
+    return { verb: "tasks.assign", args: { id, managerId: b.managerId, from: b.from, by, ...(b.back ? { back: b.back } : {}) } };
+  }
   if (path.endsWith("/decide")) return decidePlan(id, b, by);
   if (path.endsWith("/rename")) return renamePlan(id, b, by);
   if (path.endsWith("/comments")) return str(b.text, 100_000) ? { verb: "tasks.comment", args: { id, text: b.text, by } } : fail("text: expected a non-empty string");
@@ -196,6 +203,7 @@ export function makeTasksModule(call: TasksHostCaller): ApiModule {
       // The host verbs take the owner's actor as `owner:<device id|loopback>`.
       // A manager renames as itself (`app change tasks.rename`): the history names it and the host holds it to its own project.
       const sender = callerOfRequest(req);
+      if (sender?.agent && clean(pathname).endsWith("/assign")) return Response.json({ error: "Only the owner gives a task to a manager. Ask them." }, { status: FORBIDDEN });
       const by = sender?.agent && clean(pathname).endsWith("/rename") ? sender.by : `owner:${actedBy(req)}`;
       const plan = writePlan(clean(pathname), checked.body, by);
       return plan instanceof Response ? plan : send(call, plan.verb, plan.args);

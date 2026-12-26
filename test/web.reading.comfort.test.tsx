@@ -76,6 +76,6 @@ describe("the request card", () => {
     const html = card({ team: { word: "2 working", node: <p>the team</p> }, defaultOpen: true });
     expect(html).toContain("2 working");
     expect(html).toContain("the team");
-    expect(card({ team: { word: "2 working", node: null }, journeys: [{ ...journey, waiting: ["Pick a colour"] }] })).toContain("Waiting on you");
+    expect(card({ team: { word: "2 working", node: null }, journeys: [{ ...journey, waiting: ["Pick a colour"] }] })).toContain("Waiting for you");
   });
 });

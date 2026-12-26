@@ -67,7 +67,7 @@ function PeerImage({ file, head }: { file: PeerFileView; head: string }) {
     }, (e: unknown) => alive && setError(e instanceof Error ? e.message : String(e)));
     return () => { alive = false; if (url) URL.revokeObjectURL(url); };
   }, [file.sha256, file.type]);
-  if (src) return <figure className="flex flex-col gap-1"><img src={src} alt={shown(file.name)} className="max-h-60 max-w-full rounded-md border object-contain" /><figcaption className="text-xs text-muted-foreground">{head}</figcaption></figure>;
+  if (src) return <figure className="flex flex-col gap-1"><img src={src} alt={shown(file.name)} className="max-h-60 max-w-full rounded-md object-contain" /><figcaption className="text-xs text-muted-foreground">{head}</figcaption></figure>;
   return <p className="text-xs text-muted-foreground">{head}{error ? ` · ${error}` : ""}</p>;
 }
 
@@ -80,7 +80,7 @@ function PeerText({ file, head }: { file: PeerFileView; head: string }) {
     fetchPeerFile(file.sha256).then((f) => setText(new TextDecoder().decode(f.bytes)), (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
   return (
-    <details className="rounded-md border px-2 py-1 text-sm" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) open(); }}>
+    <details className="rounded-md bg-foreground/[0.04] px-2 py-1 text-sm" onToggle={(e) => { if ((e.currentTarget as HTMLDetailsElement).open) open(); }}>
       <summary className="cursor-pointer text-xs text-muted-foreground max-sm:flex max-sm:min-h-11 max-sm:items-center">{head}</summary>
       {error ? <p className="text-xs text-tone-danger-fg">{error}</p> : <pre className="max-h-60 overflow-auto font-mono text-xs whitespace-pre-wrap break-words">{text ?? PEERS_SAY().loading}</pre>}
     </details>

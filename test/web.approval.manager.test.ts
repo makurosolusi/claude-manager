@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Approval } from "../src/host/approvals.ts";
+import { STOPPED_MESSAGE } from "../src/host/manager.lifecycle.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { settledText } from "../src/web/components/approval.parts.tsx";
 import { historyRows } from "../src/web/components/needs.history.tsx";
@@ -10,6 +11,12 @@ import { subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
 const ID = "3f2a9c1e-0000-4000-8000-000000000001"; // test-only id
 const BY = `manager:${ID}`;
 const approval = { id: "a", managerId: "m", tool: "Bash", kind: "tool", input: { command: "ls" }, status: "allowed", by: BY, createdAt: "2026-12-12T10:00:00.000Z" } as unknown as Approval;
+
+test("a request closed by a stopped chat is not told as refused", () => {
+  const row = approvalAnswer({ ...approval, status: "denied", by: "host", message: STOPPED_MESSAGE }, {});
+  expect([row.stopped, row.answer, row.answerTone]).toEqual([true, "Chat stopped", "warning"]);
+  expect(row.fields.map(([k]) => k)).not.toContain("Your note");
+});
 
 describe("an answer a manager gave", () => {
   test("an unknown manager is 'a manager', never the id", () => {

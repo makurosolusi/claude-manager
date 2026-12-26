@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import type { AuditRow, PolicyResponse } from "../src/server/policy.types.ts";
 import type { RequestView } from "../src/server/policy.requests.api.ts";
-import { NoticeRow } from "../src/web/components/notice.row.tsx";
+import { NoticeDetails } from "../src/web/components/notice.row.tsx";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { answerRows, approvalAnswer, changeText, policyAnswer, PROTECTION_HREF } from "../src/web/lib/answer.detail.ts";
 import { actionSentence, chatHref, detailsText, groupNotices, LOG_DETAIL_NOTE, notRecorded, outcomeOf, ruleOf, unknownAgent, whoOf } from "../src/web/lib/notice.detail.ts";
@@ -28,11 +28,19 @@ describe("What happened rows", () => {
     expect(actionSentence(row({ decision: "ask", rule: "protect:delete" }))).toBe("Asked to delete folder `dist/qa` in claude-smart-model");
   });
 
+  test("a changed setting is named as in Settings, with its key in the value's title", () => {
+    const change = row({ cap: "control", role: "main", rule: "manager-change:config.ownerLanguage", detail: { agent: "manager" } });
+    expect(actionSentence(change)).toContain("changed the setting Managers write to me in");
+    expect(actionSentence(change)).not.toContain("ownerLanguage");
+    const html = renderToStaticMarkup(createElement(NoticeDetails, { group: { row: change, count: 1, ids: ["r1"] } }));
+    expect(html).toContain('title="ownerLanguage"');
+  });
+
   test("an old row without detail keeps its sentence and says details weren't recorded", () => {
     const old = row({ detail: null });
     expect(actionSentence(old)).toBe("Rex deleted a folder");
     expect(detailsText(old)).toContain(NOT_RECORDED);
-    const html = renderToStaticMarkup(createElement(NoticeRow, { group: { row: old, count: 1, ids: ["r1"] } }));
+    const html = renderToStaticMarkup(createElement(NoticeDetails, { group: { row: old, count: 1, ids: ["r1"] }, full: true }));
     expect(html).toContain(NOT_RECORDED.replace("'", "&#x27;"));
   });
 
@@ -103,7 +111,7 @@ describe("What happened rows", () => {
   test("identical neighbours group with a count; a different target breaks the run", () => {
     const g = groupNotices([row({ id: "a" }), row({ id: "b" }), row({ id: "c" }), row({ id: "d", detail: { target: "build" } }), row({ id: "e" })]);
     expect(g.map((x) => [x.row.id, x.count])).toEqual([["a", 3], ["d", 1], ["e", 1]]);
-    const html = renderToStaticMarkup(createElement(NoticeRow, { group: g[0]! }));
+    const html = renderToStaticMarkup(createElement(NoticeDetails, { group: g[0]!, full: true }));
     expect(html).toContain("×3");
     expect(html).toContain("dist/qa");
     expect(html).toContain("Copy details");
@@ -115,7 +123,7 @@ describe("What happened rows", () => {
       expect(actionSentence(row())).toBe("Menghapus folder `dist/qa` di claude-smart-model");
       expect(actionSentence(row({ detail: null }))).toBe("Rex menghapus folder");
       expect(ruleOf("role:coder.delete")).toEqual({ chip: "coder · Menghapus folder", by: "Aturan Anda di halaman Protection" });
-      const html = renderToStaticMarkup(createElement(NoticeRow, { group: { row: row(), count: 2, ids: ["a", "b"] } }));
+      const html = renderToStaticMarkup(createElement(NoticeDetails, { group: { row: row(), count: 2, ids: ["a", "b"] }, full: true }));
       for (const t of ["Diizinkan", "Sasaran", "2 kali berturut-turut", "Salin rincian", "Buka chat"]) expect(html).toContain(t);
       expect(LOG_DETAIL_NOTE.off).toContain("tidak dicatat");
     } finally {

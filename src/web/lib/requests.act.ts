@@ -3,13 +3,13 @@ import type { DecisionAct, RequestRow } from "../../tasks/requests.types.ts";
 import { REQUEST_TITLE_MAX, REQUEST_TITLE_MIN, type Task, type TaskStatus } from "../../tasks/tasks.types.ts";
 import { ApiWriteError, sendJson } from "./api.write.ts";
 import { patchRequests, readPageOne, requestsState } from "./requests.store.ts";
-import { fetchTask, setPriority, TASKS_PATH } from "./tasks.client.ts";
+import { backTo, fetchTask, NoteLost, sendBack, setPriority, setStatus, TASKS_PATH } from "./tasks.client.ts";
 
 export type Act = DecisionAct | "first";
 
 export type Outcome =
   /** No `undo`: what was there before is something the server would not take back. */
-  | { ok: true; finishing: number; undo?: () => Promise<Outcome> }
+  | { ok: true; finishing: number; undo?: () => Promise<Outcome>; /** It was done, but not all of it: what to say instead. */ lost?: string }
   /** `changed`: the request moved meanwhile (409). `refused`: the server's reason for a 400. */
   | { ok: false; changed: boolean; refused?: string }
   /** A second click while the first is still on its way. */
@@ -40,8 +40,8 @@ function putRow(project: string, row: RequestRow): void {
 }
 
 /** What the row will read once the server agrees. */
-function after(row: RequestRow, act: DecisionAct, until: number | undefined, now = Date.now()): RequestRow {
-  const decision = { act, by: "owner" as const, at: now, ...(until ? { until } : {}) };
+function after(row: RequestRow, act: DecisionAct, until: number | undefined, why: string | undefined, now = Date.now()): RequestRow {
+  const decision = { act, by: "owner" as const, at: now, ...(until ? { until } : {}), ...(why ? { why } : {}) };
   const to = (status: TaskStatus, state: RequestRow["state"]): RequestRow => ({ ...row, status, state, decision });
   if (act === "later") return to("backlog", "later");
   if (act === "keep") return to("backlog", "kept");
@@ -88,19 +88,50 @@ async function write(project: string, row: RequestRow, name: string, shown: Requ
 
 const post = (id: number, body: Record<string, unknown>) => sendJson<Decided>("POST", `${TASKS_PATH}/${id}/decide`, body, "*");
 
-export function decide(project: string, row: RequestRow, act: DecisionAct, until?: number): Promise<Outcome> {
-  const shown = after(row, act, until);
+export function decide(project: string, row: RequestRow, act: DecisionAct, until?: number, why?: string): Promise<Outcome> {
+  const shown = after(row, act, until, why);
   return write(project, row, act, shown, async () => {
-    const res = await post(row.id!, { act, from: row.status, ...(until ? { until } : {}) });
+    const res = await post(row.id!, { act, from: row.status, ...(until ? { until } : {}), ...(why ? { why } : {}) });
     const done: RequestRow = { ...shown, status: res.task.status };
     putRow(project, done);
     const undo = () => write(project, done, "undo", row, async () => {
       await post(row.id!, { act: "undo", from: done.status });
-      return { ok: true, finishing: 0, undo: () => decide(project, row, act, until) };
+      return { ok: true, finishing: 0, undo: () => decide(project, row, act, until, why) };
     });
     return { ok: true, finishing: res.finishing, undo };
   });
 }
+
+/** The request lists shown on this page: an act on a step elsewhere reads them again. */
+const lists = new Set<string>();
+export const seeStepList = (project: string): void => void lists.add(project);
+export const readStepLists = (): Promise<unknown> =>
+  Promise.all([...lists].map((project) => readPageOne(project).catch((err: unknown) => console.warn(`requests: reading the list again after a step failed: ${err instanceof Error ? err.message : String(err)}`))));
+
+/** The step of his that a request waits on moves from `step.status` to `to`; the row stops waiting at once. */
+function actOnStep(project: string, row: RequestRow, to: TaskStatus, send: () => Promise<unknown>): Promise<Outcome> {
+  const step = row.step!;
+  const shown: RequestRow = { ...row, step: undefined, next: undefined, waiting: 0, state: "next" };
+  return write(project, row, "step", shown, async () => {
+    let lost: string | undefined;
+    try {
+      await send();
+    } catch (err) {
+      if (!(err instanceof NoteLost)) throw err;
+      lost = err.message;
+    }
+    const undo = () => write(project, shown, "undo step", row, async () => {
+      await setStatus(step.id, step.status, to, true);
+      return { ok: true, finishing: 0 };
+    });
+    return { ok: true, finishing: 0, undo, ...(lost ? { lost } : {}) };
+  });
+}
+
+export const stepDone = (project: string, row: RequestRow): Promise<Outcome> =>
+  actOnStep(project, row, "done", () => setStatus(row.step!.id, "done", row.step!.status));
+export const stepNotYet = (project: string, row: RequestRow, note: string): Promise<Outcome> =>
+  actOnStep(project, row, backTo(row.step!.status), () => sendBack(row.step!.id, note, row.step!.status));
 
 /** Whether the server would take `title` again, as far as the page can tell. */
 const takes = (title: string): boolean => title.length >= REQUEST_TITLE_MIN && title.length <= REQUEST_TITLE_MAX && title.split(" ").length >= 3;

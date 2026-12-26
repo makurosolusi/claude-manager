@@ -16,6 +16,16 @@ function TabBadge({ item, tick }: { item: NavItem; tick: number }) {
   return item.badge === "reminders" ? <DueBadge tick={tick} /> : null;
 }
 
+/** The label in a cell as wide as its bold form (an unseen copy), so the tabs do not move when another one turns bold. */
+function TabLabel({ text }: { text: string }) {
+  return (
+    <span className="grid justify-items-center">
+      <span className="col-start-1 row-start-1">{text}</span>
+      <span aria-hidden className="invisible col-start-1 row-start-1 font-semibold">{text}</span>
+    </span>
+  );
+}
+
 /** Scroll the strip sideways, at once, until its current link shows. Only `scrollLeft` moves, never the page. */
 export function revealCurrent(strip: HTMLElement) {
   const current = strip.querySelector('[aria-current="page"]');
@@ -59,7 +69,7 @@ export function SectionTabs({ path, range, tick }: { path: string; range: Range;
         return (
           <a key={t.path} href={hashHref(t.path, params)} aria-current={here ? "page" : undefined}
             className={cn(LINK, "rounded-t-md", here ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
-            {t.label}
+            <TabLabel text={t.label} />
             {i === 0 && <TabBadge item={item} tick={tick} />}
             {t.path === TOOLS_PATH && <ToolsTabNote tick={tick} />}
           </a>
@@ -68,7 +78,7 @@ export function SectionTabs({ path, range, tick }: { path: string; range: Range;
       {action && (
         <a href={hashHref(action.path, { ...params, ...action.params })} aria-current={place?.item === item && !place.tab ? "page" : undefined}
           className={cn(LINK, "ml-auto rounded-t-md", place?.item === item && !place.tab ? "border-b-2 border-foreground font-semibold" : "text-muted-foreground hover:text-foreground")}>
-          {action.label}
+          <TabLabel text={action.label} />
         </a>
       )}
     </nav>

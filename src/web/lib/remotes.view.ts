@@ -2,8 +2,8 @@ import type { ToneKey } from "./color.tokens.ts";
 import { REMOTES_SAY } from "./remotes.words.ts";
 import type { NodeSummary, TunnelView } from "../../nodes/nodes.view.types.ts";
 
-/** The filter chips of the Remotes page. */
-export type RemoteFilter = "all" | "online" | "attention";
+/** What the Remotes list is narrowed to: by a chip, or by a summary tile. */
+export type RemoteFilter = "all" | "online" | "attention" | "unread" | "blocked";
 
 /** The four numbers of the summary strip. */
 export interface RemotesSummary { remotes: number; online: number; unread: number; blockers: number }
@@ -13,9 +13,9 @@ export function summarize(nodes: readonly NodeSummary[]): RemotesSummary {
   return nodes.reduce<RemotesSummary>((s, n) => ({ remotes: s.remotes + 1, online: s.online + (n.online ? 1 : 0), unread: s.unread + n.unacked, blockers: s.blockers + n.blockers }), { remotes: 0, online: 0, unread: 0, blockers: 0 });
 }
 
-/** The page's summary line: "2 remotes · 1 online · 1 blocker" (blockers only when there are any); none when there is no remote to count. */
-export function remotesLine(s: RemotesSummary): string | undefined {
-  return s.remotes ? REMOTES_SAY().line(s.remotes, s.online, s.blockers) : undefined;
+/** The page's summary line: "2 remotes · 1 online · 1 blocker" (blockers only when there are any); none when there is no remote to count. A `stale` list does not say who is online. */
+export function remotesLine(s: RemotesSummary, stale = false): string | undefined {
+  return s.remotes ? REMOTES_SAY().line(s.remotes, stale ? null : s.online, s.blockers) : undefined;
 }
 
 const tunnelBroken = (t?: Pick<TunnelView, "state">) => t?.state === "down" || t?.state === "reconnecting";
@@ -41,7 +41,10 @@ const rank = (n: NodeSummary, t?: Pick<TunnelView, "state">): number => (n.block
 export function visibleRemotes(nodes: readonly NodeSummary[], tunnels: ReadonlyMap<string, Pick<TunnelView, "state">>, query: string, filter: RemoteFilter): NodeSummary[] {
   const q = query.trim().toLowerCase();
   const hit = (n: NodeSummary) => !q || [n.name, n.alias, n.version ? `v${n.version}` : ""].some((s) => s.toLowerCase().includes(q));
-  const pass = (n: NodeSummary) => filter === "all" || (filter === "online" ? n.online : needsAttention(n, tunnels.get(n.name)));
+  const passes: Record<RemoteFilter, (n: NodeSummary) => boolean> = {
+    all: () => true, online: (n) => n.online, attention: (n) => needsAttention(n, tunnels.get(n.name)), unread: (n) => n.unacked > 0, blocked: (n) => n.blockers > 0,
+  };
+  const pass = passes[filter];
   return nodes.filter((n) => hit(n) && pass(n)).sort((a, b) => rank(a, tunnels.get(a.name)) - rank(b, tunnels.get(b.name)) || a.name.localeCompare(b.name));
 }
 

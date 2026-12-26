@@ -1,4 +1,10 @@
+import { CircleAlert } from "lucide-react";
 import { useRef, useState } from "react";
+import { words } from "../../lang/lang.ts";
+import type { Checking } from "@/components/approval.parts.tsx";
+import { Button } from "@/components/ui/button.tsx";
+import { Strip } from "@/components/workspace.states.tsx";
+import type { useStickToEnd } from "@/lib/stick.bottom.use.ts";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
@@ -23,6 +29,10 @@ import type { SessionSmart } from "@/lib/smart.client.ts";
 import { Z } from "@/lib/layers.ts";
 
 export { CHAT_COLUMN } from "@/components/manager.session.chat.tsx";
+const SAY = words(
+  { unread: "Could not read what is new. What you see may be out of date.", retry: "Try again" },
+  { unread: "Yang baru belum bisa dibaca. Yang Anda lihat mungkin sudah lama.", retry: "Coba lagi" },
+);
 /**
  * Full screen below 1024px (dvh, so the phone keyboard and browser bars are accounted for). Above, a panel sized so shell header (3rem),
  * main padding (3rem) and footer (~3.5rem) still fit: the page itself never scrolls, so the session header can't slide under the shell's.
@@ -56,6 +66,12 @@ export interface SessionViewProps {
   actions: SessionActions;
   /** Budget bar and model switch; the page owns the data, tests omit it. */
   smart?: SessionSmart;
+  /** Set until the chat was read again; `stale` also stops it reading as running. */
+  checking?: Checking;
+  /** The chat's scroll, when the page needs it too (to keep the reader's place while catching up). */
+  scroll?: ReturnType<typeof useStickToEnd>;
+  /** A read of a chat already on the page failed. */
+  failed?: { why: string; retry: () => void } | null;
 }
 
 /**
@@ -79,7 +95,7 @@ export function ManagerSessionView(p: SessionViewProps) {
     if (!wide) tabs.setTab("chat");
   };
   const props = panelProps(p, terminal || p.readOnly ? undefined : prefill);
-  const running = view.chat.turn === "running" || m.status === "working" || m.status === "stuck";
+  const running = p.checking !== "stale" && (view.chat.turn === "running" || m.status === "working" || m.status === "stuck");
   const waiting = [...p.approvals, ...p.requests].filter((x) => x.status === "pending").length;
   const chatHidden = !wide && tab !== "chat";
   return (
@@ -109,6 +125,7 @@ export function ManagerSessionView(p: SessionViewProps) {
           {/* Strips live in this column: one arriving mid-click never moves the tabs or the panel beside it (backlog d). */}
           {p.reconnecting && <ReconnectingBanner />}
           {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
+          {p.failed && <div className="p-2"><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={p.failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}><span title={p.failed.why}>{SAY().unread}</span></Strip></div>}
           <HealthStrip health={p.health.filter(closed.shows)} readOnly={p.readOnly} busy={p.busy === "recover" || p.busy === "checkpoint"} handlers={a} onClose={closed.close} />
           {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
           {p.switchBlock && !p.readOnly && <SwitchAnyway block={p.switchBlock} busy={p.busy === "mode"} onForce={(mode) => a.mode(mode, true)} />}

@@ -68,7 +68,7 @@ function MayUse({ roles }: { roles: ToolRow["roles"] }) {
               {names.length === 0
                 ? <span className="text-sm text-muted-foreground">{say.nobody}</span>
                 : names.map((n) => (
-                  <span key={n} className="inline-flex items-center gap-1.5 rounded-full border py-0.5 pr-2.5 pl-0.5 text-xs">
+                  <span key={n} className="inline-flex items-center gap-1.5 rounded-full bg-foreground/[0.06] py-0.5 pr-2.5 pl-0.5 text-xs">
                     <AgentAvatar role={n} size={20} decorative />{botName(n)}{botName(n) !== n && <span className="text-muted-foreground">{n}</span>}
                   </span>
                 ))}
@@ -114,7 +114,7 @@ function Recent({ calls, callsFailed, onRetryCalls, hideProjects, now }: Pick<To
   if (!calls) return <p role="status" className="text-sm text-muted-foreground">{say.recentLoading}</p>;
   if (!calls.length) return <p className="text-sm text-muted-foreground">{say.recentNone}</p>;
   return (
-    <ul className="divide-y rounded-lg border">
+    <ul className="flex flex-col gap-1 rounded-lg bg-foreground/[0.04]">
       {calls.map((c, n) => {
         const who = botName(whoName(c.agent));
         // The server blanks the session of a private project's call: nothing to open, and no project to name.
@@ -166,7 +166,7 @@ export function ToolDetail(p: ToolDetailProps) {
         </>}
       </Block>
       {!isSkill(row) && <Block title={say.recent}><Recent {...p} /></Block>}
-      <div className="shrink-0 overflow-clip rounded-lg border">
+      <div className="shrink-0 overflow-clip rounded-lg bg-foreground/[0.04]">
         <Fold title={say.told}>
           <div className="flex flex-col gap-3 p-4">
             {row.told ? <pre className="font-mono text-xs break-words whitespace-pre-wrap">{row.told}</pre> : <p className="text-sm text-muted-foreground">{say.noTold}</p>}

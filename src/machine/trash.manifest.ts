@@ -1,7 +1,7 @@
 import { lstat, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { isAbsolute, join, normalize } from "node:path";
 import { appDir, claudeDir, pluginsRoot } from "../app.paths.ts";
-import type { CleanupId, TrashBatch, TrashView } from "../server/machine.types.ts";
+import type { TrashBatch, TrashItemId, TrashView } from "../server/machine.types.ts";
 
 // The cleanup trash layout (PLAN/18 §7.2): appDir()/trash/<iso>-<item>-<rand8>/{manifest.json, files/<root>/<rel>}.
 
@@ -26,7 +26,7 @@ export interface ManifestEntry { root: TrashRoot; rel: string; bytes: number }
  * while pending, an entry counts as moved only if its file exists under files/. `done` lists only what moved.
  * Entries stay `unknown` until checkEntry passes them, since the file is trusted no further than its shape.
  */
-export interface Manifest { item: CleanupId; createdAt: string; status?: "pending" | "done"; moved?: number; entries: unknown[] }
+export interface Manifest { item: TrashItemId; createdAt: string; status?: "pending" | "done"; moved?: number; entries: unknown[] }
 
 export const trashDir = () => join(appDir(), "trash");
 export const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
@@ -76,7 +76,7 @@ export async function writeManifest(dir: string, m: Manifest): Promise<void> {
   }
 }
 
-export interface BatchInfo { id: string; dir: string; item: CleanupId; m: Manifest | null; createdMs: number }
+export interface BatchInfo { id: string; dir: string; item: TrashItemId; m: Manifest | null; createdMs: number }
 
 /** Batch dirs, newest first; one that vanishes while being read is skipped. */
 export async function batches(): Promise<BatchInfo[]> {
@@ -93,7 +93,7 @@ export async function batches(): Promise<BatchInfo[]> {
     const st = await lstatOrNull(dir);
     if (!st?.isDirectory()) continue;
     const m = await readManifest(dir);
-    const item = (m?.item ?? BATCH_ID.exec(id)![1]) as CleanupId;
+    const item = (m?.item ?? BATCH_ID.exec(id)![1]) as TrashItemId;
     out.push({ id, dir, item, m, createdMs: m ? Date.parse(m.createdAt) : st.mtimeMs });
   }
   return out.sort((a, b) => b.createdMs - a.createdMs);

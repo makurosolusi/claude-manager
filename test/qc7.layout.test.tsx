@@ -1,4 +1,9 @@
 import { expect, test } from "bun:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { DataTable } from "../src/web/components/data.table.tsx";
+import { jobColumns } from "../src/web/components/job.row.tsx";
+import type { JobView } from "../src/web/lib/jobs.client.ts";
 
 // QC batch 7 (main cdbaaef5), measured in a real browser on an isolated dashboard with seeded data. Layout cannot be measured in
 // bun test, so each test pins the markup behind a measured failure. All of these fail on purpose until the markup is fixed.
@@ -6,12 +11,20 @@ const read = (p: string) => Bun.file(p).text();
 
 // FAIL /jobs at 390 and 280 px: the last-run text "Last run: failed · 8:14 PM" is a no-wrap span wider than its cell
 // (child right 187 > parent 155 at 390 px) and at 280 px the job column is squeezed to 21 px (names unreadable, rows 100 px tall).
-test("the job row's last-run text can wrap or truncate inside its cell", async () => {
-  const src = await read("src/web/components/job.row.tsx");
-  const span = /<span className="([^"]*)">\{j\.lastRun \? lastRunText/.exec(src)?.[1] ?? "";
-  expect(span).not.toBe("");
-  expect(span).toMatch(/min-w-0/);
-  expect(span).toMatch(/truncate|break-words|text-wrap/);
+// The last run is now said in the row's sentence (JobLine): it wraps, long words break, and it is never one cut line.
+test("the job row's sentence wraps inside its cell", () => {
+  const job: JobView = {
+    id: "j1", type: "schedule", agent: "researcher", project: "/work/acme/app", brief: "summarise issues", schedule: { at: "09:00", tz: "UTC" },
+    caps: { maxRuns: 20, maxRuntimeMin: 30, usdPerDay: 1, failPause: 2 }, expiresAt: "2026-12-09T10:00:00.000Z", status: "active", runs: 1, failStreak: 1,
+    createdBy: "owner", createdAt: "2026-12-01T10:00:00.000Z", updatedAt: "2026-12-01T10:00:00.000Z", spentToday: 0, waitingForOk: false,
+    lastRun: { id: "r1", jobId: "j1", n: 1, managerId: "", startedAt: "2026-12-01T09:00:00.000Z", status: "failed", summary: "x".repeat(80) },
+  };
+  const html = renderToStaticMarkup(createElement(DataTable<JobView>, { label: "Jobs", rows: [job], columns: jobColumns(true, () => {}), rowKey: (j) => j.id }));
+  const [, cell = "", line = ""] = /<span class="([^"]*)"><span[\s\S]*?<span title="[^"]*" class="([^"]*)">Last run failed/.exec(html) ?? [];
+  expect(cell).toContain("min-w-0");
+  expect(cell).toContain("whitespace-normal");
+  expect(line).toContain("[overflow-wrap:anywhere]");
+  expect(line).not.toMatch(/truncate|whitespace-nowrap|line-clamp-1\b/);
 });
 
 test("the Job column of the jobs table keeps a readable minimum width on a phone", async () => {

@@ -9,7 +9,6 @@ import { HostDown } from "../src/web/components/manager.session.states.tsx";
 import { AutopilotSwitch } from "../src/web/components/managers.autopilot.tsx";
 import { RowDialogs } from "../src/web/components/managers.dialogs.tsx";
 import { FailurePanel } from "../src/web/components/managers.failure.tsx";
-import { NeedsYouStrip } from "../src/web/components/managers.needs.tsx";
 import { NewManagerDialog } from "../src/web/components/managers.new.dialog.tsx";
 import { NewManagerFields, OTHER } from "../src/web/components/managers.new.form.tsx";
 import { OtherSessions } from "../src/web/components/managers.others.tsx";
@@ -58,7 +57,6 @@ describe("the Managers page in Indonesian", () => {
       failure: render(FailurePanel, { fail: { text: "Penuh.", idleId: "a", cap: true, fork: true }, busy: false, onSuspend: noop, onFork: noop }),
       others: render(OtherSessions, { others: [{ ...outside, stalledWorkers: 2 }], canWrite: true, busyId: null, fail: null, onContinue: noop }),
       autopilot: render(AutopilotSwitch, { on: true, busy: false, readOnly: false, onChange: noop }),
-      needs: render(NeedsYouStrip, { approvals: [], requests: [], managers: [rec("alfa", { status: "needs_you" })], deviceNames: {}, canWrite: true, onAnswered: noop }),
     };
     for (const [part, html] of Object.entries(parts)) expect([part, spoken(html).match(ENGLISH)?.[0] ?? null]).toEqual([part, null]);
   });

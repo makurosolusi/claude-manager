@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { useKeyEffect } from "@/lib/key.effect.use.ts";
 import { Archive, ChevronDown, ClockArrowDown, ChevronRight, Menu, Search, SquarePen } from "lucide-react";
 import { SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { ArchivedList } from "@/components/workspace.archived.tsx";
@@ -101,10 +102,10 @@ export function WorkspaceRail(p: Props) {
   const { root, recents, onNavigate, auth, onSignIn } = p;
   const panel = useChatsPanel();
   const [archived, setArchived] = useState(false);
-  useEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
+  useKeyEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const phone = usePhone();
   const pane = (
-    <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={chatTitle} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged}
+    <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} fresh={recents.fresh} titleOf={chatTitle} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged}
       compactChats={<CompactChats project={root && { name: root.name, path: root.path_display }} newChatHref={workspaceHref(root?.id)} archived={archived} onNavigate={onNavigate} auth={auth} onSignIn={onSignIn} onArchived={() => setArchived(true)} />}>
       {(view) => <ChatsNav {...p} view={view} panel={panel} archived={archived} setArchived={setArchived} />}
     </ProjectsPane>

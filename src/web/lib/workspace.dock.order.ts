@@ -31,6 +31,27 @@ export function moveCard(order: readonly DockCardId[], id: DockCardId, to: -1 | 
   return [...rest.slice(0, at), id, ...rest.slice(at)];
 }
 
+/** Tasks and My requests are drawn as one card, "My work": they stay side by side, at the place of the one that comes first. */
+export const DOCK_PAIR: readonly DockCardId[] = ["work", "requests"];
+
+/** `order` with the second of the pair right after the first. */
+export function pairUp(order: readonly DockCardId[]): DockCardId[] {
+  const [first, second] = order.filter((id) => DOCK_PAIR.includes(id));
+  if (!first || !second) return [...order];
+  const rest = order.filter((id) => id !== second);
+  rest.splice(rest.indexOf(first) + 1, 0, second);
+  return rest;
+}
+
+/** `moveCard` where either of the pair moves both. */
+export function moveBlock(order: readonly DockCardId[], id: DockCardId, to: Parameters<typeof moveCard>[2]): DockCardId[] {
+  const [first, second] = order.filter((x) => DOCK_PAIR.includes(x));
+  if (!first || !second || !DOCK_PAIR.includes(id)) return pairUp(moveCard(order, id, to));
+  const moved = moveCard(order.filter((x) => x !== second), first, to);
+  moved.splice(moved.indexOf(first) + 1, 0, second);
+  return moved;
+}
+
 export const isDefaultOrder = (order: readonly DockCardId[]) => order.every((id, i) => id === DOCK_CARD_IDS[i]);
 
 export function readOrder(): DockCardId[] {

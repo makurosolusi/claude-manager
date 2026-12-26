@@ -56,6 +56,10 @@ const SAY = words<Texts>(EN, {
     title: "sang Pembuat Tool", tagline: "Mengubah kerjaan yang diulang menjadi tool yang bisa dijalankan setiap agen.",
     goodFor: ["Membuat tool bersama untuk kerjaan berulang", "Memperbaiki tool yang hampir pas", "Menulis kasus uji sebuah tool"],
   },
+  critic: {
+    title: "sang Pengkritik", tagline: "Melihat hasilnya seperti Anda akan melihatnya, sebelum Anda melihat.",
+    goodFor: ["Menilai layar baru sebelum Anda melihatnya", "Mencocokkan laporan atau dokumen dengan permintaan Anda", "Menemukan yang bakal Anda kembalikan dari sebuah rencana"],
+  },
 });
 
 /** `persona`'s title, motto and strengths in the current language; its own texts for an agent that is not a preset role. */

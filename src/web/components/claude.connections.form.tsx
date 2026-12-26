@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { ConnApi, ConnEntryInput, ConnEntryView, ConnKind, DetectResult, TierModels } from "../../claude/connections.types.ts";
 import { ConfirmDialog } from "@/components/confirm.dialog.tsx";
 import { Input } from "@/components/ui/input.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { urlProblem } from "@/lib/claude.connection.ts";
 import { CONN_SAY } from "@/lib/claude.connection.words.ts";
 import { sendJson } from "@/lib/api.write.ts";
@@ -87,7 +88,6 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
   };
   const bad = !name.trim() || (isToken && !baseUrl.trim()) || problem !== null || (needsToken && !token) || (expiresOn !== "" && !DATE.test(expiresOn));
   const field = "h-11 font-mono sm:h-9";
-  const selectCls = "h-11 w-full min-w-0 rounded-md border border-input bg-background px-2 font-mono text-sm sm:h-9";
   const say = CONN_SAY();
   const kindText: Record<ConnKind, string> = { token: say.kindToken, login: say.kindLogin };
   const apiText: Record<ConnApi, string> = { anthropic: "Anthropic", openai: say.apiOpenai };
@@ -99,9 +99,9 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
         <div className="flex flex-col gap-3 text-foreground">
           {!entry && (
             <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{say.type}</span>
-              <select value={kind} onChange={(e) => setKind(e.target.value as ConnKind)} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
+              <Select label={say.type} value={kind} onChange={(e) => setKind(e.target.value as ConnKind)}>
                 {KINDS.map((k) => <option key={k} value={k}>{kindText[k]}</option>)}
-              </select>
+              </Select>
             </label>
           )}
           <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{say.name}</span>
@@ -117,9 +117,9 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
                 <Input type="password" autoComplete="new-password" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} className={field} />
               </label>
               <label className="flex flex-col gap-1 text-sm"><span className="font-medium">{say.apiType}</span>
-                <select value={api} onChange={(e) => { const v = e.target.value as ConnApi; const t = retype(v, detected.current); chosen.current = { api: v, models: {} }; setApi(v); setModels(t.models); setFound(t.options); }} className="h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-9">
+                <Select label={say.apiType} value={api} onChange={(e) => { const v = e.target.value as ConnApi; const t = retype(v, detected.current); chosen.current = { api: v, models: {} }; setApi(v); setModels(t.models); setFound(t.options); }}>
                   {APIS.map((k) => <option key={k} value={k}>{apiText[k]}</option>)}
-                </select>
+                </Select>
               </label>
               {note && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
               {TIERS.map(([tier, label]) => {
@@ -128,10 +128,10 @@ export function ConnectionFormDialog({ open, entry, busy, onCancel, onSave }: { 
                 return (
                   <label key={tier} className="flex flex-col gap-1 text-sm"><span className="font-medium">{say[label]}</span>
                     {ids.length ? (
-                      <select value={value} onChange={(e) => pick(tier, e.target.value)} className={selectCls}>
+                      <Select label={say[label]} value={value} onChange={(e) => pick(tier, e.target.value)} className="w-full font-mono">
                         {(!value || api === "anthropic") && <option value="">{api === "anthropic" ? say.sameName : say.pickModel}</option>}
                         {ids.map((id) => <option key={id} value={id}>{id}</option>)}
-                      </select>
+                      </Select>
                     ) : (
                       <Input value={value} autoComplete="off" spellCheck={false} placeholder={api === "anthropic" ? say.sameName : say.modelName} onChange={(e) => pick(tier, e.target.value)} className={field} />
                     )}

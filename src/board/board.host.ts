@@ -15,8 +15,9 @@ import type { ReportRecord } from "../verify/verify.types.ts";
 import { buildBoard, boardSummary, buildCard } from "./board.build.ts";
 import { readCard, saveCard } from "./board.card.ts";
 import { cachedGitDebt, gitDebt } from "./board.git.ts";
-import { buildJourneys, openAsks, type JourneyChat } from "./journey.host.ts";
+import { buildJourneys, openAsks, partReader, type JourneyChat } from "./journey.host.ts";
 import { buildFates } from "./journey.fate.ts";
+import { buildCards } from "./request.card.ts";
 import { requestHandlers } from "./requests.host.ts";
 import { timelineHandlers } from "./timeline.host.ts";
 import { boardTasks } from "./board.tasks.ts";
@@ -138,7 +139,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const workers = d.reg.workerList(rec.id);
     const approvals = d.reg.approvalsOf(rec.id);
     const view = chatState({
-      status: rec.status, exit: rec.exit, resumeAt: rec.resumeAt, lastTurnOk: rec.lastTurnOk, lastError: rec.lastError,
+      status: rec.status, exit: rec.exit, resumeAt: rec.resumeAt, lastTurnOk: rec.lastTurnOk, lastError: rec.lastError, conn: rec.conn,
       turnOpen: work.working, workers: workers.filter((w) => RUNNING.has(w.status)).length, shells: work.shells.length,
       budgetPaused: budgetHolds(rec.exit), ownerStopped: stoppedExit(rec) || rec.ownerStopHeld === true,
       approvals: approvals.map((a) => ({ kind: a.kind, at: epoch(a.createdAt) ?? now() })), asks: d.db ? openAsks(d.db, rec.id, now()).length : 0, lastEventAt: epoch(rec.lastEventAt),
@@ -220,19 +221,17 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     });
   }
 
-  /** The journeys and topics of the board's manager and the fates of the owner's messages; none (one log line) when the task system is off or the read fails: the board never fails for them. */
-  function requestsOf(rec: ManagerRecord): Pick<Board, "journeys" | "fates" | "topics"> {
-    if (!d.db) return {};
-    try {
-      const chat = chatNow(rec);
-      const journeys = buildJourneys(d.db, rec.id, now(), chat);
-      const fates = buildFates(d.db, rec.id, chat, now());
-      const topics = buildTopics(d.db, rec.id);
-      return { ...(journeys.length ? { journeys } : {}), ...(fates.length ? { fates } : {}), ...(topics.length ? { topics } : {}) };
-    } catch (err) {
-      d.log(`board: no journeys for manager ${rec.id}: ${msg(err)}`);
-      return {};
-    }
+  /** The journeys, cards and topics of the board's manager and the fates of the owner's messages; each is left out (one log line) when its read fails, all when the task system is off: the board never fails for them. */
+  function requestsOf(rec: ManagerRecord): Pick<Board, "journeys" | "fates" | "cards" | "topics"> {
+    const db = d.db;
+    if (!db) return {};
+    let chat: JourneyChat | undefined;
+    const live = () => (chat ??= chatNow(rec));
+    const part = partReader((key, err) => d.log(`board: no ${key} for manager ${rec.id}: ${msg(err)}`));
+    return {
+      ...part("journeys", () => buildJourneys(db, rec.id, now(), live(), d.log)), ...part("fates", () => buildFates(db, rec.id, live(), now())),
+      ...part("cards", () => buildCards(db, rec.id, (id) => (id === rec.id ? live() : chatOf(id)), now())), ...part("topics", () => buildTopics(db, rec.id)),
+    };
   }
 
   /** A chat for "Your requests": null when it is gone, or (one log line) when its live facts cannot be read. */

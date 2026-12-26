@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { DivisionView } from "../src/server/divisions.types.ts";
 import { hireRefOf, HirePreviewBody } from "../src/web/components/agent.hire.dialog.tsx";
 import { DivisionAssignPicker } from "../src/web/components/division.assign.picker.tsx";
-import { DivisionCard, divisionColumns, type DivisionRow } from "../src/web/components/division.card.tsx";
+import { DivisionCard, NewDivisionCard, divisionColumns, type DivisionRow } from "../src/web/components/division.card.tsx";
 import { DataTable } from "../src/web/components/data.table.tsx";
 import { copyBody, filterDivisions, lastActiveByAgent, sortDivisions } from "../src/web/lib/divisions.list.ts";
 import { activeNav, crumbs, NAV_GROUPS } from "../src/web/lib/shell.routes.ts";
@@ -146,6 +146,12 @@ describe("list page", () => {
     expect(html).toContain('href="#/divisions/docs"');
     expect(html).toContain("Guides and READMEs");
     expect(html.match(/More actions for/g)).toHaveLength(3);
+  });
+  test("with only the Default team, a card offers a new division and says why", () => {
+    const html = renderToStaticMarkup(<NewDivisionCard onClick={() => {}} />);
+    expect(html).toContain('<button type="button"');
+    expect(html).toContain("New division");
+    expect(html).toContain("Split your team so each manager only uses the agents it needs.");
   });
   test("duplicate: a free id and name, same team, look, rules and scope", () => {
     const src = { ...base, icon: "code", color: "blue", rules: "Be brief", scope: "lab only" };

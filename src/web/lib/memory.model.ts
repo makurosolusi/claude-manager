@@ -61,6 +61,13 @@ export function visibleRows(rows: readonly BrainListRow[], o: { q: string; sort:
   return kept.sort(by[o.sort]);
 }
 
+/** Keys the page may open by itself, best first: the project worked in last, else Global; then what only a remembered pick reaches. */
+export function openOrder(rows: readonly BrainListRow[]): string[] {
+  if (!rows.length) return [];
+  const recent = visibleRows(rows, { q: "", sort: "recent", hideEmpty: true }).map((r) => r.key);
+  return [...recent, GLOBAL_KEY, ...rows.flatMap((r) => [r.key, ...(r.worktrees ?? []).map((w) => w.key)])];
+}
+
 /** A decision stores its reason as "<text>: why <reason>"; this splits it back. */
 export function splitWhy(text: string): { text: string; why?: string } {
   const at = text.lastIndexOf(": why ");

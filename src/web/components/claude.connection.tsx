@@ -48,7 +48,7 @@ export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], 
   return (
     <>
       {hostEnv.length > 0 && (
-        <p role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-info-border bg-tone-info-bg px-3 py-2 text-sm text-tone-info-fg">
+        <p role="note" className="flex flex-wrap items-center gap-2 rounded-md bg-tone-info-bg px-3 py-2 text-sm text-tone-info-fg">
           <span>{t.signedIn(hostEnv.map(hostEnvText).join(", "))}</span>
           <details className="w-full text-xs"><summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{t.details}</summary><p className="break-words">{t.setIn(hostEnv.map(hostEnvDetail).join(", "))}</p></details>
           {canWrite && onAddHostEnv && <Button size="xs" variant="outline" disabled={busy} className={TAP} onClick={onAddHostEnv}>{t.useKey}</Button>}
@@ -56,12 +56,12 @@ export function ConnectionBanners({ view, canWrite, busy, onMove, hostEnv = [], 
       )}
       {hostEnvError && <p role="status" className="text-xs text-muted-foreground">{hostEnvError}</p>}
       {view.allUnusable && view.entries.length > 0 && (
-        <p role="alert" className="rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+        <p role="alert" className="rounded-md bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
           {t.allUnusable}
         </p>
       )}
       {view.settingsEnv.map((f) => (
-        <p key={f.scope} role="note" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
+        <p key={f.scope} role="note" className="flex flex-wrap items-center gap-2 rounded-md bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
           <span>{t.settingsEnv(f.scope, f.names.join(", "))}</span>
           {canWrite && <MoveToConnections scope={f.scope} busy={busy} onMove={onMove} />}
         </p>
@@ -223,7 +223,7 @@ export function ConnectionCard({ readOnly, cwd }: { readOnly: boolean; cwd?: str
               {v.entries.length === 0 ? (
                 <p className="text-sm text-muted-foreground">{t.none}</p>
               ) : (
-                <ul aria-label={t.listLabel} className="divide-y rounded-md border" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }}>
+                <ul aria-label={t.listLabel} className="flex flex-col gap-1 rounded-md bg-foreground/[0.04]" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(null); }}>
                   {v.entries.map((e, i) => (
                     <ConnectionRow
                       key={e.id} e={e} usedByKnown={v.usedByKnown} index={i} count={v.entries.length} active={v.active === e.id} manual={v.mode === "manual"} preferred={v.preferred === e.id} canWrite={canWrite} busy={busy}

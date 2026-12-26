@@ -33,10 +33,10 @@ export function PlanProgress({ t }: { t: Pick<Item, "kind" | "subtasks" | "subta
 }
 
 /** "Plan T-12" / "Research T-4": the link up to the card this one belongs to. `href` is absent where a link makes no sense. */
-export function ParentChip({ t, href }: { t: Pick<Item, "kind" | "parentId">; href?: (id: number) => string }) {
+export function ParentChip({ t, href, name }: { t: Pick<Item, "kind" | "parentId">; href?: (id: number) => string; name?: string }) {
   const label = parentLabel(t);
   if (!label || t.parentId == null) return null;
-  const text = `${label} ${taskRef(t.parentId)}`;
+  const text = `${label} ${name ?? taskRef(t.parentId)}`;
   return href ? <a href={href(t.parentId)} className="inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"><Link2 aria-hidden className="size-3" />{text}</a>
     : <span className="inline-flex items-center gap-1 text-xs text-muted-foreground"><Link2 aria-hidden className="size-3" />{text}</span>;
 }

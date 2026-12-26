@@ -24,7 +24,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
-import { useManagerRows } from "@/lib/managers.list.store.ts";
+import { useManagerRows, useManagersUnread } from "@/lib/managers.list.store.ts";
 import { usePhone } from "@/lib/phone.use.ts";
 import { isAsleep } from "@/lib/policy.status.ts";
 import { isRunning, WORKING_TRIGGER_ATTR, workingShortcutLabel } from "@/lib/presence.menu.ts";
@@ -245,7 +245,7 @@ export function HeaderTools({ live, ...menu }: Omit<MoreProps, "facts"> & { live
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
   const { badges, jobs, tick } = useFloatBadges(version);
   const managers = useManagerRows() ?? [];
-  const who = presenceSummary(managers, Date.now());
+  const who = presenceSummary(managers, Date.now(), useManagersUnread());
   const { state: sleep } = useSleep();
   const asleep = sleep ? isAsleep(sleep.sleep) : null;
   const writable = useWriteMode();

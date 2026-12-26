@@ -41,9 +41,9 @@ export function authorKind(author: string | undefined): NoteAuthorKind | null {
 export function authorName(author: string | undefined, managerName: (session: string) => string | undefined = () => undefined): string {
   if (!author) return UNKNOWN_AUTHOR;
   const a = actorOf(author);
-  const short = (session: string) => managerName(session) ?? `manager ${session.slice(0, 8)}`;
+  const short = (session: string) => managerName(session) ?? "a manager";
   if (a === "owner") return "You";
-  if (a.startsWith("device:")) return `${labelOf(author) || a.slice("device:".length, "device:".length + 8)} (device)`;
+  if (a.startsWith("device:")) return `${labelOf(author) || "Unnamed"} (device)`;
   if (a.startsWith("manager:")) return short(a.slice("manager:".length));
   if (a.startsWith("worker:")) {
     const [role, session] = a.slice("worker:".length).split("@") as [string, string];

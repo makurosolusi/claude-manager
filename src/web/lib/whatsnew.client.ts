@@ -86,9 +86,25 @@ export async function loadRest(offset: number, total: number): Promise<WhatsnewV
   return out;
 }
 
-/** Mark all as seen (the only thing that clears the unread dot); the new view replaces the shared one. Throws with the server's reason. */
+/** Mark all as seen (clears the unread dot); the new view replaces the shared one. Throws with the server's reason. */
 export async function markAllSeen(): Promise<void> {
   set({ view: await WHATSNEW_IO.put({ all: true }) });
+}
+
+/** What was seen when the page opened: the header count and the New marks keep reading it after the notes are marked. */
+export type Visit = Pick<WhatsnewView, "seen" | "unread">;
+
+/** True when opening the page has something to record: unread changes, or the first visit. */
+export const needsMark = (v: Visit): boolean => v.unread > 0 || !v.seen.marked;
+
+/** Opening the page counts as having seen it. A dashboard that may not write only logs: the page reads as before. */
+export async function markOnOpen(visit: Visit): Promise<void> {
+  if (!needsMark(visit)) return;
+  try {
+    await markAllSeen();
+  } catch (err) {
+    console.warn(`whatsnew: marking as seen on open failed: ${(err as Error).message}`);
+  }
 }
 
 /** Remembers that the update toast showed for this build, so it shows once per build; items stay unread. */

@@ -39,7 +39,7 @@ export function RemoteEditInline({ node, notify, onSaved, onCancel }: { node: No
     </label>
   );
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (!problem && Object.keys(patch).length) void save(); }} className="flex flex-col gap-2 rounded-md border bg-muted/30 p-2">
+    <form onSubmit={(e) => { e.preventDefault(); if (!problem && Object.keys(patch).length) void save(); }} className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-2">
       <div className="flex flex-wrap gap-2">
         {field(t.name, "name", t.nameHelp)}
         {field(t.sshAddress, "alias", t.help.sshAddress, true)}

@@ -11,10 +11,10 @@ export const FILTERS: readonly { value: InboxFilter; label: string }[] = [
   { value: "managers", label: "Managers" }, { value: "telegram", label: "Telegram" }, { value: "feedback", label: "Feedback" },
 ];
 
-/** "Rusa · Nabila" for someone on another device, "Baru + Kambing" for managers here; the title when no one is named. */
+/** "Rusa · Nabila" for someone on another device, "Baru and Kambing" for managers here; the title when no one is named. */
 export function rowName(c: Conversation): string {
   if (!c.people.length) return c.title;
-  const names = c.people.map((p) => p.name).join(" + ");
+  const names = LIST_SAY().names(c.people.map((p) => p.name));
   if (c.group === "local") return names;
   const places = [...new Set(c.people.map((p) => p.device))].filter((d) => d !== names);
   return places.length ? `${names} · ${places.join(", ")}` : names;
@@ -22,6 +22,9 @@ export function rowName(c: Conversation): string {
 
 /** A reply was tried and failed, and nothing was written back. */
 const failed = (c: Conversation): boolean => c.desk === "failed" && !c.last?.mine;
+
+/** Someone on another device waits for it to go on. Two managers here that stopped by themselves wait for nobody. */
+const held = (c: Conversation): boolean => c.paused && c.group !== "local";
 
 /** "Sari: text"; the owner is named in the page's language. */
 export const lastSaid = (last: NonNullable<Conversation["last"]>): string => {
@@ -36,13 +39,13 @@ export function rowText(c: Conversation): string {
   if (c.why === "busy") return t.readsLater;
   if (c.desk === "running") return t.replying;
   if (c.desk === "manager-running") return t.reading;
-  if (c.paused) return t.paused;
+  if (c.paused) return held(c) ? t.paused : t.stopped;
   if (failed(c)) return t.notAnswered;
   return c.last ? lastSaid(c.last) : c.detail;
 }
 
-/** Only a request for work, a stop and a failed reply need the owner; whatever goes in by itself does not. */
-export const needsYou = (c: Conversation): boolean => c.waiting > 0 || c.paused || failed(c);
+/** Only a request for work, a stop with another device and a failed reply need the owner; whatever goes in by itself does not. */
+export const needsYou = (c: Conversation): boolean => c.waiting > 0 || held(c) || failed(c);
 /** The badge: conversations that need the owner. */
 export const needsCount = (list: readonly Conversation[]): number => list.filter(needsYou).length;
 

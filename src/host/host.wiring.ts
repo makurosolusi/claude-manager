@@ -19,6 +19,7 @@ import { CrashResumer, markHostRestarts } from "./crash.resume.ts";
 import { hostSuspendWatch } from "./crash.cut.ts";
 import { rebaseDue } from "../jobs/job.store.ts";
 import { health, orphansWarning, stateCorruptWarning, unsentCount, type PrimaryAction, type Warning } from "./health.ts";
+import type { SayFacts } from "../needs/needs.types.ts";
 import { wireConnections, type ConnectionWiring } from "./connection.wiring.ts";
 import { healthContext, type HostFacts } from "./health.context.ts";
 import { hostAuthStatus } from "../claude/claude.auth.ts";
@@ -292,7 +293,7 @@ export async function wireManagerHost(o: ManagerHostOptions = {}): Promise<Daemo
   }));
   for (const m of reg.list()) if (unsentCount(m)) unsent.add(m.id);
   /** One dismissable host notice per code (or one with its own action); `withdraw` drops it again. */
-  const notice = (code: string, message: string, action?: PrimaryAction) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
+  const notice = (code: string, message: string, action?: PrimaryAction, facts?: SayFacts) => { if (!hostWarnings.some((w) => w.code === code)) hostWarnings.push({ code, severity: "info", message, ...(facts ? { facts } : {}), primaryAction: action ?? { label: "Dismiss", verb: "health.dismiss", args: { code } } }); };
   const withdraw = (code: string) => void dismiss({ code });
   const conn = (conns = wireConnections(reg, { log, notice, withdraw, telegram: (title, body) => tg?.ownerAlert(title, body), notify: (title) => void runNotify(settings.notifyCommand, { kind: "connection", managerId: "connections", title }).then((r) => !r.ok && log(`notify connection: ${r.error}`)) }));
   const goOn = goOnAfterPause({ reg, log, db: () => tasksDb, settings: () => smartSettings(loadConfigSync()).settings.goOn, paused: (id) => budget?.paused(id) ?? false });

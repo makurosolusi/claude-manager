@@ -25,6 +25,7 @@ import {
   type PeerMessage, type PeersOverview, type PeerThread, type PeerThreadView,
 } from "@/lib/peers.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { useDashboardPlace } from "@/lib/remote.only.ts";
 import { apiJson, FilesError, whyFailed } from "@/lib/workspace.files.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
@@ -107,7 +108,7 @@ export interface ThreadBodyProps {
   now: number;
   /** A paired phone: it answers requests and blocks, the rest works on the computer. */
   phone: boolean;
-  /** Review id a decision is running for, or LINE while the line's button works. */
+  /** Review id a decision is running for, LINE while the line's button works, or CHECKING. */
   busy: string | null;
   /** What the last press led to, by review id; LINE for the line's button. */
   notes: Readonly<Record<string, string>>;
@@ -121,6 +122,8 @@ export interface ThreadBodyProps {
 }
 type LineAct = NonNullable<StateLine["act"]>;
 export const LINE = "line";
+/** What is shown comes from an earlier visit and was not read again yet: every button waits. */
+export const CHECKING = "checking";
 
 /** The message the line speaks of: one being read, else the newest the other side wrote since we answered. */
 function lineMessage(messages: readonly ThreadMessageView[]): ThreadMessageView | null {
@@ -159,7 +162,7 @@ export function ThreadBody(p: ThreadBodyProps) {
     const { id, state } = m.review;
     return (
       <InboxRequest review={m.review} from={shown(m.who?.name ?? name)} text={m.missing ? null : m.text} file={m.file} choices={choices} phone={p.phone}
-        manager={state === "redirected" ? findManager(meta.overview, p.redirected[id] ?? "") : manager} busy={p.busy === id} note={p.notes[id]} onDecide={(action, to) => p.onDecide(m, action, to)} />
+        manager={state === "redirected" ? findManager(meta.overview, p.redirected[id] ?? "") : manager} busy={p.busy === id || p.busy === CHECKING} note={p.notes[id]} onDecide={(action, to) => p.onDecide(m, action, to)} />
     );
   };
 
@@ -214,7 +217,7 @@ export function ThreadHeader(p: ThreadHeaderProps) {
     <header className="flex items-center gap-2 border-b bg-background px-2 py-1.5">
       {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:hidden" aria-label={THREAD_SAY().back} onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
       {animalOf(animal) ? <ManagerAvatar animal={animal} call={name} size={36} />
-        : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>}
+        : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>}
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-semibold" title={title}>{title}</h2>
         {contact && <p className="text-xs text-muted-foreground">{contact.blocked ? THREAD_SAY().blocked : presenceText(contact, p.now)}</p>}
@@ -250,13 +253,15 @@ async function lineAct(kind: "resume" | "on", device: string | null, off: TurnOn
 }
 
 function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; onChanged: () => void }) {
-  const [data, setData] = useState<ThreadData | null>(null);
-  const [meta, setMeta] = useState<ThreadMeta | null>(null);
-  const [redirected, setRedirected] = useState<Record<string, string>>({});
+  const { data = null, hold: holdData } = useHeld<ThreadData>(`page:inbox.thread?id=${encodeURIComponent(id)}`);
+  const { data: meta = null, hold: holdMeta } = useHeld<ThreadMeta>(`page:inbox.meta?id=${encodeURIComponent(id)}`);
+  const { data: redirected = {}, hold: holdRedirected } = useHeld<Record<string, string>>(`page:inbox.redirected?id=${encodeURIComponent(id)}`);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState<string | null>(null);
+  const [working, setBusy] = useState<string | null>(null);
+  const [read, setRead] = useState({ data: false, meta: false });
+  const busy = read.data && read.meta ? working : CHECKING;
   const [topic, setTopic] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [limit, setLimit] = useState(THREAD_PAGE);
@@ -269,32 +274,31 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
       const next = await fetchThreadData(id, limit);
       if (next.messages.some((m) => m.review?.state === "redirected")) {
         const items = (await fetchReview("redirected")).items;
-        setRedirected(Object.fromEntries(items.flatMap((i) => (i.toHandle ? [[i.id, i.toHandle]] : []))));
+        holdRedirected(Object.fromEntries(items.flatMap((i) => (i.toHandle ? [[i.id, i.toHandle]] : []))));
       }
-      setData(next);
-      setError(null);
+      holdData(next);
+      setRead((r) => ({ ...r, data: true })); setError(null);
     } catch (err) {
       setError(COULDNT()(THREAD_SAY().loadWhat, whyFailed(err)));
     }
-  }, [id, limit]);
+  }, [id, limit, holdData, holdRedirected]);
   const loadMeta = useCallback(async () => {
     try {
       const [overview, list, review] = await Promise.all([fetchPeers(), fetchThreads(), fetchReview("waiting")]);
-      setMeta({ overview, thread: list.threads.find((t) => t.id === id) ?? null, settings: review.settings, waiting: review.items });
+      holdMeta({ overview, thread: list.threads.find((t) => t.id === id) ?? null, settings: review.settings, waiting: review.items });
+      setRead((r) => ({ ...r, meta: true }));
     } catch (err) {
       setError(COULDNT()(THREAD_SAY().loadWhat, whyFailed(err)));
     }
-  }, [id]);
+  }, [id, holdMeta]);
   useEffect(() => { void load(); return startVisiblePoll(load, INBOX_THREAD_POLL_MS); }, [load]);
   useEffect(() => { void loadMeta(); return startVisiblePoll(loadMeta, META_POLL_MS); }, [loadMeta]);
   const refresh = async () => { await Promise.all([load(), loadMeta()]); onChanged(); };
 
   const change = (what: string, job: () => Promise<unknown>) => once(async () => {
-    setBusy("menu");
-    setActionError(null);
+    setBusy("menu"); setActionError(null);
     try {
-      await job();
-      await refresh();
+      await job(); await refresh();
     } catch (err) {
       setActionError(COULDNT()(what, whyFailed(err)));
     } finally {
@@ -318,8 +322,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     const target = findManager(meta.overview, to ?? "") ?? parts.manager;
     const note = await decide(actOn, { action, id: review.id, to, manager: target?.name ?? THREAD_SAY().thatManager });
     setNotes((n) => ({ ...n, [action === "message" ? LINE : review.id]: note ?? "" }));
-    await refresh();
-    setBusy(null);
+    await refresh(); setBusy(null);
   });
   const onLine: ThreadBodyProps["onLine"] = (kind, message) => {
     if (kind === "go") { if (message) onDecide(message, "message"); return; }
@@ -327,8 +330,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
       setBusy(LINE);
       const note = await lineAct(kind, parts.contact?.deviceId ?? null, threadOff(data, meta, message));
       setNotes((n) => ({ ...n, [LINE]: note ?? "" }));
-      await refresh();
-      setBusy(null);
+      await refresh(); setBusy(null);
     });
   };
 
@@ -336,8 +338,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
     <section aria-label={THREAD_SAY().conversation} className="flex h-full min-h-0 min-w-0 flex-col">
       <ThreadHeader data={data} meta={meta} now={Date.now()} phone={phone} busy={busy !== null} onBack={onBack}
         onMute={(span) => void change(THREAD_SAY().mute,() => muteTarget({ thread: data.thread.id }, span))}
-        onNewTopic={() => setTopic(true)}
-        onBlock={() => setBlocking(true)} />
+        onNewTopic={() => setTopic(true)} onBlock={() => setBlocking(true)} />
       {(error || actionError) && <p role="alert" className="px-3 py-1 text-xs text-tone-danger-fg">{actionError ?? error}</p>}
       <ThreadBody data={data} meta={meta} now={Date.now()} phone={phone} busy={busy} notes={notes} redirected={redirected}
         older={data.more === true && data.messages.length < limit - THREAD_PAGE + 1} onOlder={() => setLimit((n) => n + THREAD_PAGE)} onDecide={onDecide} onLine={onLine} />
@@ -346,8 +347,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
           send={async (text, file) => {
             if (topic) {
               const opened = await openThread(parts.theirs!, text, "");
-              setTopic(false);
-              onChanged();
+              setTopic(false); onChanged();
               location.hash = conversationHref(`t:${opened.thread}`);
               return;
             }
@@ -355,8 +355,7 @@ function Thread({ id, onBack, onChanged }: { id: string; onBack?: () => void; on
             await refresh();
           }} />
       )}
-      <ConfirmDialog open={blocking} destructive busy={busy !== null} title={THREAD_SAY().blockTitle(parts.name)} confirmLabel={THREAD_SAY().block}
-        body={THREAD_SAY().blockBody}
+      <ConfirmDialog open={blocking} destructive busy={busy !== null} title={THREAD_SAY().blockTitle(parts.name)} confirmLabel={THREAD_SAY().block} body={THREAD_SAY().blockBody}
         onConfirm={() => { setBlocking(false); void change(THREAD_SAY().blockThem,() => setBlocked(parts.contact!.deviceId, true)); }} onCancel={() => setBlocking(false)} />
     </section>
   );

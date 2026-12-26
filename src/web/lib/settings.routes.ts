@@ -19,12 +19,17 @@ const moved = (path: string, params: URLSearchParams, drop?: string): string => 
 };
 const toSection = (section: string, params: URLSearchParams, drop?: string): string => moved(`${SETTINGS_PATH}/${section}`, params, drop);
 
+/** A section's name typed as a page of its own (`#/budget`); `market` and `managers` are real pages, so they are not here. */
+const BARE_SECTION = /^\/(budget|protection|models|general|notifications|voice|system|claude-code)$/;
+
 /**
  * Where an old address lives now (mostly in Settings), params kept; null when `path` is not an old address.
  * `#/policy/activity|decisions` go to Logs instead: app.routes.tsx matches them before this.
  */
 export function settingsRedirect(path: string, params: URLSearchParams): string | null {
   if (path === "/policy" || path.startsWith("/policy/")) return toSection("protection", params);
+  const bare = BARE_SECTION.exec(path)?.[1];
+  if (bare) return toSection(bare, params);
   if (path === "/managers/budget") return toSection("budget", params);
   if (path === "/settings/access" || path === "/settings/service") return toSection("system", params);
   if (path === "/claude" || path === "/settings/claude") return toSection("claude-code", params);

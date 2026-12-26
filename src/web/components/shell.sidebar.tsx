@@ -36,12 +36,12 @@ function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live,
       aria-keyshortcuts={hint ? "Meta+, Control+," : undefined}
       className={cn(
         "relative flex w-full items-center gap-2.5 text-[13px]", tall ? "min-h-11" : dense && !rail ? "h-8 rounded-md" : "h-9", rail ? "justify-center" : "px-3", FOCUS,
-        active ? "bg-surface-hover font-medium text-foreground before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:bg-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+        active ? "bg-foreground/10 font-semibold text-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
       )}
     >
       <item.icon aria-hidden className="size-4 shrink-0" />
       <span className={rail ? "sr-only" : "truncate"}>{item.label}</span>
-      {hint && !rail && <kbd aria-hidden className="ml-auto max-lg:hidden font-sans text-[11px] text-fg-subtle">{hint}</kbd>}
+      {hint && !rail && <kbd aria-hidden className={cn("ml-auto max-lg:hidden font-sans text-[11px]", active ? "text-muted-foreground" : "text-fg-subtle")}>{hint}</kbd>}
       {live && <NavLiveBadge live={live} rail={rail} className={rail ? "absolute right-1.5 bottom-1.5" : "ml-auto"} />}
       {item.badge === "needs" &&<NeedsBadge className={badge} />}
       {item.badge === "reminders" && <DueBadge tick={tick} className={badge} />}

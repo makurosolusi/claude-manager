@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { PolicyResponse } from "../../server/policy.types.ts";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { SelfWorkMeter } from "@/components/selfwork.meter.tsx";
 import { abilities, type AbilitySource } from "@/lib/abilities.text.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -37,6 +38,7 @@ interface Props extends Omit<AbilitySource, "authority"> { authority?: Authority
 export function AbilitiesView({ work, errors = [], ...s }: Props) {
   const given = s.authority ? overlaysOf(s.authority.overlays, s.manager.id) : [];
   const t = SAY();
+  const manager = useManagerLabel();
   return (
     <div className="flex max-w-prose flex-col gap-4 p-4">
       {errors.map((e) => <p key={e} role="alert" className="text-sm break-words text-tone-danger-fg">{e}</p>)}
@@ -46,7 +48,7 @@ export function AbilitiesView({ work, errors = [], ...s }: Props) {
       {given.length > 0 && (
         <Section title={t.temporary}>
           <ul className="flex flex-col gap-1 text-sm">
-            {given.map((o) => <li key={o.id} className="break-words">{o.row}: {CAP_PLAIN[o.cap]} · {t.left(timeLeft(o.until))} · {byLabel(o.by)}{o.reason ? ` · ${o.reason}` : ""}</li>)}
+            {given.map((o) => <li key={o.id} className="break-words">{o.row}: {CAP_PLAIN[o.cap]} · {t.left(timeLeft(o.until))} · {byLabel(o.by, manager)}{o.reason ? ` · ${o.reason}` : ""}</li>)}
           </ul>
         </Section>
       )}

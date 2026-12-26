@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { ChevronUp, X } from "lucide-react";
 import { ActMark } from "@/components/act.mark.tsx";
+import { NEEDS_YOU_BG } from "@/components/approval.parts.tsx";
 import { IconButton } from "@/components/ui/icon.button.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -47,7 +48,7 @@ interface Handlers { onRestore: (item: TrayItem) => void; onClose: (id: string) 
 /** One minimized chat: name and badge, where it runs and its last activity. The big button restores it; the X closes the view only. */
 export function TrayItemView({ item, onRestore, onClose, className }: { item: TrayItem; onRestore: () => void; onClose: () => void; className?: string }) {
   return (
-    <div role="group" aria-label={item.title} data-tray-item={item.id} className={cn("flex min-w-0 items-stretch rounded-lg border bg-card text-card-foreground shadow-xs", item.status === "needs" && "border-tone-warning-border", className)}>
+    <div role="group" aria-label={item.title} data-tray-item={item.id} className={cn("flex min-w-0 items-stretch rounded-lg bg-card text-card-foreground shadow-xs", item.status === "needs" && NEEDS_YOU_BG, className)}>
       <button type="button" data-tray-restore={item.id} aria-label={nameOf(item)} onClick={onRestore} className="flex min-h-11 min-w-0 flex-1 flex-col justify-center gap-0.5 rounded-l-lg px-3 py-1.5 text-left hover:bg-accent focus-ring-inset">
         <span className="flex min-w-0 items-center gap-2"><StatusDot status={item.status} /><Truncate className="min-w-0 flex-1 text-sm font-medium">{item.title}</Truncate><Badge item={item} /></span>
         <Truncate className="text-xs text-muted-foreground">{item.where}</Truncate>
@@ -63,7 +64,7 @@ function MoreMenu({ items, onRestore, onClose }: { items: TrayItem[] } & Handler
   const needs = needing(items);
   return (
     <Popover align="end" label={SAY().moreList} trigger={(p) => (
-      <button type="button" {...p} aria-haspopup="menu" aria-label={SAY().more(items.length, needs)} className="relative inline-flex min-h-11 flex-none items-center rounded-lg border bg-card px-3 text-sm font-medium hover:bg-accent aria-expanded:bg-accent focus-ring">
+      <button type="button" {...p} aria-haspopup="menu" aria-label={SAY().more(items.length, needs)} className="relative inline-flex min-h-11 flex-none items-center rounded-lg bg-card px-3 text-sm font-medium hover:bg-accent aria-expanded:bg-accent focus-ring">
         +{items.length}{needs > 0 && <StatusDot status="needs" className="absolute top-1.5 right-1.5" />}
       </button>
     )}>

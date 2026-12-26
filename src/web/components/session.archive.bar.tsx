@@ -21,7 +21,7 @@ export function SessionBulkBar({ count, archived, busy, onArchive, onUnarchive, 
   const onlyEmpty = empty === count;
   const t = SAY();
   return (
-    <div role="region" aria-label={t.region} className="sticky top-12 z-20 flex flex-wrap items-center gap-2 rounded-md border bg-card px-3 py-2 text-sm shadow-sm">
+    <div role="region" aria-label={t.region} className="sticky top-12 z-20 flex flex-wrap items-center gap-2 rounded-md bg-card px-3 py-2 text-sm shadow-sm">
       <span className="font-medium tabular-nums">{t.selected(fmtInt(count))}</span>
       <span aria-hidden className="text-muted-foreground">·</span>
       {archived ? (

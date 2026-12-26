@@ -1,37 +1,39 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { costNote } from "@/components/cost.cell.tsx";
 import { FeedbackBanner } from "@/components/feedback.banner.tsx";
+import { Keep } from "@/components/keep.tsx";
 import { OfflineNotice } from "@/components/install.app.tsx";
 import { SleepAmbience } from "@/components/sleep.ambience.tsx";
 import { ShowOffers } from "@/components/show.toast.tsx";
 import { PeerNotices } from "@/components/peer.notice.tsx";
-import { DriveLayer } from "@/components/drive.layer.tsx";
 import { CompanionLayer } from "@/components/companion.layer.tsx";
-import { RecordingPill } from "@/components/recording.pill.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { SpeechControls } from "@/components/speech.controls.tsx";
 import { Drawer, SHELL_MENU_EVENT } from "@/components/shell.drawer.tsx";
 import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
 import { SelectionToolbar } from "@/components/selection.toolbar.tsx";
+import { ViewAge } from "@/components/view.age.tsx";
 import { WhatsnewToast } from "@/components/whatsnew.toast.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { whenFresh } from "@/lib/api.store.ts";
+import { restoreScroll } from "@/lib/scroll.keep.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
-import { clearView, viewWasRestored } from "@/lib/view.store.ts";
+import { useViewClear } from "@/lib/view.clear.use.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { isChatPath, useHashRoute } from "@/lib/hash.route.ts";
 import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../lang/lang.ts";
 
+// Both float above the page and show nothing until something happens: downloaded right after first paint (lazy.page.tsx).
+const DriveLayer = lazyPage("DriveLayer", () => import("@/components/drive.layer.tsx").then((m) => m.DriveLayer), { quiet: true });
+const RecordingPill = lazyPage("RecordingPill", () => import("@/components/recording.pill.tsx").then((m) => m.RecordingPill), { quiet: true });
+
 const SKIP_SAY = words({ skip: "Skip to content" }, { skip: "Lompat ke isi" });
-const VIEW_SAY = words({ updating: "Updating…" }, { updating: "Memperbarui…" });
-/** The longest the mark for a view shown from memory stays; a read that fails ends it earlier, with its own error. */
-const UPDATING_MAX_MS = 60_000;
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
@@ -48,13 +50,15 @@ import { TOAST_MS, useVoiceClips } from "@/lib/voice.browser.ts";
 import { Toast } from "@/components/toaster.tsx";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
-import { isRequestsTimeline } from "@/components/requests.screen.tsx";
+import { isRequestsTimeline } from "@/lib/tasks.route.ts";
 import { cn } from "@/lib/cn.ts";
 import { filtersOf } from "@/lib/tasks.view.ts";
 import { Z } from "@/lib/layers.ts";
 
 /** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
+/** Chat pages (Workspace, Central) held while another page shows; 0 keeps none. */
+const KEPT_CHAT_PAGES = 2;
 /** Pages with the shell around them that speak Indonesian; the others are still English there. */
 const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests", "/managers"]);
 
@@ -106,6 +110,7 @@ export function App() {
   // The Inbox keeps the shell but fills the rest of the window: its panes scroll, the page does not, so no footer either.
   const fill = path === INBOX_PATH;
   const tall = tallClasses(path, params);
+  const page = renderPage(route, { since, range, dataVersion, tiers, roles });
   const canToggle = sidebar.canToggle && !full;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -119,28 +124,24 @@ export function App() {
     return () => document.removeEventListener("keydown", onKey);
   }, [canToggle, sidebar.toggle]);
 
-  // A removed device keeps nothing.
-  const socket = useManagersSocket();
-  useEffect(() => socket.on("revoked", () => void clearView()), [socket]);
-  // Declared after every read of this page and its parts, so they are all listening when it asks which are still from memory.
-  const [updating, setUpdating] = useState(viewWasRestored);
-  useEffect(() => {
-    if (updating) void whenFresh(UPDATING_MAX_MS).then(() => setUpdating(false));
-  }, []);
+  useViewClear(useManagersSocket(), !!meta?.privacy);
+  useLayoutEffect(restoreScroll, []); // after a reload, before the first paint
 
   return (
     <div className="flex min-h-dvh">
-      {updating && <p role="status" className={`fixed bottom-2 left-1/2 ${Z.overlay} -translate-x-1/2 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground`}>{VIEW_SAY().updating}</p>}
+      <ViewAge error={error} />
       <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>{SKIP_SAY().skip}</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />
       {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}
       <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : cn("flex min-w-0 flex-1 flex-col", tall.column)} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
-        <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : cn("mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6", tall.main)}>
+        <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : cn("mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 py-3 outline-hidden sm:gap-6 sm:px-6 sm:py-6", tall.main)}>
+          {/* The chat page is hidden, not removed, when another page shows. First, as `tallClasses` styles the last child. */}
+          <Keep id={full ? path : null} max={KEPT_CHAT_PAGES}>{full ? page : null}</Keep>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
-          {renderPage(route, { since, range, dataVersion, tiers, roles })}
+          {!full && page}
         </main>
         {!full && !fill && <footer className={cn("mt-auto border-t", tall.footer)}>
           <div className="mx-auto flex w-full max-w-[1280px] flex-wrap justify-between gap-x-6 gap-y-1 px-4 py-4 text-xs text-fg-subtle sm:px-6">

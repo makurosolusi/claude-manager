@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Bell, Bot, Cpu, MessageSquare, MessageSquareWarning, Mic, Server, Shield, SlidersHorizontal, Sparkles, Store, Wallet, type LucideIcon } from "lucide-react";
 import { SearchField } from "@/components/search.field.tsx";
-import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { cn } from "@/lib/cn.ts";
 import { useNavPresenceValue } from "@/lib/use.nav.presence.ts";
 import { REFOCUS_EVENT } from "@/lib/settings.routes.ts";
@@ -33,7 +33,7 @@ interface Props {
   rows?: readonly { key: string; summary: string; value?: unknown }[];
 }
 
-/** Settings search and section list: a left column on wide screens, a search field over a horizontal tab row on phones. */
+/** Settings search and section list: a left column on wide screens, a search field over one select on phones. */
 export function SettingsNav({ active, rows }: Props) {
   const [q, setQ] = useState("");
   const { remotes } = useNavPresenceValue();
@@ -51,25 +51,27 @@ export function SettingsNav({ active, rows }: Props) {
         <SearchField label={t.search} value={q} onChange={setQ} controls="settings-results" onEnter={() => { if (results[0]) go(results[0]); }} />
       </div>
       {q ? <Results q={q} results={results} onPick={go} /> : (
-        <ScrollFade keep='[aria-current="page"]' keepKey={active} className="-mx-4 border-b px-4 md:mx-0 md:overflow-visible md:border-0 md:px-0">
-        <nav aria-label={t.sections} className="flex flex-wrap gap-x-1 md:flex-col md:gap-0.5">
-          {SECTIONS.map((s) => {
-            const Icon = ICON[s.id];
-            const on = s.id === active;
-            return (
-              <a key={s.id} href={settingsHref(s.id)} aria-current={on ? "page" : undefined}
-                className={cn(
-                  "flex min-h-11 shrink-0 items-center gap-2 px-3 text-sm whitespace-nowrap md:min-h-hit md:rounded-md md:px-2.5",
-                  "max-md:-mb-px max-md:border-b-2",
-                  on ? "font-medium text-tone-info-fg max-md:border-tone-info-fg md:bg-tone-info-bg" : "text-muted-foreground hover:text-foreground max-md:border-transparent md:hover:bg-surface-hover/60",
-                  FOCUS,
-                )}>
-                <Icon aria-hidden className="size-4 shrink-0" />{s.label}
-              </a>
-            );
-          })}
-        </nav>
-        </ScrollFade>
+        <>
+          <Select label={t.sections} value={active} onChange={(e) => { location.hash = settingsHref(e.target.value as SectionId); }} className="md:hidden">
+            {SECTIONS.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+          </Select>
+          <nav aria-label={t.sections} className="flex flex-col gap-0.5 max-md:hidden">
+            {SECTIONS.map((s) => {
+              const Icon = ICON[s.id];
+              const on = s.id === active;
+              return (
+                <a key={s.id} href={settingsHref(s.id)} aria-current={on ? "page" : undefined}
+                  className={cn(
+                    "flex min-h-hit shrink-0 items-center gap-2 rounded-md px-2.5 text-sm whitespace-nowrap",
+                    on ? "bg-tone-info-bg font-medium text-tone-info-fg" : "text-muted-foreground hover:bg-surface-hover/60 hover:text-foreground",
+                    FOCUS,
+                  )}>
+                  <Icon aria-hidden className="size-4 shrink-0" />{s.label}
+                </a>
+              );
+            })}
+          </nav>
+        </>
       )}
     </div>
   );

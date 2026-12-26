@@ -1,35 +1,33 @@
 import { useState } from "react";
-import { Shield, Shrink } from "lucide-react";
+import { Shrink } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
 import { alreadyAnswered } from "@/lib/approval.summary.ts";
-import { AnsweredLine, ApprovalReadOnlyHint, BTN, GONE_TEXT, settledText, useAnswer } from "@/components/approval.parts.tsx";
+import { AnsweredLine, ApprovalMark, ApprovalReadOnlyHint, BTN, GONE_TEXT, settledText, useAnswer, CheckingLine, type Checking, NEEDS_YOU_BG } from "@/components/approval.parts.tsx";
 import { CodeBlock } from "@/components/claude.md.preview.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { CopyText } from "@/components/workspace.message.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
-import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { SysMessage } from "@/lib/chat.system.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
 
 /** What an approval card needs from the page (a subset of SysCtx, kept here so the two files do not import each other). */
-export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean }
+export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean; checking?: Checking }
 
 const SAY = words(
   {
     auto: (deadline: string) => `Denied automatically if nobody answers ${deadline}`, ownerFirst: "The owner may answer first",
-    region: (helper: string) => `Approval request for ${helper}`, approval: "Approval request", helper: "Helper", wants: "wants to run", copyCommand: "Copy command", refused: "Refused by itself",
+    region: (helper: string) => `Approval request for ${helper}`, helper: "Helper", wants: "wants to run", copyCommand: "Copy command", refused: "Refused by itself",
     compacted: "Memory tidied", tidying: "Tidying memory…", carried: (n: number) => `${plural(n, "open thing")} carried over`,
   },
   {
     auto: (deadline) => `Ditolak otomatis jika tidak ada yang menjawab ${deadline}`, ownerFirst: "Pemilik bisa menjawab lebih dulu",
-    region: (helper) => `Permintaan persetujuan untuk ${helper}`, approval: "Permintaan persetujuan", helper: "Helper", wants:"ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
+    region: (helper) => `Permintaan persetujuan untuk ${helper}`, helper: "Helper", wants:"ingin menjalankan", copyCommand: "Salin perintah", refused: "Ditolak otomatis",
     compacted: "Ingatan dirapikan", tidying: "Merapikan ingatan…", carried: (n) => `${fmtInt(n)} hal terbuka ikut terbawa`,
   },
 );
@@ -44,7 +42,10 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   const live = ctx?.approvals?.find((a) => a.id === ap.id);
   const [done, setDone] = useState<{ text: string; at?: string } | null>(null);
   const { busy, error, send } = useAnswer((e) => (setDone({ text: alreadyAnswered(e.serverMessage, names) }), true));
-  const answer = (decision: "allow" | "deny") => send(() => answerApproval(ap.id, { decision }), (a) => setDone({ text: settledText(a, names), at: a.answeredAt }));
+  const checking = ctx?.checking;
+  const answer = (decision: "allow" | "deny") => {
+    if (!checking) send(() => answerApproval(ap.id, { decision }), (a) => setDone({ text: settledText(a, names), at: a.answeredAt }));
+  };
   const settled = done ?? (live && live.status !== "pending" ? { text: settledText(live, names), at: live.answeredAt } : null);
   const gone = !settled && ctx?.approvals !== undefined && !live;
   const reason = typeof live?.input.description === "string" ? live.input.description : null;
@@ -52,12 +53,11 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   // From the request itself, never from the message, whose command may be cut.
   const words = pending ? actionWords(live) : null;
   return (
-    <article id={needAnchor(`approval:${ap.id}`)} aria-label={t.region(ap.worker)} className="group/reply flex min-w-0 flex-col gap-2.5 rounded-xl border border-tone-warning-border bg-card px-3.5 py-3 shadow-xs motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
+    <article id={needAnchor(`approval:${ap.id}`)} aria-label={t.region(ap.worker)} className={`group/reply flex min-w-0 flex-col gap-2.5 rounded-xl ${NEEDS_YOU_BG} px-4 py-3 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1`}>
       <header className="flex flex-wrap items-center gap-2 text-sm">
-        <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full border ${TONE_CLASSES.warning.badge}`}><Shield className="size-4" /></span>
-        <ToneBadge tone="warning">{t.approval}</ToneBadge>
+        <ApprovalMark />
         <span className="min-w-0 break-words">{t.helper} <strong className="font-medium">{ap.worker}</strong> {t.wants}</span>
-        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label={t.copyCommand} /></span>
+        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums"><CopyText text={ap.command || ap.tool} label={t.copyCommand} /><RelativeTime iso={at} clock /></span>
       </header>
       {words ? (
         <>
@@ -69,12 +69,13 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
       {settled && <AnsweredLine {...settled} />}
       {gone && <AnsweredLine text={GONE_TEXT} />}
       {words && !readOnly && (
-        <div className="flex flex-wrap gap-2">
-          <PressButton label={words.allow} twice={words.twice} disabled={busy} onPress={() => answer("allow")} />
-          <Button size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer("deny")}>{words.deny}</Button>
+        <div className="flex flex-wrap gap-2" inert={!!checking}>
+          <PressButton label={words.allow} twice={words.twice} variant={words.twice ? "outline" : "default"} disabled={busy || checking === "stale"} onPress={() => answer("allow")} />
+          <Button size="sm" variant="outline" disabled={busy || checking === "stale"}className={BTN} onClick={() => answer("deny")}>{words.deny}</Button>
         </div>
       )}
       {pending && readOnly && <ApprovalReadOnlyHint />}
+      {pending && checking === "stale" && <CheckingLine />}
       {pending && live.expiresAt ? <EndsLine expiresAt={live.expiresAt} what={t.refused} />
         : !settled && !gone && ap.deadline && <p className="text-xs text-muted-foreground">{ap.minutes ? t.auto(ap.deadline) : t.ownerFirst}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
@@ -92,7 +93,7 @@ export function CompactedDivider({ at, summary, carried, running }: { at: string
   const line = (
     <>
       <span aria-hidden className="h-px flex-1 bg-border" />
-      <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{label}{!!carried && ` · ${t.carried(carried)}`}{!running && at && <> · <RelativeTime iso={at} /></>}</span>
+      <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{label}{!!carried && ` · ${t.carried(carried)}`}{!running && at && <> · <RelativeTime iso={at} clock /></>}</span>
       <span aria-hidden className="h-px flex-1 bg-border" />
     </>
   );

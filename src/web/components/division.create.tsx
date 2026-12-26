@@ -95,7 +95,7 @@ function Wizard({ data, onClose, onReload }: Omit<Props, "open">) {
           {security && (
             <Field id="dv-scope" label={say.scopeOptional} hint={say.scopeLater}>
               <textarea id="dv-scope" rows={3} maxLength={SCOPE_MAX} className={CONTROL} aria-describedby={describe("dv-scope")} placeholder={say.scopePlaceholder}value={v.scope} onChange={(e) => setV({ ...v, scope: e.target.value })} />
-              <p role="note" className="flex items-start gap-1.5 rounded-md border border-tone-warning-border bg-tone-warning-bg p-2 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{say.scopeWarning}</p>
+              <p role="note" className="flex items-start gap-1.5 rounded-md bg-tone-warning-bg p-2 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{say.scopeWarning}</p>
             </Field>
           )}
         </>
@@ -107,7 +107,7 @@ function Wizard({ data, onClose, onReload }: Omit<Props, "open">) {
             <div className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">{say.suggested}</span>
               <ul className="flex flex-wrap gap-1.5">
-                {t.slots.map((n) => <li key={n}><a href={`/#/market?q=${encodeURIComponent(n)}`} target="_blank" rel="noopener" className="inline-flex min-h-8 items-center rounded-full border px-2.5 text-xs hover:bg-surface-hover max-sm:min-h-11">{n}<span className="sr-only">{say.opensMarket}</span></a></li>)}
+                {t.slots.map((n) => <li key={n}><a href={`/#/market?q=${encodeURIComponent(n)}`} target="_blank" rel="noopener" className="inline-flex min-h-8 items-center rounded-full bg-foreground/[0.04] px-2.5 text-xs hover:bg-surface-hover max-sm:min-h-11">{n}<span className="sr-only">{say.opensMarket}</span></a></li>)}
               </ul>
               <p className="text-xs text-muted-foreground">{say.notInTeam}</p>
             </div>

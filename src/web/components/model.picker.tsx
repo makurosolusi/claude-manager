@@ -26,7 +26,7 @@ interface Props {
 }
 
 const Chip = ({ children, tone }: { children: string; tone?: "info" | "neutral" }) => (
-  <span className={cn("rounded-sm border px-1 text-xs", TONE_CLASSES[tone ?? "neutral"].badge)}>{children}</span>
+  <span className={cn("rounded-sm px-1 text-xs", TONE_CLASSES[tone ?? "neutral"].badge)}>{children}</span>
 );
 
 function Delta({ id, current, estimate }: { id: string; current: string; estimate: Props["estimate"] }) {

@@ -1,14 +1,17 @@
 import { CATEGORIES } from "./whatsnew.fragment.ts";
-import type { NoteCategory, NoteItem, Release } from "./whatsnew.types.ts";
+import { unlink, type NoteCategory, type NoteItem, type Release } from "./whatsnew.types.ts";
 
 // Plain-text release notes for `claude-manager whatsnew`: the same items the dashboard's What's new page shows.
 
 const LABEL: Record<NoteCategory, string> = { new: "New", improved: "Improved", fixed: "Fixed", breaking: "Breaking" };
 
+/** Markdown links as plain words; a web address stays readable after its words. */
+const words = (s: string) => unlink(s).replace(/\[([^\]]+)\]\((https:\/\/[^)\s]+)\)/gi, "$1 ($2)");
+
 const line = (i: NoteItem): string => {
-  const links = i.links.map((l) => ` [${l.label}: ${l.href}]`).join("");
-  const body = i.body ? ` ${i.body.replace(/\n/g, " ")}` : "";
-  return `  * ${i.title}.${body}${links}`;
+  const links = i.links.map((l) => ` (${l.href})`).join("");
+  const body = i.body ? ` ${words(i.body.replace(/\n/g, " "))}` : "";
+  return `  * ${words(i.title)}.${body}${links}`;
 };
 
 /** One release as text: a header, pinned highlights first, then the rest by category. */

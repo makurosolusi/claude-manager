@@ -17,7 +17,7 @@ const ICONS = [...Object.entries(PNGS).map(([src, { size }]) => ({ src, sizes: s
 /** `start_url` names no chat, so the installed app opens as the dashboard's own address does. */
 const MANIFEST = {
   id: "/", name: "claude-manager", short_name: "Manager", start_url: "/", scope: "/", display: "standalone",
-  background_color: "#fcfcfc", theme_color: "#fcfcfc",
+  background_color: "#f7f7f7", theme_color: "#f7f7f7",
   // A second start brings the open window to the front; the page itself goes to the place asked for (startInstallApp in web/lib/install.app.ts).
   launch_handler: { client_mode: "focus-existing" },
   // The icon's own menu. "last" is no project, so the page takes the one used last and starts a new chat there instead of the last chat.

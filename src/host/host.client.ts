@@ -66,6 +66,8 @@ export const HOST_VERB_TIMEOUT_MS: Partial<Record<HostVerb, number>> = {
   "claude.newest.undo": CLAUDE_RECHECK_TIMEOUT_MS,
   "telegram.photo": TELEGRAM_PHOTO_TIMEOUT_MS,
   "telegram.video": TELEGRAM_PHOTO_TIMEOUT_MS,
+  // Two files to copy, and ffmpeg alone may take 60 s on a video.
+  "tasks.proof.add": 150_000,
   "telegram.nodes.link": TELEGRAM_NODES_TIMEOUT_MS,
   "telegram.nodes.unlink": TELEGRAM_NODES_TIMEOUT_MS,
   "tools.run": TOOL_RUN_TIMEOUT_MS,

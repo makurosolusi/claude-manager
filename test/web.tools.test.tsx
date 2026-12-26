@@ -10,7 +10,7 @@ import { ToolsList } from "../src/web/components/tools.list.tsx";
 import { ToolsSummary } from "../src/web/components/tools.summary.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { filterOf, filterTools, lastUsed, toolSections, toolStats, toolTitle, unseenServers } from "../src/web/lib/tools.view.ts";
+import { filterOf, filterTools, groupFacts, lastUsed, toolSections, toolStats, toolTitle, unseenServers } from "../src/web/lib/tools.view.ts";
 import { ToolsPage } from "../src/web/pages/tools.page.tsx";
 import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -89,6 +89,27 @@ describe("tool groups", () => {
     expect(draw(false)).toMatch(/rounded-full bg-muted[^>]*>\d+</);
     expect(draw(true)).not.toContain('aria-expanded="false"');
   });
+  test("a group says what was used and what sends out, leaving out zeros", () => {
+    const sends = row("Send", { reach: ["sends"] }), gone = row("Gone", { reach: ["permanent"] });
+    const skill = row("tidy-up", { origin: "skill", group: "skills", does: null, reach: null });
+    const read = ROWS[0]!;
+    expect(groupFacts([read, sends, gone], USE)).toBe("1 used · 2 send out");
+    expect(groupFacts([sends], USE)).toBe("none used yet · 1 sends out");
+    expect(groupFacts([read], USE)).toBe("1 used");
+    expect(groupFacts([read, sends], undefined)).toBe("1 sends out"); // use not known yet
+    expect(groupFacts([skill], USE)).toBe("");
+    const html = renderToStaticMarkup(createElement(ToolsList, { rows: ROWS, use: USE, useFailed: false, now: NOW, hrefOf: () => "#/tools" }));
+    expect(html).toMatch(/data-facts="true"[^>]*>1 used</);
+    expect(html).toMatch(/data-facts="true"[^>]*>none used yet · 1 sends out</);
+    setCurrentLang("id");
+    expect(groupFacts([read, sends], USE)).toBe("1 dipakai · 1 mengirim keluar");
+  });
+  test("a narrowed group says how many of its tools match", () => {
+    const read = ROWS.find((r) => r.name === "Read")!;
+    const all = [read, { ...read, name: "Write" }];
+    const html = renderToStaticMarkup(createElement(ToolsList, { rows: [read], all, use: USE, useFailed: false, now: NOW, filtering: true, hrefOf: () => "#/tools" }));
+    expect(html).toContain("1 of 2");
+  });
 });
 
 describe("ToolsSummary", () => {
@@ -100,6 +121,13 @@ describe("ToolsSummary", () => {
     expect(html).toMatch(/aria-pressed="true"[^>]*>(?:(?!<\/button>).)*>New</);
     expect(html).toContain("Use is recorded since Oct 14.");
     expect(html.match(/aria-pressed=/g)).toHaveLength(3);
+  });
+  test("a zero New tile is left out", () => {
+    const html = renderToStaticMarkup(createElement(ToolsSummary, {
+      rows: ROWS.map((r) => ({ ...r, isNew: false })), use: USE, since: null, useFailed: false, onRetryUse: () => {}, filter: filter(""), onFilter: () => {},
+    }));
+    expect(html).not.toMatch(/>New</);
+    expect(html.match(/aria-pressed=/g)).toHaveLength(2);
   });
   test("unused waits for use", () => {
     expect(summary(undefined)).toMatch(/disabled=""[^>]*>(?:(?!<\/button>).)*>…</);

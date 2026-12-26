@@ -9,7 +9,7 @@ import { GanttFrame } from "@/components/gantt.frame.tsx";
 import { STATE_ICON } from "@/components/gantt.history.tsx";
 import { GanttGroupRow } from "@/components/gantt.row.tsx";
 import { chartNow, GanttLines, JourneyTimeline, Legend, MoreRows, paneOf, RangeBar, TimelineFailed, useOpenBar, type GanttLinesProps, type JourneyTimelineProps } from "@/components/journey.timeline.view.tsx";
-import { FilterChips } from "@/components/requests.chips.tsx";
+import { FilterChips } from "@/components/filter.chips.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { countsOf, matchCount, matchesRow, oldestOf, readTimelineProjects, searchedRows, TIMELINE_POLL_MS, useGanttView, useNarrow, useOpenSteps, useStable, useTimeline } from "@/lib/journey.timeline.client.ts";
@@ -17,7 +17,7 @@ import { includesNow, spanOf, type Span } from "@/lib/journey.timeline.scale.ts"
 import { shortDay, TIMELINE_WORDS } from "@/lib/journey.timeline.words.ts";
 import { FILTERS, type RequestFilter } from "@/lib/requests.filter.ts";
 import { timeZone } from "@/lib/requests.store.ts";
-import { REQUEST_WORDS } from "@/lib/requests.words.ts";
+import { REQUEST_WORDS, requestChips } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 
 /** Projects that are open before the owner has opened or closed any. */
@@ -33,7 +33,7 @@ export interface JourneyProjectsProps extends Pick<JourneyTimelineProps, "kind" 
 
 /** The project list and which of them are open. It lives above both layouts, so a resize keeps the owner's choices. */
 function useProjects(kind: TimelineKind, span: Span, live: boolean, on: boolean, searching: boolean) {
-  const read = useDockRead(() => readTimelineProjects(kind, span), { on, ms: live ? TIMELINE_POLL_MS : 0, key: `${kind}|${span.from}` });
+  const read = useDockRead(() => readTimelineProjects(kind, span), { on, ms: live ? TIMELINE_POLL_MS : 0, key: kind, stamp: String(span.from), name: "card:timeline.projects" });
   const [started, setStarted] = useState<readonly string[] | null>(null);
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
   // A search reads every project, so a match is never behind a closed one; what he closes meanwhile is kept apart.
@@ -125,7 +125,7 @@ function Chart({ list, projects, view, now, older, ...props }: ListProps & { vie
       {searching && <FoundLine q={q!} list={list} found={(root) => (projects.isOpen(root) ? reports.get(root)?.found : null)} />}
       {!searching && (counts.all > 0 || filter !== "all") && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <FilterChips counts={counts} filter={filter} onPick={setFilter} />
+          <FilterChips label={REQUEST_WORDS().filterLabel} value={filter} allValue="all" onChange={setFilter} options={requestChips(counts)} />
           <span className="text-xs text-muted-foreground">{t.countsOpened}</span>
         </div>
       )}

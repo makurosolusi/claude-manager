@@ -25,9 +25,9 @@ function finder(s: string, token: string): (from: number) => number {
 
 const SPACE = /\s/;
 
-/** End (index of the closing `)`) of an http(s) link target starting at `start`, with balanced parentheses inside; -1 if none. */
-function urlEnd(s: string, start: number): number {
-  if (!s.startsWith("http://", start) && !s.startsWith("https://", start)) return -1;
+/** End (index of the closing `)`) of an http(s) (with `jump`, also `#/`) link target starting at `start`, with balanced parentheses inside; -1 if none. */
+function urlEnd(s: string, start: number, jump: boolean): number {
+  if (!s.startsWith("http://", start) && !s.startsWith("https://", start) && !(jump && s.startsWith("#/", start))) return -1;
   let depth = 0;
   for (let k = start, end = Math.min(s.length, start + URL_MAX); k < end; k++) {
     const c = s[k]!;
@@ -38,8 +38,8 @@ function urlEnd(s: string, start: number): number {
   return -1;
 }
 
-/** The inline tokens of `input`; text past INLINE_MAX is one plain text token. */
-export function inlineTokens(input: string): InlineToken[] {
+/** The inline tokens of `input`; text past INLINE_MAX is one plain text token. `jump` also reads `[text](#/page)` links. */
+export function inlineTokens(input: string, jump = false): InlineToken[] {
   const s = input.length > INLINE_MAX ? input.slice(0, INLINE_MAX) : input;
   const out: InlineToken[] = [];
   const tick = finder(s, "`");
@@ -64,7 +64,7 @@ export function inlineTokens(input: string): InlineToken[] {
       if (j > i + 1) { push({ t: "em", v: s.slice(i + 1, j) }); i = j + 1; continue; }
     } else if (c === "[") {
       const j = bracket(i + 1);
-      const end = j > i + 1 && s[j + 1] === "(" && paren(j + 2) !== -1 ? urlEnd(s, j + 2) : -1;
+      const end = j > i + 1 && s[j + 1] === "(" && paren(j + 2) !== -1 ? urlEnd(s, j + 2, jump) : -1;
       if (end > 0) { push({ t: "link", v: s.slice(i + 1, j), href: s.slice(j + 2, end) }); i = end + 1; continue; }
     }
     text += c;

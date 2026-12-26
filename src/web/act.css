@@ -1,9 +1,11 @@
-/* The movement of the activity pictures (components/act.mark.tsx): transform and opacity only, and only for those who
+/* The movement of the activity pictures (components/act.mark.tsx) and state badges (components/state.badge.tsx): transform and opacity only, and only for those who
    did not ask for reduced motion. Still, each picture reads by its shape and tone. */
 
 .act-face:is([data-act="paused"], [data-act="asleep"]) > :not(.act-badge) { opacity: 0.55; }
 
 @media (prefers-reduced-motion: no-preference) {
+  .state-arc { animation: state-turn 1.4s linear infinite; }
+  .state-badge[data-motion="nudge"] { animation: state-nudge 1.1s ease-in-out 0.3s 3; }
   .act-mark svg * { transform-box: fill-box; }
   .act-dot { animation: act-dot 1.2s ease-in-out infinite; }
   .act-dot:nth-child(2) { animation-delay: 0.15s; }
@@ -14,11 +16,13 @@
   .act-meridian { transform-origin: center; animation: act-meridian 1.8s ease-in-out infinite; }
   .act-glass { transform-origin: center; animation: act-glass 3s ease-in-out infinite; }
   .act-bell { transform-origin: 50% 0%; animation: act-bell 2.4s ease-in-out infinite; }
-  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="look"], [data-act="web"]) [data-eyes] {
+  .act-face:is([data-act="think"], [data-act="write"], [data-act="run"], [data-act="read"], [data-act="look"], [data-act="web"]) [data-eyes] {
     animation: act-eyes 2.4s ease-in-out infinite;
   }
 }
 
+@keyframes state-turn { to { transform: rotate(360deg); } }
+@keyframes state-nudge { 0%, 55%, 100% { transform: none; } 10% { transform: rotate(-12deg) scale(1.1); } 25% { transform: rotate(10deg) scale(1.1); } 40% { transform: rotate(-5deg); } }
 @keyframes act-dot { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-3px); } }
 @keyframes act-pen { 0%, 100% { transform: translate(-1.5px, 0); } 50% { transform: translate(2.5px, -0.5px); } }
 @keyframes act-cursor { 50% { opacity: 0.25; } }

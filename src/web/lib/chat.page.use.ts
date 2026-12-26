@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import type { ComposerInsert } from "@/components/workspace.composer.tsx";
 import { centralRedirect } from "@/lib/central.ts";
 import { useAuth } from "@/lib/claude.auth.ts";
@@ -18,19 +18,13 @@ export function useQuoteInsert() {
   return [insert, setInsert] as const;
 }
 
-/** Sign-in sheet: offered once up front when Claude cannot answer (so a first message is never lost), and from a signed-out card. */
+/** Sign-in: the sheet opens only when he asks for it (rail status, problem card); `gate` feeds the card over the message box. */
 export function useSignIn(readOnly: boolean) {
   const auth = useAuth();
   const [signIn, setSignIn] = useState<{ retry?: () => void } | null>(null);
-  const offered = useRef(false);
-  const authState = auth.view?.state;
-  useEffect(() => {
-    if (readOnly || offered.current || (authState !== "signed-out" && authState !== "missing")) return;
-    offered.current = true;
-    setSignIn({});
-  }, [authState, readOnly]);
   const openSignIn = readOnly ? undefined : (retry?: () => void) => setSignIn({ retry });
-  return { auth, signIn, setSignIn, openSignIn };
+  const gate = readOnly ? undefined : { auth, dialogOpen: signIn !== null };
+  return { auth, signIn, setSignIn, openSignIn, gate };
 }
 
 /** Sends a Workspace address that names Central's chat to Central's page; true while it leaves, so no chat is drawn here first. */

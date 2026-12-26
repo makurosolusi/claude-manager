@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { ORPHAN_KEEP_DAYS, type CleanPreview, type CleanReason } from "../../attachments/storage.types.ts";
-import { heldText } from "@/components/storage.panel.tsx";
+import { ORPHAN_KEEP_DAYS, type CleanPreview, type CleanReason, type FileTotals } from "../../attachments/storage.types.ts";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { fmtBytes, machineError } from "@/lib/machine.ts";
 import { cleanPreview } from "@/lib/storage.client.ts";
@@ -23,6 +23,7 @@ const SAY = words(
     scope: (days: number) => `Only images no live chat shows: ones you deleted, and those no chat shows any more (after ${days} days). Archived chats keep theirs, and deleted chats keep theirs until those chats are purged.`,
     olderThan: "Older than", days: (n: number) => `${n} days`, checking: "Checking…", cancel: "Cancel", working: "Working…", remove: "Delete permanently",
     image: "Image", more: (n: string) => `And ${n} more.`, kept: (n: number) => `${plural(n, "image")} kept: a chat still shows them.`,
+    held: (n: number, size: string) => `${plural(n, "image")} (${size}) held by deleted chats; freed when those chats are purged.`,
   },
   {
     nothing: "Tidak ada yang perlu dihapus dengan pilihan ini.", deletes: (n: number, size: string) => `Menghapus ${n} gambar, membebaskan ${size}. Ini tidak bisa dibatalkan.`,
@@ -30,8 +31,12 @@ const SAY = words(
     scope: (days: number) => `Hanya gambar yang tidak tampil di chat aktif: yang Anda hapus, dan yang tidak tampil di chat mana pun lagi (setelah ${days} hari). Chat yang diarsipkan tetap menyimpan gambarnya, begitu juga chat yang dihapus sampai dibuang permanen.`,
     olderThan: "Lebih lama dari", days: (n: number) => `${n} hari`, checking: "Memeriksa…", cancel: "Tidak jadi", working: "Sedang diproses…", remove: "Hapus permanen",
     image: "Gambar", more: (n: string) => `Dan ${n} lagi.`, kept: (n: number) => `${n} gambar dipertahankan: masih tampil di chat.`,
+    held: (n: number, size: string) => `${n} gambar (${size}) masih disimpan chat yang dihapus; dibebaskan saat chat itu dibuang permanen.`,
   },
 );
+
+/** "N images (X MB) held by deleted chats; freed when those chats are purged." */
+const heldText = (t: FileTotals): string => SAY().held(t.files, fmtBytes(t.bytes));
 
 /** What the preview says above its list. */
 export function previewText(p: CleanPreview): string {
@@ -69,9 +74,9 @@ export function StorageCleanDialog({ open, busy, onConfirm, onCancel }: Props) {
       <p className="mt-2 text-sm text-muted-foreground">{t.scope(ORPHAN_KEEP_DAYS)}</p>
       <label className="mt-3 flex flex-wrap items-center gap-2 text-sm">
         {t.olderThan}
-        <select value={days} onChange={(e) => setDays(Number(e.target.value))} disabled={busy} className={`h-11 rounded-md border border-input bg-background px-2 text-sm sm:h-8 ${FOCUS}`}>
+        <Select label={t.olderThan} value={days} onChange={(e) => setDays(Number(e.target.value))} disabled={busy}>
           {CLEAN_DAYS.map((d) => <option key={d} value={d}>{t.days(d)}</option>)}
-        </select>
+        </Select>
       </label>
       <div className="mt-3 flex flex-col gap-2 text-sm" aria-live="polite">
         {!preview && !error && <p role="status" className="text-muted-foreground">{t.checking}</p>}
@@ -93,7 +98,7 @@ export function PreviewBody({ p }: { p: CleanPreview }) {
     <>
       <p>{previewText(p)}</p>
       {p.items.length > 0 && (
-        <ul className="max-h-48 overflow-auto rounded-md border bg-muted/40 p-2 text-xs">
+        <ul className="max-h-48 overflow-auto rounded-md bg-muted/40 p-2 text-xs">
           {p.items.map((it) => <li key={it.sha}>{it.title ?? t.image} · {fmtBytes(it.bytes)} · {REASON_TEXT()[it.reason]}</li>)}
           {p.more && <li className="text-muted-foreground">{t.more(fmtInt(p.count - p.items.length))}</li>}
         </ul>

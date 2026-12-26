@@ -50,9 +50,9 @@ test("every state says in words what became of the item, in both languages", () 
 
 test("a row names the manager and project, and keeps the server's order", () => {
   const out = html([item({ id: 1, text: "held first", state: "held", reason: "off" }), item({ id: 2, text: "sent second", state: "direct", reason: "ask" })]);
-  expect(out).toContain("Rusa · shop · ");
+  expect(out).toContain('Rusa · shop</span><span class="shrink-0">· <time ');
   expect(out.indexOf("held first")).toBeLessThan(out.indexOf("sent second"));
-  expect(html([item({ managerId: "gone" })])).toContain(">shop · ");
+  expect(html([item({ managerId: "gone" })])).toContain('>shop</span><span class="shrink-0">· ');
 });
 
 test("only a row with more text can be opened, and the text stays plain", () => {
@@ -62,13 +62,11 @@ test("only a row with more text can be opened, and the text stays plain", () => 
   expect(out).toContain("&lt;b&gt;bold&lt;/b&gt;");
 });
 
-test("no news says so, also when the answer carries none", () => {
-  const view = () => renderToStaticMarkup(<CentralOverviewView state={{ data: { projects: [], more: 0 }, problem: null }} onRetry={() => {}} rows={[]} needs={[]} now={NOW} onNavigate={() => {}} />);
-  const out = view();
-  expect(out).toContain("No news yet.");
-  expect(out.indexOf("Handed out")).toBeLessThan(out.indexOf("No news yet."));
-  setCurrentLang("id");
-  expect(view()).toContain("Belum ada kabar.");
+test("no news draws no News section; with news it stands after the projects", () => {
+  const view = (news?: CentralNews[]) => renderToStaticMarkup(<CentralOverviewView state={{ data: { projects, more: 0, news }, problem: null }} onRetry={() => {}} rows={[]} needs={[]} now={NOW} onNavigate={() => {}} />);
+  expect(view()).not.toContain('aria-label="News"');
+  const out = view([item()]);
+  expect(out.indexOf('aria-label="Projects"')).toBeLessThan(out.indexOf('aria-label="News"'));
 });
 
 test("news shows 5 rows a page and Next replaces them", () => {

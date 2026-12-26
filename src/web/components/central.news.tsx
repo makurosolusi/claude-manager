@@ -3,6 +3,7 @@ import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { fmtRelative } from "@/lib/format.ts";
 import type { CentralNews, CentralProject } from "../../host/host.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -13,12 +14,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    news: "News", none: "No news yet.",
+    news: "News",
     waiting: "Waits for the next summary", bundled: "Sent in a summary", direct: "Sent directly", unsent: "Not sent to Telegram",
     held: { central: "Central looks at it first", off: "You turned this kind off", own: "Your own change", stale: "Telegram was not connected for 24 hours", failed: "Not delivered: Telegram refused it", settled: "Already settled before it was sent" },
   },
   {
-    news: "Kabar", none: "Belum ada kabar.",
+    news: "Kabar",
     waiting: "Menunggu rangkuman berikutnya", bundled: "Terkirim dalam rangkuman", direct: "Terkirim langsung", unsent: "Tidak dikirim ke Telegram",
     held: { central: "Central menilai dulu", off: "Jenis kabar ini Anda matikan", own: "Perubahan Anda sendiri", stale: "Telegram tidak terhubung selama 24 jam", failed: "Tidak sampai: ditolak Telegram", settled: "Sudah beres sebelum terkirim" },
   },
@@ -32,7 +33,7 @@ function chipOf(n: CentralNews, ago: (at: number) => string): { label: string; t
   const t = SAY();
   if (n.state === "waiting") return { label: t.waiting, tone: "info" };
   if (n.state === "direct") return { label: t.direct, tone: "success" };
-  if (n.state === "bundled") return { label: n.sentAt === null ? t.bundled : `${t.bundled} · ${ago(n.sentAt)}`, tone: "success" };
+  if (n.state === "bundled") return { label: n.sentAt === null || ago(n.sentAt) === ago(n.at) ? t.bundled : `${t.bundled} · ${ago(n.sentAt)}`, tone: "success" };
   const r = n.reason;
   return { label: r === "central" || r === "off" || r === "own" || r === "stale" || r === "failed" || r === "settled" ? t.held[r] : t.unsent, tone: "neutral" };
 }
@@ -55,7 +56,7 @@ function NewsRow({ item, who, ago }: { item: CentralNews; who: string; ago: (at:
   const body = (
     <>
       <span ref={line} className={`max-w-full self-stretch text-sm [overflow-wrap:anywhere] ${open ? "whitespace-pre-wrap" : "truncate"}`}>{item.text}</span>
-      <span className="max-w-full truncate text-xs text-muted-foreground">{who} · {ago(item.at)}</span>
+      <span className="flex max-w-full items-baseline gap-1 text-xs text-muted-foreground"><span className="truncate">{who}</span><span className="shrink-0">· <RelativeTime iso={new Date(item.at).toISOString()} clock /></span></span>
       <StatusPill className="h-auto min-h-6 max-w-full whitespace-normal" status={{ key: "idle", act: null, ...chipOf(item, ago) }} />
     </>
   );
@@ -79,17 +80,18 @@ interface Props {
 export function CentralNewsList({ news, rows, projects, now }: Props) {
   const t = SAY();
   const { visible, pager } = usePager(news, SHOW_MORE_WIDGET);
+  // The age alone: with a clock the chip wraps on a narrow phone and leaves the time on a line of its own.
   const ago = (at: number) => fmtRelative(new Date(at).toISOString(), now);
   const who = (n: CentralNews) => {
     const row = rows.find((r) => r.id === n.managerId);
     const name = row ? row.label ?? row.name : projects.find((p) => p.manager?.id === n.managerId)?.manager?.label;
     return name && name !== n.project ? `${name} · ${n.project}` : n.project;
   };
+  if (!news.length) return null;
   return (
     <section aria-label={t.news} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.news}</h2>
-      {news.length === 0 && <p className="px-2 text-xs text-muted-foreground">{t.none}</p>}
-      <ul className="flex min-w-0 flex-col divide-y">
+      <ul className="flex min-w-0 flex-col gap-1">
         {visible.map((n) => <NewsRow key={n.id} item={n} who={who(n)} ago={ago} />)}
       </ul>
       <Pager {...pager} label={t.news} className="px-2" />

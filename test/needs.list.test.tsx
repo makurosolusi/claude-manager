@@ -4,11 +4,15 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { NeedItem, NeedKind, NeedsView } from "../src/needs/needs.types.ts";
 import { backAt, ClosedLine, laterDone, runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
 import { AcceptAllButton, AcceptAllList } from "../src/web/components/needs.all.tsx";
-import { LaterList, NeedsFoot } from "../src/web/components/needs.list.tsx";
+import { LaterList, NeedsFoot, useNeedsCard, type NeedsBrief } from "../src/web/components/needs.list.tsx";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { subscribeNeeds } from "../src/web/lib/needs.store.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { SendBackForm } from "../src/web/components/tasks.sendback.tsx";
 import { needRow, type NeedRow } from "../src/web/lib/overview.suggest.ts";
+import { clockAt } from "../src/web/lib/workspace.dock.read.ts";
 
 // The rows of the "Needs you" list and what their buttons send (IMPROVE B5-B7, W3).
 
@@ -27,15 +31,15 @@ const question: NeedRow = {
 const review = needRow(item("question", ["task:76"], { taskId: 76, title: "New colours", review: true, canSnooze: true }), { chats: [], approvals: [], requests: [], taskHref: (id) => `#/tasks/${id}` });
 
 describe("a row", () => {
-  test("a finished request that waits for his check has Accept and Send back in place; any other parked task only Open", () => {
+  test("a finished request that waits for his check has Done and Not right yet in place; any other parked task only Open", () => {
     const out = html(review);
-    // The title opens it; Accept stays in sight, the rest is under "⋯" (the menu's entries are in the page, closed).
-    expect(text(out)).toBe("Needs you New colours Checkout · waits 2h Accept Send back Later Tonight Tomorrow Dismiss");
+    // The title opens it; Done stays in sight, the rest is under "⋯" (the menu's entries are in the page, closed).
+    expect(text(out)).toBe(`Needs you New colours Checkout · ${clockAt(NOW - 2 * 3_600_000)} · waits 2h Done Not right yet Later Tonight Tomorrow Dismiss`);
     expect(out).toMatch(/<a href="#\/tasks\/T-76"[^>]*>New colours<\/a>/);
     expect(out).toMatch(/aria-label="More actions: New colours"/);
     expect(html(review, { readOnly: true })).not.toContain("<button");
     const { review: _, ...todo } = review.item;
-    expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe("Needs you New colours Checkout · waits 2h Later Tonight Tomorrow Dismiss");
+    expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe(`Needs you New colours Checkout · ${clockAt(NOW - 2 * 3_600_000)} · waits 2h Later Tonight Tomorrow Dismiss`);
   });
   test("with room of its own the actions sit beside the words; the width is the row's, not the screen's", () => {
     const out = html(review);
@@ -50,8 +54,14 @@ describe("a row", () => {
   });
   test("its own words first, then who asks and for how long, the host's note, and the buttons in place", () => {
     const out = html(question);
-    expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Later Tonight Tomorrow Dismiss");
+    expect(text(out)).toBe(`Needs you May I start? Checkout · ${clockAt(NOW - 2 * 3_600_000)} · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Later Tonight Tomorrow Dismiss`);
     for (const b of out.match(/<(button|a) (?![^>]*role="menuitem")[^>]*>/g)!) expect(b).toMatch(/max-sm:after:absolute/); // small to the eye, 44 px for a finger
+  });
+  test("Resume is 44 px high on a phone and on touch, not only in its hit area", () => {
+    const out = html({ item: item("crash", ["crash:m1:1"]), buttons: [{ label: "Resume", act: { kind: "resume", chat: "m1" } }] });
+    const resume = /<button[^>]*>Resume/.exec(out)![0];
+    expect(resume).toContain("max-sm:min-h-11");
+    expect(resume).toContain("pointer-coarse:min-h-11");
   });
   test("an approval says what it does; what cannot be undone asks twice, with everything it asks for under Details", () => {
     const push: NeedRow = {
@@ -144,7 +154,7 @@ describe("what a button sends", () => {
     await accept.undo!();
     const back = await runNeedAct({ kind: "back", task: 76, note: "darker" }, it, []);
     await back.undo!();
-    expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Sent back “New colours”"]);
+    expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Marked “New colours” not right yet"]);
     const path = "/api/tasks/76/status";
     expect(sent).toEqual([
       // Each Undo says it is one, so the host brings back the reason and the time in review (753ab903).
@@ -165,6 +175,39 @@ describe("yes to all", () => {
     expect([button(1), button(2)]).toEqual(["", "Yes to all (2)"]);
     expect(text(renderToStaticMarkup(createElement(AcceptAllList, { all, busy: false, onSend: () => {}, onCancel: () => {} }))))
       .toBe("Which colour? Blue May I start? yes 1 question has no recommendation and stays open. Send 2 answers Cancel");
+  });
+});
+
+describe("what the Overview's headline is told", () => {
+  async function brief(view?: Partial<NeedsView>): Promise<NeedsBrief> {
+    const full: NeedsView = { at: NOW, count: 0, items: [], later: 0, partial: [], closed: [], ...view };
+    const stop = subscribeNeeds({ you: "loopback#1", on: () => () => {} } as unknown as ManagersSocket, () => {}, {
+      fetch: view ? async () => full : () => new Promise<NeedsView>(() => {}), readOnly: () => false,
+      doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear: () => {} },
+    });
+    await new Promise((r) => setImmediate(r));
+    let got: NeedsBrief | undefined;
+    const Card = () => { got = useNeedsCard({}).brief; return null; };
+    renderToStaticMarkup(createElement(Card));
+    stop();
+    closeManagersSocket();
+    return got!;
+  }
+
+  test("before the first read: loading, and nothing claimed", async () => {
+    expect(await brief()).toMatchObject({ count: 0, allClear: false, loading: true, foot: undefined });
+  });
+  test("all clear: no note, and no foot without something to show", async () => {
+    expect(await brief({})).toEqual({ count: 0, allClear: true, loading: false, note: undefined, foot: undefined });
+  });
+  test("a source nobody could read: not clear, and the note says which", async () => {
+    const got = await brief({ partial: ["approval"] });
+    expect(got.allClear).toBe(false);
+    expect(got.note).toBeString();
+  });
+  test("what was put off stays reachable in the foot", async () => {
+    const got = await brief({ later: 2 });
+    expect(text(renderToStaticMarkup(createElement("div", null, got.foot)))).toBe("2 later");
   });
 });
 

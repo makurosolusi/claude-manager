@@ -19,7 +19,7 @@ import { DEFAULT_VIEW, flipsFor, groupKeyOf, parseView, type RolesView } from "@
 import { runClientTable } from "@/lib/table.client.ts";
 import { NO_GROUP, parseTableQuery, patchTable, tableParams, type TableSpec, type TableState } from "@/lib/table.query.ts";
 import { useViewPrefs } from "@/lib/use.view.prefs.ts";
-import { SAY } from "@/lib/roles.words.ts";
+import { roleName, SAY } from "@/lib/roles.words.ts";
 
 /** Rows fetched once; the table aggregates client-side. */
 const ROLES_FETCH_SIZE = 200;
@@ -53,7 +53,7 @@ export function RolesPage({ since, range, dataVersion, params, tiers, roles, pat
   const rows = withTier(data?.items ?? [], tiers);
   const total = sumUsage(rows).cost_usd;
   const t = runClientTable(rows, state, {
-    text: (r) => `${r.role} ${r.model}`,
+    text: (r) => `${r.role} ${roleName(r.role)} ${r.model}`,
     facets: { tier: (r) => r.tier, family: (r) => modelFamily(r.model), kind: (r) => roleKind(r.role, roles) },
     unique: { kind: (r) => r.role },
     sort: { cost: (r) => r.cost_usd, requests: (r) => r.requests, rerouted: (r) => r.rerouted, tokens, share: (r) => r.cost_usd, role: (r) => r.role, model: (r) => r.model },

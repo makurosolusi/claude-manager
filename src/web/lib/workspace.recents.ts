@@ -4,6 +4,9 @@ import { unarchiveSessions } from "./sessions.archive.ts";
 import { call } from "./managers.client.ts";
 import type { HistoryItem } from "./workspace.client.ts";
 import { apiJson } from "./workspace.files.ts";
+import { chatName } from "./plain.names.ts";
+import { useHeld } from "./held.use.ts";
+import { heldName } from "./workspace.dock.read.ts";
 
 /** Most ids one archive call takes (the server caps a call at 500). */
 const ARCHIVE_CHUNK = 500;
@@ -18,10 +21,10 @@ export const NAMES_KEY = "cm-workspace-past-names";
 export interface ChatPick { id: string; live: boolean; sessionId: string; title?: string; /** It works or waits for the owner: archiving ends that. */ busy?: boolean; /** The name the owner gave an open chat: the host drops it when the chat closes. */ name?: string }
 
 const SAY = words(
-  { unnamed: (id: string) => `chat ${id}`, stopFailed: (why: string) => `stopping a chat failed: ${why}`, changeFailed: (why: string) => `the change failed: ${why}` },
-  { unnamed: (id) => `chat ${id}`, stopFailed: (why) => `gagal menghentikan chat: ${why}`, changeFailed: (why) => `perubahan gagal: ${why}` },
+  { stopFailed: (why: string) => `stopping a chat failed: ${why}`, changeFailed: (why: string) => `the change failed: ${why}` },
+  { stopFailed: (why) => `gagal menghentikan chat: ${why}`, changeFailed: (why) => `perubahan gagal: ${why}` },
 );
-export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : SAY().unnamed(p.id.slice(0, 8)));
+export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : chatName(null));
 const whyText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A failed stop-then-act: `stage` says which step failed, `stopped` names the chats already stopped by then. The page words it, never the raw API text. */
@@ -66,7 +69,8 @@ export async function listArchived(root: string, before?: string): Promise<{ ite
 
 /** The Archived view's list, paged ARCHIVED_LIMIT at a time; reads again when `active` turns on and on `reload`. `null` while loading. */
 export function useArchived(root: string | undefined, active: boolean): { items: HistoryItem[] | null; error: string | null; more: boolean; loadMore: () => void; reload: () => void } {
-  const [page, setPage] = useState<{ items: HistoryItem[]; next: string | null } | null>(null);
+  const at = heldName("card:archived", root ?? "");
+  const { data: page, hold: setPage } = useHeld<{ items: HistoryItem[]; next: string | null }>(root ? at : null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -74,11 +78,11 @@ export function useArchived(root: string | undefined, active: boolean): { items:
     let alive = true;
     listArchived(root).then((r) => { if (alive) { setPage(r); setError(null); } }, (e: unknown) => { if (alive) setError(whyText(e)); });
     return () => { alive = false; };
-  }, [root, active, tick]);
+  }, [root, active, tick, setPage]);
   const loadMore = useCallback(() => {
     if (!root || !page?.next) return;
-    listArchived(root, page.next).then((r) => setPage((cur) => ({ items: [...(cur?.items ?? []), ...r.items], next: r.next })), (e: unknown) => setError(whyText(e)));
-  }, [root, page?.next]);
+    listArchived(root, page.next).then((r) => setPage({ items: [...page.items, ...r.items], next: r.next }), (e: unknown) => setError(whyText(e)));
+  }, [root, page, setPage]);
   return { items: page?.items ?? null, error, more: !!page?.next, loadMore, reload: useCallback(() => setTick((n) => n + 1), []) };
 }
 

@@ -49,7 +49,7 @@ export function UpstreamBanner({ agent, write, onNotice, onReload }: Omit<Props,
   if (!agent.hired_from || (!agent.upstream_changed && !agent.upstream_gone)) return null;
   const t = SAY();
   const from = agent.hired_from.ref.startsWith("agent-file:") ? hiredLabel(agent)! : hiredSource(agent.hired_from);
-  if (agent.upstream_gone) return <p role="status" className="rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">{t.gone(from)}</p>;
+  if (agent.upstream_gone) return <p role="status" className="rounded-lg bg-foreground/[0.04] p-3 text-sm text-muted-foreground">{t.gone(from)}</p>;
   async function run(action: "take" | "keep") {
     setBusy(true);
     try {
@@ -69,7 +69,7 @@ export function UpstreamBanner({ agent, write, onNotice, onReload }: Omit<Props,
     }
   }
   return (
-    <section aria-label={t.changed} className={cn("flex flex-col gap-3 rounded-lg border p-4 text-sm", TONE_CLASSES.warning.badge)}>
+    <section aria-label={t.changed} className={cn("flex flex-col gap-3 rounded-lg p-4 text-sm", TONE_CLASSES.warning.badge)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Info aria-hidden className="size-4 shrink-0" />
         <p className="min-w-0 flex-1 break-words font-medium">{t.changedText(from)}</p>
@@ -106,7 +106,7 @@ export function DefaultBanner({ agent, write, onNotice, onReload }: Props) {
     }
   }
   return (
-    <section aria-label={t.newer} className={cn("flex flex-col gap-3 rounded-lg border p-4 text-sm", TONE_CLASSES.info.badge)}>
+    <section aria-label={t.newer} className={cn("flex flex-col gap-3 rounded-lg p-4 text-sm", TONE_CLASSES.info.badge)}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <Info aria-hidden className="size-4 shrink-0" />
         <p className="min-w-0 flex-1 break-words font-medium">{t.newerText}</p>
@@ -117,7 +117,7 @@ export function DefaultBanner({ agent, write, onNotice, onReload }: Props) {
         </div>
       </div>
       {diff && (lines
-        ? <pre aria-label={t.diffLabel} className="max-h-96 overflow-auto rounded-md border bg-background p-2 font-mono text-xs text-foreground">{lines.map((l, i) => <span key={i} className={cn("block whitespace-pre-wrap break-words", MARK[l.op])}>{l.op} {l.text}</span>)}</pre>
+        ? <pre aria-label={t.diffLabel} className="max-h-96 overflow-auto rounded-md bg-background p-2 font-mono text-xs text-foreground">{lines.map((l, i) => <span key={i} className={cn("block whitespace-pre-wrap break-words", MARK[l.op])}>{l.op} {l.text}</span>)}</pre>
         : <p className="text-xs">{TOO_LARGE_TEXT}</p>)}
     </section>
   );

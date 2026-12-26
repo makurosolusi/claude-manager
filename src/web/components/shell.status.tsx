@@ -23,7 +23,7 @@ const SAY = words(
 /** `short`: the label below sm, where the full text will not fit but must stay visible. */
 export const hostLabel = (state: HostState, short = false): string => SAY()[short ? "short" : "host"][state];
 export const syncLabel = (state: "failed" | "stalled", short = false): string => SAY()[short ? "syncShort" : "sync"][state];
-const CHIP = "inline-flex h-6 items-center gap-1 rounded-sm border px-1.5 text-xs font-medium whitespace-nowrap";
+const CHIP = "inline-flex h-6 items-center gap-1 rounded-sm px-1.5 text-xs font-medium whitespace-nowrap";
 
 /** Top-bar chips for trouble only: host down/stopped (links to Managers) and sync stalled/failed (tooltip holds the error). Below sm the text is a short label (never icon-only). */
 export function StatusChips({ meta }: { meta: SyncMeta | undefined }) {
@@ -34,7 +34,7 @@ export function StatusChips({ meta }: { meta: SyncMeta | undefined }) {
   return (
     <>
       {(host === "down" || host === "stopped") && (
-        <a href="#/managers" className={cn(CHIP, "max-sm:h-11 shrink-0 relative max-sm:after:absolute max-sm:after:-inset-y-3 max-sm:after:inset-x-0 max-sm:after:content-[''] border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
+        <a href="#/managers" className={cn(CHIP, "max-sm:h-11 shrink-0 relative max-sm:after:absolute max-sm:after:-inset-y-3 max-sm:after:inset-x-0 max-sm:after:content-[''] bg-tone-warning-bg text-tone-warning-fg outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
           {/* At 320 px the word alone has to fit between the other buttons. */}
           <SHELL_ICON.hostDown aria-hidden className="size-3.5 shrink-0 max-[22.5rem]:hidden" />
           <span className="sm:hidden">{hostLabel(host, true)}</span>
@@ -44,7 +44,7 @@ export function StatusChips({ meta }: { meta: SyncMeta | undefined }) {
       )}
       {(sync === "stalled" || sync === "failed") && (
         <Tooltip focusable side="bottom" content={syncExplain(meta, now)}>
-          <span className={cn(CHIP, sync === "failed" ? "border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg" : "border-tone-warning-border bg-tone-warning-bg text-tone-warning-fg")}>
+          <span className={cn(CHIP, sync === "failed" ? "bg-tone-danger-bg text-tone-danger-fg" : "bg-tone-warning-bg text-tone-warning-fg")}>
             <TriangleAlert aria-hidden className="size-3.5 shrink-0" />
             <span className="sm:hidden">{syncLabel(sync, true)}</span>
             <span className="max-sm:hidden">{syncLabel(sync)}</span>

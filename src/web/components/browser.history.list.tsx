@@ -39,7 +39,7 @@ export const whenText = (ts: number): string => fmtTime(new Date(ts).toISOString
 export function OutcomePill({ outcome }: { outcome: HistoryOutcome }) {
   const tone = TONE_CLASSES[OUTCOME_TONE[outcome]];
   return (
-    <span data-outcome={outcome} className={cn("inline-flex h-5 flex-none items-center gap-1 rounded-full border px-2 text-[11px] font-semibold tracking-wide uppercase", tone.badge)}>
+    <span data-outcome={outcome} className={cn("inline-flex h-5 flex-none items-center gap-1 rounded-full px-2 text-[11px] font-semibold tracking-wide uppercase", tone.badge)}>
       <span aria-hidden className={cn("size-1.5 rounded-full", tone.dot, outcome === "open" && "motion-safe:animate-pulse")} />{outcomeLabel(outcome)}
     </span>
   );
@@ -65,7 +65,7 @@ export function HistoryList({ sessions, managers, openId, onOpen, now }: ListPro
       {dayGroups(sessions, now).map((g) => (
         <section key={g.key} aria-label={g.label} className="flex flex-col gap-1">
           <h3 className="px-1 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">{g.label}</h3>
-          <ul className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
+          <ul className="flex flex-col gap-1 overflow-hidden rounded-lg bg-card">
             {g.sessions.map((s) => {
               const bad = problems(s);
               const driver = driverOf(s.by, managers, s.agent);

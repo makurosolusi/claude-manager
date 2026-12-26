@@ -23,7 +23,7 @@ export function SettingsRaw({ sources }: { sources: SettingsSource[] }) {
   return (
     <div className="flex flex-col gap-3">
       {sources.map((s) => (
-        <section key={`${s.scope}:${s.path}`} className="flex min-w-0 flex-col gap-2 rounded-md border p-3">
+        <section key={`${s.scope}:${s.path}`} className="flex min-w-0 flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
           <div className="flex flex-wrap items-center gap-2">
             <SourceBadge scope={s.scope} />
             <code className="min-w-0 flex-1 text-xs break-all">{s.path}</code>

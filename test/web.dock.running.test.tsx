@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
@@ -26,7 +26,7 @@ const text = (html: string) => html.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "
 
 describe("Working now", () => {
   test("is one closed line when nothing runs and there is no team", () => {
-    expect(text(dock())).toContain("Working now Nobody is working");
+    expect(text(dock())).toContain("Working now Nobody at work");
     expect(dock()).not.toContain('id="dock-now" open=""');
   });
   test("says who, on what and for how long, with one name for a helper, and its face in the head", () => {
@@ -53,8 +53,8 @@ describe("Working now", () => {
     expect(text(out)).not.toContain("(coder)");
   });
   test("the closed card in one line", () => {
-    expect(nowMeta({ working: 2, waiting: 1 })).toBe("1 waits for you · 2 working");
-    expect(nowMeta({ working: 0, waiting: 0 })).toBe("Nobody is working");
+    expect(nowMeta({ working: 2, waiting: 1 })).toBe("2 working · 1 waits for you");
+    expect(nowMeta({ working: 0, waiting: 0 })).toBe("Nobody at work");
   });
   test("5 rows a page; a step stands in for a missing task; a long task wraps and keeps its tooltip", () => {
     const body = (bots: RunData["bots"]) => renderToStaticMarkup(createElement(NowBody, { run: { ...idle, ...team2, bots } }));
@@ -92,7 +92,9 @@ describe("This chat, one line in the head", () => {
     const known = { usedPct: 10, costUsd: 13.76, at };
     expect(withKnown({ usedPct: null, costUsd: 0 }, known)).toEqual({ usedPct: 10, costUsd: 13.76, at });
     expect(withKnown({ usedPct: 20, costUsd: 14 }, known)).toEqual({ usedPct: 20, costUsd: 14 });
-    expect(text(renderToStaticMarkup(createElement(SessionBody, { session: { usedPct: 10, costUsd: 13.76, at } })))).toContain("as of 14:02, when this chat last ran");
+    setSystemTime(new Date(at + 5 * 60_000));
+    expect(text(renderToStaticMarkup(createElement(SessionBody, { session: { usedPct: 10, costUsd: 13.76, at } })))).toContain("as of 14:02 · 5m ago, when this chat last ran");
+    setSystemTime();
   });
   test("the numbers are remembered by chat, the oldest dropped; junk or blocked storage means none", () => {
     const g = globalThis as unknown as { localStorage?: unknown };

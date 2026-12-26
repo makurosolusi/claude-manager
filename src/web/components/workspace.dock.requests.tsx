@@ -1,4 +1,4 @@
-import { useCallback, useId, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
 import { smartEntries, SmartList } from "@/components/requests.smart.list.tsx";
@@ -6,7 +6,8 @@ import { MatchLine, NothingMatches, type CardSearch } from "@/components/search.
 import { SmartHead } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
-import { Row, type RowContext } from "@/components/requests.row.tsx";
+import { keysOf, Row, SENTENCE, type Opened, type RowContext } from "@/components/requests.row.tsx";
+import { lazyPage } from "@/lib/lazy.page.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -14,13 +15,33 @@ import { NothingNow, StaleNote, type CardView } from "@/components/workspace.doc
 import { cardEntries, RequestsPaged } from "@/components/workspace.dock.requests.paged.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useNow } from "@/lib/now.ts";
-import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
-import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, searchKey, setRequestsMode, useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
+import { onWork } from "@/lib/needs.store.ts";
+import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, restoreFilter, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
+import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, requestsState, searchKey, setRequestsMode, takePage,useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
-import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import { useHeld } from "@/lib/held.use.ts";
+import { heldName, useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { Journey } from "../../board/journey.types.ts";
+import { words } from "../../lang/lang.ts";
 
+// The details window opens on a click: downloaded right after first paint (lazy.page.tsx).
+const RequestWindow = lazyPage("RequestWindow", () => import("@/components/requests.window.tsx").then((m) => m.RequestWindow), { quiet: true });
 export const REQUESTS_POLL_MS = 30_000;
+const SAY = words({ unchecked: "Not checked yet" }, { unchecked: "Belum dicek" });
+
+/** The host says "work changed" when he sends a message, from any channel, and when one is filed or merged: read again then. */
+export function useReadOnWork(on: boolean, reload: () => Promise<void>): void {
+  useEffect(() => (on ? onWork(() => void reload()) : undefined), [on, reload]);
+}
+
+/** Reads page one of `project`; a held one fills the store before the first paint, so the rows are there after a reload too. */
+export function useRequestsRead(project: string, on: boolean, stamp?: string) {
+  const read = useDockRead(() => readPageOne(project), { on, ms: REQUESTS_POLL_MS, key: project, stamp, name: "card:requests" });
+  useLayoutEffect(() => { if (!requestsState(project).loaded) restoreFilter(project); }, [project]);
+  useLayoutEffect(() => { if (read.data && !requestsState(project).loaded) takePage(project, read.data); }, [project, read.data]);
+  useReadOnWork(on, read.reload);
+  return read;
+}
 
 export interface RequestsViewProps {
   /** The project folder whose requests these are. */
@@ -33,12 +54,15 @@ export interface RequestsViewProps {
   askFor?: RowContext["askFor"];
   /** The board's requests, for the time still left on a row. */
   journeys?: readonly Journey[];
+  /** What "Needs you" on the same screen lists; see RowContext. */
+  listed?: RowContext["listed"];
 }
 
 /** The list with the box of the header's search above it, for the card and the expanded view. A search has its own copy (searchKey). */
 export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?: boolean; search?: CardSearch }) {
   const key = searchKey(props.project ?? "", search?.q ?? "");
-  useDockRead(() => readPageOne(key), { on: !!props.project && !!queryOf(key), ms: REQUESTS_POLL_MS, key });
+  const searching = !!props.project && !!queryOf(key);
+  useRequestsRead(key, searching);
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
       {search?.field}
@@ -51,8 +75,9 @@ export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?
  * Everything read so far: what is still open from earlier days, the days and "Show older". `scroll` is the card: the same in pages.
  * `project` is a store key, so it may be a search's.
  */
-export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, scroll, onClear }: RequestsViewProps & { scroll?: boolean; onClear?: () => void }) {
+export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor, journeys, listed, scroll, onClear }: RequestsViewProps & { scroll?: boolean; onClear?: () => void }) {
   const s = useRequestsState(project);
+  const { restored } = useHeld(heldName("card:requests", project));
   const q = queryOf(project);
   const mode = useRequestsMode();
   const smart = mode === "smart";
@@ -65,7 +90,9 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   const closeNotice = useCallback(() => setNotice(null), []);
   const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
   const write = !readOnly && !noWrite;
-  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, open: setOpened, stale: restored, listed };
   const filtered = s.filter !== "all";
   const earlier = filtered ? [] : openFromEarlier(s);
   const matched = filtered ? shownRows(s, s.filter) : [];
@@ -75,6 +102,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   const paged = smart ? smartEntries(s, now).length > 0 : !!scroll && cardEntries(s).length > 0;
   const part = (key: SmartPick) => ({ key, label: t.pick[key], count: counts[key] });
   const listKey = `${project} ${s.filter}`;
+  const inBar = (key: SmartPick, kind: keyof typeof SENTENCE) => ({ ...part(key), tone: SENTENCE[kind][0], Icon: SENTENCE[kind][1] });
   // An older host counts nothing: while it has older pages the number is not known.
   const found = !q ? null : s.matched ?? (s.next ? null : knownRows(s).length + s.days.reduce((n, d) => n + d.talks.length, 0));
   const none = s.loaded && found === 0;
@@ -88,11 +116,12 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
     return line && <div className="mx-auto w-full max-w-5xl min-w-0">{line}</div>;
   }
   return (
-    <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
+    <div ref={root} className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
+      <RequestWindow opened={opened} onOpened={setOpened} rows={[...knownRows(s), ...s.days.flatMap((d) => d.rows)]} ctx={ctx} opener={(key) => root.current?.querySelector?.<HTMLElement>(`[data-row="${key}"] [aria-haspopup=dialog]`)} />
       {found !== null && found > 0 && <MatchLine q={q} n={found} />}
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && (
         <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
-          shown={[{ ...part("needs"), tone: "warning" }, { ...part("lying"), tone: "danger" }, { ...part("running"), tone: "info" }, { ...part("check"), tone: "success" }]}
+          shown={[inBar("needs", "waiting"), inBar("lying", "still"), inBar("running", "working"), inBar("check", "checking")]}
           more={[part("next"), part("held"), part("done"), part("cancelled")]}
           choice={{ label: t.order, value: mode, options: [{ value: "smart", label: t.smart }, { value: "date", label: t.byDate }], onPick: setRequestsMode }} />
       )}
@@ -101,7 +130,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
           <div className="min-w-0 text-xs font-medium">
             <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}>{t.earlier(earlier.length)}</Fold>
             <ul id={earlierId} hidden={!s.earlierOpen} className="flex flex-col font-normal">
-              {s.earlierOpen && earlier.map((r) => <Row key={r.key} row={r} list="earlier" ctx={ctx} />)}
+              {s.earlierOpen && earlier.map((r) => <Row key={r.key} row={r} keys={keysOf(earlier)} ctx={ctx} />)}
             </ul>
           </div>
         )}
@@ -112,9 +141,11 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
         {smart ? <SmartList key={listKey} project={project} s={s} ctx={ctx} paged={paged} card={!!scroll} />
           : paged ? <RequestsPaged key={listKey} project={project} s={s} ctx={ctx} />
           : filtered
-          ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} ctx={ctx} />)
+          ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} keys={keysOf(matched)} ctx={ctx} />)
           : s.days.filter((d) => !q || d.rows.length || d.talks.length).map((d) =><Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
-        {filtered && matched.length === 0 && !older && (
+        {/* A copy from before a reload calls no row working: that nothing matches is only known from a fresh read. */}
+        {filtered && matched.length === 0 && !older && restored && <p role="status" className="text-xs text-muted-foreground">{SAY().unchecked}</p>}
+        {filtered && matched.length === 0 && !older && !restored && (
           <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
             <p role="status" className="text-xs text-muted-foreground">{t.noMatch}</p>
             <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => chooseFilter(project, "all")}>{t.showAll}</Button>
@@ -137,17 +168,24 @@ export function useRequestsCard(on: boolean, journeys: readonly Journey[] | unde
   const states = journeys?.map((j) => `${j.requestId}:${j.state}`).join() ?? "";
   const s = useRequestsState(project);
   const reading = on && !!project;
-  const read = useDockRead(() => readPageOne(project), { on: reading, ms: REQUESTS_POLL_MS, key: `${project}|${states}` });
+  const read = useRequestsRead(project, reading, states);
   const t = REQUEST_WORDS();
-  const facts = { content: s.days.length > 0, still: openFromEarlier(s).length === 0 && !s.days.some((d) => d.rows.some((r) => r.state === "working" || r.state === "waiting")), loading: reading && !read.okAt && !read.fail, fail: read.fail, okAt: read.okAt };
+  const quiet = openFromEarlier(s).length === 0 && !s.days.some((d) => d.rows.some((r) => r.state === "working" || r.state === "waiting"));
+  // The copy kept over a reload names no row as working, so it cannot say whether the card was open: that is kept by itself until the fresh read.
+  const last = useHeld<boolean>(heldName("ui:requests.quiet", project));
+  const keepQuiet = last.hold;
+  const known = !!read.data && !read.restored;
+  useEffect(() => { if (known) keepQuiet(quiet); }, [known, quiet, keepQuiet]);
+  const facts = { content: s.days.length > 0, still: read.restored ? last.data ?? quiet : quiet, loading: reading && !s.loaded && !read.fail, unread: reading && !known, fail: read.fail, okAt: read.okAt };
+  const retry = () => void read.reload();
   const open = new Set([...s.days.flatMap((d) => d.rows), ...s.openEarlier].filter((r) => r.state !== "done" && r.state !== "cancelled").map((r) => r.key)).size;
   return {
-    facts,
+    facts, retry,
     meta: open > 0 ? t.open(open) : "",
     tool: project ? search?.button : undefined,
     body: (
       <>
-        <StaleNote what={t.list} facts={facts} onRetry={() => void read.reload()} />
+        <StaleNote what={t.list} facts={facts} onRetry={retry} />
         <RequestsView {...props} journeys={journeys} scroll search={search} />
       </>
     ),

@@ -38,6 +38,17 @@ describe("evaluateBudget", () => {
     expect(st.level).toBe("paused");
   });
 
+  test("day and week both over: the state says the week is used up too", () => {
+    const st = evaluateBudget(spend({ totalToday: 25, totalWeek: 50 }), settings((s) => { s.budget.dailyUsd = 20; s.budget.weeklyUsd = 50; }), NOW);
+    expect(st.weekUsedUp).toBe(true);
+  });
+
+  test("only the day over: nothing is said about the week", () => {
+    const st = evaluateBudget(spend({ totalToday: 25, totalWeek: 25 }), settings((s) => { s.budget.dailyUsd = 20; s.budget.weeklyUsd = 50; }), NOW);
+    expect(st.level).toBe("paused");
+    expect(st).not.toHaveProperty("weekUsedUp");
+  });
+
   test("a per-manager limit trips alone while the global one is fine", () => {
     const s = settings((x) => (x.budget.perManager = { m1: { dailyUsd: 2 }, m2: {} }));
     const st = evaluateBudget(spend({ totalToday: 3, perManager: { m1: { today: 3, week: 3 }, m2: { today: 0, week: 0 } } }), s, NOW);

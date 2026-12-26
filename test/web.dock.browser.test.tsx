@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { BrowserBody, BrowserPanelView, OwnedRow, SeenRow, browserCard, browserMeta, ownedHead, ownedMeta, requestStop, seenMeta, seenStarterText, splitBrowsers, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
+import { nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
+import { BrowserBody, HerePicture,BrowserPanelView, OwnedRow, SeenRow, browserCard, browserMeta, ownedHead, ownedMeta, requestStop, seenMeta, seenStarterText, splitBrowsers, type BrowserListState } from "../src/web/components/workspace.dock.browser.tsx";
 import { BrowserFeed } from "../src/web/lib/use.browser.feed.ts";
 import { ManagersApiError, type call } from "../src/web/lib/managers.client.ts";
 import type { SeenView } from "../src/server/browser.seen.hub.ts";
@@ -12,7 +13,7 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 
 // test-only fixtures
 const seen = (over: Partial<SeenView> = {}): SeenView => ({ id: "b-seen-1", kind: "chrome-debug-port", starter: null, firstSeen: 1000, ...over });
-const state = (s: Partial<BrowserListState>): BrowserListState => ({ list: null, fail: null, okAt: null, seenError: null, reload: async () => {}, feed: null, connected: false, ...s });
+const state = (s: Partial<BrowserListState>): BrowserListState => ({ list: null, fail: null, okAt: null, restored: false, seenError: null, reload: async () => {}, feed: null, connected: false, ...s });
 const card = (s: Partial<BrowserListState>, chat = "c1") => renderToStaticMarkup(createElement(BrowserBody, { state: state(s), chat, nameOf: (id: string) => ({ c1: "robin", c2: "parrot" })[id] }));
 const panel = (s: Partial<BrowserListState>) => renderToStaticMarkup(createElement(BrowserPanelView, { state: state(s) }));
 const owned = (id: string, over: Partial<BrowserSession> = {}) => ({ id, url: "https://example.com", title: `Page ${id}`, startedBy: "agent", owner: { callerId: "c1", agent: "manager", task: "" }, control: "agent", attention: null, headed: false, createdAt: 1, lastAction: "", ...over }) as unknown as BrowserSession;
@@ -42,6 +43,19 @@ describe("Browser widget", () => {
     expect(browserMeta(list)).toBe("1 waits for you · 3 open");
     expect(browserMeta({ sessions: [], seen: [seen()] })).toBe("1 open");
     expect(browserMeta({ sessions: [], seen: [] })).toBe("None open");
+  });
+  test("Working now gets one picture, of this chat's browser; none when it has no browser", () => {
+    const picture = (sessions: BrowserSession[]) => renderToStaticMarkup(createElement(HerePicture, { list: state({ list: { sessions, seen: [seen()] } }), chat: "c1" }));
+    const theirs = owned("theirs", { owner: { callerId: "c2", agent: "manager", task: "" } });
+    const out = picture([theirs, owned("a"), owned("b")]);
+    expect(out).toContain('href="#/browser?session=a"');
+    expect(out).toContain("Page a · example.com");
+    expect(out).not.toContain("Page b");
+    expect(out).not.toContain("Page theirs");
+    expect(picture([theirs])).toBe("");
+    expect(renderToStaticMarkup(createElement(HerePicture, { list: state({}), chat: "c1" }))).toBe("");
+    const run = { speaker: { role: "manager", nickname: "Max", title: "Manager", manager: true }, live: false, mood: "waiting", label: "", bots: [], shells: [], shellInfos: [] } as unknown as RunData;
+    expect(renderToStaticMarkup(createElement(Fragment, null, nowCard(run, undefined, [], "picture here").body))).toContain("picture here");
   });
   test("the card shows when only other chats' or detected browsers are open", () => {
     const theirs = owned("theirs", { owner: { callerId: "c2", agent: "manager", task: "" } });
@@ -188,9 +202,10 @@ describe("Browser widget", () => {
     const own = renderToStaticMarkup(createElement(OwnedRow, { session: owned("a"), feed: null, connected: false, now: 2000, onStopped: () => {} }));
     const detected = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
     const tile = renderToStaticMarkup(createElement(SeenTile, { seen: seen(), feed: null, connected: true, now: 61_000 }));
-    expect(own).toContain('aria-label="Enlarge example.com" title="Double-click to enlarge"');
-    for (const out of [detected, tile]) expect(out).toContain('aria-label="Enlarge the page" title="Double-click to enlarge"');
+    expect(own).toContain('aria-label="Enlarge example.com" title="Click to enlarge"');
+    for (const out of [detected, tile]) expect(out).toContain('aria-label="Enlarge the page" title="Click to enlarge"');
     for (const out of [own, detected, tile]) expect(out).not.toContain("<dialog");
+    expect(own).toMatch(/lucide-square[^"]*size-3 fill-current/); // Stop is filled: an outlined square reads as a checkbox
   });
   test("a view that ended leaves a sentence, not an empty box", () => {
     const feed = { state: () => ({ tabs: [], url: "", stream: "ended" }), on: () => () => {} } as unknown as BrowserFeed;
@@ -214,7 +229,7 @@ describe("Browser widget", () => {
     for (const out of [row, tile]) {
       expect(out).toContain(">Chrome<");
       expect(out).toContain("Opened by a test copy of claude-manager (cm)");
-      expect(out).toContain("It can only be closed where it was opened.");
+      expect(out).toContain(out === row ? "It can only be closed where it was opened." : "Close it where it was opened.");
       expect(out).not.toContain('aria-label="Stop ');
     }
     expect(seenMeta(b, 61_000)).toBe("Opened by a test copy of claude-manager (cm) · seen 1:00");

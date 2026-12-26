@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import type { ManagerRow } from "../../server/managers.types.ts";
 import { Face } from "@/components/inbox.list.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -7,11 +6,11 @@ import { closeDrawer, mention, messageHref } from "@/components/workspace.dock.c
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { MARK_TEXT, StateMark } from "@/components/workspace.projects.mark.tsx";
 import { cn } from "@/lib/cn.ts";
-import { hashHref } from "@/lib/hash.route.ts";
 import type { Conversation } from "@/lib/inbox.conversations.ts";
 import type { PeersOverview } from "@/lib/peers.client.ts";
 import { reachRows, type Reach } from "@/lib/workspace.dock.reach.ts";
 import { filterChoices, sections } from "@/lib/workspace.mention.manager.ts";
+import { askReveal } from "@/lib/workspace.sidebar.reveal.ts";
 import { inKeyOrder, useStill } from "@/lib/workspace.still.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -19,6 +18,9 @@ import { words } from "../../lang/lang.ts";
 
 /** Managers a page; with more there is a search too. */
 export const REACH_PAGE = 8;
+
+/** The heading of a part of the People card, as in "Coming up". */
+export const PART = "text-sm font-semibold";
 
 const SAY = words(
   {
@@ -32,7 +34,7 @@ const SAY = words(
 );
 
 interface Props {
-  peers: PeersOverview; /** This computer's managers. */ local: readonly ManagerRow[]; now: number;
+  peers: PeersOverview; /** This computer's managers, as the project list has them (`ownRows`). */ own: readonly Reach[]; now: number;
   /** A chat is open, so a manager can be named in its message box. */ canMention: boolean;
   /** The conversations a message may go on in. */ conversations: readonly Conversation[];
 }
@@ -43,16 +45,19 @@ const keyOf = (r: Reach) => r.choice.handle;
 function ReachRow({ r, canMention, conversations }: { r: Reach } & Pick<Props, "canMention" | "conversations">) {
   const { choice: c, manager } = r;
   const t = SAY();
-  const where = [c.project, ...(r.chat ? [] : [c.device]), r.words].join(", ");
+  const where = [c.project, r.chat ? r.chat.title : c.device, r.words].filter(Boolean).join(", ");
   const look = cn("flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
   const body = (
     <>
       <Face animal={c.animal} name={c.name} size={20} />
-      <span className="max-w-full flex-none truncate font-medium">{c.name}</span>
-      <span className={cn("ml-auto flex min-w-0 items-center gap-1", r.mark ? MARK_TEXT[r.mark] : "text-muted-foreground")}>{r.mark && <StateMark mark={r.mark} />}<span className="truncate">{r.words}</span></span>
+      <span className={cn("flex-none truncate font-medium", r.chat?.title ? "max-w-[40%]" : "max-w-full")}>{c.name}</span>
+      {r.chat?.title && <span className="min-w-0 flex-1 truncate text-muted-foreground">{r.chat.title}</span>}
+      <span className={cn("ml-auto flex min-w-0 items-center gap-1", r.chat?.title && "max-w-[45%] flex-none", r.mark ? MARK_TEXT[r.mark] : "text-muted-foreground")}>{r.mark && <StateMark mark={r.mark} />}<span className="truncate">{r.words}</span></span>
     </>
   );
-  if (r.chat) return <a href={hashHref("/workspace", { chat: r.chat })} aria-label={t.open(c.name, where)} title={c.task ?? undefined} onClick={closeDrawer} className={look}>{body}</a>;
+  const own = r.chat;
+  // The project list shows the chat's row too: a click also says where the chat lives.
+  if (own) return <a href={own.href} aria-label={t.open(c.name, where)} title={own.title || undefined} onClick={(e) => { askReveal(own.id); closeDrawer(e); }} className={look}>{body}</a>;
   if (canMention || !manager) return <button type="button" aria-label={t.message(c.name, where)} title={c.task ?? undefined} onClick={(e) => mention(e, c.insert)} className={look}>{body}</button>;
   return <a href={messageHref(c.head.device, manager, c.project, conversations)} aria-label={t.message(c.name, where)} title={c.task ?? undefined} onClick={closeDrawer} className={look}>{body}</a>;
 }
@@ -65,15 +70,15 @@ function ReachPage({ rows, ...how }: { rows: readonly Reach[] } & Pick<Props, "c
     <>
       {sections(visible.map((r) => r.choice), REACH_PAGE).map((d) => (
         <div key={d.key} role="group" aria-label={d.device} className="flex min-w-0 flex-col">
-          <p className="flex min-w-0 items-baseline gap-1.5 px-1 text-xs">
+          <p className="flex min-w-0 items-baseline gap-1.5 text-xs">
             <span title={d.device} className="min-w-0 truncate font-medium">{d.device}</span>
             {!d.online && <span className="flex-none text-muted-foreground">{SAY().offline(d.presence ?? "")}</span>}
           </p>
-          {d.waiting && <p className="px-1 text-xs text-muted-foreground">{d.waiting}</p>}
+          {d.waiting && <p className="text-xs text-muted-foreground">{d.waiting}</p>}
           {d.projects.map((p) => (
             <div key={p.project} className="flex min-w-0 flex-col">
-              <p title={p.project} className="truncate px-1 pt-0.5 text-[11px] text-muted-foreground">{p.project}</p>
-              <ul aria-label={p.project} className="flex min-w-0 flex-col">
+              {p.project && <p title={p.project} className="truncate pt-0.5 text-[11px] text-muted-foreground">{p.project}</p>}
+              <ul aria-label={p.project || d.device} className="-mx-1 flex min-w-0 flex-col">
                 {p.items.map((c) => <li key={c.handle} className="min-w-0"><ReachRow r={of.get(c.handle)!} {...how} /></li>)}
               </ul>
             </div>
@@ -85,21 +90,22 @@ function ReachPage({ rows, ...how }: { rows: readonly Reach[] } & Pick<Props, "c
   );
 }
 
-export function ReachList({ peers, local, now, ...how }: Props) {
+export function ReachList({ peers, own, now, ...how }: Props) {
   const box = useRef<HTMLElement>(null);
   const [q, setQ] = useState("");
-  const all = reachRows(peers, local, now);
+  const all = [...own, ...reachRows(peers, now)];
   const rows = inKeyOrder(all, useStill(all.map(keyOf), () => box.current), keyOf);
   if (!rows.length) return null;
   const t = SAY();
   const query = rows.length > REACH_PAGE ? q.trim() : "";
   const found = new Set(filterChoices(rows.map((r) => r.choice), query));
   return (
-    <section ref={box} aria-label={t.managers} className="flex min-w-0 flex-col gap-1.5">
+    <section ref={box} aria-label={t.managers} className="flex min-w-0 flex-col gap-1">
+      <h3 className={PART}>{t.managers}</h3>
       {rows.length > REACH_PAGE && <Input type="search" aria-label={t.find} placeholder={t.find} value={q} onChange={(e) => setQ(e.target.value)} className="h-7 px-2 text-sm" />}
       {/* A new search starts at its first page. */}
       <ReachPage key={query} rows={rows.filter((r) => found.has(r.choice))} {...how} />
-      {!found.size && <p role="status" className="px-1 text-xs text-muted-foreground">{t.none}</p>}
+      {!found.size && <p role="status" className="text-xs text-muted-foreground">{t.none}</p>}
     </section>
   );
 }

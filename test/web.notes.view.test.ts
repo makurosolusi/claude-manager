@@ -192,7 +192,7 @@ describe("projects in the filter", () => {
   const roots = [{ id: "/Users/me/Projects/shop", name: "shop", path_display: "~/Projects/shop" }, { id: "/Users/me/old/shop", name: "shop", path_display: "~/old/shop" }];
   test("a path, its masked form and the note's key are one project; an unknown key loses the home folder", () => {
     expect(new Set(["/Users/me/Projects/shop", "~/Projects/shop", "-Users-me-Projects-shop"].map(projectSlug))).toEqual(new Set(["Projects-shop"]));
-    expect(projectNamer([])("-Users-me-Projects-gone")).toBe("Projects-gone");
+    expect(projectNamer([])("-Users-me-Projects-gone")).toBe("gone");
     expect(projectNamer([])("_global")).toBe("Global");
   });
   test("open folders and projects with notes, most notes first, same names told apart, with no counts from an older host", () => {
@@ -204,9 +204,12 @@ describe("projects in the filter", () => {
 
 describe("a read that failed", () => {
   const off = new FilesError("GET", "/api/notes", 503, "off", "host-down");
-  test("a host that is off keeps the last list; other errors say their own words", () => {
-    expect(listError(off, true)).toBe("Can't reach the host. Showing the last list.");
-    expect(listError(off, false)).toContain("Trying again");
+  test("a stopped service says the list may be old; an unreachable app keeps trying; other errors say their own words", () => {
+    expect(listError(off, true)).toBe("The app's background service is stopped, so this list may be out of date.");
+    expect(listError(off, false)).toBe("The app's background service is stopped, so this cannot load.");
+    const gone = listError(new FilesError("GET", "/api/notes", 0, "fetch failed"), false);
+    expect(gone).toBe("Can't connect to the app. Trying again…");
+    expect(gone).not.toContain("host");
     expect(listError(new FilesError("GET", "/api/notes", 400, "limit must be 1 to 200"), true)).toBe("limit must be 1 to 200");
   });
 });

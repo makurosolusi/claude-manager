@@ -1,6 +1,7 @@
 import type { Decision } from "../../policy/decisions.log.ts";
 import { DECISION_BADGE, managerLabel, type DecisionFilters, type DecisionRecord } from "@/lib/decisions.client.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import type { ManagerLabel } from "@/lib/plain.names.ts";
 import { tableParams, type TableSpec, type TableState } from "@/lib/table.query.ts";
 
 /** URL contract of the decision log: `project` and `decision` filters plus `q`; the server orders by time and pages by cursor. */
@@ -20,9 +21,9 @@ export const decisionsHref = (s: TableState, path: string, extra: Record<string,
   hashHref(path, { ...extra, ...tableParams(s, DECISIONS_SPEC) });
 
 /** Search is local (the API has no text query): matches loaded rows by worker, manager, project, command and reason. */
-export function matchesQuery(r: DecisionRecord, q: string): boolean {
+export function matchesQuery(r: DecisionRecord, q: string, manager?: ManagerLabel): boolean {
   const needle = q.trim().toLowerCase();
-  return !needle || [r.worker, managerLabel(r), r.project, r.summary, r.reason].some((v) => v?.toLowerCase().includes(needle));
+  return !needle || [r.worker, managerLabel(r, manager), r.project, r.summary, r.reason].some((v) => v?.toLowerCase().includes(needle));
 }
 
 /** Counts per value among the loaded rows, for the facet badges. */

@@ -18,6 +18,8 @@ const BASE = "/api/managers";
 
 /** A failed managers call; `startHost` is true for the 503 that asks the UI to offer "Start host". */
 export class ManagersApiError extends Error {
+  /** A status without a reason of the server's own (read.retry.ts). */
+  unanswered = false;
   /** `existing`: on a start refused with code manager-exists, the live manager to open instead. */
   constructor(readonly method: string, readonly path: string, readonly status: number, readonly serverMessage: string, readonly startHost = false, readonly stoppedByOwner = false, readonly code?: string, readonly existing?: ExistingManager) {
     super(isHostDownText(serverMessage) ? serverMessage : `${method} ${path} failed (${status}): ${serverMessage}`);
@@ -74,7 +76,9 @@ export async function call<T>(method: Method, path: string, body?: unknown, sign
   if (!res.ok) {
     const down = res.status === 503 && err?.action === "start-host";
     const why = err?.error ?? res.statusText;
-    throw new ManagersApiError(method, path, res.status, down && method === "GET" ? hostDownLoad(path, why) : why, down, err?.hostStoppedByOwner === true, err?.code, err?.existing);
+    const failed = new ManagersApiError(method, path, res.status, down && method === "GET" ? hostDownLoad(path, why) : why, down, err?.hostStoppedByOwner === true, err?.code, err?.existing);
+    failed.unanswered = !err?.error;
+    throw failed;
   }
   const data = (await res.json()) as T;
   // A GET answers 200 `{ hostDown: true, ... }` while the host is down; surface it as the same startHost error the 503 gave.

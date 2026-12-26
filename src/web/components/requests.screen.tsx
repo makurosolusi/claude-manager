@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
+import { ChartGantt, List, type LucideIcon } from "lucide-react";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { FIND_WORDS, SEARCH_DEBOUNCE_MS } from "@/components/search.results.tsx";
 import { SearchField } from "@/components/search.field.tsx";
@@ -6,22 +7,21 @@ import { pageKey } from "@/lib/tasks.board.keys.ts";
 import { isHostDownText } from "@/lib/host.down.ts";
 import { JourneyProjects } from "@/components/journey.timeline.projects.tsx";
 import { JourneyTimeline } from "@/components/journey.timeline.view.tsx";
-import { RequestDetails } from "@/components/requests.details.tsx";
+import { RequestsTimelineWindow } from "@/components/requests.timeline.window.tsx";
 import { REQUESTS_NAME, REQUESTS_REGION_ID } from "@/components/requests.toggle.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { REQUESTS_POLL_MS, RequestsList } from "@/components/workspace.dock.requests.tsx";
+import { RequestsList, useRequestsRead } from "@/components/workspace.dock.requests.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
-import { ALL_PROJECTS, readPageOne, searchKey, useRequestsState } from "@/lib/requests.store.ts";
+import { ALL_PROJECTS, searchKey, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
-import { rangeOf, rangeParams } from "@/lib/tasks.route.ts";
+import { SELECTED_FILL } from "@/lib/selected.style.ts";
+import { isRequestsTimeline, rangeOf, rangeParams } from "@/lib/tasks.route.ts";
 import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
 import type { ProjectPlace } from "../../tasks/requests.types.ts";
-import type { TimelineRow } from "../../tasks/timeline.types.ts";
-import { useDockRead } from "@/lib/workspace.dock.read.ts";
+import type { TimelineBar, TimelineRow } from "../../tasks/timeline.types.ts";
 import { words } from "../../lang/lang.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 
@@ -49,9 +49,6 @@ interface Props {
   projectHref?: (place: ProjectPlace, range: JourneyRange) => string | undefined;
 }
 
-/** Whether the page's params ask for "My requests" as a timeline; the shell lays the window out by the same rule. */
-export const isRequestsTimeline = (params: URLSearchParams): boolean => params.get("mode") === "timeline";
-
 /** "My requests" on a full page: the heading with List or Timeline, a failed read with Retry, and the list or the timeline. */
 export function RequestsScreen({ project, readOnly, askHref, backHref, params, viewHref, projectHref }: Props) {
   const key = project ?? "";
@@ -61,7 +58,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
   // While he searches, everything below reads the search's own copy.
   const listKey = searchKey(key, q);
   const s = useRequestsState(listKey);
-  const read = useDockRead(() => readPageOne(listKey), { on: !!project && !timeline, ms: REQUESTS_POLL_MS, key: listKey });
+  const read = useRequestsRead(listKey, !!project && !timeline);
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -88,25 +85,47 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
     const href = askHref({ managerId: row.managerId, chatOpen: !!row.chatOpen, place });
     return href === undefined ? undefined : () => { location.hash = href; };
   };
-  const details = (row: TimelineRow, root: string) => <RequestDetails row={row} hidePaths={hidePaths} now={Date.now()} project={root} />;
-  const shared = { kind: "requests", range, onRange: (next: JourneyRange) => show(true, next), hidePaths, q } as const;
-  const tab = (on: boolean, label: string) => (
-    <button type="button" aria-pressed={timeline === on} onClick={() => show(on)} className={cn("min-h-9 cursor-pointer rounded-md border px-3 text-sm max-sm:min-h-11", timeline === on ? cn(SELECTED, "font-medium") : "text-muted-foreground hover:bg-accent", FOCUS)}>{label}</button>
+  // The timeline's window: `bar` follows each read of the request or step `id`; `ids` are the requests as shown when it was opened.
+  const section = useRef<HTMLElement>(null);
+  const [opened, setOpened] = useState<{ id: number; ids: readonly number[]; bar: TimelineBar } | null>(null);
+  // Where each row's project is, said by the all-projects timeline as it draws the row's Ask.
+  const places = useRef(new Map<number, ProjectPlace>());
+  const onOpen = (bar: TimelineBar) => {
+    const lists = [...(section.current?.querySelectorAll("[data-requests]") ?? [])];
+    // A row stands under every day it changed on: it is walked once.
+    const ids = [...new Set(lists.flatMap((list) => list.getAttribute("data-requests")!.split(",").filter(Boolean).map(Number)))];
+    setOpened({ id: bar.id, ids, bar });
+  };
+  const onBar = (bar: TimelineBar) => setOpened((o) => (o?.id === bar.id ? { ...o, bar } : o));
+  const askRow = (row: TimelineRow, place?: ProjectPlace) => {
+    if (place) places.current.set(row.id, place);
+    return askOn(row, place);
+  };
+  const shown = opened?.bar ?? null;
+  const shared = { kind: "requests", range, onRange: (next: JourneyRange) => show(true, next), hidePaths, q, onOpen, openId: opened?.id, onBar } as const;
+  // The shape of the Tasks page's layout switch.
+  const tab = (on: boolean, label: string, Icon: LucideIcon) => (
+    <button type="button" aria-pressed={timeline === on} onClick={() => show(on)} className={cn("inline-flex h-9 cursor-pointer items-center gap-1.5 px-3 text-sm whitespace-nowrap max-sm:min-h-11", timeline === on ? cn(SELECTED_FILL, "font-medium") : "text-muted-foreground hover:bg-accent", FOCUS)}><Icon aria-hidden className="size-4 max-sm:hidden" />{label}</button>
   );
   return (
-    <section id={REQUESTS_REGION_ID} aria-label={REQUESTS_NAME().requests} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
-      <div className={cn("mx-auto flex w-full min-w-0 flex-wrap items-center justify-between gap-2", !timeline && "max-w-5xl")}>
+    <section ref={section} id={REQUESTS_REGION_ID} aria-label={REQUESTS_NAME().requests} className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-3">
+      <div className={cn("mx-auto flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2", !timeline && "max-w-5xl")}>
         <h2 className="text-lg font-medium">{REQUESTS_NAME().requests}</h2>
-        <div role="group" aria-label={SAY().layout} className="ml-auto flex gap-1">{tab(false, SAY().list)}{tab(true, SAY().timeline)}</div>
+        <SearchField ref={search} shortcut label={FIND_WORDS().requests} value={q} onChange={setQ} debounce={SEARCH_DEBOUNCE_MS} className="min-w-40 flex-1" />
+        <div role="group" aria-label={SAY().layout} className="inline-flex overflow-hidden rounded-md bg-foreground/[0.04]">{tab(false, SAY().list, List)}{tab(true, SAY().timeline, ChartGantt)}</div>
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}
       </div>
-      <SearchField ref={search} shortcut label={FIND_WORDS().requests} value={q} onChange={setQ} debounce={SEARCH_DEBOUNCE_MS} className={cn("mx-auto w-full shrink-0", !timeline && "max-w-5xl")} />
       {timeline && project && (
         <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
           {project === ALL_PROJECTS
-            ? <JourneyProjects {...shared} renderDetails={(row, place) => details(row, place.root)} onAskFor={askOn} projectHref={projectHref && ((place) => projectHref(place, range))} />
-            : <JourneyTimeline {...shared} project={project} renderDetails={(row) => details(row, project)} onAskFor={(row) => askOn(row)} />}
+            ? <JourneyProjects {...shared} onAskFor={askRow} projectHref={projectHref && ((place) => projectHref(place, range))} />
+            : <JourneyTimeline {...shared} project={project} onAskFor={(row) => askOn(row)} />}
         </div>
+      )}
+      {timeline && (
+        <RequestsTimelineWindow bar={shown} ids={opened?.ids ?? []} hidePaths={hidePaths} onClose={() => setOpened(null)}
+          onStep={(id) => setOpened((o) => o && { ...o, id })}
+          onAsk={shown && "steps" in shown ? askOn(shown as TimelineRow, places.current.get(shown.id)) : undefined} />
       )}
       {!timeline && s.failed && isHostDownText(read.fail?.message) && (
         <div className="mx-auto w-full max-w-5xl"><HostDownNotice canStart={!readOnly} onStarted={() => void read.reload()} /></div>

@@ -127,7 +127,7 @@ export function VoiceHero({ answer: a, view, write, preview, byHand, busy, onAut
       {why ? (
         <p className="flex flex-wrap items-center gap-1.5 text-sm">
           <span className="font-medium text-foreground">{using ? "Picked for you:" : "Why this one:"}</span>
-          {why.map((w) => <span key={w} className="inline-flex min-h-6 items-center rounded-full border border-tone-info-border bg-tone-info-bg px-2.5 text-xs text-tone-info-fg">{chipWords(w)}</span>)}
+          {why.map((w) => <span key={w} className="inline-flex min-h-6 items-center rounded-full bg-tone-info-bg px-2.5 text-xs text-tone-info-fg">{chipWords(w)}</span>)}
         </p>
       ) : using && !byHand && <p className="text-sm text-muted-foreground">Picked for you automatically.</p>}
       {using && <p className={cn("break-words text-xs", a.then.length ? "text-muted-foreground" : "text-tone-warning-fg")}>{then}</p>}

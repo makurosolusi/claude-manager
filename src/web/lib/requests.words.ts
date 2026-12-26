@@ -4,7 +4,8 @@ import type { RequestDecision, RequestRow, RequestState } from "../../tasks/requ
 import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
-import { DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
+import { FILTERS, type RequestFilter } from "./requests.filter.ts";
+import { atManager, DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
 import { dayOf } from "./requests.store.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -29,7 +30,7 @@ export const REQUEST_WORDS = words(
       working: "Working", waiting: "Waiting for you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next",
       received: "Received", checking: "Needs checking", cancelled: "Dropped", later: "Put off", kept: "Kept for later",
     },
-    checked: "done, checked", unchecked: "done, not double-checked",
+    checked: "done, checked", unchecked: "done, not double-checked", beingChecked: "Being checked",
     resultLine: (what: string) => `Result: ${what}`,
     span: (n: number, unit: "d" | "h" | "m") => (unit === "d" ? `${fmtInt(n)} ${n === 1 ? "day" : "days"}` : `${fmtInt(n)} ${unit === "h" ? "h" : "min"}`),
     stillFor: (span: string) => `No movement for ${span}`, took: (span: string) => `in ${span}`, tookLabel: (span: string) => `Took ${span}`,
@@ -40,12 +41,17 @@ export const REQUEST_WORDS = words(
       working: (who: string | null, step: string | null) => (who && step ? `${who} is on: ${step}` : "Being worked on"),
       still: (last: string | null) => (last ? `Nobody is on it. Last: ${last}` : "Nobody is on it"),
       checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
+      reviewing: "Finished, the manager is checking it",
       turn: "Waiting its turn", paused: "Paused",
     },
-    sections: { needs: "Needs you", lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
+    addedTo: (added: string, asked: string) => `You added to it ${added} · asked ${asked}`, addedAt: (date: string) => `You added to it ${date}`,
+    newRequests: (n: number) => `${fmtInt(n)} new ${n === 1 ? "request" : "requests"}`,
+    sections: { newest: "Newest", needs: "Needs you",lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
     pick: { needs: "Needs you", lying: "Left lying", running: "Working", check: "To check", next: "Up next", held: "Put off", done: "Done", cancelled: "Dropped" },
     order: "Order", smart: "Smart", byDate: "By date",
-    answer: "Answer", allDone: "All done",
+    answer: "Answer", allDone: "All done", seeAbove: "Waiting for you, see above",
+    picture: (at: number, all: number, name: string) => `Picture ${at} of ${all} for ${name}`, pictureDeleted: "This picture was deleted.",
+    enlargePicture: (at: number, all: number, name: string) => `Picture ${at} of ${all}, enlarge: ${name}`,
     results: {
       merged: "It's in the app now", checked: "Done and checked", answered: "Your question was answered", finished: "Done, with no note of the result",
       dropped: "Dropped", closed_by_you: "You closed it", dropped_by_you: "You dropped it",
@@ -59,11 +65,13 @@ export const REQUEST_WORDS = words(
     },
     who: { Checker: "Checker", Builder: "Builder", Helper: "Helper" },
     act: { first: "Do first", later: "Put off", keep: "Keep", continue: "Continue", drop: "Drop", reopen: "Not right yet", accept: "Done" },
+    /** The two answers to a step that waits for him to try or check something. */
+    step: { done: "It's done", not: "Not yet", saidDone: "Marked done.", saidNot: "The team has it again." },
     actOn: (label: string, name: string) => `${label}: ${name}`, more: "More", moreFor: (name: string) => `More actions: ${name}`,
     tomorrow: "Tomorrow", nextWeek: "Next week", pickDate: "Pick a date", back: "Back", undo: "Undo",
     said: {
       first: "It goes first now.", later: (until: string) => `Put off until ${until}.`, keep: "Kept for later.",
-      continue: "The manager has been asked to go on.", drop: "Dropped.", accept: "Closed as done.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone: "Undone.",
+      continue: "The manager has been asked to go on.", drop: "Dropped.", accept: "Closed as done.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone:"Undone.",
       allDone: (n: number) => `Closed ${fmtInt(n)} as done.`, notClosed: (n: number) => `${fmtInt(n)} could not be closed.`,
       finishing: (n: number) => (n === 1 ? "1 helper is still finishing." : `${fmtInt(n)} helpers are still finishing.`),
       renamed: "Renamed.",    },
@@ -94,7 +102,7 @@ export const REQUEST_WORDS = words(
       working: "Bekerja", waiting: "Menunggu Anda", done: "Selesai", stuck: "Macet", paused: "Dijeda", next: "Berikutnya",
       received: "Diterima", checking: "Perlu diperiksa", cancelled: "Dihentikan", later: "Ditunda", kept: "Disimpan dulu",
     },
-    checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang",
+    checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang", beingChecked: "Sedang diperiksa",
     resultLine: (what) => `Hasil: ${what}`,
     span: (n, unit) => `${fmtInt(n)} ${unit === "d" ? "hari" : unit === "h" ? "jam" : "mnt"}`,
     stillFor: (span) => `Diam ${span}`, took: (span) => `dalam ${span}`, tookLabel: (span) => `Selesai dalam ${span}`,
@@ -105,12 +113,17 @@ export const REQUEST_WORDS = words(
       working: (who, step) => (who && step ? `${who} mengerjakan: ${step}` : "Sedang dikerjakan"),
       still: (last) => (last ? `Belum ada yang mengerjakan. Terakhir: ${last}` : "Belum ada yang mengerjakan"),
       checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
+      reviewing: "Selesai, sedang diperiksa manager",
       turn: "Menunggu giliran", paused: "Dijeda",
     },
-    sections: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
+    addedTo: (added, asked) => `Anda tambahkan ${added} · diminta ${asked}`, addedAt: (date) => `Anda tambahkan ${date}`,
+    newRequests: (n) => `${fmtInt(n)} permintaan baru`,
+    sections: { newest: "Terbaru", needs: "Perlu Anda",lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
     pick: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Berjalan", check: "Perlu dicek", next: "Berikutnya", held: "Ditunda", done: "Selesai", cancelled: "Dihentikan" },
     order: "Urutan", smart: "Smart", byDate: "Per tanggal",
-    answer: "Jawab", allDone: "Beres semua",
+    answer: "Jawab", allDone: "Beres semua", seeAbove: "Menunggu Anda, lihat di atas",
+    picture: (at, all, name) => `Gambar ${fmtInt(at)} dari ${fmtInt(all)} untuk ${name}`, pictureDeleted: "Gambar ini sudah dihapus.",
+    enlargePicture: (at, all, name) => `Gambar ${fmtInt(at)} dari ${fmtInt(all)}, perbesar: ${name}`,
     results: {
       merged: "Sudah masuk ke aplikasi", checked: "Selesai, sudah diperiksa", answered: "Pertanyaan Anda sudah dijawab", finished: "Selesai, tanpa catatan hasil",
       dropped: "Dihentikan", closed_by_you: "Anda menutupnya", dropped_by_you: "Anda menghentikannya",
@@ -124,11 +137,12 @@ export const REQUEST_WORDS = words(
     },
     who: { Checker: "Pemeriksa", Builder: "Pembangun", Helper: "Helper" },
     act: { first: "Dahulukan", later: "Tunda", keep: "Simpan dulu", continue: "Lanjutkan", drop: "Hentikan", reopen: "Belum beres", accept: "Beres" },
+    step: { done: "Sudah beres", not: "Belum beres", saidDone: "Ditandai sudah beres.", saidNot: "Tim mengerjakannya lagi." },
     actOn: (label, name) => `${label}: ${name}`, more: "Lainnya", moreFor: (name) => `Tindakan lain: ${name}`,
     tomorrow: "Besok", nextWeek: "Minggu depan", pickDate: "Pilih tanggal", back: "Kembali", undo: "Batalkan",
     said: {
       first: "Sekarang dikerjakan lebih dulu.", later: (until) => `Ditunda sampai ${until}.`, keep: "Disimpan dulu.",
-      continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", accept: "Ditutup sebagai selesai.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone: "Sudah dibatalkan.",
+      continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", accept: "Ditutup sebagai selesai.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone:"Sudah dibatalkan.",
       allDone: (n) => `${fmtInt(n)} ditutup sebagai selesai.`, notClosed: (n) => `${fmtInt(n)} tidak bisa ditutup.`,
       finishing: (n) => `${fmtInt(n)} agent masih menyelesaikan pekerjaannya.`,
       renamed: "Judul diganti.",    },
@@ -143,6 +157,9 @@ export const REQUEST_WORDS = words(
     until: (date) => `sampai ${date}`, why: (why) => `Alasan: ${why}`, decisions: "Keputusan",
   },
 );
+
+/** The state filter's chips, one per state with its count ("All" has none). */
+export const requestChips = (counts: Record<RequestFilter, number>) => FILTERS.map((f) => ({ value: f, label: REQUEST_WORDS().filters[f], count: f === "all" ? undefined : counts[f] }));
 
 /** "2 Jan" in the page's language. No year: a request is put off a year at most. */
 export const dateText = (ms: number): string => new Date(ms).toLocaleDateString(REQUEST_WORDS().locale, { day: "numeric", month: "short" });
@@ -162,8 +179,9 @@ export const REQUEST_TONE: Record<RequestState, ToneKey> = {
   paused: "neutral", next: "neutral", received: "neutral", cancelled: "neutral", later: "neutral", kept: "neutral",
 };
 
-export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked">): string => {
+export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked"> & Partial<Pick<RequestRow, "status">>): string => {
   const t = REQUEST_WORDS();
+  if (atManager(r)) return t.beingChecked;
   if (r.state !== "done") return t.state[r.state];
   return r.unverified ? t.unchecked : r.checked ? t.checked : t.state.done;
 };
@@ -201,11 +219,27 @@ export const fullDate = (ms: number): string => new Date(ms).toLocaleString(REQU
 export function askedText(at: number, now: number, say?: Pick<ReturnType<typeof REQUEST_WORDS>, "askedAgo" | "askedYesterday" | "askedOn">): string {
   const t = { ...REQUEST_WORDS(), ...say };
   if (now - at < DAY_MS) return t.askedAgo(spanText(now - at));
-  // Calendar days in his time zone: noon to noon is not thrown off by the hour.
-  const noon = (ms: number) => Date.parse(`${dayOf(ms)}T12:00:00Z`);
-  const days = Math.round((noon(now) - noon(at)) / DAY_MS);
-  if (days === 1) return t.askedYesterday(new Date(at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" }));
+  const days = daysAgo(at, now);
+  if (days === 1) return t.askedYesterday(clockText(at));
   return t.askedOn(dateText(at), t.span(days, "d"));
+}
+
+/** Calendar days in his time zone: noon to noon is not thrown off by the hour. */
+function daysAgo(at: number, now: number): number {
+  const noon = (ms: number) => Date.parse(`${dayOf(ms)}T12:00:00Z`);
+  return Math.round((noon(now) - noon(at)) / DAY_MS);
+}
+
+const clockText = (at: number): string => new Date(at).toLocaleTimeString(REQUEST_WORDS().locale, { hour: "2-digit", minute: "2-digit" });
+
+/** A request he wrote about again: "You added to it 11:51 · asked 24 Dec". Today a clock time, yesterday with its word, else a date. */
+export function addedText(askedAt: number, saidAt: number, now: number): string {
+  const t = REQUEST_WORDS();
+  const when = (at: number) => {
+    const days = daysAgo(at, now);
+    return days === 0 ? clockText(at) : days === 1 ? `${t.yesterday.toLowerCase()} ${clockText(at)}` : dateText(at);
+  };
+  return t.addedTo(when(saidAt), when(askedAt));
 }
 
 /** The one sentence of a row: what is happening or whose move it is. */
@@ -226,6 +260,7 @@ export function sentenceText(row: RequestRow, kind: Sentence): string {
     }
     case "still": return say.still(row.last && fresh(row.last.say?.what ?? row.last.text) ? sayText(row.last, true) : null);
     case "checking": return say.checking(row.unverified);
+    case "reviewing": return say.reviewing;
     case "turn": return say.turn;
     case "paused": return say.paused;
     case "later": return by(row.decision?.until ? t.untilWord(dateText(row.decision.until)) : t.state.later);
@@ -244,6 +279,8 @@ export function sayText(e: Pick<JourneyEvent, "text" | "say">, onOpenRequest = f
   const what = e.say?.what;
   if (what === undefined) return e.text;
   const key = e.say!.key;
+  // An empty `what` names the event only: the title stands above it already.
+  if (what === "" && key !== "approval") return sayText({ ...e, say: { ...e.say!, what: "\0" } }, onOpenRequest).replace(/:\s*\0$/, "");
   if (key === "done" && onOpenRequest) return say.stepDone(what);
   if (key === "done" || key === "checking" || key === "bounced" || key === "stuck") return say[key](what);
   if (key === "started") {

@@ -1,6 +1,7 @@
 import type { PluginsView } from "../../server/claude.types.ts";
 import { TAP } from "@/components/claude.ui.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Select } from "@/components/ui/select.tsx";
 import { PLUGIN_SAY } from "@/lib/claude.extras.words.ts";
 
 /** Known marketplaces, each with "Update marketplace" (runs `claude plugin marketplace update`). Hook-free. */
@@ -12,7 +13,7 @@ export function MarketplaceList({ marketplaces, readOnly, locked, pending, onUpd
   return (
     <section className="flex flex-col gap-2" aria-label={t.marketplaces}>
       <h3 className="text-sm font-medium">{t.marketplaces}</h3>
-      <ul className="divide-y rounded-md border">
+      <ul className="flex flex-col gap-1 rounded-md bg-foreground/[0.04]">
         {marketplaces.map((m) => (
           <li key={m.name} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
             <span className="font-mono text-xs break-all">{m.name}</span>
@@ -28,7 +29,6 @@ export function MarketplaceList({ marketplaces, readOnly, locked, pending, onUpd
   );
 }
 
-const SELECT = "h-11 rounded-md border border-input bg-background px-2 text-sm outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-8";
 type Available = PluginsView["available"][number];
 
 /** One installable plugin: name, version, description, and (for writers) a scope select with Install. */
@@ -39,7 +39,7 @@ function AvailableRow({ a, readOnly, locked, pending, onInstall }: { a: Availabl
       <div className="min-w-0"><div className="font-mono text-xs break-all">{a.id}{a.version && <span className="ml-1.5 text-fg-subtle">{a.version}</span>}</div>{a.description && <p className="text-xs text-muted-foreground">{a.description}</p>}</div>
       {!readOnly && (
         <form className="flex items-center gap-1.5" onSubmit={(e) => { e.preventDefault(); onInstall(a.id, String(new FormData(e.currentTarget).get("scope"))); }}>
-          <select name="scope" aria-label={t.scopeFor(a.id)} defaultValue="user" className={SELECT}><option value="user">{t.user}</option><option value="project">{t.project}</option><option value="local">{t.local}</option></select>
+          <Select name="scope" label={t.scopeFor(a.id)} defaultValue="user"><option value="user">{t.user}</option><option value="project">{t.project}</option><option value="local">{t.local}</option></Select>
           <Button type="submit" size="xs" disabled={locked} className={TAP}>{pending === `install:${a.id}` ? t.installing : t.install}</Button>
         </form>
       )}
@@ -55,14 +55,14 @@ export function BrowseMarketplaces({ available, marketplaces, readOnly, locked, 
   const groups = [...Map.groupBy(available, (a) => a.marketplace)];
   const t = PLUGIN_SAY();
   return (
-    <details className="rounded-md border p-3">
+    <details className="rounded-md bg-foreground/[0.04] p-3">
       <summary className="flex min-h-11 cursor-pointer items-center text-sm font-medium md:min-h-0">{t.browse}</summary>
       <div className="mt-3 flex flex-col gap-4">
         {!available.length && <p className="text-sm text-muted-foreground">{t.noneAvailable}</p>}
         {groups.map(([market, items]) => (
           <section key={market} className="flex flex-col gap-1" aria-label={t.pluginsFrom(market)}>
             <h4 className="text-xs font-medium text-muted-foreground">{market}</h4>
-            <ul className="divide-y rounded-md border">{items.map((a) => <AvailableRow key={a.id} a={a} readOnly={readOnly} locked={locked} pending={pending} onInstall={onInstall} />)}</ul>
+            <ul className="flex flex-col gap-1 rounded-md bg-foreground/[0.04]">{items.map((a) => <AvailableRow key={a.id} a={a} readOnly={readOnly} locked={locked} pending={pending} onInstall={onInstall} />)}</ul>
           </section>
         ))}
         <MarketplaceList marketplaces={marketplaces} readOnly={readOnly} locked={locked} pending={pending} onUpdate={onUpdate} />

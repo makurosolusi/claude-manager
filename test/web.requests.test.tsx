@@ -55,16 +55,16 @@ describe("what it says", () => {
 
 describe("the store", () => {
   const page = (): RequestsPage => ({ days: [day(today, [row("T:1")]), day(ago(1), [row("T:2", { askedAt: NOW - DAY })]), day(ago(3), [row("T:3", { askedAt: NOW - 3 * DAY, state: "done" })])], next: "100" });
-  test("today and the newest earlier day open; a refresh keeps what he opened, folded and loaded", () => {
+  test("today and the newest earlier day open; a refresh keeps what he opened, folded, loaded and typed", () => {
     takePage("/p", page(), today);
     expect(requestsState("/p").opened).toEqual({ [today]: true, [ago(1)]: true, [ago(3)]: false });
-    patchRequests("/p", { opened: { ...requestsState("/p").opened, [today]: false }, openRow: `${ago(1)}:T:2` });
+    patchRequests("/p", { opened: { ...requestsState("/p").opened, [today]: false }, drafts: { "T:2": "the footer" } });
     takeOlder("/p", { days: [day(ago(9), [row("T:9", { askedAt: NOW - 9 * DAY })])], next: "50" }, today);
     takePage("/p", page(), today);
     const s = requestsState("/p");
     expect(s.days.map((d) => d.day)).toEqual([today, ago(1), ago(3), ago(9)]);
     expect(s.opened).toEqual({ [today]: false, [ago(1)]: true, [ago(3)]: false, [ago(9)]: false });
-    expect([s.openRow, s.next]).toEqual([`${ago(1)}:T:2`, "50"]);
+    expect([s.drafts, s.next]).toEqual([{ "T:2": "the footer" }, "50"]);
   });
   test("still open from earlier days counts each request once", () => {
     takePage("/p", { ...page(), openEarlier: [row("T:2", { askedAt: NOW - DAY }), row("T:7", { askedAt: NOW - 30 * DAY })] }, today);
@@ -96,13 +96,6 @@ describe("the list", () => {
     expect(text(out)).toContain("Please look Waiting its turn Asked 1 min ago");
     expect(out).not.toContain("Ask about");
     expect(out.match(/aria-expanded/g)).toHaveLength(1); // the day header only
-  });
-  test("an open row shows loading right under it, never nothing", () => {
-    takePage("/p", { days: [day(today, [row("T:1"), row("T:2")])], next: null }, today);
-    patchRequests("/p", { openRow: `${today}:T:1` });
-    const seen = text(view());
-    expect(seen.indexOf("Loading…")).toBeGreaterThan(seen.indexOf("Request 1"));
-    expect(seen.indexOf("Loading…")).toBeLessThan(seen.indexOf("Request 2"));
   });
   test("empty says what will appear, only after a read that worked", async () => {
     expect(text(view())).toBe("Loading…");

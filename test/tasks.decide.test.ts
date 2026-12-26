@@ -175,6 +175,14 @@ describe("tasks.decide", () => {
     expect(s.notes[0]).toContain("button is missing");
   });
 
+  test("a long reason for not right yet reaches the manager whole", () => {
+    const s = setup();
+    const id = s.add("almost", "done");
+    const why = "the button on the second page is missing ".repeat(8).trim();
+    expect(s.decide(id, "reopen", { why }).task.status).toBe("todo");
+    expect(s.notes[0]).toContain(why);
+  });
+
   test("a move by something else voids the hold for good", () => {
     const s = setup();
     const id = s.add("older binary");

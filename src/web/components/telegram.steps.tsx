@@ -111,7 +111,7 @@ export function TokenStep({ disabled, onSaved, onBack }: { disabled: boolean; on
 export function LeakWarning() {
   const t = SAY();
   return (
-    <div role="alert" className="rounded-md border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
+    <div role="alert" className="rounded-md bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
       {t.leaked} <Code>/revoke</Code>{t.leakedRest}
     </div>
   );

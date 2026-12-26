@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { fmtBytes } from "@/components/chat.images.tsx";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
+import { PathCaption } from "@/components/chat.path.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fetchServed, type FileInfo } from "@/lib/chat.paths.lookup.ts";
@@ -34,7 +35,7 @@ const TALL_RATIO = 1.3;
 type Loaded = { kind: "url"; url: string; blob: Blob } | { kind: "text"; text: string; cut: boolean } | { kind: "error"; why: string } | null;
 
 /** True once the element has scrolled near the screen (or at once where there is no IntersectionObserver). */
-function useNearScreen<T extends Element>(): [React.RefObject<T | null>, boolean] {
+export function useNearScreen<T extends Element>(): [React.RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
   const [near, setNear] = useState(typeof IntersectionObserver === "undefined");
   useEffect(() => {
@@ -68,8 +69,15 @@ function useLoaded(info: FileInfo, enabled: boolean): Loaded {
 const name = (info: FileInfo) => info.real.split(/[\\/]/).pop() ?? info.real;
 const NOTE = "px-3 py-6 text-center text-xs text-muted-foreground";
 
-/** One height for a picture's box, loading or loaded, so nothing below it jumps. */
-const PICTURE_H = "h-64";
+/** One height for a picture's box, loading or loaded, so nothing below it jumps; a shared row sets it lower. */
+export const PICTURE_H ="h-[var(--picture-h,16rem)]";
+
+/** Several pictures: one above the other on a phone, else one row to compare at a glance: two columns, three where the
+ * row has room. The row's room decides (a narrow panel on a wide window), so its width is set, not taken from its
+ * content. One picture stays as it is. */
+export const pictureRoom = (count: number) => (count < 2 ? "contents" : "@container w-xl max-w-full");
+export const pictureRow =(count: number) => count < 2 ? "contents"
+  : cn("grid grid-cols-1 gap-2 [--picture-h:13rem] sm:grid-cols-2 sm:[--picture-h:7.5rem] sm:@md:[--picture-h:11rem]", count > 2 && "sm:@md:grid-cols-3");
 
 /** The picture in its box: whole and never stretched, except a tall one, which shows its top across the card. */
 function Picture({ url, name, onOpen }: { url: string; name: string; onOpen?: () => void }) {
@@ -102,8 +110,10 @@ function Body({ info, loaded, onOpen }: { info: FileInfo; loaded: Loaded; onOpen
 }
 
 /** One file's preview: a card that loads when it scrolls near (pdf in a viewer, audio and video with controls, text as its first lines, images). */
-export function PathPreview({ info, load = false, onPicture, onOpen }: {
+export function PathPreview({ info, load = false, onPicture, onOpen, plainName = false }: {
   info: FileInfo;
+  /** The name is text only (the card is already inside the path's own popover). */
+  plainName?: boolean;
   /** Load now, near the screen or not (the viewer wants it). */
   load?: boolean;
   /** A picture's bytes, once loaded. */
@@ -115,9 +125,9 @@ export function PathPreview({ info, load = false, onPicture, onOpen }: {
   const loaded = useLoaded(info, near || load);
   useEffect(() => { if (info.preview === "image" && loaded?.kind === "url") onPicture?.(info.real, loaded.blob); }, [loaded]);
   return (
-    <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md border bg-muted/30 whitespace-normal sm:max-w-xl">
+    <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md bg-foreground/[0.04] whitespace-normal sm:max-w-xl">
       <figcaption className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-        <span className="truncate font-mono" title={info.real}>{name(info)}</span><span className="shrink-0">{fmtBytes(info.size)}</span>
+        {plainName ? <span className="truncate font-mono" title={info.real}>{name(info)}</span> : <PathCaption info={info} onOpen={onOpen} />}<span className="shrink-0">{fmtBytes(info.size)}</span>
       </figcaption>
       <Body info={info} loaded={loaded} onOpen={onOpen} />
     </figure>
@@ -133,9 +143,12 @@ export function PathPreviews({ infos }: { infos: readonly FileInfo[] }) {
   const files = infos.map((i) => i.real).join("\n");
   const pictures = useMemo(() => infos.flatMap((i) => { const blob = blobs.get(i.real); return blob ? [{ key: i.real, blob, label: name(i), size: i.size }] : []; }), [files, blobs]);
   if (!infos.length) return null;
+  const images = infos.filter((i) => i.preview === "image");
+  const card = (i: FileInfo) => <PathPreview key={i.real} info={i} load={open !== null && i.preview === "image"} onPicture={keep} onOpen={i.preview === "image" ? () => setOpen(i.real) : undefined} />;
   return (
     <div className="mt-2 flex flex-col gap-2">
-      {infos.map((i) => <PathPreview key={i.real} info={i} load={open !== null && i.preview === "image"} onPicture={keep} onOpen={i.preview === "image" ? () => setOpen(i.real) : undefined} />)}
+      {/* All pictures sit where the first one is; the wrapper is there for one too, so a second never remounts it. */}
+      {infos.map((i) => i.preview !== "image" ? card(i) : i === images[0] ? <div key="pictures" className={pictureRoom(images.length)}><div className={pictureRow(images.length)}>{images.map(card)}</div></div> : null)}
       {open !== null && <BlobLightbox pictures={pictures} start={open} onClose={() => setOpen(null)} />}
     </div>
   );

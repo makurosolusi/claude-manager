@@ -22,12 +22,12 @@ const SAY = words(
   {
     reread: (why: string) => `Could not read the note again: ${why}`, loading: "Loading the note", quoted: "Quoted in the chat box", noChat: "Open a chat to send it to",
     note: (title: string) => `Note: ${title}`, pinned: "Pinned", pin: "Pin", send: "Send to chat", shortened: (max: number) => `Note shortened to ${max} characters for the chat.`,
-    fresh: "A new note. It is stored from the first letter.",
+    fresh: "A new note. It is stored from the first letter.", tryAgain: "Try again",
   },
   {
     reread: (why) => `Catatan tidak bisa dibaca lagi: ${why}`, loading: "Memuat catatan", quoted: "Sudah dikutip di kotak pesan", noChat: "Buka chat untuk mengirim catatan ini",
     note: (title) => `Catatan: ${title}`, pinned: "Disematkan", pin: "Sematkan", send: "Kirim ke chat", shortened: (max) => `Catatan dipendekkan menjadi ${fmtInt(max)} karakter untuk chat.`,
-    fresh: "Catatan baru. Disimpan sejak huruf pertama.",
+    fresh: "Catatan baru. Disimpan sejak huruf pertama.", tryAgain: "Coba lagi",
   },
 );
 
@@ -58,8 +58,15 @@ export function FloatNote({ id, draft, at, onTitle }: Props) {
   const loaded = !!note;
   // The panel header shows this note's title once it has loaded, and follows edits to it.
   useEffect(() => { onTitle(loaded ? open.title : null); }, [loaded, open.title, onTitle]);
-  if (open.loadError) return <p role="alert" className="p-3 text-sm text-tone-danger-fg">{open.loadError}</p>;
   const t = SAY();
+  if (open.loadError) {
+    return (
+      <div role="alert" className="flex flex-col items-start gap-2 p-3 text-sm text-tone-danger-fg">
+        <p>{open.loadError}</p>
+        {!open.loadGone && open.retry && <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={open.retry}>{t.tryAgain}</Button>}
+      </div>
+    );
+  }
   if (!note) return <div className="flex flex-col gap-3 p-3"><Skeleton label={t.loading} className="h-8" /><Skeleton label={t.loading} className="h-40" /></div>;
   const send = () => {
     const { text, truncated } = quoteForChat(open.title, open.body);
@@ -71,7 +78,7 @@ export function FloatNote({ id, draft, at, onTitle }: Props) {
     // The padding is inside the scroll box: a sticky row stops at the padding of the box it scrolls in, and text would show above it.
     <div className="min-h-0 flex-1 overflow-y-auto"><article aria-label={t.note(open.title)} className="flex min-w-0 flex-col gap-2 p-3">
       <div className="flex flex-wrap items-center gap-1.5">
-        <Button size="sm" variant="outline" disabled={readOnly || !note.id} aria-pressed={note.pinned} onClick={() => open.edit({ pinned: !note.pinned })}><Pin aria-hidden className={note.pinned ? "fill-current" : ""} />{note.pinned ? t.pinned : t.pin}</Button>
+        <Button size="sm" variant="outline" disabled={readOnly || open.unread || !note.id} aria-pressed={note.pinned} onClick={() => open.edit({ pinned: !note.pinned })}><Pin aria-hidden className={note.pinned ? "fill-current" : ""} />{note.pinned ? t.pinned : t.pin}</Button>
         <Button size="sm" variant="outline" onClick={send}><Quote aria-hidden />{t.send}</Button>
         <p role="status" aria-live="polite" className="ml-auto text-meta text-muted-foreground">{said}</p>
       </div>

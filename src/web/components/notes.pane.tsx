@@ -2,7 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft, Mic, Plus, X } from "lucide-react";
 import { decisionsOf } from "../../notes/notes.parse.ts";
 import { NoteActions } from "@/components/notes.actions.tsx";
-import { NoteAuthorLine } from "@/components/notes.author.tsx";
+import { editedByOther, NoteAuthorLine } from "@/components/notes.author.tsx";
+import { useNow } from "@/lib/now.ts";
+import { stampOf, stampText } from "@/lib/stamp.ts";
 import { NoteBody, NoteTitle } from "@/components/notes.body.tsx";
 import { NoteConflictBanner } from "@/components/notes.conflict.tsx";
 import { NoteDecisions } from "@/components/notes.decisions.tsx";
@@ -34,12 +36,12 @@ interface Props {
 const SAY = words(
   {
     today: "Today", yesterday: "Yesterday", tags: "Tags", remove: (tag: string) => `Remove #${tag}`, tag: "Tag", placeholder: "work, ideas", addTags: "Add tags",
-    notRead: (why: string) => `Could not read the note again: ${why}`, loading: "Loading the note", copied: "Link copied.", notCopied: (why: string) => `Could not copy the link: ${why}`,
+    notRead: (why: string) => `Could not read the note again: ${why}`, loading: "Loading the note", tryAgain: "Try again", copied: "Link copied.", notCopied: (why: string) => `Could not copy the link: ${why}`,
     note: (title: string) => `Note: ${title}`, all: "All notes",
   },
   {
     today: "Hari ini", yesterday: "Kemarin", tags: "Tag", remove: (tag) => `Buang #${tag}`, tag: "Tag", placeholder: "kerja, ide", addTags: "Tambah tag",
-    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", copied: "Link disalin.", notCopied: (why) => `Link tidak bisa disalin: ${why}`,
+    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", tryAgain: "Coba lagi", copied: "Link disalin.", notCopied: (why) => `Link tidak bisa disalin: ${why}`,
     note: (title) => `Catatan: ${title}`, all: "Semua catatan",
   },
 );
@@ -87,6 +89,7 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
   const [problem, setProblem] = useState<string | null>(null);
   const [said, setSaid] = useState<string | null>(null);
   const [asking, setAsking] = useState(false);
+  const now = useNow();
   // Privacy mode serves the note masked: read-only while it is on (unknown counts as on), and read again when it flips so a masked text is never what gets saved.
   const privacy = usePrivacy();
   const readOnly = privacy !== false;
@@ -96,10 +99,17 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(null), SAID_MS); return () => clearTimeout(t); }, [said]);
   const hasRecording = !!note?.recording;
   const rec = useRecording(hasRecording && !readOnly ? note.id : null, open); // privacy mode also takes away what was already read, and stops the player
-  if (open.loadError) return <p role="alert" className="text-sm text-tone-danger-fg">{open.loadError}</p>;
   const t = SAY();
+  if (open.loadError) {
+    return (
+      <div role="alert" className="flex flex-col items-start gap-2 text-sm text-tone-danger-fg">
+        <p>{open.loadError}</p>
+        {!open.loadGone && open.retry && <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={open.retry}>{t.tryAgain}</Button>}
+      </div>
+    );
+  }
   if (!note) return open.loading ? <div className="flex flex-col gap-3"><Skeleton label={t.loading} className="h-9" /><Skeleton label={t.loading} className="h-64" /></div> : null;
-  const canAct = open.save !== "conflict"; // an action saves the pending edits first; it cannot while a conflict waits for a choice
+  const canAct = open.save !== "conflict" && !open.unread; // an action saves the pending edits first; it cannot while a conflict waits for a choice, or on an old copy
   const copyLink = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}${hashHref("/notes", { id: note.id })}`).then(() => setSaid(SAY().copied), (e: unknown) => setProblem(SAY().notCopied(whyFailed(e))));
   const items = actionItems(open.body), decisions = decisionsOf(open.body);
   const seconds = rec.detail?.seconds ?? note.recording?.seconds ?? 0;
@@ -111,16 +121,17 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
           <Button size="sm" variant="ghost" className="-ml-2 md:hidden" onClick={onBack}><ArrowLeft aria-hidden />{t.all}</Button>
           <NoteTitle open={open} readOnly={readOnly} className="text-2xl leading-8 tracking-tight max-md:order-last max-md:text-title md:flex-1" />
           <div className="ml-auto flex-none">
-            <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
+            <NoteActions pinned={note.pinned} historyOpen={history} busy={actions.busy || !!open.unread} onPin={() => void actions.pin()} onHistory={() => setHistory((v) => !v)}
               onSummarise={() => void actions.summarise()} rewrite={hasRecording ? { disabled: readOnly || !canAct || !canRewrite(rec.detail), onClick: () => void actions.rewriteSummary().then(rec.refresh) } : undefined}
               onCopyLink={() => void copyLink()} onPromote={(k) => void actions.promote(k)} deleteAudio={hasAudio(rec.detail) ? { disabled: readOnly || rec.busy, onClick: () => setAsking(true) } : undefined} onTrash={() => void actions.trash()} />
           </div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1.5 text-meta text-muted-foreground">
-          <time dateTime={note.updated} title={timesTitle(note)}>{dayAndTime(note.updated, Date.now())}</time>
+          {/* "Edited by …" beside it already says how long ago. */}
+          <time dateTime={note.updated} title={timesTitle(note)}>{stampText({ when: dayAndTime(note.updated, now), age: editedByOther(note) ? null : stampOf(note.updated, now)?.age ?? null })}</time>
           {hasRecording && seconds > 0 && <span className="inline-flex items-center gap-1 tabular-nums"><Mic aria-hidden className="size-3" />{lengthText(seconds)}</span>}
           <NoteAuthorLine note={note} now={Date.now()} />
-          <NoteTags key={note.id} tags={note.tags} readOnly={readOnly} onChange={(tags) => open.edit({ tags })} />
+          <fieldset disabled={open.unread} className="contents"><NoteTags key={note.id} tags={note.tags} readOnly={readOnly} onChange={(tags) => open.edit({ tags })} /></fieldset>
           <span role="status" className="text-foreground">{said}</span>
         </div>
       </header>

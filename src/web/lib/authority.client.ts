@@ -3,6 +3,7 @@ import type { Overlay } from "../../policy/policy.overlays.ts";
 import { CAPABILITIES, GUARDED_CAPS } from "../../policy/policy.presets.ts";
 import { words } from "../../lang/lang.ts";
 import { call } from "./managers.client.ts";
+import { managerName, type ManagerLabel } from "./plain.names.ts";
 import { sendJson } from "./api.write.ts";
 
 export const AUTHORITY_PATH = "/api/authority";
@@ -49,21 +50,21 @@ export const toggleCap = (caps: readonly Capability[], cap: Capability, on: bool
 
 const SAY = words(
   {
-    you: "You", sleep: "Sleep mode", manager: (id: string) => `Manager ${id}`, expired: "expired",
+    you: "You", sleep: "Sleep mode", expired: "expired",
     days: (d: number, h: number) => `${d}d ${h}h`, hours: (h: number, m: number) => `${h}h ${m}m`, mins: (m: number) => `${m}m`,
     today: (granted: number, used: number) =>
       `Managers granted ${granted} ${granted === 1 ? "time" : "times"} · ${used} ${used === 1 ? "use" : "uses"} today`,
   },
   {
-    you: "Anda", sleep: "Mode tidur", manager: (id) => `Manager ${id}`, expired: "sudah berakhir",
+    you: "Anda", sleep: "Mode tidur", expired: "sudah berakhir",
     days: (d, h) => `${d} hari ${h} jam`, hours: (h, m) => `${h} jam ${m} mnt`, mins: (m) => `${m} mnt`,
     today: (granted, used) => `Hari ini manager memberi izin ${granted} kali · dipakai ${used} kali`,
   },
 );
 
-/** "You", "Sleep mode" or "Manager 1a2b3c4d". */
-export const byLabel = (by: string): string =>
-  by === "owner" ? SAY().you : by === "sleep" ? SAY().sleep : by.startsWith("manager:") ? SAY().manager(by.slice(8, 16)) : by;
+/** "You", "Sleep mode" or the manager's name. */
+export const byLabel = (by: string, manager: ManagerLabel = managerName): string =>
+  by === "owner" ? SAY().you : by === "sleep" ? SAY().sleep : by.startsWith("manager:") ? manager(by.slice("manager:".length)) : by;
 
 const DAY_MS = 86_400_000;
 /** Local 24 h "HH:MM" of an ISO time, with the date ("2 Jan 15:00") when it is more than a day away. */

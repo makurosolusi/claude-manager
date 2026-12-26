@@ -1,4 +1,4 @@
-import { RefreshCw } from "lucide-react";
+import { Cpu, RefreshCw } from "lucide-react";
 import { useState } from "react";
 import type { AgentsResponse } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
@@ -58,14 +58,14 @@ export function ModelsSection({ write }: { write: boolean }) {
 
   return (
     <>
-      <PageHeader title={s.label} description={s.description} />
+      <PageHeader icon={Cpu} title={s.label} description={s.description} />
       {notice && (
         <NoticeBar tone={notice.tone} onClose={() => setNotice(null)}>
           {notice.text}{notice.live && <span className="mt-0.5 block text-xs opacity-80">{TIER_LIVE_NOTE}</span>}
         </NoticeBar>
       )}
       <div id="setting-models" className={`flex flex-col gap-4 ${ANCHOR}`}>
-        <div data-spot="models-check" className={`flex flex-wrap items-center gap-2 rounded-lg border px-4 py-2 ${ANCHOR}`}>
+        <div data-spot="models-check" className={`flex flex-wrap items-center gap-2 rounded-lg bg-card px-4 py-2 ${ANCHOR}`}>
           <p role="status" className="min-w-0 flex-1 text-sm text-muted-foreground">
             {tiers.data ? catalogLine(catalog, Date.now(), fmtRelative) : tiers.error ? SAY().failed(tiers.error.message) : SAY().loading}
           </p>

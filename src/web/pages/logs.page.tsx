@@ -1,17 +1,17 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { ActivityAll } from "@/components/activity.all.tsx";
-import { AnswersLog } from "@/components/answers.log.tsx";
+import { useLastLooked } from "@/components/activity.seen.ts";
+import { VerdictLine } from "@/components/verdict.line.tsx";
+import type { Verdict } from "@/lib/activity.verdict.ts";
 import { FilterChips } from "@/components/filter.chips.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
-import { ReminderHistoryList } from "@/components/reminder.history.tsx";
 import { PolicyDecisions } from "@/components/policy.decisions.tsx";
 import { WhatHappened } from "@/components/protection.notices.tsx";
 import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { rangeParam, type Range } from "@/lib/range.ts";
-import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
 export const LOGS_PATH = "/logs";
 const SOURCES = ["all", "work", "notices", "decisions", "answers", "reminders"] as const;
@@ -73,25 +73,22 @@ export function LogSources({ source, range }: { source: LogSource; range: Range 
   );
 }
 
-function Answers({ tick }: { tick: number }) {
-  const inbox = useInbox();
-  const names = useDeviceNames();
-  return <div className="rounded-lg border bg-card p-4"><AnswersLog requests={inbox.requests} names={names} tick={tick} /></div>;
-}
-
 /** `#/logs`: the one place for records, with a switch for what happened, manager decisions and your answers. The only page that reads the notices count. */
 export function LogsPage(props: PageProps) {
   const source = logSource(props.params);
+  const since = useLastLooked(source === "all");
+  const [verdict, setVerdict] = useState<Verdict>();
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.logs} title={SAY().title} description={SAY().line[source]} />
+      <PageHeader icon={NAV_ICON.logs} title={SAY().title}
+        description={source === "all" && verdict ? <VerdictLine level={verdict.level} title={verdict.title} line="" /> : SAY().line[source]} />
       <LogSources source={source} range={props.range} />
-      {source === "all" && <ActivityAll tick={props.dataVersion} />}
+      {source === "all" && <ActivityAll tick={props.dataVersion} since={since} onVerdict={setVerdict} />}
       {source === "work" && <ActivityAll key="work" only="work" tick={props.dataVersion} />}
       {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} extra={{ source: "notices" }} seen />}
       {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
-      {source === "answers" && <Answers tick={props.dataVersion} />}
-      {source === "reminders" && <div className="rounded-lg border bg-card p-4"><ReminderHistoryList tick={props.dataVersion} /></div>}
+      {source === "answers" && <ActivityAll key="answers" only="answers" tick={props.dataVersion} />}
+      {source === "reminders" && <ActivityAll key="reminders" only="reminders" tick={props.dataVersion} />}
     </div>
   );
 }

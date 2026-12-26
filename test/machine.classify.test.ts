@@ -99,6 +99,10 @@ describe("classifyProcesses (macOS)", () => {
       800: "chrome-headless", 900: "bun-orphan", 910: "dashboard-leftover", 911: "dashboard", 950: "zombie",
     });
   });
+  test("a recorded dashboard detached under init is running, not a leftover", () => {
+    const rows = mac({ ...CTX, dashboards: [{ pid: 910, port: 5800 }] });
+    expect(rows.find((r) => r.pid === 910)).toMatchObject({ cls: "dashboard", killable: false, why: "a running dashboard on record; stop it where it was started" });
+  });
   test("a terminal manager with a tty is manager, not interactive", () => {
     expect(mac().find((r) => r.pid === 310)).toMatchObject({ cls: "manager", tty: true, managerId: B, killable: false });
   });

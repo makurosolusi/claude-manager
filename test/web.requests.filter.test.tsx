@@ -8,7 +8,7 @@ import { dayCounts } from "../src/web/components/requests.day.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { fateWord } from "../src/web/lib/message.fate.ts";
-import { chooseFilter, fillFilter, filterCounts, matches, shownRows } from "../src/web/lib/requests.filter.ts";
+import { chooseFilter, fillFilter, filterCounts, inFilter, matches, shownRows } from "../src/web/lib/requests.filter.ts";
 import { dayOf, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { stateWord } from "../src/web/lib/requests.words.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -71,7 +71,7 @@ function serveOlder(pages: (RequestsPage | "fail")[]): string[] {
 }
 
 const load = () => takePage("/p", {
-  days: [day(0, [row(1, "working"), row(2, "done"), row(3, "checking")]), day(1, [row(4, "next", 1), row(5, "kept", 1)])],
+  days: [day(0, [row(1, "working"), row(2, "done"), row(3, "checking", 0, { status: "review" })]), day(1, [row(4, "next", 1), row(5, "kept", 1)])],
   openEarlier: [row(5, "kept", 1), row(6, "waiting", 30), row(7, "paused", 30)],
   closed: { done: 40, cancelled: 0 }, next: null,
 }, today);
@@ -226,10 +226,22 @@ describe("older pages for done", () => {
 describe("needs checking, not being checked", () => {
   test("the words in both languages and in the day counts", () => {
     const fate = () => fateWord({ state: "checking", at: NOW }, NOW, false);
-    expect([stateWord(row(1, "checking")), fate()]).toEqual(["Needs checking", "Needs checking"]);
-    expect(dayCounts([row(1, "checking"), row(2, "working")])).toEqual(["2 requests", "1 running", "1 needs checking"]);
+    const review = (n: number) => row(n, "checking", 0, { status: "review" });
+    expect([stateWord(review(1)), fate()]).toEqual(["Needs checking", "Needs checking"]);
+    expect(dayCounts([review(1), row(2, "working")])).toEqual(["2 requests", "1 running", "1 needs checking"]);
     setCurrentLang("id");
-    expect([stateWord(row(1, "checking")), fate()]).toEqual(["Perlu diperiksa", "Perlu diperiksa"]);
-    expect(dayCounts([row(1, "checking")])).toEqual(["1 permintaan", "1 perlu diperiksa"]);
+    expect([stateWord(review(1)), fate()]).toEqual(["Perlu diperiksa", "Perlu diperiksa"]);
+    expect(dayCounts([review(1)])).toEqual(["1 permintaan", "1 perlu diperiksa"]);
+  });
+
+  test("not in review it is the manager's turn: working, never to check", () => {
+    const his = row(1, "checking", 0, { status: "review" });
+    const theirs = row(2, "checking");
+    expect(stateWord(theirs)).toBe("Being checked");
+    expect(dayCounts([theirs])).toEqual(["1 request", "1 running"]);
+    expect([matches(theirs, "checking"), matches(theirs, "working"), matches(his, "checking")]).toEqual([false, true, true]);
+    expect([inFilter(theirs, "check", NOW), inFilter(theirs, "running", NOW), inFilter(his, "check", NOW)]).toEqual([false, true, true]);
+    setCurrentLang("id");
+    expect(stateWord(theirs)).toBe("Sedang diperiksa");
   });
 });

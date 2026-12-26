@@ -5,6 +5,7 @@ export const PROC_REASONS = {
   detached: "Not started by claude-manager. If it's a scheduled job of yours, don't stop it.",
   dashboardLeftover: "a dashboard whose parent is gone",
   dashboard: "a dashboard started from a live terminal; stop it there",
+  dashboardRecorded: "a running dashboard on record; stop it where it was started",
   chromeInUse: "headless Chrome whose parent still runs or can't be seen; stop that instead",
   qaBrowser: "a QA browser with a temporary profile that a test or an agent left running",
   chromeLeft: "headless Chrome left by a test or an agent",

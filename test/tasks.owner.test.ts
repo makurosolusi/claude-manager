@@ -12,15 +12,98 @@ import { fakeReg } from "./tasks.fixture.ts";
 const dirs: string[] = [];
 afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })));
 
-function setup(now: () => number = () => 1000) {
+function setup(now: () => number = () => 1000, managers: Parameters<typeof fakeReg>[0] = []) {
   const d = mkdtempSync(join(tmpdir(), "tasks-owner-"));
   dirs.push(d);
-  const t = startTasks({ reg: fakeReg([]), log: () => undefined, budgetPaused: () => false, dbPath: join(d, "tasks.db"), now, everyMs: 3_600_000 });
+  const reg = fakeReg(managers);
+  const t = startTasks({ reg, log: () => undefined, budgetPaused: () => false, dbPath: join(d, "tasks.db"), now, everyMs: 3_600_000 });
   t.dispose();
   const call = <V extends keyof TasksVerbs>(v: V, a: TasksVerbs[V]["args"]) => (t.handlers[v] as (x: unknown, c: unknown) => TasksVerbs[V]["result"])(a, {});
-  return { db: t.db!, call };
+  return { db: t.db!, call, reg };
 }
 const by = "owner:loopback";
+
+const M1 = "11111111-aaaa-4000-8000-000000000001"; // test-only
+const M2 = "22222222-aaaa-4000-8000-000000000002"; // test-only
+const mgr = (id: string, key: string) => ({ id, cwd: "/tmp/proj", projectKey: key, brainKey: key, transcriptPath: null });
+
+/** A backlog task of /tmp/proj without a manager; M1 works in its project and M2 in another one. */
+function assignable() {
+  const s = setup(() => 1000, [mgr(M1, "-tmp-proj"), mgr(M2, "-tmp-other")]);
+  const { task } = s.call("tasks.create", { cwd: "/tmp/proj", title: "Fix invoice total", by });
+  s.call("tasks.status", { id: task.id, status: "backlog", from: "todo", by });
+  const give = (managerId: string | null, from: string | null, back?: "backlog") => s.call("tasks.assign", { id: task.id, managerId, from, by, back });
+  const stored = () => s.call("tasks.get", { id: task.id }).task;
+  return { ...s, id: task.id, give, stored };
+}
+
+test("giving a backlog task moves it to todo, writes history and wakes the manager once", () => {
+  const { db, reg, id, give } = assignable();
+  expect(give(M1, null)).toMatchObject({ task: { managerId: M1, status: "todo" }, was: { status: "backlog" } });
+  expect(reg.sent).toEqual([{ id: M1, text: expect.stringContaining("Fix invoice total") }]);
+  expect(reg.notes).toEqual([]);
+  expect(listHistory(db, id).items.find((h) => h.field === "managerId")).toMatchObject({ old: null, new: M1, by });
+});
+
+test("a second first give is a 409 and wakes nobody; the same manager is told again and the status stays", () => {
+  const { reg, call, id, give } = assignable();
+  give(M1, null);
+  expect(() => give(M1, null)).toThrow("given to someone else meanwhile");
+  expect(reg.sent).toHaveLength(1);
+  call("tasks.status", { id, status: "in_progress", from: "todo", by });
+  const again = give(M1, M1);
+  expect(again.task).toMatchObject({ status: "in_progress", managerId: M1 });
+  expect(again.was).toBeUndefined();
+  expect(reg.sent).toHaveLength(2);
+});
+
+test("an unknown manager, another project's manager and a closed task are refused and change nothing", () => {
+  const { reg, call, id, give, stored } = assignable();
+  expect(() => give("33333333-aaaa-4000-8000-000000000003", null)).toThrow("no manager");
+  expect(() => give(M2, null)).toThrow("another project");
+  expect(stored()).toMatchObject({ managerId: null, status: "backlog" });
+  call("tasks.status", { id, status: "cancelled", from: "backlog", by });
+  expect(() => give(M1, null)).toThrow("is closed");
+  expect(reg.sent).toEqual([]);
+});
+
+test("Undo takes the manager off and puts the task back in backlog, with a note and no wake", () => {
+  const { reg, give } = assignable();
+  const { was } = give(M1, null);
+  expect(give(null, M1, was!.status).task).toMatchObject({ managerId: null, status: "backlog" });
+  expect(reg.sent).toHaveLength(1);
+  expect(reg.notes).toEqual([{ id: M1, text: expect.stringContaining("back from you") }]);
+});
+
+test("taking back without `back` keeps the status; Undo after the work started is a 409", () => {
+  const { reg, call, id, give, stored } = assignable();
+  give(M1, null);
+  expect(give(null, M1).task).toMatchObject({ managerId: null, status: "todo" });
+  expect(reg.sent).toHaveLength(1);
+  give(M1, null);
+  call("tasks.status", { id, status: "in_progress", from: "todo", by });
+  expect(() => give(null, M1, "backlog")).toThrow("cannot go back to backlog");
+  expect(stored()).toMatchObject({ managerId: M1, status: "in_progress" });
+});
+
+test("moving a task to another manager tells the old one without a wake and wakes the new one; a gone one is skipped", () => {
+  const { reg, give } = assignable();
+  const M3 = "44444444-aaaa-4000-8000-000000000004"; // test-only
+  reg.managers.push(mgr(M3, "-tmp-proj"));
+  give(M1, null);
+  give(M3, M1);
+  expect(reg.notes).toEqual([{ id: M1, text: expect.stringContaining("back from you") }]);
+  expect(reg.sent.map((s) => s.id)).toEqual([M1, M3]);
+  reg.managers = reg.managers.filter((m) => m.id !== M3);
+  give(M1, M3);
+  expect(reg.notes).toHaveLength(1);
+  expect(reg.sent.map((s) => s.id)).toEqual([M1, M3, M1]);
+});
+
+test("only an owner actor may assign", () => {
+  const { call, id } = assignable();
+  expect(() => call("tasks.assign", { id, managerId: M1, from: null, by: "manager:11111111" })).toThrow("by must be");
+});
 
 test("Undo of his own last move brings back the reason and the time it had been there; an ordinary move does not", () => {
   const clock = { now: 1000 };

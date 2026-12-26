@@ -2,6 +2,8 @@ import type { Database } from "bun:sqlite";
 import { cleanLine } from "../nodes/nodes.text.ts";
 import { assertAlias } from "../nodes/nodes.ssh.ts";
 import { explainSsh } from "../nodes/ssh.explain.ts";
+import { sshHostNames } from "../nodes/ssh.hosts.ts";
+import { isPrivacy } from "./privacy.state.ts";
 import type { SshTestResult } from "../nodes/nodes.view.types.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { refuseNodes } from "./nodes.api.ts";
@@ -11,8 +13,10 @@ import { checkWrite } from "./write.guard.ts";
 
 // POST /api/remotes/_test {alias}: runs `nodes status --json` over ssh and explains the outcome in plain words.
 // Owner only, like every remotes write. The remote's reply is untrusted: it is size-capped, shape-checked and only ever returned as short plain strings.
+// POST /api/remotes/_hosts: the `Host` names of the owner's ssh config, to pick one to test. POST so the same guards apply.
 
 const PATH = "/api/remotes/_test";
+const HOSTS_PATH = "/api/remotes/_hosts";
 const METHOD_NOT_ALLOWED = 405;
 /** Largest reply of the remote that is looked at; anything bigger is not a status. */
 export const TEST_REPLY_MAX_BYTES = 64 * 1024;
@@ -53,16 +57,24 @@ async function test(alias: string): Promise<SshTestResult> {
   return { ok: false, kind: "unknown", title: "The server answered, but not like claude-manager", fix: "Update claude-manager on that machine, then test again.", detail: Buffer.byteLength(r.stdout) > TEST_REPLY_MAX_BYTES ? "the reply was too large" : "the reply was not a status", status: null };
 }
 
-/** The /api/remotes/_test route (POST only, owner only). */
+/** Seam for tests: which ssh config the names come from. */
+export const sshHostsDeps: { names: () => Promise<string[]> } = { names: () => sshHostNames() };
+
+const pathIs = (p: string, path: string): boolean => p === path || p === `${path}/`;
+const matches = (p: string): boolean => pathIs(p, PATH) || pathIs(p, HOSTS_PATH);
+
+/** The /api/remotes/_test and /api/remotes/_hosts routes (POST only, owner only). */
 export const remotesTestModule: ApiModule = {
-  matches: (p) => p === PATH || p === `${PATH}/`,
-  isWrite: (method, p) => method === "POST" && (p === PATH || p === `${PATH}/`),
-  read: () => Response.json({ error: "Use POST with { alias }", code: "method" }, { status: METHOD_NOT_ALLOWED }),
+  matches,
+  isWrite: (method, p) => method === "POST" && matches(p),
+  read: () => Response.json({ error: "Use POST", code: "method" }, { status: METHOD_NOT_ALLOWED }),
   async write(req, _db: Database, pathname, session, port) {
     const checked = await checkWrite(req, { ...session, port, isWriteRoute: true });
     if (!checked.ok) return checked.res;
     const refused = refuseNodes(req, port);
     if (refused) return refused;
+    // Privacy mode never sends machine names; the file is not even read.
+    if (pathIs(pathname, HOSTS_PATH)) return Response.json({ hosts: isPrivacy() ? [] : await sshHostsDeps.names() });
     const alias = (checked.body as { alias?: unknown } | null)?.alias;
     if (typeof alias !== "string") return fail(BAD, "alias is required");
     try {

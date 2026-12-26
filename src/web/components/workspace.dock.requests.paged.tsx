@@ -1,8 +1,8 @@
-import { useEffect, useRef } from "react";
+import { useRef } from "react";
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
 import { CardPageSize, Pager, usePager, useReadingPager } from "@/components/pager.tsx";
 import { dayCounts, DayTitle, Talks } from "@/components/requests.day.tsx";
-import { Row, type RowContext } from "@/components/requests.row.tsx";
+import { keysOf, Row, type RowContext }from "@/components/requests.row.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { byDay, hasOlder, shownRows } from "@/lib/requests.filter.ts";
 import { dayOf, loadOlder, openFromEarlier, requestsState, type RequestsState } from "@/lib/requests.store.ts";
@@ -58,13 +58,8 @@ export function RequestsPaged({ project, s, ctx }: { project: string; s: Request
   const keys = useStill(entries.map(idOf), () => box.current);
   const ordered = inKeyOrder(entries, keys, idOf);
   const { visible, pager } = usePager(ordered, SHOW_MORE_WIDGET);
-  // A touch screen says nothing of where he is: there the page goes with the open row when new ones push it off.
-  const openAt = ordered.findIndex((e) => e.row && `${e.list}:${e.row.key}` === ctx.openRow);
-  const openPage = openAt < 0 ? -1 : Math.floor(openAt / SHOW_MORE_WIDGET);
-  const seen = useRef<{ row: string | null; page: number } | null>(null);
-  const pushed = openPage >= 0 && openPage !== pager.page && seen.current?.row === ctx.openRow && seen.current.page === pager.page;
-  if (pushed && !matchMedia("(hover: hover)").matches) pager.onPage(openPage);
-  useEffect(() => { seen.current = openPage === pager.page ? { row: ctx.openRow, page: pager.page } : null; });
+  // Filtered, the list is one walk; else each heading is its own.
+  const walk = (list: string) => keysOf(ordered.filter((e) => s.filter !== "all" || e.list === list).map((e) => e.row));
   const go = useReadingPager(pager, hasMore(s), (want) => (requestsState(project).busy ? undefined : readOn(project, want)));
   const sections: CardEntry[][] = [];
   for (const e of visible) {
@@ -89,7 +84,7 @@ export function RequestsPaged({ project, s, ctx }: { project: string; s: Request
               <h3 className="min-w-0 py-1 text-xs break-words">
                 {list === "earlier" ? <span className="font-semibold">{t.earlier(earlier)}</span> : <DayTitle day={list} now={ctx.now} counts={counts(list)} />}
               </h3>
-              <ul className="flex flex-col">{lines.map((e) => e.row && <Row key={e.row.key} row={e.row} list={list} ctx={ctx} />)}</ul>
+              <ul className="flex flex-col">{lines.map((e) => e.row && <Row key={e.row.key} row={e.row} keys={walk(list)} ctx={ctx} />)}</ul>
               {talks && <Talks talks={talks} ctx={ctx} size={SHOW_MORE_WIDGET} />}
             </section>
           );

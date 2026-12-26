@@ -231,6 +231,8 @@ export const TASK_BODY_MAX = 4000;
 export const TASK_COMMENT_MAX = 2000;
 /** Longest `why`. */
 export const WHY_MAX = 120;
+/** Longest "what is not right yet": the owner writes it in his own words, and the manager gets all of it. */
+export const REOPEN_WHY_MAX = 1000;
 export const TASKS_PAGE_DEFAULT = 50;
 export const TASKS_PAGE_MAX = 200;
 export const HISTORY_PAGE = 50;

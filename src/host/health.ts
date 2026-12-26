@@ -89,7 +89,7 @@ export function health(record: ManagerRecord, ctx: HealthContext): Warning[] {
     add("message-unsent", "warn", `Not sent, the chat stopped before it read this: “${record.unread!.said ?? ""}”${more}`, resume("Send it now", true), { said: record.unread!.said ?? "", more: unsent - 1 });
   }
   if (exit?.reason === "crash-loop") add("crash-loop", "error", `Crashed ${ctx.crashMaxResumes} times in a short time; automatic resume stopped.`, resume("Resume"), { times: ctx.crashMaxResumes });
-  else if (exit?.reason === "crash-unsafe") add("crash-unsafe", "warn", "It crashed while a git or approval-gated action was open; check the result before it retries.", resume("Resume and tell it what happened", true));
+  else if (exit?.reason === "crash-unsafe") add("crash-unsafe", "warn", "It stopped in the middle of a step; check what was done before it goes on.", resume("Resume and tell it what happened", true));
   else if (exit?.reason === "crash" && record.resumeAt) {
     const secs = Math.max(0, Math.ceil((Date.parse(record.resumeAt) - ctx.now) / MS_PER_SEC));
     add("crash-resuming", "warn", `Resuming after crash in ${secs} s · ${record.restarts.length}/${ctx.crashMaxResumes}`, resume("Resume now"), { secs, tries: record.restarts.length, max: ctx.crashMaxResumes });

@@ -22,6 +22,7 @@ const SAY = words(
     starting: "Starting…", retry: "Try again", start: "Start Claude", reload: "Reload", terminal: "Start it from a terminal with", details: "Details",
     signedOut: "Claude is not signed in", signedOutBody: "Claude needs your Claude account before it can answer. Sign in, then try again.",
     missing: "Claude Code not found", missingBody: "Install Claude Code on this computer, or set its location below, then try again.", other: "Something went wrong",
+    away: "Can't reach the server right now", awayBody: "Trying again by itself.",
     signIn: "Sign in", cap: (max: number) => `You have ${max} chats running`,
     capBody: "Stop one to start another. A stopped chat keeps its conversation and can be reopened from Recents.", chat: "Chat", stopOne: (name?: string | null) => `Stop ${name ?? "chat"}`, stopping: "Stopping…", stop: "Stop",
     gone: "This chat is not available", goneBody: "It may have been removed, or it is open outside the dashboard.", fresh: "Start a new chat",
@@ -32,6 +33,7 @@ const SAY = words(
     starting: "Memulai…", retry: "Coba lagi", start: "Jalankan Claude", reload: "Muat ulang", terminal: "Jalankan dari terminal dengan", details: "Rincian",
     signedOut: "Claude belum masuk", signedOutBody: "Claude perlu akun Claude Anda sebelum bisa menjawab. Masuk, lalu coba lagi.",
     missing: "Claude Code tidak ditemukan", missingBody: "Pasang Claude Code di komputer ini, atau isi lokasinya di bawah, lalu coba lagi.", other: "Ada yang salah",
+    away: "Server belum bisa dihubungi", awayBody: "Sedang dicoba lagi otomatis.",
     signIn: "Masuk", cap: (max) => `Ada ${fmtInt(max)} chat yang berjalan`,
     capBody: "Hentikan satu untuk memulai yang lain. Chat yang dihentikan tetap menyimpan percakapannya dan bisa dibuka lagi dari Terakhir.", chat: "Chat", stopOne: (name) => `Hentikan ${name ?? "chat"}`, stopping: "Menghentikan…", stop: "Hentikan",
     gone: "Chat ini tidak tersedia", goneBody: "Mungkin sudah dihapus, atau sedang dibuka di luar dashboard.", fresh: "Mulai chat baru",
@@ -52,7 +54,7 @@ export function ConnectingSkeleton() {
 /** A full-width strip above the composer: tone, icon, text and one optional action. */
 export function Strip({ tone, icon: Icon, children, action, role = "status" }: { tone: "warning" | "danger" | "info"; icon: typeof TriangleAlert; children: ReactNode; action?: ReactNode; role?: "status" | "alert" }) {
   return (
-    <div role={role} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2 text-sm", TONE_CLASSES[tone].badge)}>
+    <div role={role} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl px-3 py-2 text-sm", TONE_CLASSES[tone].badge)}>
       <Icon aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]">{children}</span>
       {action}
@@ -121,12 +123,13 @@ export const problemCopy = (problem: Problem): { icon: typeof KeyRound; title: s
   }[problem];
 };
 
-/** Why a chat could not start or send, in plain words, with Try again; signed out also offers Sign in when `onSignIn` is set. */
-export function ProblemCard({ problem, detail, onRetry, onSignIn, readOnly = false }: { problem: Problem; detail: string; onRetry: () => void; onSignIn?: () => void; readOnly?: boolean }) {
-  const c = problemCopy(problem);
+/** Why a chat could not start or send, in plain words, with Try again; signed out also offers Sign in when `onSignIn` is set. `passing`: the server is away and the caller reads again by itself; `detail` is then only the tooltip. */
+export function ProblemCard({ problem, detail, onRetry, onSignIn, readOnly = false, passing = false }: { problem: Problem; detail: string; onRetry: () => void; onSignIn?: () => void; readOnly?: boolean; passing?: boolean }) {
+  const away = passing && problem === "other";
+  const c = away ? { icon: WifiOff, title: SAY().away, body: SAY().awayBody } : problemCopy(problem);
   const signIn = problem === "signed-out" && onSignIn;
   return (
-    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 rounded-2xl border bg-card p-6 text-center">
+    <div role="alert" title={away ? detail : undefined} className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 rounded-2xl bg-card p-6 text-center">
       <c.icon aria-hidden className="size-6 text-muted-foreground" />
       <h2 className="text-base font-medium">{c.title}</h2>
       <p className="text-sm break-words text-muted-foreground">{c.body || detail}</p>
@@ -171,7 +174,7 @@ export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) 
   };
   const t = SAY();
   return (
-    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl border bg-card p-6">
+    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl bg-card p-6">
       <h2 className="text-base font-medium">{t.cap(max)}</h2>
       <p className="text-sm text-muted-foreground">{t.capBody}</p>
       <ul className="flex flex-col gap-1.5">

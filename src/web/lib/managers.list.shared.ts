@@ -1,9 +1,11 @@
 import type { ManagersList } from "../../server/managers.types.ts";
 import { awaitRead, type Entry } from "./api.store.ts";
 import { listManagers } from "./managers.client.ts";
-import { LIST_POLL_MS } from "./managers.live.ts";
 
 // The managers list is polled by the app's shell (badges, tab) and by the Workspace's sidebar: one answer serves both.
+
+/** Fallback refresh of the list (other sessions have no socket frames). */
+export const LIST_POLL_MS = 10_000;
 
 /** An answer this fresh is as good as a new one for a poll. The next wait is cut by its age, so the polls fall into step and nobody's list gets older than LIST_POLL_MS. */
 export const SHARE_MS = LIST_POLL_MS / 2;

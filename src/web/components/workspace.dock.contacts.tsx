@@ -182,7 +182,7 @@ export function ContactRow({ contact: c, now, myProjects = [], hidden = [], conv
         )}
       </div>
       <p className="pl-4 text-[11px] break-words text-muted-foreground">{line ?? deviceLine(c, now)}</p>
-      <ContactOff contact={c} settings={null} busy={busy} onTurnOn={(l) => onAct(t.doMessagesOn,() => turnOn(l.device, l.on))} />
+      <div className="pl-4 empty:hidden"><ContactOff contact={c} settings={null} busy={busy} onTurnOn={(l) => onAct(t.doMessagesOn,() => turnOn(l.device, l.on))} /></div>
     </li>
   );
 }
@@ -199,7 +199,7 @@ export function splitContacts(contacts: readonly PeerContact[], now: number): { 
   };
 }
 
-const LIST = "flex flex-col divide-y rounded-md border";
+const LIST = "flex flex-col gap-1.5";
 
 /** The rows: who is around in pages, then "6 others" which adds the rest (`panel`: everybody at once, growing). */
 export function ContactRows({ contacts, panel = false, ...row }: Omit<RowProps, "contact"> & { contacts: readonly PeerContact[]; panel?: boolean }) {

@@ -45,7 +45,7 @@ describe("the Work widget is the team's queue", () => {
   });
   test("a question in the debt is no row and no number here", () => {
     const out = text(work(board([step("T-1", "next")], [{ kind: "question", text: "waits on you: Bash" }])));
-    expect(out).toContain("Up next 1");
+    expect(out).toContain("Up next · 1"); // one state: its heading, with no chip repeating it
     expect(out).not.toContain("Bash");
   });
   test("the next ones say for whom, the stuck ones why", () => {
@@ -167,8 +167,9 @@ describe("what is done", () => {
     expect(rows[0]!.createdAt).toBe(500);
     expect(rows[1]).toEqual({ id: "T-2", title: "Dropped", cancelled: true, at: 5_000 });
     const H = 3_600_000;
-    expect(endedLine({ cancelled: false, at: 0 }, 3 * H)).toBe("Done 3h ago");
-    expect(endedLine({ cancelled: true, at: 0 }, 2 * 24 * H)).toBe("Cancelled 2d ago");
+    const noon = new Date(2026, 11, 26, 12, 0).getTime();
+    expect(endedLine({ cancelled: false, at: noon - 3 * H }, noon)).toBe("Done 9:00 AM · 3h ago");
+    expect(endedLine({ cancelled: true, at: noon - 30 * 24 * H }, noon)).toBe("Cancelled Nov 26, 12:00 PM");
     expect(endedLine({ cancelled: false, at: null }, H)).toBe("Done");
     expect(text(work(board([step("T-1", "done")])))).toContain("Item 1 Done");
   });
@@ -179,12 +180,12 @@ describe("the closing card", () => {
   const html = (c: Card) => text(renderToStaticMarkup(createElement(WorkCard, { card: c })));
   const steps = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `T-${from + i}`, text: `T-${from + i} Task ${from + i}` }));
   test("Still open: 24 is split into what is next, to check and stuck, each opening its list", () => {
-    expect(html(card({ openBy: { next: steps(7), check: steps(12, 10), stuck: steps(2, 30) } }))).toBe("21 waiting for the team 7 next 12 to check 2 stuck");
-    expect(html(card({ openBy: { next: steps(1), check: [], stuck: [] } }))).toBe("1 waiting for the team 1 next");
+    expect(html(card({ openBy: { next: steps(7), check: steps(12, 10), stuck: steps(2, 30) } }))).toBe("21 waiting for the team Dec 14, 10:00 AM 7 next 12 to check 2 stuck");
+    expect(html(card({ openBy: { next: steps(1), check: [], stuck: [] } }))).toBe("1 waiting for the team Dec 14, 10:00 AM 1 next");
   });
   test("a card of an older host, or with only running work, keeps the number it has", () => {
-    expect(html(card())).toBe("Still open: 24 Next Build it");
-    expect(html(card({ open: 1, next: [], openBy: { next: [], check: [], stuck: [] } }))).toBe("Still open: 1");
+    expect(html(card())).toBe("Still open: 24 Dec 14, 10:00 AM Next Build it");
+    expect(html(card({ open: 1, next: [], openBy: { next: [], check: [], stuck: [] } }))).toBe("Still open: 1 Dec 14, 10:00 AM");
   });
 });
 
@@ -218,10 +219,12 @@ describe("widget order and titles", () => {
     expect(out.indexOf('id="dock-work"')).toBeLessThan(out.indexOf('id="dock-now"'));
     expect(out).toContain(">Working now<");
   });
-  test("a task only in progress is Working now's news while somebody works, and Work's when nobody does", () => {
+  test("a task in progress makes My work a block, also while the chat runs", () => {
     const doing = board([{ id: "T-1", text: "Pay", state: "doing" }]);
     const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
-    expect(dock(true, { run, board: doing })).not.toContain('id="dock-work" open=""');
-    expect(dock(true, { board: doing })).toContain('id="dock-work" open=""');
+    for (const out of [dock(true, { run, board: doing }), dock(true, { board: doing })]) {
+      expect(out).toContain('id="dock-work" open=""');
+      expect(out).toContain("1 in progress");
+    }
   });
 });

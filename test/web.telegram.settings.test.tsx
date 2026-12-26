@@ -5,7 +5,7 @@ import { TELEGRAM_DEFAULTS } from "../src/telegram/telegram.config.ts";
 import type { TelegramStatus } from "../src/telegram/telegram.verbs.types.ts";
 import type { ManagersList } from "../src/server/managers.types.ts";
 import { linkText, remoteRows, resultText, staleText, TelegramRemotes } from "../src/web/components/telegram.remotes.tsx";
-import { managerChoices, telegramHostDownText } from "../src/web/lib/telegram.client.ts";
+import { managerChoices, targetName, telegramHostDownText } from "../src/web/lib/telegram.client.ts";
 import { TelegramScreenshots } from "../src/web/components/telegram.screenshots.tsx";
 
 // Settings › Telegram, part C: the screenshot mode and folders, and the remotes holding the send-only link.
@@ -84,5 +84,15 @@ describe("the manager list while the host is down", () => {
     const managers = [{ id: "a", unattended: false }, { id: "j", unattended: true }] as unknown as ManagersList["managers"];
     expect((managerChoices({ managers } as ManagersList) as { id: string }[]).map((m) => m.id)).toEqual(["a"]);
     expect(telegramHostDownText()).toContain("host isn't running");
+  });
+
+  test("the current target is named by call name and project, two in one folder apart, and never by its id", () => {
+    const row = (id: string, callName: string) => ({ id, callName, cwd: "/work/shop", unattended: true });
+    const reply = { managers: [row("aaaa1111", "Fox"), row("bbbb2222", "Owl")] } as unknown as ManagersList;
+    expect(targetName(reply, "aaaa1111")).toBe("Fox · shop");
+    expect(targetName(reply, "bbbb2222")).toBe("Owl · shop");
+    expect(targetName(reply, "cccc3333")).toBe("a manager that is gone");
+    expect(targetName(undefined, "aaaa1111")).toBeNull();
+    expect(targetName({ hostDown: true }, "aaaa1111")).toBeNull();
   });
 });

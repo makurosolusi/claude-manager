@@ -65,12 +65,12 @@ export function TelegramBubble({ msg, tight, tail, q, flash, onQuote, compact, b
       status={statusOf(msg)} note={msg.viaDashboard ? TG_SAY().fromDashboard : undefined} tight={tight} tail={tail} q={q} flash={flash} compact={compact} action={action}
       footer={msg.buttons.length > 0 && !compact && (
         <div className="mt-1.5 flex flex-wrap gap-1">
-          {msg.buttons.map((b) => <span key={b} title={TG_SAY().answerThere} aria-disabled className="max-w-full rounded-md border border-current/30 px-2 py-0.5 text-xs opacity-70 [overflow-wrap:anywhere]">{b}</span>)}
+          {msg.buttons.map((b) => <span key={b} title={TG_SAY().answerThere} aria-disabled className="max-w-full rounded-md bg-current/10 px-2 py-0.5 text-xs opacity-70 [overflow-wrap:anywhere]">{b}</span>)}
         </div>
       )}>
       {msg.forwarded && <p className="text-xs italic opacity-80">{TG_SAY().forwarded}</p>}
       {msg.replyTo && !compact && (
-        <button type="button" onClick={() => onQuote?.(msg.replyTo!.id)} className="mb-1 block w-full min-w-0 rounded-sm border-l-2 border-current/60 pl-2 text-left text-xs focus-ring max-sm:min-h-touch">
+        <button type="button" onClick={() => onQuote?.(msg.replyTo!.id)} className="mb-1 block w-full min-w-0 rounded-md bg-current/10 px-2 py-1 text-left text-xs focus-ring max-sm:min-h-touch">
           <span className="block font-medium">{msg.replyTo.from === "owner" ? TG_SAY().you : TG_SAY().bot}</span>
           <span className="line-clamp-1 opacity-80 [overflow-wrap:anywhere]">{msg.replyTo.text}</span>
         </button>

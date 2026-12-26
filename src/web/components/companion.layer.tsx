@@ -2,6 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type 
 import { createPortal } from "react-dom";
 import { MessageSquare, Mic, Minimize2, Pause, PhoneOff, PictureInPicture, PictureInPicture2, Play, Send } from "lucide-react";
 import { CompanionBalloon } from "@/components/companion.balloon.tsx";
+import { onScreen } from "@/components/keep.tsx";
 import { CompanionFace, MOOD_SAY, moodOf } from "@/components/companion.avatar.tsx";
 import { BUTTON_PX, RadialMenu, StatusPill, TOUCH_BUTTON_PX, type MenuAction } from "@/components/companion.menu.tsx";
 import { SpeechBubble } from "@/components/companion.subtitle.tsx";
@@ -215,7 +216,8 @@ const rectBox = (el: Element | null | undefined): Box | null => {
   return r && r.width > 0 ? { x: r.left, y: r.top, w: r.width, h: r.height } : null;
 };
 const boxOf = (id: string): Box | null => rectBox(document.getElementById(id));
-const stackBox = (): Box | null => rectBox(document.querySelector(COMPOSER_STACK_SELECTOR));
+/** The composer stack in front: a hidden chat page comes first in the document and would win a plain query. */
+const stackBox = (): Box | null => rectBox([...document.querySelectorAll(COMPOSER_STACK_SELECTOR)].find(onScreen));
 /** The focused field, unless it is the companion's own. */
 const focusedBox = (): Box | null => {
   const el = document.activeElement;

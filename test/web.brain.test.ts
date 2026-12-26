@@ -101,9 +101,14 @@ describe("inline edit through the client", () => {
 describe("brain page", () => {
   test("sections render in order with pins, source badges and the cost line; brain text is escaped", () => {
     const html = body();
-    const at = BRAIN_SECTIONS.map((s) => html.indexOf(`>${BRAIN_TITLES[s].replace("'", "&#x27;")}<span`));
+    const at = (["goal", "decisions", "tasks"] as const).map((s) => html.indexOf(`>${BRAIN_TITLES[s]}</h2>`));
     expect(at.every((i) => i > 0)).toBe(true);
     expect(at).toEqual([...at].sort((a, b) => a - b));
+    // sections with notes first, the others as one line whose words add there
+    expect(html.indexOf(">Empty:<")).toBeGreaterThan(at[2]!);
+    expect(html).toContain('aria-label="Add to Risks"');
+    expect(html).not.toContain(`>${BRAIN_TITLES.risks}</h2>`);
+    expect(html).not.toContain("/15<");
     expect(html).toContain("acme/web");
     expect(html).toContain("This week: $0.12");
     expect(html).toContain("Unpin item");
@@ -126,8 +131,25 @@ describe("brain page", () => {
   test("an empty brain explains itself and offers Add goal", () => {
     const html = body({ view: empty(), history: [] });
     expect(html).toContain("This brain is empty. It fills in as managers work");
-    expect(html).toContain("Add goal");
+    expect(html).toContain('aria-label="Add to Goal"');
     expect(html).toContain("No changes recorded yet.");
+    const locked = body({ view: empty(), history: [], readOnly: true });
+    expect(locked).toContain(">goal,<");
+    expect(locked).not.toContain("<button");
+  });
+
+  test("a section shows its count only when nearly full", () => {
+    const sections = emptySections();
+    sections.risks = Array.from({ length: 12 }, (_, i) => item(`b${i + 1}`, "r"));
+    sections.goal = [item("b99", "g")];
+    const html = body({ view: view({ sections }) });
+    expect(html).toContain(">12/15<");
+    expect(html).not.toContain(">1/15<");
+  });
+
+  test("a brain with no folder is titled with the project's name, never the raw key", () => {
+    expect(body({ view: view({ cwd: undefined }), name: "acme/web" })).toContain(">acme/web</h1>");
+    expect(body({ view: view({ cwd: undefined }) })).toContain(">Project brain</h1>");
   });
 
   test("a failed checkpoint shows its cause with Retry; a stale save shows Changed elsewhere with Reload", () => {

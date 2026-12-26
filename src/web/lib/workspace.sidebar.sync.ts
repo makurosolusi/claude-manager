@@ -20,6 +20,8 @@ export interface SidebarSyncHooks {
   /** The document to show (after an edit, a read, or a failed save falling back to what is stored). */
   onDoc: (doc: SidebarDoc) => void;
   onError: (message: string) => void;
+  /** A `reload()` ended: null when the document was read, else why not. Kept apart from `onError`, so a read that works again never clears a failed save's note. */
+  onRead?: (failure: string | null) => void;
   /**
    * The stored "removed from the Workspace" list changed after the first read, by a save here or by a re-read after a 412.
    * The server filters that list out of the project list, so whoever holds the project list must read it again.
@@ -41,8 +43,9 @@ export interface SidebarSync {
   adopt: (saved: View) => void;
 }
 
-export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
-  let current: SidebarDoc = emptySidebar();
+/** `shown` is the document already on screen: an edit made before the first read is drawn on it, and saved on what is stored. */
+export function createSidebarSync(hooks: SidebarSyncHooks, shown: SidebarDoc = emptySidebar()): SidebarSync {
+  let current = shown;
   let server: View | null = null;
   let chain: Promise<unknown> = Promise.resolve();
 
@@ -70,7 +73,7 @@ export function createSidebarSync(hooks: SidebarSyncHooks): SidebarSync {
   return {
     load: () => read(true).then(() => undefined),
     reload: () => {
-      const run = chain.then(() => read(false)).then(() => undefined, (e: unknown) => hooks.onError(SAY().noReload(whyFailed(e))));
+      const run = chain.then(() => read(false)).then(() => hooks.onRead?.(null), (e: unknown) => hooks.onRead?.(SAY().noReload(whyFailed(e))));
       chain = run;
       return run;
     },

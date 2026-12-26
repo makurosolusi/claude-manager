@@ -42,7 +42,7 @@ export function Quote({ quote, name, onClick, className }: { quote: QuoteView; n
       </span>
     </>
   );
-  const look = cn("block w-full min-w-0 rounded-md border-l-4 bg-foreground/5 px-2 py-1 text-left", quote.mine ? "border-tone-info" : "border-role-4", className);
+  const look = cn("block w-full min-w-0 rounded-md bg-foreground/5 px-2 py-1 text-left", className);
   return onClick && !quote.gone ? <button type="button" onClick={onClick} aria-label={t.goToFrom(who)} className={cn(look, "focus-ring hover:bg-foreground/10 pointer-coarse:min-h-touch")}>{body}</button> : <div className={look}>{body}</div>;
 }
 

@@ -8,7 +8,7 @@ const SAY = words(
   { face: "Wajah", browse: "Lihat semua wajah", own: "Pakai bot bawaan peran ini" },
 );
 
-/** "Face" picker: one of the 32 bots in a palette colour, shown live next to the legend; "" = the role's own bot. */
+/** "Face" picker: one of the 33 bots in a palette colour, shown live next to the legend; "" = the role's own bot. */
 export function FaceField({ id, name, icon, set }: { id: string; name: string; icon: string; set: (patch: { icon: string }) => void }) {
   const chosen = parseBotRef(icon);
   const t = SAY();

@@ -11,7 +11,7 @@ import type { Preview } from "@/lib/speech.preview.play.ts";
 // Its model, provider and price are in the group header above. A provider without a key dims the card and points to its key.
 
 const GENDER = { female: { word: "Female", icon: Venus }, male: { word: "Male", icon: Mars } } as const;
-const CHIP = "inline-flex h-5 items-center rounded-full border px-2 text-xs text-muted-foreground";
+const CHIP = "inline-flex h-5 items-center rounded-full bg-foreground/[0.06] px-2 text-xs text-muted-foreground";
 
 /** "+22 languages" after a shown one, "3 languages" alone. */
 const langCount = (n: number, after: boolean): string => `${after ? "+" : ""}${n} language${n === 1 ? "" : "s"}`;
@@ -38,8 +38,8 @@ export function VoiceCardView({ card: c, provider, preview, write, compared, com
   const action = playing ? "Stop" : loading ? "Stop loading" : "Play";
   return (
     <li data-voice={c.key}
-      className={cn("flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3 transition-colors hover:border-foreground/25",
-        c.inUse && "border-tone-info-border bg-tone-info-bg/40", playing && "ring-2 ring-tone-info/40", locked && "bg-muted/30")}>
+      className={cn("flex min-w-0 flex-col gap-2 rounded-lg bg-card p-3 transition-colors",
+        c.inUse && "bg-tone-info-bg/40", playing && "ring-2 ring-tone-info/40", locked && "bg-muted/30")}>
       <div className={cn("flex min-w-0 items-start gap-3", locked && "opacity-60")}>
         <Button type="button" variant={playing ? "default" : "outline"} className="relative size-11 shrink-0 rounded-full p-0" aria-label={`${action} a sample of ${c.name}`}
           aria-pressed={playing} disabled={locked || !write} onClick={() => preview.play(c)}>
@@ -59,7 +59,7 @@ export function VoiceCardView({ card: c, provider, preview, write, compared, com
         {Gender && <li><ToneBadge tone="neutral" icon={Gender.icon}>{Gender.word}</ToneBadge></li>}
         {c.style && <li><ToneBadge tone="neutral">{c.style}</ToneBadge></li>}
         {c.langs === null ? <li className={CHIP}>Many languages</li> : <>
-          {shown && <li className={cn(CHIP, shown === lang && "border-tone-info-border text-tone-info-fg")}>{langName(shown)}</li>}
+          {shown && <li className={cn(CHIP, shown === lang && "bg-tone-info-bg text-tone-info-fg")}>{langName(shown)}</li>}
           {rest.length > 0 && <li className={CHIP} title={c.langs.map(langName).join(", ")}>{langCount(rest.length, !!shown)}</li>}
         </>}
       </ul>

@@ -30,9 +30,10 @@ const hideable = (id: "status" | "sessions" | "requests" | "tokens" | "cache" | 
 /** Columns the View menu may hide (the Project column always stays). */
 export const PROJECT_HIDEABLE = [hideable("status"), hideable("sessions"), hideable("requests"), hideable("tokens"), hideable("cache"), hideable("share"), hideable("last")];
 
-/** Cache-hit ratio as tone-coloured text (the number is the second cue). */
+/** Cache-hit ratio, coloured only when it is not good (the number is the second cue). */
 export function CacheText({ ratio }: { ratio: number }) {
-  return <span title={SAY().cacheTip(CACHE_GOOD * 100, CACHE_POOR * 100)}className={cn("tabular-nums", TONE_CLASSES[cacheLevel(ratio)].text)}>{fmtPct(ratio)}</span>;
+  const tone = cacheLevel(ratio);
+  return <span title={SAY().cacheTip(CACHE_GOOD * 100, CACHE_POOR * 100)}className={cn("tabular-nums", tone !== "success" && TONE_CLASSES[tone].text)}>{fmtPct(ratio)}</span>;
 }
 
 /** Usage a column reads: a project row, or a tree node's subtree sum. */

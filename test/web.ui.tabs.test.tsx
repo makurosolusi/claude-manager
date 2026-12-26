@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import { PageHeader, PageTabs, tabStep } from "../src/web/components/page.header.tsx";
+import { PageHeader } from "../src/web/components/page.header.tsx";
 import { fadeEdges, fadeMask, ScrollFade } from "../src/web/components/ui/scroll.fade.tsx";
-import { Tabs } from "../src/web/components/ui/tabs.tsx";
+import { pillClass, PillNav, Tabs, tabStep } from "../src/web/components/ui/tabs.tsx";
 
 // No DOM library in the repo: key handling is driven with small fakes, markup is checked with renderToStaticMarkup.
 const g = globalThis as Record<string, unknown>;
@@ -58,17 +58,22 @@ describe("Tabs markup", () => {
   });
   test("no items renders nothing", () => {
     expect(Tabs({ items: [], value: "a", onChange: () => {}, label: "None", idBase: "n" })).toBeNull();
-    expect(PageTabs({ tabs: [], value: "a", onChange: () => {}, label: "None", idBase: "n" })).toBeNull();
   });
 });
 
-describe("PageTabs wrapper", () => {
-  test("renders the same row as Tabs and keys still move", () => {
-    const props = { tabs: items, value: "a", onChange: () => {}, label: "Views", idBase: "v" };
-    expect(html(PageTabs(props)!)).toBe(html(Tabs({ items, value: "a", onChange: () => {}, label: "Views", idBase: "v" })!));
+describe("PillNav", () => {
+  test("a nav of links on the segment track, the current one filled like a picked tab", () => {
+    const out = html(<PillNav label="Views" current="b"><a href="#/a" className={pillClass(false)}>A</a><a href="#/b" aria-current="page" className={pillClass(true)}>B</a></PillNav>);
+    expect(out).toMatch(/<nav aria-label="Views" class="[^"]*bg-muted/);
+    expect(out).not.toContain("tablist");
+    expect(out).toMatch(/aria-current="page" class="[^"]*bg-tone-info-bg/);
+    expect(out).not.toContain("border-b");
   });
+});
+
+describe("PageHeader tabs slot", () => {
   test("PageHeader puts the tabs under the title; sticky is opt-in", () => {
-    const tabs = <PageTabs tabs={items} value="a" onChange={() => {}} label="Views" idBase="p" />;
+    const tabs = <Tabs items={items} value="a" onChange={() => {}} label="Views" idBase="p" />;
     const plain = html(<PageHeader title="Home" tabs={tabs} />);
     expect(plain.indexOf("<h1")).toBeLessThan(plain.indexOf('role="tablist"'));
     expect(plain).not.toContain("sticky");

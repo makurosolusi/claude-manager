@@ -14,7 +14,7 @@ export function UndoToast({ toast, onUndo, onClose }: { toast: Pick<Toast, "text
   useEffect(() => { const t = setTimeout(onClose, ACTION_TOAST_MS); return () => clearTimeout(t); }, [toast, onClose]);
   const t = SAY();
   return (
-    <div role="status" className="sticky bottom-0 mt-2 flex items-center gap-2 rounded-md border bg-card px-2 py-1.5 text-xs shadow-xs">
+    <div role="status" className="sticky bottom-0 mt-2 flex items-center gap-2 rounded-md bg-card px-2 py-1.5 text-xs shadow-md">
       <span className="min-w-0 flex-1">{toast.text}</span>
       {onUndo && <button type="button" onClick={onUndo} className={`rounded px-1.5 py-0.5 font-medium text-primary hover:bg-accent max-sm:min-h-11 max-sm:min-w-11 ${FOCUS}`}>{t.undo}</button>}
       <button type="button" aria-label={t.dismiss}onClick={onClose} className={`rounded px-1.5 py-0.5 text-muted-foreground hover:bg-accent max-sm:min-h-11 max-sm:min-w-11 ${FOCUS}`}>✕</button>

@@ -17,6 +17,7 @@ import { hiredDetail, purposeText } from "@/lib/agents.owner.ts";
 import { EXT_CLASSES, ROLE_CLASSES, roleColor, type RoleMeta } from "@/lib/color.tokens.ts";
 import { ROLE_ICON } from "@/lib/icon.map.ts";
 import { cn } from "@/lib/cn.ts";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { personaText } from "@/lib/persona.text.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -30,14 +31,14 @@ function Face({ name, icon, roles }: { name: string; icon?: string; roles?: read
   const { slot, ext } = roleColor(name, roles);
   const hue = ext ? EXT_CLASSES[ext - 1] : slot ? ROLE_CLASSES[slot - 1] : undefined;
   return (
-    <span aria-hidden className={cn("inline-flex shrink-0 items-center justify-center rounded-full border p-1.5", hue?.badge ?? "bg-muted")}>
+    <span aria-hidden className={cn("inline-flex shrink-0 items-center justify-center rounded-full p-1.5", hue?.badge ?? "bg-muted")}>
       <span className="sm:hidden"><AgentAvatar role={name} icon={icon} size={56} decorative /></span>
       <span className="max-sm:hidden"><AgentAvatar role={name} icon={icon} size={96} decorative /></span>
     </span>
   );
 }
 
-const CHIP = "inline-flex min-h-6 items-center gap-1.5 rounded-full border px-2 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+const CHIP = cn("inline-flex min-h-6 items-center gap-1.5 rounded-full px-2 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11", CHIP_FILL);
 
 /** Sticky header of the agent page: face, "Nickname · role" h1, tagline, one status (live work first), the teams it is on, and the actions slot (Edit and "⋯"). Model and effort live on their tab. */
 export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles?: readonly RoleMeta[]; actions?: ReactNode }) {
@@ -50,7 +51,7 @@ export function AgentHero({ agent, roles, actions }: { agent: AgentDetail; roles
   const on = divisionIdsOf(agent.name, teams).map((id) => teams.find((d) => d.id === id)!);
   const t = SAY();
   return (
-    <header className="sticky top-0 z-20 -mx-4 flex flex-col gap-3 border-b bg-background/95 px-4 py-3 backdrop-blur sm:mx-0 sm:flex-row sm:items-center sm:rounded-xl sm:border sm:px-4">
+    <header className="sticky top-0 z-20 -mx-4 flex flex-col gap-3 bg-card/95 px-4 py-3 shadow-raised backdrop-blur sm:mx-0 sm:flex-row sm:items-center sm:rounded-xl sm:px-4">
       <div className="flex min-w-0 flex-1 items-center gap-3 sm:gap-4">
         <Face name={agent.name} icon={agent.icon} roles={roles} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">

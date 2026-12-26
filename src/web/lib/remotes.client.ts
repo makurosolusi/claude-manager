@@ -18,6 +18,21 @@ const write = <T>(path: string, body: unknown) => sendJson<T>("POST", path, body
 export const addRemote = (name: string, alias?: string) => write<{ remote: unknown; warning: string | null }>(REMOTES_PATH, { name, ...(alias ? { alias } : {}) });
 /** Tests an ssh address without saving anything: an explained error, or what the remote said about itself. */
 export const testRemote = (alias: string) => write<SshTestResult>(`${REMOTES_PATH}/_test`, { alias });
+/**
+ * The `Host` names of this computer's ssh config, while `on`. Empty until they arrive, and when they can't be had:
+ * the address is then typed, so there is nothing to tell the owner.
+ */
+export function useSshHosts(on: boolean, tick = 0): string[] {
+  const [hosts, setHosts] = useState<string[]>([]);
+  useEffect(() => {
+    if (!on) return;
+    write<{ hosts: string[] }>(`${REMOTES_PATH}/_hosts`, {}).then(
+      (r) => setHosts(r.hosts),
+      (err: Error) => { setHosts([]); console.warn(`list ssh hosts: ${err.message}`); },
+    );
+  }, [on, tick]);
+  return on ? hosts : [];
+}
 /** Changes a node's name, ssh address and/or local tunnel port; the server answers 400/404/409 with a message. */
 export const editRemote = (name: string, patch: RemoteEditPatch) => sendJson<{ remote: unknown; warning: string | null }>("PATCH", `${REMOTES_PATH}/${encodeURIComponent(name)}`, patch, "*");
 /** Starts or stops the managed tunnel of a node; a node without one gets it. */

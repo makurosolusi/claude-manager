@@ -16,10 +16,13 @@ const SRC = join(import.meta.dir, "..", "src");
  * (docs/plans/indonesian-interface.md), and the two names the dashboard gives it ("Save", "Leave the editor") sit in those menus.
  */
 const DONE: readonly string[] = [
+  "components/act.helpers.tsx",
   "components/act.mark.tsx",
   "components/activity.all.tsx",
   "components/activity.chips.tsx",
+  "components/activity.digest.tsx",
   "components/activity.outcome.tsx",
+  "components/activity.row.tsx",
   "components/activity.team.compact.tsx",
   "components/activity.team.tsx",
   "components/agent.banner.tsx",
@@ -183,6 +186,7 @@ const DONE: readonly string[] = [
   "components/jobs.float.tsx",
   "components/journey.timeline.days.tsx",
   "components/journey.timeline.view.tsx",
+  "components/main.agent.start.tsx",
   "components/manager.abilities.tsx",
   "components/manager.chat.composer.tsx",
   "components/manager.chat.empty.tsx",
@@ -396,6 +400,8 @@ const DONE: readonly string[] = [
   "components/workspace.archived.tsx",
   "components/workspace.ask.switch.tsx",
   "components/workspace.attach.chips.tsx",
+  "components/workspace.board.brief.tsx",
+  "components/workspace.board.card.tsx",
   "components/workspace.board.column.tsx",
   "components/workspace.board.picker.tsx",
   "components/workspace.board.tsx",
@@ -524,7 +530,9 @@ const DONE: readonly string[] = [
   "lib/abilities.text.ts",
   "lib/act.ts",
   "lib/activity.feed.ts",
+  "lib/activity.sentence.ts",
   "lib/activity.strip.ts",
+  "lib/activity.verdict.ts",
   "lib/agent.form.ts",
   "lib/agents.facets.ts",
   "lib/agents.hierarchy.ts",
@@ -740,6 +748,8 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 const ALLOWED: Record<string, readonly string[]> = {
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
+  // Tool names compared with a recorded field, never shown.
+  "lib/activity.sentence.ts": ["AskUserQuestion", "ExitPlanMode"],
   // A unit, the same in both languages.
   "components/peers.chat.file.tsx": ["9 KiB"],
   // A scroll margin for the observer, never shown.
@@ -752,6 +762,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/claude.hooks.group.tsx": ["MCP"],
   "components/claude.location.tsx": ["PATH", "command -v claude"],
   "components/claude.mcp.tsx": ["Env", "Headers"],
+  // A CSS selector, never shown.
+  "components/requests.actions.tsx": ["li, [data-keep]"],
   // Env names that are compared, and a menu path (menu names stay English).
   "components/claude.version.card.tsx": ["DISABLE_UPDATES", "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE", "Settings › System"],
   // Prefixes of Claude Code's setting keys: matched against keys, never shown.
@@ -781,6 +793,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/notes.items.tsx": ["all lines"],
   // A CSS inset value.
   "components/notes.slash.menu.tsx": ["auto auto auto auto"],
+  // A class string, never shown.
+  "components/chat.preview.tsx": ["@container w-xl max-w-full"],
   // Sent to the manager as the chat message, not shown as interface text.
   "lib/notes.actions.use.ts": ["Please summarise this note for me and file any follow-ups as requests (request_file). The note:"],
   // A time zone name handed to Intl.

@@ -61,7 +61,9 @@ export function closeTasks(d: { db: Database; host: Pick<TasksHost, "list">; now
   const at = d.now();
   const why = closeWhy(reason, evidence);
   d.db.transaction(() => {
-    for (const t of tasks) {
+    // Requests first: a step that waited on the owner closes with its request, so its Undo brings it back.
+    for (const t of tasks.toSorted((x, y) => Number(x.parentId !== null) - Number(y.parentId !== null))) {
+      if (t.parentId !== null && getTask(d.db, t.id)?.status === a.as) continue;
       const step = { status: a.as, why: null, ...(result ? { result } : {}), history: [{ kind: "status" as const, field: "status", old: t.status, new: a.as, why, ref: evidence }] };
       if (!applyStep(d.db, t, step, by, at)) throw new CliError(`nothing closed: ${taskRef(t.id)} changed meanwhile; try again`, 1, "conflict");
     }

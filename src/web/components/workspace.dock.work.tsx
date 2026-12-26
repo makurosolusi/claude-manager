@@ -12,8 +12,8 @@ import { SmartHead, SmartHeading } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { topicOfStep } from "@/components/topic.tag.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { cardCount, countedWords, type CardCount } from "@/components/workspace.dock.cards.tsx";
-import { TaskRow } from "@/components/workspace.dock.work.row.tsx";
+import { cardCount } from "@/components/workspace.dock.cards.tsx";
+import { LOOK, TaskRow } from "@/components/workspace.dock.work.row.tsx";
 import { type DoneRow, useDoneTasks } from "@/components/workspace.dock.work.tabs.ts";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -23,6 +23,8 @@ import { pickTask } from "@/lib/companion.focus.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { useNow } from "@/lib/now.ts";
 import { finishedIds } from "@/lib/overview.suggest.ts";
+import { useHeld } from "@/lib/held.use.ts";
+import { heldName } from "@/lib/workspace.dock.read.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
 import { setStatus } from "@/lib/tasks.client.ts";
@@ -48,12 +50,12 @@ export function workSummary(board: Pick<Board, "steps">) {
 
 export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, TASK_WORDS().one, TASK_WORDS().many);
 
-/** The one line of the card while closed ("21 waiting for the team · 2 in progress"), beside `count`. */
-export function workMeta(board: Board | null, count?: CardCount): string {
+/** The one line of the card while closed ("21 waiting for the team · 2 in progress"). */
+export function workMeta(board: Board | null): string {
   if (!board) return "";
   const w = workSummary(board);
   const t = TASK_WORDS();
-  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
+  return [w.waiting && `${w.waiting} ${t.waiting}`, w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
 }
 
 /** Every status that is not finished. */
@@ -99,7 +101,10 @@ interface WorkBodyProps {
 }
 
 export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, search }: WorkBodyProps) {
-  const [filter, setFilter] = useState<TaskSection | null>(null);
+  // Per chat, and over a reload: the chip he picked stays picked.
+  const chosen = useHeld<TaskSection | null>(heldName("ui:work.filter", board?.managerId ?? ""));
+  const filter = chosen.data ?? null;
+  const setFilter = chosen.hold;
   // The state a task had when he moved it: its button stays away until the board shows another.
   const [acting, setActing] = useState<Record<string, Step["state"]>>({});
   const [notice, setNotice] = useState<ReturnType<typeof nextNotice> | null>(null);
@@ -148,6 +153,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
   const onMove = (step: Step, m: TaskMove) => move(step, m.from, m.to, m.act === "accept" ? r.said.accept : t.resumed);
   const onReopen = (step: Step) => move(step, "review", "in_progress", onAsk ? r.said.reopenPointed : r.said.reopen, onAsk && (() => { pickTask(taskNumber(step.id)!, stripTaskId(step.text)); onAsk(); }));
   const part = (key: TaskSection) => ({ key, label: t.sections[key], count: count(key) });
+  const inBar = (key: TaskSection) => ({ ...part(key), tone: LOOK[key][0], Icon: LOOK[key][1] });
 
   return (
     <>
@@ -160,9 +166,12 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
       {find.length > 0 && (found.rows && open.rows ? <MatchLine q={q} n={matches} onClear={search?.clear} /> : !error && <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>)}
       {items.length === 0 ? !find.length && <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
         <>
-          <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
-            shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
-            more={[part("done")]} />
+          {/* With one state the bar and its chip only repeat the heading under them. */}
+          {(active || new Set(items.map(taskSection)).size > 1) && (
+            <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
+              shown={[inBar("stuck"), inBar("check"), inBar("doing"), inBar("next")]}
+              more={[part("done")]} />
+          )}
           <div ref={box} className="@container flex min-w-0 flex-col gap-2">
             <ul aria-label={t.list} className="flex min-w-0 flex-col">
               {visible.flatMap((item, i) => {
@@ -171,6 +180,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
                 return [
                   (i === 0 || taskSection(visible[i - 1]!) !== section) && <li key={`heading:${section}:${i}`} className="min-w-0"><SmartHeading title={t.sections[section]} count={count(section)} /></li>,
                   <TaskRow key={step.id} item={item} now={now} his={his.has(step.id)} topic={topicOfStep(board.topics, step.id)}
+                    walk={ordered.filter((i) => taskSection(i) === section).map((i) => taskNumber(i.step.id)).join(" ")}
                     run={board.now.find((n) => n.task.startsWith(`${step.id} `))}
                     onAsk={readOnly ? undefined : onAsk} onMove={write && acting[step.id] !== step.state ? onMove : undefined} onReopen={write && acting[step.id] !== step.state ? onReopen : undefined} />,
                 ];

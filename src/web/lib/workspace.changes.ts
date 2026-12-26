@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeDiff, ChangedFile, ChangeEntry, ChangesList, ReplyTotal, UndoResult } from "../../host/shadow.types.ts";
 import { words } from "../../lang/lang.ts";
+import { useKeyEffect } from "./key.effect.use.ts";
+import { heldKey, hold, peek } from "./api.store.ts";
+import { useHeld } from "./held.use.ts";
+import { heldName } from "./workspace.dock.read.ts";
 import { fmtInt } from "./format.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
@@ -165,36 +169,43 @@ export function watchChanges(socket: Pick<ManagersSocket, "on">, read: () => voi
   return () => { offs.forEach((off) => off()); timers.forEach((t) => clearTimeout(t)); };
 }
 
-/** A project's change history: the first page over REST, read again whenever a turn ends (`watchChanges`). */
+type HeldChanges = Pages & { list?: ChangesList };
+const NONE: HeldChanges = { entries: [], next: null };
+
+/** A project's change history:the first page over REST, read again whenever a turn ends (`watchChanges`). */
 export function useChanges(rootId: string | undefined, enabled = true): ChangesState {
   const socket = useManagersSocket();
-  const [list, setList] = useState<ChangesList>();
-  const [{ entries, next }, setPages] = useState<Pages>({ entries: [], next: null });
+  // One held answer per project: the list as last read, and the pages on screen.
+  const at = rootId && enabled ? heldName("card:changes", rootId) : null;
+  const held = useHeld<HeldChanges>(at);
+  const { list, entries, next } = held.data ?? NONE;
+  const update = useCallback((change: (held: HeldChanges) => HeldChanges) => {
+    if (at !== null) hold(at, change((peek(heldKey(at))?.data as HeldChanges | undefined) ?? NONE));
+  }, [at]);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
-  useEffect(() => { setList(undefined); setPages({ entries: [], next: null }); setError(null); }, [rootId, enabled]);
+  useKeyEffect(() => setError(null), [rootId, enabled]);
   // `tick` (reload) refetches in place: the list stays on screen instead of flashing back to "loading".
   useEffect(() => {
     if (!rootId || !enabled) return;
     let alive = true;
     listChanges(rootId).then((r) => {
       if (!alive) return;
-      setList(r);
+      update((h) => (r.available ? { list: { ...r, entries: [], next: null }, ...withPage(h, r) } : { ...h, list: r }));
       setError(null);
-      if (r.available) setPages((held) => withPage(held, r));
     }, (e: unknown) => alive && setError(whyFailed(e)));
     return () => { alive = false; };
-  }, [rootId, enabled, tick]);
+  }, [rootId, enabled, tick, update]);
 
-  const upsert = useCallback((entry: ChangeEntry) => setPages((p) => ({ ...p, entries: upsertEntry(p.entries, entry) })), []);
+  const upsert = useCallback((entry: ChangeEntry) => update((h) => ({ ...h, entries: upsertEntry(h.entries, entry) })), [update]);
   const reload = useCallback(() => setTick((n) => n + 1), []);
   useEffect(() => (rootId && enabled ? watchChanges(socket, reload) : undefined), [socket, rootId, enabled, reload]);
 
   const loadMore = useCallback(() => {
     if (!rootId || !next) return;
-    listChanges(rootId, next).then((r) => { if (r.available) setPages((p) => ({ entries: r.entries.reduce(upsertEntry, p.entries), next: r.next })); }, (e: unknown) => setError(whyFailed(e)));
-  }, [rootId, next]);
+    listChanges(rootId, next).then((r) => { if (r.available) update((h) => ({ ...h, entries: r.entries.reduce(upsertEntry, h.entries), next: r.next })); }, (e: unknown) => setError(whyFailed(e)));
+  }, [rootId, next, update]);
 
   return { list: list && (list.available ? { ...list, entries, next } : list), error, entries, byTurn: (id) => replyEntry(entries, id), loadMore, reload, upsert };
 }

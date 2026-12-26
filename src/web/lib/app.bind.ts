@@ -1,4 +1,4 @@
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
+import { isLoopbackHost } from "@/lib/loopback.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(

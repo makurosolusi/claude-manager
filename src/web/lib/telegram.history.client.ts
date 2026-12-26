@@ -3,7 +3,12 @@ import type { TgHistoryItem, TgHistoryMedia, TgHistoryPage } from "../../telegra
 import { currentLang, words } from "../../lang/lang.ts";
 import { FilesError, apiJson, whyFailed } from "./workspace.files.ts";
 import { withQuery } from "./api.client.ts";
+import { heldKey, hold, peek } from "./api.store.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
+import { settingsHref } from "./settings.routes.ts";
+
+/** Telegram's own place in Settings (the Telegram entry of the Notifications section). */
+export const TELEGRAM_SETTINGS_HREF = settingsHref("notifications", { focus: "telegram" });
 
 // The Telegram page's calls and pure helpers (server: telegram.history.api.ts; plan docs/plans/telegram-page-t565.md §4).
 // Message text came from Telegram and is untrusted: show it through chat.bubble.tsx (markdown without HTML, images or links), never as HTML.
@@ -147,18 +152,31 @@ export const atCap = (msgs: readonly unknown[]) => msgs.length + PAGE_LIMIT > LI
 
 export interface HistoryState { page: TgHistoryPage | null; messages: TgHistoryItem[]; error: string | null; loading: boolean; older: boolean }
 
+/** What is held between visits; `at` is the name the messages were read under. */
+type Kept = Pick<HistoryState, "page" | "messages">;
+type State = HistoryState & { at?: string };
+
 /** The conversation: the newest page (or the search results for `q`), new ones every `pollMs` (`after=<id>`), older pages on `loadOlder`. */
 export function useTelegramHistory(q: string, limit = PAGE_LIMIT, pollMs = TELEGRAM_POLL_MS) {
-  const [state, setState] = useState<HistoryState>({ page: null, messages: [], error: null, loading: true, older: false });
+  // Private messages: held between pages only.
+  const name = `page:telegram.history?limit=${limit}&q=${encodeURIComponent(q)}`;
+  const [state, setState] = useState<State>(() => {
+    const kept = peek(heldKey(name))?.data as Kept | undefined;
+    return { page: null, messages: [], error: null, loading: true, older: false, ...kept, ...(kept ? { at: name } : {}) };
+  });
+  useEffect(() => {
+    if (state.at && state.page && !state.page.hostDown) hold(state.at, { page: state.page, messages: state.messages } satisfies Kept);
+  }, [state.at, state.page, state.messages]);
   const last = useRef<TgHistoryItem[]>([]);
   last.current = state.messages;
   const load = useCallback(async () => {
     setState((s) => ({ ...s, loading: true }));
     try {
       const page = await fetchPage({ limit, q: q || undefined });
-      setState({ page, messages: page.messages, error: null, loading: false, older: false });
+      // A stopped host answers with no messages: the ones on screen stay.
+      setState((s) => ({ page, messages: page.hostDown ? s.messages : page.messages, at: name, error: null, loading: false, older: false }));
     } catch (err) { setState((s) => ({ ...s, error: whyFailed(err), loading: false })); }
-  }, [q, limit]);
+  }, [q, limit, name]);
   const poll = useCallback(async () => {
     if (q) return; // search results stay put until the query changes
     const after = last.current.at(-1)?.id;

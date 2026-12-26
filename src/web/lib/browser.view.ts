@@ -4,36 +4,27 @@ import type { ProfileInfo } from "../../browser/browser.profiles.ts";
 import type { BrowserKeyCommand } from "../../server/managers.types.ts";
 import type { RowStatus } from "./managers.status.ts";
 import { activityStatus } from "./browser.activity.ts";
-import { fmtRelative } from "./format.ts";
 import { liveCallName, type ManagerFields } from "./browser.who.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
     loginWindow: "Login window", loggingIn: "Logging in", yours: "Yours", needsYou: "Needs you", paused: "Paused", working: "Working",
-    live: (n: number) => (n ? `${n} live` : "none live"),
-    waits: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`,
-    profiles: (n: number) => (n ? `${n} ${n === 1 ? "profile" : "profiles"}` : "no profiles"),
     you: "You", yourBrowser: "Your browser", whose: (name: string) => `${name}'s browser`,
     startedByYou: "Started by you", startedBy: (name: string) => `Started by ${name}`, attached: (name: string) => `${name} attached`,
     copyOf: (profile: string) => `${profile} (copy)`,
     copyHint: "This is a copy of a profile that was in use. Logins made in the last minute or so may be missing.",
     inUseLive: (who: string | null) => `In use by ${who ?? "you"}. End that session on the Live tab first.`,
     inUse: (who: string) => `In use by ${who}. End that session first.`,
-    lastLogin: (ago: string) => `Last login ${ago}`, neverLoggedIn: "Never logged in",
   },
   {
     loginWindow: "Jendela login", loggingIn: "Sedang login", yours: "Milik Anda", needsYou: "Menunggu Anda", paused: "Dijeda", working: "Bekerja",
-    live: (n) => (n ? `${n} terbuka` : "tidak ada yang terbuka"),
-    waits: (n) => `${n} menunggu Anda`,
-    profiles: (n) => (n ? `${n} profil` : "belum ada profil"),
     you: "Anda", yourBrowser: "Browser Anda", whose: (name) => `Browser ${name}`,
     startedByYou: "Dimulai oleh Anda", startedBy: (name) => `Dimulai oleh ${name}`, attached: (name) => `dipakai ${name}`,
     copyOf: (profile) => `${profile} (salinan)`,
     copyHint: "Ini salinan dari profil yang sedang dipakai. Login sekitar semenit terakhir mungkin belum ikut.",
     inUseLive: (who) => `Sedang dipakai ${who ?? "Anda"}. Akhiri dulu sesi itu di tab Live.`,
     inUse: (who) => `Sedang dipakai ${who}. Akhiri dulu sesi itu.`,
-    lastLogin: (ago) => `Login terakhir ${ago}`, neverLoggedIn: "Belum pernah login",
   },
 );
 
@@ -126,7 +117,6 @@ function listOf<T>(body: unknown, key: string): T[] {
 /** The sessions that are browsers to the owner: all but the panel's video. */
 export const withoutVideo = (sessions: readonly BrowserSession[]): BrowserSession[] => sessions.filter((s) => !s.video);
 export const sessionsOf = (body: unknown): BrowserSession[] => withoutVideo(listOf<BrowserSession>(body, "sessions"));
-export const profilesOf = (body: unknown): ProfileInfo[] => listOf<ProfileInfo>(body, "profiles");
 
 /** The pill of a tile: a login window beats everything, then the owner's own browser, then the agent asking for the owner, then the owner holding it. */
 export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attention" | "startedBy" | "attached" | "login"> & Partial<Pick<BrowserSession, "createdAt" | "signals">>, now?: number): RowStatus {
@@ -139,13 +129,6 @@ export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attenti
   if (s.control === "owner") return { key: "paused", label: t.paused, tone: "neutral" };
   const status: RowStatus = now === undefined ? { key: "working", label: t.working, tone: "success" } : activityStatus(s, now);
   return status.key === "working" ? { ...status, act: "web" } : status;
-}
-
-/** The page's summary line: "2 live · 1 needs you · 3 profiles" ("none live" and "no profiles" when empty; the needs-you part only when one does). */
-export function browserSummary(sessions: readonly Parameters<typeof statusOf>[0][], profiles: number): string {
-  const needs = sessions.filter((s) => statusOf(s).key === "needs_you").length;
-  const t = SAY();
-  return [t.live(sessions.length), needs > 0 && t.waits(needs), t.profiles(profiles)].filter(Boolean).join(" · ");
 }
 
 /** How the stage drives a session: `login` (the owner logs in, then Done), `own` (the owner started it and no agent is attached: Close only), `shared` (Take over / Hand back). */
@@ -190,9 +173,6 @@ export function deleteBlock(p: ProfileInfo, sessions: readonly BrowserSession[],
   return p.heldBy ? SAY().inUse(p.heldBy) : null;
 }
 
-/** "Last login 5m ago", or "Never logged in" for a profile nobody has logged into yet. */
-export const lastLoginText = (p: Pick<ProfileInfo, "lastLoginAt">, now: number): string => (p.lastLoginAt ? SAY().lastLogin(fmtRelative(p.lastLoginAt, now)) : SAY().neverLoggedIn);
-
 /** The stage image is shown at another size than the page frame: map a point on the image to the frame's w×h. */
 export function scalePoint(client: { x: number; y: number }, rect: { left: number; top: number; width: number; height: number }, frame: { w: number; h: number }): { x: number; y: number } {
   if (rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
@@ -215,7 +195,7 @@ export const pasteInput = (text: string): StageInput | null => (text ? { type: "
 /** Body of POST /api/browser/sessions: a profile (an existing or a new name), an optional start URL, and whether it is a login. */
 export interface OpenRequest { profile: string; url?: string; login?: boolean }
 
-/** The request for the New browser form; the URL is left out when blank. */
+/** The request the Browser page's address bar sends; the URL is left out when blank. */
 export function openRequest(profile: string, url: string, login: boolean): OpenRequest {
   const u = url.trim();
   return { profile: profile.trim(), ...(u ? { url: u } : {}), ...(login ? { login: true } : {}) };

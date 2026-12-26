@@ -41,7 +41,7 @@ export function InviteQr({ link, mine = false }: { link: string; mine?: boolean 
   };
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-      <svg role="img" aria-label={t.qrLabel} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-44 shrink-0 self-center rounded-md border bg-white">
+      <svg role="img" aria-label={t.qrLabel} viewBox={`0 0 ${qr.size} ${qr.size}`} shapeRendering="crispEdges" className="size-44 shrink-0 self-center rounded-md bg-white">
         <path d={qr.d} fill="#000" />
       </svg>
       <div className="flex min-w-0 flex-1 flex-col gap-2">

@@ -103,8 +103,8 @@ export function BrainItemRow({ item, readOnly, onSave, onRemove, onPin, onMove }
             </button>
           )}
           <span className="mt-1.5 flex shrink-0 flex-col items-end gap-0.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
-            <span className="rounded-sm border px-1.5">{SOURCE_LABEL[item.src]}</span>
-            <RelativeTime iso={item.at} />
+            <span className="rounded-sm bg-foreground/[0.06] px-1.5">{SOURCE_LABEL[item.src]}</span>
+            <RelativeTime iso={item.at} clock />
           </span>
           {!readOnly && onMove && (
             <Button size="icon-sm" variant="ghost" aria-label={t.everywhere} title={t.everywhere} className={TAP} onClick={onMove}><Globe aria-hidden /></Button>

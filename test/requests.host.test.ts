@@ -1,6 +1,8 @@
 import type { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { deleteImages } from "../src/attachments/attachments.delete.ts";
+import { putBlob, recordRows } from "../src/attachments/attachments.store.ts";
 import { startBoard, type BoardReg } from "../src/board/board.host.ts";
 import { PAGE_ROWS_MIN } from "../src/board/requests.host.ts";
 import { applyConfig } from "../src/config/config.apply.ts";
@@ -47,6 +49,18 @@ const keys = (p: RequestsPage) => p.days.flatMap((d) => d.rows.map((r) => r.key)
 describe("tasks.requests", () => {
   afterEach(() => setPrivacy(false));
 
+  test("a request that waits on a step of his names it; one in review has its own buttons", async () => {
+    const s = setup();
+    const parent = s.ask("video sound goes wrong", NOW);
+    const { task: step } = upsertTask(s.db, { project: P, cwd: "/p", managerId: LIVE, scope: P, title: "Play a video loud", body: "", source: "manager", status: "todo", parentId: parent.id }, "manager:test", NOW);
+    const row = async () => (await s.page()).days[0]!.rows[0]!;
+    expect((await row()).step).toBeUndefined();
+    s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [step.id]);
+    expect((await row()).step).toEqual({ id: step.id, status: "todo" });
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [step.id]);
+    expect((await row()).step).toBeUndefined();
+  });
+
   test("days follow the browser's time zone, also across a clock change", async () => {
     const s = setup();
     s.ask("late on the first day", at("2026-11-30T15:59:00Z"));
@@ -72,6 +86,18 @@ describe("tasks.requests", () => {
     const all = [...keys(first), ...keys(second)];
     expect(all).toHaveLength(72);
     expect(new Set(all).size).toBe(72);
+  });
+
+  test("page one still sends an old request he just added to, closed since", async () => {
+    const s = setup();
+    const old = s.ask("add the export button", NOW - 40 * DAY);
+    for (let day = 0; day < 4; day++) for (let i = 0; i < 9; i++) s.ask(`request ${day} number ${i}`, NOW - day * DAY - i * 60_000);
+    const later = s.say("and a csv export too", NOW + 1000);
+    fileRows({ db: s.db, now: () => NOW + 1000 }, { ids: [later], action: "merge", into: old.id, by: "manager:test" });
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [old.id]);
+    const first = await s.page();
+    expect(keys(first)).not.toContain(`T:${old.id}`);
+    expect(first.openEarlier!.find((r) => r.id === old.id)).toMatchObject({ state: "done", askedAt: NOW - 40 * DAY, saidAt: NOW + 1000 });
   });
 
   test("a removed chat is shown, another project is not, and unfiled words and questions are there", async () => {
@@ -146,6 +172,8 @@ describe("tasks.requests", () => {
     expect(d.journey.asked).toBe("make it blue");
     expect(d.journey.events[0]!.say).toEqual({ key: "started", who: "Builder", what: "make the save button blue" });
     expect(JSON.stringify([d, await s.page()])).not.toContain("pointing at");
+    // The row is the one the list shows, for a window opened where no list carries it.
+    expect(d.row).toEqual((await s.page()).days[0]!.rows[0]!);
     await expect(s.detail(9999)).rejects.toThrow("no request T-9999");
   });
 
@@ -226,10 +254,53 @@ describe("tasks.requests", () => {
     expect(masked).not.toContain(secret);
   });
 
+  test("a row names its project key, as tasks.list does also in privacy mode; a hidden project's never leaves", async () => {
+    const s = setup();
+    s.ask("shown in the open", NOW);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [capture(s.db, { managerId: LIVE, project: "-hidden", cwd: "/hidden", uuid: "h1", text: "keep away", channel: "web" }, NOW).id!], action: "task", title: "keep this away", force: true, by: "manager:test" });
+    await applyConfig(hiddenBuild(["/hidden"]));
+    const mod = makeTasksModule(async (r) => s.call(r.verb as "tasks.requests", r.args));
+    const get = async (path: string) => (await mod.read(s.db, new URL(`http://x${path}`), new Request(`http://x${path}`, { headers: { "x-cm-token": "t" } }), { token: "t", readOnly: false } as never))!;
+    setPrivacy(true);
+    for (const path of ["/api/tasks/requests?all=1&tz=UTC", `/api/tasks/requests?project=${P}&tz=UTC`]) {
+      const body = await (await get(path)).text();
+      expect(body).toContain(`"project":"${P}"`);
+      expect(body).not.toContain("hidden");
+    }
+    expect(listTasks(s.db, { visible: true }).items.map((t) => t.project)).toEqual([P]);
+  });
+
   test("a line cut by the length cap or sitting mid-text goes too", () => {
     expect(stripPointing(`one\n\n${LINE}\n\ntwo`)).toBe("one\n\ntwo");
     for (const cut of [8, 30, LINE.length - 3]) expect(stripPointing(`one\n\n${LINE.slice(0, cut)}`)).toBe("one");
     expect(stripPointing("list\n\n[1]")).toBe("list\n\n[1]");
+  });
+
+  test("a row carries his pictures from every message, oldest first, capped, without the deleted ones", async () => {
+    const s = setup();
+    const sha = (n: number) => n.toString(16).repeat(64);
+    const attach = (uuid: string, ...shas: number[]) => recordRows(shas.map((n, idx) => {
+      putBlob(sha(n), new Uint8Array([n]));
+      return { uuid, idx, manager_id: LIVE, session_id: LIVE, kind: "user" as const, sha: sha(n), mime: "image/png", name: null, bytes: 1, by: "owner", at: NOW };
+    }));
+    const first = s.say("add the export button", NOW - 2000); // u1
+    const filed = fileRows({ db: s.db, now: () => NOW }, { ids: [first], action: "task", title: "add the export button", force: true, by: "manager:test" }).task!;
+    const more = s.say("and this", NOW - 1000); // u2
+    s.db.run("UPDATE task_inbox SET task_id = ?, state = 'merged' WHERE id = ?", [filed.id, more]);
+    attach("u2", 3, 4, 5, 6, 7, 8);
+    attach("u1", 1, 2);
+    const unfiled = s.say("not filed yet", NOW - 500); // u3
+    attach("u3", 9);
+    s.ask("nothing attached to this one", NOW - 100);
+    deleteImages([{ uuid: "u1", idx: 1 }]);
+    const rows = (await s.page()).days.flatMap((d) => d.rows);
+    const of = (key: string) => rows.find((r) => r.key === key)!;
+    const shown = of(`T:${filed.id}`).pictures!;
+    expect(shown.total).toBe(7);
+    expect(shown.items.map((p) => `${p.uuid}:${p.idx}`)).toEqual(["u1:0", "u2:0", "u2:1", "u2:2", "u2:3", "u2:4"]);
+    expect(shown.items[0]).toMatchObject({ key: sha(1), mime: "image/png" });
+    expect(of(`M:${unfiled}`).pictures).toMatchObject({ total: 1, items: [{ uuid: "u3", idx: 0 }] });
+    expect(rows.filter((r) => r.pictures)).toHaveLength(2);
   });
 
   test("page one of 200 requests with 8 steps each stays under 150 ms", async () => {

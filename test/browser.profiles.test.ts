@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { clonesDir, profileDir,profilesFile } from "../src/browser/browser.paths.ts";
-import { acquireProfile, CLONE_WARNING, listProfiles, noteProfile, removeProfile, setCopyFn, setHolderCheck, sweepClones } from "../src/browser/browser.profiles.ts";
+import { acquireProfile, CLONE_WARNING, listProfiles, noteProfile, setCopyFn, setHolderCheck, sweepClones } from "../src/browser/browser.profiles.ts";
+import { PROFILE_IN_USE, trashProfiles } from "../src/browser/browser.profiles.trash.ts";
 
 let home: string;
 let saved: string | undefined;
@@ -91,7 +92,7 @@ describe("metadata", () => {
     await noteProfile("work", { note: "shop account", lastLoginAt: "2026-01-01T00:00:00.000Z" });
     const p = listProfiles().find((x) => x.name === "work")!;
     expect(p).toMatchObject({ note: "shop account", lastLoginAt: "2026-01-01T00:00:00.000Z", lastUsedAt: null, heldBy: null });
-    expect(Object.keys(JSON.parse(readFileSync(profilesFile(), "utf8")).profiles.work).sort()).toEqual(["createdAt", "heldBy", "lastLoginAt", "lastUsedAt", "note"]);
+    expect(Object.keys(JSON.parse(readFileSync(profilesFile(), "utf8")).profiles.work).sort()).toEqual(["createdAt", "heldBy", "lastLoginAt", "lastUsedAt", "note", "ownerTracked", "ownerUsedAt"]);
     expect(readdirSync(join(home, "browser")).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 });
@@ -100,10 +101,10 @@ describe("remove", () => {
   test("refused while in use, allowed after release", async () => {
     seed("admin");
     const a = await acquireProfile("admin", "s1");
-    await expect(removeProfile("admin")).rejects.toThrow(/in use/);
+    expect((await trashProfiles(["admin"])).skipped).toEqual([{ name: "admin", reason: PROFILE_IN_USE }]);
     expect(existsSync(profileDir("admin"))).toBe(true);
     await a.release();
-    await removeProfile("admin");
+    expect((await trashProfiles(["admin"])).moved).toEqual(["admin"]);
     expect(existsSync(profileDir("admin"))).toBe(false);
     expect(listProfiles().find((p) => p.name === "admin")).toBeUndefined();
   });
@@ -112,7 +113,8 @@ describe("remove", () => {
     const a = await acquireProfile("admin", "s1");
     await acquireProfile("admin", "s2");
     await a.release();
-    await expect(removeProfile("admin")).rejects.toThrow(/in use/);
+    expect((await trashProfiles(["admin"])).skipped).toEqual([{ name: "admin", reason: PROFILE_IN_USE }]);
+    expect(existsSync(profileDir("admin"))).toBe(true);
   });
 });
 
