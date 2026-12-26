@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { Users } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
-import { rowLine } from "@/components/inbox.list.tsx";
+import { listHref, rowLine } from "@/components/inbox.list.tsx";
 import { openPeopleChat } from "@/components/people.float.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
@@ -18,6 +18,8 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { words } from "../../lang/lang.ts";
 import { buildConversations, conversationHref, INVITE_HREF, peopleRows, personOf, type Conversation } from "@/lib/inbox.conversations.ts";
 import { LOOP_STOP } from "@/lib/inbox.thread.view.ts";
+import { TALK_SAY } from "@/lib/inbox.words.ts";
+import { betweenRow, recentBetween, splitTalks } from "@/lib/workspace.dock.talks.ts";
 import { needsYou, rowName, sortRows } from "@/lib/inbox.view.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { fetchReview } from "@/lib/messages.client.ts";
@@ -39,13 +41,13 @@ const SAY = words(
   {
     count: "unread or waiting", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), unread: "unread", nothing: "Nothing new",
     online: (name: string) => `${name} online`, onlineCount: (n: number) => `${n} online`, list: "Conversations", unreadOf: (n: number) => `${n} unread`,
-    paused: "Stopped. Continue?", loop: (n: number) => `Stopped after ${n} automatic messages. Continue?`,stale: "people", unchecked: "Not checked yet", noPeople: "No people yet", how: "Send someone a code. Once they join, you can write to each other.",
+    paused: "Stopped. Continue?", loop: (n: number) => `Stopped after ${n} automatic messages. Continue?`, stale: "people", unchecked: "Not checked yet", noPeople: "No people yet", how: "Send someone a code. Once they join, you can write to each other.",
     connect: "Connect someone", noPeopleShort: "No people yet.", inbox: "Open Inbox",
   },
   {
     count: "belum dibaca atau menunggu", waits: () => "menunggu Anda", unread: "belum dibaca", nothing: "Tidak ada yang baru",
     online: (name) => `${name} online`, onlineCount: (n) => `${fmtInt(n)} online`, list: "Percakapan", unreadOf: (n) => `${fmtInt(n)} belum dibaca`,
-    paused: "Berhenti. Lanjutkan?", loop: (n) => `Berhenti setelah ${fmtInt(n)} pesan otomatis. Lanjutkan?`,stale: "orang", unchecked: "Belum dicek", noPeople: "Belum ada orang", how: "Kirim kode ke seseorang. Setelah bergabung, kalian bisa saling berkirim pesan.",
+    paused: "Berhenti. Lanjutkan?", loop: (n) => `Berhenti setelah ${fmtInt(n)} pesan otomatis. Lanjutkan?`, stale: "orang", unchecked: "Belum dicek", noPeople: "Belum ada orang", how: "Kirim kode ke seseorang. Setelah bergabung, kalian bisa saling berkirim pesan.",
     connect: "Hubungkan seseorang", noPeopleShort: "Belum ada orang.", inbox: "Buka Inbox",
   },
 );
@@ -86,24 +88,35 @@ export function friendsOnline(contacts: readonly PeerContact[]): string {
   return on.length === 0 ? "" : on.length === 1 ? SAY().online(on[0]!.name) : SAY().onlineCount(on.length);
 }
 
-/** The talks: who, when, and what it needs or who said what last. A person's opens over the chat, the others open in the Inbox. Every text is another device's: plain text only. */
-export function TalkRows({ talks, panel = false }: { talks: readonly Conversation[]; panel?: boolean }) {
+/** The heading of a card's part, as in "Coming up". */
+const PART = "text-sm font-semibold";
+
+/** The talks: who (between managers: about what), when, and what it needs or who said what last. A person's opens over the chat, the others open in the Inbox. Every text is another device's: plain text only. */
+export function TalkRows({ talks, panel = false, label = SAY().list }: { talks: readonly Conversation[]; panel?: boolean; label?: string }) {
   const { visible, pager } = usePager(talks, panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET);
   if (!talks.length) return null;
   const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
   return (
     <>
-      <ul aria-label={SAY().list}className="flex flex-col gap-1">
+      <ul aria-label={label} className="flex flex-col gap-1">
         {visible.map((c) => {
           const device = personOf(c.id);
+          const between = splitTalks([c]).between.length ? betweenRow(c) : null;
+          const title = between?.title ?? rowName(c);
+          const time = c.lastAt === null ? null : <RelativeTime iso={new Date(c.lastAt).toISOString()} />;
+          // With no state to name, the second line says when; the time is then not written twice.
+          const timeInLine = !!between && !between.state && !!time;
+          const line = between
+            ? <>{between.names}{between.names && (between.state || time) ? " · " : ""}{between.state ?? (time && <>{TALK_SAY().last} {time}</>)}</>
+            : c.paused && needsYou(c) ? (c.why === "loop" ? SAY().loop(LOOP_STOP) : SAY().paused) : rowLine(c);
           const body = (
             <>
               <span className="flex w-full min-w-0 items-center gap-1.5">
                 {c.unread > 0 && <span role="img" aria-label={SAY().unreadOf(c.unread)} className="size-2 shrink-0 rounded-full bg-primary" />}
-                <span title={rowName(c)} className={cn("min-w-0 flex-1 truncate", c.unread > 0 && "font-semibold")}>{rowName(c)}</span>
-                {c.lastAt !== null && <span className="shrink-0 text-[11px] text-muted-foreground"><RelativeTime iso={new Date(c.lastAt).toISOString()} /></span>}
+                <span title={title} className={cn("min-w-0 flex-1 truncate", c.unread > 0 && "font-semibold")}>{title}</span>
+                {time && !timeInLine && <span className="shrink-0 text-[11px] text-muted-foreground">{time}</span>}
               </span>
-              <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>{c.paused && needsYou(c) ? (c.why === "loop" ? SAY().loop(LOOP_STOP) : SAY().paused) : rowLine(c)}</span>
+              <span className={cn("w-full min-w-0 truncate text-[11px]", needsYou(c) ? "text-tone-warning-fg" : "text-muted-foreground")}>{line}</span>
             </>
           );
           return (
@@ -113,7 +126,7 @@ export function TalkRows({ talks, panel = false }: { talks: readonly Conversatio
           );
         })}
       </ul>
-      <Pager {...pager} label={SAY().list} />
+      <Pager {...pager} label={label} />
     </>
   );
 }
@@ -146,30 +159,57 @@ function Managers(p: Omit<Parameters<typeof ReachList>[0], "own">) {
   return <ReachList {...p} own={ownRows(model, rows, p.now)} />;
 }
 
-/** The latest talks (what needs a look first) and who asks to join, then the managers, then the people. `panel`: longer pages and everybody. */
+/** The talks with people, then those between managers: on the card only the last day's, the rest behind one link; `panel` lists all. */
+export function TalkParts({ talks, now, panel = false, nobody }: { talks: readonly Conversation[]; now: number; panel?: boolean; /** Said under "People" when there is nobody yet. */ nobody?: ReactNode }) {
+  const { people, between } = splitTalks(latestTalks(talks));
+  const { listed, older } = panel ? { listed: between, older: 0 } : recentBetween(between, now);
+  const t = TALK_SAY();
+  const part = "flex min-w-0 flex-col gap-1";
+  return (
+    <>
+      {(people.length > 0 || !!nobody) && (
+        <section aria-label={t.people} className={part}>
+          <h3 className={PART}>{t.people}</h3>
+          <TalkRows talks={people} panel={panel} />
+          {nobody}
+        </section>
+      )}
+      {between.length > 0 && (
+        <section aria-label={t.label} className={part}>
+          <h3 className={PART}>{t.label}</h3>
+          <TalkRows talks={listed} panel={panel} label={t.label} />
+          <ShowMore left={0} onMore={() => {}} seeAll={older > 0 ? { href: listHref("managers"), label: t.older(older) } : undefined} />
+        </section>
+      )}
+    </>
+  );
+}
+
+/** The talks and who asks to join, then the managers, then the people. `panel`: longer pages and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {
   const now = useNow();
   const { peers } = s.read.data ?? { peers: null };
-  const talks = latestTalks(s.talks);
   const canMention = typeof document !== "undefined" && !!document.getElementById(COMPOSER_ID);
   const contacts = (list: readonly PeerContact[]) => list.length > 0 && (
     <ContactRows contacts={list} now={now} panel={panel} busy={s.busy} myProjects={peers?.me.projects.map((p) => p.project)} hidden={peers?.me.hidden}
       conversations={s.read.data?.talks} canMention={canMention} onAct={(what, fn) => void s.act(what, fn)} />
   );
   const t = SAY();
-  const nobody = !!s.read.data && !talks.length && !s.contacts.length;
+  const nobody = !!s.read.data && !splitTalks(s.talks).people.length && !s.contacts.length;
   return (
     <>
       <StaleNote what={t.stale} facts={s.read} onRetry={() => void s.read.reload()} />
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
       {((!s.read.data && !s.read.fail) || (nobody && !s.chatsRead)) && <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>}
-      <TalkRows talks={talks} panel={panel} />
-      {contacts(s.contacts.filter((c) => c.state === "pending"))}
-      {peers && <Managers peers={peers} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
-      {contacts(s.contacts.filter((c) => c.state !== "pending"))}
-      {nobody && s.chatsRead && (panel
+      <TalkParts talks={s.talks} now={now} panel={panel} nobody={nobody && s.chatsRead && (panel
         ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
-        : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)}
+        : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)} />
+      {/* Set apart from the labelled parts above: these are not talks. */}
+      <div className="mt-2 flex min-w-0 flex-col gap-2 empty:hidden">
+        {contacts(s.contacts.filter((c) => c.state === "pending"))}
+        {peers && <Managers peers={peers} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
+        {contacts(s.contacts.filter((c) => c.state !== "pending"))}
+      </div>
       {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: t.inbox }} />}
     </>
   );

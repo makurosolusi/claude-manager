@@ -24,6 +24,20 @@ export const LIST_SAY = words(
   },
 );
 
+/** A talk between managers on the People card. */
+export const TALK_SAY = words(
+  {
+    people: "People", between: (count: number, names: string) => `Talk ${count > 1 ? "between" : "with"} ${names}`, label: "Between managers",
+    going: "still going", stopped: "stopped", goOn: "stopped. Continue?", waits: "waits for your answer", notAnswered: "not answered", last: "last message",
+    older: (n: number) => `${n} older ${n === 1 ? "talk" : "talks"}`,
+  },
+  {
+    people: "Orang", between: (count, names) => `Obrolan ${count > 1 ? "antara" : "dengan"} ${names}`, label: "Antar manager",
+    going: "masih berjalan", stopped: "berhenti", goOn: "berhenti. Lanjutkan?", waits: "menunggu jawaban Anda", notAnswered: "belum dijawab", last: "pesan terakhir",
+    older: (n) => `${n} obrolan lama`,
+  },
+);
+
 export const PAGE_SAY = words(
   {
     needYou: (n: number) => (n === 1 ? "1 needs you" : `${n} need you`), needs: "Needs you", seeAll: (n: number) => `See all ${n}`,
