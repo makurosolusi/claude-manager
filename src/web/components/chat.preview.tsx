@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { fmtBytes } from "@/components/chat.images.tsx";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
+import { PathCaption } from "@/components/chat.path.tsx";
 import { PictureButton } from "@/components/picture.button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { fetchServed, type FileInfo } from "@/lib/chat.paths.lookup.ts";
@@ -109,8 +110,10 @@ function Body({ info, loaded, onOpen }: { info: FileInfo; loaded: Loaded; onOpen
 }
 
 /** One file's preview: a card that loads when it scrolls near (pdf in a viewer, audio and video with controls, text as its first lines, images). */
-export function PathPreview({ info, load = false, onPicture, onOpen }: {
+export function PathPreview({ info, load = false, onPicture, onOpen, plainName = false }: {
   info: FileInfo;
+  /** The name is text only (the card is already inside the path's own popover). */
+  plainName?: boolean;
   /** Load now, near the screen or not (the viewer wants it). */
   load?: boolean;
   /** A picture's bytes, once loaded. */
@@ -124,7 +127,7 @@ export function PathPreview({ info, load = false, onPicture, onOpen }: {
   return (
     <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md border bg-muted/30 whitespace-normal sm:max-w-xl">
       <figcaption className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-        <span className="truncate font-mono" title={info.real}>{name(info)}</span><span className="shrink-0">{fmtBytes(info.size)}</span>
+        {plainName ? <span className="truncate font-mono" title={info.real}>{name(info)}</span> : <PathCaption info={info} onOpen={onOpen} />}<span className="shrink-0">{fmtBytes(info.size)}</span>
       </figcaption>
       <Body info={info} loaded={loaded} onOpen={onOpen} />
     </figure>

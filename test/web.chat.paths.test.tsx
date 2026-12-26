@@ -111,16 +111,16 @@ describe("the menu", () => {
     expect(pathActions(info({ open: false }), ctx, true).open).toBe(false); // a script is only revealed, though its text previews
   });
 
-  test("a path with nothing to offer is plain text; one with actions is a menu button", async () => {
+  test("a found path is always a button; with actions its popover holds the menu", async () => {
     resetSession();
-    expect(renderToStaticMarkup(<ChatPath info={info()} label="src/a.ts" line={null} />)).not.toContain("<button");
+    expect(renderToStaticMarkup(<ChatPath info={info()} label="src/a.ts" line={null} />)).toContain(">src/a.ts</button>");
     const realFetch = globalThis.fetch;
     globalThis.fetch = (async () => Response.json({ write: true, token: "t", local: true })) as never;
     try {
       await loadSession();
       const html = renderToStaticMarkup(<PathContext.Provider value={{ root: "/p/proj", onOpenFile: () => undefined }}><ChatPath info={info()} label="src/a.ts:12" line={12} /></PathContext.Provider>);
       expect(html).toContain("<button");
-      expect(html).toContain('aria-haspopup="menu"');
+      expect(html).toContain('aria-haspopup="dialog"');
       const menu = renderToStaticMarkup(<PathContext.Provider value={{ root: "/p/proj", onOpenFile: () => undefined }}><PathMenu info={info()} label="src/a.ts:12" line={12} /></PathContext.Provider>);
       for (const item of ["Open in Files panel", "line 12", "Open</button>"]) expect(menu).toContain(item);
       expect(menu).toMatch(/Reveal in Finder|Show in file manager/);
@@ -147,7 +147,7 @@ describe("markdown replies (the Workspace chat)", () => {
   test("a path in text or inline code links under a provider that found it, and stays text without one", () => {
     expect(renderToStaticMarkup(<Markdown text="edit `src/a.ts` or src/a.ts now" />)).not.toContain("<button");
     const html = within(<Markdown text="edit `src/a.ts` or src/a.ts now" />);
-    expect(html.match(/aria-haspopup="menu"/g)).toHaveLength(2); // one menu trigger per path
+    expect(html.match(/aria-haspopup="dialog"/g)).toHaveLength(2); // one popover trigger per path
     expect(html).toContain("<code");
     expect(within(<PathText text="no path" />)).toBe("no path");
   });

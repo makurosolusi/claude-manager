@@ -1,6 +1,7 @@
-import { Component, createElement, useState, type ReactNode } from "react";
+import { Component, createElement, useContext, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
-import { PathText } from "@/components/chat.path.tsx";
+import { FullPathContext, PathText } from "@/components/chat.path.tsx";
+import { MarkdownPlaceContext, type MarkdownPlace } from "@/lib/chat.paths.context.ts";
 import { PictureText } from "@/components/chat.picture.mark.tsx";
 import { CodeScroll } from "@/components/code.scroll.tsx";
 import { ScrollFade } from "@/components/ui/scroll.fade.tsx";
@@ -112,16 +113,20 @@ function listItem(text: string, indent: number, key: number, links: boolean, jum
 /** Block-level markdown (headings, paragraphs, lists with task items, tables, quotes, rules, fenced code) to React nodes.
  *  `links: false` shows `text (url)` as plain text instead of an `<a>`, for text that is not ours (a remote's report).
  *  `jump` links `[text](#/page)` in paragraphs and list items.
+ *  `place` puts file previews between the blocks.
  *  ponytail: nested lists are indented items, not nested lists; table alignment is ignored. */
-export function renderMarkdown(text: string, opts: { links?: boolean; depth?: number; jump?: boolean } = {}): ReactNode[] {
+export function renderMarkdown(text: string, opts: { links?: boolean; depth?: number; jump?: boolean; place?: MarkdownPlace } = {}): ReactNode[] {
   const links = opts.links ?? true;
   const jump = opts.jump ?? false;
   const depth = opts.depth ?? 0;
   const lines = text.split("\n");
   const out: ReactNode[] = [];
+  const sources: string[] = [];
+  const alone = (l: string) => opts.place?.alone(l) ?? false;
   let i = 0;
   while (i < lines.length) {
     const line = lines[i]!;
+    const from = i;
     const h = HEAD.exec(line);
     const list = BULLET.test(line) ? BULLET : NUMBER.test(line) ? NUMBER : null;
     const fence = FENCE.exec(line);
@@ -143,10 +148,10 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
       out.push(
         // The fade is the sign that a wide table goes on; its scroll bar stays, for a mouse.
         <div key={out.length} className="max-w-full rounded-md border">
-          <ScrollFade className="[scrollbar-width:auto] [&::-webkit-scrollbar]:block"><table className="w-full border-collapse text-sm">
+          <FullPathContext.Provider value><ScrollFade className="[scrollbar-width:auto] [&::-webkit-scrollbar]:block"><table className="w-full border-collapse text-sm">
             <thead className="bg-muted/60"><tr>{head.map((c, j) => <th key={j} className="border-b px-3 py-1.5 text-left font-semibold">{renderInline(c, 0, links)}</th>)}</tr></thead>
             <tbody>{rows.map((r, j) => <tr key={j} className="border-b last:border-0">{head.map((_, k) => <td key={k} className="px-3 py-1.5 align-top">{renderInline(r[k] ?? "", 0, links)}</td>)}</tr>)}</tbody>
-          </table></ScrollFade>
+          </table></ScrollFade></FullPathContext.Provider>
         </div>,
       );
     } else if (list) {
@@ -167,11 +172,13 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
     } else if (!line.trim()) i++;
     else {
       const para: string[] = [];
-      for (; i < lines.length && lines[i]!.trim() && (para.length === 0 || !startsBlock(lines, i)); i++) para.push(lines[i]!.trim());
+      const solo = alone(line);
+      for (; i < lines.length && lines[i]!.trim() && (para.length === 0 || (!startsBlock(lines, i) && alone(lines[i]!) === solo)); i++) para.push(lines[i]!.trim());
       out.push(<p key={out.length}>{renderInline(para.join(" "), 0, links, jump)}</p>);
     }
+    if (out.length > sources.length) sources.push(lines.slice(from, i).join("\n"));
   }
-  return out;
+  return opts.place ? opts.place.wrap(out, sources) : out;
 }
 
 /** Shows the text as plain preformatted text when rendering its markdown throws, so a bad reply never blanks the page. */
@@ -183,7 +190,7 @@ export class MarkdownBoundary extends Component<{ text: string; children: ReactN
   override render() { return this.state.failed ? <pre className="font-sans whitespace-pre-wrap">{this.props.text}</pre> : this.props.children; }
 }
 
-const Rendered = ({ text, links, jump }: { text: string; links: boolean; jump?: boolean }) => <>{renderMarkdown(text, { links, jump })}</>;
+const Rendered = ({ text, links, jump }: { text: string; links: boolean; jump?: boolean }) => <>{renderMarkdown(text, { links, jump, place: useContext(MarkdownPlaceContext) })}</>;
 
 /** Markdown rendered inside an error boundary (the way every view should show markdown); `links={false}` for text that is not ours. */
 export const Markdown = ({ text, links = true, jump }: { text: string; links?: boolean; jump?: boolean }) => <MarkdownBoundary text={text}><Rendered text={text} links={links} jump={jump} /></MarkdownBoundary>;
