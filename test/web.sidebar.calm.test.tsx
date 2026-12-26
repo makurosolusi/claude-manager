@@ -2,6 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkView } from "../src/board/work.state.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import { chatWords, projectWords } from "../src/web/lib/workspace.sidebar.words.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { ProjectsHeader } from "../src/web/components/workspace.projects.header.tsx";
 import { ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
@@ -49,6 +51,16 @@ describe("true states", () => {
     expect(words(view("failed", "crash"))).toContain("|Stopped by an error|");
     expect(words(view("paused", "budget"))).toContain("|Paused: spending limit|");
     expect(words(view("idle", "ready"))).not.toMatch(/working|Waiting|Stopped|Paused/);
+  });
+
+  test("a resume ahead says when, with the day when not today; a past one does not", () => {
+    const noon = new Date(2026, 4, 10, 12, 0).getTime();
+    const at = (day: number, hour: number) => view("paused", "resuming", { until: new Date(2026, 4, day, hour, 20).toISOString() });
+    expect(chatWords(at(10, 14), noon)).toBe("Paused: starts again at 2:20 PM");
+    expect(projectWords([at(11, 14)], noon)).toBe("Paused: starts again at May 11, 2:20 PM");
+    expect(chatWords(at(10, 9), noon)).toBe("Paused: starts again soon");
+    setCurrentLang("id");
+    try { expect(chatWords(at(10, 14), noon)).toBe("Dijeda: lanjut pukul 14:20"); } finally { setCurrentLang("en"); }
   });
 
   test("a fresher status frame drops the host's older word, one that changes nothing keeps it", () => {
