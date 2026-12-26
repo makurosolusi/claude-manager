@@ -240,9 +240,9 @@ export async function outsideNow(db: Database, now = Date.now()): Promise<(Outsi
   const known = Object.fromEntries(knownSessions(db, ids, dayStart(new Date(now))).map((k) => [k.id, k]));
   const { mains, divisionOf } = await managerAgents();
   const spelled = listedSpelling(knownFolders(db), now);
-  return outsideSessions(live, list, Object.keys(readOwned()), now, mains, readForgotten(), known)
-    .map((o) => {
+  return Promise.all(outsideSessions(live, list, Object.keys(readOwned()), now, mains, readForgotten(), known)
+    .map(async (o) => {
       const division = o.mainAgent ? divisionOf.get(o.mainAgent) : undefined;
-      return { ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(spelled(o.cwd)), ...(division ? { division } : {}), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now), bots: botsOf(o.sessionId, now) };
-    });
+      return { ...o, title: maskTitle(o.title), cwd: o.cwd && privatePath(await spelled(o.cwd)), ...(division ? { division } : {}), ...(known[o.sessionId] ? { todayUsd: known[o.sessionId]!.today_usd } : {}), ...workerCounts(o.sessionId, now), bots: botsOf(o.sessionId, now) };
+    }));
 }

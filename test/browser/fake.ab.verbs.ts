@@ -46,8 +46,8 @@ export async function waitVerb(s: SessionState, args: string[]): Promise<string 
   return `Timeout ${ms}ms exceeded.`;
 }
 
-/** Runs the steps of a `batch` (get url, get title, fill) in order; stops at the first failure like --bail. */
-export function batchSteps(s: SessionState, cmds: string[][]): BatchStep[] {
+/** Runs the steps of a `batch` (get url, get title, fill, screenshot, the shot's page probe) in order; stops at the first failure like --bail. */
+export function batchSteps(s: SessionState, cmds: string[][], screenshot: (path: string) => void): BatchStep[] {
   const steps: BatchStep[] = [];
   for (const command of cmds) {
     const [verb, ...args] = command;
@@ -58,6 +58,10 @@ export function batchSteps(s: SessionState, cmds: string[][]): BatchStep[] {
     else if (verb === "get" && args[0] === "box" && args[1]) result = { x: 10, y: 20, width: 100, height: 30 };
     else if (verb === "get" && args[0] === "text" && args[1]) result = { text: "" };
     else if (verb === "get" && args[0] === "attr" && args[1]) result = { value: args[2] === "type" ? (args[1].startsWith("@pw") ? "password" : "text") : "" };
+    else if (verb === "screenshot" && args[0]) {
+      screenshot(args[0]);
+      result = { path: args[0] };
+    } else if (verb === "eval" && args[0]?.includes("matchMedia")) result = { result: JSON.stringify({ href: s.url, scheme: "light" }) };
     else if (verb === "fill" && args[0]) {
       const sep = args.indexOf("--");
       const fields = readJson<Record<string, string>>(fieldsFile(s.id), {});

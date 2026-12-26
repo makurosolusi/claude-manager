@@ -9,7 +9,7 @@ export type FsKind = "file" | "dir" | "link" | "fifo" | "other";
 export interface FsInfo { kind: FsKind; size: number; mtimeMs: number; mode: number }
 /** One readdir entry; `kind` is of the entry itself, a symlink stays "link". */
 export interface FsEntry { name: string; kind: FsKind }
-export type FsOp = "lstat" | "stat" | "readlink" | "readdir" | "realpath" | "exists" | "read";
+export type FsOp = "lstat" | "stat" | "readlink" | "readdir" | "realpath" | "exists" | "read" | "identity";
 export interface HelperRequest { id: number; op: FsOp; path: string }
 export type HelperReply = { id: number; ok: true; value: unknown } | { id: number; ok: false; code: string };
 
@@ -53,7 +53,10 @@ export function helperMain(): void {
   }
   function run(op: FsOp, p: string): unknown {
     if (op === "lstat") return info(fs.lstatSync(p));
-    if (op === "stat") return info(fs.statSync(p));
+    if (op === "stat" || op === "identity") {
+      const s = fs.statSync(p, { bigint: op === "identity" }); // bigint: an inode above 2^53 stays exact
+      return op === "stat" ? info(s as ReturnType<typeof fs.lstatSync> & object) : `${s.dev}:${s.ino}`;
+    }
     if (op === "readlink") return fs.readlinkSync(p);
     if (op === "realpath") return realpath(p);
     if (op === "exists") return fs.statSync(p, { throwIfNoEntry: false }) !== undefined;

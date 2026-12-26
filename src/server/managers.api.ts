@@ -62,7 +62,7 @@ export async function routeManagersRead(db: Database, url: URL, req?: Request, _
       const divisionOf = new Map((config.divisions?.list ?? []).map((d) => [divisionAgentName(d.id), d.name]));
       const closing = new Set(closingChats().map((c) => c.id));
       const spelled = listedSpelling(knownFolders(db), now);
-      const rows = managers.map((m) => ({ ...privateRecord({ ...m, cwd: spelled(m.cwd) }), ...(closing.has(m.id) ? { closing: true as const } : {}), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}), ...(held.has(m.id) ? { outside: held.get(m.id) } : {}) }));
+      const rows = await Promise.all(managers.map(async (m) => ({ ...privateRecord({ ...m, cwd: await spelled(m.cwd) }), ...(closing.has(m.id) ? { closing: true as const } : {}), ...(existsSync(m.cwd) ? {} : { cwdMissing: true as const }), ...workerCounts(m.id, now), ...(divisionOf.has(m.agent) ? { division: divisionOf.get(m.agent) } : {}), ...(held.has(m.id) ? { outside: held.get(m.id) } : {}) })));
       return Response.json({ managers: rows, others, max: managersSettings(config).settings.hostMaxManagers, hostHealth: ping.health, hostStartedAt: ping.startedAt, ...stoppedFlag() } satisfies ManagersList);
     }
     if (path === DIVISIONS_PATH) return Response.json(await divisionChoices(url.searchParams.get("cwd")));

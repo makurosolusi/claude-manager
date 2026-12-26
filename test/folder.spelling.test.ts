@@ -22,21 +22,21 @@ function twoNames(): { listed: string; other: string } {
 }
 
 describe("listedSpelling", () => {
-  test("the folder and what is in it, in the list's spelling; one that is in no listed folder, or gone, as given", () => {
+  test("the folder and what is in it, in the list's spelling; one that is in no listed folder, or gone, as given", async () => {
     const { listed, other } = twoNames();
     const spelled = listedSpelling([listed]);
-    expect([other, join(other, "src"), join(other, "gone"), listed, join(listed, "src"), home(), "/gone/x"].map(spelled))
+    expect(await Promise.all([other, join(other, "src"), join(other, "gone"), listed, join(listed, "src"), home(), "/gone/x"].map(spelled)))
       .toEqual([listed, join(listed, "src"), join(listed, "gone"), listed, join(listed, "src"), home(), "/gone/x"]);
   });
-  test("a folder is looked up again after a while, not on every read", () => {
+  test("a folder is looked up again after a while, not on every read", async () => {
     const { listed, other } = twoNames();
-    expect(listedSpelling([listed], 0)("/late/app")).toBe("/late/app");
+    expect(await listedSpelling([listed], 0)("/late/app")).toBe("/late/app");
     const late = join(home(), "late");
-    expect(listedSpelling([listed], 0)(late)).toBe(late);
+    expect(await listedSpelling([listed], 0)(late)).toBe(late);
     symlinkSync(listed, late);
-    expect(listedSpelling([listed], 1)(late)).toBe(late);
-    expect(listedSpelling([listed], FOLDER_ID_MS)(late)).toBe(listed);
-    expect(listedSpelling([listed], FOLDER_ID_MS)(other)).toBe(listed);
+    expect(await listedSpelling([listed], 1)(late)).toBe(late);
+    expect(await listedSpelling([listed], FOLDER_ID_MS)(late)).toBe(listed);
+    expect(await listedSpelling([listed], FOLDER_ID_MS)(other)).toBe(listed);
   });
 });
 
