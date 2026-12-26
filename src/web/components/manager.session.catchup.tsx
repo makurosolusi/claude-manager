@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import type { Checking } from "@/components/approval.parts.tsx";
 import type { useSessionActions } from "@/components/manager.session.actions.tsx";
 import type { SessionData } from "@/components/manager.session.state.tsx";
 import { placeOf, placeTop } from "@/lib/chat.place.ts";
@@ -12,7 +13,18 @@ export const CATCH_UP_QUIET_MS = 1000;
 
 interface Scroll { ref: { current: HTMLElement | null }; atBottom: boolean; hold: (where: (el: HTMLElement) => number | null) => void }
 
-/** `error` with `retry` when the read failed; `slow` while the chat has been catching up long enough to say so. */
+/** True once `on` has held for CATCH_UP_QUIET_MS; starts over when it ends or the page is hidden. */
+function useLasting(on: boolean): boolean {
+  const [long, setLong] = useState(false);
+  useEffect(() => {
+    if (!on) return;
+    const timer = setTimeout(() => setLong(true), CATCH_UP_QUIET_MS);
+    return () => { clearTimeout(timer); setLong(false); };
+  }, [on]);
+  return on && long;
+}
+
+/** `error` with `retry` when the read failed; `slow` while the chat has been catching up long enough to say so; `checking` until it is read. */
 export function useCatchUp(s: SessionData, act: ReturnType<typeof useSessionActions>, scroll: Scroll) {
   const [error, setError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -43,13 +55,9 @@ export function useCatchUp(s: SessionData, act: ReturnType<typeof useSessionActi
     return () => { alive = false; };
   }, [gap, attempt]);
 
-  const behind = !s.fresh || !!gap;
-  const [slow, setSlow] = useState(false);
-  useEffect(() => {
-    if (!behind) return;
-    const timer = setTimeout(() => setSlow(true), CATCH_UP_QUIET_MS);
-    return () => { clearTimeout(timer); setSlow(false); };
-  }, [behind]);
+  const slow = useLasting(!s.fresh || !!gap);
+  const unread = useLasting(!s.fresh);
+  const checking: Checking | undefined = s.fresh ? undefined : unread ? "stale" : "quiet";
 
-  return { error: gap ? error : null, retry: () => setAttempt((n) => n + 1), slow: behind && slow };
+  return { error: gap ? error : null, retry: () => setAttempt((n) => n + 1), slow, checking };
 }

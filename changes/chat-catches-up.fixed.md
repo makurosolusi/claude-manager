@@ -1,1 +1,1 @@
-A chat you come back to after it was out of sight or offline now fills in the turns you missed, and no longer shows old questions or "working" as current.
+A chat you come back to after it was out of sight or offline now fills in the turns you missed, without anything on screen blinking or jumping; if that takes more than a second, open approvals wait until they are checked and "working" is no longer shown.

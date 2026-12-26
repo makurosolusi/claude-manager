@@ -17,6 +17,8 @@ export interface SysCtx extends NoticeCtx {
   approvals?: readonly Approval[];
   deviceNames?: Record<string, string>;
   readOnly?: boolean;
+  /** Approval cards are held unpressable until the chat is read again. */
+  checking?: "quiet" | "stale";
   nameOf?: (id: string) => string | undefined;
 }
 

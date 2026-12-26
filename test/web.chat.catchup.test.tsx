@@ -188,7 +188,7 @@ describe("catching up after the chat was away", () => {
     expect(reader.held).toBe(1);
   });
 
-  test("a card answered elsewhere is gone, and nothing open shows before the chat is read again", async () => {
+  test("open cards stay while the chat is read again; one answered elsewhere then stands answered", async () => {
     server.approvals = [approval("a1"), approval("a2")];
     await open();
     expect(session.approvals.map((a) => a.id)).toEqual(["a1", "a2"]);
@@ -198,12 +198,12 @@ describe("catching up after the chat was away", () => {
     await away(3);
     await settle();
     expect(session.fresh).toBe(false);
-    expect(session.approvals).toEqual([]);
+    expect(session.approvals.map((a) => [a.id, a.status])).toEqual([["a1", "pending"], ["a2", "pending"]]);
     release();
     server.gate = null;
     await back();
     expect(session.fresh).toBe(true);
-    expect(session.approvals.map((a) => [a.id, a.status])).toEqual([["a2", "pending"]]);
+    expect(session.approvals.map((a) => [a.id, a.status, a.by])).toEqual([["a1", "denied", "elsewhere"], ["a2", "pending", undefined]]);
   });
 
   test("an answer that arrives while the chat is being read wins over the older read", async () => {
@@ -272,7 +272,7 @@ describe("the chat page while it catches up", () => {
     expect(text()).not.toContain("Could not read what is new:");
   });
 
-  test("says Catching up only after a second, and shows Stop only once the chat is read", async () => {
+  test("keeps Stop for a second, then drops it and says Catching up until the chat is read", async () => {
     server.ring = [3];
     chat("visible");
     await settle();
@@ -284,9 +284,10 @@ describe("the chat page while it catches up", () => {
     server.gate = new Promise<void>((done) => { release = done; });
     chat("visible");
     await settle();
-    expect(stop()).toBe(false);
+    expect(stop()).toBe(true);
     expect(text()).not.toContain("Catching up…");
     await Bun.sleep(1100);
+    expect(stop()).toBe(false);
     expect(text()).toContain("Catching up…");
     release();
     server.gate = null;

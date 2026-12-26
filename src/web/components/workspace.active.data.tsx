@@ -173,8 +173,8 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const fold = useComposerFold(phone && waiting > 0, `${fill?.n ?? 0}:${insert?.n ?? 0}`);
   const before = useRef(waiting);
   // An answered card takes the focus with it: put it back where the owner types.
-  // While the chat is not read again its open cards are only held back, not answered.
-  useEffect(() => { if (!s.fresh) return; if (before.current > 0 && waiting === 0) focusComposer(); before.current = waiting; }, [waiting, s.fresh]);
+  // A card that left while he was away (or the link was down) did not leave under his hand: the focus stays where it is.
+  useEffect(() => { if (!s.fresh) { before.current = 0; return; } if (before.current > 0 && waiting === 0) focusComposer(); before.current = waiting; }, [waiting, s.fresh]);
 
   // Bare @names (Makefile, @scope/pkg) become chips only once the project shows they exist.
   const said = [...s.view.chat.messages.filter((x) => x.role === "user").map((x) => x.text), ...act.earlier.items.filter((x) => x.role === "user").map((x) => x.text), ...out.pending.map((p) => p.text)];
@@ -199,16 +199,17 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
   const sending = out.pending.some((x) => !x.error && x.back !== "done" && x.before === undefined && !(x.uuid && chat.messages.some((msg) => msg.id === x.uuid)));
   const empty = isEmptyChat(s.view, act.earlier, m.transcriptPath !== null, out.pending.length);
   const crashed = m.status === "exited" && !!m.exit && CRASH_REASONS.includes(m.exit.reason);
-  // Nothing reads as running until the chat was read again (`fresh`): what is held may be long over.
-  const turnRuns = s.fresh && !crashed && !stoppedByBudget(m) && chat.turn === "running"; // a dead child answers nothing: no stuck Working/Stop
-  const working = s.fresh && !crashed && (turnRuns || sending);
+  // A short wait for the next read changes nothing on screen; a long one stops what is held from reading as running.
+  const current = d.catching.checking !== "stale";
+  const turnRuns = current && !crashed && !stoppedByBudget(m) && chat.turn === "running"; // a dead child answers nothing: no stuck Working/Stop
+  const working = current && !crashed && (turnRuns || sending);
   const startup = crashed && m.exit?.reason === "startup-failed" ? classifyProblem(m.exit.problem) : null;
   const usage = d.runsOut ?? usageNote(chat.rateLimit);
   // A chat the spending limit stopped says so once, over the message box; its error line and health item would only repeat it.
   const budgetStop = stoppedByBudget(m) && !sending;
   // An approval with its own card in the chat is answered there; the pinned and answered copies would only repeat it.
   const inChat = approvalIdsInChat(chat.messages.map((x) => x.text));
-  const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests: d.requests, deviceNames: d.deviceNames, readOnly };
+  const cards = { approvals: s.approvals.filter((x) => !inChat.has(x.id)), requests: d.requests, deviceNames: d.deviceNames, readOnly, checking: d.catching.checking };
   const team = teamData.divisions && teamOf(m.agent, teamData.divisions.items);
   const pool = teamData.divisions?.pool ?? [];
   const central = isCentralRow(m); // Central: fixed name, its own starters, no agent switch
@@ -221,7 +222,7 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
   // A background command (a full test run) keeps the chat live too: the strip names it, so a spinner never spins without a reason.
   // The host knows which of them still run: a command it found finished is no spinner, and it shows as "ended".
   const { running: shells, ended: endedShells } = reconcileShells(liveShells(s.view.shells, Date.now()), d.shellInfos, Date.now());
-  const live = s.fresh && (working || workingNow(s.view.workerViews).length > 0 || shells.length > 0);
+  const live = current && (working || workingNow(s.view.workerViews).length > 0 || shells.length > 0);
   const idleShell = shells.length > 0 && !working && activity.bots.length === 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
   const outcome = outcomeOf(totals, d.stopped || lastStop(chat.messages, s.view.footers) !== null, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
@@ -235,7 +236,7 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
     workers: s.view.workerViews, groups: s.view.workers, onOpenWorker: d.showWorker, card: d.board.board?.card ?? null, checked: d.checked,
     logFor: d.logFor,
   };
-  const strip = s.fresh && team ? { speaker, live, mood: runMood, label: runLabel, summary, outcome, onOpenWorker: d.showWorker, team: { workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges: open.onOpenChanges } } : undefined;
+  const strip = current && team ? { speaker, live, mood: runMood, label: runLabel, summary, outcome, onOpenWorker: d.showWorker, team: { workers: s.view.workerViews, pool, entries: changes.entries, lastUserId: lastReply?.user, hidePaths, onOpenChanges: open.onOpenChanges } } : undefined;
   return {
     sending, empty, crashed, turnRuns, working, startup, usage, budgetStop, cards, team, pool, central, speaker, activity, shells, endedShells, live, outcome, ask, runMood, runLabel, crew, strip,
     canSend: !readOnly && m.status !== "exited",

@@ -10,6 +10,9 @@ import { reduceShells, type ShellRun } from "@/lib/workspace.background.ts";
 
 // Session-view state on top of the shared chat reducer: turn footers and worker groups, which `ChatState` does not keep.
 
+/** `by` of a card that left the host's open list while this page was not listening: how it was answered is not known here. */
+export const GONE_BY = "elsewhere";
+
 /** "$0.08 · 41 s" under the last message of a turn. */
 export interface Footer {
   afterId: string | null;

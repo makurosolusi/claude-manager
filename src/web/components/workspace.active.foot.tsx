@@ -136,10 +136,11 @@ export function ActiveFoot({ id, root, divisions, manager: m, data: d, facts: f,
           allowQuestion
           onSend={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, false, question, dictated, landed, uuidFor(unsent, t), named(t)), typed); }}
           onAside={readOnly || side.running ? undefined : side.ask}
-          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, true, question, dictated, landed, undefined, named(t)), typed); }}
+          onSendNow={(t, images, question, dictated, landed) => { setStopped(false); leaving();return sendWithReply(id, t, (sent) => out.send(sent, images, s.fresh, question, dictated, landed, undefined, named(t)), typed); }}
           working={f.working}
           waiting={waiting > 0}
-          onStop={() => { setStopped(true); act.actions.interrupt(); }}
+          // A turn held from before the last read may be over: Stop (and Escape) do nothing until the chat is read.
+          onStop={() => { if (!s.fresh) return; setStopped(true); act.actions.interrupt(); }}
           onNewChat={() => { location.hash = workspaceHref(root?.id); }}
           meta={meta}
           attach={attach}

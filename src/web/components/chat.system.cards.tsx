@@ -6,7 +6,7 @@ import type { Approval } from "../../host/approvals.ts";
 import { EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.ts";
 import { alreadyAnswered } from "@/lib/approval.summary.ts";
-import { AnsweredLine, ApprovalReadOnlyHint, BTN, GONE_TEXT, settledText, useAnswer } from "@/components/approval.parts.tsx";
+import { AnsweredLine, ApprovalReadOnlyHint, BTN, GONE_TEXT, settledText, useAnswer, CheckingLine, type Checking } from "@/components/approval.parts.tsx";
 import { CodeBlock } from "@/components/claude.md.preview.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -19,7 +19,7 @@ import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
 
 /** What an approval card needs from the page (a subset of SysCtx, kept here so the two files do not import each other). */
-export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean }
+export interface ApprovalCtx { approvals?: readonly Approval[]; deviceNames?: Record<string, string>; readOnly?: boolean; checking?: Checking }
 
 const SAY = words(
   {
@@ -44,7 +44,10 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   const live = ctx?.approvals?.find((a) => a.id === ap.id);
   const [done, setDone] = useState<{ text: string; at?: string } | null>(null);
   const { busy, error, send } = useAnswer((e) => (setDone({ text: alreadyAnswered(e.serverMessage, names) }), true));
-  const answer = (decision: "allow" | "deny") => send(() => answerApproval(ap.id, { decision }), (a) => setDone({ text: settledText(a, names), at: a.answeredAt }));
+  const checking = ctx?.checking;
+  const answer = (decision: "allow" | "deny") => {
+    if (!checking) send(() => answerApproval(ap.id, { decision }), (a) => setDone({ text: settledText(a, names), at: a.answeredAt }));
+  };
   const settled = done ?? (live && live.status !== "pending" ? { text: settledText(live, names), at: live.answeredAt } : null);
   const gone = !settled && ctx?.approvals !== undefined && !live;
   const reason = typeof live?.input.description === "string" ? live.input.description : null;
@@ -69,12 +72,13 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
       {settled && <AnsweredLine {...settled} />}
       {gone && <AnsweredLine text={GONE_TEXT} />}
       {words && !readOnly && (
-        <div className="flex flex-wrap gap-2">
-          <PressButton label={words.allow} twice={words.twice} disabled={busy} onPress={() => answer("allow")} />
-          <Button size="sm" variant="outline" disabled={busy} className={BTN} onClick={() => answer("deny")}>{words.deny}</Button>
+        <div className="flex flex-wrap gap-2" inert={!!checking}>
+          <PressButton label={words.allow} twice={words.twice} disabled={busy || checking === "stale"} onPress={() => answer("allow")} />
+          <Button size="sm" variant="outline" disabled={busy || checking === "stale"}className={BTN} onClick={() => answer("deny")}>{words.deny}</Button>
         </div>
       )}
       {pending && readOnly && <ApprovalReadOnlyHint />}
+      {pending && checking === "stale" && <CheckingLine />}
       {pending && live.expiresAt ? <EndsLine expiresAt={live.expiresAt} what={t.refused} />
         : !settled && !gone && ap.deadline && <p className="text-xs text-muted-foreground">{ap.minutes ? t.auto(ap.deadline) : t.ownerFirst}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}

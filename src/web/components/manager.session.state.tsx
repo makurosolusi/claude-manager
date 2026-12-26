@@ -4,7 +4,7 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
-import { emptyView, isWire, mergeSnapshot, rebase, reduceView, resolveApproval, setWorkerViews, takeSnapshot, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView, type Gap } from "@/components/manager.session.model.tsx";
+import { emptyView, GONE_BY,isWire, mergeSnapshot, rebase, reduceView, resolveApproval, setWorkerViews, takeSnapshot, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView, type Gap } from "@/components/manager.session.model.tsx";
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
 import { createBatch } from "@/lib/draw.batch.ts";
 import type { WireEvent } from "@/lib/managers.model.ts";
@@ -33,7 +33,7 @@ export interface SessionData {
   view: ChatView;
   /** True after the socket dropped, until it is back. */
   reconnecting: boolean;
-  /** False until the chat was read since it was last shown or linked: nothing running and no open approval is current then. */
+  /** False until the chat was read since it was last shown or linked: nothing running and no open approval may be answered then. */
   fresh: boolean;
   /** Why the last read of a chat already on the page failed (its rows stay). */
   problem: Load | null;
@@ -43,6 +43,12 @@ export interface SessionData {
   rebase: (gap: Gap) => void;
   reload: () => void;
 }
+
+/** The host's open cards replace ours. One it no longer lists was answered or ran out meanwhile: it stays, as answered. */
+const replaceApprovals = (held: Approval[], open: Approval[]): Approval[] => [
+  ...held.filter((a) => !open.some((o) => o.id === a.id)).map((a): Approval => (a.status === "pending" ? { ...a, status: "denied", by: GONE_BY } : a)),
+  ...open,
+];
 
 type Frame = { managerId?: string } & Record<string, any>;
 
@@ -82,7 +88,7 @@ export function useManagerSession(id: string): SessionData {
         const status = d.events.length === 0 && d.manager.status === "waiting" ? { pid: null } : d.manager;
         setManager(d.manager);
         setHealth(d.health);
-        setApprovals(since.reduce((list, change) => change(list), d.approvals as Approval[]));
+        setApprovals((held) => since.reduce((list, change) => change(list), replaceApprovals(held, d.approvals as Approval[])));
         setView((v) => withWorkerViews(withStatus((check ? takeSnapshot : mergeSnapshot)(v, d.events), status), d));
         setLoad({ state: "ready" });
         failed.current = false;
@@ -176,7 +182,5 @@ export function useManagerSession(id: string): SessionData {
     setProblem(null);
     setTick((n) => n + 1);
   };
-  // A card he may have answered elsewhere is not offered before the chat is read again; answered ones stay.
-  const shown = fresh ? approvals : approvals.filter((a) => a.status !== "pending");
-  return { load, manager, health, approvals: shown, view, reconnecting, fresh, problem, setWorkers, rebase: rebaseView, reload };
+  return { load, manager, health, approvals, view, reconnecting, fresh, problem, setWorkers, rebase: rebaseView, reload };
 }
