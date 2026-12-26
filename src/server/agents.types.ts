@@ -42,7 +42,12 @@ export interface AgentUseResponse { items: AgentUseRow[]; truncated: boolean }
 /** A managed role's values before owner overrides: what a reset returns to. */
 export interface AgentDefaults { description: string; tools: string[] | null; disallowed_tools: string[] | null; color: string | null; effort?: string | null; prompt: string; tier: Tier }
 export interface AgentsResponse { items: AgentRow[]; truncated: boolean; etag: string; tiers: Record<Tier, string>; known_tools: string[]; warnings: string[]; installed: boolean }
-export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string; defaults: AgentDefaults | null }
+export interface AgentDetail extends AgentRow { prompt: string | null; prompt_source: "config" | "file" | "default" | null; file_path: string | null; warnings: string[]; etag: string; defaults: AgentDefaults | null; /** The critic only. */ record?: CriticTrack }
+/** `points` = findings raised; `passed` includes "pass with points". */
+export interface CriticCounts { looks: number; sentBack: number; passed: number; points: number; falseAlarms: number; misses: number; tokens: number }
+export interface CriticLesson { id: string; text: string; source: "miss" | "false-alarm" | "owner" | "learned"; at: string }
+/** The critic's track record: all time, the last 30 days, the first line's time and its active lessons. */
+export interface CriticTrack extends CriticCounts { recent: CriticCounts; since: string | null; lessons: CriticLesson[] }
 export type ModelChoice = { tier: Tier } | { pin: string } | { default: true }; // default: presets only
 export interface AgentInput { name: string; description: string; model: { tier: Tier } | { pin: string }; tools: string[] | null; prompt?: string; icon?: string;
   /** Skill folder names the agent preloads (custom agents only); null or [] = none. */

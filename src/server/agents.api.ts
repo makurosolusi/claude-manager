@@ -5,6 +5,7 @@ import type { DoctorCheck } from "../commands/doctor.types.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { agentUsage } from "../db/agents.repository.ts";
 import { loadManifest } from "../install/install.manifest.ts";
+import { criticTrack } from "../lessons/critic.summary.ts";
 import { resolveRoles } from "../roles/roles.registry.ts";
 import { HTTP } from "./filter.params.ts";
 import type { AgentDetail, AgentRow } from "./agents.types.ts";
@@ -51,7 +52,11 @@ async function respond(db: Database, name: string | undefined, now: number): Pro
   }
   const detail = await buildAgentDetail(config, name, usage, opts);
   if (!detail || (priv && detail.kind === "external")) return fail(HTTP.notFound, `agent "${name}" not found`);
-  return Response.json({ ...privateDetail(detail), warnings: [...privateDetail(detail).warnings, ...bad.filter((c) => c.role === name).map((c) => c.label)] });
+  const record = name === "critic" ? criticTrack(db, now) : undefined;
+  return Response.json({
+    ...privateDetail(detail), warnings: [...privateDetail(detail).warnings, ...bad.filter((c) => c.role === name).map((c) => c.label)],
+    ...(record ? { record: { ...record, lessons: record.lessons.map((l) => ({ ...l, text: maskPaths(l.text) })) } } : {}),
+  });
 }
 
 /** True for /api/agents and /api/agents/:name. */

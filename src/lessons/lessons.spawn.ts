@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { spawnLogPath } from "../roles/spawn.context.ts";
 import { readLessons, writeLessons } from "./lessons.store.ts";
-import type { LessonsFile } from "./lessons.types.ts";
+import { isSharedRole, type LessonsFile, SHARED_KEY } from "./lessons.types.ts";
 
 // Host side: folds the lesson ids the SubagentStart hook logged (spawn.jsonl, ids only) into each lesson's `injected` and
 // first `injectedAt`, so a later hit (lessons.learn `addHit`) shows whether the lesson stopped the mistake.
@@ -9,7 +9,8 @@ import type { LessonsFile } from "./lessons.types.ts";
 /** A spawn log file bigger than this is skipped (the hook rolls it at 1 MB). */
 const SPAWN_LOG_MAX_BYTES = 2 * 1024 * 1024;
 
-export interface SpawnLine { at: string; project: string; lessonIds: string[] }
+/** `matchedIds` is logged for a shared role whose brief was read: its lessons that share a word with that brief. */
+export interface SpawnLine { at: string; project: string; lessonIds: string[]; role?: string; matchedIds?: string[] }
 
 const parse = (raw: string): SpawnLine | null => {
   try {
@@ -48,6 +49,12 @@ export function foldSpawns(file: LessonsFile, lines: SpawnLine[]): { file: Lesso
       l.injected++;
       l.injectedAt ??= s.at;
     }
+    if (!s.role || !isSharedRole(s.role) || !s.matchedIds) continue;
+    for (const l of items) {
+      if (l.role !== s.role || l.droppedAt || Date.parse(l.firstAt) > at) continue;
+      if (s.matchedIds.includes(l.id)) l.matchedAt = s.at;
+      if (!s.lessonIds.includes(l.id)) l.passed = (l.passed ?? 0) + 1;
+    }
   }
   return cursor === from ? { file, changed: false } : { file: { ...file, items, cursor: { ...file.cursor, spawn: cursor } }, changed: true };
 }
@@ -57,6 +64,7 @@ export function foldSpawnsAll(lines: SpawnLine[]): string[] {
   const byProject = new Map<string, SpawnLine[]>();
   for (const s of lines) byProject.set(s.project.toLowerCase(), [...(byProject.get(s.project.toLowerCase()) ?? []), s]);
   const written: string[] = [];
+  byProject.set(SHARED_KEY, lines); // shared lessons count spawns of every project
   for (const [project, ls] of byProject) {
     const file = readLessons(project);
     if (!file) continue; // ids without a lessons file: it was removed, nothing to count

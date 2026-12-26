@@ -58,7 +58,7 @@ function allLessons(now: number): LessonSeen[] {
     if ((err as NodeJS.ErrnoException).code === "ENOENT") return [];
     throw new Error(`list lessons ${dir}: ${msg(err)}`, { cause: err });
   }
-  return names.flatMap((n) => prune(readLessons(n, join(dir, n))?.items ?? [], now));
+  return names.flatMap((n) => prune(readLessons(n, join(dir, n))?.items ?? [], now)).filter((l) => !l.droppedAt);
 }
 
 function lessonStats(now: number): LearningStats["lessons"] {

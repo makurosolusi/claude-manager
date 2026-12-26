@@ -2,6 +2,7 @@ import { existsSync, statSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { appendAlert, drainAlerts } from "../alerts/alerts.queue.ts";
 import { readOwned } from "../host/host.owned.ts";
+import { noteLook } from "../lessons/critic.record.ts";
 import { takeMarks } from "../managers/topic.mark.ts";
 import { beatKey, hasBeat, validBeatId } from "../policy/heartbeat.ts";
 import type { HookInput } from "../policy/policy.types.ts";
@@ -65,6 +66,7 @@ async function subagentStop(input: Input, env: Env, main: string | undefined): P
     const why = status ? `is ${report.length} chars (cap ${REPORT_CAP_CHARS})` : "has no STATUS line";
     return JSON.stringify({ decision: "block", reason: `Your report ${why}. It is saved in full at ${overflow}. Reply with a report of at most ${REPORT_CAP_CHARS} chars: first line STATUS: DONE|PARTIAL|BLOCKED|FAILED, then claims and evidence, pointing to that file for detail.` });
   }
+  noteLook(str(input.agent_type), agentId, report);
   const cwd = str(input.cwd);
   const r = buildRecord({ key, agentId, role: str(input.agent_type) || "worker", cwd, report, events, mgrOffset: sizeOf(parent), overflow, reshaped: input.stop_hook_active === true, now: new Date() }, commitIn(cwd));
   writeRecord(r);

@@ -4,6 +4,7 @@ import type { PageProps } from "@/lib/page.props.ts";
 import type { AgentDetail, AgentsResponse } from "../../server/agents.types.ts";
 import type { DivisionsResponse, DivisionView } from "../../server/divisions.types.ts";
 import type { InstalledResponse } from "../../server/market.types.ts";
+import { CriticPanels } from "@/components/agent.critic.panel.tsx";
 import { AgentForm } from "@/components/agent.form.tsx";
 import { AgentFormHeader } from "@/components/agent.form.header.tsx";
 import { AgentMenu } from "@/components/agent.menu.tsx";
@@ -104,7 +105,7 @@ export function AgentTabBody({ tick, agent, tab, tiers, write, market, divisions
     case "danger": return <DangerPanel agent={agent} write={write} ops={ops} />;
     default: return (
       <div className={two}>
-        <div className="flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} /><AboutPanel agent={agent} /><JobPanel name={agent.name} kind={agent.kind} /></div>
+        <div className="flex flex-col gap-4"><WarningsPanel warnings={agent.warnings} />{agent.record && <CriticPanels record={agent.record} />}<AboutPanel agent={agent} /><JobPanel name={agent.name} kind={agent.kind} /></div>
         <div className="flex flex-col gap-4"><AgentDivisionsPanel agent={agent} divisions={divisions.data?.items} error={divisions.error} write={write} ops={ops} /><UsedByPanel name={agent.name} requests={agent.usage.requests} tick={tick} /></div>
       </div>
     );

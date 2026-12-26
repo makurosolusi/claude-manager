@@ -62,7 +62,7 @@ describe("preset set", () => {
     expect(renderRole(role("critic"), PRESET_ROLES)).toContain("\nmodel: opus\n");
     expect(role("critic").prompt).toContain("## Report contents");
     expect(role("critic").prompt).toContain("differs in theme, size, language or data, is alone a SEND BACK");
-    for (const needle of ["→ critic", "with his words verbatim, his theme, the data shown, the pictures (max 6)", "SendMessage only those points; two rounds at most", "`lessons add --role critic \"<rule>\"`", "Skip changes he can't notice"]) {
+    for (const needle of ["→ critic", "with his words verbatim, his theme, the data shown, the pictures (max 6)", "SendMessage only those points; two rounds at most", "`lessons add --role critic --from miss|false-alarm \"<rule>\"`", "Skip changes he can't notice"]) {
       expect([needle, role("manager").prompt.includes(needle)]).toEqual([needle, true]);
     }
   });
