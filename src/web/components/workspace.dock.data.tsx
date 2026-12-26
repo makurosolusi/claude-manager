@@ -71,7 +71,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   };
   const waits = waitingBots(team);
   return {
-    cards, prefs, brief: needs.brief,
+    cards, prefs, brief: needs.brief, due: coming.due,
     working: nowFacts(run, waits).working,
     /** How many wait for him as Working now sees it, here and in other chats. */
     waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,

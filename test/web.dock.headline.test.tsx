@@ -8,7 +8,7 @@ import { verdict, type VerdictInput } from "../src/web/lib/workspace.dock.verdic
 
 // The Overview's headline (docs/plans/overview-redesign-t1662.md §1). "Server gone" is the column's ServerGone, not drawn here.
 
-const CALM: VerdictInput = { waits: 0, working: 0, allClear: true, loading: false, empty: false, readOnly: false };
+const CALM: VerdictInput = { waits: 0, working: 0, due: 0, allClear: true, loading: false, empty: false, readOnly: false };
 const say = (lang: Lang, over: Partial<VerdictInput>) => {
   setCurrentLang(lang);
   return verdict({ ...CALM, ...over });
@@ -39,6 +39,14 @@ describe("the words", () => {
     expect(say("en", { working: 3, allClear: false, note: "as of 14:02" })).toEqual({ tone: "info", text: "3 at work", hint: "as of 14:02" });
     expect(say("id", { working: 3, allClear: false }).text).toBe("3 bekerja");
   });
+  test("a due reminder is never calm: it is the sentence, unless something waits", () => {
+    expect(say("en", { due: 1 })).toEqual({ tone: "warning", to: "reminders", text: "1 reminder is due" });
+    expect(say("id", { due: 1 }).text).toBe("1 pengingat jatuh tempo");
+    expect(say("en", { due: 2, working: 3 }).text).toBe("2 reminders are due, 3 at work");
+    expect(say("en", { due: 1, waits: 2 })).toEqual({ tone: "warning", text: "2 things wait for you" });
+    for (const over of [{}, { empty: true }, { loading: true }, { allClear: false }, { working: 1 }])
+      expect(say("en", { ...over, due: 1 }).text).not.toMatch(/nothing/i);
+  });
   test("unknown and loading never say calm, first use included", () => {
     for (const lang of ["en", "id"] as const)
       for (const over of [{ loading: true }, {}, { empty: true }, { working: 2 }, { loading: true, working: 2 }])
@@ -68,6 +76,17 @@ describe("the headline", () => {
     goToNeeds(() => did.push("left"));
     expect(card.open).toBe(true);
     expect(did).toEqual([{ block: "nearest", behavior: "auto" }, "focus"]);
+  });
+  test("a due reminder leads to the Reminders tile, opened and focused; hidden, to the Reminders page", () => {
+    const did: unknown[] = [];
+    const card = { open: false, scrollIntoView: () => {}, querySelector: () => ({ focus: () => did.push("focus") }) };
+    const location = { hash: "" };
+    Object.assign(globalThis, { document: { getElementById: (id: string) => (id === "dock-coming" ? card : null) }, matchMedia: () => ({ matches: true }), window: { location } });
+    goToNeeds(undefined, "reminders");
+    expect([card.open, did, location.hash]).toEqual([true, ["focus"], ""]);
+    Object.assign(globalThis, { document: { getElementById: () => null } });
+    goToNeeds(undefined, "reminders");
+    expect(location.hash).toBe("#/reminders");
   });
   test("with the card hidden it goes to the Needs you page, and the drawer steps aside", () => {
     let left = 0;

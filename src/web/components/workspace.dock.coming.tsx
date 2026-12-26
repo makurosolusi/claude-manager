@@ -197,7 +197,8 @@ function useComing(on: boolean) {
   const tick = useNow(BADGE_POLL_MS) + version;
   const now = useNow();
   const reload = () => setVersion((v) => v + 1);
-  const list = useApi<ReminderList>(on ? REMINDERS_PATH : null, { status: "open" }, tick);
+  // Read also while the card is hidden: the headline may not call it calm while a reminder is due.
+  const list = useApi<ReminderList>(REMINDERS_PATH, { status: "open" }, tick);
   const jobs = useJobsWithRuns(tick, on);
   const reminders = list.data?.items ?? [];
   const canWrite = useWriteStatus().status === "write";
@@ -248,11 +249,11 @@ export const remindAction = (onAdded: Added | undefined): CardView["action"] =>
   onAdded && { label: remindName(), icon: <Plus aria-hidden className="size-3.5" />, focus: REMIND_FIELD };
 
 /** The Reminders card: what is due or running, the next things to come, and "Remind me…". */
-export function useComingCard(on: boolean): CardView {
+export function useComingCard(on: boolean): CardView & { due: number } {
   const s = useComing(on);
   const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);
   return {
-    facts: s.facts,count, meta: comingMeta(s.c, s.now), toast: s.toast,
+    due: s.c.due.length, facts: s.facts, count, meta: comingMeta(s.c, s.now), toast: s.toast,
     action: remindAction(s.onAdded),
     body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
   };

@@ -91,7 +91,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }, [video.asked, hidden, collapsed, show]);
   const available = order.filter((id) => (id !== "files" || !!data.files) && (id !== "video" || !!video.site));
   const visible = available.filter((id) => !hidden.includes(id));
-  const { cards, prefs, brief, working, waiting: waits } = useCards(data, (id) => !visible.includes(id), docked, !opened.includes("browser"));
+  const { cards, prefs, brief, due, working, waiting: waits } = useCards(data, (id) => !visible.includes(id), docked, !opened.includes("browser"));
   // The expanded layer's own search, apart from the card's behind it.
   const bigSearch = useCardSearch(expanded === "work" ? FIND_WORDS().tasks : FIND_WORDS().requests);
   const bigSearched = expanded === "requests" ? !!data.root : expanded === "work" && !!data.board?.steps.length;
@@ -161,7 +161,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
         onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
       <p role="status" className="sr-only">{moved}</p>
       {gone ? <ServerGone since={gone.since} /> : (
-        <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
+        <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
       )}
       {!gone && <TokenSaverLine root={data.root} />}
       {!gone && <SuggestionLine unused={unused} onWidget={(id, on) => show(id, on, false)} />}
