@@ -6,7 +6,7 @@ import { CostCell } from "@/components/cost.cell.tsx";
 import { ModelBadge } from "@/components/model.badge.tsx";
 import { cn } from "@/lib/cn.ts";
 import { FAMILY_CLASSES } from "@/lib/color.tokens.ts";
-import { cacheHitRate, fmtInt, fmtPct, fmtTokens, plural } from "@/lib/format.ts";
+import { cacheHitRate, fmtClockSeconds, fmtInt, fmtPct, fmtTokens, plural } from "@/lib/format.ts";
 import { toolIcon } from "@/lib/icon.map.ts";
 import { modelFamily } from "@/lib/model.tier.ts";
 import { byRole } from "@/lib/session.agents.ts";
@@ -15,7 +15,6 @@ import { byRole } from "@/lib/session.agents.ts";
 const TOP_ROLES = 6;
 /** Most tool names one timeline step lists. */
 const STEP_TOOLS = 4;
-const timeOf = new Intl.DateTimeFormat("en-US", { hour: "numeric", minute: "2-digit", second: "2-digit" });
 
 /** A titled block of the side panel. */
 export function Section({ title, aside, children }: { title: string; aside?: ReactNode; children: ReactNode }) {
@@ -105,7 +104,7 @@ export function RequestTimeline({ rows, total, error }: { rows: RequestRow[] | u
               <span aria-hidden className="absolute top-1.5 -left-[21px] size-2 rounded-full bg-border ring-2 ring-background" />
               <div className="flex items-center justify-between gap-2">
                 <span className="flex min-w-0 items-center gap-1.5"><AgentAvatar role={r.role} size={16} decorative /><span className="truncate text-xs font-medium">{r.role}</span><ModelBadge model={r.model} /></span>
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums"><time dateTime={r.ts}>{timeOf.format(new Date(r.ts))}</time> · <CostCell usd={r.cost_usd} /></span>
+                <span className="shrink-0 text-xs text-muted-foreground tabular-nums"><time dateTime={r.ts}>{fmtClockSeconds(new Date(r.ts))}</time> · <CostCell usd={r.cost_usd} /></span>
               </div>
               {r.tools.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-1">

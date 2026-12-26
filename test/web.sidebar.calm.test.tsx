@@ -56,8 +56,8 @@ describe("true states", () => {
   test("a resume ahead says when, with the day when not today; a past one does not", () => {
     const noon = new Date(2026, 4, 10, 12, 0).getTime();
     const at = (day: number, hour: number) => view("paused", "resuming", { until: new Date(2026, 4, day, hour, 20).toISOString() });
-    expect(chatWords(at(10, 14), noon)).toBe("Paused: starts again at 2:20 PM");
-    expect(projectWords([at(11, 14)], noon)).toBe("Paused: starts again at May 11, 2:20 PM");
+    expect(chatWords(at(10, 14), noon)).toBe("Paused: starts again at 14:20");
+    expect(projectWords([at(11, 14)], noon)).toBe("Paused: starts again at May 11, 14:20");
     expect(chatWords(at(10, 9), noon)).toBe("Paused: starts again soon");
     setCurrentLang("id");
     try { expect(chatWords(at(10, 14), noon)).toBe("Dijeda: lanjut pukul 14:20"); } finally { setCurrentLang("en"); }

@@ -2,7 +2,7 @@ import { DIVISION_MANAGER_SUFFIX } from "../../config/config.divisions.ts";
 import type { RateLimitEvent } from "../../host/chat.events.ts";
 import type { ChatMessage, ToolCall } from "./managers.model.ts";
 import type { PermissionMode } from "./workspace.client.ts";
-import { fmtInt } from "./format.ts";
+import { fmtClock, fmtInt } from "./format.ts";
 import { RESTART_SAY } from "./host.words.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -197,7 +197,7 @@ export function usageNote(r: RateLimitEvent | null): string | null {
   if (!r || r.usedPct === undefined || r.usedPct < NEAR_LIMIT_PCT) return null;
   const t = SAY();
   const span = r.window === "five_hour" ? t.fiveHour : r.window === "seven_day" ? t.weekly : r.window.replace(/_/g, " ");
-  const at = r.resetsAt ? t.resets(new Date(r.resetsAt).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })) : "";
+  const at = r.resetsAt ? t.resets(fmtClock(new Date(r.resetsAt))) : "";
   return r.usedPct >= 100 ? t.reached(span, at) : t.share(Math.round(r.usedPct), span, at);
 }
 

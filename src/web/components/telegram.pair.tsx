@@ -5,6 +5,7 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { TelegramQr } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { checklist, confirmPair, recoveryText, sendTest, startPair, who } from "@/lib/telegram.client.ts";
+import { fmtClock } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 
 // Steps 4-5 of Settings › Telegram: the one-time link, the owner's confirmation here (H3), then a test message and the checklist.
@@ -46,7 +47,7 @@ const SAY = words(
   },
 );
 
-const time = (iso: string) =>new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const time = (iso: string) => fmtClock(new Date(iso));
 
 /** Step 4: a one-time deep link and QR; when the bot sees /start, the owner confirms who it was. */
 export function PairStep({ status, disabled, onChange }: { status: TelegramStatus; disabled: boolean; onChange: (s: TelegramStatus) => void }) {

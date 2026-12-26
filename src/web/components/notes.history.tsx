@@ -3,7 +3,8 @@ import { History, X } from "lucide-react";
 import type { NoteVersion } from "../../notes/notes.types.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { noteVersions } from "@/lib/notes.client.ts";
-import { currentLang, words } from "../../lang/lang.ts";
+import { fmtTime } from "@/lib/format.ts";
+import { words } from "../../lang/lang.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 import { useNow } from "@/lib/now.ts";
 import { stampOf, stampText } from "@/lib/stamp.ts";
@@ -40,7 +41,7 @@ export function NoteHistory({ noteId, refresh, onRestore, onClose }: { noteId: s
       <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
         {state.items?.map((v) => (
           <li key={v.ts} className="flex items-center justify-between gap-2 rounded-md px-2 py-1 hover:bg-surface-hover">
-            <span className="min-w-0 text-sm"><time dateTime={new Date(v.ts).toISOString()}>{stampText({ when: new Date(v.ts).toLocaleString(currentLang() === "id" ? "id-ID" : undefined), age: stampOf(new Date(v.ts).toISOString(), now)?.age ?? null })}</time><span className="text-meta text-muted-foreground">{kb(v.bytes)}</span></span>
+            <span className="min-w-0 text-sm"><time dateTime={new Date(v.ts).toISOString()}>{stampText({ when: fmtTime(new Date(v.ts).toISOString(), now), age: stampOf(new Date(v.ts).toISOString(), now)?.age ?? null })}</time><span className="text-meta text-muted-foreground">{kb(v.bytes)}</span></span>
             <Button size="xs" variant="outline" disabled={busy !== null} onClick={() => void restore(v.ts)}>{busy === v.ts ? t.restoring : t.restore}</Button>
           </li>
         ))}

@@ -4,6 +4,7 @@ import type { RequestCard } from "../../board/request.card.types.ts";
 import type { Proof } from "../../proofs/proofs.types.ts";
 import { rowFacts } from "@/components/requests.row.tsx";
 import { sentenceOf } from "@/lib/requests.smart.ts";
+import { fmtClock } from "@/lib/format.ts";
 import { dayOf } from "@/lib/requests.store.ts";
 import { askedText, dateText, REQUEST_WORDS, resultText, spanText, stateWord } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -24,7 +25,7 @@ export const CARD_WORDS = words(
 
 /** A clock time today, else with its date. */
 function whenText(at: number, now: number): string {
-  const time = new Date(at).toLocaleTimeString(REQUEST_WORDS().locale, { hour: "2-digit", minute: "2-digit" });
+  const time = fmtClock(new Date(at));
   return dayOf(at) === dayOf(now) ? time : `${dateText(at)} ${time}`;
 }
 

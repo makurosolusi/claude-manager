@@ -3,12 +3,13 @@ import { ChevronRight, Copy } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { flagsOf, getDirSize, getInfo, octalOf, setMode, type DirSize, type FileInfo } from "@/lib/files.info.ts";
 import { formatSize } from "@/lib/files.sort.ts";
+import { fmtClock } from "@/lib/format.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 const FOCUS = "focus-ring";
 const WHO = ["Owner", "Group", "Others"] as const;
 const WHAT = ["Read", "Write", "Execute"] as const;
-const when = (iso: string) => new Date(iso).toLocaleString();
+const when = (iso: string) => `${new Date(iso).toLocaleDateString()}, ${fmtClock(new Date(iso))}`;
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return <div className="flex gap-3 py-0.5"><dt className="w-24 flex-none text-muted-foreground">{label}</dt><dd className="min-w-0 flex-1 break-all">{children}</dd></div>;

@@ -5,6 +5,7 @@ import { words } from "../../lang/lang.ts";
 import { call } from "./managers.client.ts";
 import { managerName, type ManagerLabel } from "./plain.names.ts";
 import { sendJson } from "./api.write.ts";
+import { fmtClock, fmtTime } from "./format.ts";
 
 export const AUTHORITY_PATH = "/api/authority";
 /** Every capability the owner can delegate, in display order. */
@@ -67,11 +68,8 @@ export const byLabel = (by: string, manager: ManagerLabel = managerName): string
   by === "owner" ? SAY().you : by === "sleep" ? SAY().sleep : by.startsWith("manager:") ? manager(by.slice("manager:".length)) : by;
 
 const DAY_MS = 86_400_000;
-/** Local 24 h "HH:MM" of an ISO time, with the date ("2 Jan 15:00") when it is more than a day away. */
-export const clock = (iso: string, now = Date.now()): string => {
-  const hm = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
-  return Date.parse(iso) - now > DAY_MS ? new Date(iso).toLocaleString([], { day: "numeric", month: "short", ...hm }) : new Date(iso).toLocaleTimeString([], hm);
-};
+/** Local "HH:MM" of an ISO time, with the date ("Jan 2, 15:00") when it is more than a day away. */
+export const clock = (iso: string, now = Date.now()): string => (Date.parse(iso) - now > DAY_MS ? fmtTime(iso, now) : fmtClock(new Date(iso)));
 
 const minutesLeft = (until: string, now: number): number => Math.floor((Date.parse(until) - now) / MINUTE_MS);
 /** Less than a whole minute left. */

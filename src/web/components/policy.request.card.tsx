@@ -1,6 +1,6 @@
 import { useId, useState } from "react";
 import { words } from "../../lang/lang.ts";
-import { fmtInt } from "@/lib/format.ts";
+import { fmtClock, fmtInt } from "@/lib/format.ts";
 import { ShieldAlert } from "lucide-react";
 import { AnsweredLine, BTN, ApprovalReadOnlyHint, GONE_TEXT, useAnswer } from "@/components/approval.parts.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -65,7 +65,7 @@ function Preview({ request }: { request: RequestView }) {
 export function TemporaryLine({ temporary, readOnly }: { temporary: Temporary; readOnly?: boolean }) {
   const [revoked, setRevoked] = useState(false);
   const { busy, error, send } = useAnswer(() => false);
-  const until = new Date(temporary.until).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+  const until = fmtClock(new Date(temporary.until));
   const t = SAY();
   if (revoked) return <AnsweredLine text={t.revoked} at={new Date().toISOString()} />;
   return (

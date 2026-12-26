@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { Fold } from "@/components/ui/fold.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { couldnt } from "@/lib/error.copy.ts";
+import { fmtTime } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { settingsOff, turnOn, type OffLine } from "@/lib/inbox.thread.view.ts";
 import { actionText, AUDIT_PAGE, fetchAudit, loadMessageSettings, saveSettings, type AuditEntry, type MessageSettings, type SettingsPatch } from "@/lib/messages.client.ts";
@@ -39,7 +40,7 @@ export const messagesPhoneHint = (): string => SAY().phone;
 export const messagesReadOnlyHint = (): string => SAY().readOnly;
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const when = (at: number) => new Date(at).toLocaleString();
+const when = (at: number) => fmtTime(new Date(at).toISOString());
 
 /** The audit rows: who let which message through or turned it away (ids and reason codes only, never message text). */
 export function AuditRows({ entries }: { entries: AuditEntry[] }) {

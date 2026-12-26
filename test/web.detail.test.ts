@@ -15,8 +15,8 @@ test("flattenAgentTree orders siblings by cost desc and keeps children under the
   expect(rows.map((r) => `${r.agent.id}:${r.depth}`)).toEqual(["rich:0", "kid2:1", "kid:1", "cheap:0"]);
 });
 
-test("fmtClock is the local 12h clock (P1-14) and dashes invalid input", () => {
-  expect(fmtClock(new Date(2026, 10, 26, 4, 2, 7).toISOString())).toBe("4:02:07 AM");
+test("fmtClock is the local 24h clock (P1-14) and dashes invalid input", () => {
+  expect(fmtClock(new Date(2026, 10, 26, 4, 2, 7).toISOString())).toBe("04:02:07");
   expect(fmtClock("nope")).toBe("—");
   expect(fmtClock(null)).toBe("—");
 });

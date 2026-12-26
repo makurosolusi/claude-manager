@@ -14,6 +14,7 @@ import { canRewrite, DeleteAudioDialog, hasAudio, lengthText, useRecording } fro
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
+import { fmtClock } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { useNoteActions } from "@/lib/notes.actions.use.ts";
 import type { OpenNote } from "@/lib/notes.open.use.ts";
@@ -55,7 +56,7 @@ export function dayAndTime(iso: string, now: number): string {
   const locale = currentLang() === "id" ? "id-ID" : undefined;
   const day = t.toDateString() === today.toDateString() ? SAY().today : t.toDateString() === yesterday.toDateString() ? SAY().yesterday
     : t.toLocaleDateString(locale, { day: "numeric", month: "short", year: t.getFullYear() === today.getFullYear() ? undefined : "numeric" });
-  return `${day} ${t.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" })}`;
+  return `${day} ${fmtClock(t)}`;
 }
 
 /** A small chip on a phone still takes a finger: the touch area is 44 px high, the chip is not. */

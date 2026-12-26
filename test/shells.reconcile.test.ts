@@ -104,7 +104,7 @@ describe("the chat's status line", () => {
     const { running, ended } = reconcileShells([run], infoOf(t, T0 + 3000), T0 + 3000);
     expect(running).toEqual([]); // workspace.active.tsx: shells.length === 0 means idleShell is false, no "Waiting on a background command"
     expect(ended.map((i) => i.endedAt)).toEqual([T0 + 2000]);
-    expect(endedText(T0 + 2000, "en-US")).toMatch(/^ended \d{1,2}:\d{2}/);
+    expect(endedText(T0 + 2000)).toMatch(/^ended \d{2}:\d{2}$/);
   });
 
   test("a shell the host lists as running keeps running; one it does not list drops after the grace", () => {

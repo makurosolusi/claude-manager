@@ -2,7 +2,7 @@
 import { BUDGET_OVERRIDE_STEP_USD } from "../../config/config.smart.ts";
 import type { BudgetState, ManagerRecord } from "../../host/host.types.ts";
 import { isPaused, levelFor } from "./budget.model.ts";
-import { fmtUsd } from "./format.ts";
+import { fmtClock, fmtUsd } from "./format.ts";
 
 type Chat = Pick<ManagerRecord, "status" | "exit" | "lastError">;
 
@@ -29,7 +29,7 @@ export function budgetStopText(state: BudgetState | undefined, managerId: string
 
 /** It started again by itself after the pause; the host forgets the time at his next message. */
 export const wentOnLine = (at: number | undefined): string | null =>
-  at ? `Went on at ${new Date(at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}, after the spending limit.` : null;
+  at ? `Went on at ${fmtClock(new Date(at))}, after the spending limit.` : null;
 
 /** The limit holds a cut chat no more; `extraUsd` = what he added for today. */
 export const budgetFreeText = (extraUsd: number): string =>

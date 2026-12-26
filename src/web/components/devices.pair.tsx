@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { qrPath } from "@/components/telegram.qr.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { pairLink, type PairCode } from "@/lib/devices.add.ts";
+import { fmtClock } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -21,7 +22,7 @@ const SAY = words(
   },
 );
 
-const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+const clock = (iso: string) => fmtClock(new Date(iso));
 
 /** The code, the address to open and both as a QR code. With several addresses the owner picks the network the other device is on. */
 export function PairCodeCard({ pair, expired, onCancel }: { pair: PairCode; expired: boolean; onCancel: () => void }) {

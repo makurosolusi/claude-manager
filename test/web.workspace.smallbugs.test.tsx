@@ -30,7 +30,7 @@ describe("X2 + X30: job runs", () => {
   test("a failed read is said, never shown as healthy or as nothing to do", () => {
     const read = new Date(2026, 11, 19, 14, 20).getTime();
     expect(asOf(read, read + 5 * 60_000)).toBe("as of 14:20 · 5m ago");
-    expect(asOf(read, read + 24 * 3_600_000)).toBe("as of Dec 19, 2:20 PM · 1d ago");
+    expect(asOf(read, read + 24 * 3_600_000)).toBe("as of Dec 19, 14:20 · 1d ago");
     expect(asOf(null)).toBe("not checked");
   });
 });

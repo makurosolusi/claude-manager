@@ -6,6 +6,7 @@ import { shortTokens } from "../../claude/connection.tokens.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import { ApiRequestError, withQuery } from "./api.client.ts";
 import { CONN_SAY } from "./claude.connection.words.ts";
+import { fmtClock } from "./format.ts";
 import { getSession, loadSession, sendJson } from "./api.write.ts";
 
 // Client and pure view logic of the Connections card. No token value ever passes through here except the one the owner
@@ -89,7 +90,7 @@ export function nudge<T extends { id?: unknown }>(list: T[], id: string, by: -1 
 }
 
 /** Local clock time "HH:MM" of an ISO instant. */
-export const clock = (iso: string): string => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+export const clock = (iso: string): string => fmtClock(new Date(iso));
 
 /** The host part of a base URL ("proxy.example.com"); a bad URL is shown as saved. */
 export function hostOf(baseUrl: string | null): string {

@@ -47,8 +47,8 @@ const hoursOf = (view: Span, tz: string): Span[] => daysOf(view, tz).flatMap((da
 
 /** Header rows, top first: hour = day/hour; day = month/week/day; week = month/week; month = year/month. */
 export function bandsOf(view: Span, unit: GanttUnit, tz: string, locale: string): Band[][] {
-  const named = (spans: Span[], options: Intl.DateTimeFormatOptions): Band[] => {
-    const f = format(locale, tz, options);
+  const named = (spans: Span[], options: Intl.DateTimeFormatOptions, as = locale): Band[] => {
+    const f = format(as, tz, options);
     return spans.map((s) => ({ ...s, label: f.format(s.from) }));
   };
   const months = () => periods(view, monthStart(view.from, tz), (m) => monthStart(m, tz, 1));
@@ -59,7 +59,7 @@ export function bandsOf(view: Span, unit: GanttUnit, tz: string, locale: string)
   };
   if (unit === "hour") {
     return [named(daysOf(view, tz), { weekday: "short", day: "numeric", month: "short" }),
-      named(hoursOf(view, tz), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" })];
+      named(hoursOf(view, tz), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }, "en-GB")]; // id-ID would write "14.00"
   }
   if (unit === "month") {
     return [named(periods(view, yearStart(view.from, tz), (y) => monthStart(y, tz, 12)), { year: "numeric" }),

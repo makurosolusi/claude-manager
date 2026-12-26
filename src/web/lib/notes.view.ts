@@ -4,6 +4,7 @@ import { defaultTitle } from "../../notes/notes.templates.ts";
 import type { RecBrief } from "../../notes/notes.rec.types.ts";
 import { GLOBAL_PROJECT, NOTE_AUTHOR_KINDS, NOTE_KINDS, type NoteAuthorKind, type NoteFacets, type NoteHeard, type NoteKind, type NoteMeta, type NoteTemplate } from "../../notes/notes.types.ts";
 import { parseChecklist, type ChecklistItem } from "../../tasks/tasks.docs.parse.ts";
+import { fmtClock, fmtTime } from "./format.ts";
 import { fmtRecTime } from "./rec.cut.ts";
 import type { WorkspaceRoot } from "./workspace.client.ts";
 
@@ -77,7 +78,7 @@ export function ago(iso: string, now: number): string {
 }
 
 /** A full date and time for a tooltip. */
-export const stamp = (iso: string): string => (Number.isNaN(Date.parse(iso)) ? "" : new Date(iso).toLocaleString(localeOf()));
+export const stamp = (iso: string): string => (Number.isNaN(Date.parse(iso)) ? "" : fmtTime(iso));
 
 /** Every tag of the notes with how many notes carry it, most used first. */
 export function tagCounts(items: readonly Pick<NoteMeta, "tags">[]): { tag: string; count: number }[] {
@@ -301,7 +302,7 @@ export function rowTime(iso: string, now: number, underYesterday = false): strin
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return "";
   if (t >= daysBefore(now, 0)) return ago(iso, now);
-  if (t >= daysBefore(now, 1)) return underYesterday ? new Date(t).toLocaleTimeString(localeOf(), { hour: "2-digit", minute: "2-digit" }) : SAY().yesterday;
+  if (t >= daysBefore(now, 1)) return underYesterday ? fmtClock(new Date(t)) : SAY().yesterday;
   if (t >= daysBefore(now, 6)) return new Date(t).toLocaleDateString(localeOf("en-US"), { weekday: "short" });
   return new Date(t).toLocaleDateString(localeOf(),{ day: "numeric", month: "short", year: new Date(t).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric" });
 }
