@@ -14,11 +14,13 @@ const ONE_MARKER = `\\[unverified ${RID}(?:\\s*(?:,|and|&)\\s*${RID})*\\]`;
  * the gate reads each id with UNVERIFIED_RE; the owner sees one note at the end of the sentence.
  */
 const MARKER_RE = new RegExp(`([.!?]?)[ \\t]*${ONE_MARKER}(?:(?:[ \\t]|,|&|\\band\\b|\\bdan\\b)*${ONE_MARKER})*`, "gi");
-/** A line left with only a label of up to three words and the note ("Detail teknis: (note)."), as its bullet and its line end. */
+/** Labels that name no thing; any other label says what is unchecked and stays. */
+const EMPTY_LABEL = "(?:detail teknis|technical details|details?)";
+/** A line left with only such a label and the note ("Detail teknis: (note)."), as its bullet and its line end. */
 const labelLineRe = (note: string): RegExp =>
-  new RegExp(`^([ \\t]*(?:[-*+] )?)(?:\\*\\*)?[^\\s:.!?]+(?: [^\\s:.!?]+){0,2}(?:\\*\\*)?:(?:\\*\\*)?[ \\t]*${note.replace(/[()]/g, "\\$&")}[.!?]?[ \\t]*(\\n|$)`, "gm");
+  new RegExp(`^([ \\t]*(?:[-*+] )?)(?:\\*\\*)?${EMPTY_LABEL}(?:\\*\\*)?:(?:\\*\\*)?[ \\t]*${note.replace(/[()]/g, "\\$&")}[.!?]?[ \\t]*(\\n|$)`, "gim");
 
-/** The label says nothing without its words, so it goes; the line goes too when the note is said elsewhere. The fact is never lost. */
+/** An empty label goes; the line goes too when the note is said elsewhere. The fact is never lost. */
 function withoutEmptyLabels(text: string, note: string): string {
   const line = labelLineRe(note);
   let said = text.replace(line, "").includes(note);

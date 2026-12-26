@@ -219,18 +219,13 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   const restartRows = (id: string | null) => restartsAt.get(id)?.map((r) => <li key={r.key}><SystemRow text={r.text} /></li>);
   /** The earlier steps; the transcript keeps no result of them, so each reads as done. */
   const olderSteps = useMemo(() => new Map(older.flatMap((m) => m.steps ?? []).map((t) => [t.id, { call: { ...t, status: "done" as const } }] as const)), [older]);
-  /** The earlier replies, by the message each starts in. */
-  const olderStarts = useMemo(() => new Map(repliesOf(older).map((r) => [r.ids[0]!, r.ids] as const)), [older]);
-  /** When the transcript says each message came out: for a live one the host sent without a time. */
-  const savedAt = useMemo(() => new Map(earlier.items.map((m) => [m.id, m.ts] as const)), [earlier.items]);
+  /** The earlier messages a reply starts in. */
+  const olderReplies = useMemo(() => repliesOf(older), [older]);
+  const olderStarts = useMemo(() => new Set(olderReplies.flatMap((r) => r.ids.slice(0, 1))), [olderReplies]);
+  /** When the transcript says each message came out, by its entry and by its message id (a live answer has that one): for a live one the host sent without a time. */
+  const savedAt = useMemo(() => new Map(earlier.items.flatMap((m) => [m.id, ...(m.mid ? [m.mid] : [])].map((id) => [id, m.ts] as const))), [earlier.items]);
   const timeOf = (m: Source) => sentAt(m) ?? savedAt.get(m.id) ?? null;
   const olderById = useMemo(() => new Map(older.map((m) => [m.id, m] as const)), [older]);
-  /** The time a whole reply says once: its newest words'. None when a report card in it says its own. */
-  const stampFor = (ids: readonly string[]): string | null => {
-    if (ids.some((id) => voices.get(id)?.includes("report"))) return null;
-    const said = ids.map((id) => byId.get(id) ?? olderById.get(id)).findLast((m) => m?.text && timeOf(m));
-    return said ? timeOf(said) : null;
-  };
   const shownPending = pending.filter((p) => !(p.uuid && (byId.has(p.uuid) || older.some((m) => m.id === p.uuid))));
   const sentImages = new Map(pending.flatMap((p) => (p.uuid && p.images ? [[p.uuid, p.images] as const] : [])));
   const imagesOf = (m: { id: string; images?: readonly AttachmentRef[] }) => withSentNames(m.images, sentImages.get(m.id));
@@ -257,6 +252,39 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
     const errored = !!byId.get(r.ids.at(-1)!)?.error;
     return outcomeOf({ isError }, false, errored) === "failed" ? callsOf(r, chat).at(-1)?.id : undefined;
   };
+  /** A message that stays however the chat is filtered: it failed, or holds a question to him. */
+  const stays = (m: { id: string; error?: string }, r: Reply | undefined, ids: readonly string[]) =>
+    !!m.error || !!(r && brokeOn(r)) || answeredAt.has(m.id) || ids.some((id) => byId.get(id)?.toolIds.some((t) => chat.tools[t]?.name === "AskUserQuestion"));
+  const folded = (id: string, runs: ReadonlySet<string>) => runs.has(id) || quiet.at.has(id) || quiet.skip.has(id);
+  const shownOlder = (id: string) => !folded(id, olderRuns.folded) && !offTask([id, ...(olderRuns.extra.get(id) ?? [])], olderById.get(id)?.text ?? "");
+  const shownLive = (id: string) => {
+    const m = byId.get(id)!;
+    const mine = [id, ...(liveRuns.extra.get(id) ?? [])];
+    return !folded(id, liveRuns.folded) && (stays(m, replyOf.get(id), mine) || !offTask(mine, m.text));
+  };
+  /** Where one reply says a time, among its messages shown: once on the first, the newest words'. A report card says its own, so with
+   *  one only the plain words that follow it say theirs: they came later. */
+  const stampsOf = (ids: readonly string[]): [string, string][] => {
+    const said = ids.flatMap((id) => { const m = byId.get(id) ?? olderById.get(id); return m ? [{ id, text: m.text, at: timeOf(m) }] : []; });
+    if (!ids.some((id) => voices.get(id)?.includes("report"))) {
+      const newest = said.findLast((m) => m.text && m.at)?.at;
+      return newest ? [[ids[0]!, newest]] : [];
+    }
+    let afterReport = false;
+    return said.flatMap(({ id, at }): [string, string][] => {
+      const voice = voices.get(id);
+      if (voice?.includes("report")) afterReport = true;
+      else if (afterReport && voice?.includes("plain")) {
+        afterReport = false;
+        return at ? [[id, at]] : [];
+      }
+      return [];
+    });
+  };
+  const stampAt = new Map([
+    ...olderReplies.flatMap((r) => stampsOf(r.ids.filter(shownOlder))),
+    ...replies.flatMap((r) => stampsOf(r.ids.filter(shownLive))),
+  ]);
   /** The word under a message of his; `answering` is the one the running turn is for. */
   const answering = running ? chat.messages.findLast((m) => m.role === "user" && (m.own || (!isInjected(m.text) && !isHostNote(m))))?.id : undefined;
   const fateAt = new Map(fates.toReversed().map((f) => [f.uuid, f] as const));
@@ -320,7 +348,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         if (m.role === "user") return keep(key, [m, m.id === newAt, hisOf(m.id)], () => row(key, m.id, yourWords(m.text), his(m, m.text || t.noPrompt), false, marks(m, true)));
         const extra = olderRuns.extra.get(m.id);
         const starts = olderStarts.has(m.id);
-        const stamp = starts ? stampFor(olderStarts.get(m.id)!) : null;
+        const stamp = stampAt.get(m.id);
         if (offTask([m.id, ...(extra ?? [])], m.text)) return null;
         const to = answersTo(m, fates);
         const from = [m, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, starts, stamp, extra?.map((id) => olderSteps.get(id)), pictures.at.get(m.id), speakerName(crew.speaker), crew.hidePaths, m.agents?.length ? [handoffs, m.agents.map((a) => earlierCards.get(a.id))].flat() : null];
@@ -339,8 +367,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const foot = end ? totalsOf(footersOf(end.ids), end.ids) : {};
         const failedId = reply && brokeOn(reply);
         const mine = [m.id, ...(liveRuns.extra.get(m.id) ?? [])];
-        const stays = !!m.error || !!failedId || answeredAt.has(m.id) || mine.some((id) => byId.get(id)?.toolIds.some((t) => chat.tools[t]?.name === "AskUserQuestion")); // a question to him
-        if (m.role === "assistant" && !stays && offTask(mine, m.text)) return null;
+        if (m.role === "assistant" && !stays(m, reply, mine) && offTask(mine, m.text)) return null;
         // Nothing to show (yet): no empty row with a gap of its own.
         if (m.role === "assistant" && !first && !end && !m.text.trim() && !m.toolIds.length && !m.error && !thoughts[m.id] && !answeredAt.has(m.id) && m.id !== newAt) return null;
         const isLast = reply !== undefined && reply === lastReply && !running;
@@ -355,7 +382,7 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const cutBy = m.role === "notice" ? footerAt.get(m.id)?.[0]?.cutBy : undefined;
         const blocked = m.role === "notice" && m.text.startsWith(BLOCKED_PREFIX) ? blockedReason(chat, chat.messages.indexOf(m), m.text.slice(BLOCKED_PREFIX.length)) : null;
         const at = timeOf(m);
-        const stamp = first ? stampFor(reply.ids) : null;
+        const stamp = stampAt.get(m.id);
         // Everything the row below reads that can change; each line of it only for the rows it can change.
         const to = m.role === "assistant" ? answersTo(m, fates) : [];
         const from = [

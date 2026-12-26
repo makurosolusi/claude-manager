@@ -14,6 +14,8 @@ export interface PendingSend {
   key: string;
   text: string;
   uuid?: string;
+  /** When he sent it from here, in ms since the epoch; unset for one only listed by the host. */
+  at?: number;
   error?: string;
   /** The send's outcome is unknown (nobody answered, even when asked again): the list says "Not confirmed", not "Not sent". */
   unconfirmed?: boolean;
@@ -137,7 +139,7 @@ export function useSessionActions(id: string, onForgot: () => void = () => { loc
   const actions: SessionActions = {
     send: (text) => {
       const key = crypto.randomUUID();
-      setPending((list) => [...list, { key, text }]);
+      setPending((list) => [...list, { key, text, at: Date.now() }]);
       const uuid = crypto.randomUUID(); // kept across asks: a send nobody answered is asked again under it, never sent twice
       sendUntilLanded(() => sendMessage(id, text, uuid)).then(
         (r) => patch(key, { uuid: r.uuid }),

@@ -51,7 +51,11 @@ describe("plainMarkers", () => {
   test("a message of only label lines says the note once", () => {
     expect(plainMarkers("Detail teknis: [unverified r-aaaa1111].", "id")).toBe("(belum dicek ulang)");
     expect(plainMarkers("Details: [unverified r-aaaa1111]", "en")).toBe("(not double-checked yet)");
-    expect(plainMarkers("Tests: [unverified r-aaaa1111]\nBuild: [unverified r-bbbb2222]", "en")).toBe("(not double-checked yet)\n");
+    expect(plainMarkers("Technical details: [unverified r-aaaa1111]\nDETAIL: [unverified r-bbbb2222]", "en")).toBe("(not double-checked yet)\n");
+  });
+  test("a label that names a thing stays with its note, each line", () => {
+    expect(plainMarkers("Halaman Machine: [unverified r-aaaa1111]\n- Usage page: [unverified r-bbbb2222]", "id")).toBe("Halaman Machine: (belum dicek ulang)\n- Usage page: (belum dicek ulang)");
+    expect(plainMarkers("**Tests:** [unverified r-aaaa1111].", "en")).toBe("**Tests:** (not double-checked yet).");
   });
   test("a label line that says something keeps its label", () => {
     expect(plainMarkers("Status: fine [unverified r-aaaa1111].", "en")).toBe("Status: fine (not double-checked yet).");
