@@ -25,7 +25,7 @@ No browser is open · Parrot used one 6 h ago · room for 3 at once
 LIVE (only when something is open)            ← today's cards, unchanged
 
 WORTH DOING (only when there is something)
-  ▣ 8 profiles look like leftovers · 780 MB   not used for 3 days, no login saved     [Move to Trash] ⋯
+  ▣ 8 profiles look like leftovers · 780 MB   not used for 3 days, no login recorded     [Move to Trash] ⋯
   ▲ Parrot's last browser stopped on an error  "Timed out on local app :5895/login"   [See what happened] ⋯
 
 PICK UP WHERE IT STOPPED                                             All history →
@@ -55,7 +55,7 @@ Uses `SmartRow` + `CardActions` like the Machine page. At most 3, only when true
 - **login**: a session of the last 24 h ended while the page needed the owner (login wall) and the profile has no login: **Log in** → the login dialog for that profile. Only if the data says so; else left out.
 "Not now" hides a row for 24 h (localStorage, same helper as Machine).
 
-`isLeftover(p, now)`: not `default`, not in use, no recorded login, no note, `lastUsedAt ?? createdAt` older than 3 days, and not the app's own video profile (`VIDEO_PROFILE`; the Workspace's video panel keeps its logins there: its row says "Used by the video panel" and has no Move to Trash). Otherwise never judged by name.
+`isLeftover(p, now)`: not `default`, not in use, no recorded login, never used by the owner himself (`ownerUsed`: he may have logged in there without it being recorded), no note, `lastUsedAt ?? createdAt` older than 3 days, and not the app's own video profile (`VIDEO_PROFILE`; the Workspace's video panel keeps its logins there: its row says "Used by the video panel" and has no Move to Trash). Otherwise never judged by name.
 
 ### Pick up where it stopped
 Up to 4 cards (8 from "Show more"): newest sessions of distinct place + profile that have a picture. Picture = the last thumbnail, lazy loaded, fixed 16:10 box, soft fallback icon when it fails. **Open again** opens the last page on the same profile as the owner's browser. History keeps host + path only, so no query comes back; fine. Hidden when there is no history. In privacy mode pictures are not shown (whatever History does today applies).
