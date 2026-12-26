@@ -142,7 +142,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
         {/* A copy from before a reload calls no row working: that nothing matches is only known from a fresh read. */}
         {filtered && matched.length === 0 && !older && restored && <p role="status" className="text-xs text-muted-foreground">{SAY().unchecked}</p>}
         {filtered && matched.length === 0 && !older && !restored && (
-          <divclassName={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
+          <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>
             <p role="status" className="text-xs text-muted-foreground">{t.noMatch}</p>
             <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => chooseFilter(project, "all")}>{t.showAll}</Button>
           </div>
