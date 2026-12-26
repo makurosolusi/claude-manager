@@ -1,6 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { extname, join } from "node:path";
 import { assertTestWriteSafe } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
@@ -10,8 +10,8 @@ import { getTask } from "../tasks/tasks.store.ts";
 import type { TasksHost } from "../tasks/tasks.sync.ts";
 import { taskRef } from "../tasks/tasks.types.ts";
 import { expandHome, readScreenshot, type ScreenshotFile } from "../telegram/telegram.photo.file.ts";
-import { insertProof, proofsDir } from "./proofs.store.ts";
-import { CAPTION_MAX, type Proof, type ProofShareArgs } from "./proofs.types.ts";
+import { findProof, insertProof, proofsDir } from "./proofs.store.ts";
+import { CAPTION_MAX, type Proof, type ProofFile, type ProofShareArgs } from "./proofs.types.ts";
 import { stripVideo } from "./proofs.video.ts";
 
 // `tasks.proof.add`: copies a manager's picture or video into the proofs folder and notes it on the task. The source is read
@@ -24,6 +24,8 @@ const FILE_MODE = 0o600;
 const WEBP_QUALITY = 85;
 /** The largest side webp can hold; a taller full-page shot is scaled down to it. */
 const WEBP_MAX_SIDE = 16_383;
+/** How long the same share counts as a retry of the first. */
+const RETRY_MS = 5 * 60_000;
 
 interface Ready { bytes: Uint8Array; ext: string; at: number; width: number | null; height: number | null }
 
@@ -70,6 +72,7 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
   const isVideo = typeof a.after === "string" && VIDEO_EXT.has(extname(a.after).toLowerCase());
   if (isVideo && a.before !== undefined) throw new CliError("`before` goes with a picture, not with a video. Nothing was shared.");
   const source = read(a.after, isVideo);
+  const earlier = a.before === undefined ? null : read(a.before, false);
   let note: string | undefined;
   const video = async (): Promise<Ready> => {
     const ext = extname(source.real).toLowerCase();
@@ -78,13 +81,26 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
     return { bytes: clean.bytes ?? source.bytes, ext, at: Math.round(source.mtimeMs), width: null, height: null };
   };
   const after: Ready = isVideo ? await video() : await picture(source);
-  const before = a.before === undefined ? null : await picture(read(a.before, false));
+  const before = earlier && await picture(earlier);
   const kind = isVideo ? "video" : "picture";
+  const answer = (id: number, afterFile: ProofFile, beforeFile: ProofFile | null): Proof =>
+    ({ cmProof: id, task: task.id, kind, caption, ...(beforeFile ? { before: beforeFile } : {}), after: afterFile, ...(note ? { note } : {}) });
+  // A retry after a lost reply gets the proof already stored. Looked up after the last await, so two calls at once store one.
+  const given = [source, earlier].map((f) => (f ? Bun.SHA256.hash(f.bytes, "hex") : "")).join(":");
+  let same;
+  try {
+    same = findProof(d.db, { taskId: task.id, caption, source: given }, d.now() - RETRY_MS);
+  } catch (err) {
+    throw new CliError(`the proofs of ${taskRef(task.id)} cannot be read (${(err as Error).message}). Nothing was shared.`);
+  }
+  if (same && [same.afterFile, same.beforeFile].every((f) => f === null || existsSync(f))) {
+    return answer(same.id, { file: same.afterFile, at: same.afterAt }, same.beforeFile ? { file: same.beforeFile, at: same.beforeAt! } : null);
+  }
   return store(task.id, before ? [after, before] : [after], ([afterFile, beforeFile]) => {
     const id = insertProof(d.db, {
       taskId: task.id, managerId: m.id, kind, caption, beforeFile: beforeFile ?? null, beforeAt: before?.at ?? null, afterFile: afterFile!, afterAt: after.at,
-      width: after.width, height: after.height, bytes: after.bytes.length + (before?.bytes.length ?? 0), at: d.now(),
+      width: after.width, height: after.height, bytes: after.bytes.length + (before?.bytes.length ?? 0), at: d.now(), source: given,
     });
-    return { cmProof: id, task: task.id, kind, caption, ...(before ? { before: { file: beforeFile!, at: before.at } } : {}), after: { file: afterFile!, at: after.at }, ...(note ? { note } : {}) };
+    return answer(id, { file: afterFile!, at: after.at }, before ? { file: beforeFile!, at: before.at } : null);
   });
 }

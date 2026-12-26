@@ -33,7 +33,8 @@ export function proofTools(d: Pick<ToolDeps, "managerId" | "call">): McpTool[] {
         try {
           return toolOk(JSON.stringify((await d.call({ verb: "tasks.proof.add", args })) as Proof));
         } catch (err) {
-          if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was shared.`);
+          // No reply is not a refusal: the host may have stored it, or still be working on it.
+          if (!(err instanceof HostCallError)) return toolError(`no answer from the claude-manager host (${err instanceof Error ? err.message : String(err)}). It is not known whether the proof was shared: look at the chat before sharing it again.`);
           return toolError(`proof_share failed: ${err.message}`);
         }
       },

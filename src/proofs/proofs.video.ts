@@ -13,7 +13,7 @@ const DEMUXER: Record<string, string> = { ".mp4": "mov", ".webm": "matroska" };
 /** The video without its metadata, or null when it could not be removed (no ffmpeg, or it failed): `why` then says which. */
 export async function stripVideo(bytes: Uint8Array, ext: string, log: (line: string) => void): Promise<{ bytes: Uint8Array | null; why?: string }> {
   const demuxer = DEMUXER[ext];
-  if (!demuxer) return { bytes: null };
+  if (!demuxer) return { bytes: null, why: `a ${ext} file cannot be rewritten` };
   const ffmpeg = Bun.which("ffmpeg", { PATH: `${process.env.PATH ?? ""}:${EXTRA_PATH}` });
   if (!ffmpeg) return { bytes: null, why: "no ffmpeg on this machine" };
   const dir = mkdtempSync(join(tmpdir(), "cm-proof-"));

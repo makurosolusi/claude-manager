@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDb } from "../src/db/db.schema.ts";
+import { callTimeoutMs, HostDownError } from "../src/host/host.client.ts";
 import { readPage } from "../src/managers/transcript.read.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { addProof } from "../src/proofs/proofs.host.ts";
@@ -40,7 +41,7 @@ function rig() {
   const other = task("p2");
   const rows = () => db.query<{ n: number }, []>("SELECT COUNT(*) AS n FROM task_proofs").get()!.n;
   const files = () => (existsSync(proofsDir()) ? readdirSync(proofsDir()) : []);
-  return { proj, outside, db, mine, other, share, rows, files };
+  return { proj, outside, db, d, mine, other, share, rows, files };
 }
 
 describe("tasks.proof.add", () => {
@@ -88,6 +89,44 @@ describe("tasks.proof.add", () => {
     expect(proof.note).toBeUndefined();
   });
 
+  test("the same share again within a few minutes returns the first proof", async () => {
+    const { proj, share, rows, files, d } = rig();
+    const before = join(proj, "before.png");
+    const first = await share({ before });
+    expect(await share({ before })).toEqual(first);
+    expect([rows(), files().length]).toEqual([1, 2]);
+    expect((await share({ before, caption: "Another" })).cmProof).not.toBe(first.cmProof);
+    writeFileSync(join(proj, "after.png"), await new Bun.Image(PNG).png().bytes());
+    expect((await share({ before })).cmProof).not.toBe(first.cmProof);
+    d.now = () => 5000 + 6 * 60_000;
+    const late = await share({ before });
+    expect((await share({ before })).cmProof).toBe(late.cmProof);
+    expect(rows()).toBe(4);
+  });
+
+  test("two of the same share at once store one", async () => {
+    const { share, rows } = rig();
+    const [a, b] = await Promise.all([share(), share()]);
+    expect(a).toEqual(b);
+    expect(rows()).toBe(1);
+  });
+
+  test("a GIF says its metadata stays", async () => {
+    const { proj, share } = rig();
+    writeFileSync(join(proj, "a.gif"), new TextEncoder().encode("GIF89a\x01\0\x01\0\0\0\0;"));
+    expect((await share({ after: join(proj, "a.gif") })).note).toContain("not removed (a .gif file cannot be rewritten)");
+  });
+
+  test("a missing file is answered as missing, also when the whole proofs folder is gone", async () => {
+    const { share } = rig();
+    const { after } = await share();
+    const db = openDb(join(ctx.app, "sessions.db"));
+    rmSync(after.file);
+    expect(await resolveAllowed(after.file, await allowedRoots(db))).toMatchObject({ ok: false, status: 404 });
+    rmSync(proofsDir(), { recursive: true });
+    expect(await resolveAllowed(after.file, await allowedRoots(db))).toMatchObject({ ok: false, status: 404 });
+  });
+
   test("the caption is redacted", async () => {
     const { share } = rig();
     const token = `ghp_${"a1B2".repeat(9)}`;
@@ -126,6 +165,16 @@ test("proof_share answers with the proof as one JSON line", async () => {
   expect(res.content[0]).toEqual({ type: "text", text: JSON.stringify(proof) });
   expect(sent).toEqual([{ verb: "tasks.proof.add", args: { managerId: "m1", task: 2, after: "/a.png", caption: "x" } }]);
   expect((await tool!.handler({ task: 2, caption: "x" })).isError).toBe(true);
+});
+
+test("a lost reply is not reported as nothing shared, and the host is given longer than ffmpeg", async () => {
+  const [tool] = proofTools({ managerId: "m1", call: async () => { throw new HostDownError('claude-manager host did not answer "tasks.proof.add"'); } });
+  const res = await tool!.handler({ task: 2, after: "/a.png", caption: "x" });
+  const said = JSON.stringify(res.content);
+  expect(res.isError).toBe(true);
+  expect(said).toContain("not known whether the proof was shared");
+  expect(said).not.toContain("Nothing was shared");
+  expect(callTimeoutMs({ verb: "tasks.proof.add", args: {} } as never)).toBeGreaterThan(2 * 60_000);
 });
 
 test("a worker is refused, the manager is not", () => {

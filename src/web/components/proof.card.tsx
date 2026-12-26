@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Play } from "lucide-react";
 import { words } from "../../lang/lang.ts";
 import { ImagePlaceholder, loadFailed } from "@/components/chat.images.tsx";
 import { BlobLightbox } from "@/components/chat.lightbox.tsx";
@@ -11,8 +12,8 @@ import { stampOf } from "@/lib/stamp.ts";
 import type { Proof, ProofFile } from "../../proofs/proofs.types.ts";
 
 const SAY = words(
-  { proof: "Proof of the work", before: "Before", after: "After", video: "Video", noBefore: "No earlier picture", loading: "Loading…", gone: "This file is no longer on this computer.", failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
-  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", video: "Video", noBefore: "Tidak ada gambar sebelumnya", loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
+  { proof: "Proof of the work", before: "Before", after: "After", video: "Video", play: "Play", noBefore: "No earlier picture",loading: "Loading…", gone: "This file is no longer on this computer.", failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
+  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", video: "Video", play: "Putar", noBefore: "Tidak ada gambar sebelumnya",loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
 );
 
 const iso = (at: number) => new Date(at).toISOString();
@@ -98,27 +99,33 @@ function Pictures({ before, after, near }: { before?: ProofFile; after: ProofFil
   );
 }
 
-function Video({ after, near }: { after: ProofFile; near: boolean }) {
-  const [loaded, retry] = useProofFile(near ? after.file : undefined);
+/** A video is only downloaded once asked for; until then a plain box with a play button stands in. */
+function Video({ after }: { after: ProofFile }) {
+  const [asked, setAsked] = useState(false);
+  const [loaded, retry] = useProofFile(asked ? after.file : undefined);
   const name = named(SAY().video, after.at);
   return (
     <div className="flex flex-col gap-1">
       <Label label={SAY().video} at={after.at} />
-      {loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
+      {!asked ? (
+        <button type="button" aria-label={`${SAY().play} ${name}`} onClick={() => setAsked(true)} className={cn(BOX, NOTE, "cursor-pointer outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
+          <Play aria-hidden className="size-4" />{SAY().play}
+        </button>
+      ) : loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
         // A gif is a moving picture, which a video element cannot play.
         : after.file.endsWith(".gif") ? <img src={loaded.url} alt={name} className={cn(BOX, "object-contain")} />
-        : <video controls preload="metadata" src={loaded.url} aria-label={name} className={cn(BOX, "bg-black")} />}
+        : <video controls autoPlay autoFocus playsInline src={loaded.url} aria-label={name} className={cn(BOX, "bg-black")} />}
     </div>
   );
 }
 
 /** A shared proof as one card: before and after side by side, one above the other on a phone (a tap opens the viewer), a
- * single picture, or a video. Its files load when it scrolls near. */
+ * single picture, or a video. Its pictures load when it scrolls near, a video when played. */
 export function ProofCard({ proof }: { proof: Proof }) {
   const [ref, near] = useNearScreen<HTMLElement>();
   return (
     <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-2", proof.before ? pictureRoom(2) : "w-full sm:max-w-sm")}>
-      {proof.kind === "video" ? <Video after={proof.after} near={near} /> : <Pictures before={proof.before} after={proof.after} near={near} />}
+      {proof.kind === "video" ? <Video after={proof.after} /> :<Pictures before={proof.before} after={proof.after} near={near} />}
       <figcaption className="text-sm break-words">{proof.caption}</figcaption>
     </figure>
   );

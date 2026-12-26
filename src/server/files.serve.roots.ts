@@ -43,6 +43,8 @@ export async function allowedRoots(db: Database): Promise<Root[]> {
   for (const raw of [...projects, ...fixed]) {
     const real = await safeRealpath(raw);
     if (real.ok) roots.push({ raw, real: real.value, project: projects.includes(raw) });
+    // A deleted proofs folder still answers "missing" for its files, so the card can say they are gone.
+    else if (real.reason === "missing" && raw === proofsDir()) roots.push({ raw, real: raw, project: false });
   }
   return roots;
 }

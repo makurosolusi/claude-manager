@@ -21,6 +21,16 @@ export interface ProofRow {
   /** Both files together. */
   bytes: number;
   at: number;
+  /** Hashes of the files as they were handed in, to know a retry. */
+  source: string;
+}
+
+/** The newest proof since `after` with the same task, caption and files handed in. */
+export function findProof(db: Database, r: Pick<ProofRow, "taskId" | "caption" | "source">, after: number): { id: number; beforeFile: string | null; beforeAt: number | null; afterFile: string; afterAt: number } | null {
+  return db.query<{ id: number; beforeFile: string | null; beforeAt: number | null; afterFile: string; afterAt: number }, [number, string, string, number]>(
+    `SELECT id, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt FROM task_proofs
+     WHERE task_id = ? AND caption = ? AND source = ? AND at > ? ORDER BY id DESC LIMIT 1`,
+  ).get(r.taskId, r.caption, r.source, after);
 }
 
 export function addProofsTable(db: Database): void {
@@ -30,15 +40,16 @@ export function addProofsTable(db: Database): void {
     caption TEXT NOT NULL, before_file TEXT, before_at INTEGER,
     before_from TEXT,
     after_file TEXT, after_at INTEGER, page TEXT, width INTEGER,
-    height INTEGER, bytes INTEGER NOT NULL, at INTEGER NOT NULL)`);
+    height INTEGER, bytes INTEGER NOT NULL, at INTEGER NOT NULL,
+    source TEXT)`);
   db.run("CREATE INDEX IF NOT EXISTS task_proofs_task ON task_proofs(task_id)");
 }
 
 export function insertProof(db: Database, r: ProofRow): number {
   const res = db.run(
-    `INSERT INTO task_proofs (task_id, manager_id, kind, caption, before_file, before_at, after_file, after_at, width, height, bytes, at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [r.taskId, r.managerId, r.kind, r.caption, r.beforeFile, r.beforeAt, r.afterFile, r.afterAt, r.width, r.height, r.bytes, r.at],
+    `INSERT INTO task_proofs (task_id, manager_id, kind, caption, before_file, before_at, after_file, after_at, width, height, bytes, at, source)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [r.taskId, r.managerId, r.kind, r.caption, r.beforeFile, r.beforeAt, r.afterFile, r.afterAt, r.width, r.height, r.bytes, r.at, r.source],
   );
   return Number(res.lastInsertRowid);
 }
