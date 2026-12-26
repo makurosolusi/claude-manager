@@ -51,6 +51,7 @@ export const REQUEST_WORDS = words(
     order: "Order", smart: "Smart", byDate: "By date",
     answer: "Answer", allDone: "All done", seeAbove: "Waiting for you, see above",
     picture: (at: number, all: number, name: string) => `Picture ${at} of ${all} for ${name}`, pictureDeleted: "This picture was deleted.",
+    enlargePicture: (at: number, all: number, name: string) => `Picture ${at} of ${all}, enlarge: ${name}`,
     results: {
       merged: "It's in the app now", checked: "Done and checked", answered: "Your question was answered", finished: "Done, with no note of the result",
       dropped: "Dropped", closed_by_you: "You closed it", dropped_by_you: "You dropped it",
@@ -122,6 +123,7 @@ export const REQUEST_WORDS = words(
     order: "Urutan", smart: "Smart", byDate: "Per tanggal",
     answer: "Jawab", allDone: "Beres semua", seeAbove: "Menunggu Anda, lihat di atas",
     picture: (at, all, name) => `Gambar ${fmtInt(at)} dari ${fmtInt(all)} untuk ${name}`, pictureDeleted: "Gambar ini sudah dihapus.",
+    enlargePicture: (at, all, name) => `Gambar ${fmtInt(at)} dari ${fmtInt(all)}, perbesar: ${name}`,
     results: {
       merged: "Sudah masuk ke aplikasi", checked: "Selesai, sudah diperiksa", answered: "Pertanyaan Anda sudah dijawab", finished: "Selesai, tanpa catatan hasil",
       dropped: "Dihentikan", closed_by_you: "Anda menutupnya", dropped_by_you: "Anda menghentikannya",
