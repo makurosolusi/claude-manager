@@ -48,6 +48,11 @@ export interface TasksVerbs {
   "tasks.priority": { args: { id: number; priority: TaskPriority; by: string }; result: { task: Task } };
   /** The owner moves a task to any status (board drag or Alt+←/→); `from` is the status the board showed, 409 when it moved since. */
   "tasks.status": { args: { id: number; status: TaskStatus; from: TaskStatus; by: string; /** His Undo of his last move: reason and time come back too. */ undo?: true }; result: { task: Task } };
+  /**
+   * The owner gives an open task to a manager of its project, or with `managerId` null takes it back. `from` is the manager the
+   * page showed (409 when it changed). `was` in the reply: the give also moved the task out of backlog; Undo sends it as `back`.
+   */
+  "tasks.assign": { args: { id: number; managerId: string | null; from: string | null; by: string; back?: "backlog" }; result: { task: Task; was?: { status: "backlog" } } };
   "tasks.comment": { args: { id: number; text: string; by: string }; result: { history: TaskHistory } };
   /** `since` in epoch ms. */
   "tasks.analytics": { args: { since: number; project?: string; visible?: true }; result: TaskAnalytics };
