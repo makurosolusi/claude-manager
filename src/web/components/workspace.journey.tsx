@@ -149,7 +149,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
   if (folded) {
     const first = list[0]!;
     return (
-      <section aria-label={tx.region} className="flex min-w-0 flex-col rounded-lg border bg-card">
+      <section aria-label={tx.region} className="flex min-w-0 flex-col rounded-lg bg-card">
         <button ref={toggle} type="button" aria-expanded={false} aria-label={tx.expand} title={tx.expand} onClick={() => fold(false)}
           className={cn("flex min-w-0 cursor-pointer items-center gap-2 px-3 text-left hover:bg-surface-hover", THIN, FOCUS, "focus-visible:-outline-offset-2")}>
           <StateMark j={first} />
@@ -170,7 +170,7 @@ export function JourneyCard({ journeys, topics, hidePaths, onAnswer, onAsk, chat
   };
   const teamBeside = team && list.length > 1;
   return (
-    <section aria-label={tx.region} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg border bg-card", open ? MAX_H_OPEN : allRows && MAX_H)}>
+    <section aria-label={tx.region} className={cn("flex min-w-0 flex-col overflow-hidden rounded-lg bg-card", open ? MAX_H_OPEN : allRows && MAX_H)}>
       <div ref={body} onScroll={checkMore} className="min-h-0 flex-1 overflow-y-auto">
         <ul className="flex flex-col">
           {rows.map(({ item: o, leaving, ref }, i) => {

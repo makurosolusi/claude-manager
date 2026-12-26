@@ -103,7 +103,7 @@ export function DelegatedCard({ call, worker, steps, ctx = {} }: { call: ToolCal
   const t = SAY();
   const phone = usePhone();
   return (
-    <details id={delegationAnchor(call.id)} onToggle={(e) => setOpen(e.currentTarget.open)} className="min-w-0 scroll-mt-24 rounded-xl border bg-card shadow-xs motion-safe:transition-colors">
+    <details id={delegationAnchor(call.id)} onToggle={(e) => setOpen(e.currentTarget.open)} className="min-w-0 scroll-mt-24 rounded-xl bg-card motion-safe:transition-colors">
       <summary className={SUMMARY}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open:rotate-90 motion-safe:transition-transform" />
         <Face role={d.bot} size={26} act={state === "working" ? actOfTool(steps?.lastTool ?? worker?.lastTool) : undefined} />

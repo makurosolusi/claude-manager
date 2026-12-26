@@ -74,7 +74,7 @@ export function UsageAdvice({ items }: { items: readonly Suggestion[] }) {
   return (
     <div className="@container min-w-0">
       <Panel title={t.worth} count={items.length}>
-        <ul className="flex flex-col divide-y">
+        <ul className="flex flex-col gap-1">
           {items.map((s) => (
             <AdviceRow key={s.id} name={s.name} gain="" why={s.why} tone={LOOK[s.id].tone} Icon={LOOK[s.id].Icon} moreLabel={t.more(s.name)}
               main={<a href={s.href} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)}>{s.action}</a>} />

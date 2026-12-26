@@ -126,7 +126,7 @@ export function ProblemCard({ problem, detail, onRetry, onSignIn, readOnly = fal
   const c = problemCopy(problem);
   const signIn = problem === "signed-out" && onSignIn;
   return (
-    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 rounded-2xl border bg-card p-6 text-center">
+    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col items-center gap-2 rounded-2xl bg-card p-6 text-center">
       <c.icon aria-hidden className="size-6 text-muted-foreground" />
       <h2 className="text-base font-medium">{c.title}</h2>
       <p className="text-sm break-words text-muted-foreground">{c.body || detail}</p>
@@ -171,7 +171,7 @@ export function CapCard({ max, onRetry }: { max: number; onRetry: () => void }) 
   };
   const t = SAY();
   return (
-    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl border bg-card p-6">
+    <div role="alert" className="mx-auto flex w-full max-w-[560px] flex-col gap-3 rounded-2xl bg-card p-6">
       <h2 className="text-base font-medium">{t.cap(max)}</h2>
       <p className="text-sm text-muted-foreground">{t.capBody}</p>
       <ul className="flex flex-col gap-1.5">

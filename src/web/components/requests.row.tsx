@@ -3,9 +3,8 @@ import { Ban, CalendarClock, Check, CircleAlert, ClockAlert, Eye, Hammer, Hourgl
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { RequestActions, type NobodyAct, type Notice } from "@/components/requests.actions.tsx";
-import { ROW_RULE, SmartRow } from "@/components/smart.row.tsx";
+import { SmartRow } from "@/components/smart.row.tsx";
 import type { StateMotion } from "@/components/state.badge.tsx";
-import { cn } from "@/lib/cn.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { mainAction, saidOf, sectionOf, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
 import { taskVerdict } from "@/lib/tasks.verdict.ts";
@@ -90,7 +89,7 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
   // A still-time that only repeats the age in "Asked … ago" stays in the label and title.
   const twice = !added && still?.kind === "still" && spanText(still.ms) === spanText(ctx.now - row.askedAt);
   return (
-    <li data-row={row.key} className={cn("flex min-w-0 flex-col", ROW_RULE)}>
+    <li data-row={row.key} className={"flex min-w-0 flex-col"}>
       <SmartRow
         name={name}
         sub={row.place?.name}

@@ -291,7 +291,7 @@ export function LastRestart({ line, lost }: { line: string; lost: number }) {
 export function UpdateReady({ hostLine, busy, onRestart }: { hostLine: string | null; busy: boolean; onRestart: () => void }) {
   const t = SAY();
   return (
-    <div role="note" className="mb-1 rounded-md border border-border bg-card px-3 py-2 text-xs text-muted-foreground">
+    <div role="note" className="mb-1 rounded-md bg-foreground/[0.04] px-3 py-2 text-xs text-muted-foreground">
       <p className="text-foreground">{t.updateReady}</p>
       {hostLine && <p className="mt-0.5 tabular-nums">{hostLine}</p>}
       <button type="button" disabled={busy} onClick={onRestart} className={cn("mt-1.5 rounded-md border border-border px-2 py-1 font-medium text-foreground hover:bg-surface-hover disabled:opacity-60", FOCUS)}>

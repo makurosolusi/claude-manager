@@ -113,7 +113,7 @@ export function DeleteFlowView({ flow, inline = false }: { flow: ImageDelete; in
       {flow.error && <p role="alert" className="text-xs text-tone-danger-fg">{flow.error}</p>}
       {inline && flow.ask && (
         // Esc cancels this card first; the layer around it closes on the next Esc.
-        <div role="group" aria-label={title} onKeyDown={(e) => { claimEscape(e, () => { if (!flow.busy) flow.cancel(); }); }} className="flex flex-col gap-2 rounded-md border border-tone-danger-border bg-card p-3 text-sm">
+        <div role="group" aria-label={title} onKeyDown={(e) => { claimEscape(e, () => { if (!flow.busy) flow.cancel(); }); }} className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-3 text-sm">
           <p className="font-medium">{title}</p>
           <p className="text-muted-foreground">{body}</p>
           <div className="flex justify-end gap-2">
@@ -159,7 +159,7 @@ export function UndoDeleteBar() {
   useEffect(addUndoHost, []);
   if (!u.offer) return null;
   return (
-    <div role="status" className={`flex items-center gap-2 rounded-md border px-2 py-1.5 text-xs ${u.error ? "border-tone-danger-border bg-tone-danger-bg text-tone-danger-fg" : "bg-card"}`}>
+    <div role="status" className={`flex items-center gap-2 rounded-md px-2 py-1.5 text-xs ${u.error ? "bg-tone-danger-bg text-tone-danger-fg" : "bg-foreground/[0.04]"}`}>
       <span className="min-w-0 flex-1"><UndoLine u={u} offer={u.offer} /></span>
       <button type="button" aria-label={SAY().dismiss}onClick={u.close} className="rounded px-1.5 text-muted-foreground hover:bg-accent">✕</button>
     </div>

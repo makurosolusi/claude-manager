@@ -125,7 +125,7 @@ export function PathPreview({ info, load = false, onPicture, onOpen, plainName =
   const loaded = useLoaded(info, near || load);
   useEffect(() => { if (info.preview === "image" && loaded?.kind === "url") onPicture?.(info.real, loaded.blob); }, [loaded]);
   return (
-    <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md border bg-muted/30 whitespace-normal sm:max-w-xl">
+    <figure ref={ref} aria-label={SAY().of(name(info))}className="max-w-full overflow-hidden rounded-md bg-foreground/[0.04] whitespace-normal sm:max-w-xl">
       <figcaption className="flex items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
         {plainName ? <span className="truncate font-mono" title={info.real}>{name(info)}</span> : <PathCaption info={info} onOpen={onOpen} />}<span className="shrink-0">{fmtBytes(info.size)}</span>
       </figcaption>

@@ -114,7 +114,7 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
   const saved = new Date(idea.createdAt).toISOString();
   const label = (i: number) => idea.pictures[i]!.name ?? `${t.picture} ${i + 1}`;
   const thumb = (i: number) => (
-    <button key={i} type="button" aria-label={label(i)} onClick={() => setPicture(i)} className={`size-11 shrink-0 overflow-hidden rounded border ${FOCUS}`}>
+    <button key={i} type="button" aria-label={label(i)} onClick={() => setPicture(i)} className={`size-11 shrink-0 overflow-hidden rounded bg-muted ${FOCUS}`}>
       <img src={idea.pictures[i]!.thumb ?? pictureUrl(idea.pictures[i]!.sha)} alt="" className="size-full object-cover" />
     </button>
   );
@@ -251,7 +251,7 @@ export function IdeasStrip({ box, readOnly }: { box: IdeaBox; readOnly: boolean 
   return (
     <div className="mb-1.5 flex min-h-0 max-w-full min-w-0 shrink-1! flex-col gap-1">
       {count > 0 && list && (
-        <div className="flex min-h-0 flex-col rounded-xl border bg-card" onKeyDown={onEsc}>
+        <div className="flex min-h-0 flex-col rounded-xl bg-card" onKeyDown={onEsc}>
           <button ref={toggle} type="button" aria-expanded={open} onClick={() => { if (!open) void refreshIdeas(box.root); setOpen(!open); }} className={`${BTN} w-full min-w-0 shrink-0 justify-start gap-2`}>
             <Lightbulb aria-hidden className="size-3.5 shrink-0" />
             {open || !top ? `${t.strip} · ${list.open.length}` : (

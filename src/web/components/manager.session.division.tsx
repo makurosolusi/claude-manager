@@ -81,7 +81,7 @@ export function DivisionSwitch({ manager: m, teams, readOnly, onDone }: Props) {
             const id = d.implicit ? DEFAULT_DIVISION : d.id;
             return (
               <button key={d.id} type="button" role="menuitemradio" aria-checked={id === value} disabled={busy} className={ITEM} onClick={(e) => closeMenu(e, () => pick(id))}>
-                <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-md border", colorOf(d))}><Icon className="size-3.5" /></span>
+                <span aria-hidden className={cn("flex size-6 shrink-0 items-center justify-center rounded-md", colorOf(d))}><Icon className="size-3.5" /></span>
                 <span className="flex min-w-0 flex-1 flex-col leading-tight">
                   <span className="truncate">{nameOf(d)}</span>
                   <span className="truncate text-xs text-muted-foreground">{SAY().leads(d.implicit ? botName(d.manager) : botName(d.agent), d.roster.length)}</span>

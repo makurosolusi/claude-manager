@@ -58,7 +58,7 @@ function Status({ status }: { status: ChatStatus }) {
 
 function Face({ name, animal }: { name: string; animal?: string | null }) {
   if (animalOf(animal)) return <ManagerAvatar animal={animal} call={name} size={FACE_PX} />;
-  return <span aria-hidden title={name} className="flex size-7 items-center justify-center rounded-full border bg-muted text-xs font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>;
+  return <span aria-hidden title={name} className="flex size-7 items-center justify-center rounded-full bg-muted text-xs font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>;
 }
 
 export interface ChatBubbleProps {
@@ -107,7 +107,7 @@ export function ChatBubble(p: ChatBubbleProps) {
         {face && !p.tight &&<p className="max-w-full truncate px-1 text-xs font-medium text-muted-foreground">{p.name}</p>}
         <div data-companion-row="" className={cn(
           "max-w-full min-w-0 rounded-2xl px-3 py-1.5 text-sm shadow-xs [overflow-wrap:anywhere]",
-          mine ? "bg-primary text-primary-foreground [&_a]:underline [&_blockquote]:text-inherit [&_code]:bg-background/20 [&_div:has(>pre)]:bg-card [&_div:has(>pre)]:text-card-foreground" : "border bg-card text-card-foreground",
+          mine ? "bg-primary text-primary-foreground [&_a]:underline [&_blockquote]:text-inherit [&_code]:bg-background/20 [&_div:has(>pre)]:bg-card [&_div:has(>pre)]:text-card-foreground" : "bg-card text-card-foreground",
           p.tail && (mine ? "rounded-br-md" : "rounded-bl-md"),
           p.status === "failed" && "bg-tone-danger-bg text-tone-danger-fg",
           p.flash && "ring-2 ring-ring ring-offset-2 ring-offset-background",

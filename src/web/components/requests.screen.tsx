@@ -114,7 +114,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
       <div className={cn("mx-auto flex w-full min-w-0 shrink-0 flex-wrap items-center gap-2", !timeline && "max-w-5xl")}>
         <h2 className="text-lg font-medium">{REQUESTS_NAME().requests}</h2>
         <SearchField ref={search} shortcut label={FIND_WORDS().requests} value={q} onChange={setQ} debounce={SEARCH_DEBOUNCE_MS} className="min-w-40 flex-1" />
-        <div role="group" aria-label={SAY().layout} className="inline-flex overflow-hidden rounded-md border">{tab(false, SAY().list, List)}{tab(true, SAY().timeline, ChartGantt)}</div>
+        <div role="group" aria-label={SAY().layout} className="inline-flex overflow-hidden rounded-md bg-foreground/[0.04]">{tab(false, SAY().list, List)}{tab(true, SAY().timeline, ChartGantt)}</div>
         {backHref && <a href={backHref} onClick={(e) => { e.preventDefault(); location.replace(backHref); }} className={cn("inline-flex min-h-9 items-center rounded-md px-2 text-sm text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>{SAY().back}</a>}
       </div>
       {timeline && project && (

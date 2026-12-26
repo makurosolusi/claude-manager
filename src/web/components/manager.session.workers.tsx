@@ -20,7 +20,7 @@ const SAY = words(
 export function WorkersList({ workers, tools }: { workers: WorkerGroup[]; tools: Record<string, ToolCall> }) {
   if (workers.length === 0) return <p className="p-4 text-sm text-muted-foreground">{SAY().none}</p>;
   return (
-    <ul className="flex flex-col divide-y">
+    <ul className="flex flex-col gap-1">
       {workers.map((w) => {
         const call = tools[w.parentToolUseId];
         const { name, detail } = labelOf(call);

@@ -15,7 +15,7 @@ const SAY = words(
 
 export function StepList({ steps }: { steps: readonly WorkStep[] }) {
   return (
-    <ul className="flex flex-col divide-y">
+    <ul className="flex flex-col gap-1">
       {steps.map((s) => (
         <li key={s.id} className="flex flex-col gap-0.5 py-2 text-sm">
           <span className="flex flex-wrap items-baseline gap-x-3">

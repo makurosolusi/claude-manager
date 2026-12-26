@@ -91,7 +91,7 @@ export function CentralNewsList({ news, rows, projects, now }: Props) {
   return (
     <section aria-label={t.news} className="flex min-w-0 flex-col gap-1">
       <h2 className="px-2 text-sm font-semibold">{t.news}</h2>
-      <ul className="flex min-w-0 flex-col divide-y">
+      <ul className="flex min-w-0 flex-col gap-1">
         {visible.map((n) => <NewsRow key={n.id} item={n} who={who(n)} ago={ago} />)}
       </ul>
       <Pager {...pager} label={t.news} className="px-2" />

@@ -156,7 +156,7 @@ export function ChatLog<T extends { id: number | string; at: string }>(p: ChatLo
             : more && <Button type="button" variant="ghost" size="sm" className="mx-auto my-2 max-sm:min-h-11" disabled={older} onClick={loadOlder}>{older ? SAY().loading : SAY().older}</Button>}
           {days.map((day) => (
             <section key={day.key} aria-label={day.label} className="flex flex-col">
-              <h3 className="sticky top-2 z-10 mx-auto mt-3 rounded-full border bg-background px-2.5 py-0.5 text-xs font-medium text-muted-foreground shadow-sm">{day.label}</h3>
+              <h3 className="sticky top-2 z-10 mx-auto mt-3 rounded-full bg-muted px-2.5 py-0.5 text-xs font-medium text-muted-foreground shadow-sm">{day.label}</h3>
               <ul className="flex flex-col">
                 {day.rows.map((r) => p.renderRow(r.msg, { tight: r.tight, tail: r.tail, flash: flash === r.msg.id, jumpTo, fold: foldButton(r) || null }))}
               </ul>

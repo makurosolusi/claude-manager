@@ -23,7 +23,7 @@ export function PlanCard({ items, speaker, working, pool }: { items: PlanItem[];
   const done = items.filter((i) => i.status === "completed").length;
   const t = SAY();
   return (
-    <section aria-label={t.plan}className="flex flex-col overflow-hidden rounded-xl border bg-card">
+    <section aria-label={t.plan}className="flex flex-col overflow-hidden rounded-xl bg-card">
       <header className="flex items-center gap-2 border-b px-3 py-2 text-sm">
         <ListChecks aria-hidden className="size-4 text-muted-foreground" />
         <span className="font-medium">{t.plan}</span>
@@ -32,7 +32,7 @@ export function PlanCard({ items, speaker, working, pool }: { items: PlanItem[];
           <span className="block h-full rounded-full bg-tone-success-fg motion-safe:transition-[width] motion-safe:duration-500" style={{ width: `${(done / items.length) * 100}%` }} />
         </span>
       </header>
-      <ol className="flex flex-col divide-y">
+      <ol className="flex flex-col gap-1">
         {items.map((it) => {
           const s = it.status === "in_progress" ? null : STATUS[it.status];
           const owner = it.owner ? personaFor(it.owner, pool).nickname : speakerName(speaker);

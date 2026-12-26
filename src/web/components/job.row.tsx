@@ -91,7 +91,8 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
   const t = SAY();
   const name = jobTitle(j);
   return (
-    <span className="flex min-w-0 flex-col items-start gap-1 py-2 whitespace-normal">
+    // The shared table rules its rows; a list of jobs is told apart by space and the row's hover.
+    <span className="flex min-w-0 flex-col items-start gap-1 py-2 whitespace-normal [tr:has(&)]:border-b-0">
       <span className={cn("flex min-w-0 items-center gap-2 rounded-md", j.id === highlight && "-m-1 bg-tone-success-bg p-1 ring-2 ring-tone-success-border")}>
         <AgentAvatar role={j.agent || j.type} size={28} decorative />
         <span className="flex min-w-0 flex-col">

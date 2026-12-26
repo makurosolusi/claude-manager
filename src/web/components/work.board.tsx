@@ -59,7 +59,7 @@ const Section = ({ title, count, children }: { title: string; count?: number; ch
 export function NowItem({ row, onOpen }: { row: NowRow; /** A shell row opens its drawer. */ onOpen?: () => void }) {
   const Icon = row.kind === "shell" ? SquareTerminal : row.kind === "manager" ? User : null;
   const timed = row.elapsedMin !== undefined && row.expectedMin !== undefined;
-  const box = "flex min-w-0 flex-col gap-0.5 rounded-md border bg-muted/40 px-2 py-1.5 text-xs";
+  const box = "flex min-w-0 flex-col gap-0.5 rounded-md bg-foreground/[0.04] px-2 py-1.5 text-xs";
   const t = SAY();
   // The host's own stand-in words are translated; a name, a command or a tool is data.
   const who = row.kind === "shell" && row.who === "shell" ? t.shell : row.kind === "manager" ? t.manager : row.who;

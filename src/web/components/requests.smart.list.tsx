@@ -140,7 +140,7 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
             </Button>
           )}
         </div>
-        <ul id={heldId} className="flex min-w-0 flex-col">
+        <ul id={heldId} className="flex min-w-0 flex-col gap-1">
           {visible.flatMap((e, i) => {
             const nth = visible.slice(0, i).filter((other, j) => other.list === e.list && visible[j - 1]?.list !== e.list).length;
             const starts = visible[i - 1]?.list !== e.list;
