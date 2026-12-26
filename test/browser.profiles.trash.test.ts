@@ -14,6 +14,7 @@ import { previewCleanup } from "../src/machine/cleanup.service.ts";
 import { trash } from "../src/machine/trash.store.ts";
 import { markActor } from "../src/server/access.guard.ts";
 import { browserModule } from "../src/server/browser.api.ts";
+import { setPrivacy } from "../src/server/privacy.state.ts";
 import { useTempHome } from "./test.home.ts";
 
 // Deleting a profile goes to the app's trash and comes back; sizes, usage, recent pages and the history cache.
@@ -93,13 +94,46 @@ test("a profile in use or with a live copy is skipped with the reason; the other
   expect(cookieOf("held")).toBe("cookie-of-held");
 });
 
-test("restoring onto a name that exists again never overwrites it", async () => {
+test("restoring onto a name in use brings it back under a free name, with its note, overwriting nothing", async () => {
   seed("work", "old");
+  await noteProfile("work", { note: "old one" });
   const { batch } = await trashProfiles(["work"]);
   seed("work", "new");
-  expect((await restoreProfiles(batch)).restored).toEqual([]);
-  expect(cookieOf("work")).toBe("new");
-  expect((await trash.view()).batches[0]).toMatchObject({ id: batch, count: 1 });
+  seed("work-restored", "other");
+  expect(await restoreProfiles(batch)).toEqual({ restored: ["work-restored-2"], renamed: [{ from: "work", to: "work-restored-2" }], kept: [] });
+  expect([cookieOf("work"), cookieOf("work-restored"), cookieOf("work-restored-2")]).toEqual(["new", "other", "old"]);
+  expect(byName("work-restored-2")?.note).toBe("old one");
+  expect((await trash.view()).batches).toEqual([]);
+});
+
+test("the trash route judges a bulk move again; the owner's own pick of one profile is his call", async () => {
+  await tracked("qa", 10);
+  await tracked("noted", 10);
+  await noteProfile("noted", { note: "keep" });
+  await tracked("logged", 10);
+  await noteProfile("logged", { lastLoginAt: daysAgo(9) });
+  await tracked("mine", 10);
+  await markOwnerUsed("mine");
+  seed("before");
+  const { body } = await post("/api/browser/profiles/trash", { names: ["qa", "noted", "logged", "mine", "before"] });
+  expect(body.moved).toEqual(["qa"]);
+  expect(body.skipped).toEqual([
+    { name: "noted", reason: "it has a note" }, { name: "logged", reason: "a login is recorded" },
+    { name: "mine", reason: "you have used it" }, { name: "before", reason: "it may hold a login of yours" },
+  ]);
+  expect((await post("/api/browser/profiles/trash", { names: ["before"], picked: true })).body.moved).toEqual(["before"]);
+});
+
+test("privacy mode refuses a note, so the mask never replaces the real text", async () => {
+  seed("work");
+  await noteProfile("work", { note: "in /Users/someone/secret" });
+  setPrivacy(true);
+  try {
+    expect((await post("/api/browser/profiles/work/note", { note: "[path]" })).status).toBe(409);
+  } finally {
+    setPrivacy(false);
+  }
+  expect(byName("work")?.note).toBe("in /Users/someone/secret");
 });
 
 test("a trashed profile is never a clean-up item: no catalogue entry, preview or listing can reach it", async () => {
@@ -141,8 +175,8 @@ test("note and trash routes: trimmed note, 200 at most, unknown names and paths 
   expect((await post("/api/browser/profiles/nobody/note", { note: "n" })).status).toBe(404);
   expect((await post("/api/browser/profiles/trash", { names: ["../work"] })).status).toBe(400);
   expect((await post("/api/browser/profiles/restore", { batch: "../../x" })).status).toBe(400);
-  const moved = await post("/api/browser/profiles/trash", { names: ["work"] });
-  expect((await post("/api/browser/profiles/restore", { batch: moved.body.batch })).body).toEqual({ restored: ["work"] });
+  const moved = await post("/api/browser/profiles/trash", { names: ["work"], picked: true });
+  expect((await post("/api/browser/profiles/restore", { batch: moved.body.batch })).body).toEqual({ restored: ["work"], renamed: [], kept: [] });
 });
 
 test("GET profiles answers before the size is measured, then keeps it for 6 h", async () => {
@@ -220,7 +254,7 @@ test("an old profiles.json works: young is unused, older than history holds is u
 async function tracked(name: string, days: number) {
   await (await acquireProfile(name, "s1")).release();
   const store = JSON.parse(readFileSync(profilesFile(), "utf8"));
-  store.profiles[name].createdAt = daysAgo(days);
+  Object.assign(store.profiles[name], { createdAt: daysAgo(days), lastUsedAt: daysAgo(days) });
   writeFileSync(profilesFile(), JSON.stringify(store));
 }
 

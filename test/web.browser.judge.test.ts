@@ -2,7 +2,7 @@ import { afterEach, describe, expect, test } from "bun:test";
 import type { HistorySession } from "../src/browser/browser.history.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import {
-  browserAdvice, browserVerdict, isLeftover, leftovers, orderProfiles, profileChoices, profileLine, recentCards, startPlaces,
+  browserAdvice, browserVerdict, idleOwn, isLeftover, leftovers, orderProfiles, profileChoices, profileLine, recentCards, startPlaces,
   type BrowserFacts, type ProfileView, type RecentPage,
 } from "../src/web/lib/browser.judge.ts";
 import type { BrowserSession } from "../src/web/lib/browser.view.ts";
@@ -19,7 +19,7 @@ const managers: ManagerFields[] = [
   { id: "m2", callName: "Owl", agent: "manager", animal: "owl", cwd: "/w/blog" },
 ];
 const profile = (name: string, o: Partial<ProfileView> = {}): ProfileView => ({
-  name, note: "", createdAt: iso(10 * DAY), lastLoginAt: null, lastUsedAt: iso(6 * HOUR), heldBy: null, bytes: 100 * MB, sessions: 2, lastBy: { by: "m1", agent: "coder" }, own: false, ownerUsed: false, ...o,
+  name, note: "", createdAt: iso(10 * DAY), lastLoginAt: null, lastUsedAt: iso(6 * HOUR), heldBy: null, bytes: 100 * MB, sessions: 2, lastBy: { by: "m1", agent: "coder" }, own: false, ownerUsed: false, ownerTracked: true, ...o,
 });
 const old = (name: string, o: Partial<ProfileView> = {}) => profile(name, { lastUsedAt: iso(4 * DAY), ...o });
 const session = (o: Partial<BrowserSession> = {}): BrowserSession =>
@@ -85,6 +85,19 @@ describe("leftovers", () => {
     expect(isLeftover(profile("ahead", { lastUsedAt: iso(-DAY) }), NOW)).toBe(false);
     expect(isLeftover(profile("broken", { lastUsedAt: "nope" }), NOW)).toBe(false);
     expect(isLeftover(profile("never", { lastUsedAt: null }), NOW)).toBe(true);
+  });
+  test("one from before the tracking is never offered; it stays in the list with its age", () => {
+    const before = profile("before", { ownerTracked: undefined, lastUsedAt: iso(40 * DAY) });
+    expect(isLeftover(before, NOW)).toBe(false);
+    expect(orderProfiles([before], [], NOW)).toEqual({ main: [before], leftovers: [] });
+    expect(profileLine(before, managers, [], NOW)).toStartWith("Not used for 40 days · ");
+  });
+  test("the way out of a full cap is the owner's browser idle longest, not the oldest", () => {
+    const own = (id: string, createdAt: number, lastBeat: number) => session({ id, createdAt, lastBeat, startedBy: "owner", control: "owner" } as Partial<BrowserSession>);
+    const two = [own("old-but-busy", 1, 100), own("idle", 2, 10)];
+    expect(idleOwn(two, 2)?.id).toBe("idle");
+    expect(idleOwn(two, 3)).toBeUndefined();
+    expect(idleOwn([session(), session()], 2)).toBeUndefined();
   });
   test("sizes add up, and say when one is unknown", () => {
     expect(leftovers([], NOW)).toEqual({ profiles: [], bytes: 0, bytesKnown: true });

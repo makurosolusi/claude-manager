@@ -3,13 +3,14 @@ import { OWNER_AGENT } from "../browser/browser.owner.ts";
 import { PROFILE_NAME_RE } from "../browser/browser.paths.ts";
 import { listProfiles, noteProfile, type ProfileInfo } from "../browser/browser.profiles.ts";
 import { measureStale } from "../browser/browser.profiles.size.ts";
-import { NO_SUCH_PROFILE, PROFILE_IN_USE, restoreProfiles, trashProfiles } from "../browser/browser.profiles.trash.ts";
+import { keepReason, LEFTOVER_DAYS, type KeepReason } from "../browser/browser.profiles.keep.ts";
+import { NO_SUCH_PROFILE, PANEL_PROFILE, PROFILE_IN_USE, restoreProfiles, trashProfiles } from "../browser/browser.profiles.trash.ts";
 import { readSessions } from "../browser/browser.registry.ts";
 import { VIDEO_PROFILE } from "../browser/browser.types.ts";
 import { CliError } from "../cli.error.ts";
 import { intOf } from "./browser.ledger.api.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
-import { maskPaths } from "./privacy.state.ts";
+import { isPrivacy, maskPaths } from "./privacy.state.ts";
 
 // The saved profiles and the recent pages of the Browser page; every write is the owner's (browser.api.ts checks that):
 //   GET    /api/browser/profiles             -> { profiles: ProfileView[] }
@@ -67,17 +68,18 @@ export const isProfilesWrite = (method: string, p: string) =>
 const liveIds = () => new Set(readSessions().map((s) => s.id));
 const view = (p: ProfileInfo): ProfileInfo => ({ ...p, note: maskPaths(p.note) });
 
-export async function profilesResponse(): Promise<Response> {
+async function profileViews(): Promise<ProfileView[]> {
   const profiles = listProfiles();
   measureStale(profiles.map((p) => p.name));
   const used = await usageByProfile();
-  const views = profiles.map((p): ProfileView => {
+  return profiles.map((p): ProfileView => {
     const u = used?.get(p.name) ?? UNUSED;
     const ownerUsed = u.ownerUsed || !!p.ownerUsedAt || (!p.ownerTracked && (!used || !historyReaches(p.createdAt)));
     return { ...view(p), ...u, ownerUsed, own: p.name === VIDEO_PROFILE };
   });
-  return Response.json({ profiles: views });
 }
+
+export const profilesResponse = async (): Promise<Response> => Response.json({ profiles: await profileViews() });
 
 /** Targets are host+path as History lists them; privacy mode changes neither, and pictures stay behind the thumbs route. */
 export async function recentResponse(url: URL): Promise<Response> {
@@ -94,11 +96,29 @@ async function remove(name: string): Promise<Response> {
   throw new Error(`remove browser profile ${name}: ${skip.reason}`);
 }
 
+const KEPT: Record<KeepReason, string> = {
+  default: "the default profile", panel: PANEL_PROFILE, "in-use": PROFILE_IN_USE, login: "a login is recorded", note: "it has a note",
+  untracked: "it may hold a login of yours", owner: "you have used it", recent: `used in the last ${LEFTOVER_DAYS} days`,
+};
+
+/** The page's suggestion may be old: what no longer qualifies now stays, with the reason. */
+async function judged(names: readonly string[]): Promise<{ name: string; reason: string }[]> {
+  const views = new Map((await profileViews()).map((v) => [v.name, v]));
+  return [...new Set(names)].flatMap((name) => {
+    const v = views.get(name);
+    const why = v ? keepReason(v, Date.now()) : null;
+    return why ? [{ name, reason: KEPT[why] }] : [];
+  });
+}
+
 async function trash(body: unknown): Promise<Response> {
-  const names = (body as { names?: unknown } | null)?.names;
+  const { names, picked } = (body ?? {}) as { names?: unknown; picked?: unknown };
   if (!Array.isArray(names) || !names.length || names.length > NAMES_MAX) return fail(STATUS.badRequest, `names: 1 to ${NAMES_MAX} profile names`);
   if (!names.every((n): n is string => typeof n === "string" && PROFILE_NAME_RE.test(n))) return fail(STATUS.badRequest, BAD_PROFILE);
-  return Response.json(await trashProfiles(names));
+  // One profile the owner chose in its own menu is his call; everything else is judged again.
+  const kept = picked === true && names.length === 1 ? [] : await judged(names);
+  const out = await trashProfiles(names.filter((n) => !kept.some((k) => k.name === n)));
+  return Response.json({ ...out, skipped: [...kept, ...out.skipped] });
 }
 
 async function restore(body: unknown): Promise<Response> {
@@ -115,7 +135,9 @@ async function restore(body: unknown): Promise<Response> {
 
 async function note(name: string, body: unknown): Promise<Response> {
   if (!PROFILE_NAME_RE.test(name)) return fail(STATUS.badRequest, BAD_PROFILE);
-  const text = (body as { note?: unknown } | null)?.note;
+  // The page was sent the masked note; saving it back would replace the real text with the mask.
+  if (isPrivacy()) return fail(STATUS.conflict, "notes cannot be edited in privacy mode");
+  const text =(body as { note?: unknown } | null)?.note;
   if (typeof text !== "string" || text.trim().length > NOTE_MAX) return fail(STATUS.badRequest, `note: text of at most ${NOTE_MAX} characters`);
   if (!listProfiles().some((p) => p.name === name)) return fail(STATUS.notFound, `no profile ${name}`);
   return Response.json({ profile: view(await noteProfile(name, { note: text.trim() })) });

@@ -1,9 +1,9 @@
-import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative } from "node:path";
 import { appDir } from "../app.paths.ts";
 import { CliError } from "../cli.error.ts";
 import { walkSize } from "../machine/disk.walk.ts";
-import { BATCH_ID, readManifest } from "../machine/trash.manifest.ts";
+import { BATCH_ID, checkEntry, readManifest, writeManifest, type Manifest, type ManifestEntry } from "../machine/trash.manifest.ts";
 import { restoreFromManifest } from "../machine/trash.restore.ts";
 import { moveToTrash, trashDir, underLock, type MoveEntry } from "../machine/trash.store.ts";
 import { PROFILE_NAME_RE, profileDir } from "./browser.paths.ts";
@@ -19,6 +19,8 @@ export const PROFILE_TRASH_ITEM = "browser-profiles";
 export const NO_SUCH_PROFILE = "no such profile";
 export const PROFILE_IN_USE = "in use: close its browser first";
 export const PANEL_PROFILE = "used by the video panel";
+/** The longest name PROFILE_NAME_RE takes. */
+const NAME_MAX = 32;
 
 export interface TrashedProfiles { batch: string; moved: string[]; bytes: number; skipped: { name: string; reason: string }[] }
 
@@ -68,18 +70,75 @@ export async function trashProfiles(names: readonly string[], { own = false, now
   });
 }
 
-/** Puts a batch of profiles back. A name that exists again stays in the trash: nothing is overwritten. */
-export async function restoreProfiles(batch: string): Promise<{ restored: string[] }> {
+export interface RestoredProfiles {
+  /** Names now back, renamed ones under their new name. */
+  restored: string[];
+  renamed: { from: string; to: string }[];
+  /** Names still in the trash. */
+  kept: string[];
+}
+
+/** `work` -> `work-restored`, `work-restored-2`, ..., cut so it stays a valid profile name. */
+function freeName(name: string, taken: (n: string) => boolean): string {
+  for (let i = 1; ; i++) {
+    const suffix = i === 1 ? "-restored" : `-restored-${i}`;
+    const candidate = `${name.slice(0, NAME_MAX - suffix.length)}${suffix}`;
+    if (!taken(candidate)) return candidate;
+  }
+}
+
+/** Gives each entry whose name is in use again a free one, inside the batch, so restoring never overwrites or strands it. */
+async function renameTaken(dir: string, manifest: Manifest): Promise<{ name: string; from: string }[]> {
+  const s = readStore();
+  const inBatch = new Set<string>();
+  const found = manifest.entries.flatMap((raw) => {
+    const e = checkEntry(raw);
+    const name = typeof e === "string" ? "" : basename(e.rel);
+    if (typeof e === "string" || !PROFILE_NAME_RE.test(name)) return [];
+    inBatch.add(name);
+    return [{ raw: raw as ManifestEntry, e, name }];
+  });
+  const taken = (n: string) => !!s.profiles[n] || existsSync(profileDir(n));
+  const out: { name: string; from: string }[] = [];
+  for (const { raw, e, name } of found) {
+    const source = join(dir, "files", e.root, e.rel);
+    if (!taken(name) || !existsSync(source)) {
+      out.push({ name, from: name });
+      continue;
+    }
+    const to = freeName(name, (n) => taken(n) || inBatch.has(n));
+    inBatch.add(to);
+    const target = join(dirname(source), to);
+    renameSync(source, target);
+    raw.rel = join(dirname(e.rel), to);
+    try {
+      await writeManifest(dir, manifest);
+    } catch (err) {
+      renameSync(target, source);
+      throw new Error(`restore browser profile ${name} as ${to}: ${(err as Error).message}`, { cause: err });
+    }
+    out.push({ name: to, from: name });
+  }
+  return out;
+}
+
+/** Puts a batch of profiles back. A name in use again comes back as `<name>-restored`: nothing is overwritten. */
+export async function restoreProfiles(batch: string): Promise<RestoredProfiles> {
   if (!BATCH_ID.test(batch) || BATCH_ID.exec(batch)![1] !== PROFILE_TRASH_ITEM) throw new CliError(`not a browser profiles trash batch: ${batch}`, 1, "invalid");
   return locked(async () => {
     const dir = join(trashDir(), batch);
     const manifest = await readManifest(dir);
     if (!manifest) throw new CliError(`unknown trash batch ${batch}`, 1, "not_found");
-    const names = manifest.entries.map((e) => String((e as { rel?: unknown }).rel).split(/[\\/]/).at(-1)!).filter((n) => PROFILE_NAME_RE.test(n));
-    const gone = names.filter((n) => !existsSync(profileDir(n)));
+    const entries = await renameTaken(dir, manifest);
+    const gone = entries.filter((n) => !existsSync(profileDir(n.name)));
     await restoreFromManifest(dir, manifest);
-    const restored = gone.filter((n) => existsSync(profileDir(n)));
+    const back = gone.filter((n) => existsSync(profileDir(n.name)));
+    const restored = back.map((n) => n.name);
     readBack(restored);
-    return { restored };
+    return {
+      restored,
+      renamed: back.filter((n) => n.name !== n.from).map((n) => ({ from: n.from, to: n.name })),
+      kept: entries.filter((n) => !restored.includes(n.name)).map((n) => n.from),
+    };
   });
 }

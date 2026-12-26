@@ -11,6 +11,7 @@ import { leftovers, orderProfiles, profileLine, type ProfileView } from "@/lib/b
 import { deleteBlock, type BrowserSession } from "@/lib/browser.view.ts";
 import type { ManagerFields } from "@/lib/browser.who.ts";
 import { fmtBytes } from "@/lib/machine.ts";
+import { privacyHidden } from "@/lib/privacy.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -47,6 +48,8 @@ export interface BrowserProfilesProps {
   now: number;
   busy: boolean;
   readOnly: boolean;
+  /** Privacy mode (undefined until known): the note shown is masked, so it is not edited. */
+  privacy?: boolean;
   onOpen: (name: string) => void;
   onLogin: (name: string) => void;
   onTrash: (name: string) => void;
@@ -55,7 +58,7 @@ export interface BrowserProfilesProps {
 
 interface RowProps extends Omit<BrowserProfilesProps, "profiles"> { profile: ProfileView; onSites: (name: string) => void }
 
-function Row({ profile: p, sessions, managers, now, busy, readOnly, onOpen, onLogin, onTrash, onNote, onSites }: RowProps) {
+function Row({ profile: p, sessions, managers, now, busy, readOnly, privacy, onOpen, onLogin, onTrash, onNote, onSites }: RowProps) {
   const [draft, setDraft] = useState<string | null>(null);
   const t = SAY();
   const block = deleteBlock(p, sessions, managers);
@@ -63,7 +66,7 @@ function Row({ profile: p, sessions, managers, now, busy, readOnly, onOpen, onLo
   if (!readOnly) {
     more.push({ label: t.logIn, disabled: busy, onClick: () => onLogin(p.name) });
     more.push({ label: t.sites, onClick: () => onSites(p.name) });
-    more.push({ label: t.note, onClick: () => setDraft(p.note) });
+    more.push({ label: t.note, heading: privacy ? privacyHidden() : undefined, disabled: privacy !== false, onClick: () => setDraft(p.note) });
   }
   more.push({ label: t.history, href: `#/browser?tab=history&profile=${encodeURIComponent(p.name)}` });
   if (!readOnly && !p.own) more.push({ label: t.trash, heading: block ?? undefined, disabled: busy || block !== null, onClick: () => onTrash(p.name) });
@@ -79,7 +82,7 @@ function Row({ profile: p, sessions, managers, now, busy, readOnly, onOpen, onLo
           <CardActions more={more} moreLabel={t.more(p.name)} main={!readOnly && <Button type="button" size="xs" variant="outline" disabled={busy} className={TAP} onClick={() => onOpen(p.name)}>{t.open}</Button>} />
         </div>
       </div>
-      {draft !== null && (
+      {draft !== null && privacy === false && (
         <form className="flex min-w-0 flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); onNote(p.name, draft.trim()); setDraft(null); }}>
           <Input autoFocus value={draft} maxLength={NOTE_MAX} aria-label={t.noteOf(p.name)} onChange={(e) => setDraft(e.target.value)} onKeyDown={(e) => { if (e.key === "Escape") setDraft(null); }} className="min-w-0 flex-1" />
           <Button type="submit" size="sm" disabled={busy} className="max-sm:min-h-11">{t.save}</Button>

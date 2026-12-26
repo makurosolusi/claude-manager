@@ -22,9 +22,10 @@ import type { SeenView } from "../../server/browser.seen.hub.ts";
 import { dismiss, readDismissed } from "@/lib/advice.dismiss.ts";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { GOOGLE_HOME } from "@/lib/browser.address.ts";
-import { browserAdvice, browserVerdict, profileChoices, recentCards, startPlaces } from "@/lib/browser.judge.ts";
+import { browserAdvice, browserVerdict, idleOwn, profileChoices, recentCards, startPlaces } from "@/lib/browser.judge.ts";
 import { PROFILES, SESSIONS, trashProfiles, useBrowserData, type Outcome } from "@/lib/browser.page.data.ts";
 import { readRecentUrls } from "@/lib/browser.recent.ts";
+import { usePrivacy } from "@/lib/privacy.ts";
 import { browserName, sessionsOf, stageMode, type BrowserError, type BrowserSession, type OpenRequest } from "@/lib/browser.view.ts";
 import { liveCallName } from "@/lib/browser.who.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
@@ -62,14 +63,14 @@ const SAY = words(
   {
     live: "Live", history: "History", retry: "Retry", undo: "Undo",
     sessions: "browser sessions", profiles: "profiles", loadingProfiles: "Loading profiles", reconnecting: "Reconnecting…", readOnly: "This device can look, but not open or remove.",
-    savedLogin: (profile: string) => `Saved the login of profile ${profile}.`, closed: "Closed the browser.", noteSaved: "Saved the note.", closeOldest: "Close your oldest one",
+    savedLogin: (profile: string) => `Saved the login of profile ${profile}.`, closed: "Closed the browser.", noteSaved: "Saved the note.", closeIdle: "Close your idle one",
     title: "Browser", views: "Browser views",
     ownBody: "The page closes. The profile keeps its logins.", agentBody: "The agent loses the page it works in. The profile keeps its logins.", endSession: "End session",
   },
   {
     live: "Live", history: "History", retry: "Coba lagi", undo: "Batalkan",
     sessions: "sesi browser", profiles: "profil", loadingProfiles: "Memuat profil", reconnecting: "Menyambung lagi…", readOnly: "Perangkat ini bisa melihat, tetapi tidak bisa membuka atau menghapus.",
-    savedLogin: (profile) => `Login profil ${profile} sudah disimpan.`, closed: "Browser sudah ditutup.", noteSaved: "Catatan disimpan.", closeOldest: "Tutup yang paling lama",
+    savedLogin: (profile) => `Login profil ${profile} sudah disimpan.`, closed: "Browser sudah ditutup.", noteSaved: "Catatan disimpan.", closeIdle: "Tutup yang sedang diam",
     title: "Browser", views: "Tampilan browser",
     ownBody: "Halaman ditutup. Profil tetap menyimpan loginnya.", agentBody: "Agent kehilangan halaman tempatnya bekerja. Profil tetap menyimpan loginnya.", endSession: "Akhiri sesi",
   },
@@ -161,7 +162,8 @@ export function BrowserPage() {
   // Ending an agent's session (or any from a tile) asks first: the agent loses the page it works in.
   const [askEnd, setAskEnd] = useState<BrowserSession | null>(null);
   const confirmEnd = () => { const s = askEnd; setAskEnd(null); if (s) end(s); };
-  const trash = (names: string[]) => void act(() => trashProfiles(names));
+  const trash = (names: string[], picked?: boolean) => void act(() => trashProfiles(names, picked));
+  const privacy = usePrivacy(tick);
   const saveNote = (name: string, note: string) => void act(async () => { await call("POST", `${PROFILES}/${enc(name)}/note`, { note }); return done(SAY().noteSaved); });
 
   const profileList = Array.isArray(facts.profiles) ? facts.profiles : [];
@@ -172,7 +174,7 @@ export function BrowserPage() {
   const sessionsFailed = fetched.error && pushed === null ? fetched.error : null;
   const loadingSessions = fetched.loading && pushed === null;
   // The cap is full: the way out is only ever one of the owner's own browsers.
-  const oldestOwn = facts.cap !== null && sessions.length >= facts.cap ? sessions.filter((s) => stageMode(s) === "own").sort((a, b) => a.createdAt - b.createdAt)[0] : undefined;
+  const idle = idleOwn(sessions, facts.cap);
 
   const t = SAY();
   const goTab = (next: BrowserTab) => { location.hash = hashHref("/browser", next === "history" ? { tab: next } : {}); };
@@ -193,7 +195,7 @@ export function BrowserPage() {
             ? <p className="text-xs text-muted-foreground">{t.readOnly}</p>
             : <StartBar choices={profileChoices(profileList, sessions, managers, now)} places={startPlaces(readRecentUrls(), places)} busy={busy}
                 error={loginTo === null ? startError : null} onStart={(req) => void start(req)}
-                wayOut={oldestOwn && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => end(oldestOwn)}>{t.closeOldest}</Button>} />}
+                wayOut={idle && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => end(idle)}>{t.closeIdle}</Button>} />}
           {showsBanner(error, staged !== null, endedId) && <NoticeBar tone="danger" onClose={clearError}>{error.error}</NoticeBar>}
           {sessionsFailed
             ? <LoadError what={t.sessions} message={sessionsFailed.message} onRetry={reload} />
@@ -209,8 +211,8 @@ export function BrowserPage() {
             {profiles.error && profiles.data === undefined
               ? <LoadError what={t.profiles} message={profiles.error.message} onRetry={reload} />
               : profiles.data === undefined ? <Skeleton label={t.loadingProfiles} rows={3} className="rounded-lg border" />
-              : <BrowserProfiles profiles={profileList} sessions={sessions} managers={managers} now={now} busy={busy} readOnly={readOnly}
-                  onOpen={(name) => void start({ profile: name, url: GOOGLE_HOME })} onLogin={(name) => { setStartError(null); setLoginTo(name); }} onTrash={(name) => trash([name])} onNote={saveNote} />}
+              : <BrowserProfiles profiles={profileList} sessions={sessions} managers={managers} now={now} busy={busy} readOnly={readOnly} privacy={privacy}
+                  onOpen={(name) => void start({ profile: name, url: GOOGLE_HOME })} onLogin={(name) => { setStartError(null); setLoginTo(name); }} onTrash={(name) => trash([name], true)} onNote={saveNote} />}
           </div>
         </div>
       )}

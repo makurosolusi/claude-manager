@@ -1,11 +1,12 @@
 // The judgement of the Browser page: what was read goes in, the header line, suggestions, profile rows, places and recent cards come out (docs/plans/smart-browser-page.md).
 import type { HistoryOutcome, HistorySession, RecentPage } from "../../browser/browser.history.ts";
+import { idleDays, keepReason, LEFTOVER_DAYS } from "../../browser/browser.profiles.keep.ts";
 import type { ProfileView } from "../../server/browser.profiles.api.ts";
 import { addressOf, GOOGLE_SEARCH } from "./browser.address.ts";
 import { failureText, outcomeLabel, placeLabel } from "./browser.labels.ts";
 import { recentForm } from "./browser.recent.ts";
 import { BROWSER_SMART_SAY } from "./browser.smart.words.ts";
-import { needsYouReason, withoutVideo, type BrowserSession } from "./browser.view.ts";
+import { needsYouReason, stageMode, withoutVideo, type BrowserSession } from "./browser.view.ts";
 import { driverOf, liveCallName, type ManagerFields } from "./browser.who.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtRelative } from "./format.ts";
@@ -36,9 +37,7 @@ export interface StartPlace { url: string; label: string }
 export interface ProfileChoice { name: string; line: string; inUse: boolean }
 export interface RecentCard { session: string; profile: string; thumb: string; name: string; who: string; when: string; outcome: HistoryOutcome; outcomeText: string; url: string | null; history: string }
 
-const LEFTOVER_DAYS = 3;
 const DAY_MS = 24 * 3_600_000;
-const DEFAULT_PROFILE = "default";
 /** The agent name the server records for the owner's own browser (browser.owner.ts). */
 const OWNER_AGENT = "owner";
 const MAX_PLACES = 5;
@@ -86,11 +85,13 @@ export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
   return { level: "good", title: t.none, line: lineOf(last && ago ? t.usedOne(capital(whoDrove(last.by, last.agent, f.managers)), ago) : null) };
 }
 
-/** A profile nobody would miss: no recorded login, never used by the owner, no note, not in use, not one the app relies on, and unused for more than 3 days. A broken date never counts. */
-export function isLeftover(p: ProfileView, now: number): boolean {
-  if (p.name === DEFAULT_PROFILE || p.own || p.ownerUsed || p.heldBy || p.lastLoginAt || p.note.trim()) return false;
-  const used = timeOf(p.lastUsedAt ?? p.createdAt);
-  return used !== null && now - used > LEFTOVER_DAYS * DAY_MS;
+/** A profile nobody would miss; the rule is the server's too (browser.profiles.keep.ts). */
+export const isLeftover = (p: ProfileView, now: number): boolean => keepReason(p, now) === null;
+
+/** The owner's own browser that has been idle longest, offered for closing only when the cap is full. */
+export function idleOwn(sessions: readonly BrowserSession[], cap: number | null): BrowserSession | undefined {
+  if (cap === null || sessions.length < cap) return undefined;
+  return sessions.filter((s) => stageMode(s) === "own").sort((a, b) => a.lastBeat - b.lastBeat)[0];
 }
 
 /** `bytes` adds up the measured sizes; `bytesKnown` is false while any of them is not measured. */
@@ -151,7 +152,10 @@ function inUseText(p: ProfileView, managers: readonly ManagerFields[], sessions:
 export function profileLine(p: ProfileView, managers: readonly ManagerFields[], sessions: readonly BrowserSession[], now: number): string {
   const t = BROWSER_SMART_SAY();
   const usedAgo = agoOf(timeOf(p.lastUsedAt), now);
-  const used = usedAgo ? t.used(usedAgo, p.lastBy ? whoDrove(p.lastBy.by, p.lastBy.agent, managers) : null) : p.lastUsedAt ? null : t.notUsed;
+  // One from before the tracking is never suggested: its row says its age so the owner can judge it.
+  const idle = p.ownerTracked ? null : idleDays(p, now);
+  const used = idle !== null && idle > LEFTOVER_DAYS ? t.idle(Math.floor(idle))
+    : usedAgo ? t.used(usedAgo, p.lastBy ? whoDrove(p.lastBy.by, p.lastBy.agent, managers) : null) : p.lastUsedAt ? null : t.notUsed;
   const loginAgo = agoOf(timeOf(p.lastLoginAt), now);
   return [
     inUseText(p, managers, sessions) ?? (p.own ? t.videoPanel : used),

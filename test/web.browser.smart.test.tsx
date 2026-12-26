@@ -101,13 +101,26 @@ describe("leftovers and undo", () => {
       const path = String(input);
       if (!path.includes("/profiles/")) return Response.json({ token: "t" });
       asked.push([path, JSON.parse(String(init?.body))]);
-      return Response.json(path.endsWith("/trash") ? { batch: "x1", moved: ["a"], bytes: 0, skipped: [{ name: "b", reason: "in use" }] } : { restored: ["a"] });
+      return Response.json(path.endsWith("/trash") ? { batch: "x1", moved: ["a"], bytes: 0, skipped: [{ name: "b", reason: "in use" }] } : { restored: ["a"], renamed: [], kept: [] });
     }) as typeof fetch;
     const moved = await trashProfiles(["a", "b"]);
     expect(moved.text).toBe("Moved 1 profile to the Trash. Left in place: b (in use).");
     expect((await moved.undo!()).text).toBe("Restored 1 profile.");
     expect(asked.map(([p, body]) => [p.split("/").at(-1), body])).toEqual([["trash", { names: ["a", "b"] }], ["restore", { batch: "x1" }]]);
   });
+});
+
+test("Undo onto a name in use says where the old one went, and never \"Restored 0\"", async () => {
+  let answer = { restored: ["work-restored"], renamed: [{ from: "work", to: "work-restored" }], kept: [] as string[] };
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const path = String(input);
+    if (!path.includes("/profiles/")) return Response.json({ token: "t" });
+    return Response.json(path.endsWith("/trash") ? { batch: "x1", moved: ["work"], bytes: 0, skipped: [] } : answer);
+  }) as typeof fetch;
+  const moved = await trashProfiles(["work"], true);
+  expect(await moved.undo!()).toEqual({ tone: "success", text: "work is back in use, so the old one came back as work-restored." });
+  answer = { restored: [], renamed: [], kept: ["work"] };
+  expect(await moved.undo!()).toEqual({ tone: "danger", text: "Still in the Trash: work." });
 });
 
 describe("recent cards", () => {

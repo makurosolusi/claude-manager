@@ -49,22 +49,42 @@ export function useBrowserData(tick: number, pushed: BrowserSession[] | null) {
 }
 
 type Trashed = { batch: string; moved: string[]; bytes: number; skipped: { name: string; reason: string }[] };
+type Restored = { restored: string[]; renamed: { from: string; to: string }[]; kept: string[] };
 export interface Outcome { tone: "success" | "danger"; text: string; undo?: () => Promise<Outcome> }
 
 const SAY = words(
   {
     moved: (n: number, size: string | null) => [`Moved ${n} profile${n === 1 ? "" : "s"} to the Trash`, size].filter(Boolean).join(" · "),
     restored: (n: number) => `Restored ${n} profile${n === 1 ? "" : "s"}.`, skipped: (list: string) => `Left in place: ${list}.`,
+    renamed: (from: string, to: string) => `${from} is back in use, so the old one came back as ${to}.`,
+    stayed: (list: string) => `Still in the Trash: ${list}.`, nothing: "Nothing was left in the Trash to restore.",
   },
   {
     moved: (n, size) => [`${n} profil dipindahkan ke Sampah`, size].filter(Boolean).join(" · "),
     restored: (n) => `${n} profil dikembalikan.`, skipped: (list) => `Tidak dipindahkan: ${list}.`,
+    renamed: (from, to) => `${from} sudah dipakai lagi, jadi yang lama kembali sebagai ${to}.`,
+    stayed: (list) => `Masih di Sampah: ${list}.`, nothing: "Tidak ada yang tersisa di Sampah untuk dikembalikan.",
   },
 );
 
-/** Moves profiles to the Trash: says how many and how big, names each one left with why, and offers the way back. */
-export async function trashProfiles(names: string[]): Promise<Outcome> {
-  const r = await call<Trashed>("POST", `${PROFILES}/trash`, { names });
+async function restore(batch: string): Promise<Outcome> {
+  const r = await call<Restored>("POST", `${PROFILES}/restore`, { batch });
+  const t = SAY();
+  const plain = r.restored.length - r.renamed.length;
+  const text = [
+    plain > 0 ? t.restored(plain) : "",
+    ...r.renamed.map((n) => t.renamed(n.from, n.to)),
+    r.kept.length ? t.stayed(r.kept.join(", ")) : "",
+  ].filter(Boolean).join(" ");
+  return { tone: r.restored.length ? "success" : "danger", text: text || t.nothing };
+}
+
+/**
+ * Moves profiles to the Trash: says how many and how big, names each one left with why, and offers the way back.
+ * `picked`: the owner chose this one profile himself; otherwise the server judges each again.
+ */
+export async function trashProfiles(names: string[], picked = false): Promise<Outcome> {
+  const r = await call<Trashed>("POST", `${PROFILES}/trash`, { names, ...(picked && { picked }) });
   const t = SAY();
   const moved = r.moved.length > 0;
   const text = [
@@ -74,6 +94,6 @@ export async function trashProfiles(names: string[]): Promise<Outcome> {
   if (!moved) return { tone: "danger", text };
   return {
     tone: "success", text,
-    undo: async () => ({ tone: "success", text: SAY().restored((await call<{ restored: string[] }>("POST", `${PROFILES}/restore`, { batch: r.batch })).restored.length) }),
+    undo: () => restore(r.batch),
   };
 }
