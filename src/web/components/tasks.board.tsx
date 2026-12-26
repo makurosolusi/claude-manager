@@ -198,7 +198,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       </div>
       {!readOnly && <p id="board-keys" className="sr-only">{t.keys}</p>}
       {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0 || !readOnly) && (
-        <details {...dropOn("cancelled")} className={cn("rounded-lg border p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
+        <details {...dropOn("cancelled")} className={cn("rounded-lg bg-muted/40 p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
           <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">{t.cancelled(counts?.cancelled ?? cancelled.length)}{!readOnly && <span className="ml-2 font-normal text-muted-foreground">{t.drop}</span>}</summary>
           <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}</div>
         </details>

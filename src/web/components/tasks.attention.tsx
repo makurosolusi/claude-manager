@@ -199,7 +199,7 @@ export function AttentionStrip({ signals, now, readOnly, href, open, limit, allH
         {allHref && signals.length > shown.length && <a href={allHref} className="ml-auto text-xs font-normal text-primary hover:underline focus-ring max-sm:leading-[2.75rem]">{say.seeAll(signals.length)}</a>}
       </h2>
       {toasts}
-      <ul className="flex min-w-0 flex-col divide-y rounded-md border bg-card p-3">
+      <ul className="flex min-w-0 flex-col gap-2 rounded-md bg-card p-3">
         {shown.map((a) => a.kind === "inbox"
           ? <InboxRow key={a.key} item={a.item} now={now} readOnly={readOnly} open={open} onFiled={onChanged} suggest={a.suggest} reason={a.reason} />
           : <TaskAttention key={a.key} a={a} href={href(a.task.id)} readOnly={readOnly} onChanged={onChanged} onAccepted={accepted} managers={managers} onNotice={show} now={now} />)}

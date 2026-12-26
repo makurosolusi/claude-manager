@@ -59,7 +59,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus, showProje
       onDragStart={(e) => { e.dataTransfer.setData(TASK_DRAG_TYPE, String(t.id)); e.dataTransfer.effectAllowed = "move"; }}
       aria-label={`${taskRef(t.id)} ${title},${[kindLabel(t), prog && say.steps(prog.text), STATUS_LABEL()[t.status], say.priority(priorityLabel(t.priority)), t.assigneeName, project].filter(Boolean).join(", ")}`}
       aria-roledescription={draggable ? say.movable : undefined} aria-keyshortcuts={draggable && t.status === "review" ? "a b" : undefined}
-      className={cn("flex min-h-16 flex-col gap-2 rounded-lg border bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
+      className={cn("flex min-h-16 flex-col gap-2 rounded-lg bg-card p-3 text-sm shadow-xs outline-hidden hover:bg-accent focus-visible:ring-[3px] focus-visible:ring-ring/40",
         draggable && "cursor-grab active:cursor-grabbing")}>
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="font-mono">{taskRef(t.id)}</span>

@@ -81,7 +81,7 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
       {j.waiting.length > 0 && (
         <ul aria-label={tx.waiting} className="flex flex-col gap-1.5">
           {j.waiting.map((w, i) => (
-            <li key={`${i}:${w}`} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2.5 py-1.5 text-sm text-tone-warning-fg">
+            <li key={`${i}:${w}`} className="flex min-w-0 flex-wrap items-center gap-2 rounded-md bg-tone-warning-bg px-2.5 py-1.5 text-sm text-tone-warning-fg">
               <CirclePause aria-hidden className="size-4 shrink-0" />
               <span className="min-w-0 flex-1 break-words">{mask(w)}</span>
               {onAnswer && <button type="button" onClick={onAnswer} className="inline-flex min-h-8 shrink-0 items-center rounded-md border border-tone-warning-border px-2.5 text-xs font-medium outline-hidden hover:bg-background/60 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">{tx.answer}</button>}

@@ -58,7 +58,7 @@ export function TurnErrorLine({ error, onNext }: { error: TurnError; conn?: stri
         <details className="text-xs">
           <summary className="cursor-pointer text-muted-foreground">{SAY().details}</summary>
           <div className="mt-1 flex flex-col items-start gap-1">
-            <pre data-testid="turn-error-raw" className="max-h-64 w-full overflow-auto rounded-md border bg-muted p-2 whitespace-pre-wrap break-words">{raw}</pre>
+            <pre data-testid="turn-error-raw" className="max-h-64 w-full overflow-auto rounded-md bg-muted p-2 whitespace-pre-wrap break-words">{raw}</pre>
             <CopyRaw text={raw} />
           </div>
         </details>

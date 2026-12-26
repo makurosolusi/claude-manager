@@ -37,8 +37,8 @@ export function jumpToDelegation(toolUseId: string): void {
   card.querySelector("summary")?.focus({ preventScroll: true });
 }
 
-const CHIP = "flex h-7 w-48 shrink-0 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:bg-transparent max-sm:p-0";
-const CHIP_ROW = "flex min-h-8 max-sm:min-h-11 w-full min-w-0 items-center gap-2 rounded-md border bg-background py-1 pr-2 pl-1.5 text-left text-sm"; // pl-1.5: the face's badge is drawn outside its box and must stay inside the card
+const CHIP = "flex h-7 w-48 shrink-0 items-center gap-1.5 rounded-full bg-foreground/[0.06] py-0.5 pr-2.5 pl-0.5 max-sm:size-11 max-sm:justify-center max-sm:bg-transparent max-sm:p-0";
+const CHIP_ROW = "flex min-h-8 max-sm:min-h-11 w-full min-w-0 items-center gap-2 rounded-md bg-foreground/[0.04] py-1 pr-2 pl-1.5 text-left text-sm"; // pl-1.5: the face's badge is drawn outside its box and must stay inside the card
 const who = (b: ActiveBot) => `${b.nickname}${b.task ? `, ${plainTaskTitle(b.task)}` : ""}, ${b.step}`;
 const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
 /** A working bot's face, name, task (else step) and time. A strip chip folds to its face on a phone; a dock row has the width and keeps its text. */
@@ -126,7 +126,7 @@ export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, 
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
   return (
-    <section aria-label={SAY().team} className="flex min-w-0 items-center gap-2 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+    <section aria-label={SAY().team} className="flex min-w-0 items-center gap-2 rounded-xl bg-card/80 px-2.5 py-1.5 text-xs shadow-md backdrop-blur">
       {live ? (
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />

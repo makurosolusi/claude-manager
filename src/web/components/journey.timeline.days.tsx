@@ -96,7 +96,7 @@ function Entry({ row, lines, note, ctx }: { row: TimelineRow; lines: Change[]; n
             {!row.steps.length && !row.moreSteps && <li>{t.noSteps}</li>}
           </ul>
           {onAsk && <Button type="button" size="xs" variant="outline" className="h-11 self-start" aria-label={REQUEST_WORDS().askAbout(name)} onClick={() => { pickTask(row.id, row.title); onAsk(); }}>{REQUEST_WORDS().ask}</Button>}
-          {!ctx.onOpen && ctx.renderDetails && <div className="min-w-0 rounded-md border">{ctx.renderDetails(row)}</div>}
+          {!ctx.onOpen && ctx.renderDetails && <div className="min-w-0 rounded-md bg-foreground/[0.04]">{ctx.renderDetails(row)}</div>}
         </div>
       )}
     </li>

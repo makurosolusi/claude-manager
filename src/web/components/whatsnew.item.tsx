@@ -18,7 +18,7 @@ const SAY = words(
 /** The category chip: New, Improved, Fixed, or Breaking in red. */
 export function CategoryChip({ category }: { category: NoteCategory }) {
   return (
-    <span className={cn("inline-flex h-5 shrink-0 items-center rounded-sm border px-1.5 text-[11px] font-medium", TONE_CLASSES[CATEGORY_TONE[category]].badge)}>
+    <span className={cn("inline-flex h-5 shrink-0 items-center rounded-sm px-1.5 text-[11px] font-medium", TONE_CLASSES[CATEGORY_TONE[category]].badge)}>
       {CATEGORY_LABEL()[category]}
     </span>
   );
@@ -38,7 +38,7 @@ function NoteImage({ name, alt }: { name: string; alt: string }) {
   const src = `${WHATSNEW_MEDIA}${encodeURIComponent(name)}`;
   return (
     <a href={src} target="_blank" rel="noopener" className="block w-fit max-w-full" aria-label={SAY().openPicture(alt)}>
-      <img src={src} alt={alt} loading="lazy" className="max-h-60 max-w-full rounded-md border" />
+      <img src={src} alt={alt} loading="lazy" className="max-h-60 max-w-full rounded-md bg-muted" />
     </a>
   );
 }
@@ -79,7 +79,7 @@ export function WhatsnewItem({ item, pinned, chip, fresh }: { item: NoteItem; pi
   // Try it already goes to the first link.
   const links = inline ? jumpLinks(item).slice(tries ? 1 : 0) : [];
   return (
-    <li className={cn("flex min-w-0 flex-col gap-1.5", pinned && "rounded-lg border bg-card p-3")} data-item={item.id}>
+    <li className={cn("flex min-w-0 flex-col gap-1.5", pinned && "rounded-lg bg-card p-3")} data-item={item.id}>
       <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
         {chip && <CategoryChip category={item.category} />}
         {fresh && <NewMark />}
