@@ -160,6 +160,9 @@ export function atOf(params: URLSearchParams): string | undefined {
 /** Asks an open note to go to a line; the same line in a new object goes there again. */
 export interface NoteAt { line: string }
 
+/** Ids by last change, newest first; pins don't count. */
+export const newestFirst = (items: readonly Pick<NoteMeta, "id" | "updated">[]): string[] => [...items].sort((a, b) => b.updated.localeCompare(a.updated)).map((n) => n.id);
+
 /** The tooltip of a row's time: when it changed and when it was written, in full. */
 export const timesTitle = (n: Pick<NoteMeta, "created" | "updated">): string => `${SAY().updated(stamp(n.updated))}\n${SAY().created(stamp(n.created))}`;
 
@@ -174,10 +177,22 @@ export const kindLabel = (k: NoteKind): string => SAY().kind[k];
 export const projectSlug = (idOrKey: string): string => idOrKey.replace(/^~\//, "").replace(/[^a-zA-Z0-9]/g, "-").replace(/^-(Users|home)-[^-]+-/, "");
 /** The usual places projects are kept, at the start of a key. */
 const CONTAINER_RE = /^(Projects|Documents|Developer|Desktop|code|dev|src|repos|work)-/i;
-/** Names a note's project after its folder; a folder the page doesn't know is named by its key, without the home and container folders. */
+/** The names Memory lists its projects by ("Projects/acme-web"), by slug: the server reads them from the folders that exist. */
+const memoryNames = new Map<string, string>();
+export function learnProjectNames(rows: readonly { key: string; name?: string; worktrees?: readonly { key: string }[] }[]): void {
+  for (const r of rows) {
+    if (!r.name) continue;
+    for (const key of [r.key, ...(r.worktrees ?? []).map((w) => w.key)]) memoryNames.set(projectSlug(key), r.name);
+  }
+}
+/** A folder nobody named: what follows the usual project folder, so a key outside home is never shown raw. */
+const readable = (slug: string): string =>
+  slug.startsWith("-") ? /^.*-(?:Projects|Documents|Developer|Desktop|code|dev|src|repos|work)-(.+)$/i.exec(slug)?.[1] ?? slug.replace(/^-+/, "") : slug.replace(CONTAINER_RE, "");
+
+/** Names a note's project after its folder: the open folder's name, else the one Memory uses, else the end of its key. */
 export function projectNamer(roots: readonly Pick<WorkspaceRoot, "id" | "name">[]): (project: string) => string {
   const names = new Map(roots.map((r) => [projectSlug(r.id), r.name]));
-  return (project) => (project === GLOBAL_PROJECT ? SAY().global :names.get(projectSlug(project)) ?? projectSlug(project).replace(CONTAINER_RE, ""));
+  return (project) => (project === GLOBAL_PROJECT ? SAY().global : names.get(projectSlug(project)) ?? memoryNames.get(projectSlug(project)) ?? readable(projectSlug(project)));
 }
 
 export interface ProjectOption { id: string; name: string; count?: number }

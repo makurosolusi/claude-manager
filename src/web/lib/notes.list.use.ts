@@ -2,8 +2,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { NOTES_PAGE_MAX, type NoteFacets, type NoteMeta } from "../../notes/notes.types.ts";
+import type { BrainListRow } from "../../brain/brain.types.ts";
+import { getJson } from "./api.client.ts";
 import { listNotes } from "./notes.client.ts";
-import { GROUP_BYS, kindOf, projectOf, type GroupBy, type NoteFilter } from "./notes.view.ts";
+import { GROUP_BYS, kindOf, learnProjectNames, projectOf, type GroupBy, type NoteFilter } from "./notes.view.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { useRecorder } from "./rec.browser.ts";
 import { listRoots, type WorkspaceRoot } from "./workspace.client.ts";
@@ -16,7 +18,7 @@ const BUSY_POLL_MS = 10_000;
 const BUSY: ReadonlySet<string> = new Set(["recording", "paused", "writing", "summarising"]);
 
 /** `authors`: the writers of the scope's notes; `facets`: the counts for the filters (missing on an older host). */
-export interface NotesListState { items: NoteMeta[]; total: number; loading: boolean; error: string | null; authors: string[]; facets?: NoteFacets }
+export interface NotesListState { items: NoteMeta[]; total: number; loading: boolean; error: string | null; authors: string[]; facets?: NoteFacets; /** The project these items were read for ("" = all). */ answered?: string }
 
 /** The message for a failed read: a host that is off keeps the last list on screen. */
 export function listError(e: unknown, hasList: boolean): string {
@@ -44,7 +46,7 @@ export function useNotesList(filter: NoteFilter, trashed: boolean, version: numb
         // A host from before kinds ignores `kind` and sends no facets: then it is filtered here.
         const ownKind = !!kind && !p.facets && !trashed;
         const items = ownKind ? p.items.filter((n) => kindOf(n) === kind) : p.items;
-        setState({ items, total: ownKind ? items.length : p.total, loading: false, error: null, authors: p.authors ?? [], facets: p.facets });
+        setState({ items, total: ownKind ? items.length : p.total, loading: false, error: null, authors: p.authors ?? [], facets: p.facets, answered: project ?? "" });
       },
       (e: unknown) => alive && setState((s) => ({ ...s, loading: false, error: listError(e, s.items.length > 0) })),
     );
@@ -55,10 +57,15 @@ export function useNotesList(filter: NoteFilter, trashed: boolean, version: numb
   return state;
 }
 
-/** The project folders the page knows, for the names of projects; none when they can't be read. */
+/** The project folders the page knows, for the names of projects; none when they can't be read. Also learns the names Memory uses. */
 export function useNoteRoots(): WorkspaceRoot[] {
   const [roots, setRoots] = useState<WorkspaceRoot[]>([]);
-  useEffect(() => { listRoots().then(setRoots, (e: unknown) => console.debug(`project names for notes unavailable: ${whyFailed(e)}`)); }, []);
+  useEffect(() => {
+    const unavailable = (e: unknown) => console.debug(`project names for notes unavailable: ${whyFailed(e)}`);
+    listRoots().then(setRoots, unavailable);
+    // A new array, so what was named before the answer is named again.
+    getJson<{ items: BrainListRow[] }>("/api/brain").then((r) => { learnProjectNames(r.items); setRoots((now) => [...now]); }, unavailable);
+  }, []);
   return roots;
 }
 

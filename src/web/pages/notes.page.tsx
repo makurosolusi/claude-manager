@@ -13,16 +13,18 @@ import { RecordButton } from "@/components/recording.start.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { hashHref, withParams } from "@/lib/hash.route.ts";
+import { useAutoOpen, useWide, writeLast } from "@/lib/last.opened.ts";
 import { useNoteActions } from "@/lib/notes.actions.use.ts";
 import { createNote, restoreNote } from "@/lib/notes.client.ts";
 import { useNoteRoots, useNotesList } from "@/lib/notes.list.use.ts";
 import { useOpenNote } from "@/lib/notes.open.use.ts";
-import { atOf, filterOf,filterParams, NO_FILTER, projectOf, type NoteFilter, type Scope } from "@/lib/notes.view.ts";
+import { atOf, filterOf,filterParams, newestFirst, NO_FILTER, projectOf, type NoteFilter, type Scope } from "@/lib/notes.view.ts";
 import { useNow } from "@/lib/now.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
 
 export const NOTES_ROUTE = "/notes";
+const LAST_NOTE_KEY = "cm.notes.last";
 
 const SAY = words(
   {
@@ -75,10 +77,19 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
   const [notice, setNotice] = useState<{ tone: "success" | "danger"; text: string } | null>(null);
   const refresh = () => setVersion((v) => v + 1);
   const list = useNotesList(filter, trash, version);
-  const open = useOpenNote(trash ? null : id);
+  const project = projectOf(scope);
+  // On a wide screen a note is open at once; the address still wins, and on a phone the list stays first.
+  const wide = useWide();
+  const ready = !trash && !list.loading && list.answered === (project ?? "");
+  const auto = useAutoOpen({ storeKey: LAST_NOTE_KEY, on: wide && !trash, explicit: id, ids: ready ? newestFirst(list.items) : undefined, scope: project ?? "" });
+  const shownId = trash ? null : id ?? auto.id;
+  const open = useOpenNote(shownId);
+  // Only a note he chose counts as "opened last"; one that is gone falls back to the next without a word.
+  useEffect(() => { if (id && open.note?.id === id) writeLast(LAST_NOTE_KEY, id); }, [id, open.note?.id]);
+  useEffect(() => { if (!id && auto.id && open.loadError) auto.drop(auto.id); }, [open.loadError]);
   const cwd = cwdFor(scope, roots);
   const quick = useNoteQuickActions(refresh);
-  const actions = useNoteActions({ open, cwd, chat, onTrashed: (n) => { quick.trashed(n); go(params, { id: undefined }); } });
+  const actions = useNoteActions({ open, cwd, chat, onTrashed: (n) => { auto.drop(n.id); quick.trashed(n); go(params, { id: undefined }); } });
   // The open note has its own autosave: pin and trash go through it, or its next save would meet a newer file.
   const rowActions: NoteQuickActions = {
     ...quick.actions,
@@ -89,7 +100,6 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
   useEffect(() => { if (open.note) refresh(); }, [open.note?.etag]);
   const taskHref = useMemo(() => (no: number) => hashHref("/workspace", { view: "tasks", task: String(no), root: cwd }), [cwd]);
 
-  const project = projectOf(scope);
   // A new note opens in the unfiltered list of its project, so it is on screen.
   const show = (note: string) => { refresh(); go(params, { ...filterParams({ ...NO_FILTER, scope }), id: note, trash: undefined }); };
   const create = async (template: NoteTemplate) => {
@@ -105,6 +115,7 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
     const href = filterHref(params, patch);
     if (Object.keys(patch).join() === "q") location.replace(href); else location.hash = href;
   };
+  // The address names a note: on a phone it has the screen. A note opened by itself never does that.
   const showPane = !!id && !trash;
   const line = atOf(params);
   const [again, setAgain] = useState(0);
@@ -133,10 +144,10 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
           </div>}
           {trash
             ? <NotesTrash items={list.items} now={now} busy={busy || !canWrite} onRestore={(n) => void restore(n)} />
-            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={id} now={now} onOpen={openNote} actions={canWrite ? rowActions : undefined} />}
+            : <NotesList {...list} roots={roots} filter={filter} onFilter={onFilter} selectedId={shownId} now={now} onOpen={openNote} actions={canWrite ? rowActions : undefined} />}
         </aside>
         <section className={`min-w-0 ${showPane ? "" : "max-md:hidden"}`} aria-label={t.openNote}>
-          {showPane ? <NotesPane at={at} open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
+          {shownId ? <NotesPane at={at} open={open} actions={actions} taskHref={taskHref} onBack={() => go(params, { id: undefined })} />
             : <EmptyState icon={NotebookPen} title={trash ? t.deleted : t.none} line={trash ? t.restoreLine : t.pickLine} />}
         </section>
       </div>
