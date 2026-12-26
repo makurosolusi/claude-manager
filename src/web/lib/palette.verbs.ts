@@ -5,7 +5,7 @@ import type { LucideIcon } from "lucide-react";
 import { splitQuickAdd } from "../../reminders/reminder.time.ts";
 import { NEXT_SESSION, REMINDER_TEXT_MAX } from "../../reminders/reminder.types.ts";
 import { couldnt } from "./error.copy.ts";
-import { jobAction, fetchJobs, jobSubject, runNowDone, type JobView } from "./jobs.client.ts";
+import { jobAction, fetchJobs, jobSubject, jobTitle, runNowDone, type JobView } from "./jobs.client.ts";
 import { createNote } from "./notes.client.ts";
 import { fuzzyScore } from "./palette.match.ts";
 import type { PaletteItem } from "./palette.sources.ts";
@@ -90,7 +90,7 @@ export function verbItems(query: string, ctx: VerbCtx): PaletteItem[] {
     const rest = arg.replace(/^(job|now)\b\s*/i, "").replace(/^now\b\s*/i, "");
     const live = ctx.jobs.filter((j) => (j.status === "active" || j.status === "paused") && (j.type === "telegram") === telegram);
     return pick(live, rest, (j) => `${j.id} ${jobSubject(j)} ${j.brief} ${j.project}`).map((j) =>
-      row(ctx, `job:${j.id}`, telegram ? Send : Play, `${telegram ? "Send now" : "Run now"}: ${clip(telegram ? j.brief : `${j.agent} · ${j.brief}`)}`, `Job ${j.id}`, altShiftLabel("J", ctx.mac), () => api.runJob(j.id)));
+      row(ctx, `job:${j.id}`, telegram ? Send : Play, `${telegram ? "Send now" : "Run now"}: ${clip(telegram ? j.brief : `${jobTitle(j)} · ${j.brief}`)}`, `Job ${j.id}`, altShiftLabel("J", ctx.mac), () => api.runJob(j.id)));
   }
   if (verb === "snooze") {
     const p = splitQuickAdd(arg, ctx.now);

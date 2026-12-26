@@ -4,7 +4,7 @@ import { GOES_ON, KEPT_WAITS, WENT_ON_ONCE } from "../../host/turn.error.classif
 import { words } from "../../lang/lang.ts";
 import type { Act } from "./act.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { fmtDuration, fmtInt, plural } from "./format.ts";
+import { fmtDuration, fmtInt, fmtTime, plural } from "./format.ts";
 import { crashWords, RESTART_SAY } from "./host.words.ts";
 import { clockAt } from "./workspace.dock.read.ts";
 
@@ -134,7 +134,7 @@ function suspended(m: Source, now: number): RowStatus {
   const t = SAY();
   const why = m.exit?.reason;
   // "since 10:42": how long it has been suspended shows on every suspended row.
-  const since = (text: string | undefined) => [text, m.exit ? t.since(clockOf(m.exit.at)) : null].filter(Boolean).join(" · ");
+  const since = (text: string | undefined) => [text, m.exit ? t.since(whenAt(Date.parse(m.exit.at), now)) : null].filter(Boolean).join(" · ");
   if (m.exit?.problem === "interrupted") {
     return row("stopped", t.interrupted, "danger", since([m.lastError?.message, countdown(m.resumeAt, now)].filter(Boolean).join(" · ") || t.suspendedMidWork));
   }
@@ -158,6 +158,9 @@ function exited(m: Source, now: number): RowStatus {
 
 /** Workers a manager waits for (a paused one does not work). */
 export const runningOf = (list: readonly { status: string }[] | null | undefined): number => (list ?? []).filter((w) => w.status === "running" || w.status === "stopping").length;
+
+/** The time alone would read as today's, so an earlier day is said too. */
+export const whenAt = (ms: number, now: number): string => (new Date(ms).toDateString() === new Date(now).toDateString() ? clockAt(ms) : fmtTime(new Date(ms).toISOString(), now));
 
 /** "10:42" local clock of an ISO time. */
 const clockOf = (iso: string): string => clockAt(Date.parse(iso));
