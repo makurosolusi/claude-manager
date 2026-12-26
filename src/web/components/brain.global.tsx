@@ -24,12 +24,12 @@ const SAY = words(
   {
     stale: (n: number) => `${n} stale (file changed)`, contradicting: (n: number) => `${n} contradicting`, start: "Start-of-session notes:", undo: "Undo",
     title: "Notes for every project", noun: "notes", confirm: "Confirm", replaced: (what: string) => `Replaced ${what}`, newNote: "New note for every project", add: "Add note",
-    evidence: (what: string) => `Evidence: ${what}`, promote: "Promote", dismiss: "Dismiss", expired: "expired",
+    evidence: (what: string) => `Evidence: ${what}`, promote: "Promote", dismiss: "Dismiss", expired: "expired", retry: "Retry",
   },
   {
     stale: (n) => `${n} usang (file berubah)`, contradicting: (n) => `${n} bertentangan`, start: "Catatan di awal session:", undo: "Batalkan",
     title: "Catatan untuk semua proyek", noun: "catatan", confirm: "Konfirmasi", replaced: (what) => `Menggantikan ${what}`, newNote: "Catatan baru untuk semua proyek", add: "Tambah catatan",
-    evidence: (what) => `Bukti: ${what}`, promote: "Pakai", dismiss: "Abaikan", expired: "kedaluwarsa",
+    evidence: (what) => `Bukti: ${what}`, promote: "Pakai", dismiss: "Abaikan", expired: "kedaluwarsa", retry: "Coba lagi",
   },
 );
 
@@ -53,7 +53,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
           </span>
         </NoticeBar>
       )}
-      {s.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{s.error}</p>}
+      {s.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{s.error}{s.retry && <> <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={s.retry}>{SAY().retry}</Button></>}</p>}
       <section aria-labelledby="brain-global" className="rounded-lg bg-card p-4">
         <h2 id="brain-global" className="text-sm font-semibold">{SAY().title}</h2>
         {v && !v.items.length && <p className="py-2 text-sm text-muted-foreground">{GLOBAL_EMPTY_TEXT}</p>}
@@ -61,11 +61,11 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
           <ul className="mt-1 flex flex-col gap-1">
             <PaginatedList items={v.items} noun={SAY().noun} inList render={(item) => (
               <Fragment key={item.id}>
-                <NoteRow item={item} readOnly={readOnly} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
+                <NoteRow item={item} readOnly={readOnly} disabled={s.stale} onSave={(t) => s.edit(item, t)} onRemove={() => s.remove(item)} onPin={(p) => s.pin(item, p)}
                   {...(brainKey ? { onMove: () => s.move(item) } : {})} />
                 <li data-approver="" className="flex flex-wrap items-center gap-2 py-1.5 pl-2 text-xs text-muted-foreground">
                   <span>{approverText(item)}</span>
-                  {isUnverified(item) && !readOnly && <Button size="xs" variant="outline" className="max-sm:min-h-11" onClick={() => s.confirm(item)}>{SAY().confirm}</Button>}
+                  {isUnverified(item) && !readOnly && <Button size="xs" variant="outline" className="max-sm:min-h-11" disabled={s.stale} onClick={() => s.confirm(item)}>{SAY().confirm}</Button>}
                   {[item.replaces ? SAY().replaced(item.replaces) : null,conflictsText(item, [...v.items, ...v.candidates])].filter(Boolean).map((line) => (
                     <span key={line} className="basis-full break-words">{line}</span>
                   ))}
@@ -77,7 +77,7 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
         {!readOnly && (adding ? (
           <ItemEditor label={SAY().newNote}onSave={async (t) => { const err = await s.add(t); if (!err) setAdding(false); return err; }} onCancel={() => setAdding(false)} />
         ) : (
-          <Button size="sm" variant="ghost" className="mt-1 w-fit max-sm:min-h-11" onClick={() => setAdding(true)}><Plus aria-hidden /> {SAY().add}</Button>
+          <Button size="sm" variant="ghost" className="mt-1 w-fit max-sm:min-h-11" disabled={s.stale} onClick={() => setAdding(true)}><Plus aria-hidden /> {SAY().add}</Button>
         ))}
       </section>
       {v && v.candidates.length > 0 && (
@@ -93,8 +93,8 @@ export function GlobalNotesView({ s, readOnly, brainKey }: ViewProps) {
                 ))}
                 {!readOnly && (
                   <span className="flex gap-2">
-                    <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => s.decide(c, true)}>{SAY().promote}</Button>
-                    <Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => s.decide(c, false)}>{SAY().dismiss}</Button>
+                    <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={s.stale} onClick={() => s.decide(c, true)}>{SAY().promote}</Button>
+                    <Button size="sm" variant="ghost" className="max-sm:min-h-11" disabled={s.stale} onClick={() => s.decide(c, false)}>{SAY().dismiss}</Button>
                   </span>
                 )}
               </li>

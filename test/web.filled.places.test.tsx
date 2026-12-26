@@ -6,6 +6,7 @@ import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { smartDefaults } from "../src/config/config.smart.ts";
 import type { CentralOverview } from "../src/host/host.types.ts";
+import { GlobalNotes } from "../src/web/components/brain.global.tsx";
 import { CentralSide } from "../src/web/components/central.side.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
@@ -26,10 +27,13 @@ const budget = {
   smart: { ...smartDefaults(), budget: { ...smartDefaults().budget, enabled: true, dailyUsd: 20 } }, etag: "e1", warnings: [],
 };
 
-const ANSWERS: Record<string, unknown> = {
+const note = (id: string, text: string) => ({ id, text, scope: "global", source: { by: "owner" }, pinned: false, createdAt: ISO });
+
+const ANSWERS:Record<string, unknown> = {
   "/api/central": overview,
   "/api/budget": budget,
   "/api/managers": { managers: [], others: [] },
+  "/api/brain/_global": { items: [note("g1", "Deploys go out on Fridays")], candidates: [note("c1", LONG)], etag: "g" },
 };
 
 let mode: "answers" | "holds" | "fails" = "answers";
@@ -90,11 +94,16 @@ interface Node { nodeName: string; childNodes: Node[]; parentNode: Node | null; 
 const all = (n: Node = box as unknown as Node): Node[] => [n, ...n.childNodes.flatMap((c) => all(c))];
 const off = (n: Node | null): boolean => !!n && ((n.getAttribute?.("disabled") ?? null) !== null || off(n.parentNode));
 const named = (label: string) => {
-  const found = all().filter((n) => ["BUTTON", "INPUT", "SELECT"].includes(n.nodeName) && (n.getAttribute?.("aria-label") ?? n.textContent).startsWith(label));
+  const found = all().filter((n) => ["BUTTON", "INPUT", "SELECT"].includes(n.nodeName) && (n.getAttribute?.("aria-label") ?? n.textContent).trim().startsWith(label));
   expect([label, found.length > 0]).toEqual([label, true]);
   return found;
 };
 const text = () => box.textContent;
+/** Runs the click handler React keeps on the element: the tiny page has no events. */
+const press = (label: string) => {
+  const el = named(label)[0] as unknown as Record<string, { onClick(): void }>;
+  el[Object.keys(el).find((k) => k.startsWith("__reactProps$"))!]!.onClick();
+};
 
 /** First visit loads, he leaves, and comes back while the server does what `next` says. */
 const visitAgain = async (page: ReactNode, next: "holds" | "fails") => {
@@ -139,6 +148,40 @@ test("Budget: the settings are there at once, and can be changed after the read"
   expect(asked.filter((p) => p === "/api/budget")).toHaveLength(1);
   await land();
   expect(named("Save").some(off)).toBe(false);
+});
+
+const NOTE_ACTIONS = ["Pin note", "Remove note", "Confirm", "Add note", "Promote", "Dismiss"];
+test("Global memory: the notes are there at once, and can be changed after the read", async () => {
+  await visitAgain(<GlobalNotes brainKey={null} readOnly={false} />, "holds");
+  expect(text()).toContain("Deploys go out on Fridays");
+  expect(text()).toContain(LONG);
+  for (const label of NOTE_ACTIONS) expect([label, named(label).every(off)]).toEqual([label, true]);
+  await tick();
+  expect(asked.filter((p) => p === "/api/brain/_global")).toHaveLength(1);
+  await land();
+  for (const label of NOTE_ACTIONS) expect([label, named(label).some(off)]).toEqual([label, false]);
+});
+
+test("Global memory: a failed read keeps the notes, locked; Retry reads again and the error goes", async () => {
+  await visitAgain(<GlobalNotes brainKey={null} readOnly={false} />, "fails");
+  await tick();
+  expect(text()).toContain("Deploys go out on Fridays");
+  expect(text()).toContain("Couldn't load global notes");
+  expect(named("Remove note").every(off)).toBe(true);
+  mode = "answers";
+  flushSync(() => press("Retry"));
+  await tick();
+  expect(text()).not.toContain("Couldn't load global notes");
+  expect(named("Remove note").some(off)).toBe(false);
+});
+
+test("Global memory: what one project's answer says about its budget is not shown for another", async () => {
+  open(<GlobalNotes brainKey="shop" readOnly={false} />);
+  await tick();
+  await leave();
+  mode = "holds";
+  open(<GlobalNotes brainKey="blog" readOnly={false} />);
+  expect(text()).not.toContain("Deploys go out on Fridays");
 });
 
 test("Budget: a failed read keeps the settings, locked, with Retry", async () => {
