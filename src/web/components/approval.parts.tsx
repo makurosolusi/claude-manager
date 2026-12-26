@@ -98,7 +98,7 @@ export function TerminalWaitCard({ approval, compact }: { approval: Approval; co
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone="warning" icon={SquareTerminal}>{approval.tool}</ToneBadge>
         <span className="text-sm font-medium text-foreground">{SAY().waitingIn}</span>
-        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} /></span>
+        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} clock /></span>
       </header>
       <a href={hashHref(`/managers/${encodeURIComponent(approval.managerId)}`)} className={cn(buttonVariants({ size: "sm" }), "min-h-11 sm:min-h-8 sm:self-start")}>
         {SAY().openTerminal}

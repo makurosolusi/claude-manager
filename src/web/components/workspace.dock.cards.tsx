@@ -2,6 +2,7 @@ import type { DragEvent, ReactNode } from "react";
 import { ChevronRight, GripVertical } from "lucide-react";
 import { CardControls, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
+import { Stamp } from "@/components/stamp.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -162,7 +163,7 @@ export function StaleNote({ what, facts, onRetry }: { what: string; facts: Pick<
   if (!facts.fail || facts.fail.offline) return null;
   return (
     <div role="alert" title={facts.fail.message} className={cn("flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg", TAP_ROW)}>
-      <span>{SAY().stale(what, !!facts.okAt)}</span>
+      <span>{SAY().stale(what, !!facts.okAt)}{facts.okAt && <> <Stamp at={new Date(facts.okAt).toISOString()} className="text-inherit" /></>}</span>
       <Button size="xs" variant="outline" className={TAP} onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );

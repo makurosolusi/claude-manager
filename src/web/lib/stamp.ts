@@ -3,6 +3,9 @@ import { fmtClock, fmtRelative, fmtTime, RELATIVE_MS } from "./format.ts";
 
 const SAY = words({ yesterday: (clock: string) => `Yesterday ${clock}` }, { yesterday: (clock) => `Kemarin ${clock}` });
 
+/** A stamp on one line: "11:22 · 5m ago". */
+export const stampText = (s: { when: string; age: string | null }): string => (s.age ? `${s.when} · ${s.age}` : s.when);
+
 /** `when` a message came out ("11:22", "Yesterday 11:22", "Dec 24, 11:22 AM") and its `age`; no age once the date says it all. Null when the time is not known. */
 export function stampOf(at: string | null | undefined, now: number): { clock: string; when: string; age: string | null } | null {
   if (!at) return null;

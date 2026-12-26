@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { fmtRelative } from "@/lib/format.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { THREAD_SAY } from "@/lib/nodes.words.ts";
 import { fetchNodeThread, isLongBody, prependOlder, refreshNewest, THREAD_CLAMP_LINES, type ThreadMessage, type ThreadPager } from "@/lib/nodes.thread.ts";
 import { kindTone } from "@/components/remote.reports.tsx";
@@ -41,7 +41,7 @@ export function ThreadItem({ m, now, peer }: { m: ThreadMessage; now: number; pe
         {mine ? <span>{m.byOwner ? t.you : `${m.from} (${peer ?? t.thisLaptop})`}</span> : (
           <><Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(m.kind)].badge)}>{m.kind}</Badge><span className="truncate">{t.from(m.from)}</span></>
         )}
-        <time dateTime={iso} className="ml-auto">{fmtRelative(iso, now)}</time>
+        <span className="ml-auto"><RelativeTime iso={iso} clock /></span>
       </div>
       {m.title && <p className="text-sm font-bold break-words">{m.title}</p>}
       {m.body && <ThreadBody body={m.body} />}

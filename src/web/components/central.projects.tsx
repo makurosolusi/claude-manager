@@ -1,7 +1,8 @@
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
-import { PROJECT_STATES, projectState, type ProjectState } from "@/lib/central.overview.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
+import { PROJECT_STATES,projectState, type ProjectState } from "@/lib/central.overview.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { RowStatus } from "@/lib/managers.status.ts";
@@ -58,7 +59,7 @@ export function CentralProjects({ projects, more, rows, needs, now, onNavigate }
             <>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{p.project}</span>
-                <span className="truncate text-xs text-muted-foreground">{p.manager ? t.tasks(p.openTasks) : t.noManager}</span>
+                <span className="truncate text-xs text-muted-foreground">{p.manager ? t.tasks(p.openTasks) : t.noManager}{p.manager?.lastActivity && <> · <RelativeTime iso={p.manager.lastActivity} /></>}</span>
               </span>
               <StatusPill status={{ ...LOOK[state], label: t.state[state] }} />
             </>

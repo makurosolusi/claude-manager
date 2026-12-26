@@ -53,7 +53,7 @@ export function CentralOverviewView({ state, onRetry, rows, needs, now, onNaviga
       {data && (
         <>
           <CentralProjects projects={data.projects} more={data.more} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
-          <CentralHandoffs handoffs={data.handoffs ?? []} now={now} onNavigate={onNavigate} />
+          <CentralHandoffs handoffs={data.handoffs ?? []}onNavigate={onNavigate} />
           <CentralNewsList news={data.news ?? []} rows={rows} projects={data.projects} now={now} />
         </>
       )}

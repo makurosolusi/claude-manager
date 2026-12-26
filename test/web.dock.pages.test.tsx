@@ -68,5 +68,5 @@ test("Central's projects show 5 of 12 and the next page shows others", () => {
 
 test("Central's handed out work shows 5 of 12 and the next page shows others", () => {
   const handoffs = twelve((n) => ({ id: `h${n}`, managerId: "m", text: name(n), project: "p", at: 0, tasks: [], sentAt: 0, report: null }) as unknown as CentralHandoff);
-  pages(<CentralHandoffs handoffs={handoffs} now={0} onNavigate={() => {}} />);
+  pages(<CentralHandoffs handoffs={handoffs}onNavigate={() => {}} />);
 });

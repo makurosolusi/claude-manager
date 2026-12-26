@@ -1,9 +1,10 @@
 import { words } from "../../lang/lang.ts";
 import type { WorkItem } from "../../work/work.types.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { plainSession, purposeWords, whyWords } from "@/lib/activity.sentence.ts";
-import { fmtTime, fmtUsd } from "@/lib/format.ts";
+import { fmtUsd } from "@/lib/format.ts";
 import { FAMILY_LABEL, modelFamily } from "@/lib/model.tier.ts";
 import { countsLine, type WorkRowItem } from "@/lib/work.client.ts";
 
@@ -59,7 +60,7 @@ export function WorkDetails({ item, onOpen }: { item: WorkItem; onOpen: (row: Wo
         <span>{countsLine(item.counts)}</span>
         {!!item.failed && <span>{t.failed(item.failed)}</span>}
         {cost}
-        <span>{t.lastActive} {fmtTime(item.at)}</span>
+        <span>{t.lastActive} <RelativeTime iso={item.at} clock /></span>
       </span>
       <Button size="sm" variant="outline" className="max-sm:min-h-11" aria-label={`${t.steps}: ${item.title || role}`} onClick={() => onOpen(item)}>{t.steps}</Button>
     </div>

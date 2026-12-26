@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { SquareTerminal } from "lucide-react";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { dismissShell } from "@/lib/shells.client.ts";
 import { cmdSummary, endedText, helperName } from "@/lib/shells.view.ts";
@@ -23,7 +24,7 @@ export function EndedShellRow({ info, managerId, readOnly, onOpen }: { info: She
       <SquareTerminal aria-hidden className="size-4 shrink-0" />
       <button type="button" onClick={() => onOpen?.(info.taskId)} disabled={!onOpen} title={info.cmd.slice(0, 300)} className="flex min-w-0 flex-1 flex-col text-left">
         <span className="truncate font-medium">{name}{helper && ` · ${helper}`}</span>
-        <span className="text-xs tabular-nums">{endedText(info.endedAt!)}</span>
+        <span className="text-xs tabular-nums">{endedText(info.endedAt!)} · <RelativeTime iso={new Date(info.endedAt!).toISOString()} /></span>
       </button>
       {error && <span role="alert" className="text-xs text-tone-danger-fg">{error}</span>}
       {!readOnly && <Button size="sm" variant="outline" onClick={() => void dismiss()} className="max-sm:min-h-11">{SAY().dismiss}</Button>}
