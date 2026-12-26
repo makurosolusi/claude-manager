@@ -12,17 +12,17 @@ import { resetSession } from "../src/web/lib/api.write.ts";
 import type { AgentRow } from "../src/server/agents.types.ts";
 
 const face = (id: string, size: number, color?: string) => renderToStaticMarkup(<BotFace id={id} size={size} color={color} />);
-const PRESETS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith"];
+const PRESETS = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic"];
 const KIT = join(import.meta.dir, "..", "src", "web", "bots");
 
 describe("bot kit catalogue", () => {
-  test("32 unique ids, the 12 presets first, each with a label and a unique design", () => {
-    expect(BOT_IDS).toHaveLength(32);
-    expect(new Set(BOT_IDS).size).toBe(32);
-    expect(BOT_IDS.slice(0, 12)).toEqual(PRESETS as never);
+  test("33 unique ids, the 13 presets first, each with a label and a unique design", () => {
+    expect(BOT_IDS).toHaveLength(33);
+    expect(new Set(BOT_IDS).size).toBe(33);
+    expect(BOT_IDS.slice(0, 13)).toEqual(PRESETS as never);
     for (const id of BOT_IDS) expect(BOT_LABEL[id]).toMatch(/^[A-Z]\w+$/);
-    expect(new Set(BOT_IDS.map((id) => BOT_DESIGN[id].accessory)).size).toBe(32);
-    expect(new Set(BOT_IDS.map((id) => JSON.stringify(BOT_DESIGN[id]))).size).toBe(32);
+    expect(new Set(BOT_IDS.map((id) => BOT_DESIGN[id].accessory)).size).toBe(33);
+    expect(new Set(BOT_IDS.map((id) => JSON.stringify(BOT_DESIGN[id]))).size).toBe(33);
   });
 
   test("palette is the market contract's ICON_COLORS", () => expect([...BOT_COLORS]).toEqual([...ICON_COLORS]));
@@ -51,7 +51,7 @@ describe("BotFace", () => {
     const out = BOT_IDS.map((id) => face(id, size));
     BOT_IDS.forEach((id, i) => expect(out[i]).toContain(`data-bot="${id}"`));
     const drawings = out.map((h) => h.replace(/data-bot="[^"]+"|data-accessory="[^"]+"|aria-label="[^"]+"|var\(--bot-\w+\)/g, ""));
-    expect(new Set(drawings).size).toBe(32);
+    expect(new Set(drawings).size).toBe(33);
   });
 
   test("size: details and mouth only from 30 px, disc from 96, blink from 140", () => {
@@ -82,34 +82,34 @@ describe("BotFace", () => {
 });
 
 describe("picker and gallery", () => {
-  test("BotPicker: 32 bot radios and 12 colour radios, the chosen ones checked", () => {
+  test("BotPicker: 33 bot radios and 12 colour radios, the chosen ones checked", () => {
     const out = renderToStaticMarkup(<BotPicker name="f" value={{ id: "chef", color: "pink" }} onChange={() => {}} />);
-    expect(out.match(/name="f-bot"/g)).toHaveLength(32);
+    expect(out.match(/name="f-bot"/g)).toHaveLength(33);
     expect(out.match(/name="f-color"/g)).toHaveLength(12);
     expect(out).toMatch(/<input[^>]*aria-label="Chef"[^>]*checked=""/);
     expect(out).toMatch(/<input[^>]*aria-label="pink"[^>]*checked=""/);
     expect(out.match(/checked=""/g)).toHaveLength(2);
   });
 
-  test("gallery renders all 32 by name, the id only when it differs, swatches plus 'own', sizes and previews", () => {
+  test("gallery renders all 33 by name, the id only when it differs, swatches plus 'own', sizes and previews", () => {
     const out = renderToStaticMarkup(<BotGallery />);
     const plain = (s: string) => s.toLowerCase().replace(/[\s-]/g, "");
     for (const id of BOT_IDS) {
       expect(out).toContain(`>${BOT_LABEL[id]}</span>`);
       expect(out.includes(`>${id}</code>`)).toBe(plain(BOT_LABEL[id]) !== plain(id));
     }
-    expect(out.match(/data-bot="/g)).toHaveLength(32);
+    expect(out.match(/data-bot="/g)).toHaveLength(33);
     expect(out.match(/name="gallery-color"/g)).toHaveLength(13);
     expect(out.match(/name="gallery-size"/g)).toHaveLength(3);
     expect(out.match(/name="gallery-theme"/g)).toHaveLength(3);
   });
 
-  test("colour switch: 'own' keeps each bot's colour, a picked colour paints all 32; size and forced theme apply", () => {
+  test("colour switch: 'own' keeps each bot's colour, a picked colour paints all 33; size and forced theme apply", () => {
     expect(galleryColor("imp", "own")).toBe(BOT_DESIGN.imp.color);
     expect(galleryColor("imp", "lime")).toBe("lime");
     const red = renderToStaticMarkup(<BotGrid color="red" size={160} theme="dark" onPick={() => {}} />);
-    expect(red.match(/<rect x="10" y="16" width="44" height="38" rx="\d+" fill="var\(--bot-red\)"/g)).toHaveLength(32);
-    expect(red.match(/width="160" height="160"/g)).toHaveLength(32);
+    expect(red.match(/<rect x="10" y="16" width="44" height="38" rx="\d+" fill="var\(--bot-red\)"/g)).toHaveLength(33);
+    expect(red.match(/width="160" height="160"/g)).toHaveLength(33);
     expect(red).toContain('data-bot-theme="dark"');
     const own = renderToStaticMarkup(<BotGrid color="own" size={40} theme="page" onPick={() => {}} />);
     expect(own).not.toContain("data-bot-theme");
@@ -119,8 +119,8 @@ describe("picker and gallery", () => {
   test("Bot faces page: every face opens a menu; 'New agent' opens the create form with the face", () => {
     const out = renderToStaticMarkup(<FacesPage dataVersion={0} />);
     expect(out).toContain(">Bot faces</h1>");
-    expect(out.match(/data-bot="/g)).toHaveLength(32);
-    expect(out.match(/aria-haspopup="menu"/g)).toHaveLength(32);
+    expect(out.match(/data-bot="/g)).toHaveLength(33);
+    expect(out.match(/aria-haspopup="menu"/g)).toHaveLength(33);
     expect(out).not.toContain("copy its ref");
     expect(newAgentHref("bot:imp:red")).toBe("#/agents?new=1&icon=bot%3Aimp%3Ared");
   });

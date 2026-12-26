@@ -38,6 +38,8 @@ export const PERSONAS: Readonly<Record<string, Persona>> = {
     ["Auditing metadata, sitemaps and structured data", "Core Web Vitals and rendering problems", "Social previews and international pages"], { text: "Writing the page copy", role: "writer" }),
   toolsmith: P("Tilly", "the Toolmaker", "Turns a chore done twice into a tool every agent can run.", "practical, careful",
     ["Making a shared tool for a repeated chore", "Improving a tool that almost fits", "Writing a tool's test cases"], { text: "Changing project code", role: "coder" }),
+  critic: P("Vera", "the Critic", "Looks at the result the way you will, before you do.", "demanding, fair",
+    ["Judging a new screen before you see it", "Checking a report or document against what you asked", "Finding what you would send back in a plan"], { text: "Checking that code is correct", role: "reviewer" }),
 };
 
 /** Persona for any agent name: the preset's own, or a generic one for custom and external agents (nickname = the name). */

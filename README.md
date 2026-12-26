@@ -79,6 +79,7 @@ Each role has a tier: think (opus), work (sonnet) or basic (haiku). `tier set` c
 | Roles | Tier | What they do |
 |---|---|---|
 | manager, architect | think | Plan, delegate and review; design. |
+| critic | think | Judges finished visible work as you would, before you see it. |
 | researcher | basic | Looks things up. |
 | coder, tester, debugger | work | Write code, run the app like a user, find root causes. |
 | reviewer, releaser | work | Review changes; run releases on your order. |

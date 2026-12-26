@@ -33,7 +33,7 @@ const TONES = words<Record<string, string>>(
   Object.fromEntries(Object.entries(PERSONAS).map(([role, p]) => [role, p.tone])),
   {
     manager: "tenang, tegas", architect: "praktis", researcher: "ingin tahu, ringkas", coder: "fokus, rapi, mengutamakan tes",
-    reviewer: "teliti, adil", writer: "lugas", steward: "hati-hati", releaser: "teratur", tester: "cermat", debugger: "sabar", seo: "mengutamakan bukti", toolsmith: "praktis, teliti",
+    reviewer: "teliti, adil", writer: "lugas", steward: "hati-hati", releaser: "teratur", tester: "cermat", debugger: "sabar", seo: "mengutamakan bukti", toolsmith: "praktis, teliti", critic: "menuntut, adil",
   },
 );
 

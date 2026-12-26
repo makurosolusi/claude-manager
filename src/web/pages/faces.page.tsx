@@ -12,7 +12,7 @@ export function FacesRedirect() {
   return null;
 }
 
-/** `#/faces`: the 32 bot faces an agent can wear, in any palette colour, size and theme; click one to give it to an agent or copy its name. */
+/** `#/faces`: the 33 bot faces an agent can wear, in any palette colour, size and theme; click one to give it to an agent or copy its name. */
 export function FacesPage({ dataVersion }: { dataVersion: number }) {
   const faces = useFaces(dataVersion);
   return (

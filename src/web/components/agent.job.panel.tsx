@@ -19,7 +19,7 @@ const NOT_FOR = words<Record<string, string>>(
     manager: "Menulis kode sendiri", architect: "Menulis kodenya", researcher: "Mengubah file", coder: "Pertanyaan desain",
     reviewer: "Memperbaiki temuannya", writer: "Mengubah kode", steward: "Kode sumber proyek", releaser: "Mengerjakan fitur",
     tester: "Mencari akar masalah", debugger: "Menjalankan tes menyeluruh", seo: "Menulis isi halaman",
-    toolsmith: "Mengubah kode proyek",
+    toolsmith: "Mengubah kode proyek", critic: "Memeriksa kebenaran kode",
   },
 );
 

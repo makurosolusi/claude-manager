@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { PERSONAS, personaOf } from "../src/roles/roles.persona.ts";
 
-const NAMES = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith"];
+const NAMES = ["manager", "architect", "researcher", "coder", "reviewer", "writer", "steward", "releaser", "tester", "debugger", "seo", "toolsmith", "critic"];
 
 test("every preset has a persona, with unique nicknames", () => {
   expect(Object.keys(PERSONAS).sort()).toEqual([...NAMES].sort());
