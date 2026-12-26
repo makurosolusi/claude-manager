@@ -43,7 +43,9 @@ export const REQUEST_WORDS = words(
       checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
       turn: "Waiting its turn", paused: "Paused",
     },
-    sections: { needs: "Needs you", lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
+    addedTo: (added: string, asked: string) => `You added to it ${added} · asked ${asked}`, addedAt: (date: string) => `You added to it ${date}`,
+    newRequests: (n: number) => `${fmtInt(n)} new ${n === 1 ? "request" : "requests"}`,
+    sections: { newest: "Newest", needs: "Needs you",lying: "Left lying", running: "Working now", check: "Ready to check", next: "Up next", held: "Put off", finished: "Finished" },
     pick: { needs: "Needs you", lying: "Left lying", running: "Working", check: "To check", next: "Up next", held: "Put off", done: "Done", cancelled: "Dropped" },
     order: "Order", smart: "Smart", byDate: "By date",
     answer: "Answer", allDone: "All done",
@@ -108,7 +110,9 @@ export const REQUEST_WORDS = words(
       checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
       turn: "Menunggu giliran", paused: "Dijeda",
     },
-    sections: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
+    addedTo: (added, asked) => `Anda tambahkan ${added} · diminta ${asked}`, addedAt: (date) => `Anda tambahkan ${date}`,
+    newRequests: (n) => `${fmtInt(n)} permintaan baru`,
+    sections: { newest: "Terbaru", needs: "Perlu Anda",lying: "Terbengkalai", running: "Sedang berjalan", check: "Siap dicek", next: "Berikutnya", held: "Ditunda", finished: "Selesai" },
     pick: { needs: "Perlu Anda", lying: "Terbengkalai", running: "Berjalan", check: "Perlu dicek", next: "Berikutnya", held: "Ditunda", done: "Selesai", cancelled: "Dihentikan" },
     order: "Urutan", smart: "Smart", byDate: "Per tanggal",
     answer: "Jawab", allDone: "Beres semua",
@@ -205,11 +209,27 @@ export const fullDate = (ms: number): string => new Date(ms).toLocaleString(REQU
 export function askedText(at: number, now: number, say?: Pick<ReturnType<typeof REQUEST_WORDS>, "askedAgo" | "askedYesterday" | "askedOn">): string {
   const t = { ...REQUEST_WORDS(), ...say };
   if (now - at < DAY_MS) return t.askedAgo(spanText(now - at));
-  // Calendar days in his time zone: noon to noon is not thrown off by the hour.
-  const noon = (ms: number) => Date.parse(`${dayOf(ms)}T12:00:00Z`);
-  const days = Math.round((noon(now) - noon(at)) / DAY_MS);
-  if (days === 1) return t.askedYesterday(new Date(at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" }));
+  const days = daysAgo(at, now);
+  if (days === 1) return t.askedYesterday(clockText(at));
   return t.askedOn(dateText(at), t.span(days, "d"));
+}
+
+/** Calendar days in his time zone: noon to noon is not thrown off by the hour. */
+function daysAgo(at: number, now: number): number {
+  const noon = (ms: number) => Date.parse(`${dayOf(ms)}T12:00:00Z`);
+  return Math.round((noon(now) - noon(at)) / DAY_MS);
+}
+
+const clockText = (at: number): string => new Date(at).toLocaleTimeString(REQUEST_WORDS().locale, { hour: "2-digit", minute: "2-digit" });
+
+/** A request he wrote about again: "You added to it 11:51 · asked 24 Dec". Today a clock time, yesterday with its word, else a date. */
+export function addedText(askedAt: number, saidAt: number, now: number): string {
+  const t = REQUEST_WORDS();
+  const when = (at: number) => {
+    const days = daysAgo(at, now);
+    return days === 0 ? clockText(at) : days === 1 ? `${t.yesterday.toLowerCase()} ${clockText(at)}` : dateText(at);
+  };
+  return t.addedTo(when(saidAt), when(askedAt));
 }
 
 /** The one sentence of a row: what is happening or whose move it is. */
