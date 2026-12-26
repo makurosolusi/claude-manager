@@ -130,8 +130,8 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
   return (
     <CardPageSize value={card ? SHOW_MORE_WIDGET : undefined}>
       <div ref={box} className="relative flex min-w-0 flex-col gap-2">
-        {/* It lies over the list's top edge: a button that took room would move the rows under his pointer. */}
-        <div aria-live="polite" className="absolute top-0 left-1/2 z-10 -translate-x-1/2 -translate-y-1/2 whitespace-nowrap">
+        {/* It lies at the end of the first heading's line, where nothing stands: taking room would move the rows under his pointer. */}
+        <div aria-live="polite" className="absolute top-0 right-0 z-10 whitespace-nowrap max-sm:-translate-y-2">
           {fresh > 0 && (
             <Button type="button" size="xs" className={cn(TAP, "rounded-full shadow-md")} onClick={() => { setTurn((n) => n + 1); pager.onPage(0); }}>
               <ArrowUp aria-hidden />{t.newRequests(fresh)}
