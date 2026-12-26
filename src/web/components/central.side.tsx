@@ -1,7 +1,7 @@
 import { CentralHandoffs } from "@/components/central.handoffs.tsx";
 import { CentralNewsList } from "@/components/central.news.tsx";
 import { CentralProjects } from "@/components/central.projects.tsx";
-import { CENTRAL_NEEDS_ID, CentralToday } from "@/components/central.today.tsx";
+import { CentralToday } from "@/components/central.today.tsx";
 import { useNeedsActions } from "@/components/needs.act.tsx";
 import { NeedsFoot, NeedsSection } from "@/components/needs.list.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -79,12 +79,12 @@ export function CentralSide({ readOnly, onNavigate, chat, onShown }: SideProps) 
   const now = useNow();
   return (
     <div className="flex min-w-0 flex-col gap-4 p-2">
-      <CentralToday overview={{ data, problem }} chat={chat} readOnly={readOnly} onRetryOverview={retry} onNavigate={onNavigate} onShown={onShown} />
       {/* No limit is reached: it only makes the list take no room at zero (needs.list.tsx). What was closed or put off stays. */}
-      <div id={CENTRAL_NEEDS_ID} tabIndex={-1} className="min-w-0 px-2 empty:hidden">
-        <NeedsSection readOnly={readOnly} onDone={retry} limit={Infinity} />
-        {needsState.count === 0 && <>{actions.said}<NeedsFoot needs={needsState} actions={actions} readOnly={readOnly} /></>}
-      </div>
+      <CentralToday overview={{ data, problem }} chat={chat} readOnly={readOnly} onRetryOverview={retry} onNavigate={onNavigate} onShown={onShown}
+        list={<>
+          <NeedsSection bare readOnly={readOnly} onDone={retry} limit={Infinity} />
+          {needsState.count === 0 && <>{actions.said}<NeedsFoot needs={needsState} actions={actions} readOnly={readOnly} /></>}
+        </>} />
       <CentralOverviewView state={{ data, problem }} onRetry={retry} rows={rows} needs={needs} now={now} onNavigate={onNavigate} />
     </div>
   );

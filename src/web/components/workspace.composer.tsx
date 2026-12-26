@@ -37,6 +37,7 @@ import { IdeasStrip, SaveLater } from "@/components/workspace.ideas.tsx";
 import { overOwnDrop } from "@/components/workspace.ideas.edit.tsx";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { onFreeEscape } from "@/lib/escape.ts";
+import { isSignInFirst } from "@/components/workspace.signin.tsx";
 
 /** From the Files panel: `text` goes in at the cursor (one `@path` mention), `items` become chips (a selection); `n` changes on every one. */
 export type ComposerInsert = { n: number } & ({ text: string } | { items: Mention[] });
@@ -277,12 +278,14 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   /** He pressed Ctrl/Cmd+S while the box could not be saved: the reason shows for as long as it lasts. */
   const [askedSave, setAskedSave] = useState(false);
   useEffect(() => { if (why === null) setAskedSave(false); }, [why]);
+  const holds = text.trim() !== "" || attach.items.length > 0 || mentions.items.length > 0;
+  /** He pressed Enter while Send was off. */
+  const [tried, setTried] = useState(false);
   const notice = tooLong ? [typeof filing === "object" ? filing.error : "", t.tooLong(excess)].filter(Boolean).join(" ")
-    : attach.notice || mentions.notice || againError || (askedSave ? why : null) || blockedReason || (attach.failed ? t.failedUpload : null);
+    : attach.notice || mentions.notice || againError || (askedSave ? why : null) || (holds || tried || !isSignInFirst(blockedReason) ? blockedReason : null) || (attach.failed ? t.failedUpload : null);
   const canSend = !starting && !blockedReason && why === null && (sent.trim() !== "" || attach.items.some((a) => a.status === "done"));
   /** A side question is words only, and short: it reads the chat, not files. */
   const canAside = !!onAside && canSend && !attach.items.length && !text.trim().startsWith("/") && sent.trim() !== "" && sent.trim().length <= ASIDE_MAX;
-  const holds = text.trim() !== "" || attach.items.length > 0 || mentions.items.length > 0;
   const ideas = useIdeaBox(draftKey, attach.rootId ?? "", {
     read: () => {
       const done = attach.items.filter((a) => a.status === "done");
@@ -297,7 +300,7 @@ export function WorkspaceComposer({ managerId, onSend, draftKey, working, waitin
   const submit = (now = false): boolean => {
     if (gone.current) return false;
     if (text.trim() === "/clear") { clear(); return true; }
-    if (!canSend) return false;
+    if (!canSend) { setTried(true); return false; }
     if (showsAcceptAll(text, attach.items.length + mentions.items.length > 0, getNeeds().view, managerId)) { setAccepting(true); return true; }
     gone.current = true;
     setAccepting(false);

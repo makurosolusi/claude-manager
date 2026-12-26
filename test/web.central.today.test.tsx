@@ -1,16 +1,18 @@
 // Central's "Today" (docs/plans/ux-daily-pages-t1662.md): what it says, in what order, and who says it on each layout.
 import { afterAll, afterEach, beforeAll, describe, expect, test } from "bun:test";
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import type { NeedsView } from "../src/needs/needs.types.ts";
+import { CentralSide } from "../src/web/components/central.side.tsx";
 import { CentralToday, RailVerdict, TodayLine, TodayView } from "../src/web/components/central.today.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
 import { forgetReads } from "../src/web/lib/api.client.ts";
 import { todayItems, type TodayInput } from "../src/web/lib/central.today.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 let restore = (): void => undefined;
 const realFetch = globalThis.fetch;
@@ -85,6 +87,60 @@ test("the Overview's headline steps aside only while the rail says it: rail show
   expect(dock(true, true)).not.toMatch(headline); // rail shown
   expect(dock(false, true)).toMatch(headline); // rail hidden
   expect(dock(false, false)).toMatch(headline); // phone drawer
+});
+
+const QUESTION = "Publish 2.4 today?";
+const NEEDS: NeedsView = {
+  items: [{ key: "question:1", keys: ["question:1"], kind: "question", at: Date.now(), managerId: "c1", taskId: null, title: QUESTION, tone: "warning", options: ["Yes", "No"], canSnooze: true }],
+  count: 1, later: 0, laterItems: [], closed: [], partial: [], at: Date.now(),
+};
+const host = () => {
+  globalThis.fetch = (async (input: string | URL | Request) => (String(input).includes("/api/needs") ? Response.json(NEEDS) : Response.json({ error: "broken" }, { status: 500 }))) as unknown as typeof fetch;
+};
+
+async function drawn(node: ReactNode, check: (box: HTMLElement) => void): Promise<void> {
+  host();
+  const warn = console.warn;
+  console.warn = () => {};
+  const box = tinyBox();
+  const root = createRoot(box);
+  try {
+    flushSync(() => root.render(node));
+    await Bun.sleep(50);
+    check(box);
+  } finally {
+    flushSync(() => root.unmount());
+    console.warn = warn;
+  }
+}
+
+test("the rail's Today box counts what waits and lists it right under, with no second heading and no Open button", async () => {
+  await drawn(<CentralSide readOnly={false} onNavigate={() => {}} />, (box) => {
+    const said = box.textContent!;
+    expect(said.split("1 thing waits for you")).toHaveLength(2);
+    expect(said.split(QUESTION)).toHaveLength(2);
+    expect(said.indexOf(QUESTION)).toBeGreaterThan(said.indexOf("1 thing waits for you"));
+    expect(said.indexOf(QUESTION)).toBeLessThan(said.indexOf("Couldn't read your reminders"));
+    expect(said).not.toContain("Needs you1");
+    expect(() => press(box, "Open")).not.toThrow(); // the reminder's link
+    expect(markupOf(box).match(/>Open<\/>/g)).toHaveLength(1);
+  });
+});
+
+test("beside the rail the Overview's Needs you is a small tile; without the rail it is the card with the question", async () => {
+  const dock = (rail: boolean) => <RailVerdict.Provider value={rail}>{createElement(ChatDock, { docked: true, ...data })}</RailVerdict.Provider>;
+  await drawn(dock(true), (box) => {
+    expect(box.textContent).toContain("1, listed on the left");
+    expect(box.textContent).not.toContain(QUESTION);
+    expect(() => press(box, "Needs you1, listed on the left")).not.toThrow();
+  });
+  setCurrentLang("id");
+  await drawn(dock(true), (box) => expect(box.textContent).toContain("1, ada di kiri"));
+  setCurrentLang("en");
+  await drawn(dock(false), (box) => {
+    expect(box.textContent).toContain(QUESTION);
+    expect(box.textContent).not.toContain("listed on the left");
+  });
 });
 
 test("on screen it says it is there, and never calls a failed check calm", async () => {

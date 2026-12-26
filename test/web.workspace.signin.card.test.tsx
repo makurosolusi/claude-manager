@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { AuthState, AuthView } from "../src/claude/claude.auth.types.ts";
 import { COMPOSER_ID, WorkspaceComposer } from "../src/web/components/workspace.composer.tsx";
 import { SignInCard, signInReason, type SignInGate } from "../src/web/components/workspace.signin.tsx";
+import { saveDraft } from "../src/web/lib/chat.draft.ts";
 import { useSignIn } from "../src/web/lib/chat.page.use.ts";
 import { signInStep } from "../src/web/lib/claude.auth.ts";
 import { EMPTY_META } from "../src/web/lib/workspace.meta.ts";
@@ -61,11 +62,27 @@ test("signed out but a message may still be answered: the card shows and Send st
   expect(signInReason(g)).toBeUndefined();
 });
 
-test("Send is off with the reason and the draft stays in the box", () => {
-  const html = renderToStaticMarkup(<WorkspaceComposer onSend={() => {}} working={false} onStop={() => {}} onNewChat={() => {}} meta={EMPTY_META}
-    attach={{ items: [], notice: null, failed: false, busy: false } as never} fill={{ text: "my draft", n: 1 }} placeholder="Ask" blockedReason={signInReason(gate("signed-out"))} />);
-  expect(html).toContain("Sign in first; your text stays here.");
-  expect(html).toMatch(/<button[^>]*aria-label="Send message"[^>]*disabled=""/);
+const composer = (draftKey?: string) => (
+  <WorkspaceComposer onSend={() => {}} working={false} onStop={() => {}} onNewChat={() => {}} meta={EMPTY_META} draftKey={draftKey}
+    attach={{ items: [], notice: null, failed: false, busy: false, restore: () => {} } as never} placeholder="Ask" blockedReason={signInReason(gate("signed-out"))} />
+);
+
+test("Send is off with the reason and the draft stays in the box; an empty box does not repeat what the card says", () => {
+  const stored = new Map<string, string>();
+  const g = globalThis as unknown as { localStorage?: unknown };
+  const real = g.localStorage;
+  g.localStorage = { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: () => {}, key: () => null, length: 0 };
+  try {
+    saveDraft("chat:m1", "my draft", []);
+    const html = renderToStaticMarkup(composer("chat:m1"));
+    expect(html).toContain("Sign in first; your text stays here.");
+    expect(html).toMatch(/<button[^>]*aria-label="Send message"[^>]*disabled=""/);
+    const empty = renderToStaticMarkup(composer());
+    expect(empty).not.toContain("Sign in first");
+    expect(empty).toMatch(/<button[^>]*aria-label="Send message"[^>]*disabled=""/);
+  } finally {
+    g.localStorage = real;
+  }
 });
 
 let restore = (): void => undefined;
@@ -92,6 +109,19 @@ test("a finished sign-in removes the card, says so and focuses the message box; 
   expect(focused).toBe(1);
   flushSync(() => root.unmount());
   doc.getElementById = real;
+});
+
+test("Enter on the empty box, while Send is off, says why", async () => {
+  const box = tinyBox();
+  const root = createRoot(box);
+  flushSync(() => root.render(composer()));
+  expect(box.textContent).not.toContain("Sign in first");
+  const textarea = (n: Node): Node | undefined => (n.nodeName === "TEXTAREA" ? n : [...n.childNodes].map(textarea).find(Boolean));
+  const el = textarea(box)!;
+  const props = Object.entries(el).find(([k]) => k.startsWith("__reactProps$"))![1] as { onKeyDown: (e: object) => void };
+  flushSync(() => props.onKeyDown({ key: "Enter", nativeEvent: {}, preventDefault: () => {} }));
+  expect(box.textContent).toContain("Sign in first; your text stays here.");
+  flushSync(() => root.unmount());
 });
 
 test("signed out on load opens no dialog; the rail and problem card can still open it", async () => {

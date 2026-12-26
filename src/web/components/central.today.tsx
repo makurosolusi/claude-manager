@@ -1,4 +1,4 @@
-import { createContext, useEffect, useState } from "react";
+import { createContext, useEffect, useState, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import type { SinceView } from "../../since/since.types.ts";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
@@ -28,7 +28,7 @@ import { words } from "../../lang/lang.ts";
 /** The rail shows the verdict: the Overview beside the chat then draws no headline of its own. */
 export const RailVerdict = createContext(false);
 
-/** The id of the rail's "Needs you" list, where "Open" goes. */
+/** The id of the rail's "Needs you" list, inside "Today". */
 export const CENTRAL_NEEDS_ID = "central-needs";
 
 const SINCE_POLL_MS = 60_000;
@@ -87,7 +87,7 @@ function useToday({ overview, chat, readOnly }: Args): TodayItem[] {
 
 const scrollBehavior = (): ScrollBehavior => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
 
-function goToList(): void {
+export function focusNeedsList(): void {
   const list = document.getElementById(CENTRAL_NEEDS_ID);
   list?.scrollIntoView({ block: "start", behavior: scrollBehavior() });
   list?.focus({ preventScroll: true });
@@ -104,40 +104,57 @@ function goToSince(): void {
 
 const ACTION = "max-sm:min-h-11";
 
-export function TodayView({ items, onRetry, onNavigate }: { items: readonly TodayItem[]; onRetry: () => void; onNavigate: () => void }) {
+interface ViewProps {
+  items: readonly TodayItem[];
+  onRetry: () => void;
+  onNavigate: () => void;
+  /** The questions themselves; they follow the line that counts them. */
+  list?: ReactNode;
+}
+
+export function TodayView({ items, onRetry, onNavigate, list }: ViewProps) {
   const t = SAY();
   const [all, setAll] = useState(false);
-  const run = { needs: goToList, retry: onRetry, since: goToSince };
+  const run = { retry: onRetry, since: goToSince };
+  const lines = all ? items : items.slice(0, SHOWN);
+  const waits = lines[0]?.key === "needs";
+  const block = (key: string, some: readonly TodayItem[]) => (
+    <ul key={key} role="status" className="flex min-w-0 flex-col gap-2 empty:sr-only">
+      {some.map(({ key, tone, text, action, hint }) => (
+        <li key={key} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <p className="flex min-w-0 max-w-full grow items-start gap-2 text-sm font-medium [overflow-wrap:anywhere]">
+            <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full bg-current", TONE_CLASSES[tone].text)} />
+            <span className="min-w-0">{text}</span>
+          </p>
+          {action && ("href" in action
+            ? <a href={action.href} onClick={onNavigate} className={buttonVariants({ variant: "outline", size: "xs", className: cn("ml-auto focus-ring", ACTION) })}>{action.label}</a>
+            : <Button type="button" size="xs" variant="outline" className={cn("ml-auto", ACTION)} onClick={run[action.run]}>{action.label}</Button>)}
+          {hint && <p className="w-full text-xs text-muted-foreground">{hint}</p>}
+        </li>
+      ))}
+    </ul>
+  );
+  const head = block("head", waits ? lines.slice(0, 1) : []);
+  const rest = block("rest", waits ? lines.slice(1) : lines);
+  // One element by its key wherever it stands: what was just answered keeps its Undo when the count drops to zero.
+  const slot = <div key="list" id={CENTRAL_NEEDS_ID} tabIndex={-1} className="min-w-0 empty:hidden">{list}</div>;
   return (
     <section aria-label={t.today} className="flex min-w-0 flex-col gap-2 rounded-md border bg-card p-3">
-      <h2 className="text-sm font-semibold">{t.today}</h2>
-      <ul role="status" className="flex min-w-0 flex-col gap-2">
-        {(all ? items : items.slice(0, SHOWN)).map(({ key, tone, text, action, hint }) => (
-          <li key={key} className="flex min-w-0 flex-col items-start gap-1">
-            <p className="flex min-w-0 max-w-full items-start gap-2 text-sm font-medium [overflow-wrap:anywhere]">
-              <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full bg-current", TONE_CLASSES[tone].text)} />
-              <span className="min-w-0">{text}</span>
-            </p>
-            {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
-            {action && ("href" in action
-              ? <a href={action.href} onClick={onNavigate} className={buttonVariants({ variant: "outline", size: "sm", className: cn("focus-ring", ACTION) })}>{action.label}</a>
-              : <Button type="button" size="sm" variant="outline" className={ACTION} onClick={run[action.run]}>{action.label}</Button>)}
-          </li>
-        ))}
-      </ul>
-      {!all && items.length > SHOWN && <Button type="button" size="sm" variant="ghost" aria-expanded={false} className={cn("self-start", ACTION)} onClick={() => setAll(true)}>{t.more(items.length - SHOWN)}</Button>}
+      <h2 key="title" className="text-sm font-semibold">{t.today}</h2>
+      {waits ? [head, slot, rest] : [head, rest, slot]}
+      {!all && items.length > SHOWN && <Button key="more" type="button" size="sm" variant="ghost" aria-expanded={false} className={cn("self-start", ACTION)} onClick={() => setAll(true)}>{t.more(items.length - SHOWN)}</Button>}
     </section>
   );
 }
 
 /** The top of the rail. `onShown` tells the page while the block is on screen. */
-export function CentralToday({ onRetryOverview, onNavigate, onShown, ...args }: Args & { onRetryOverview: () => void; onNavigate: () => void; onShown?: (shown: boolean) => void }) {
+export function CentralToday({ onRetryOverview, onNavigate, onShown, list, ...args }: Args & Pick<ViewProps, "list"> & { onRetryOverview: () => void; onNavigate: () => void; onShown?: (shown: boolean) => void }) {
   const items = useToday(args);
   useEffect(() => {
     onShown?.(true);
     return () => onShown?.(false);
   }, [onShown]);
-  return <TodayView items={items} onNavigate={onNavigate} onRetry={() => { void refreshNeeds(); onRetryOverview(); }} />;
+  return <TodayView items={items} list={list} onNavigate={onNavigate} onRetry={() => { void refreshNeeds(); onRetryOverview(); }} />;
 }
 
 /** The phone's one line over the chat: the first thing and how many more; it opens the rail. Nothing to say: no line. */

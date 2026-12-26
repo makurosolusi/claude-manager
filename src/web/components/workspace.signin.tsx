@@ -54,6 +54,8 @@ const needsSignIn = (gate?: SignInGate): boolean => {
   const state = gate?.auth.view?.state;
   return state === "signed-out" || state === "missing";
 };
+/** The "sign in first" reason: the card says as much already, so the box repeats it only once there is something to keep. */
+export const isSignInFirst = (reason: string | undefined): boolean => reason === SAY().first;
 /** Why Send is off, or undefined. `answering` is a chat whose process runs and answers, whatever the status says. */
 export const signInReason = (gate?: SignInGate, answering = false): string | undefined => {
   if (answering || !needsSignIn(gate) || gate!.auth.view!.mayAnswer) return undefined;
