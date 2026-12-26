@@ -52,11 +52,21 @@ He can still say "Done" or "Not right yet" at any time from the row's menu, the 
 ## Not in it
 
 Auto-closing without a manager's word stays as strict as it is (`completeGuard` plus the change seen in the main branch).
-</content>
-</invoke>
-<invoke name="Bash">
-<parameter name="command">cd /Users/bip/Projects/claude-manager && git add docs/plans/finished-by-proof.md && git commit -q -F - <<'EOF'
-docs(plans): finished work closes on proof, not on the owner's click
 
-Co-Authored-By: Claude Code <noreply@anthropic.com>
-EOF
+## After the review (2026-12-27)
+
+Two paths still left work closed too early or watched by nobody. The rules:
+
+1. **A resume needs its own report.** `task_runs.resumed_at` (nullable, set when a resume opens an ended run). When the host no longer
+   lists a run's worker, its verify record counts only if `record.at` is later than `resumed_at`. An older one is the report from
+   before the resume: the run ended `stopped` and the task is `lost`, as a run without a record.
+2. **A step in review is the manager's too.** A request whose open steps are all in `review` counts as finished for Drive and for
+   `asks()`. The wake names those steps, so the manager closes them first. A step parked on the owner, or with an open question to him,
+   still leaves the request out.
+3. **A day without a check makes it his.** `yourCheck` is also set when the request is in review and nothing of it moved for 24 hours:
+   a stopped chat, a paused one, one in a terminal, Drive off or given up all end there. It only gives the row its button; "Needs you"
+   still asks only when the chat is gone (after a day) or after 14 days.
+4. **One answer everywhere.** The task list and the timeline get `yourCheck` from the host, from the same function as the row. The web
+   no longer guesses from `managerId`, which stays on a task after its chat was removed.
+5. **Late follow-up, two edges.** A commit that is not in the main branch by its own hash still counts when its change is there (squash
+   merge). Something he said after the task was done, also before the resume, keeps it in review.
