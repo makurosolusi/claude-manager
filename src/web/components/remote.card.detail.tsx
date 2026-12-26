@@ -18,7 +18,7 @@ import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 const msg = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** What an expanded remote shows: Claude sign-in (asked over ssh when the card opens and on Check now), the tunnel, port forwards, reports, and Edit, Attended and Remove. */
-export function RemoteDetail(p: { node: NodeSummary; tunnel: TunnelView | undefined; hostRunning: boolean; forwards: ForwardView[] | null; now: number; notify: Notify; onChanged: () => void }) {
+export function RemoteDetail(p: { node: NodeSummary; /** `node` was not read again on this visit yet: what changes something waits. */ stale?: boolean; tunnel: TunnelView | undefined; hostRunning: boolean; forwards: ForwardView[] | null; now: number; notify: Notify; onChanged: () => void }) {
   const { node, notify, onChanged } = p;
   const [live, setLive] = useState<NodeLive | null>(null);
   const [checks, setChecks] = useState(0);
@@ -57,17 +57,17 @@ export function RemoteDetail(p: { node: NodeSummary; tunnel: TunnelView | undefi
         <div><dt className="flex items-center gap-1 text-xs text-muted-foreground">{t.sshAddress}</dt><dd className="truncate font-mono text-xs">{node.alias}</dd></div>
       </dl>
       {error && <p className="break-words text-sm text-muted-foreground">{error}</p>}
-      <RemoteTunnelPanel node={node} tunnel={p.tunnel} hostRunning={p.hostRunning} notify={notify} onChanged={onChanged} />
-      <RemoteForwards node={node.name} forwards={p.forwards} notify={notify} />
-      <RemoteReports name={node.name} unread={node.unacked} now={p.now} notify={notify} onChanged={onChanged} />
+      <RemoteTunnelPanel node={node} stale={p.stale} tunnel={p.tunnel} hostRunning={p.hostRunning} notify={notify} onChanged={onChanged} />
+      <RemoteForwards node={node.name} stale={p.stale} forwards={p.forwards} notify={notify} />
+      <RemoteReports stale={p.stale} name={node.name} unread={node.unacked} now={p.now} notify={notify} onChanged={onChanged} />
       <NodeThreadView name={node.name} unread={node.unacked} now={p.now} />
       {editing && <RemoteEditInline node={node} notify={notify} onCancel={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); }} />}
       <div className="flex flex-wrap items-center gap-2 border-t pt-3">
         <Button size="sm" variant="outline" disabled={checking} onClick={() => setChecks((n) => n + 1)}>{checking ? t.checking : t.checkNow}</Button>
-        <Button size="sm" variant="outline" aria-expanded={editing} onClick={() => setEditing((e) => !e)}>{t.edit}</Button>
-        <Button size="sm" variant="outline" disabled={busy || attended === null} onClick={() => void toggle()}>{attended === null ? t.attendedUnknown : attended ? t.setUnattended : t.setAttended}</Button>
+        <Button size="sm" variant="outline" disabled={p.stale} aria-expanded={editing} onClick={() => setEditing((e) => !e)}>{t.edit}</Button>
+        <Button size="sm" variant="outline" disabled={busy || p.stale || attended === null} onClick={() => void toggle()}>{attended === null ? t.attendedUnknown : attended ? t.setUnattended : t.setAttended}</Button>
         <FieldHint text={t.help.attended} label={t.attendedHelp} />
-        <Button size="sm" variant="outline" className="ml-auto text-tone-danger-fg" onClick={() => setRemoving(true)}>{t.remove}</Button>
+        <Button size="sm" variant="outline" disabled={p.stale} className="ml-auto text-tone-danger-fg" onClick={() => setRemoving(true)}>{t.remove}</Button>
       </div>
       <ConfirmDialog open={removing} title={t.removeTitle(node.name)} destructive busy={busy} confirmLabel={t.remove}
         body={t.removeBody(node.name)}

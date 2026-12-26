@@ -12,6 +12,7 @@ import { resetStore } from "../src/web/lib/api.store.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { BudgetPage } from "../src/web/pages/budget.page.tsx";
+import { RemotesPage } from "../src/web/pages/remotes.page.tsx";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 const LONG = `${"a-very-long-project-name-".repeat(6)}end`;
@@ -29,7 +30,13 @@ const budget = {
 
 const note = (id: string, text: string) => ({ id, text, scope: "global", source: { by: "owner" }, pinned: false, createdAt: ISO });
 
-const ANSWERS:Record<string, unknown> = {
+const remote = {
+  name: "build-box", alias: LONG, state: "ok", online: true, version: "1.4.0", protocol: 1, mismatch: false, lastSeenAt: Date.now() - 120_000, lastError: null,
+  unacked: 1, blockers: 0, asks: 0, remote: { tunnelOn: true, localPort: 5859, label: null, localhostNames: false },
+};
+
+const ANSWERS: Record<string, unknown> = {
+  "/api/nodes": { nodes: [remote] },
   "/api/central": overview,
   "/api/budget": budget,
   "/api/managers": { managers: [], others: [] },
@@ -182,6 +189,38 @@ test("Global memory: what one project's answer says about its budget is not show
   mode = "holds";
   open(<GlobalNotes brainKey="blog" readOnly={false} />);
   expect(text()).not.toContain("Deploys go out on Fridays");
+});
+
+const remotes = <RemotesPage dataVersion={0} />;
+const dot = () => all().filter((n) => n.getAttribute?.("role") === "img").map((n) => n.getAttribute!("aria-label"));
+const REMOTE_ACTIONS = ["Tunnel off", "Edit", "Remove"];
+test("Remotes: the list is there at once, says nothing is up, and can be changed after the read", async () => {
+  await visitAgain(remotes, "holds");
+  expect(text()).toContain("build-box");
+  expect(text()).toContain("Tunnel: Not checked yet");
+  expect(dot()).toContain("Not checked yet");
+  expect(text()).not.toMatch(/1 online|Connecting/);
+  flushSync(() => press("build-box"));
+  // The first of each: the closed "Remove?" question behind the button has a Remove of its own.
+  for (const label of REMOTE_ACTIONS) expect([label, off(named(label)[0]!)]).toEqual([label, true]);  await tick();
+  expect(asked.filter((p) => p === "/api/nodes")).toHaveLength(1);
+  await land();
+  expect(text()).toContain("1 online");
+  expect(dot()).toContain("Healthy");
+  for (const label of REMOTE_ACTIONS) expect([label, named(label).some(off)]).toEqual([label, false]);
+});
+
+test("Remotes: a failed read keeps the list, unchecked, and Retry reads again", async () => {
+  await visitAgain(remotes, "fails");
+  await tick();
+  expect(text()).toContain("build-box");
+  expect(text()).toContain("Couldn't load remotes");
+  expect(dot()).toContain("Not checked yet");
+  mode = "answers";
+  flushSync(() => press("Retry"));
+  await tick();
+  expect(text()).not.toContain("Couldn't load remotes");
+  expect(dot()).toContain("Healthy");
 });
 
 test("Budget: a failed read keeps the settings, locked, with Retry", async () => {

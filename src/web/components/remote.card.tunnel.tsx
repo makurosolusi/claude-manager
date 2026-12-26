@@ -4,6 +4,7 @@ import { FieldHint } from "@/components/field.hint.tsx";
 import type { Notify } from "@/components/remote.toasts.tsx";
 import { Badge } from "@/components/ui/badge.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import type { NodeSummary } from "@/lib/nodes.client.ts";
@@ -29,7 +30,7 @@ export function LatencySpark({ history }: { history: readonly (number | null)[] 
 }
 
 /** A remote's dashboard tunnel: state, latency sparkline, address with Open and Copy, and On/Off. State comes from the stream. */
-export function RemoteTunnelPanel({ node, tunnel, hostRunning, notify, onChanged }: { node: NodeSummary; tunnel: TunnelView | undefined; hostRunning: boolean; notify: Notify; onChanged: () => void }) {
+export function RemoteTunnelPanel({ node, stale, tunnel, hostRunning, notify, onChanged }: { node: NodeSummary; stale?: boolean; tunnel: TunnelView | undefined; hostRunning: boolean; notify: Notify; onChanged: () => void }) {
   const [busy, setBusy] = useState(false);
   const remote = node.remote;
   const connected = tunnel?.state === "connected";
@@ -37,7 +38,7 @@ export function RemoteTunnelPanel({ node, tunnel, hostRunning, notify, onChanged
   const label = tunnel?.label !== undefined ? tunnel.label : remote?.localhostNames ? remote.label : null;
   const address = tunnelAddress(node.name, label, localPort, connected, useNameProbe(label, localPort, connected));
   const state = tunnel?.state ?? (remote?.tunnelOn ? "connecting" : "stopped");
-  const badge = tunnelBadge({ state }, hostRunning);
+  const badge = stale && !tunnel ? { tone: "neutral" as const, text: notChecked() } : tunnelBadge({ state }, hostRunning);
   const running = state !== "stopped";
   const t = REMOTES_SAY();
   const change = async (on: boolean) => {
@@ -55,7 +56,7 @@ export function RemoteTunnelPanel({ node, tunnel, hostRunning, notify, onChanged
   if (!remote) {
     return (
       <div className="flex flex-wrap items-center gap-2 text-sm"><span className="text-muted-foreground">{t.noTunnel}</span>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void change(true)}>{t.turnOn}</Button></div>
+        <Button size="sm" variant="outline" disabled={busy || stale} onClick={() => void change(true)}>{t.turnOn}</Button></div>
     );
   }
   const open = withHome(address.url, typeof location === "undefined" ? "" : location.port);
@@ -75,7 +76,7 @@ export function RemoteTunnelPanel({ node, tunnel, hostRunning, notify, onChanged
           <a href={open} target="_blank" rel="noopener noreferrer" className={buttonVariants({ size: "sm", variant: "outline" })}>{t.openDashboard}</a>
           <CopyButton text={address.url} label={t.copy(address.host)} />
         </>}
-        <Button size="sm" variant="outline" disabled={busy || !hostRunning} aria-pressed={running} onClick={() => void change(!running)}>{running ? t.tunnelOff : t.tunnelOn}</Button>
+        <Button size="sm" variant="outline" disabled={busy || stale || !hostRunning} aria-pressed={running} onClick={() => void change(!running)}>{running ? t.tunnelOff : t.tunnelOn}</Button>
       </div>
       {connected && address.note && <p className="text-xs text-muted-foreground">{address.note}</p>}
       {line && <p className="break-words text-sm text-muted-foreground">{line}{tunnel?.nextRetryAt != null && tunnel.state !== "connected" ? ` (${retryAtText(tunnel.nextRetryAt)})` : ""}</p>}

@@ -62,7 +62,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
 }
 
 /** Reports of one remote: unread first, 20 one-line rows grouped by day then Show more, filters by kind and unread, Mark all read. The text is the remote's own: markdown without links, never HTML. */
-export function RemoteReports({ name, unread, now, notify, onChanged }: { name: string; unread: number; now: number; notify: Notify; onChanged: () => void }) {
+export function RemoteReports({ name, stale = false, unread, now, notify, onChanged }: { name: string; stale?: boolean; unread: number; now: number; notify: Notify; onChanged: () => void }) {
   const [kind, setKind] = useState<string | undefined>();
   const [unreadOnly, setUnreadOnly] = useState(false);
   const [data, setData] = useState<NodeReports | null>(null);
@@ -118,7 +118,7 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
           options={[{ value: ALL_KINDS, label: t.all }, ...kinds.map(([k, n]) => ({ value: k, label: k, count: n }))]} />}
         <label className="ml-1 flex min-h-6 items-center gap-1.5 text-xs max-sm:min-h-11"><input type="checkbox" checked={unreadOnly} onChange={(e) => setUnreadOnly(e.target.checked)} />{t.unreadOnly}</label>
         <span className="ml-auto flex items-center gap-1">
-          <Button size="xs" variant="outline" disabled={busy || (filtered ? markIds.length === 0 : !data?.unread)} onClick={() => void ack(filtered ? { ids: markIds } : { all: true })}>{markLabel}</Button>
+          <Button size="xs" variant="outline" disabled={busy || stale || (filtered ? markIds.length === 0 : !data?.unread)} onClick={() => void ack(filtered ? { ids: markIds } : { all: true })}>{markLabel}</Button>
           <FieldHint text={t.help.markDone} label={markLabel} />
         </span>
       </div>
@@ -128,7 +128,7 @@ export function RemoteReports({ name, unread, now, notify, onChanged }: { name: 
       {!data && !problem && <p role="status" className="text-sm text-muted-foreground">{t.loadingReports}</p>}
       <ul className="flex flex-col gap-1">
         <PaginatedList items={groups} pageSize={REPORTS_PAGE} noun={t.reportsNoun} inList hasMore={data?.next != null} more={() => data?.next != null && void load(data.next)}
-          render={(g) => <ReportRow key={g.head.id} g={g} now={now} busy={busy} onAck={(ids) => void ack({ ids })} />} />
+          render={(g) => <ReportRow key={g.head.id} g={g} now={now} busy={busy || stale} onAck={(ids) => void ack({ ids })} />} />
       </ul>
     </section>
   );
