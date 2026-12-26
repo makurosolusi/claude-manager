@@ -12,7 +12,8 @@ import { NAV_ICON } from "@/lib/icon.map.ts";
 import { fetchNodes, type NodeSummary } from "@/lib/nodes.client.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
 import { isLocalOnly, useDashboardPlace } from "@/lib/remote.only.ts";
-import { useRemotesStream } from "@/lib/remotes.client.ts";
+import { useRemotesStream, useSshHosts } from "@/lib/remotes.client.ts";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { remotesLine, summarize, visibleRemotes, type RemoteFilter } from "@/lib/remotes.view.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
 
@@ -60,6 +61,8 @@ function RemotesBoard({ dataVersion }: { dataVersion: number }) {
   const summary = useMemo(() => summarize(nodes ?? []), [nodes]);
   const attention = useMemo(() => (nodes ? visibleRemotes(nodes, tunnels, "", "attention").length : 0), [nodes, tunnels]);
   const t = REMOTES_SAY();
+  const write = useWriteMode();
+  const hosts = useSshHosts(write === true && (adding || nodes?.length === 0), dataVersion);
 
   if (error && isLocalOnly(error)) return <div className="flex flex-col gap-4">{header()}<RemoteOnly /></div>;
   return (
@@ -68,10 +71,10 @@ function RemotesBoard({ dataVersion }: { dataVersion: number }) {
       {nodes && <RemotesSummaryStrip summary={summary} />}
       {/* With no remotes there is nothing to search or filter, and the empty page has the one add button. */}
       {nodes?.length !== 0 && <RemotesFilterBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} onAdd={() => setAdding(true)} shown={shown.length} total={nodes?.length ?? 0} online={summary.online} attention={attention} />}
-      {adding && <RemoteAddWizard notify={notify} onAdded={() => void load()} onClose={() => setAdding(false)} />}
+      {adding && <RemoteAddWizard hosts={hosts} notify={notify} onAdded={() => void load()} onClose={() => setAdding(false)} />}
       {error && !nodes ? <p role="alert" className="text-sm text-tone-danger-fg">{COULDNT()(t.loadWhat, error.message)}</p>
         : !nodes ? <div role="status" aria-label={t.loading} className="flex flex-col gap-2">{Array.from({ length: SKELETONS }, (_, i) => <RemoteSkeleton key={i} />)}</div>
-        : nodes.length === 0 ? (adding ? null : <RemotesEmpty onAdd={() => setAdding(true)} />)
+        : nodes.length === 0 ? (adding ? null : <RemotesEmpty hasHosts={hosts.length > 0} onAdd={() => setAdding(true)} />)
         : shown.length === 0 ? <p className="py-6 text-center text-sm text-muted-foreground">{t.noMatch}</p>
         : <ul className="flex flex-col gap-2">{shown.map((n) => <RemoteCard key={n.name} node={n} tunnel={tunnels.get(n.name)} hostRunning={hostRunning} forwards={forwards ? (forwards.get(n.name) ?? []) : null} notify={notify} onChanged={() => void load()} />)}</ul>}
       {toasts}

@@ -229,6 +229,15 @@ describe("reports, wizard, summary and the rest", () => {
     expect(renderToStaticMarkup(<RemotesEmpty onAdd={notify} />).match(/<li>/g)).toHaveLength(3);
     expect(renderToStaticMarkup(<RemoteSkeleton />)).toContain('aria-hidden="true"');
   });
+  test("with hosts to pick, the steps fold behind What it needs and the wizard offers each name", () => {
+    expect(renderToStaticMarkup(<RemotesEmpty onAdd={notify} />)).not.toContain("<details");
+    const empty = renderToStaticMarkup(<RemotesEmpty hasHosts onAdd={notify} />);
+    expect(empty).toContain("What it needs");
+    expect(empty).toContain("<details");
+    const wizard = renderToStaticMarkup(<RemoteAddWizard hosts={["build-box", "web-1"]} notify={notify} onAdded={notify} onClose={notify} />);
+    expect(wizard.match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(wizard).toContain("web-1");
+  });
   test("the latency sparkline names its median and misses; withHome adds the laptop port", () => {
     expect(renderToStaticMarkup(<LatencySpark history={[10, null, 30]} />)).toContain("median 30 ms, 1 missed");
     expect(renderToStaticMarkup(<LatencySpark history={[]} />)).toBe("");
