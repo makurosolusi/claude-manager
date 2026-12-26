@@ -90,7 +90,7 @@ describe("plain words", () => {
   });
   test("the trail shows the manager's name, other pages keep theirs", () => {
     expect(withName(crumbs(`/managers/${ID}`), "Payments").map((c) => c.label)).toEqual(["Managers", "Payments"]);
-    expect(withName(crumbs(`/managers/${ID}`), null).at(-1)!.label).toBe(ID);
+    expect(withName(crumbs(`/managers/${ID}`), null).at(-1)!.label).toBe("Manager");
     expect(managerIdOf(`/managers/${ID}`)).toBe(ID);
     expect([managerIdOf("/managers/budget"), managerIdOf("/managers/needs-you"), managerIdOf("/agents/coder")]).toEqual([null, null, null]);
   });

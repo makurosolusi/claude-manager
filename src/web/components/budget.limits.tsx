@@ -46,7 +46,9 @@ export function BudgetLimits({ budget, managers, readOnly, busy, saved, onSave }
   const [draft, setDraft] = useState<LimitsDraft>(() => draftOf(budget));
   const [error, setError] = useState<string | null>(null);
   const t = SAY();
-  const rows: LimitRow[] = [...managers, ...Object.keys(budget.perManager).filter((id) => !managers.some((m) => m.id === id)).map((id) => ({ id, label: t.gone }))];
+  const closed = Object.keys(budget.perManager).filter((id) => !managers.some((m) => m.id === id));
+  // Closed chats have no name left: numbered when several so they read apart, the id in the row's tooltip.
+  const rows: (LimitRow & { title?: string })[] = [...managers, ...closed.map((id, i) => ({ id, title: id, label: closed.length > 1 ? `${t.gone} ${i + 1}` : t.gone }))];
   const off = readOnly || busy;
   const edit = (id: string, key: "dailyUsd" | "weeklyUsd", v: string) =>
     setDraft((d) => ({ ...d, perManager: { ...d.perManager, [id]: { dailyUsd: "", weeklyUsd: "", ...d.perManager[id], [key]: v } } }));
@@ -74,7 +76,7 @@ export function BudgetLimits({ budget, managers, readOnly, busy, saved, onSave }
                 const name = r.detail ? `${r.label} (${r.detail})` : r.label;
                 return (
                   <tr key={r.id} className="border-t">
-                    <th scope="row" className="py-1.5 pr-2 text-left font-normal break-words">
+                    <th scope="row" title={r.title} className="py-1.5 pr-2 text-left font-normal break-words">
                       {r.label}
                       {r.detail && <span className="block text-xs text-muted-foreground">{r.detail}</span>}
                     </th>

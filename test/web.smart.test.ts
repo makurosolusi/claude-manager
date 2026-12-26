@@ -177,7 +177,14 @@ describe("budget page", () => {
   test("limits form lists a manager that only exists in the config", () => {
     const s = smartDefaults();
     s.budget.perManager = { ghost: { dailyUsd: 2 } };
-    expect(html(createElement(BudgetLimits, { budget: s.budget, managers: [], readOnly: false, busy: false, onSave: async () => true }))).toContain("ghost");
+    const form = () => html(createElement(BudgetLimits, { budget: s.budget, managers: [], readOnly: false, busy: false, onSave: async () => true }));
+    expect(form()).toContain('title="ghost"');
+    expect(form()).toContain('aria-label="Closed chat daily limit"');
+    s.budget.perManager.phantom = { weeklyUsd: 3 };
+    const two = form();
+    expect(two).toContain('aria-label="Closed chat 1 daily limit"');
+    expect(two).toContain('aria-label="Closed chat 2 weekly limit"');
+    expect(two).toContain('title="phantom"');
   });
 });
 
