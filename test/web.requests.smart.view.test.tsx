@@ -7,7 +7,7 @@ import type { RequestRow, RequestState } from "../src/tasks/requests.types.ts";
 import { acceptAll, type Notice } from "../src/web/components/requests.actions.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { dayOf, patchRequests, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
+import { dayOf, patchRequests, requestsState, resetRequests, searchKey, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 import { SMART_PAGE_ROWS } from "../src/web/components/requests.smart.list.tsx";
 import { REQUEST_WORDS, sentenceText } from "../src/web/lib/requests.words.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
@@ -27,10 +27,13 @@ const all = () => [
   row(1, "done"), row(2, "next"), row(3, "checking", { status: "review" }), row(4, "working"),
   row(5, "next", { movedAt: NOW - 4 * DAY }), row(6, "waiting"), row(7, "kept"),
 ];
+/** Three asked after all the others: they are the Newest, so the rest stand in their sections. */
+const justAsked = () => [8, 9, 0].map((n) => row(n, "working", { askedAt: NOW - n }));
+const NEWEST = ["Newest · 3", "item-0", "item-8", "item-9"];
 const props = { project: "/p", hidePaths: true, readOnly: false, onAsk: () => {} };
 const view = () => renderToStaticMarkup(createElement(RequestsView, props));
 /** Section headings and row names, in the order they stand. */
-const outline = (s: string) => s.match(/(?:Needs you|Left lying|Working now|Ready to check|Up next|Put off|Finished · Today) · \d+|item-\d/g) ?? []; // one digit: the still-time follows the name
+const outline = (s: string) => s.match(/(?:Newest|Needs you|Left lying|Working now|Ready to check|Up next|Put off|Finished · Today) · \d+|item-\d/g) ?? []; // one digit: the still-time follows the name
 /** Text of the list only: the head repeats the section names. */
 const list = (html: string) => html.slice(html.indexOf("<ul")).replace(/<[^>]*>/g, "");
 const order = (html: string) => [...new Set(outline(list(html)))];
@@ -61,10 +64,10 @@ function mount(scroll?: boolean) {
 
 describe("the smart order", () => {
   test("is the default: sections in order with counts, Put off folded, Finished under its day", () => {
-    load(all());
+    load([...all(), ...justAsked()]);
     const html = view();
     expect(order(html)).toEqual([
-      "Needs you · 1", "item-6", "Left lying · 1", "item-5", "Working now · 1", "item-4", "Ready to check · 1", "item-3",
+      ...NEWEST, "Needs you · 1", "item-6", "Left lying · 1", "item-5", "Working now · 1", "item-4", "Ready to check · 1", "item-3",
       "Up next · 1", "item-2", "Put off · 1", "Finished · Today · 1", "item-1",
     ]);
     expect(html).toContain(">No movement for 4 days</span>");
@@ -78,17 +81,17 @@ describe("the smart order", () => {
   test("the card pages five rows and repeats the heading; Finished waits for its turn", () => {
     load([...Array.from({ length: 7 }, (_, i) => row(i + 1, "working", { movedAt: NOW - i })), row(8, "done")]);
     const box = mount(true);
-    expect(box.textContent).toContain("Working now · 7");
+    expect(box.textContent).toContain("Working now · 4");
     expect(box.textContent).not.toContain("Finished · Today");
     flushSync(() => press(box, "Next page"));
-    expect(box.textContent).toContain("Working now · 7");
+    expect(box.textContent).toContain("Working now · 4");
     expect(box.textContent).toContain("item-6");
     expect(box.textContent).toContain("Finished · Today · 1");
   });
   test("a host without movedAt shows no still-time and orders by the last write", () => {
-    load([row(1, "next", { movedAt: undefined, updatedAt: NOW - 2 * DAY }), row(2, "working", { movedAt: undefined })]);
+    load([row(1, "next", { movedAt: undefined, updatedAt: NOW - 2 * DAY }), row(2, "working", { movedAt: undefined }), ...justAsked().map((r) => ({ ...r, movedAt: undefined }))]);
     const html = view();
-    expect(order(html)).toEqual(["Left lying · 1", "item-1", "Working now · 1", "item-2"]);
+    expect(order(html)).toEqual([...NEWEST, "Left lying · 1", "item-1", "Working now · 1", "item-2"]);
     expect(html).not.toContain("No movement for");
   });
   test("the switch goes to By date and back, for every place that shows the list", () => {
@@ -114,6 +117,59 @@ describe("the smart order", () => {
     load(all());
     patchRequests("/p", { filter: "held" });
     expect(order(view())).toEqual(["Put off · 1", "item-7"]);
+  });
+});
+
+describe("what he asked last (T-1766)", () => {
+  const HOUR = 3_600_000;
+  const waiting = (n: number) => row(n, "waiting");
+  const lying = (n: number) => row(n, "next", { movedAt: NOW - 4 * DAY });
+  const asked = (n: number, ago: number, state: RequestState = "working") => row(n, state, { askedAt: NOW - ago });
+  const pile = () => [waiting(1), waiting(2), lying(3), lying(4), lying(5), asked(6, 3 * HOUR), asked(7, 2 * HOUR), asked(8, HOUR)];
+
+  test("stands on the card's first page, newest first, above what needs him", () => {
+    load(pile());
+    const text = mount(true).textContent!;
+    expect(text).toMatch(/Newest · 3.*item-8.*item-7.*item-6.*Needs you · 2.*item-1/);
+    expect(text.match(/item-8/g)!.length).toBe(text.match(/item-1/g)!.length); // once, not again under its own section
+    expect(text).not.toContain("Working now · ");
+  });
+
+  test("a later message lifts an old request, even a finished one, and says so", () => {
+    load([...pile(), row(9, "done", { askedAt: NOW - 9 * DAY, saidAt: NOW - 60_000 })]);
+    const html = view();
+    expect(list(html)).toMatch(/Newest · 3.*item-9.*You added to it .* · asked .*item-8.*item-7.*Needs you · 2/);
+    expect(list(html)).not.toContain("Finished");
+  });
+
+  test("a pressed filter and a search show no Newest; the chips keep the full counts", () => {
+    load(pile());
+    expect(view()).toMatch(/Working <span[^>]*>3</);
+    patchRequests("/p", { filter: "running" });
+    expect(list(view())).toMatch(/^(?!.*Newest).*Working now · 3/);
+    takePage(searchKey("/p", "item"), { days: [{ day: today, rows: pile(), talks: [] }], next: null, matched: 8 }, today);
+    const found = renderToStaticMarkup(createElement(RequestsView, { ...props, search: { q: "item", field: null, button: null, clear: () => {}, close: () => {} } }));
+    expect(list(found)).not.toContain("Newest");
+  });
+
+  test("while he points at the list a new request waits behind a button that brings it in on page 1", () => {
+    load(pile());
+    const box = mount(true);
+    const proto = Object.getPrototypeOf(box) as { querySelector: () => unknown; matches?: () => boolean };
+    const query = proto.querySelector;
+    const media = globalThis.matchMedia;
+    proto.querySelector = () => ({});
+    proto.matches = () => false;
+    globalThis.matchMedia = (() => ({ matches: false })) as unknown as typeof matchMedia;
+    try {
+      flushSync(() => press(box, "Next page"));
+      flushSync(() => load([...pile(), asked(9, 0)]));
+      expect(box.textContent).toContain("1 new request");
+      expect(box.textContent).not.toContain("item-9");
+      flushSync(() => press(box, "1 new request"));
+      expect(box.textContent).toMatch(/Newest · 3.*item-9.*item-8.*item-7/);
+      expect(box.textContent).not.toContain("1 new request");
+    } finally { proto.querySelector = query; delete proto.matches; globalThis.matchMedia = media; }
   });
 });
 

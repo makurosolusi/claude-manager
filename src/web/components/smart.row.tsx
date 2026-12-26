@@ -7,7 +7,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 
 /** A moment: what the row shows and the full date behind it. */
-export interface SmartTime { at: number; text: string; full: string }
+export interface SmartTime { at: number; text: string; full: string; /** A long text takes a second line instead of running out of the row. */ wraps?: boolean }
 
 interface SmartRowProps {
   name: string;
@@ -71,7 +71,7 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, 
         </span>
       )}
       {asked && (
-        <span className={cn("col-start-2 col-end-4 min-w-0 text-xs whitespace-nowrap text-muted-foreground @[54rem]:col-start-4 @[54rem]:col-end-5 @[54rem]:row-start-1", clear)}>
+        <span className={cn("col-start-2 col-end-4 min-w-0 text-xs text-muted-foreground @[54rem]:col-start-4 @[54rem]:col-end-5 @[54rem]:row-start-1", asked.wraps ? "break-words" : "whitespace-nowrap", clear)}>
           <Stamp at={asked.at} full={asked.full}>{asked.text}</Stamp>
         </span>
       )}

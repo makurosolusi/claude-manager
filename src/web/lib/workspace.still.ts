@@ -17,14 +17,15 @@ const same = (a: readonly string[], b: readonly string[]) => a.length === b.leng
 /** A tap leaves `:hover` behind on a touch screen, a click leaves a focus nobody sees: only a real pointer and a visible focus hold. */
 const isHere = (el: Element | null | undefined): boolean => !!el && ((matchMedia("(hover: hover)").matches && el.matches(":hover")) || !!el.querySelector(":focus-visible"));
 
-/** `wanted`, held as it was while the owner is at `place()`. */
-export function useStill(wanted: readonly string[], place: () => Element | null | undefined): readonly string[] {
+/** `wanted`, held as it was while the owner is at `place()`. A new `turn` is his own ask for it, so it comes in at once. */
+export function useStill(wanted: readonly string[], place: () => Element | null | undefined, turn = 0): readonly string[] {
   const shown = useRef(wanted);
+  const taken = useRef(turn);
   const [, look] = useState(0);
   const changed = !same(shown.current, wanted);
-  const held = changed && isHere(place());
+  const held = changed && taken.current === turn && isHere(place());
   const keys = stillKeys(shown.current, wanted, held);
-  useEffect(() => { shown.current = keys; });
+  useEffect(() => { shown.current = keys; taken.current = turn; });
   useEffect(() => {
     const el = held ? place() : null;
     if (!el) return;

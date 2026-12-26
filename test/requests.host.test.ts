@@ -74,6 +74,18 @@ describe("tasks.requests", () => {
     expect(new Set(all).size).toBe(72);
   });
 
+  test("page one still sends an old request he just added to, closed since", async () => {
+    const s = setup();
+    const old = s.ask("add the export button", NOW - 40 * DAY);
+    for (let day = 0; day < 4; day++) for (let i = 0; i < 9; i++) s.ask(`request ${day} number ${i}`, NOW - day * DAY - i * 60_000);
+    const later = s.say("and a csv export too", NOW + 1000);
+    fileRows({ db: s.db, now: () => NOW + 1000 }, { ids: [later], action: "merge", task: old.id, by: "manager:test" });
+    s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [old.id]);
+    const first = await s.page();
+    expect(keys(first)).not.toContain(`T:${old.id}`);
+    expect(first.openEarlier!.find((r) => r.id === old.id)).toMatchObject({ state: "done", askedAt: NOW - 40 * DAY, saidAt: NOW + 1000 });
+  });
+
   test("a removed chat is shown, another project is not, and unfiled words and questions are there", async () => {
     const s = setup();
     const gone = s.ask("add the export button", NOW - 1000, GONE);
