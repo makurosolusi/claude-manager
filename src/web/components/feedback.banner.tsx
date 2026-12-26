@@ -17,7 +17,7 @@ export function FeedbackBannerBar({ view }: { view: Pick<FeedbackView, "queue"> 
   const b = bannerOf(view);
   if (!b) return null;
   return (
-    <div role="status" className={`flex flex-col gap-3 rounded-md border px-3 py-2.5 text-sm sm:flex-row sm:items-center ${TONE_CLASSES.warning.badge}`}>
+    <div role="status" className={`flex flex-col gap-3 rounded-md px-3 py-2.5 text-sm sm:flex-row sm:items-center ${TONE_CLASSES.warning.badge}`}>
       <MessageSquareWarning aria-hidden className="hidden size-4 shrink-0 sm:block" />
       <div className="min-w-0 flex-1">
         <p>{b.text}</p>

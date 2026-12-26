@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Check, Lock, ShieldBan, SquareTerminal } from "lucide-react";
+import { Check, Lock, Shield, ShieldBan, SquareTerminal } from "lucide-react";
+import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { Approval } from "../../host/approvals.ts";
 import { words } from "../../lang/lang.ts";
 import { GONE_BY } from "@/components/manager.session.model.tsx";
@@ -23,6 +24,7 @@ export const GONE_TEXT = "approval-gone";
 
 const SAY = words(
   {
+    request: "Approval request",
     checking: "Checking if this still needs you…", gone:"No longer waiting (answered elsewhere or expired)", readOnly: "Read-only: answer from the terminal with",
     answeredFrom: (allowed: boolean, who: string) => `${allowed ? "Allowed" : "Denied"} from ${who}`,
     verdict: (allowed: boolean) => (allowed ? "Allowed" : "Denied"),
@@ -32,6 +34,7 @@ const SAY = words(
     changed: "Not allowed: the project or file changed while this waited, so nothing ran", expired: "Not allowed: this request had already expired, so nothing ran",
   },
   {
+    request: "Permintaan persetujuan",
     checking: "Memeriksa apakah masih menunggu Anda…", gone: "Sudah tidak menunggu (dijawab di tempat lain atau kedaluwarsa)", readOnly: "Hanya baca: jawab dari terminal dengan",
     answeredFrom: (allowed, who) => `${allowed ? "Diizinkan" : "Ditolak"} dari ${who}`,
     verdict: (allowed) => (allowed ? "Diizinkan" : "Ditolak"),
@@ -101,6 +104,16 @@ export function PlanLink({ planId }: { planId: string }) {
 export const NEEDS_YOU_BG = "bg-tone-warning-bg dark:bg-tone-warning-bg/50";
 /** A badge or mark on that surface: the amber fill would vanish, so one neutral step darker. */
 export const ON_AMBER = "bg-foreground/[0.08]";
+
+/** The head of an approval card, the same wherever it shows: a shield and what kind of answer is asked. */
+export function ApprovalMark({ label }: { label?: string }) {
+  return (
+    <>
+      <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${ON_AMBER} ${TONE_CLASSES.warning.text}`}><Shield className="size-4" /></span>
+      <ToneBadge tone="warning" className={ON_AMBER}>{label ?? SAY().request}</ToneBadge>
+    </>
+  );
+}
 
 /** A prompt waiting in a terminal manager's TUI: answered only there, so the card opens the terminal instead of Allow/Deny. */
 export function TerminalWaitCard({ approval, compact }: { approval: Approval; compact: boolean }) {

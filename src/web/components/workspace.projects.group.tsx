@@ -88,7 +88,7 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
           style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, GROUP_HEAD_HOVER, "rounded-lg font-semibold", open && "rounded-b-none", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
           {drag?.draggable && g.group && !renaming && <DragHandle />}
           <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
-          {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}
+          {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full bg-muted-foreground/40" />}
           {renaming && g.group ? <GroupNameField name={name} label={t.name} onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
           <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
           <span className="flex-1" />

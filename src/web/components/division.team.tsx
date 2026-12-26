@@ -67,14 +67,14 @@ export function DivisionTeam({ division: d, data, editable, busy, onWrite }: Pro
         {addButton}
       </div>
       {selected.size > 0 && (
-        <div role="region" aria-label={say.selection}className="flex flex-wrap items-center gap-2 rounded-md border bg-muted/50 px-3 py-1.5 text-sm">
+        <div role="region" aria-label={say.selection}className="flex flex-wrap items-center gap-2 rounded-md bg-foreground/[0.05] px-3 py-1.5 text-sm">
           <span className="font-medium tabular-nums">{say.selected(selected.size)}</span>
           <Button size="sm" variant="outline" className="text-tone-danger-fg max-sm:min-h-11" disabled={busy} onClick={() => ask?.([...selected])}>{say.removeAgents(selected.size)}</Button>
           <Button size="sm" variant="ghost" className="max-sm:min-h-11" onClick={() => setPicked(new Set())}><X aria-hidden />{say.clear}</Button>
         </div>
       )}
       {all.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground">
+        <div className="flex flex-col items-center gap-3 rounded-lg bg-foreground/[0.04] p-8 text-center text-sm text-muted-foreground">
           <AgentAvatar role="main" size={64} decorative />
           <p><span className="block font-medium text-foreground">{say.noAgents}</span>{editable ? say.noAgentsLine : ""}</p>
           {addButton}
@@ -93,7 +93,7 @@ export function DivisionTeam({ division: d, data, editable, busy, onWrite }: Pro
           ))}
         </ul>
       ) : (
-        <div className="rounded-lg border bg-card [--table-bg:var(--card)]">
+        <div className="rounded-lg bg-card [--table-bg:var(--card)]">
           <DataTable
             label={say.teamList(d.name)} rows={rows} rowKey={(m) => m.name} rowHref={(m) => agentHref(m.name)}
             columns={memberColumns(editable ? { selected, onSelect: toggle, allSelected: allShown, onSelectAll: toggleAll, onRemove: (n) => ask!([n]) } : {})}
@@ -122,7 +122,7 @@ function AddAgents({ division: d, data, busy, onWrite, onDone }: { division: Div
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void add(); }}>
       <DivisionAssignPicker pool={data.pool} selected={picked} hidden={new Set([d.manager, ...d.roster])} count={d.roster.length + picked.size} limits={data.limits} labels={d.labels} onToggle={toggle} />
-      <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 border-t bg-card px-5 py-3">
+      <div className="sticky bottom-0 -mx-5 -mb-5 flex justify-end gap-2 bg-card px-5 py-3">
         <Button type="button" variant="outline" onClick={onDone}>{say.cancel}</Button>
         <Button type="submit" disabled={busy || picked.size === 0}>{picked.size ? say.addCount(picked.size) : say.addAgents}</Button>
       </div>

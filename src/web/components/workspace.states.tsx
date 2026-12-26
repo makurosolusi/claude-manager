@@ -52,7 +52,7 @@ export function ConnectingSkeleton() {
 /** A full-width strip above the composer: tone, icon, text and one optional action. */
 export function Strip({ tone, icon: Icon, children, action, role = "status" }: { tone: "warning" | "danger" | "info"; icon: typeof TriangleAlert; children: ReactNode; action?: ReactNode; role?: "status" | "alert" }) {
   return (
-    <div role={role} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl border px-3 py-2 text-sm", TONE_CLASSES[tone].badge)}>
+    <div role={role} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-xl px-3 py-2 text-sm", TONE_CLASSES[tone].badge)}>
       <Icon aria-hidden className="size-4 shrink-0" />
       <span className="min-w-0 flex-[1_1_12rem] [overflow-wrap:anywhere]">{children}</span>
       {action}

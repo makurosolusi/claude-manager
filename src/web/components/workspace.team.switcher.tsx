@@ -33,8 +33,8 @@ export function TeamSwitcher({ cards, value, onPick }: { cards: Hero[]; value: A
           const on = c.key === value;
           return (
             <label key={c.key} onClick={(e) => { if (e.detail > 0) closeMenu(e, () => {}); }} className={cn(
-              "relative flex cursor-pointer items-start gap-3 rounded-xl border bg-card p-3 text-left hover:border-ring/60 hover:bg-accent/40 has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring motion-safe:transition-colors",
-              on && "border-primary bg-primary/5",
+              "relative flex cursor-pointer items-start gap-3 rounded-xl bg-foreground/[0.04] p-3 text-left hover:bg-accent/40 has-focus-visible:outline-2 has-focus-visible:outline-solid has-focus-visible:outline-ring motion-safe:transition-colors",
+              on && "bg-primary/10",
             )}>
               <input type="radio" name="workspace-team" value={c.key} checked={on} onChange={() => onPick(c.key)} className="sr-only" />
               <TeamFace hero={c} size={40} />
