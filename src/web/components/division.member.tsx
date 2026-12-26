@@ -31,7 +31,7 @@ export function MemberNow({ m, live }: { m: Member; live?: LiveBot }) {
   return m.on ? null : <MemberState on={false} />;
 }
 
-const TeamLabel = ({ label }: { label: string | null }) => (label ? <span className={cn("rounded-sm border px-1 text-xs", teamChip(label))}>{DIV_SAY().teamTag(label)}</span> : null);
+const TeamLabel = ({ label }: { label: string | null }) => (label ? <span className={cn("rounded-sm px-1 text-xs", teamChip(label))}>{DIV_SAY().teamTag(label)}</span> : null);
 
 /** Per-member actions: open the agent and, when editable, remove it (asks first). */
 export const memberMenu = (m: Member, onRemove?: () => void): MenuItem[] => [
@@ -52,7 +52,7 @@ interface CardProps {
 /** One member as a card: big bot face, name and nickname, tagline, model chip and state; the whole card opens the agent's page. */
 export function MemberCard({ m, live, selected, onSelect, onRemove }: CardProps) {
   return (
-    <article aria-label={m.name} data-off={m.on ? undefined : ""} className={cn("relative flex min-w-0 flex-col items-center gap-2 rounded-lg border bg-card p-4 pt-5 text-center hover:bg-surface-hover has-[:checked]:border-foreground", !m.on && "opacity-80")}>
+    <article aria-label={m.name} data-off={m.on ? undefined : ""} className={cn("relative flex min-w-0 flex-col items-center gap-2 rounded-lg bg-card p-4 pt-5 text-center hover:bg-surface-hover has-[:checked]:bg-accent", !m.on && "opacity-80")}>
       {onSelect && (
         <TapBox className="absolute top-3 left-3 z-10 max-sm:top-1 max-sm:left-1"><input type="checkbox" aria-label={DIV_SAY().select(m.name)} checked={!!selected}onChange={onSelect} className={CHECK} /></TapBox>
       )}

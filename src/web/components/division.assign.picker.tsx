@@ -44,12 +44,12 @@ export function DivisionAssignPicker({ pool, selected, hidden, count, limits, la
         </ul>
       )}
       <SearchField value={q} onChange={setQ} label={say.searchAgents} placeholder={say.searchAgents} />
-      <ul className="flex max-h-80 flex-col overflow-y-auto rounded-md border">
+      <ul className="flex max-h-80 flex-col overflow-y-auto rounded-md bg-foreground/[0.04]">
         {shown.map((p) => {
           const on = selected.has(p.name);
           const job = jobOf(p);
           return (
-            <li key={p.name} className="border-b last:border-b-0">
+            <li key={p.name}>
               <label className={cn("flex min-h-11 items-center gap-3 px-3 py-1.5", full && !on ? "cursor-not-allowed opacity-60" : "cursor-pointer hover:bg-surface-hover")}>
                 <input type="checkbox" className="size-4 shrink-0" checked={on} disabled={full && !on} onChange={() => onToggle(p.name)} />
                 <span className="shrink-0 rounded-full bg-muted p-0.5"><AgentAvatar role={p.name} size={24} decorative /></span>
@@ -58,7 +58,7 @@ export function DivisionAssignPicker({ pool, selected, hidden, count, limits, la
                     {p.name}
                     {p.kind === "builtin" && <span className="text-xs text-muted-foreground">Claude Code</span>}
                     {p.disabled && <span className="text-xs text-muted-foreground">{say.turnedOff}</span>}
-                    {labels[p.name] && <span className={cn("rounded-sm border px-1 text-xs", teamChip(labels[p.name]!))}>{say.teamTag(labels[p.name]!)}</span>}
+                    {labels[p.name] && <span className={cn("rounded-sm px-1 text-xs", teamChip(labels[p.name]!))}>{say.teamTag(labels[p.name]!)}</span>}
                   </span>
                   {job && <span title={job} className="truncate text-xs text-muted-foreground">{job}</span>}
                 </span>

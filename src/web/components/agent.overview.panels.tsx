@@ -67,7 +67,7 @@ export function AgentDivisionsPanel({ agent, divisions, error, write, ops }: Div
         : !mine.length ? <p className="text-sm text-muted-foreground">{t.none}</p>
         : <ul aria-label={t.of(agent.name)} className="flex flex-wrap gap-2">
             {mine.map((d) => (
-              <li key={d.id} className="inline-flex h-8 items-center rounded-full border text-sm max-sm:h-[2.875rem]">
+              <li key={d.id} className="inline-flex h-8 items-center rounded-full bg-foreground/[0.04] text-sm max-sm:h-[2.875rem]">
                 <a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className="flex h-full items-center rounded-l-full px-3 hover:bg-surface-hover">{d.name}</a>
                 {write && <button type="button" aria-label={t.removeFrom(agent.name, d.name)} className="flex h-full items-center rounded-r-full px-2 text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:min-w-11 max-sm:justify-center"
                   onClick={() => ops.applyRoster([{ id: d.id, assign: [], unassign: [agent.name] }], list)}><X aria-hidden className="size-3.5" /></button>}

@@ -90,7 +90,7 @@ export function ToolFields({ state, set, knownTools, error, mcpError, onTouch, s
             {state.mcp.length > 0 && (
               <ul className="flex flex-wrap gap-1.5">
                 {state.mcp.map((m) => (
-                  <li key={m} className={cn("inline-flex items-center gap-1 rounded-sm border py-0.5 pr-0.5 pl-1.5 font-mono text-xs", !MCP_RE.test(m) && "border-destructive")}>
+                  <li key={m} className={cn("inline-flex items-center gap-1 rounded-sm bg-foreground/[0.06] py-0.5 pr-0.5 pl-1.5 font-mono text-xs", !MCP_RE.test(m) && "bg-tone-danger-bg text-tone-danger-fg")}>
                     {m}
                     <button type="button" aria-label={say.remove(m)} onClick={() => set({ mcp: state.mcp.filter((x) => x !== m) })} className={cn("rounded-sm p-0.5 hover:bg-accent", FOCUS)}><X aria-hidden className="size-3" /></button>
                   </li>

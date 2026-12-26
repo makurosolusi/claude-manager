@@ -69,7 +69,7 @@ export function ModelFields({ state, set, tiers, isPreset, error, onTouch, mark 
           <datalist id={`${id}-models`}>{[...new Set([...ALIASES, ...Object.values(tiers)])].map((m) => <option key={m} value={m} />)}</datalist>
         </div>
       )}
-      <div className="flex min-w-0 items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
+      <div className="flex min-w-0 items-center gap-2 pt-3 text-xs text-muted-foreground">
         <span>{say.runsOn}</span>
         {state.modelMode === "default" ? <span className="font-mono">{say.presetDefault}</span> : <ModelChain row={previewChain(state, tiers)} tiers={tiers} />}
       </div>
