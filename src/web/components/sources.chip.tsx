@@ -1,7 +1,5 @@
-import { useState, type MouseEvent, type ReactNode } from "react";
-import { LinkMenu } from "@/components/chat.link.tsx";
+import type { ReactNode } from "react";
 import { Popover } from "@/components/ui/popover.tsx";
-import { goesDirect } from "@/lib/chat.links.open.ts";
 import { hostOf, type LinkCard, type Source } from "@/lib/markdown.sources.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -10,14 +8,8 @@ const SAY = words(
   { sources: "Sumber", named: (n, sites) => `${n} sumber: ${sites}` },
 );
 
-/** One row per source: icon, site, title and quote when known, else site and address. A plain click shows the chat's ways to open it. */
+/** One row per source: icon, site, title and quote when known, else site and address. A row is a link like any other in a reply. */
 export function SourceList({ sources, cards }: { sources: Source[]; cards?: ReadonlyMap<string, LinkCard> }): ReactNode {
-  const [picked, setPicked] = useState<number | null>(null);
-  const pick = (e: MouseEvent, row: number) => {
-    if (goesDirect(e) || e.shiftKey || e.button !== 0) return;
-    e.preventDefault();
-    setPicked((at) => (at === row ? null : row));
-  };
   return (
     <ul className="m-0 flex w-80 max-w-[calc(100vw-1rem)] list-none flex-col p-1 text-left text-sm leading-5">
       {sources.map(({ href }, row) => {
@@ -25,7 +17,7 @@ export function SourceList({ sources, cards }: { sources: Source[]; cards?: Read
         const icon = card?.icon?.startsWith("data:image/") ? card.icon : undefined; // the browser never loads a third-party picture
         return (
           <li key={row} className="min-w-0">
-            <a href={href} target="_blank" rel="noopener noreferrer" aria-haspopup="menu" aria-expanded={picked === row} onClick={(e) => pick(e, row)}
+            <a href={href} target="_blank" rel="noopener noreferrer"
               className="flex min-h-8 flex-col justify-center rounded-sm px-2 py-1.5 no-underline hover:bg-accent focus-ring-inset max-sm:min-h-touch">
               <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
                 {icon && <img src={icon} alt="" className="size-3.5 shrink-0 rounded-xs" />}
@@ -34,7 +26,6 @@ export function SourceList({ sources, cards }: { sources: Source[]; cards?: Read
               {card?.title && <span className="truncate font-medium">{card.title}</span>}
               {card?.description ? <span className="line-clamp-2 break-words text-muted-foreground">{card.description}</span> : <span className="truncate text-xs text-muted-foreground">{href}</span>}
             </a>
-            {picked === row && <LinkMenu url={href} />}
           </li>
         );
       })}

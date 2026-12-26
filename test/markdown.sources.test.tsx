@@ -91,7 +91,8 @@ describe("SourceList", () => {
 
   test("without cards: a link per source with its site and address", () => {
     const out = renderToStaticMarkup(<SourceList sources={sources} />);
-    expect(out.match(/<a href=/g)).toHaveLength(2);
+    expect(out.match(/<a href="[^"]*" target="_blank" rel="noopener noreferrer"/g)).toHaveLength(2);
+    expect(out).not.toContain("aria-haspopup"); // one click opens the page, no menu in between
     expect(out).toContain(">tirto.id</span>");
     expect(out).toContain(`>${HREFS[0]}</span>`);
     expect(out).not.toContain("<img");
