@@ -93,11 +93,11 @@ describe("openTasksDb", () => {
     const b = openTasksDb(path);
     expect(data(b)).toEqual(before);
     const names = b.query<{ name: string }, []>("SELECT name FROM sqlite_master WHERE tbl_name IN ('owner_questions','needs_snooze') AND name NOT LIKE 'sqlite_%' ORDER BY name").all().map((r) => r.name);
-    expect(names).toEqual(["needs_snooze", "owner_questions", ...["closed", "delivery", "open", "task", "waiting"].map((i) => `owner_questions_${i}`)]);
+    expect(names).toEqual(["needs_snooze", "owner_questions", ...["closed", "delivery", "open", "pictures", "task", "waiting"].map((i) => `owner_questions_${i}`)]);
     b.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES ('m1','p',?,'Release now?',5)", [id]);
     expect(b.query("SELECT * FROM owner_questions").get()).toEqual({
       id: 1, manager_id: "m1", project: "p", task_id: id, text: "Release now?", recommend: null, options: "[]", source: "tool", asked_at: 5, passed: 0,
-      state: "open", answer: null, by: null, closed_at: null, why: null, delivery_uuid: null, delivered_at: null,
+      state: "open", answer: null, by: null, closed_at: null, why: null, delivery_uuid: null, delivered_at: null, pictures: null,
     });
     expect(() => b.run("INSERT INTO owner_questions (manager_id, project, task_id, text, asked_at) VALUES ('m1','p',999,'x',5)")).toThrow(/FOREIGN KEY/);
     b.run("INSERT INTO needs_snooze (key, until, by) VALUES ('question:1', 9, 'owner:loopback')");
@@ -109,6 +109,18 @@ describe("openTasksDb", () => {
     expect(c.query("SELECT text FROM owner_questions").all()).toEqual([{ text: "Release now?" }]);
     expect(c.query("SELECT key, until FROM needs_snooze").all()).toEqual([{ key: "question:1", until: 9 }]);
     c.close();
+  });
+
+  test("questions stored before pictures gain the column and keep their rows", () => {
+    const path = dbPath();
+    const a = openTasksDb(path);
+    a.run("DROP INDEX owner_questions_pictures");
+    a.run("ALTER TABLE owner_questions DROP COLUMN pictures");
+    a.run("INSERT INTO owner_questions (manager_id, project, text, asked_at) VALUES ('m1','p','Release now?',5)");
+    a.close();
+    const b = openTasksDb(path);
+    expect(b.query("SELECT text, pictures FROM owner_questions").all()).toEqual([{ text: "Release now?", pictures: null }]);
+    b.close();
   });
 
   test("an old db gains task_links with its data untouched and stays openable by an older binary", () => {

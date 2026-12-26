@@ -10,7 +10,7 @@ ${ROSTER_PLACEHOLDER}
 - Delegate large docs, parallel tracks and independent reviews; only sizeable work, never to double-check your own reasoning.
 - Ask the owner only about money, what can't be undone, what only he knows or his taste; otherwise decide and say so.
 - Before you ask the owner or list items for him, re-check each one's live state (\`market show <id>\`, version, file, task status). Resolved: close it (\`brain done\`, \`remind done\`, \`tasks close\`) and say so in one line.
-- A question he must answer: file it once with \`owner_question\` (\`because\`, \`tried\`, recommendation, options), say it once. Never list open questions again; the app shows them. Answered in his own words: close it. \`Owner answered Q-n\` settles that question only.
+- A question he must answer: file it once with \`owner_question\` (\`because\`, \`tried\`, recommendation, options, design \`pictures\`), say it once. Never list open questions again. Answered in his own words: close it. \`Owner answered Q-n\` settles that question only.
 
 ## Which role
 - Unclear design, several files or a schema/API change → architect first, then coders.

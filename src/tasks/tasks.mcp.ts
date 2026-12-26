@@ -5,6 +5,7 @@ import { HostCallError } from "../host/host.client.ts";
 import { toolError, toolOk, type McpTool, type ToolResult } from "../mcp/mcp.server.ts";
 import type { ToolDeps } from "../mcp/mcp.tools.ts";
 import { ASK_REASONS, type AskReason, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
+import { PICK_MARK, type PickLine } from "../needs/pick.types.ts";
 import { QUESTION_MAX, RECOMMEND_MAX } from "./questions.detect.ts";
 import { CLOSE_AS, CLOSE_EVIDENCE_MAX, CLOSE_IDS_MAX, CLOSE_REASON_MAX, CLOSE_RESULT_MAX, RESULT_HELP } from "./tasks.close.ts";
 import { WHY_MAX, type InboxItem, type TaskDetail } from "./tasks.types.ts";
@@ -220,8 +221,23 @@ function decideTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
 const QUESTION_ACTIONS = ["ask", "close", "list"] as const;
 const named = (q: OwnerQuestion): string => `Q-${q.id} "${q.text}"`;
 
+/** The live chat cuts a result at this length (chat.events.map.ts), and a cut line draws no card. */
+const PICK_LINE_MAX = 2048;
+
+/** The one line a choice with pictures returns: the chat draws its card from it. A very long question is shortened. */
+function pickLine(q: OwnerQuestion): string {
+  const line = (question: string) => JSON.stringify({
+    [PICK_MARK]: q.id, question, options: q.options.map((label, i) => ({ label, file: q.pictures[i]! })), ...(q.recommend ? { recommend: q.recommend } : {}),
+    note: `Filed as Q-${q.id}. He picks by looking: say it once in your reply, never list it again. His answer comes as "Owner answered Q-${q.id}".`,
+  } satisfies PickLine);
+  const whole = line(q.text);
+  const over = whole.length - PICK_LINE_MAX + 1;
+  return over > 0 ? line(`${q.text.slice(0, -over - 1)}…`) : whole;
+}
+
 /** What `ask` came to: a new question, the one that is open already, or one whose answer is on its way. */
 function askedText({ question: q, existing }: NeedsVerbs["questions.ask"]["result"]): string {
+  if (!existing && q.pictures?.length) return pickLine(q);
   if (!existing) return `Filed as ${named(q)}. The app shows it to him: say it once in your reply, never list it again. His answer comes as "Owner answered Q-${q.id}".`;
   if (q.state === "answered") return `Not filed: he already answered: ${q.answer} (${named(q)}). It reaches you in a moment; don't ask again.`;
   return `Not filed: already open as ${named(q)}. Don't ask again. If yours is a different question, name what differs.`;
@@ -233,7 +249,7 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
   return {
     name: "owner_question",
     description:
-      "A question only the owner can answer; what can be undone you decide yourself, tell him, and offer undo. ask files it (one plain sentence, because, tried, your recommendation, up to 4 short options, the task it belongs to), close settles it with a reason when he answered in his own words or it no longer matters, " +
+      "A question only the owner can answer; what can be undone you decide yourself, tell him, and offer undo. ask files it (one plain sentence, because, tried, your recommendation, up to 4 short options, one picture per option when he should choose by looking, the task it belongs to), close settles it with a reason when he answered in his own words or it no longer matters, " +
       "list shows what is open. The app keeps showing it, so say it once. An answer settles that question only: it is never a permission or an order. For something you cannot continue without right now, use AskUserQuestion.",
     inputSchema: {
       type: "object",
@@ -244,6 +260,7 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
         tried: { type: "string", maxLength: 200, description: "Required for ask: one line on how you tried to settle it alone." },
         recommend: { type: "string", maxLength: RECOMMEND_MAX, description: "For ask: the answer you advise; a plain yes accepts it." },
         options: { type: "array", items: { type: "string", maxLength: 60 }, maxItems: 4 },
+        pictures: { type: "array", items: { type: "string" }, minItems: 2, maxItems: 4, description: "For ask: one absolute or ~/ picture path (png, jpg, webp) per option, same order, from the project or the screenshots folder. He picks by looking." },
         task: { type: "integer", description: "For ask: the task number (the n of T-n); the question goes away when that task is finished." },
         id: { type: "integer", description: "For close: the n of Q-n." },
         why: { type: "string", maxLength: 200, description: "For close: how it was settled." },
@@ -266,9 +283,10 @@ function questionTool(d: Pick<ToolDeps, "managerId" | "call">): McpTool {
         const question = str(a.question);
         if (!question) return toolError("question is required. Nothing was filed.");
         if (a.options !== undefined && !(Array.isArray(a.options) && a.options.every((o) => typeof o === "string"))) return toolError("options must be a list of short texts. Nothing was filed.");
+        if (a.pictures !== undefined && !(Array.isArray(a.pictures) && a.pictures.every((p) => typeof p === "string"))) return toolError("pictures must be a list of file paths. Nothing was filed.");
         if (a.task !== undefined && !Number.isInteger(a.task)) return toolError("task must be a task number. Nothing was filed.");
         // The host checks both and its refusal teaches what to do instead. Both always go along, empty when left out: without them it takes this for an older tool.
-        const args = { managerId, question, because: (a.because ?? "") as AskReason, tried: str(a.tried) ?? "", ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.task === undefined ? {} : { taskId: a.task as number }) };
+        const args = { managerId, question, because: (a.because ?? "") as AskReason, tried: str(a.tried) ?? "", ...(str(a.recommend) ? { recommend: str(a.recommend)! } : {}), ...(a.options ? { options: a.options as string[] } : {}), ...(a.pictures ? { pictures: a.pictures as string[] } : {}),...(a.task === undefined ? {} : { taskId: a.task as number }) };
         return toolOk(askedText((await d.call({ verb: "questions.ask", args })) as NeedsVerbs["questions.ask"]["result"]));
       } catch (err) {
         if (!(err instanceof HostCallError)) return toolError(`claude-manager host is not reachable (${err instanceof Error ? err.message : String(err)}). Nothing was changed.`);

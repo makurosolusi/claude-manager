@@ -26,6 +26,8 @@ export interface NeedItem {
   say?: Say;
   tone: "warning" | "danger";
   options?: string[];
+  /** One picture file per option, in the same order. */
+  pictures?: string[];
   recommend?: string;
   expiresAt?: number;
   /** The task `taskId` is finished and waits for his check: Accept or Send back. */
@@ -54,6 +56,9 @@ export interface NeedAsk {
   why: string | null;
 }
 
+/** Where a choice with pictures stands, for its card in the chat. `undoable`: the answer has not gone to the manager. */
+export interface PickState { id: number; state: QuestionState; answer: string | null; undoable: boolean }
+
 export interface NeedsView {
   at: number;
   /** Always `items.length`: the one number every badge shows. */
@@ -67,6 +72,8 @@ export interface NeedsView {
   partial: NeedKind[];
   /** Requests closed by themselves, for Undo. */
   closed: { batch: string; at: number; tasks: { id: number; title: string }[] }[];
+  /** The newest choices with pictures. Absent when none, and from a host older than the page. */
+  picks?: PickState[];
 }
 
 /** `tool` = filed with `owner_question`; `prose` = found by the host in a reply. */
@@ -86,6 +93,8 @@ export interface OwnerQuestion {
   text: string;
   recommend: string | null;
   options: string[];
+  /** One stored picture per option; empty = none. */
+  pictures: string[];
   source: QuestionSource;
   askedAt: number;
   /** Messages he wrote since that did not answer it. */
@@ -109,7 +118,7 @@ export interface NeedsVerbs {
   /** Asks the item's manager, or the chat `to`, about it. The answer comes with `needs.list`. */
   "needs.ask": { args: { key: string; text: string; to?: string; by: string }; result: { ask: NeedAsk } };
   /** `existing`: a near-duplicate was open already and is returned instead. `because` and `tried` are checked, not stored. */
-  "questions.ask": { args: { managerId: string; question: string; because: AskReason; tried: string; recommend?: string; options?: string[]; taskId?: number }; result: { question: OwnerQuestion; existing: boolean } };
+  "questions.ask": { args: { managerId: string; question: string; because: AskReason; tried: string; recommend?: string; options?: string[]; pictures?: string[]; taskId?: number }; result: { question: OwnerQuestion; existing: boolean } };
   "questions.list": { args: { managerId: string }; result: { items: OwnerQuestion[] } };
   /** The manager closes its own question with a reason; never stored as the owner's answer. */
   "questions.close": { args: { managerId: string; id: number; why: string }; result: { question: OwnerQuestion } };

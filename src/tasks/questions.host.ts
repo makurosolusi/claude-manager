@@ -9,6 +9,8 @@ import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../needs/needs
 import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
+import { picture, type Ready, storeFiles } from "../proofs/proofs.host.ts";
+import { expandHome, readScreenshot } from "../telegram/telegram.photo.file.ts";
 import { answersOnly, ASKS_MAX, exactQuestion, isStoredReport, plainText, pointsBackTo, QUESTION_MAX, RECOMMEND_MAX, sameQuestion, typedAnswer } from "./questions.detect.ts";
 import {
   addQuestion, answeredBy, answerQuestion, claimDelivery, closedSince, closeQuestion, everyOpenQuestion, getQuestion, markDelivered, openQuestions, orphanQuestions, passQuestions, reopenQuestion, reportBrokenRows, undelivered,
@@ -26,6 +28,7 @@ export const UNDO_MS = 5000;
 const TIMER_SLACK_MS = 50;
 const OPEN_MAX = 10;
 const OPTIONS_MAX = 4;
+const PICTURES_MIN = 2;
 const OPTION_MAX = 60;
 const ANSWER_MAX = 1000;
 const WHY_MAX = 200;
@@ -47,7 +50,7 @@ const DECIDE_YOURSELF = `Not filed. Decide it yourself, tell him what you chose,
 
 /** What the host's registry gives. */
 export interface QuestionsHost {
-  list(): (Pick<ManagerRecord, "id" | "projectKey" | "unattended" | "ownerStopHeld"> & Partial<Pick<ManagerRecord, "status" | "exit">>)[];
+  list(): (Pick<ManagerRecord, "id" | "projectKey" | "unattended" | "ownerStopHeld"> & Partial<Pick<ManagerRecord, "status" | "exit" | "cwd">>)[];
   inMessageTurn(id: string): boolean;
   /** Adds `note` to what the chat reads at the start of its next turn. Unlike a worker note it never starts one. */
   recordExit(id: string, patch: { exit: ManagerRecord["exit"]; note: string }): unknown;
@@ -114,6 +117,15 @@ function optionsOf(v: unknown): string[] {
   const out = v.map((o) => field(o, "option", OPTION_MAX));
   if (new Set(out.map(normalizeText)).size !== out.length) throw new CliError("two options are the same");
   return out;
+}
+
+/** One picture path per option, or none at all. */
+function picturesOf(v: unknown, options: readonly string[]): string[] {
+  if (v === undefined) return [];
+  if (!Array.isArray(v) || v.length !== options.length || v.length < PICTURES_MIN) {
+    throw new CliError(`pictures takes one picture path per option, in the same order, ${PICTURES_MIN} to ${OPTIONS_MAX} of them. Nothing was filed.`);
+  }
+  return v;
 }
 
 const byOf = (by: unknown): string => {
@@ -192,7 +204,21 @@ export function startQuestions(d: QuestionsDeps): Questions {
   const stoppedSince = (m: Chat, q: OwnerQuestion): boolean => stoppedBy(m) && (!afterStop.has(q.id) || (endedByHim(m) && Date.parse(m.exit!.at) >= q.closedAt!));
   const settled = (q: OwnerQuestion) => conflict(q.state === "answered" ? `Q-${q.id} is already answered` : `Q-${q.id} is closed: ${q.why}`);
 
-  const ask = (a: Args<"questions.ask">): Result<"questions.ask"> => {
+  /** The given pictures, each read by the checked reader of proof pictures and re-encoded; any bad one refuses them all. */
+  const readPictures = async (paths: readonly string[], options: readonly string[], cwd: string | undefined): Promise<Ready[]> => {
+    const ready: Ready[] = [];
+    // One at a time: decoding several large pictures at once costs memory for no gain he can see.
+    for (const [i, path] of paths.entries()) {
+      try {
+        ready.push(await picture(readScreenshot(expandHome(path) ?? "", [], { projects: cwd ? [cwd] : [], log: d.log }), "Nothing was filed."));
+      } catch (err) {
+        throw new CliError(`Not filed: the picture for "${options[i]}" was refused (${msg(err)})`);
+      }
+    }
+    return ready;
+  };
+
+  const ask = async (a: Args<"questions.ask">): Promise<Result<"questions.ask">> => {
     const m = chatOf(a?.managerId);
     if (silent(m)) throw conflict("no question can be filed in this turn: it is not the owner's");
     const text = field(a.question, "question", QUESTION_MAX);
@@ -201,17 +227,37 @@ export function startQuestions(d: QuestionsDeps): Questions {
     if (!olderTool && (!ASK_REASONS.includes(a.because) || typeof a.tried !== "string" || !dataLine(a.tried))) throw new CliError(DECIDE_YOURSELF);
     const recommend = a.recommend === undefined ? null : field(a.recommend, "recommend", RECOMMEND_MAX);
     const options = optionsOf(a.options);
+    const paths = picturesOf(a.pictures, options);
     sweep();
-    const open = openQuestions(db, m.id);
-    const existing = open.find((q) => sameQuestion(text, q.text)) ?? undelivered(db).find((q) => q.managerId === m.id && exactQuestion(text, q.text));
+    /** The question that is there already; throws when no new one may be filed. */
+    const standing = (): OwnerQuestion | null => {
+      const open = openQuestions(db, m.id);
+      const same = open.find((q) => sameQuestion(text, q.text)) ?? undelivered(db).find((q) => q.managerId === m.id && exactQuestion(text, q.text));
+      if (same) return same;
+      if (a.taskId !== undefined) {
+        const t = typeof a.taskId === "number" ? getTask(db, a.taskId) : null;
+        if (!t || t.project !== m.projectKey) throw new CliError(`no task ${String(a.taskId).slice(0, 20)} in this project`, 1, "not_found");
+        if (!OPEN_STATUSES.includes(t.status)) throw conflict(`${taskRef(t.id)} is ${t.status}; file the question without it`);
+      }
+      if (open.length >= OPEN_MAX) throw conflict(`${OPEN_MAX} questions are open in this chat; close the ones that are settled first`);
+      return null;
+    };
+    const add = (pictures: string[]) => addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: a.taskId ?? null, text, recommend, options, pictures, source: "tool", askedAt: now() });
+    let existing = standing();
     if (existing) return { question: existing, existing: true };
-    if (a.taskId !== undefined) {
-      const t = typeof a.taskId === "number" ? getTask(db, a.taskId) : null;
-      if (!t || t.project !== m.projectKey) throw new CliError(`no task ${String(a.taskId).slice(0, 20)} in this project`, 1, "not_found");
-      if (!OPEN_STATUSES.includes(t.status)) throw conflict(`${taskRef(t.id)} is ${t.status}; file the question without it`);
+    let question: OwnerQuestion;
+    if (!paths.length) question = add([]);
+    else {
+      const ready = await readPictures(paths, options, m.cwd);
+      // Looked up again after the last await, so two asks at once file one and keep the limit.
+      existing = standing();
+      if (existing) return { question: existing, existing: true };
+      try {
+        question = storeFiles("pick", ready, add);
+      } catch (err) {
+        throw new CliError(`Not filed: the pictures could not be saved (${msg(err)})`);
+      }
     }
-    if (open.length >= OPEN_MAX) throw conflict(`${OPEN_MAX} questions are open in this chat; close the ones that are settled first`);
-    const question = addQuestion(db, { managerId: m.id, project: m.projectKey, taskId: a.taskId ?? null, text, recommend, options, source: "tool", askedAt: now() });
     d.onAsked?.(question);
     changed([m.id]);
     return { question, existing: false };
@@ -352,7 +398,7 @@ export function startQuestions(d: QuestionsDeps): Questions {
     }
   };
 
-  const verbs: { [V in Verb]: (a: Args<V>) => Result<V> } = {
+  const verbs: { [V in Verb]: (a: Args<V>) => Result<V> | Promise<Result<V>> } = {
     "questions.ask": ask,
     "questions.list": (a) => ({ items: openQuestions(db, chatOf(a?.managerId).id) }),
     "questions.close": close,

@@ -67,6 +67,7 @@ export interface NeedsSources {
   partial: readonly NeedKind[];
   /** His questions about items, oldest first. */
   asks?: readonly NeedAsk[];
+  picks?: NeedsView["picks"];
 }
 
 /** Questions of his shown with an item. */
@@ -101,7 +102,7 @@ function approvalEntry(a: NeedsSources["approvals"][number]): Entry {
 function questionEntry(q: OwnerQuestion): Entry {
   return entry("question", {
     key: `question:${q.id}`, at: q.askedAt, managerId: q.managerId, taskId: q.taskId, title: line(q.text, TITLE_MAX), ...(PUSHES.test(q.text) ? { detail: NOT_A_PERMISSION, ...say("question-no-permission") } : {}),
-    ...(q.options.length ? { options: q.options } : {}), ...(q.recommend ? { recommend: q.recommend } : {}),
+    ...(q.options.length ? { options: q.options } : {}), ...(q.pictures.length ? { pictures: q.pictures } : {}),...(q.recommend ? { recommend: q.recommend } : {}),
   });
 }
 
@@ -197,6 +198,6 @@ export function buildNeeds(s: NeedsSources, snoozes: ReadonlyMap<string, number>
     .map(({ keys, title, say: said }) => ({ keys, title, ...(said ? { say: said } : {}), until: Math.min(...keys.map((k) => snoozes.get(k)!)) })).sort((a, b) => a.until - b.until);
   return {
     at: now, count: items.length, items, later: laterItems.length, laterItems,
-    partial: ORDER.filter((k) => s.partial.includes(k)), closed: s.closed,
+    partial: ORDER.filter((k) => s.partial.includes(k)), closed: s.closed, ...(s.picks?.length ? { picks: s.picks } : {}),
   };
 }

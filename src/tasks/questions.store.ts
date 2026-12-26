@@ -1,13 +1,13 @@
 import type { Database, SQLQueryBindings } from "bun:sqlite";
-import type { OwnerQuestion, QuestionSource } from "../needs/needs.types.ts";
+import type { OwnerQuestion, PickState, QuestionSource } from "../needs/needs.types.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import { OPEN_STATUSES } from "./tasks.types.ts";
 
 // Reads and writes of `owner_questions` (tasks.db). Every change of state is a compare-and-set, so a question is answered once.
 
-const COLS = `id, manager_id AS managerId, project, task_id AS taskId, text, recommend, options, source, asked_at AS askedAt, passed, state,
+const COLS = `id, manager_id AS managerId, project, task_id AS taskId, text, recommend, options, pictures, source, asked_at AS askedAt, passed, state,
   answer, by, closed_at AS closedAt, why, delivery_uuid AS deliveryUuid, delivered_at AS deliveredAt`;
-type Row = Omit<OwnerQuestion, "options" | "delivered"> & { options: string };
+type Row = Omit<OwnerQuestion, "options" | "pictures" | "delivered"> & { options: string; pictures: string | null };
 
 /** Per database: where a broken row is reported, and the ids named already. */
 const reports = new WeakMap<Database, { log: (line: string) => void; told: Set<number> }>();
@@ -27,23 +27,24 @@ const sound = (r: Row): boolean => STRINGS.every((k) => typeof r[k] === "string"
   && [r.recommend, r.answer, r.by, r.why, r.deliveryUuid].every((v) => orNull(v, "string")) && [r.taskId, r.closedAt, r.deliveredAt].every((v) => orNull(v, "number"))
   && (r.state !== "answered" || (r.answer !== null && r.closedAt !== null));
 
-/** The options; none when they cannot be read, so the question can still be answered in his own words. */
-function optionsOf(db: Database, r: Row): string[] {
+/** The options or pictures; none when they cannot be read, so the question can still be answered in his own words. */
+function textsOf(db: Database, id: number, column: "options" | "pictures", stored: string | null): string[] {
+  if (stored === null) return [];
   let v: unknown;
   try {
-    v = JSON.parse(r.options);
+    v = JSON.parse(stored);
   } catch (err) {
-    broken(db, r.id, `its options are no JSON (${(err as Error).name}); read as none`);
+    broken(db, id, `its ${column} are no JSON (${(err as Error).name}); read as none`);
     return [];
   }
   if (Array.isArray(v) && v.every((o) => typeof o === "string")) return v;
-  broken(db, r.id, "its options are no list of texts; read as none");
+  broken(db, id, `its ${column} are no list of texts; read as none`);
   return [];
 }
 
 /** The rows as questions; one that cannot be read is left out and logged once, so it stops nothing else. */
 const questionsOf = (db: Database, rows: Row[]): OwnerQuestion[] => rows.flatMap((r) => {
-  if (sound(r)) return { ...r, options: optionsOf(db, r), delivered: r.deliveredAt !== null };
+  if (sound(r)) return { ...r, options: textsOf(db, r.id, "options", r.options), pictures: textsOf(db, r.id, "pictures", r.pictures), delivered: r.deliveredAt !== null };
   broken(db, r.id, "a value has the wrong type; left out");
   return [];
 });
@@ -53,11 +54,11 @@ const all = (db: Database, rest: string, ...binds: SQLQueryBindings[]): OwnerQue
 const change = (db: Database, set: string, ...binds: SQLQueryBindings[]): OwnerQuestion[] =>
   questionsOf(db, db.query<Row, SQLQueryBindings[]>(`UPDATE owner_questions SET ${set} RETURNING ${COLS}`).all(...binds));
 
-export type NewQuestion = Pick<OwnerQuestion, "managerId" | "project" | "taskId" | "text" | "recommend" | "options" | "askedAt"> & { source: QuestionSource };
+export type NewQuestion = Pick<OwnerQuestion, "managerId" | "project" | "taskId" | "text" | "recommend" | "options" | "askedAt"> & { source: QuestionSource; pictures?: string[] };
 
 export const addQuestion = (db: Database, q: NewQuestion): OwnerQuestion =>
-  questionsOf(db, db.query<Row, SQLQueryBindings[]>(`INSERT INTO owner_questions (manager_id, project, task_id, text, recommend, options, source, asked_at) VALUES (?,?,?,?,?,?,?,?) RETURNING ${COLS}`)
-    .all(q.managerId, q.project, q.taskId, q.text, q.recommend, JSON.stringify(q.options), q.source, q.askedAt))[0]!;
+  questionsOf(db, db.query<Row, SQLQueryBindings[]>(`INSERT INTO owner_questions (manager_id, project, task_id, text, recommend, options, pictures, source, asked_at) VALUES (?,?,?,?,?,?,?,?,?) RETURNING ${COLS}`)
+    .all(q.managerId, q.project, q.taskId, q.text, q.recommend, JSON.stringify(q.options), q.pictures?.length ? JSON.stringify(q.pictures) : null, q.source, q.askedAt))[0]!;
 
 export const getQuestion = (db: Database, id: number): OwnerQuestion | null => all(db, "WHERE id = ?", id)[0] ?? null;
 
@@ -77,6 +78,10 @@ export function waitsOnAnswer(db: Database, tasks: readonly number[], chats: rea
   return all(db, `WHERE state = 'open' AND ${about}`, ...tasks, ...chats).length > 0
     || all(db, `WHERE state = 'answered' AND delivered_at IS NULL AND closed_at > ? AND ${about}`, since, ...tasks, ...chats).length > 0;
 }
+
+/** Where the newest `max` choices with pictures stand, for their cards in the chat. */
+export const newestPicks = (db: Database, max: number): PickState[] => all(db, "WHERE pictures IS NOT NULL ORDER BY id DESC LIMIT ?", max)
+  .map((q) => ({ id: q.id, state: q.state, answer: q.answer, undoable: q.state === "answered" && q.deliveryUuid === null }));
 
 /** Questions of a chat answered or closed at or after `since`. */
 export const closedSince = (db: Database, managerId: string, since: number): OwnerQuestion[] => all(db, "WHERE state <> 'open' AND manager_id = ? AND closed_at >= ?", managerId, since);
