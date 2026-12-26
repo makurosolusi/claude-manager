@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { PanelSection } from "@/components/panel.section.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { giveTask, useTaskNotice } from "@/components/tasks.attention.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
@@ -195,7 +196,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded }: Bod
         {t.branch && <p>{say.branch} <code className="rounded bg-muted px-1 text-xs break-all">{t.branch}</code></p>}
         {chat ? <a href={chat} className="inline-flex min-h-11 items-center gap-1.5 self-start text-primary underline-offset-2 hover:underline sm:min-h-8"><MessageSquare aria-hidden className="size-4" />{say.chat}</a>
           : <p className="text-muted-foreground">{t.why === "manager removed" ? say.removed : say.noChat}</p>}
-        {d.runs.map((r) => <p key={`${r.managerId}:${r.runKey}`} className="text-xs text-muted-foreground">{r.name ?? r.role}{r.model ? ` · ${r.model}` : ""} · {r.outcome ? RUN_SAY().outcome[r.outcome] : r.wstatus} ·{fmtRelative(new Date(r.startedAt).toISOString(), now)}</p>)}
+        {d.runs.map((r) => <p key={`${r.managerId}:${r.runKey}`} className="text-xs text-muted-foreground">{r.name ?? r.role}{r.model ? ` · ${r.model}` : ""} · {r.outcome ? RUN_SAY().outcome[r.outcome] : r.wstatus} · <RelativeTime iso={new Date(r.startedAt).toISOString()} clock /></p>)}
       </section>
       {d.evidence.length > 0 && (
         <section aria-label={say.evidence} className="flex flex-col gap-2">

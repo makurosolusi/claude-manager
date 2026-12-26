@@ -12,6 +12,7 @@ import type { ToneKey } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { repeats } from "@/lib/requests.smart.ts";
+import { stampOf, stampText } from "@/lib/stamp.ts";
 import { askedText, fullDate, REQUEST_WORDS, spanText } from "@/lib/requests.words.ts";
 import { stripTaskId } from "@/lib/task.title.ts";
 import { taskMove, taskNumber, taskSection, taskStill, type TaskItem, type TaskMove, type TaskSection } from "@/lib/tasks.smart.ts";
@@ -24,11 +25,12 @@ const LOOK: Record<TaskSection, [ToneKey, LucideIcon]> = {
 
 const who = (owner?: string) => (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
 
-/** "Done 3h ago", "Cancelled 2d ago", or just the word when the time is unknown. */
+/** "Done 11:22 AM · 3h ago", "Cancelled Dec 24, 9:00 AM", or just the word when the time is unknown. */
 export const endedLine = (d: { cancelled?: boolean; at: number | null | undefined }, now: number) => {
   const t = TASK_WORDS();
   const word = d.cancelled ? t.cancelled : t.done;
-  return d.at == null ? word : t.ended(word, Math.max(0, now - d.at));
+  const stamp = d.at == null ? null : stampOf(new Date(d.at).toISOString(), now);
+  return stamp ? `${word} ${stampText(stamp)}` : word;
 };
 
 /** Where the task comes from, on one line. An older host does not say: the request's tag, unless the title already names it. */

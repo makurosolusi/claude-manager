@@ -130,7 +130,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   useEffect(() => { if (back === null && refocus.current) { refocus.current = false; moreButton.current?.focus(); } }, [back]);
   const busy = item.keys.some((k) => actions.busy.has(k));
   const batch = useCardPager(tasks ?? []);
-  const meta = [who, now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
+  const meta = [who, clockAt(item.at), now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
   const leave = (e: MouseEvent) => {
     if (link?.jump) {
       if (chatIsOpen(location.hash, item.managerId)) e.preventDefault();
