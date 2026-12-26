@@ -1,13 +1,15 @@
 // One task of the Tasks card as a smart row: the same places as a request's row, with its one move, Ask and "⋯".
-import { Bot, CircleCheck, CircleSlash, Eye, FileText, Hourglass, Loader, NotebookText, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ban, Bot, Check, Eye, FileText, Hammer, Hourglass, NotebookText, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { NowRow, Step, Topic } from "../../board/board.types.ts";
 import { AskButton, CardActions, TAP, type CardMenuItem } from "@/components/card.actions.tsx";
 import { once } from "@/components/requests.actions.tsx";
-import { SmartRow } from "@/components/smart.row.tsx";
+import { ROW_RULE, SmartRow } from "@/components/smart.row.tsx";
+import type { StateMotion } from "@/components/state.badge.tsx";
 import { TopicTag } from "@/components/topic.tag.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
+import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { repeats } from "@/lib/requests.smart.ts";
@@ -19,8 +21,8 @@ import { TASK_WORDS } from "@/lib/tasks.smart.words.ts";
 import { checkingText, ownerName } from "@/lib/tasks.verdict.ts";
 import { rowName } from "@/lib/workspace.journey.ts";
 
-const LOOK: Record<TaskSection, [ToneKey, LucideIcon]> = {
-  stuck: ["danger", TriangleAlert], check: ["info", Eye], doing: ["info", Loader], next: ["neutral", Hourglass], done: ["success", CircleCheck],
+export const LOOK: Record<TaskSection, [ToneKey, LucideIcon, StateMotion?]> = {
+  stuck: ["danger", TriangleAlert], check: ["success", Eye], doing: ["info", Hammer, "work"], next: ["neutral", Hourglass], done: ["success", Check],
 };
 
 const who = ownerName;
@@ -51,21 +53,21 @@ function originOf(step: Step, name: string, topic: Topic | undefined) {
 }
 
 /** The one sentence. `his`: the task is in the "Needs you" list, so the result is the owner's to look at. */
-function sentenceOf(item: TaskItem, his: boolean, now: number): { text: string; tone: ToneKey; Icon: LucideIcon } {
+function sentenceOf(item: TaskItem, his: boolean, now: number): { text: string; tone: ToneKey; Icon: LucideIcon; motion?: StateMotion } {
   const t = TASK_WORDS();
   const { step } = item;
   const section = taskSection(item);
-  const [tone, Icon] = LOOK[section];
-  const said = (text: string, as: ToneKey = tone, icon: LucideIcon = Icon) => ({ text, tone: as, Icon: icon });
+  const [tone, Icon, motion] = LOOK[section];
+  const said = (text: string, as: ToneKey = tone, icon: LucideIcon = Icon) => ({ text, tone: as, Icon: icon, motion });
   if (section === "next") return said(t.upNext(who(step.owner)));
   if (section === "doing") return said(t.working(who(step.owner)));
-  if (section === "done") return item.cancelled ? said(endedLine({ cancelled: true, at: item.endedAt }, now), "neutral", CircleSlash) : said(endedLine({ at: item.endedAt }, now));
+  if (section === "done") return item.cancelled ? said(endedLine({ cancelled: true, at: item.endedAt }, now), "neutral", Ban) : said(endedLine({ at: item.endedAt }, now));
   if (section === "stuck") {
     const why = step.why ? taskWhy(step.why) : undefined;
     // A reason that only says the title again tells nothing.
     return said(t.stuck(why && !repeats(why, stripTaskId(step.text)) ? why : undefined));
   }
-  if (his) return said(t.see(t.finished(who(step.owner))), "warning");
+  if (his) return said(t.see(t.finished(who(step.owner))));
   return said(checkingText(step.owner, step.why));
 }
 
@@ -102,7 +104,7 @@ export function TaskRow({ item, now, his, topic, run, onAsk, onMove, onReopen, w
   if (step.state === "review" && id && onReopen) more.push({ label: r.act.reopen, name: r.actOn(r.act.reopen, name), onClick: () => onReopen(step) });
   if (point || more.length > 0 || (move && onMove)) more.push({ label: t.open, name: r.actOn(t.open, name), href });
   return (
-    <li data-task-walk={walk} className="flex min-w-0 flex-col border-t first:border-t-0">
+    <li data-task-walk={walk} className={cn("flex min-w-0 flex-col", ROW_RULE)}>
       <SmartRow
         name={name}
         sub={originOf(step, name, topic)}

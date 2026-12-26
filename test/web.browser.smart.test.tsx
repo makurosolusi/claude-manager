@@ -48,7 +48,7 @@ describe("small finishes", () => {
   test("an advice reason is muted; only its icon keeps the tone", () => {
     const html = renderToStaticMarkup(<BrowserAdviceList advice={advice} profiles={[]} readOnly={false} busy={false} onTrash={noop} onDismiss={noop} />);
     expect(html).not.toMatch(/<span title="Not used for 3 days" class="[^"]*text-tone-/);
-    expect(html).toMatch(/<svg[^>]*text-tone-info-fg/);
+    expect(html).toMatch(/state-badge [^"]*text-tone-info-fg/);
   });
 });
 

@@ -13,7 +13,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { topicOfStep } from "@/components/topic.tag.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cardCount } from "@/components/workspace.dock.cards.tsx";
-import { TaskRow } from "@/components/workspace.dock.work.row.tsx";
+import { LOOK, TaskRow } from "@/components/workspace.dock.work.row.tsx";
 import { type DoneRow, useDoneTasks } from "@/components/workspace.dock.work.tabs.ts";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
@@ -148,6 +148,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
   const onMove = (step: Step, m: TaskMove) => move(step, m.from, m.to, m.act === "accept" ? r.said.accept : t.resumed);
   const onReopen = (step: Step) => move(step, "review", "in_progress", onAsk ? r.said.reopenPointed : r.said.reopen, onAsk && (() => { pickTask(taskNumber(step.id)!, stripTaskId(step.text)); onAsk(); }));
   const part = (key: TaskSection) => ({ key, label: t.sections[key], count: count(key) });
+  const inBar = (key: TaskSection) => ({ ...part(key), tone: LOOK[key][0], Icon: LOOK[key][1] });
 
   return (
     <>
@@ -163,7 +164,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
           {/* With one state the bar and its chip only repeat the heading under them. */}
           {(active || new Set(items.map(taskSection)).size > 1) && (
             <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
-              shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
+              shown={[inBar("stuck"), inBar("check"), inBar("doing"), inBar("next")]}
               more={[part("done")]} />
           )}
           <div ref={box} className="@container flex min-w-0 flex-col gap-2">
