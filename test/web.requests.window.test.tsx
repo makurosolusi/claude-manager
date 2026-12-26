@@ -70,6 +70,82 @@ test("a click opens the window and the list stays as it was; Previous and Next w
   expect(inWindow()).toContain("2 of 2");
 });
 
+const key = (name: string) => flushSync(() => props<{ onKeyDown: (e: object) => void }>(find("DIALOG")[0]!).onKeyDown({ key: name, target: {}, preventDefault() {} }));
+const open = async () => { flushSync(() => pressOpener(box, "request number 1")); await settle(); };
+/** Presses a button of the window as a first click would. */
+const click = (label: string) => {
+  const button = all(find("DIALOG")[0]!, "BUTTON").find((b) => b.textContent === label)!;
+  flushSync(() => props<{ onClick: (e: object) => void }>(button).onClick({ detail: 1, currentTarget: {} }));
+};
+
+test("the arrow keys walk the list", async () => {
+  await open();
+  key("ArrowRight");
+  await settle();
+  expect(inWindow()).toContain("2 of 2");
+  key("ArrowLeft");
+  await settle();
+  expect(inWindow()).toContain("1 of 2");
+});
+
+test("the window stays on its row when the row moves to another section", async () => {
+  await open();
+  const moved: RequestRow = { ...row(1), state: "done", status: "done", closedAt: NOW };
+  flushSync(() => takePage("/p", { days: [{ day: today, rows: [row(2), moved], talks: [] }], next: null }, today));
+  await settle();
+  expect(inWindow()).toContain("request number 1");
+  expect(inWindow()).not.toContain("request number 2");
+  expect(inWindow()).toContain("1 of 2"); // the walk is the list he came from
+});
+
+test("Undo calls the undo and its line loses the button", async () => {
+  await open();
+  click("Not right yet");
+  type("the footer is missing");
+  submit();
+  await settle();
+  sent.length = 0;
+  click("Undo");
+  await settle();
+  expect(sent).toHaveLength(1);
+  expect(all(find("DIALOG")[0]!, "BUTTON").map((b) => b.textContent)).not.toContain("Undo");
+});
+
+test("closing gives the focus back to the row", async () => {
+  type El = Node & { getAttribute?: (k: string) => string | null; focus?: () => void };
+  const nodes = (n: El): El[] => [n, ...n.childNodes.flatMap((c) => nodes(c as El))];
+  const rowOpener = (key: string) => nodes(nodes(box as unknown as El).find((n) => n.getAttribute?.("data-row") === key)!).find((n) => n.getAttribute?.("aria-haspopup") === "dialog")!;
+  // The tiny page has no selectors: the list answers the one the window asks with.
+  const proto = Object.getPrototypeOf(box) as { querySelector: (s: string) => unknown };
+  const real = proto.querySelector;
+  proto.querySelector = (s: string) => { const key = /^\[data-row="([^"]+)"\]/.exec(s)?.[1]; return key ? rowOpener(key) : null; };
+  const focused: string[] = [];
+  try {
+    await open();
+    flushSync(() => press(box, "Next"));
+    await settle();
+    rowOpener("T:2").focus = () => focused.push("T:2");
+    flushSync(() => press(box, "Close"));
+    expect(focused).toEqual(["T:2"]); // the row it was showing, not the one first opened
+  } finally { proto.querySelector = real; }
+});
+
+test("a click beside the window closes it, but not while something is typed", async () => {
+  const beside = () => {
+    const dialog = find("DIALOG")[0]!;
+    const on = props<{ onMouseDown: (e: object) => void; onClick: (e: object) => void }>(dialog);
+    flushSync(() => { on.onMouseDown({ target: dialog }); on.onClick({ target: dialog }); });
+  };
+  await open();
+  click("Not right yet");
+  type("half a sentence");
+  beside();
+  expect(inWindow()).toContain("request number 1");
+  type("");
+  beside();
+  expect(inWindow()).toBe("");
+});
+
 test("Not right yet asks what is wrong, keeps it over a close, sends it and says so with Undo", async () => {
   flushSync(() => pressOpener(box, "request number 1"));
   await settle();

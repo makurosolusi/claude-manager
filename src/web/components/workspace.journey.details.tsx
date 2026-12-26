@@ -8,7 +8,7 @@ import type { Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { requestCostText } from "@/lib/message.fate.ts";
-import { agoText, isOwnStep, journeyWord, rowName, stepsText, stepWord, timeText } from "@/lib/workspace.journey.ts";
+import { agoText, isOwnStep, journeyWord, rowName, stepWord, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -72,12 +72,8 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
         </div>
         {ask}
       </div>
-      {(!own || eta) && (
-        <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted-foreground">
-          {!own && <span>{stepsText(j)}</span>}
-          {eta && <span>{!own && <span aria-hidden>· </span>}{eta}</span>}
-        </p>
-      )}
+      {/* How many steps are done is not said here: the row, or the window's head, says it. */}
+      {eta && <p className="text-xs text-muted-foreground">{eta}</p>}
       {j.cost && <p className="text-xs text-muted-foreground tabular-nums" title={tx.cost}>{requestCostText(j.cost)}</p>}
       {j.asked && plain(j.asked) !== plain(j.title) && <p className="text-xs break-words text-muted-foreground">{tx.asked} <span className="text-foreground">{mask(j.asked)}</span></p>}
       {j.askedAt > 0 && <p className="text-xs text-muted-foreground">{tx.askedWhen(agoText(j.askedAt, now))}</p>}
