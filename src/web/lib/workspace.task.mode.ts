@@ -1,4 +1,5 @@
 import type { ModeBack, ModeBackWhy } from "../../host/task.mode.ts";
+import { fmtClock } from "./format.ts";
 import { modeLabel } from "./workspace.model.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -34,6 +35,6 @@ const SAY = words(
 /** "Back to Ask first at 14:05: the task is done."; null once he wrote again. */
 export function modeBackLine(back: ModeBack | undefined, messages: readonly { role: string; at?: number }[]): string | null {
   if (!back || messages.some((m) => m.role === "user" && (m.at ?? 0) > back.at)) return null;
-  const at = new Date(back.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const at = fmtClock(new Date(back.at));
   return SAY().back(modeLabel(back.to), at, SAY().why[back.why]);
 }

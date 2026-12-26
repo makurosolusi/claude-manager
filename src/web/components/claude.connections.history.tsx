@@ -7,6 +7,7 @@ import { loadHistory } from "@/lib/claude.connection.ts";
 import { movedText, switchText } from "@/lib/claude.connection.history.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { CONN_SAY } from "@/lib/claude.connection.words.ts";
+import { fmtTime } from "@/lib/format.ts";
 
 const TONE = { switch: "info", dead: "danger", "all-exhausted": "danger", "back-to-primary": "success", "owner-pick": "neutral" } as const;
 
@@ -33,7 +34,7 @@ export function ConnectionHistory({ version }: { version: string }) {
           {rows.map((ev, i) => (
             <li key={`${ev.at}-${i}`} className="flex flex-col gap-0.5 px-3 py-2 hover:bg-foreground/[0.04]">
               <span className="flex flex-wrap items-center gap-2">
-                <ToneBadge tone={TONE[ev.kind]}>{new Date(ev.at).toLocaleString([], { dateStyle: "short", timeStyle: "short" })}</ToneBadge>
+                <ToneBadge tone={TONE[ev.kind]}>{fmtTime(ev.at)}</ToneBadge>
                 <span>{switchText(ev)}</span>
               </span>
               <span className="text-xs text-muted-foreground">{t.cause(ev.cause, ev.host)}{movedText(ev) && ` · ${movedText(ev)}`}</span>

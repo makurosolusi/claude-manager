@@ -3,7 +3,7 @@ import type { JourneyEvent } from "../../board/journey.types.ts";
 import type { RequestDecision, RequestRow, RequestState } from "../../tasks/requests.types.ts";
 import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { fmtInt } from "./format.ts";
+import { fmtClock, fmtInt } from "./format.ts";
 import { FILTERS, type RequestFilter } from "./requests.filter.ts";
 import { atManager, DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
 import { dayOf } from "./requests.store.ts";
@@ -213,7 +213,7 @@ export function spanText(ms: number): string {
   return span(Math.max(1, Math.floor(ms / MINUTE_MS)), "m");
 }
 
-export const fullDate = (ms: number): string => new Date(ms).toLocaleString(REQUEST_WORDS().locale, { dateStyle: "full", timeStyle: "short" });
+export const fullDate = (ms: number): string => `${new Date(ms).toLocaleDateString(REQUEST_WORDS().locale, { dateStyle: "full" })}, ${fmtClock(new Date(ms))}`;
 
 /** "Asked 3 h ago", "Asked yesterday 14:03", else the date and how many days ago. `say` words it for another list ("Made …"). */
 export function askedText(at: number, now: number, say?: Pick<ReturnType<typeof REQUEST_WORDS>, "askedAgo" | "askedYesterday" | "askedOn">): string {
@@ -230,7 +230,7 @@ function daysAgo(at: number, now: number): number {
   return Math.round((noon(now) - noon(at)) / DAY_MS);
 }
 
-const clockText = (at: number): string => new Date(at).toLocaleTimeString(REQUEST_WORDS().locale, { hour: "2-digit", minute: "2-digit" });
+const clockText = (at: number): string => fmtClock(new Date(at));
 
 /** A request he wrote about again: "You added to it 11:51 · asked 24 Dec". Today a clock time, yesterday with its word, else a date. */
 export function addedText(askedAt: number, saidAt: number, now: number): string {

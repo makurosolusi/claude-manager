@@ -3,7 +3,7 @@ import { currentLang, words } from "../../lang/lang.ts";
 import { heldKey, hold, peek } from "@/lib/api.store.ts";
 import { useHeld } from "@/lib/held.use.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { fmtTime } from "@/lib/format.ts";
+import { fmtClock, fmtTime } from "@/lib/format.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { stampOf } from "@/lib/stamp.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
@@ -62,8 +62,8 @@ export function useDockRead<T>(read: () => Promise<T>, { on, ms, name, key = "",
   return { data: held.data ?? null, fail: failed?.at === at ? failed.fail : null, okAt: held.okAt ?? null, restored: held.restored, reload };
 }
 
-/** "14:02", the time of day a kept number was read. Indonesian takes en-GB as format.ts does: a colon, whatever the browser's locale. */
-export const clockAt = (ms: number): string => new Date(ms).toLocaleTimeString(currentLang() === "id" ? "en-GB" : [], { hour: "2-digit", minute: "2-digit", hour12: false });
+/** "14:02", the time of day a kept number was read. */
+export const clockAt = (ms: number): string => fmtClock(new Date(ms));
 
 const SAY = words(
   { asOf: (at: string) => `as of ${at}`, notChecked: "not checked" },

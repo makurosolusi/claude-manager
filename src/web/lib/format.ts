@@ -12,16 +12,16 @@ const usdSmall = new Intl.NumberFormat("en-US", { style: "currency", currency: "
 
 const pct = new Intl.NumberFormat("en-US", { style: "percent", minimumFractionDigits: 1, maximumFractionDigits: 1 });
 
-const datesOf = (locale: string, time: Intl.DateTimeFormat) => ({
-  time,
+const datesOf = (locale: string) => ({
   monthDay: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric" }),
   monthDayYear: new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: "numeric" }),
 });
-/** Indonesian writes "14.30"; a colon reads the same and is what clocks show, so its times come from en-GB. */
-const DATES = {
-  en: datesOf("en-US", new Intl.DateTimeFormat("en-US", { timeStyle: "short" })),
-  id: datesOf("id-ID", new Intl.DateTimeFormat("en-GB", { timeStyle: "short" })),
-};
+const DATES = { en: datesOf("en-US"), id: datesOf("id-ID") };
+
+/** One clock for both languages, 24 hours with a colon: Indonesian's own locale would write "14.30", so it is always en-GB. */
+const clockFormat = (second?: "2-digit") => new Intl.DateTimeFormat("en-GB", { hour: "2-digit", minute: "2-digit", second, hourCycle: "h23" });
+const CLOCK = clockFormat();
+const CLOCK_SECONDS = clockFormat("2-digit");
 
 /** An English number as the language in use writes it: "$1,234.50" is "$1.234,50" in Indonesian. K, M and B stay, as an Indonesian "M" means a thousand million. */
 const num = (en: string): string => (currentLang() === "id" ? en.replace(/[.,]/g, (c) => (c === "." ? "," : ".")) : en);
@@ -46,8 +46,12 @@ const RELATIVE_DAYS_MAX = 7;
 /** The same limit as an age. */
 export const RELATIVE_MS = RELATIVE_DAYS_MAX * DAY;
 
-/** The clock time alone: "11:05 PM", in Indonesian "23:05". */
-export const fmtClock = (d: Date): string => DATES[currentLang()].time.format(d);
+/** Intl throws on an invalid Date; a bad time must never take a card down. */
+const clockOr = (f: Intl.DateTimeFormat, d: Date): string => (Number.isNaN(d.getTime()) ? "—" : f.format(d));
+/** The clock time alone: "23:05", "—" when invalid. */
+export const fmtClock = (d: Date): string => clockOr(CLOCK, d);
+/** The clock time with seconds: "23:05:59", "—" when invalid. */
+export const fmtClockSeconds = (d: Date): string => clockOr(CLOCK_SECONDS, d);
 
 /** Counts from this size up use the compact form. */
 const COMPACT_MIN = 1000;
@@ -79,12 +83,12 @@ const dateOf = (d: Date, now: number): string => {
   return d.getFullYear() === new Date(now).getFullYear() ? monthDay.format(d) : monthDayYear.format(d);
 };
 
-/** Local date-time for an ISO timestamp ("Nov 27, 11:05 PM", in Indonesian "27 Nov, 23:05"; year only when not the current one), "—" when missing or invalid. */
-export function fmtTime(iso: string | null | undefined, now: number = Date.now()): string {
-  if (!iso) return "—";
-  const d = new Date(iso);
+/** Local date-time for an ISO timestamp or epoch ms ("Nov 27, 23:05", in Indonesian "27 Nov, 23:05"; year only when not the current one), "—" when missing or invalid. */
+export function fmtTime(at: string | number | null | undefined, now: number = Date.now()): string {
+  if (!at) return "—";
+  const d = new Date(at);
   if (Number.isNaN(d.getTime())) return "—";
-  return `${dateOf(d, now)}, ${DATES[currentLang()].time.format(d)}`;
+  return `${dateOf(d, now)}, ${fmtClock(d)}`;
 }
 
 /** Age of an ISO timestamp relative to `now`: "just now", "12m ago", "5h ago", "3d ago", "Nov 3", "Nov 3, 2025"; "5 mnt lalu" in Indonesian. */

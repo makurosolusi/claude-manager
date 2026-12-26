@@ -7,6 +7,7 @@ import { ProofSection } from "@/components/proof.section.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { SaidWords } from "@/components/requests.said.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
+import { fmtTime } from "@/lib/format.ts";
 import { readDetail } from "@/lib/requests.store.ts";
 import { decisionText, REQUEST_WORDS, resultText } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
@@ -35,7 +36,7 @@ export function Asked({ messages, title, hidePaths }: { messages: RequestDetail[
         {visible.map((m, i) => (
           <li key={`${m.at}:${i}`} className="min-w-0 text-sm break-words whitespace-pre-wrap">
             <SaidWords message={m} hidePaths={hidePaths} text={!same} />{" "}
-            <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{new Date(m.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
+            <time dateTime={new Date(m.at).toISOString()} className="text-xs text-muted-foreground">{fmtTime(m.at)}</time>
           </li>
         ))}
       </ul>
@@ -55,7 +56,7 @@ export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail[
         {visible.map((d, i) => (
           <li key={`${d.at}:${i}`} className="min-w-0 text-sm break-words">
             {decisionText(d)}{" "}
-            <time dateTime={new Date(d.at).toISOString()} className="text-xs text-muted-foreground">{new Date(d.at).toLocaleString(t.locale, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</time>
+            <time dateTime={new Date(d.at).toISOString()} className="text-xs text-muted-foreground">{fmtTime(d.at)}</time>
           </li>
         ))}
       </ul>

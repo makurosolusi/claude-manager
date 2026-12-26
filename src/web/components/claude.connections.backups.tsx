@@ -7,6 +7,7 @@ import { loadBackups } from "@/lib/claude.connection.ts";
 import { focusInitial } from "@/lib/dialog.focus.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { CONN_SAY } from "@/lib/claude.connection.words.ts";
+import { fmtTime } from "@/lib/format.ts";
 
 /** Backups of the list (the last 5, written before every change); Restore asks first and goes through `onRestore`. */
 export function BackupsDialog({ open, busy, onClose, onRestore }: { open: boolean; busy: boolean; onClose: () => void; onRestore: (id: string) => void }) {
@@ -40,7 +41,7 @@ export function BackupsDialog({ open, busy, onClose, onRestore }: { open: boolea
             {rows.map((b) => (
               <li key={b.id} className="flex flex-wrap items-center gap-2 px-3 py-2">
                 <span className="flex min-w-0 flex-1 flex-col">
-                  <span>{new Date(b.at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
+                  <span>{fmtTime(b.at)}</span>
                   <span className="truncate text-xs text-muted-foreground">{b.names.length ? b.names.map((n, i) => `${n}${b.fingerprints[i] ? ` ${b.fingerprints[i]}` : ""}`).join(", ") : t.emptyList}</span>
                 </span>
                 <Button size="xs" variant="outline" disabled={busy} className={TAP} aria-label={t.restoreOf(b.at)} onClick={() => setAsk(b)}>{t.restore}</Button>

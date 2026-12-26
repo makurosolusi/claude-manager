@@ -1,14 +1,11 @@
-import { fmtDuration } from "@/lib/format.ts";
+import { fmtClockSeconds, fmtDuration } from "@/lib/format.ts";
 
 /** Tool icons shown in a request row before the "+N" overflow. */
 export const TOOL_ICONS_MAX = 3;
 
-const clock = new Intl.DateTimeFormat("en-US", { timeStyle: "medium" });
-
-/** Local 12h wall-clock time ("11:05:59 PM") for an ISO timestamp, "—" when missing or invalid. */
+/** Local wall-clock time ("23:05:59") for an ISO timestamp, "—" when missing or invalid. */
 export function fmtClock(iso: string | null | undefined): string {
-  const d = new Date(iso ?? "");
-  return Number.isNaN(d.getTime()) ? "—" : clock.format(d);
+  return fmtClockSeconds(new Date(iso ?? ""));
 }
 
 /** Elapsed time between two ISO timestamps ("42m"), "—" when either is missing or invalid. */

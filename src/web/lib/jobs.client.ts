@@ -2,10 +2,10 @@ import { jobSubject, type JobRun, type JobType } from "../../jobs/job.types.ts";
 import { startCap } from "./plain.names.ts";
 import type { JobListResponse, JobRunsResponse, JobView, JobWriteResponse } from "../../server/jobs.types.ts";
 import { whenLabel } from "../../commands/job.format.ts";
-import { currentLang, words } from "../../lang/lang.ts";
+import { words } from "../../lang/lang.ts";
 import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
-import { fmtDuration, fmtInt, fmtRelative, fmtTime } from "./format.ts";
+import { fmtClock, fmtDuration, fmtInt, fmtRelative, fmtTime } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { stampOf, stampText } from "./stamp.ts";
 
@@ -87,18 +87,16 @@ export function runTook(r: JobRun): string {
 export const RUN_WORD: Readonly<Record<JobRun["status"], string>> = {
   get running() { return SAY().running; }, get ok() { return SAY().ok; }, get failed() { return SAY().failed; }, get timeout() { return SAY().timeout; }, get skipped() { return SAY().skipped; },
 };
-const CLOCKS = { en: new Intl.DateTimeFormat("en-US", { timeStyle: "short" }), id: new Intl.DateTimeFormat("en-GB", { timeStyle: "short" }) };
-
-/** When a run started, local time: "12:50 PM" today, else "Dec 18, 12:50 PM". */
+/** When a run started, local time: "12:50" today, else "Dec 18, 12:50". */
 export function runWhen(iso: string, now: number): string {
   const d = new Date(iso);
-  return d.toDateString() === new Date(now).toDateString() ? CLOCKS[currentLang()].format(d) : fmtTime(iso, now);
+  return d.toDateString() === new Date(now).toDateString() ? fmtClock(d) : fmtTime(iso, now);
 }
 
-/** When a run started and how long ago: "12:50 PM · 5m ago"; no age once the date says it all. */
+/** When a run started and how long ago: "12:50 · 5m ago"; no age once the date says it all. */
 export const runWhenAge = (iso: string, now: number): string => stampText({ when: runWhen(iso, now), age: stampOf(iso, now)?.age ?? null });
 
-/** The collapsed row's line: "Last run: OK · 12:50 PM · 5m ago", or "Working now". */
+/** The collapsed row's line: "Last run: OK · 12:50 · 5m ago", or "Working now". */
 export const lastRunText = (r: JobRun, now: number): string => (r.status === "running" ? SAY().workingNow : SAY().lastRun(RUN_WORD[r.status], runWhenAge(r.startedAt, now)));
 
 /** What a run did: a telegram job's "Sent to Telegram" or why it failed; an agent job's report. */

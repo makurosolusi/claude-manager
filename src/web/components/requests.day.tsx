@@ -5,6 +5,7 @@ import { Pager, usePager } from "@/components/pager.tsx";
 import { keysOf, Row, type RowContext } from "@/components/requests.row.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { fmtClock } from "@/lib/format.ts";
 import { atManager } from "@/lib/requests.smart.ts";
 import { dayOf } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
@@ -77,7 +78,7 @@ export function Talks({ talks, ctx, size }: { talks: RequestDay["talks"]; ctx: R
         {visible.map((q) => (
           <li key={q.id} className="break-words">
             <span className="text-foreground">{taskText(q.text, ctx.hidePaths)}</span>{" "}
-            <time dateTime={new Date(q.at).toISOString()}>{new Date(q.at).toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" })}</time>
+            <time dateTime={new Date(q.at).toISOString()}>{fmtClock(new Date(q.at))}</time>
           </li>
         ))}
       </ul>

@@ -14,14 +14,14 @@ const iso = (month: number, day: number, hour: number, min = 0) => new Date(2026
 
 describe("stampOf", () => {
   test("today: the clock and the age", () => {
-    expect(stampOf(iso(11, 26, 11, 22), NOW)).toMatchObject({ when: "11:22 AM", age: "3h ago" });
+    expect(stampOf(iso(11, 26, 11, 22), NOW)).toMatchObject({ when: "11:22", age: "3h ago" });
   });
   test("yesterday says so; three days ago names the day", () => {
-    expect(stampOf(iso(11, 25, 11, 22), NOW)).toMatchObject({ when: "Yesterday 11:22 AM", age: "1d ago" });
-    expect(stampOf(iso(11, 23, 11, 22), NOW)).toMatchObject({ when: "Dec 23, 11:22 AM", age: "3d ago" });
+    expect(stampOf(iso(11, 25, 11, 22), NOW)).toMatchObject({ when: "Yesterday 11:22", age: "1d ago" });
+    expect(stampOf(iso(11, 23, 11, 22), NOW)).toMatchObject({ when: "Dec 23, 11:22", age: "3d ago" });
   });
   test("from seven days on: date and time, no age", () => {
-    expect(stampOf(iso(11, 10, 11, 22), NOW)).toMatchObject({ when: "Dec 10, 11:22 AM", age: null });
+    expect(stampOf(iso(11, 10, 11, 22), NOW)).toMatchObject({ when: "Dec 10, 11:22", age: null });
   });
   test("Indonesian words", () => {
     setCurrentLang("id");

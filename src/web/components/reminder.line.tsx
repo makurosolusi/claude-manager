@@ -6,7 +6,7 @@ import { cn } from "@/lib/cn.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { jobAction } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
-import { fmtInt } from "@/lib/format.ts";
+import { fmtClock, fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { presetDue, quickBody, snoozePresets } from "@/lib/reminder.form.model.ts";
 import { deleteReminder } from "@/lib/reminders.actions.ts";
@@ -28,13 +28,13 @@ export const readLine = (value: string, now: number): QuickAdd => splitQuickAdd(
 
 const SAY = words(
   {
-    locale: "en-GB", days: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], hourly: "Every hour", every: (day: string, at: string) => `Every ${day} ${at}`, day: "day",
+    days: ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"], hourly: "Every hour", every: (day: string, at: string) => `Every ${day} ${at}`, day: "day",
     setUp: "set up the repeating reminder", sent: "Sent to your Telegram each time", repeat: "Repeat on Telegram", once: "Only once", long: (max: number, now: number) => `Keep it under ${max} characters (now ${now}).`,
     addIt: "add the reminder", will: (what: string) => `I will remind you: ${what}`, me: "Remind me", placeholder: "Remind me…", label: "Remind me: what and when, such as call the bank tomorrow 9am",
     add: "Add", when: "When", pick: "When? Pick one, or add a time, such as besok jam 9.", ask: "When?", inHour: "In 1 hour", couldnt: (what: string, why: string) => couldnt(what, why),
   },
   {
-    locale: "id-ID", days: ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"], hourly: "Setiap jam", every: (day, at) => `Setiap ${day} ${at}`, day: "hari",
+    days: ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"], hourly: "Setiap jam", every: (day, at) => `Setiap ${day} ${at}`, day: "hari",
     setUp: "membuat pengingat berulang", sent: "Dikirim ke Telegram Anda setiap kali", repeat: "Ulangi di Telegram", once: "Sekali saja", long: (max, now) => `Maksimal ${fmtInt(max)} karakter (sekarang ${fmtInt(now)}).`,
     addIt: "menambah pengingat", will: (what) => `Saya akan mengingatkan Anda: ${what}`, me: "Ingatkan saya", placeholder: "Ingatkan saya…", label: "Ingatkan saya: apa dan kapan, misalnya telepon bank besok jam 9",
     add: "Tambah", when: "Kapan", pick: "Kapan? Pilih salah satu, atau tambahkan waktu, misalnya besok jam 9.", ask: "Kapan?", inHour: "1 jam lagi", couldnt: (what, why) => COULDNT("id")(what, why),
@@ -47,7 +47,7 @@ export function understood(q: QuickAdd, now: number): string | null {
   if (!q.repeat) return null;
   const first = new Date(q.repeat.due);
   const t = SAY();
-  const at = first.toLocaleTimeString(t.locale, { hour: "2-digit", minute: "2-digit" });
+  const at = fmtClock(first);
   const often = q.repeat.every === "hourly" ? t.hourly : t.every(q.repeat.every === "daily" ? t.day : t.days[first.getDay()]!, at);
   return `${often} · ${q.text}`;
 }

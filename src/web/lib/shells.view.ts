@@ -3,7 +3,7 @@ import type { ShellInfo, ShellState } from "../../host/shells.types.ts";
 import { words } from "../../lang/lang.ts";
 import { botName } from "./bot.persona.ts";
 import type { ToneKey } from "./color.tokens.ts";
-import { fmtDuration } from "./format.ts";
+import { fmtClock, fmtDuration } from "./format.ts";
 
 const SAY = words(
   {
@@ -37,8 +37,8 @@ export function chipText(info: ShellInfo | undefined, now: number): string | nul
   return info.expectedMs ? `${span(now - info.startedAt)} / ~${span(info.expectedMs)}` : null;
 }
 
-/** "ended 2:41 PM": the time the host found the command gone, in the viewer's locale. */
-export const endedText = (endedAt: number, locale?: string): string => SAY().ended(new Date(endedAt).toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" }));
+/** "ended 14:41": the time the host found the command gone, on the viewer's clock. */
+export const endedText = (endedAt: number): string => SAY().ended(fmtClock(new Date(endedAt)));
 
 const ENV_ASSIGN = /^[A-Za-z_]\w*=\S*$/;
 const SUBCOMMAND = /^[A-Za-z][\w:-]*$/;

@@ -148,12 +148,12 @@ test("fmtDeltaPct and fmtPct floor", () => {
   expect(fmtPct(0)).toBe("0.0%");
 });
 
-test("fmtTime drops the current year; fmtClock is 12h", () => {
+test("fmtTime drops the current year; fmtClock is 24h", () => {
   const now = new Date(2026, 10, 27, 12).getTime();
   const iso = new Date(2026, 10, 27, 23, 5, 59).toISOString();
-  expect(fmtTime(iso, now)).toMatch(/^Nov 27, 11:05\sPM$/);
-  expect(fmtTime(new Date(2025, 10, 27, 23, 5).toISOString(), now)).toMatch(/^Nov 27, 2025, 11:05\sPM$/);
-  expect(fmtClock(iso)).toMatch(/^11:05:59\sPM$/);
+  expect(fmtTime(iso, now)).toMatch(/^Nov 27, 23:05$/);
+  expect(fmtTime(new Date(2025, 10, 27, 23, 5).toISOString(), now)).toMatch(/^Nov 27, 2025, 23:05$/);
+  expect(fmtClock(iso)).toMatch(/^23:05:59$/);
   expect(fmtClock(null)).toBe("—");
 });
 
