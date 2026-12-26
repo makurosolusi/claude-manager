@@ -1,5 +1,7 @@
 import { ArrowDown, ArrowUp } from "lucide-react";
 import type { LearningStats } from "../../learn/learn.types.ts";
+import { VerdictLine, type VerdictLevel } from "@/components/verdict.line.tsx";
+import { Fold } from "@/components/ui/fold.tsx";
 import type { CardView } from "@/components/workspace.dock.cards.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
@@ -22,7 +24,10 @@ const SAY = words(
     archived: (n: number) => `${n} archived`, tidied: (n: number) => `${n} tidied this fortnight`,
     brain: (notes: number, startup: string, kept: string) => `${plural(notes, "note")}, ${startup}${kept ? ` (${kept})` : ""}`,
     meta: (n: number) => `${n} learned`, filling: "Nothing yet", trend: (rose: boolean, trend: "better" | "worse") => `${rose ? "up" : "down"}, ${trend}`,
-    list: "How the manager is learning", see: "See what the manager remembers", load: "load the learning numbers", loading: "Loading…",
+    list: "How the manager is learning", see: "See what the manager remembers", load: "load the learning numbers", loading: "Loading…", details: "Details",
+    tooEarly: "Too early to say: nothing to compare yet",
+    repeatedNow: (now: number, before: number) => `Your manager repeated ${now === 0 ? "no mistakes" : plural(now, "mistake")}, ${before} before`,
+    claimsNow: (now: string, before: string) => `Helpers' claims checked true: ${now}, ${before} before`,
   },
   {
     notReported: "belum dilaporkan", fromYou: "Dari Anda", learned: (n, waiting) => `${fmtInt(n)} hal baru dipelajari dari Anda dalam 2 minggu ini${waiting ? `, ${fmtInt(waiting)} menunggu diterapkan di semua tempat` : ""}`,
@@ -33,7 +38,10 @@ const SAY = words(
     archived: (n) => `${fmtInt(n)} diarsipkan`, tidied: (n) => `${fmtInt(n)} dirapikan dalam 2 minggu ini`,
     brain: (notes, startup, kept) => `${fmtInt(notes)} catatan, ${startup}${kept ? ` (${kept})` : ""}`,
     meta: (n) => `${fmtInt(n)} dipelajari`, filling: "Belum ada", trend: (rose, trend) => `${rose ? "naik" : "turun"}, ${trend === "better" ? "membaik" : "memburuk"}`,
-    list: "Cara manager belajar", see: "Lihat yang diingat manager", load: "memuat angka pembelajaran", loading: "Memuat…",
+    list: "Cara manager belajar", see: "Lihat yang diingat manager", load: "memuat angka pembelajaran", loading: "Memuat…", details: "Rincian",
+    tooEarly: "Terlalu dini untuk menilai: belum ada pembanding",
+    repeatedNow: (now, before) => `Manager Anda mengulang ${now === 0 ? "nol" : fmtInt(now)} kesalahan, sebelumnya ${fmtInt(before)}`,
+    claimsNow: (now, before) => `Klaim helper yang terbukti benar: ${now}, sebelumnya ${before}`,
   },
 );
 export const NOT_REPORTED = SAY("en").notReported;
@@ -82,18 +90,30 @@ function TrendMark({ trend, rose }: Pick<Line, "trend" | "rose">) {
   return <Icon role="img" aria-label={SAY().trend(!!rose, trend)}className={cn("size-3 shrink-0", trend === "better" ? TONE_CLASSES.success.text : TONE_CLASSES.warning.text)} />;
 }
 
-/** The lines (each wraps at any width), and a link to the memory page (left out on that page). */
+/** One sentence from what was counted: repeated mistakes first, else checked claims, else that there is nothing to compare. */
+export function learningVerdict({ owner, workers }: LearningStats): { level: VerdictLevel; title: string } {
+  const t = SAY();
+  const level = (trend: Trend): VerdictLevel => (trend === "better" ? "good" : trend === "worse" ? "warn" : "unknown");
+  if (owner.repeats || owner.repeatsPrev) return { level: level(trendOf(owner.repeats, owner.repeatsPrev, false)), title: t.repeatedNow(owner.repeats, owner.repeatsPrev) };
+  if (workers.acc !== null && workers.accPrev !== null) return { level: level(trendOf(workers.acc, workers.accPrev, true)), title: t.claimsNow(pct(workers.acc), pct(workers.accPrev)) };
+  return { level: "unknown", title: t.tooEarly };
+}
+
+/** The verdict, the lines folded under Details, and a link to the memory page (left out on that page). */
 export function LearningView({ stats, onPage = false }: { stats: LearningStats; onPage?: boolean }) {
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ul aria-label={SAY().list}className="flex min-w-0 flex-col divide-y rounded-md border">
-        {learningLines(stats).map((l) => (
-          <li key={l.label} className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5 text-xs">
-            <span className="flex min-w-0 items-center gap-1 font-medium break-words">{l.label}<TrendMark trend={l.trend} rose={l.rose} /></span>
-            <span className="min-w-0 text-[11px] break-words text-muted-foreground">{l.value}</span>
-          </li>
-        ))}
-      </ul>
+      <p role="status" className="min-w-0 px-1 text-sm"><VerdictLine {...learningVerdict(stats)} line="" /></p>
+      <Fold title={SAY().details} className="min-w-0 rounded-md border">
+        <ul aria-label={SAY().list}className="flex min-w-0 flex-col divide-y">
+          {learningLines(stats).map((l) => (
+            <li key={l.label} className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5 text-xs">
+              <span className="flex min-w-0 items-center gap-1 font-medium break-words">{l.label}<TrendMark trend={l.trend} rose={l.rose} /></span>
+              <span className="min-w-0 text-[11px] break-words text-muted-foreground">{l.value}</span>
+            </li>
+          ))}
+        </ul>
+      </Fold>
       {!onPage && <a href={hashHref("/memory")} className={cn("flex min-h-8 items-center px-1 text-xs text-muted-foreground underline max-sm:min-h-11", FOCUS)}>{SAY().see}</a>}
     </div>
   );
