@@ -7,9 +7,9 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
-import { closeDrawer, ContactRows } from "@/components/workspace.dock.contacts.tsx";
+import { closeDrawer, ContactRows, SAY as CONTACT_SAY } from "@/components/workspace.dock.contacts.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
-import { PART, ReachList } from "@/components/workspace.dock.reach.tsx";
+import { GroupHead, PART, ReachList } from "@/components/workspace.dock.reach.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
@@ -170,7 +170,12 @@ export function TalkParts({ talks, now, panel = false, asking, others, place }: 
           <h3 className={PART}>{t.people}</h3>
           {asking}
           <TalkRows talks={people} panel={panel} />
-          {others}
+          {others && people.length > 0 ? (
+            <div role="group" aria-label={CONTACT_SAY().contacts} className="mt-2 flex min-w-0 flex-col gap-1">
+              <GroupHead name={CONTACT_SAY().contacts} />
+              {others}
+            </div>
+          ) : others}
         </section>
       )}
       {between.length > 0 && (
@@ -184,8 +189,8 @@ export function TalkParts({ talks, now, panel = false, asking, others, place }: 
   );
 }
 
-/** Contact rows and their buttons reach outwards like the talk rows; the pager has no ground of its own and stays. */
-const CONTACTS = "flex min-w-0 flex-col gap-1.5 [&>:not([role=group])]:-mx-2";
+/** Directly in a part, contact rows and their buttons reach outwards like the talk rows; under a strip they line up with it. The pager has no ground of its own and stays. */
+const CONTACTS = "flex min-w-0 flex-col gap-1.5 [section>&>:not([role=group])]:-mx-2";
 
 /** The managers, the talks with people (who asks to join first), then those between managers. `panel`: longer pages and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {
@@ -208,7 +213,7 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
     ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
     : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>;
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <div className="flex min-w-0 flex-col gap-4 [&>section+section]:border-t [&>section+section]:pt-4">
       <StaleNote what={t.stale} facts={s.read} onRetry={() => void s.read.reload()} />
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
       {((!s.read.data && !s.read.fail) || (nobody && !s.chatsRead)) && <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>}

@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
+import { flushSync } from "react-dom";
+import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { ReachList } from "../src/web/components/workspace.dock.reach.tsx";
@@ -113,16 +116,64 @@ describe("the list", () => {
     expect(html).toContain("1–8 of 11");
     expect(html.match(/data-animal=/g)).toHaveLength(8);
   });
-  test("the managers have a heading, and their rows reach outwards to line up with it; none, no heading", () => {
+  test("the managers have a heading, and no list reaches out of its group; none, no heading", () => {
     const html = list(o, [row("Koala")]);
     expect(html).toMatch(/<h3 class="text-sm font-semibold">Managers<\/h3>/);
-    expect(html).toMatch(/<ul aria-label="api" class="-mx-1 /);
+    expect(html).not.toContain("-mx-");
     setCurrentLang("id");
     expect(list(o)).toContain(">Manager</h3>");
     expect(list(overview([]))).toBe("");
   });
   test("names of other devices are text", () => {
     expect(list(overview([contact("<b>x</b>", [{ ...mgr("x", "y"), call: "<i>y</i>" }])]))).not.toMatch(/<b>x|<i>y/);
+  });
+});
+
+describe("where one computer ends and the next begins (T-1908)", () => {
+  const groups = (html: string) => html.split('role="group"').slice(1);
+  test("each computer has its own strip with the laptop icon, and only its own rows stand under it", () => {
+    const [first, second, ...rest] = groups(list(overview([contact("Office", [mgr("Office", "otter")])], [mgr("me", "koala")]), [row("Koala")]));
+    expect(rest).toEqual([]);
+    for (const g of [first!, second!]) expect(g).toMatch(/<p class="[^"]*min-h-7[^"]*rounded-md bg-muted\/60 px-2[^"]*"><svg [^>]*lucide-laptop[^>]*aria-hidden="true"/);
+    expect(text(first!)).toMatch(/This computer.*Koala/);
+    expect(first).not.toContain("Otter");
+    expect(text(second!)).toMatch(/Office.*Otter/);
+    expect(second).not.toContain("Koala");
+    expect(first).not.toContain("mt-2");
+    expect(second).toMatch(/^[^>]*class="[^"]*mt-2/);
+  });
+  test("the strip of an offline computer says so at its right end", () => {
+    const html = list(overview([contact("Laptop", [mgr("Laptop", "panda")], { online: false })]));
+    expect(html).toMatch(/>Laptop<\/span><span class="ml-auto flex-none [^"]*">Offline · Seen 3h ago<\/span><\/p>/);
+  });
+  test("project name and rows start where the strip's text does, on rows tall enough for a finger", () => {
+    const html = list(overview([contact("Office", [mgr("Office", "otter")])]));
+    expect(html).toMatch(/<p title="shop" class="truncate px-2 /);
+    expect(html).toMatch(/<ul aria-label="shop" class="flex min-w-0 flex-col">/);
+    expect(html).toMatch(/<button type="button"[^>]*class="[^"]* px-2 [^"]*max-sm:min-h-11/);
+  });
+  test("a long or hostile computer name is cut off, not wider than the card, and stays text", () => {
+    const long = `<b>x</b>${"a".repeat(60)}`;
+    const html = list(overview([contact(long, [mgr("x", "y")])]));
+    expect(html).not.toContain("<b>");
+    expect(html).toMatch(/<span title="&lt;b&gt;x&lt;\/b&gt;a{60}" class="min-w-0 truncate">&lt;b&gt;x/);
+  });
+  test("a computer that goes on on page 2 has its strip there again", async () => {
+    const restore = installTinyDom();
+    try {
+      const box = tinyBox();
+      const root = createRoot(box);
+      const peers = overview([contact("Office", Array.from({ length: 11 }, (_, i) => mgr("Office", `m${i}`)))]);
+      flushSync(() => root.render(createElement(ReachList, { peers, own: [], now: NOW, canMention: true, conversations: [] })));
+      flushSync(() => press(box, "Page 2"));
+      const html = markupOf(box);
+      expect(html).toContain("9–11 of 11");
+      expect(html).toMatch(/<P class="[^"]*bg-muted\/60[^"]*">.*?<SPAN class="min-w-0 truncate" title="Office">Office</);
+      flushSync(() => root.unmount());
+      await Bun.sleep(40); // React's scheduled work still reads `window`
+    } finally {
+      restore();
+    }
   });
 });
 
