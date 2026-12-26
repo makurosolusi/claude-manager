@@ -206,6 +206,7 @@ describe("effects that run again when a page shows", () => {
     const page = <Box fill={{ text: "a starter", n: 1 }} />;
     const field = () => propsOf<{ value: string; onChange: (e: object) => void }>(all((n) => n.nodeName === "TEXTAREA")[0]!);
     await draw(kept("a", page));
+    await Bun.sleep(30); // past the frame in which the composer moves its cursor to the end of the fill
     expect(field().value).toBe("a starter");
     const target = { value: "half a sentence", selectionStart: 15, selectionEnd: 15 };
     flushSync(() => field().onChange({ target, currentTarget: target }));

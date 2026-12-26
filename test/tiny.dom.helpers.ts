@@ -6,8 +6,9 @@ type Props = Record<string, unknown>;
 class TinyNode {
   childNodes: TinyNode[] = [];
   parentNode: TinyNode | null = null;
-  // On the base class: a test that puts its own focus on the element prototype and deletes it falls back to this one.
+  // On the base class: a test that puts its own focus or cursor move on the element prototype and deletes it falls back to these.
   focus(): void {}
+  setSelectionRange(): void {}
   constructor(readonly nodeType: number, readonly nodeName: string, public nodeValue: string | null = null) {}
   get ownerDocument(): unknown { return doc; }
   get firstChild(): TinyNode | null { return this.childNodes[0] ?? null; }
