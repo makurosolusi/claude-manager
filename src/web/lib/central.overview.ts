@@ -30,6 +30,10 @@ export async function readCentralOverview(
   }
 }
 
+const reloaders = new Set<() => void>();
+/** Every mounted overview reads again now (the host was just started). */
+export const reloadCentralOverviews = (): void => reloaders.forEach((reload) => reload());
+
 export function useCentralOverview(): OverviewState & { retry: () => void } {
   const [state, setState] = useState<OverviewState>({ data: null, problem: null });
   const [tick, setTick] = useState(0);
@@ -48,6 +52,10 @@ export function useCentralOverview(): OverviewState & { retry: () => void } {
     // `state.data` is only the starting point of a new round (`tick`), never a reason for one.
   }, [tick]);
   const retry = useCallback(() => setTick((t) => t + 1), []);
+  useEffect(() => {
+    reloaders.add(retry);
+    return () => void reloaders.delete(retry);
+  }, [retry]);
   return { ...state, retry };
 }
 

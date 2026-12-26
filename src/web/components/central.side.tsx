@@ -17,11 +17,11 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    loading: "Loading your projects…", error: "Your projects could not be loaded.", down: "Your projects can't be shown while the background service is off.",
+    loading: "Loading your projects…", error: "Your projects could not be loaded.",
     old: "This may be out of date: it could not be refreshed.", again: "Try again", empty: "Ask Central to pass work to a project.",
   },
   {
-    loading: "Memuat proyek Anda…", error: "Proyek Anda tidak bisa dimuat.", down: "Proyek Anda tidak bisa ditampilkan selagi layanan latar belakang mati.",
+    loading: "Memuat proyek Anda…", error: "Proyek Anda tidak bisa dimuat.",
     old: "Ini mungkin sudah lama: belum bisa diperbarui.", again: "Coba lagi", empty: "Minta Central meneruskan pekerjaan ke proyek.",
   },
 );
@@ -42,10 +42,11 @@ export function CentralOverviewView({ state, onRetry, rows, needs, now, onNaviga
   if (!data && !problem) return <p role="status" className="px-2 text-xs text-muted-foreground">{t.loading}</p>;
   return (
     <>
-      {problem && (
+      {/* A stopped host is said once, in "Today" above, and started beside the chat: no button here. */}
+      {problem && (data || problem === "error") && (
         <div role="status" className="flex min-w-0 flex-col items-start gap-2 px-2 text-xs text-muted-foreground">
-          <p>{data ? t.old : problem === "down" ? t.down : t.error}</p>
-          <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{t.again}</Button>
+          <p>{data ? t.old : t.error}</p>
+          {problem === "error" && <Button type="button" size="sm" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{t.again}</Button>}
         </div>
       )}
       {data && !data.projects.length && !data.more && !data.handoffs?.length && !data.news?.length && <p className="px-2 text-xs text-muted-foreground">{t.empty}</p>}

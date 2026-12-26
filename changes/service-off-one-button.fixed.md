@@ -1,0 +1,1 @@
+When the app's background service is stopped, Central, Activity and Notes now say so once, with one button to start it, and Activity no longer says "All quiet" when it could not check. [Open Central](#/central)

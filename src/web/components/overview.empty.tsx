@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 import { OverviewError } from "@/components/overview.error.tsx";
 import { SleepBanner } from "@/components/sleep.banner.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
+import { buttonVariants } from "@/components/ui/button.tsx";
+import { hashHref } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -17,11 +19,11 @@ export function OverviewFailed({ header, message, onRetry }: { header: ReactNode
 
 const SAY = words(
   {
-    run: "Run", open: "Open Claude Code and just work; your main session is the manager", appears: "Data appears here on its own",
+    project: "Open a project in Workspace", ask: "Ask for something in a chat", appears: "The numbers appear here on their own", workspace: "Open Workspace",
     start: "Get started", none: "No usage yet. Three steps and this page fills in.", emptyTitle: "No usage in this range", emptyLine: "Try a longer range in the picker above.",
   },
   {
-    run: "Jalankan", open: "Buka Claude Code lalu bekerja seperti biasa; session utama Anda adalah manager", appears: "Data muncul sendiri di sini",
+    project: "Buka sebuah proyek di Workspace", ask: "Minta sesuatu di chat", appears: "Angkanya muncul sendiri di sini", workspace: "Buka Workspace",
     start: "Mulai", none: "Belum ada pemakaian. Tiga langkah, lalu halaman ini terisi.", emptyTitle: "Tidak ada pemakaian di periode ini", emptyLine: "Coba periode yang lebih panjang di pilihan di atas.",
   },
 );
@@ -29,7 +31,7 @@ const SAY = words(
 /** First-run card: three steps shown when no usage has been recorded at all. */
 function GettingStarted() {
   const t = SAY();
-  const steps: ReactNode[] = [<>{t.run} <code className="font-mono">claude-manager install</code></>, t.open, t.appears];
+  const steps = [t.project, t.ask, t.appears];
   return (
     <section aria-labelledby="getting-started" className="rounded-lg border bg-card p-6 sm:p-8">
       <h2 id="getting-started" className="text-base font-semibold">{t.start}</h2>
@@ -42,6 +44,7 @@ function GettingStarted() {
           </li>
         ))}
       </ol>
+      <a href={hashHref("/workspace")} className={buttonVariants({ size: "sm", className: "mt-5 max-sm:min-h-11" })}>{t.workspace}</a>
     </section>
   );
 }

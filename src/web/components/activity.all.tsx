@@ -3,6 +3,8 @@ import type { AuditResponse, AuditRow } from "../../server/policy.types.ts";
 import { ActivityDigest } from "@/components/activity.digest.tsx";
 import { useAnswerRows } from "@/components/answers.log.tsx";
 import { EmptyState } from "@/components/empty.state.tsx";
+import { HostDownNotice } from "@/components/host.down.notice.tsx";
+import { isHostDownText } from "@/lib/host.down.ts";
 import { ShowMore, useShowMore } from "@/components/show.more.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { type FeedItem, type FeedSource, FEED_SOURCES, foldDays, fromAnswers, fromAudit, fromDecisions, fromReminders, fromWork, mergeFeed, mergeFirstPage, type SourceState, withGaps } from "@/lib/activity.feed.ts";
@@ -41,7 +43,7 @@ const SAY = words(
 type Net = Exclude<FeedSource, "answers">;
 const NET: readonly Net[] = ["work", "notices", "decisions", "reminders"];
 type Cursor = number | string;
-interface Slot { items: unknown[]; next?: Cursor; done: boolean; error?: string }
+interface Slot { items: unknown[]; next?: Cursor; done: boolean; error?: string; hostDown?: boolean }
 type Slots = Partial<Record<Net, Slot>>;
 interface Page { items: unknown[]; next?: Cursor }
 
@@ -93,6 +95,10 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
     slotsRef.current = { ...slotsRef.current, [src]: slot };
     setSlots(slotsRef.current);
   };
+  const failure = (src: Net, e: unknown) => {
+    const why = (e as Error).message;
+    return { error: COULDNT()(SAY().load(SAY().source[src]), why), hostDown: isHostDownText(why) };
+  };
   /** Loads the next page of one source; a result that lands after a reset (tick) is dropped. */
   const loadNext = async (src: Net) => {
     if (busy.current.has(src)) return;
@@ -104,7 +110,7 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
       // Read again: a refresh may have put newer rows on top while this page was on its way.
       if (g === gen.current) put(src, { items: [...(slotsRef.current[src]?.items ?? []), ...page.items], next: page.next, done: page.next === undefined });
     } catch (e) {
-      if (g === gen.current) put(src, { items: slotsRef.current[src]?.items ?? [], done: true, error: COULDNT()(SAY().load(SAY().source[src]), (e as Error).message) });
+      if (g === gen.current) put(src, { items: slotsRef.current[src]?.items ?? [], done: true, ...failure(src, e) });
     } finally {
       if (g === gen.current) busy.current.delete(src);
     }
@@ -118,7 +124,7 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
       if (g === gen.current && cur) put(src, { ...cur, items: mergeFirstPage(cur.items, page.items, ROW_ID[src]), error: undefined });
     } catch (e) {
       const cur = slotsRef.current[src];
-      if (g === gen.current && cur) put(src, { ...cur, done: true, error: COULDNT()(SAY().load(SAY().source[src]), (e as Error).message) });
+      if (g === gen.current && cur) put(src, { ...cur, done: true, ...failure(src, e) });
     }
   };
 
@@ -137,19 +143,20 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
   }, [showKey]);
 
   const states: Partial<Record<FeedSource, SourceState>> = {
-    answers: { items: fromAnswers(answers.rows, only === "answers"), done: true, error: answers.error ?? undefined },
+    answers: { items: fromAnswers(answers.rows, only === "answers"), done: true, error: answers.error ?? undefined, hostDown: answers.hostDown },
   };
   for (const src of NET) {
     const s = slots[src];
-    if (s) states[src] = { items: ADAPT[src](s.items), done: s.done, error: s.error };
+    if (s) states[src] = { items: ADAPT[src](s.items), done: s.done, error: s.error, hostDown: s.hostDown };
   }
   const gaps = useApi<WindowsView>(shown.includes("notices") ? WINDOWS_API : null, {}, tick).data?.gaps;
   if (states.notices && gaps) states.notices = { ...states.notices, items: withGaps(states.notices.items, gaps, states.notices.done) };
   const merged = mergeFeed(states, shown);
   // Folded before paging, so a repeat never splits across "Show more" and a fold counts all that is loaded.
   const list = useShowMore(foldDays(merged.items, Date.now()));
-  const loading = merged.items.length === 0 && merged.more.some((src) => src !== "answers" && !slots[src]);
+  const loading = merged.items.length === 0 && ((shown.includes("answers") && answers.loading) || merged.more.some((src) => src !== "answers" && !slots[src]));
   const errors = shown.filter((src) => states[src]?.error);
+  const stopped = errors.filter((src) => states[src]!.hostDown);
 
   // Only the page's "All" asks for the sentence; a single source may hold items without a time.
   const verdict = loading || !onVerdict ? undefined : activityVerdict(merged.items, since ?? null, Date.now(), { more: merged.more.length > 0, failed: errors.length > 0 });
@@ -169,14 +176,15 @@ export function ActivityAll({ tick, only, since, onVerdict }: { tick: number; on
 
   return (
     <div className="flex flex-col gap-3">
-      {errors.map((src) => (
+      {stopped.length > 0 && <HostDownNotice onStarted={() => stopped.forEach(retry)} />}
+      {errors.filter((src) => !stopped.includes(src)).map((src) => (
         <div key={src} role="alert" className="flex flex-wrap items-center gap-3 text-sm">
           <span className="text-tone-danger-fg">{src === "answers" ? answers.error : slots[src as Net]?.error} {SAY().skipped}</span>
           <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={() => retry(src)}>{SAY().retry}</Button>
         </div>
       ))}
       {loading && <p role="status" className="text-sm text-muted-foreground">{SAY().loading}</p>}
-      {!loading && merged.items.length === 0 && merged.more.length === 0 && (
+      {!loading && errors.length === 0 && merged.items.length === 0 && merged.more.length === 0 && (
         <EmptyState size="compact" bot="manager" title={SAY().quiet} line={only === "work" ? SAY().workLine : only === "answers" ? SAY().answersLine : only === "reminders" ? SAY().remindersLine : SAY().quietLine} />
       )}
       <ActivityDigest rows={list.visible} since={since} tick={tick} card />

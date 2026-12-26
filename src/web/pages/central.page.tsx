@@ -13,13 +13,14 @@ import { SignInSheet } from "@/components/workspace.signin.tsx";
 import { ConnectingSkeleton, HostDownCard, ProblemCard, Strip } from "@/components/workspace.states.tsx";
 import { useWriteStatus, type WriteStatus } from "@/lib/agent.write.ts";
 import { CENTRAL_NAME, centralOf, ensureCentral } from "@/lib/central.ts";
+import { reloadCentralOverviews } from "@/lib/central.overview.ts";
 import { useQuoteInsert, useSignIn } from "@/lib/chat.page.use.ts";
 import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref, parseHash, withParams } from "@/lib/hash.route.ts";
 import { IdeasRoot } from "@/lib/ideas.use.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { useManagerRows, type StoreRows } from "@/lib/managers.list.store.ts";
-import { useNeeds } from "@/lib/needs.store.ts";
+import { refreshNeeds, useNeeds } from "@/lib/needs.store.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { useNewChatAgent } from "@/lib/workspace.agent.use.ts";
@@ -32,12 +33,12 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    overview: "Overview", menu: "Menu", retry: "Try again", dismiss: "Dismiss",
+    overview: "Overview", menu: "Menu", dismiss: "Dismiss",
     notStarted: "This dashboard is read-only and Central has not started yet. Open this page from a dashboard that can make changes.",
     nextFailed: (why: string) => `Could not go on in a new chat: ${why}`,
   },
   {
-    overview: "Overview", menu: "Menu", retry: "Coba lagi", dismiss: "Tutup",
+    overview: "Overview", menu: "Menu", dismiss: "Tutup",
     notStarted: "Dashboard ini hanya bisa dibaca dan Central belum berjalan. Buka halaman ini dari dashboard yang bisa membuat perubahan.",
     nextFailed: (why) => `Tidak bisa lanjut di chat baru: ${why}`,
   },
@@ -74,17 +75,13 @@ export function useCentralChat(rows: StoreRows, chat: string | undefined, status
 
 /** What stands in the chat's place while there is no chat. */
 export function CentralWaiting({ rows, failure, readOnly, onRetry }: { rows: StoreRows; failure: unknown; readOnly: boolean; onRetry: () => void }) {
-  const t = SAY();
   if (failure instanceof FilesError && failure.code === "host-down") {
-    return (
-      <div className="flex flex-col items-center">
-        <HostDownCard cause={whyFailed(failure)} canStart={!readOnly} onStarted={onRetry} />
-        <Button type="button" variant="outline" className="max-sm:min-h-11" onClick={onRetry}>{t.retry}</Button>
-      </div>
-    );
+    // The overview beside it reads again at once, not at its next round.
+    const started = () => { onRetry(); void refreshNeeds(); reloadCentralOverviews(); };
+    return <HostDownCard cause={whyFailed(failure)} canStart={!readOnly} onStarted={started} />;
   }
   if (failure) return <div className={`${CHAT_COLUMN} pt-4`}><ProblemCard problem="other" detail={whyFailed(failure)} onRetry={onRetry} /></div>;
-  if (rows && readOnly) return <p role="status" className={`${CHAT_COLUMN} py-16 text-center text-sm text-muted-foreground`}>{t.notStarted}</p>;
+  if (rows && readOnly) return <p role="status" className={`${CHAT_COLUMN} py-16 text-center text-sm text-muted-foreground`}>{SAY().notStarted}</p>;
   return <ConnectingSkeleton />;
 }
 

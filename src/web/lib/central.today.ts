@@ -15,6 +15,7 @@ const SAY = words(
     done: (n: number) => `${n} done since you left`, see: "See them",
     checking: "Checking…", unknown: "Couldn't check what waits for you", again: "Try again", readOnly: "You can look here, not answer.",
     partial: "Nothing waits for you; some checks failed", calm: "Nothing needs you.",
+    down: "The background service is off, so what waits for you and your projects can't be checked.",
     atWork: (n: number) => `Nothing needs you. ${n} ${n === 1 ? "manager" : "managers"} at work.`,
   },
   {
@@ -26,6 +27,7 @@ const SAY = words(
     done: (n) => `${fmtInt(n)} selesai sejak Anda pergi`, see: "Lihat",
     checking: "Memeriksa…", unknown: "Tidak bisa memeriksa apa yang menunggu Anda", again: "Coba lagi", readOnly: "Di sini hanya bisa melihat.",
     partial: "Tidak ada yang menunggu; sebagian pemeriksaan gagal", calm: "Tidak ada yang perlu Anda.",
+    down: "Layanan latar belakang mati, jadi yang menunggu Anda dan proyek Anda tidak bisa diperiksa.",
     atWork: (n) => `Tidak ada yang perlu Anda. ${fmtInt(n)} manager bekerja.`,
   },
 );
@@ -52,6 +54,8 @@ export interface TodayInput {
   working: number;
   /** The other reads together (projects, tasks, budget, since). */
   others: ReadState;
+  /** A read failed because the host is stopped: one line says so, with no button (the chat side starts it). */
+  hostDown?: boolean;
 }
 
 /** `retry`: read again. `since`: go to "Since you left". */
@@ -65,11 +69,13 @@ export function todayItems(i: TodayInput): TodayItem[] {
   if (i.waits > 0) {
     const lines = [i.readOnly && t.readOnly, hint].filter(Boolean).join(" · ");
     items.push({ key: "needs", tone: "warning", text: t.waits(i.waits), hint: lines || undefined });
-  } else if (i.needs === "failed") {
+  } else if (i.needs === "failed" && !i.hostDown) {
     items.push({ key: "unknown", tone: "neutral", text: t.unknown, action: { label: t.again, run: "retry" }, hint });
-  } else if (i.needs === "loading") {
+  } else if (i.needs === "loading" && !i.hostDown) {
     items.push({ key: "checking", tone: "neutral", text: t.checking });
   }
+  // `calm`: a phone draws no line over the chat for it, which says the same itself.
+  if (i.hostDown) items.push({ key: "down", tone: "neutral", text: t.down, calm: true });
   for (const p of i.stuckProjects) items.push({ key: `stuck ${p.managerId}`, tone: "danger", text: t.stuck(p.name), action: { label: t.openChat, href: hashHref("/workspace", { chat: p.managerId }) } });
   if (i.budget) {
     const text = i.budget === "paused" ? t.paused : t.limit(fmtUsd(i.budget.spentUsd), fmtUsd(i.budget.limitUsd));
