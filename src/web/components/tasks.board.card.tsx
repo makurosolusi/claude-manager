@@ -2,9 +2,10 @@ import { CircleAlert, GitMerge, ShieldQuestion } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { RunLine } from "@/components/tasks.card.run.tsx";
 import { KindChip, OwnerQuote, ParentChip, PlanProgress } from "@/components/tasks.card.docs.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { cn } from "@/lib/cn.ts";
-import { fmtInt, fmtRelative, fmtUsd } from "@/lib/format.ts";
+import { fmtInt, fmtUsd } from "@/lib/format.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { cardTitle, kindLabel, planProgress } from "@/lib/tasks.docs.ts";
 import { baseName } from "@/lib/palette.sources.ts";
@@ -63,7 +64,7 @@ export function TaskCard({ t, href, now, tabbable, draggable, onFocus, showProje
       <span className="flex items-center gap-2 text-xs text-muted-foreground">
         <span className="font-mono">{taskRef(t.id)}</span>
         {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
-        <span className="ml-auto">{fmtRelative(new Date(t.updatedAt).toISOString(), now)}</span>
+        <span className="ml-auto"><RelativeTime iso={new Date(t.updatedAt).toISOString()} clock /></span>
       </span>
       <span className="font-medium break-words" title={title === t.title ? undefined : t.title}>{title}</span>
       {project && <span className="truncate text-xs text-muted-foreground" title={t.cwd}>{project}</span>}

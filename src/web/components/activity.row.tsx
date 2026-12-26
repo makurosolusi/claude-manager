@@ -29,7 +29,7 @@ export function ActivityRow({ icon, name, what, meta, at, open, onToggle, childr
           <span className={cn("min-w-0", open ? clip : "max-sm:line-clamp-2 max-sm:[overflow-wrap:anywhere] sm:truncate")}>{what}</span>
           {meta.length > 0 && <span className={cn("text-xs text-muted-foreground tabular-nums sm:max-w-[35%] sm:shrink-0", clip)}>{meta.join(" · ")}</span>}
         </span>
-        <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={at || null} /></span>
+        <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={at || null} clock /></span>
       </button>
       {open && <div id={id} className="mb-3 ml-5 flex flex-col gap-3 sm:ml-12">{children}</div>}
     </li>

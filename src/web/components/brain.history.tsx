@@ -31,7 +31,7 @@ export function BrainHistory({ items, readOnly, busy, onUndo }: Props) {
           {items.map((h) => (
             <li key={h.ts} className="flex min-w-0 items-center gap-3 py-1.5 text-sm">
               <span className="min-w-0 flex-1 break-words">{historyText(h)}</span>
-              <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={h.ts} /></span>
+              <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={h.ts} clock /></span>
               {!readOnly && canUndo(h, items) && (
                 <Button size="sm" variant="outline" disabled={busy !== null} className="max-sm:min-h-11" onClick={() => onUndo(h.ts)}>
                   <Undo2 aria-hidden /> {t.undo}

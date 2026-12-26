@@ -10,7 +10,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { fmtRelative } from "@/lib/format.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { ackReports, fetchNodeReports, type NodeReports, type ReportView } from "@/lib/nodes.client.ts";
 import { groupReports, type ReportGroup } from "@/lib/nodes.reports.group.ts";
 import { REMOTES_SAY } from "@/lib/remotes.words.ts";
@@ -46,7 +46,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
         {/* Meta sits beside the button, not in it: under the title on a phone, after it from sm up; it truncates, the action never shrinks. */}
         <span className="flex min-w-0 flex-1 items-center gap-2 truncate pl-8 text-xs text-muted-foreground sm:order-none sm:flex-none sm:pl-0">
           {r.from && <span className="min-w-0 truncate sm:max-w-40">{t.from(r.from)}</span>}
-          <time dateTime={new Date(r.createdAt).toISOString()} className="flex-none">{fmtRelative(new Date(r.createdAt).toISOString(), now)}</time>
+          <span className="flex-none"><RelativeTime iso={new Date(r.createdAt).toISOString()} /></span>
         </span>
         {unread ? <Button size="sm" variant="outline" disabled={busy} className="flex-none" aria-label={t.markDoneAria(r.title)} onClick={() => onAck(g.ids)}>{t.done}</Button> : <span className="flex-none px-2 text-xs text-muted-foreground">{t.handled}</span>}
       </div>

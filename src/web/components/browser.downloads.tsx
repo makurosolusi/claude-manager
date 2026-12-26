@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Download } from "lucide-react";
+import { Stamp } from "@/components/stamp.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { getSession, loadSession } from "@/lib/api.write.ts";
 import type { BrowserDownload } from "@/lib/browser.view.ts";
@@ -9,13 +10,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     unreachable: (why: string) => `Could not reach the server (${why}).`, failed: (status: number) => `The download failed (${status}).`,
-    kb: (n: string) => `${n} KB`, mb: (n: string) => `${n} MB`, time: (ms: number) => new Date(ms).toLocaleTimeString(),
-    list: "Downloaded files", button: (count: number) => `Downloads (${count})`,
+    kb: (n: string) => `${n} KB`, mb: (n: string) => `${n} MB`, list: "Downloaded files", button: (count: number) => `Downloads (${count})`,
   },
   {
     unreachable: (why) => `Server tidak bisa dihubungi (${why}).`, failed: (status) => `Download gagal (${status}).`,
-    kb: (n) => `${n.replace(".", ",")} KB`, mb: (n) => `${n.replace(".", ",")} MB`, time: (ms) => new Date(ms).toLocaleTimeString("en-GB"),
-    list: "File yang di-download", button: (count) => `Download (${count})`,
+    kb: (n) => `${n.replace(".", ",")} KB`, mb: (n) => `${n.replace(".", ",")} MB`, list: "File yang di-download", button: (count) => `Download (${count})`,
   },
 );
 
@@ -84,7 +83,7 @@ export function DownloadsView({ id, files, onSave, error }: DownloadsViewProps) 
           <li key={f.name} className="flex items-center justify-between gap-2">
             {/* The route needs the dashboard token, so the click fetches and saves; the href is for the right-click copy of the address only. */}
             <a href={downloadsPath(id, f.name)} download={f.name} className="min-w-0 truncate underline" onClick={(e) => { e.preventDefault(); onSave?.(f.name); }}>{f.name}</a>
-            <span className="shrink-0 text-white/70">{sizeText(f.size)} · {SAY().time(f.mtime)}</span>
+            <span className="shrink-0 text-white/70">{sizeText(f.size)} · <Stamp at={new Date(f.mtime).toISOString()} className="text-inherit" /></span>
           </li>
         ))}
       </ul>

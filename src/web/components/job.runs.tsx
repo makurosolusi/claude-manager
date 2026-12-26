@@ -2,7 +2,7 @@ import { DataTable, type Column } from "@/components/data.table.tsx";
 import { ShowMore, useRunPages } from "@/components/job.history.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
-import { fmtTime } from "@/lib/format.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { RUNS_PAGE, runTook, type JobRun } from "@/lib/jobs.client.ts";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { words } from "../../lang/lang.ts";
@@ -27,7 +27,7 @@ const TONE: Record<JobRun["status"], ToneKey> = { running: "info", ok: "success"
 export const runColumns: Column<JobRun>[] = [
   { id: "run", get header() { return SAY().run; }, primary: true, hideable: false, width: "w-20", cell: (r) => <span className="tabular-nums">#{r.n} <span className="text-xs text-muted-foreground">{r.id}</span></span> },
   { id: "status", get header() { return SAY().resultColumn; }, cell: (r) => <ToneBadge tone={TONE[r.status]}>{SAY().result[r.status]}</ToneBadge> },
-  { id: "started", get header() { return SAY().started; }, hideBelow: "sm", cell: (r) => <time dateTime={r.startedAt} className="whitespace-nowrap">{fmtTime(r.startedAt)}</time> },
+  { id: "started", get header() { return SAY().started; }, hideBelow: "sm", cell: (r) => <RelativeTime iso={r.startedAt} clock /> },
   { id: "took", get header() { return SAY().took; }, align: "right", hideBelow: "sm", cell: (r) => <span className="tabular-nums">{runTook(r)}</span> },
   { id: "cost", get header() { return SAY().cost; }, align: "right", hideBelow: "md", cell: (r) => <span className="tabular-nums">{r.costUsd === undefined ? "—" : `$${r.costUsd.toFixed(2)}`}</span> },
   { id: "summary", get header() { return SAY().summary; }, fill: true, cell: (r) => <span title={r.summary} className="block whitespace-normal break-words">{r.summary ?? "—"}</span> },

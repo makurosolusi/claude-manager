@@ -11,7 +11,7 @@ import { UndoToast } from "@/components/workspace.toast.tsx";
 import { takeEscape } from "@/lib/escape.ts";
 import { deleteIdea, patchIdea, refreshIdeas, useIdeaList } from "@/lib/ideas.client.ts";
 import { keepOver, type IdeaBox } from "@/lib/ideas.use.ts";
-import { ago, stamp } from "@/lib/notes.view.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { useShortWindow } from "@/lib/short.window.ts";
 import { useRoots } from "@/lib/workspace.use.ts";
 import { words } from "../../lang/lang.ts";
@@ -129,7 +129,7 @@ function Row({ idea, box, act, readOnly, onDeleted, onBoth, up, down }: RowProps
         <div className="min-w-0 flex-1">
           <button type="button" aria-expanded={whole} title={title} onClick={() => setWhole(!whole)} className={`block w-full truncate rounded text-left text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{title}</button>
           <p className="text-xs text-muted-foreground">
-            <time dateTime={saved} title={stamp(saved)}>{ago(saved, Date.now())}</time>{idea.pictures.length > 0 && ` · ${t.pictures(idea.pictures.length)}`}
+            <RelativeTime iso={saved} clock />{idea.pictures.length > 0 && ` · ${t.pictures(idea.pictures.length)}`}
           </p>
           {(whole || saysMore(idea.text, title)) && <p className={`${whole ? "" : "line-clamp-2"} text-sm break-words whitespace-pre-wrap text-muted-foreground`}>{idea.text}</p>}
           {whole && idea.pictures.length > 1 && <div className="flex flex-wrap gap-1 pt-1">{idea.pictures.map((_, i) => thumb(i))}</div>}
