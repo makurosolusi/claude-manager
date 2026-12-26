@@ -1,4 +1,4 @@
-import { PanelRightOpen } from "lucide-react";
+import { PanelRightOpen, Plus } from "lucide-react";
 import type { DivisionView } from "../../server/divisions.types.ts";
 import { BotIdentity } from "@/components/bot.identity.tsx";
 import type { Column } from "@/components/data.table.tsx";
@@ -90,6 +90,19 @@ export function DivisionCard({ division: d, limits, running, menu = [], live, ac
         )}
       </p>
     </article>
+  );
+}
+
+/** The card beside the only team: says why to split it and opens the New division dialog. */
+export function NewDivisionCard({ onClick }: { onClick: () => void }) {
+  const t = DIV_SAY();
+  return (
+    <button type="button" onClick={onClick}
+      className={cn("flex h-full min-h-40 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed p-4 text-center hover:bg-surface-hover", FOCUS)}>
+      <Plus aria-hidden className="size-5 text-muted-foreground" />
+      <span className="text-base font-semibold">{t.newDivision}</span>
+      <span className="text-sm text-muted-foreground">{t.why}</span>
+    </button>
   );
 }
 

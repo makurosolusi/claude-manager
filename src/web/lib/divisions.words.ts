@@ -15,7 +15,7 @@ export const DIV_SAY = words(
     removeFromDivision: "Remove from division", deleteDivision: "Delete division",
     // list
     description: "Teams of agents. Each division has its own manager, who only hands work to its team.",
-    empty: "No divisions yet. Split your team so each manager only uses the agents it needs.", onlyDefault: "Only the Default team so far",
+    why: "Split your team so each manager only uses the agents it needs.",
     search: "Search divisions", searchHint: "Search name or purpose…", sort: "Sort", loading: "Loading divisions",
     noMatch: (q: string) => `No division matches “${q}”`, noMatchLine: "Try another word from a name or purpose.",
     open: "Open", peek: "Peek", duplicate: "Duplicate", delete: "Delete…", sorts: { name: "Name", agents: "Most agents", active: "Recently active" },
@@ -101,7 +101,7 @@ export const DIV_SAY = words(
     projectPlaceholder: "/lokasi/ke/proyek", projectFolder: "Folder proyek", actions: "Aksi", remove: "Keluarkan",
     removeFromDivision: "Keluarkan dari division", deleteDivision: "Hapus division",
     description: "Tim berisi agent. Tiap division punya manager sendiri, yang hanya memberi kerja ke timnya.",
-    empty: "Belum ada division. Bagi tim Anda supaya tiap manager hanya memakai agent yang ia perlukan.", onlyDefault: "Baru ada tim Default",
+    why: "Bagi tim Anda supaya tiap manager hanya memakai agent yang ia perlukan.",
     search: "Cari divisions", searchHint: "Cari nama atau tujuan…", sort: "Urutkan", loading: "Memuat divisions",
     noMatch: (q) => `Tidak ada division yang cocok dengan “${q}”`, noMatchLine: "Coba kata lain dari nama atau tujuan.",
     open: "Buka", peek: "Intip", duplicate: "Gandakan", delete: "Hapus…", sorts: { name: "Nama", agents: "Agent terbanyak", active: "Terakhir aktif" },
