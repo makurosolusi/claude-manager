@@ -81,9 +81,11 @@ export interface TaskRowProps {
   onMove?: (step: Step, move: TaskMove) => void;
   /** Sends finished work back; absent (read-only): not offered. */
   onReopen?: (step: Step) => void;
+  /** The task numbers of its section, for Previous and Next in the task window. */
+  walk?: string;
 }
 
-export function TaskRow({ item, now, his, topic, run, onAsk, onMove, onReopen }: TaskRowProps) {
+export function TaskRow({ item, now, his, topic, run, onAsk, onMove, onReopen, walk }: TaskRowProps) {
   const t = TASK_WORDS();
   const r = REQUEST_WORDS();
   const taskHref = useTaskHref();
@@ -100,7 +102,7 @@ export function TaskRow({ item, now, his, topic, run, onAsk, onMove, onReopen }:
   if (step.state === "review" && id && onReopen) more.push({ label: r.act.reopen, name: r.actOn(r.act.reopen, name), onClick: () => onReopen(step) });
   if (point || more.length > 0 || (move && onMove)) more.push({ label: t.open, name: r.actOn(t.open, name), href });
   return (
-    <li className="flex min-w-0 flex-col border-t first:border-t-0">
+    <li data-task-walk={walk} className="flex min-w-0 flex-col border-t first:border-t-0">
       <SmartRow
         name={name}
         sub={originOf(step, name, topic)}
