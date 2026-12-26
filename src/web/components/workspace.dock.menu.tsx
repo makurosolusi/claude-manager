@@ -1,6 +1,6 @@
 // The controls over a card's title row: its search and grip on hover or focus, and one "⋯" menu. Touch always shows them.
 import type { ReactNode } from "react";
-import { ArrowDown, ArrowUp, Ellipsis, Maximize2, type LucideIcon } from "lucide-react";
+import { ArrowDown, ArrowUp, Ellipsis, EyeOff, Maximize2, type LucideIcon } from "lucide-react";
 import { expandButtonId } from "@/components/dock.expand.tsx";
 import { MenuRows, type MenuAction } from "@/components/people.menu.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -11,8 +11,8 @@ import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { actions: (title: string) => `Actions for ${title}`, expand: (title: string) => `Expand ${title}`, up: "Move up", down: "Move down" },
-  { actions: (title) => `Aksi untuk ${title}`, expand: (title) => `Perbesar ${title}`, up: "Naikkan", down: "Turunkan" },
+  { actions: (title: string) => `Actions for ${title}`, expand: (title: string) => `Expand ${title}`, up: "Move up", down: "Move down", hide: "Hide" },
+  { actions: (title) => `Aksi untuk ${title}`, expand: (title) => `Perbesar ${title}`, up: "Naikkan", down: "Turunkan", hide: "Sembunyikan" },
 );
 
 export interface ExpandChoice { title: string; open: () => void }
@@ -26,12 +26,14 @@ function run(id: DockCardId, action: CardAction) {
   if (card instanceof HTMLDetailsElement) openAndFocus(card, action.focus);
 }
 
-export function CardMenu({ id, title, expand = [], reorder, action }: { id: DockCardId; title: string; expand?: readonly ExpandChoice[]; reorder?: CardReorder; action?: CardAction }) {
+/** `onHide` absent: the card cannot be hidden from here. */
+export function CardMenu({ id, title, expand = [], reorder, action, onHide }: { id: DockCardId; title: string; expand?: readonly ExpandChoice[]; reorder?: CardReorder; action?: CardAction; onHide?: () => void }) {
   const t = SAY();
   const items: MenuAction[] = [
     ...expand.map((e) => ({ label: t.expand(e.title), icon: Maximize2, onClick: e.open })),
     ...(reorder ? [{ label: t.up, icon: ArrowUp, onClick: () => reorder.onMove(-1) }, { label: t.down, icon: ArrowDown, onClick: () => reorder.onMove(1) }] : []),
     ...(action ? [{ label: action.label, icon: (() => <>{action.icon}</>) as unknown as LucideIcon, onClick: () => run(id, action) }] : []),
+    ...(onHide ? [{ label: t.hide, icon: EyeOff, onClick: onHide }] : []),
   ];
   if (!items.length) return null;
   return (

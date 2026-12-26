@@ -38,7 +38,8 @@ export interface CustomizeProps {
 
 interface HeaderProps extends CustomizeProps {
   /** False in the drawer, whose own title already says Overview. */ titled?: boolean;
-  /** This chat's numbers, under the title. */ line?: ReactNode;
+  /** The headline, under the title row. */ children?: ReactNode;
+  /** This chat's numbers, under the headline. */ line?: ReactNode;
   /** How many new cards wait until he looks away, and what lets them in now. */ news?: number; onNews?: () => void;
 }
 
@@ -50,7 +51,7 @@ const TEXT_BTN = cn("inline-flex min-h-7 items-center gap-1.5 rounded px-2 text-
  * column, so it also fits the drawer on a phone). Each widget has a Show checkbox and Up/Down buttons; Reset to default restores both.
  * Escape or Done closes the panel and puts the focus back on the button.
  */
-export function OverviewHeader({ titled = true, line, news = 0, onNews, ...p }: HeaderProps) {
+export function OverviewHeader({ titled = true, children, line, news = 0, onNews, ...p }: HeaderProps) {
   const [open, setOpen] = useState(false);
   const panelId = useId();
   const button = useRef<HTMLButtonElement>(null);
@@ -65,8 +66,9 @@ export function OverviewHeader({ titled = true, line, news = 0, onNews, ...p }: 
           <SlidersHorizontal aria-hidden className="size-3.5" /><span className={news > 0 ? "sr-only" : undefined}>{SAY().customize}</span>
         </button>
       </div>
-      {line}
       {open && <CustomizePanel id={panelId} {...p} onClose={close} />}
+      {children}
+      {line}
     </div>
   );
 }
@@ -91,7 +93,7 @@ export function CustomizePanel({ id, widgets, hidden, states = {}, onShow, onMov
     return states[w] && t.states[states[w]];
   };
   return (
-    <section id={id} aria-label={t.customize}className="flex flex-col gap-2 rounded-lg border bg-card p-3"
+    <section id={id} aria-label={t.customize} className="flex flex-col gap-2 rounded-lg border bg-card p-3"
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <p className="text-xs font-medium tabular-nums" data-widgets="">{widgetsLine(cards, hidden, states)}</p>
       <p className="text-xs text-muted-foreground">{t.hint}</p>

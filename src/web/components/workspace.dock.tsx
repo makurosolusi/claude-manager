@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { UndoToast } from "@/components/workspace.toast.tsx";
 import { countText, DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
 import { DockTile } from "@/components/workspace.dock.tile.tsx";
@@ -30,11 +31,11 @@ export type { DockData };
 
 const SAY = words(
   {
-    overview: "Overview", mine: "My work", nothing: "Nothing now", unknown: "Couldn't check", allHidden: "All widgets are hidden. Use Customize widgets to show them again.",
+    overview: "Overview", mine: "My work", nothing: "Nothing now", unknown: "Couldn't check", hidden: (title: string) => `${title} hidden`, allHidden: "All widgets are hidden. Use Customize widgets to show them again.",
     gone: (at: string | null) => `claude-manager does not answer. ${at ? `This is as of ${at}.` : "Nothing could be read yet."} Trying again…`,
   },
   {
-    overview: "Overview", mine: "Pekerjaan saya", nothing: "Belum ada", unknown: "Tidak bisa memeriksa", allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
+    overview: "Overview", mine: "Pekerjaan saya", nothing: "Belum ada", unknown: "Tidak bisa memeriksa", hidden: (title) => `${title} disembunyikan`, allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
     gone: (at) => `claude-manager tidak merespons. ${at ? `Ini data per ${at}.` : "Belum ada data yang bisa dibaca."} Mencoba lagi…`,
   },
 );
@@ -69,6 +70,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [opened, setOpened] = useState(readOpenTiles);
   const [expanded, setExpanded] = useState<DockCardId | null>(null);
+  // The card just hidden from its menu, while Undo is offered.
+  const [hid, setHid] = useState<{ text: string; ids: DockCardId[]; kept: DockCardId[] } | null>(null);
+  const closeHid = useCallback(() => setHid(null), []);
   // One frame later: in the drawer the dialog opens after its children mount, and a closed dialog cannot take focus.
   useEffect(() => {
     if (!focus) return;
@@ -139,8 +143,13 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const menu = (id: DockCardId) => (
     <CardMenu id={id} title={titleOf(id)} action={view(id).action}
       reorder={reorderFor(id, shown.includes(id) ? shown : tiles)}
-      expand={docked && id !== "needs" && id !== "since" && id !== "video" ? parts(id).map((p) => ({ title: titles[p], open: () => setExpanded(p) })) : undefined} />
+      expand={docked && id !== "needs" && id !== "since" && id !== "video" ? parts(id).map((p) => ({ title: titles[p], open: () => setExpanded(p) })) : undefined}
+      onHide={id === "needs" ? undefined : () => hide(parts(id), titleOf(id))} />
   );
+  const hide = (ids: DockCardId[], title: string) => {
+    setHid({ text: t.hidden(title), ids, kept: ids.filter((x) => kept.includes(x)) });
+    show(ids, false);
+  };
   const closeExpanded = () => {
     // The pair's second card has no button of its own: the focus goes back to the one of the card they share.
     if (expanded === partner && lead) requestAnimationFrame(() => document.getElementById(expandButtonId(lead))?.focus());
@@ -153,16 +162,22 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }));
   // Nothing to speak of at all: no card has something to show, nothing was spent, no step on the board.
   const empty = !available.some((id) => cards[id].facts.content && !cards[id].facts.still) && !((data.session.costUsd ?? 0) > 0) && !data.board?.steps.length && !brief.foot;
+  const headline = gone ? <ServerGone since={gone.since} /> : (
+    <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
+  );
+  const line = !hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />;
+  // Docked, the headline sits under the title row. In the drawer it comes first and the title row's button goes below the tiles.
+  const header = (
+    <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} states={states} titled={docked}
+      line={docked && line} news={waiting.length} onNews={join}
+      onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed}>
+      {docked && headline}
+    </OverviewHeader>
+  );
   return (
     <>
-      <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} states={states} titled={docked}
-        line={!hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />}
-        news={waiting.length} onNews={join}
-        onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
+      {docked ? header : <div className="flex flex-col gap-1">{headline}{line}</div>}
       <p role="status" className="sr-only">{moved}</p>
-      {gone ? <ServerGone since={gone.since} /> : (
-        <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
-      )}
       {!gone && <TokenSaverLine root={data.root} />}
       {!gone && <SuggestionLine unused={unused} onWidget={(id, on) => show(id, on, false)} />}
       {/* The Needs you card gone at zero leaves what it still has to offer. */}
@@ -186,7 +201,9 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
         </div>
       </div>
       {list.map((id) => view(id).toast && <div key={id}>{view(id).toast}</div>)}
+      {hid && <UndoToast toast={hid} onUndo={() => { show(hid.ids, true, hid.kept); setHid(null); }} onClose={closeHid} />}
       {visible.length === 0 && <p className="text-xs text-muted-foreground">{t.allHidden}</p>}
+      {!docked && header}
       {expanded && (
         <ExpandedOverlay id={expanded} title={titles[expanded]} onClose={closeExpanded} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : bigSearched ? bigSearch.button : undefined}>
           <ExpandedBody id={expanded} data={data} files={prefs} search={bigSearch} />
