@@ -63,7 +63,7 @@ Sized to your 1 h. Two coders side by side, released together.
 
 **1B Catch up quietly.** Owns: `manager.session.{state,model,actions}.tsx`, `workspace.active.tsx`, `workspace.active.data.tsx`, `workspace.active.foot.tsx`.
 1. `useManagerSession` returns `fresh` as well. `reload()` (`:127`) sets loading only when no manager is held.
-2. While not fresh, approvals are `[]` and Stop and "working" are hidden. The REST answer **replaces** approvals; today it only adds (`:64`).
+2. Coming back must not blink. While not fresh, what stood there stays in place: open approval cards and Stop are drawn but cannot be pressed, the working line and team strip stay. Only when the read has not landed after 1 s do they stop reading as current (working line and strip go, cards stay unpressable and say they are being checked). A reload (step 2) starts without them. The REST answer **replaces** approvals; today it only adds (`:64`).
 3. The host replays only the current turn. The pure function `hasGap(view, snapshot)` finds missed messages, and `catchUp()` reads transcript pages (50 each, at most 10). It then swaps once, holding the reading place.
 4. If the host is down, the chat stays with a strip above it. The card at `workspace.active.tsx:58-61` shows only when nothing is held.
 
