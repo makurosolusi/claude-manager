@@ -75,6 +75,14 @@ Sections, each only when it has rows, in this order:
 
 **Newest first (T-1766, 2026-12-26).** The owner: "di widgetcard permintaan terbaruku tidak pernah tampil padahal aku banyak meminta (ini bug serius) harusnya ada system yang mengupdatenya". The order above filled the card's five rows with old "Needs you" and "Left lying" rows, so what he had just asked stood on page two or later. Section 0, **Newest**, now stands above the others: the three requests he wrote about last (asked, or added to by a later message), whatever their state, newest first, each saying its state as always. A row stands once: in Newest or in its own section. A pressed filter shows only that state, without Newest. A message shows as soon as it is sent, not at the next poll; while he points at the list, a button "1 new request" brings it in instead of holding it back silently.
 
+**The same window for tasks (T-1772, 2026-12-26).** The owner, on the Tasks tab of the card: he only wanted to see one task, but the click took him to the Tasks page; Back loaded the chat again and he had to find the card and the task again. "Jika aku mau melihat detail keseluruhan aku bisa klik tombol task, bukannya dipaksa diarahkan kesana."
+
+- A click on a task anywhere in the Workspace (Tasks card, Needs you, Since you left, next step, peek) opens the task's details in the window described below, over the page he is on. The chat, its text box, the card, its tab, filter, page and scroll do not move and nothing loads again. The page address stays.
+- The link stays a real link: a middle click, Cmd/Ctrl click or "open in new tab" still goes to the Tasks page. Inside the window one quiet link "Open in Tasks" leads there on purpose.
+- Content is what the Tasks page's drawer shows (one shared body, not a copy), with the plain sentence and the result first and the technical parts (branch, commits, tokens, runs) folded under "Details". Subtasks and the parent open in the same window, with a way back.
+- The row's own buttons stand at the bottom, Previous/Next walks the list he came from.
+- When he does go to the Tasks page and returns, the card opens on the tab, filter, page and scroll he left.
+
 **Details in a window (T-1770, 2026-12-26).** The owner, on the narrow card: "ketika itemnya di klik akan memanjang ini ux yang kurang tepat untuk ruang yang sempit harusnya modal detailnya". A click on a request opens a window (`ReminderModal`'s pattern: centred, a sheet from the bottom on a phone); the list behind it never moves. The same in the card, the expanded card and the full page.
 
 - Top: the title (rename as now), its state sentence, steps done, when he asked and since when it is so; Close.
