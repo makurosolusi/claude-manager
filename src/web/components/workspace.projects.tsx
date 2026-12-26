@@ -5,7 +5,8 @@ import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx"
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
 import { RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { WorkspaceBoard } from "@/components/workspace.board.tsx";
-import { dropOnPinned, dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import { dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import type { BoardMove } from "@/lib/workspace.board.ts";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
@@ -225,6 +226,9 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
   };
 
   const remember = () => { lastFocus.current = document.activeElement as HTMLElement | null; };
+  // A placed card stays where he put it: a list sorted by newest or name switches to his own order.
+  const moved = (m: BoardMove) => { apply(m.edit); pa.toManual(); setUndo({ text: m.text, edit: m.undo }); };
+  const notice = (error || undo) ? <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} /> : null;
 
   if (collapsed) {
     return (
@@ -254,7 +258,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
             <ProjectsTree model={model} selected={root?.id} now={now} editable={editable}
               folded={folded} onFold={pa.onFold} othersOpen={pa.othersOpen} onOthers={pa.onOthers}
               renaming={renaming} setRenaming={setRenaming} onNamed={named} apply={apply}
-              onReorder={pa.toManual} tags={doc.groups}
+              onReorder={pa.toManual} tags={doc.groups} onMove={moved}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
               handlers={{ onOpen: openProject, onMenu: openMenu, chatId, chatsOpen: pa.chatsOpen, onChats: pa.onChats }}
               temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} />
@@ -263,11 +267,11 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           {model.groups.length === 0 && model.temp.length === 0 && (
             <p className="px-2 py-3 text-sm text-muted-foreground">{roots.length === 0 ? SAY().empty : q.trim() ? SAY().noMatch(q.trim()) : SAY().noFiltered}</p>
           )}
-          {(error || undo) && <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} />}
+          {!board && notice}
         </div>
       </section>
       {board && <WorkspaceBoard tags={doc.groups} projects={model.flat} now={now} selected={root?.id} editable={editable} onClose={() => setBoard(false)}
-        onTag={(project, group) => dropOnTag(apply, project, group)} onPin={(project) => dropOnPinned(apply, project)} onOpen={(id) => openProject(id)}
+        onTag={(project, group) => dropOnTag(apply, project, group)} onMove={moved} notice={notice} onOpen={(id) => openProject(id)}
         onAddProject={onFolder ? () => { setBoard(false); onNavigate(); onFolder("open"); } : undefined} />}
       {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
       <div id={CHATS_PANEL_ID} {...hold} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children(view)}</div>

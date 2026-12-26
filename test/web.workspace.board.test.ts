@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { ageOf, buildBoard, matchesBoard, pinProject, sessionLine } from "../src/web/lib/workspace.board.ts";
 import { callNameOf } from "../src/web/lib/manager.callname.ts";
-import { dropOnPinned, dropOnTag } from "../src/web/components/workspace.projects.tagdrop.tsx";
+import { dropOnTag } from "../src/web/components/workspace.projects.tagdrop.tsx";
 import { emptySidebar, setGroup, type Edit, type SidebarGroup } from "../src/web/lib/workspace.sidebar.ops.ts";
 import type { ProjectNode } from "../src/web/lib/workspace.sidebar.model.ts";
 
@@ -62,10 +62,9 @@ describe("drops", () => {
     expect(doc.member["/p/x"]).toBeUndefined();
     expect(run(setGroup("/p/x", "b"), withTags).member["/p/x"]).toBe("b");
   });
-  test("a drop on Pinned pins without touching the tag, and never unpins", () => {
+  test("pinning keeps the tag, and never unpins", () => {
     let doc = run(setGroup("/p/x", "a"), withTags);
-    dropOnPinned((e) => { doc = e(doc); }, "/p/x");
-    dropOnPinned((e) => { doc = e(doc); }, "/p/x");
+    doc = pinProject("/p/x")(doc);
     expect(doc.pins).toEqual(["/p/x"]);
     expect(doc.member["/p/x"]).toBe("a");
     expect(pinProject("/p/x")(doc)).toBe(doc);

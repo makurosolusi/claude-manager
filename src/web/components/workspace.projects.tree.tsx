@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { dropOnPinned, dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import { dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import type { BoardMove } from "@/lib/workspace.board.ts";
 import { WorkspaceBoard } from "@/components/workspace.board.tsx";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
@@ -42,12 +43,14 @@ interface Props {
   othersOpen?: (group: string) => boolean; onOthers?: (group: string, open: boolean) => void;
   /** Every tag of the document: while a project is dragged the Workspace board opens as their drop target. */
   tags?: readonly SidebarGroup[];
+  /** A card placed on that board (absent: stored through `apply`, without an Undo line). */
+  onMove?: (move: BoardMove) => void;
 }
 
 const FOLDED_TEMP = { open: false, onToggle: () => {} };
 const shownOf = (m: SidebarModel) => m.groups.map((g) => ({ key: groupKey(g), projects: g.projects.map((p) => p.root.id) }));
 
-export function ProjectsTree({ model, selected, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, othersOpen = () => true, onOthers, tags }: Props) {
+export function ProjectsTree({ model, selected, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, othersOpen = () => true, onOthers, tags, onMove }: Props) {
   const tree = useRef<HTMLUListElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -171,7 +174,7 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
       {model.temp.length > 0 && <TempGroup items={model.temp} open={temp.open} onToggle={temp.onToggle} selected={selected} now={now} h={h} />}
       {editable && tags && drag?.kind === "project" && (
         <WorkspaceBoard tags={tags} projects={model.flat} now={now} editable={editable} dragId={drag.id} onClose={end}
-          onTag={(project, group) => { dropOnTag(apply, project, group); end(); }} onPin={(project) => { dropOnPinned(apply, project); end(); }} />
+          onTag={(project, group) => { dropOnTag(apply, project, group); end(); }} onMove={onMove ?? ((m) => { apply(m.edit); onReorder(); })} />
       )}
     </ul>
   );
