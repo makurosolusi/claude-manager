@@ -5,12 +5,13 @@ import { Button } from "@/components/ui/button.tsx";
 import { getJson, useApi } from "@/lib/api.client.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import { words } from "../../lang/lang.ts";
 import { describeChange, REMINDER_HISTORY_PATH, whoLabel, type HistoryLine, type ReminderHistory } from "@/lib/reminders.client.ts";
 
 const SAY = words(
-  { none: "No reminder changes yet.", by: "by", older: "load older changes", load: "load the history", loading: "Loading…", more: "Load more", history: "History", close: "Close", couldnt: (what: string, why: string) => couldnt(what, why) },
-  { none: "Belum ada perubahan pengingat.", by: "oleh", older: "memuat perubahan lama", load: "memuat riwayat", loading: "Memuat…", more: "Muat lagi", history: "Riwayat", close: "Tutup", couldnt: (what, why) => COULDNT("id")(what, why) },
+  { none: "No reminder changes yet.", by: "by", older: "load older changes", load: "load the history", loading: "Loading…", more: "Load more", history: "History", close: "Close", open: "Open reminders", couldnt: (what: string, why: string) => couldnt(what, why) },
+  { none: "Belum ada perubahan pengingat.", by: "oleh", older: "memuat perubahan lama", load: "memuat riwayat", loading: "Memuat…", more: "Muat lagi", history: "Riwayat", close: "Tutup", open: "Buka Reminders", couldnt: (what, why) => COULDNT("id")(what, why) },
 );
 
 /** One reminder change: what happened, to which reminder, when and by whom. */
@@ -27,6 +28,17 @@ export function ReminderChangeItem({ h, footer }: { h: HistoryLine; footer?: Rea
       {changes.map((c) => <div key={c} className="break-words text-xs">{c}</div>)}
       {footer}
     </li>
+  );
+}
+
+/** One change as opened under an Activity row, with the way to the reminder itself. */
+export function ReminderDetails({ h }: { h: HistoryLine }) {
+  return (
+    <ul>
+      <ReminderChangeItem h={h} footer={
+        <span><a href={hashHref("/reminders", { q: h.id })} className="focus-ring-inset inline-flex items-center rounded-sm text-sm underline underline-offset-4 max-sm:min-h-11">{SAY().open}</a></span>
+      } />
+    </ul>
   );
 }
 

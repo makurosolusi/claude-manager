@@ -18,7 +18,7 @@ import { countBy, decisionFilters, decisionsHref, DECISIONS_SPEC, matchesQuery }
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtInt, fmtProject, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
-import { parseHash } from "@/lib/hash.route.ts";
+import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { parseTableQuery, patchTable, type TableState } from "@/lib/table.query.ts";
 import type { Decision } from "../../policy/decisions.log.ts";
 
@@ -29,7 +29,7 @@ const SAY = words(
     risk: { low: "Low risk", medium: "Medium risk", high: "High risk" },
     placeholder: "Search loaded decisions…", search: "Search decisions",
     loaded: (n: number, more: boolean) => `${plural(n, "decision")} loaded${more ? ", more available" : ""}`,
-    loading: "Loading…", more: "Load more", noun: "decisions",
+    loading: "Loading…", more: "Load more", noun: "decisions", openChat: "Open chat", all: "All decisions",
     couldntMore: (why: string) => couldnt("load more decisions", why),
     couldntLoad: (why: string) => couldnt("load manager decisions", why),
   },
@@ -39,7 +39,7 @@ const SAY = words(
     risk: { low: "Risiko rendah", medium: "Risiko sedang", high: "Risiko tinggi" },
     placeholder: "Cari di keputusan yang termuat…", search: "Cari keputusan",
     loaded: (n, more) => `${fmtInt(n)} keputusan termuat${more ? ", masih ada lagi" : ""}`,
-    loading: "Memuat…", more: "Muat lagi", noun: "keputusan",
+    loading: "Memuat…", more: "Muat lagi", noun: "keputusan", openChat: "Buka chat", all: "Semua keputusan",
     couldntMore: (why) => COULDNT("id")("memuat keputusan lainnya", why),
     couldntLoad: (why) => COULDNT("id")("memuat keputusan manager", why),
   },
@@ -50,6 +50,28 @@ const BTN = "min-h-11 sm:min-h-0";
 /** Who decided, by name. */
 function Decider({ r }: { r: DecisionRecord }) {
   return <>{managerLabel(r, useManagerLabel())}</>;
+}
+
+/** Everything recorded about one decision, as opened under an Activity row. */
+export function DecisionDetails({ r }: { r: DecisionRecord }) {
+  const t = SAY();
+  const b = DECISION_BADGE[r.decision];
+  const flags = riskFlags(r.riskCheck);
+  return (
+    <div className="flex flex-col items-start gap-1 text-sm">
+      <span className="flex flex-wrap items-center gap-1.5">
+        <ToneBadge tone={b.tone} icon={b.icon}>{b.label}</ToneBadge>
+        <ToneBadge tone={RISK_TONE[r.riskCheck.risk]} icon={ShieldAlert}>{t.risk[r.riskCheck.risk]}</ToneBadge>
+      </span>
+      {r.summary && <span className="font-mono text-xs [overflow-wrap:anywhere]">{r.summary}</span>}
+      <span className="break-words">{r.reason}</span>
+      <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]">
+        {[r.worker, fmtProject(r.project), flags].filter(Boolean).join(" · ")}
+      </span>
+      <a href={r.managerId ? hashHref(`/managers/${encodeURIComponent(r.managerId)}`) : hashHref("/logs", { source: "decisions" })}
+        className="focus-ring-inset inline-flex items-center rounded-sm underline underline-offset-4 max-sm:min-h-11">{r.managerId ? t.openChat : t.all}</a>
+    </div>
+  );
 }
 
 export const DECISION_COLUMNS: Column<DecisionRecord>[] = [

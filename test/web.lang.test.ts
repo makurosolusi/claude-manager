@@ -19,7 +19,9 @@ const DONE: readonly string[] = [
   "components/act.mark.tsx",
   "components/activity.all.tsx",
   "components/activity.chips.tsx",
+  "components/activity.digest.tsx",
   "components/activity.outcome.tsx",
+  "components/activity.row.tsx",
   "components/activity.team.compact.tsx",
   "components/activity.team.tsx",
   "components/agent.banner.tsx",
@@ -524,7 +526,9 @@ const DONE: readonly string[] = [
   "lib/abilities.text.ts",
   "lib/act.ts",
   "lib/activity.feed.ts",
+  "lib/activity.sentence.ts",
   "lib/activity.strip.ts",
+  "lib/activity.verdict.ts",
   "lib/agent.form.ts",
   "lib/agents.facets.ts",
   "lib/agents.hierarchy.ts",
@@ -740,6 +744,8 @@ const SAME = new Set(["Claude", "Claude Code", "claude-manager", "GitHub", "Tele
 const ALLOWED: Record<string, readonly string[]> = {
   // The phrase the owner types to confirm a removal: compared as typed, so the same in both languages.
   "components/agent.ops.tsx": ["remove 9"],
+  // Tool names compared with a recorded field, never shown.
+  "lib/activity.sentence.ts": ["AskUserQuestion", "ExitPlanMode"],
   // A unit, the same in both languages.
   "components/peers.chat.file.tsx": ["9 KiB"],
   // A scroll margin for the observer, never shown.

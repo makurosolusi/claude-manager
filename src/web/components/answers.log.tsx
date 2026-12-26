@@ -31,13 +31,36 @@ const SAY = words(
   },
 );
 
-/** The expanded part; mounted only when open, so a manager's name is fetched for the rows the owner looks at. */
-function AnswerDetails({ r }: { r: AnswerRow }) {
+/** Your answer, where it applies and whether it still does. */
+function Badges({ r }: { r: AnswerRow }) {
+  return (
+    <>
+      <ToneBadge tone={r.answerTone}>{r.answer}</ToneBadge>
+      <ToneBadge icon={MapPin}>{r.scope}</ToneBadge>
+      {typeof r.effect.active === "boolean" && <ToneBadge tone={r.effect.active ? "success" : "neutral"}>{r.effect.active ? SAY().inEffect : SAY().notInEffect}</ToneBadge>}
+    </>
+  );
+}
+
+/**
+ * The expanded part; mounted only when open, so a manager's name is fetched for the rows the owner looks at.
+ * `full` = the row above does not show the request and the answer, so they are said here.
+ */
+export function AnswerDetails({ r, full = false }: { r: AnswerRow; full?: boolean }) {
   const chat = useManagerName(r.managerId);
   const readOnly = useWriteMode() === false;
   const labels = answerLabels();
   return (
-    <div className="mb-3 ml-6 flex flex-col gap-3 rounded-md border bg-muted/30 p-3 text-sm sm:ml-[3.25rem]">
+    <div className="flex flex-col gap-3 rounded-md border bg-muted/30 p-3 text-sm">
+      {full && (
+        <>
+          <p className="break-words">{r.what}</p>
+          <span className="flex flex-wrap items-center gap-1.5">
+            <Badges r={r} />
+            {r.who.why && <span className="text-xs text-muted-foreground">{SAY().notYours}</span>}
+          </span>
+        </>
+      )}
       {r.partial && <p className="text-muted-foreground">{notRecorded()}</p>}
       <DetailList fields={[...r.fields, ...(chat ? [[labels.chat, chat] as const] : []), [labels.status, r.effect.text] as const]} mono={labels.mono} />
       {r.temporary && r.effect.active && <TemporaryLine temporary={r.temporary} readOnly={readOnly} />}
@@ -53,7 +76,6 @@ function AnswerDetails({ r }: { r: AnswerRow }) {
 /** One answer: who asked, what for, your answer, where it applies and whether it still does; expands to every field. */
 export function AnswerItem({ r }: { r: AnswerRow }) {
   const [open, setOpen] = useState(false);
-  const effectTone = r.effect.active === true ? "success" : r.effect.active === false ? "neutral" : undefined;
   return (
     <li>
       <details className="group/row" onToggle={(e) => setOpen(e.currentTarget.open)}>
@@ -67,15 +89,11 @@ export function AnswerItem({ r }: { r: AnswerRow }) {
               {r.decidedBy && <span className="text-xs text-muted-foreground">{r.decidedBy}</span>}
             </span>
             <span className="break-words">{r.what}</span>
-            <span className="flex flex-wrap items-center gap-1.5 pt-0.5">
-              <ToneBadge tone={r.answerTone}>{r.answer}</ToneBadge>
-              <ToneBadge icon={MapPin}>{r.scope}</ToneBadge>
-              {effectTone && <ToneBadge tone={effectTone}>{r.effect.active ? SAY().inEffect : SAY().notInEffect}</ToneBadge>}
-            </span>
+            <span className="flex flex-wrap items-center gap-1.5 pt-0.5"><Badges r={r} /></span>
           </span>
           <span className="shrink-0 pt-0.5 text-xs text-muted-foreground"><RelativeTime iso={r.at ?? null} /></span>
         </summary>
-        {open && <AnswerDetails r={r} />}
+        {open && <div className="mb-3 ml-6 sm:ml-[3.25rem]"><AnswerDetails r={r} /></div>}
       </details>
     </li>
   );

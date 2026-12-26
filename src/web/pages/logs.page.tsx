@@ -1,6 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { ActivityAll } from "@/components/activity.all.tsx";
+import { useLastLooked } from "@/components/activity.seen.ts";
+import { VerdictLine } from "@/components/verdict.line.tsx";
+import type { Verdict } from "@/lib/activity.verdict.ts";
 import { AnswersLog } from "@/components/answers.log.tsx";
 import { FilterChips } from "@/components/filter.chips.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -82,11 +85,14 @@ function Answers({ tick }: { tick: number }) {
 /** `#/logs`: the one place for records, with a switch for what happened, manager decisions and your answers. The only page that reads the notices count. */
 export function LogsPage(props: PageProps) {
   const source = logSource(props.params);
+  const since = useLastLooked();
+  const [verdict, setVerdict] = useState<Verdict>();
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.logs} title={SAY().title} description={SAY().line[source]} />
+      <PageHeader icon={NAV_ICON.logs} title={SAY().title}
+        description={source === "all" && verdict ? <VerdictLine level={verdict.level} title={verdict.title} line="" /> : SAY().line[source]} />
       <LogSources source={source} range={props.range} />
-      {source === "all" && <ActivityAll tick={props.dataVersion} />}
+      {source === "all" && <ActivityAll tick={props.dataVersion} since={since} onVerdict={setVerdict} />}
       {source === "work" && <ActivityAll key="work" only="work" tick={props.dataVersion} />}
       {source === "notices" && <WhatHappened {...props} path={LOGS_PATH} extra={{ source: "notices" }} seen />}
       {source === "decisions" && <PolicyDecisions tick={props.dataVersion} />}
