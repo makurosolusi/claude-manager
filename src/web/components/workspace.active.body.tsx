@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { TopicTag } from "@/components/topic.tag.tsx";
 import { takeEscape } from "@/lib/escape.ts";
+import { HoverCards } from "@/components/hover.cards.tsx";
 import { focusTopic, useTopicFocus } from "@/lib/topic.focus.ts";
 import { words } from "../../lang/lang.ts";
 import { useLang } from "@/lib/lang.use.ts";
@@ -84,6 +85,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
             <button type="button" onClick={showAll} className="shrink-0 rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11">{SAY().all}</button>
           </div>
         )}
+        <HoverCards data={{ session: m.sessionId ?? m.id, root: d.paths.root, hidePaths, cards: requests.cards, unreadSince: requests.unreadSince, workers: s.view.workerViews }}>
         <ScrollPane scroll={standing ? { ...scroll, atBottom: true } : scroll} className="overscroll-contain">
           <div className={`${CHAT_COLUMN} ${READING_LINES} py-6`}>
             {!act.earlier.before && <GoesOnFrom from={m.continuedFrom} hidePaths={hidePaths} />}
@@ -100,6 +102,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
             {f.startup && <ProblemCard readOnly={readOnly} problem={f.startup} detail={m.exit?.detail ?? SAY().noStart} onRetry={recover} onSignIn={onSignIn && (() => onSignIn(recover))} />}
           </div>
         </ScrollPane>
+        </HoverCards>
         {/* In place of ScrollPane's wordless arrow while the view stands on a new answer. */}
         {standing && <JumpToEnd onJump={scroll.jump} />}
         {over}
