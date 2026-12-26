@@ -117,7 +117,7 @@ export function TalkRows({ talks, panel = false }: { talks: readonly Conversatio
 }
 
 function usePeople(on: boolean) {
-  const read = useDockRead(readPeople, { on, ms: PEOPLE_POLL_MS });
+  const read = useDockRead(readPeople, { on, ms: PEOPLE_POLL_MS, name: "card:people" });
   const { reload } = read;
   useEffect(() => (on ? onPeerDirectory(() => void reload()) : undefined), [on, reload]);
   const chats = usePeopleChat().chats;

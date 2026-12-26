@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
 import { smartEntries, SmartList } from "@/components/requests.smart.list.tsx";
@@ -17,7 +17,7 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { useNow } from "@/lib/now.ts";
 import { onWork } from "@/lib/needs.store.ts";
 import { byDay, chooseFilter, fillFilter, filterCounts, hasOlder, knownRows, shownRows, type SmartPick } from "@/lib/requests.filter.ts";
-import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, searchKey, setRequestsMode, useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
+import { loadOlder, openFromEarlier, patchRequests, queryOf, readPageOne, requestsState, searchKey, setRequestsMode, takePage,useRequestsMode, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import type { Journey } from "../../board/journey.types.ts";
@@ -27,6 +27,14 @@ export const REQUESTS_POLL_MS = 30_000;
 /** The host says "work changed" when he sends a message, from any channel, and when one is filed or merged: read again then. */
 export function useReadOnWork(on: boolean, reload: () => Promise<void>): void {
   useEffect(() => (on ? onWork(() => void reload()) : undefined), [on, reload]);
+}
+
+/** Reads page one of `project`; a held one fills the store before the first paint, so the rows are there after a reload too. */
+export function useRequestsRead(project: string, on: boolean, stamp?: string) {
+  const read = useDockRead(() => readPageOne(project), { on, ms: REQUESTS_POLL_MS, key: project, stamp, name: "card:requests" });
+  useLayoutEffect(() => { if (read.data && !requestsState(project).loaded) takePage(project, read.data); }, [project, read.data]);
+  useReadOnWork(on, read.reload);
+  return read;
 }
 
 export interface RequestsViewProps {
@@ -46,7 +54,7 @@ export interface RequestsViewProps {
 export function RequestsView({ search, ...props }: RequestsViewProps & { scroll?: boolean; search?: CardSearch }) {
   const key = searchKey(props.project ?? "", search?.q ?? "");
   const searching = !!props.project && !!queryOf(key);
-  useReadOnWork(searching, useDockRead(() => readPageOne(key), { on: searching, ms: REQUESTS_POLL_MS, key }).reload);
+  useRequestsRead(key, searching);
   return (
     <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
       {search?.field}
@@ -149,10 +157,9 @@ export function useRequestsCard(on: boolean, journeys: readonly Journey[] | unde
   const states = journeys?.map((j) => `${j.requestId}:${j.state}`).join() ?? "";
   const s = useRequestsState(project);
   const reading = on && !!project;
-  const read = useDockRead(() => readPageOne(project), { on: reading, ms: REQUESTS_POLL_MS, key: `${project}|${states}` });
-  useReadOnWork(reading, read.reload);
+  const read = useRequestsRead(project, reading, states);
   const t = REQUEST_WORDS();
-  const facts = { content: s.days.length > 0, still: openFromEarlier(s).length === 0 && !s.days.some((d) => d.rows.some((r) => r.state === "working" || r.state === "waiting")), loading: reading && !read.okAt && !read.fail, fail: read.fail, okAt: read.okAt };
+  const facts = { content: s.days.length > 0, still: openFromEarlier(s).length === 0 && !s.days.some((d) => d.rows.some((r) => r.state === "working" || r.state === "waiting")), loading: reading && !s.loaded && !read.fail, fail: read.fail, okAt: read.okAt };
   const open = new Set([...s.days.flatMap((d) => d.rows), ...s.openEarlier].filter((r) => r.state !== "done" && r.state !== "cancelled").map((r) => r.key)).size;
   return {
     facts,

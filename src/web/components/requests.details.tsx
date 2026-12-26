@@ -69,7 +69,7 @@ type ShownRow = Pick<RequestRow, "id" | "title"> & { state: TimelineState } & Pa
 /** A request's story, in its window or under a timeline row: loading, the error with Retry, or his messages, the steps and the journey. */
 export function RequestDetails({ row, hidePaths, now }: { row: ShownRow; hidePaths: boolean | undefined; now: number }) {
   const [allEvents, setAllEvents] = useState(false);
-  const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
+  const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: String(row.id), stamp: `${row.updatedAt}:${row.state}`, name: "card:request.detail" });
   const t = REQUEST_WORDS();
   const d = read.data;
   const result = row.state === "unknown" ? null : resultText({ state: row.state, unverified: !!row.unverified, checked: !!row.checked }, d?.result ?? row.result);

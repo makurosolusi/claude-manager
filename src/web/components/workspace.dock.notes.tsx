@@ -77,7 +77,7 @@ export function noteNews(news: readonly NoteMeta[], nameOf: ManagerNameOf, now: 
 }
 
 /** The notes, read with the page's token (`listNotes`) every BADGE_POLL_MS while the tab is visible; a failed read keeps the last list. */
-const useNotesRead = (on: boolean) => useDockRead(() => listNotes({ limit: NOTES_PAGE_MAX }), { on, ms: BADGE_POLL_MS });
+const useNotesRead = (on: boolean) => useDockRead(() => listNotes({ limit: NOTES_PAGE_MAX }), { on, ms: BADGE_POLL_MS, name: "card:notes" });
 type NotesRead = ReturnType<typeof useNotesRead>;
 
 /** The rows: kind icon and title (2 lines, full on hover), a 1-line preview, then a recording's length, who wrote it (when known) and when; a row opens the note in the Notes panel. */

@@ -21,6 +21,7 @@ import { OverviewHeader } from "@/components/workspace.dock.customize.tsx";
 import { cn } from "@/lib/cn.ts";
 import { DOCK_PAIR } from "@/lib/workspace.dock.order.ts";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
 import { placeOf, serverGone, spans, weightOf, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
@@ -71,7 +72,9 @@ export const ServerGone = ({ since }: { since: number | null }) => (
 function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean; box: RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [opened, setOpened] = useState(readOpenTiles);
-  const [expanded, setExpanded] = useState<DockCardId | null>(null);
+  const layer = useHeld<DockCardId | null>("ui:dock.expanded");
+  const expanded = layer.data ?? null;
+  const setExpanded = layer.hold;
   // The card just hidden from its menu, while Undo is offered.
   const [hid, setHid] = useState<{ text: string; ids: DockCardId[]; kept: DockCardId[] } | null>(null);
   const closeHid = useCallback(() => setHid(null), []);

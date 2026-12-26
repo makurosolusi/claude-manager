@@ -90,8 +90,14 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
       if (r.under.pages) further.current.set(r.key, r.under);
       else further.current.delete(r.key);
     }
-    return read[0]!.page;
-  }), { on: true, ms: live ? TIMELINE_POLL_MS : 0, key: `${key}|${span.from}` });
+    return read;
+  }), { on: true, ms: live ? TIMELINE_POLL_MS : 0, key: `${project}|${kind}|${q}`, stamp: `${key}|${span.from}`, name: "card:timeline" });
+  // A new mount starts from the held pages; a read of this mount is newer and stays.
+  for (const r of first.data ?? []) {
+    if (pages.current.has(r.key)) continue;
+    pages.current.set(r.key, r.page);
+    if (r.under.pages) further.current.set(r.key, r.under);
+  }
   // The pages live in refs, so `more` says when they grew.
   const [, setGrown] = useState(0);
   const [moreFail, setMoreFail] = useState<{ key: string; fail: ReadFail } | null>(null);
@@ -123,7 +129,7 @@ export function useTimeline(project: string, kind: TimelineKind, span: Span, liv
       setLoading(false);
     }
   };
-  return { page, latest: first.data, unfiltered, fail: first.fail, moreFail: moreFail?.key === key ? moreFail.fail : null, loading, reload: first.reload, more };
+  return { page, latest: first.data?.[0]?.page ?? null,unfiltered, fail: first.fail, moreFail: moreFail?.key === key ? moreFail.fail : null, loading, reload: first.reload, more };
 }
 
 export const matchesRow = (r: TimelineRow, filter: RequestFilter): boolean =>

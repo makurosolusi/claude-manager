@@ -66,7 +66,7 @@ function useToday({ overview, chat, readOnly }: Args): { items: TodayItem[]; ret
   const budget = useBudget();
   const reminders = useApi<ReminderList>(REMINDERS_PATH, { limit: 1 }, tick + attempt.reminders);
   // A page that may not write cannot say he saw it, and shows none (as the Overview's card does).
-  const since = useDockRead<SinceView | null>(readSince, { on: !readOnly, ms: SINCE_POLL_MS });
+  const since = useDockRead<SinceView | null>(readSince, { on: !readOnly, ms: SINCE_POLL_MS, name: "card:since" });
   const board = useBoard(chat, { turns: 0, workers: String(attempt.board) }, !!chat);
   const items = needs.view?.items ?? [];
   const asked = new Set(items.map((i) => i.taskId));

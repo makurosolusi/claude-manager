@@ -5,6 +5,8 @@ import { call } from "./managers.client.ts";
 import type { HistoryItem } from "./workspace.client.ts";
 import { apiJson } from "./workspace.files.ts";
 import { chatName } from "./plain.names.ts";
+import { useHeld } from "./held.use.ts";
+import { heldName } from "./workspace.dock.read.ts";
 
 /** Most ids one archive call takes (the server caps a call at 500). */
 const ARCHIVE_CHUNK = 500;
@@ -67,7 +69,8 @@ export async function listArchived(root: string, before?: string): Promise<{ ite
 
 /** The Archived view's list, paged ARCHIVED_LIMIT at a time; reads again when `active` turns on and on `reload`. `null` while loading. */
 export function useArchived(root: string | undefined, active: boolean): { items: HistoryItem[] | null; error: string | null; more: boolean; loadMore: () => void; reload: () => void } {
-  const [page, setPage] = useState<{ items: HistoryItem[]; next: string | null } | null>(null);
+  const at = heldName("card:archived", root ?? "");
+  const { data: page, hold: setPage } = useHeld<{ items: HistoryItem[]; next: string | null }>(root ? at : null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   useEffect(() => {
@@ -75,11 +78,11 @@ export function useArchived(root: string | undefined, active: boolean): { items:
     let alive = true;
     listArchived(root).then((r) => { if (alive) { setPage(r); setError(null); } }, (e: unknown) => { if (alive) setError(whyText(e)); });
     return () => { alive = false; };
-  }, [root, active, tick]);
+  }, [root, active, tick, setPage]);
   const loadMore = useCallback(() => {
     if (!root || !page?.next) return;
-    listArchived(root, page.next).then((r) => setPage((cur) => ({ items: [...(cur?.items ?? []), ...r.items], next: r.next })), (e: unknown) => setError(whyText(e)));
-  }, [root, page?.next]);
+    listArchived(root, page.next).then((r) => setPage({ items: [...page.items, ...r.items], next: r.next }), (e: unknown) => setError(whyText(e)));
+  }, [root, page, setPage]);
   return { items: page?.items ?? null, error, more: !!page?.next, loadMore, reload: useCallback(() => setTick((n) => n + 1), []) };
 }
 

@@ -11,18 +11,17 @@ import { RequestsTimelineWindow } from "@/components/requests.timeline.window.ts
 import { REQUESTS_NAME, REQUESTS_REGION_ID } from "@/components/requests.toggle.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { REQUESTS_POLL_MS, RequestsList, useReadOnWork } from "@/components/workspace.dock.requests.tsx";
+import { RequestsList, useRequestsRead } from "@/components/workspace.dock.requests.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { usePrivacy } from "@/lib/privacy.ts";
-import { ALL_PROJECTS, readPageOne, searchKey, useRequestsState } from "@/lib/requests.store.ts";
+import { ALL_PROJECTS, searchKey, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { isRequestsTimeline, rangeOf, rangeParams } from "@/lib/tasks.route.ts";
 import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
 import type { ProjectPlace } from "../../tasks/requests.types.ts";
 import type { TimelineBar, TimelineRow } from "../../tasks/timeline.types.ts";
-import { useDockRead } from "@/lib/workspace.dock.read.ts";
 import { words } from "../../lang/lang.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 
@@ -59,8 +58,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
   // While he searches, everything below reads the search's own copy.
   const listKey = searchKey(key, q);
   const s = useRequestsState(listKey);
-  const read = useDockRead(() => readPageOne(listKey), { on: !!project && !timeline, ms: REQUESTS_POLL_MS, key: listKey });
-  useReadOnWork(!!project && !timeline, read.reload);
+  const read = useRequestsRead(listKey, !!project && !timeline);
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

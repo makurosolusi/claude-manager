@@ -66,7 +66,7 @@ export const GIVEN: readonly DockCardId[] = ["video", "files"];
 /** Shown again after 30 minutes with every read held open; the same after a reload; with every read failing. */
 export type Again = "return" | "reload" | "down";
 
-/** Cards that still empty or wait when shown again; 2B (docs/plans/chat-keeps.md) fixes them. These lists may only shrink.
- *  After a reload `needs`, `people`, `browser` and `telegram` stay: what they show is never kept (view.tab.allow.ts). */
-const OWN_READ: DockCardId[] = ["needs", "since", "people", "browser", "notes", "telegram"];
-export const STILL_EMPTY: Record<Again, DockCardId[]> = { return: OWN_READ, reload: OWN_READ, down: OWN_READ };
+/** Cards that still empty or wait when shown again. These lists may only shrink.
+ *  `needs` and `browser` are never held as current; after a reload `people` and `telegram` are never kept (view.tab.allow.ts). */
+const NEVER_HELD: DockCardId[] = ["needs", "browser"];
+export const STILL_EMPTY: Record<Again, DockCardId[]> = { return: NEVER_HELD, reload: ["needs", "people", "browser", "telegram"], down: NEVER_HELD };

@@ -3,7 +3,8 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
-import { useDockRead, type DockRead } from "../src/web/lib/workspace.dock.read.ts";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { useDockRead,type DockRead } from "../src/web/lib/workspace.dock.read.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -24,9 +25,10 @@ async function after(...reads: unknown[]): Promise<DockRead<string>> {
       const next = reads.shift();
       if (next instanceof Error) throw next;
       return next as string;
-    }, { on: false, ms: 0 });
+    }, { on: false, ms: 0, name: "card:test" });
     return null;
   };
+  resetStore();
   const root = createRoot(tinyBox());
   flushSync(() => root.render(createElement(Card)));
   for (let i = reads.length; i > 0; i--) { await now.reload(); await Bun.sleep(5); }

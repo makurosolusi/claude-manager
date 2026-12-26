@@ -89,7 +89,7 @@ export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
 
 /** The Telegram card: what could not be sent, then the latest messages. */
 export function useTelegramCard(on: boolean): CardView {
-  const { data: page, fail, okAt, reload } = useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS });
+  const { data: page, fail, okAt, reload } = useDockRead(readRecent, { on, ms: TELEGRAM_WIDGET_POLL_MS, name: "card:telegram" });
   const failed = unsent(page, useNow());
   const facts = { loading: on && !page && !fail, fail, okAt };
   const count = fail ? undefined : telegramCount(failed);

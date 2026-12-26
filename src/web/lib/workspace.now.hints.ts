@@ -15,7 +15,7 @@ const HINTS_POLL_MS = 60_000;
 /** The hints of this chat, while helpers run. A read that fails gives none: an old hint is no hint. */
 export function useNowHints(on: boolean, chat: string | undefined): NowHints | null {
   const ask = on && !!chat;
-  const read = useDockRead(() => getJson<NowHints>(NOW_HINTS_PATH, { chat }), { on: ask, ms: HINTS_POLL_MS, key: chat });
+  const read = useDockRead(() => getJson<NowHints>(NOW_HINTS_PATH, { chat }), { on: ask, ms: HINTS_POLL_MS, key: chat, name: "card:now.hints" });
   useEffect(() => (ask ? onWork(() => void read.reload()) : undefined), [ask, read.reload]);
   return ask && !read.fail && read.data?.clashes ? read.data : null;
 }

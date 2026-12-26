@@ -75,7 +75,7 @@ const tell = (id: string, act: SuggestionAct) => call<{ ok: boolean }>("POST", `
 /** `unused`: the widget this browser counted as never opened. `onWidget`: hides it, or puts it back as it was. */
 export function SuggestionLine({ unused, onWidget }: { unused: DockCardId | null; onWidget: (id: DockCardId, on: boolean) => void }) {
   const canWrite = useWriteStatus().status === "write"; // a page that cannot say "No thanks" is offered nothing
-  const read = useDockRead(() => getJson<{ suggestion?: Suggestion | null }>(HABITS_PATH, unused ? { unused } : {}).then((r) => r.suggestion ?? null), { on: canWrite, ms: HABITS_POLL_MS, key: unused ?? "" });
+  const read = useDockRead(() => getJson<{ suggestion?: Suggestion | null }>(HABITS_PATH, unused ? { unused } : {}).then((r) => r.suggestion ?? null), { on: canWrite, ms: HABITS_POLL_MS, stamp: unused ?? "", name: "card:suggestion" });
   const [form, setForm] = useState<ScheduleSuggestion | null>(null);
   const [made, setMade] = useState<JobDone | null>(null);
   const [said, setSaid] = useState<{ text: string; undo: () => void } | null>(null);
@@ -87,10 +87,10 @@ export function SuggestionLine({ unused, onWidget }: { unused: DockCardId | null
   const id = s?.id;
   // Drawn: from now on it is the week's one suggestion, and it never comes a second time.
   useEffect(() => {
-    if (!id || told.current === id || document.visibilityState !== "visible") return;
+    if (!id || read.restored || told.current === id || document.visibilityState !== "visible") return;
     told.current = id;
     tell(id, "shown").then((r) => { if (!r.ok) void reload(); }, () => { told.current = ""; }); // not told: the next read tries again
-  }, [id, read.okAt, reload]);
+  }, [id, read.okAt, read.restored, reload]);
   const closeSaid = useCallback(() => setSaid(null), []);
 
   const act = async (what: SuggestionAct, to: Suggestion, then: () => void) => {
@@ -115,7 +115,7 @@ export function SuggestionLine({ unused, onWidget }: { unused: DockCardId | null
   };
   return (
     <>
-      {s && <SuggestionView s={s} busy={busy} problem={problem} onYes={() => yes(s)} onNo={() => no(s)} />}
+      {s && <SuggestionView s={s} busy={busy || read.restored} problem={problem} onYes={() => yes(s)} onNo={() => no(s)} />}
       {said && <UndoToast toast={said} onUndo={said.undo} onClose={closeSaid} />}
       {form && <JobSheet open initial={formOfHabit(form)} usedProjects={[form.project]} onClose={() => setForm(null)}
         onDone={(d) => { setForm(null); setMade(d); void act("close", form, () => {}); }} />}

@@ -109,6 +109,13 @@ const RULES: Readonly<Record<string, TabRule>> = {
   "/api/tools": "keep", "/api/tools/use": "keep", "/api/tools/toolbox": "keep",
   "/api/machine/system": "keep", "/api/machine/usage": "keep", "/api/machine/trash": "keep", "/api/machine/history": "keep", "/api/storage": "keep",
   "/api/claude/projects": "keep", "/api/claude/version": "keep",
+  // The cards beside the chat, by the name they give useDockRead and useHeld.
+  "card:since": "keep", "card:notes": "keep", "card:saver": "keep", "card:suggestion": "keep", "card:rules": "keep", "card:images": "keep",
+  "card:checked": "keep", "card:changes": "keep", "card:archived": "keep", "card:timeline.projects": "keep",
+  "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest,
+  // Held between pages only: private, running now, or his messages with a helper's steps.
+  "card:people": "never", "card:telegram": "never", "card:managers": "never", "card:now.hints": "never",
+  "card:request.detail": "never", "card:task.messages": "never",
 };
 
 const PATTERNS = Object.keys(RULES).filter((p) => p.includes("*")).map((p) => [new RegExp(`^${p.replaceAll("*", "[^/]+")}$`), RULES[p]!] as const);

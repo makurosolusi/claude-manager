@@ -33,7 +33,7 @@ export interface JourneyProjectsProps extends Pick<JourneyTimelineProps, "kind" 
 
 /** The project list and which of them are open. It lives above both layouts, so a resize keeps the owner's choices. */
 function useProjects(kind: TimelineKind, span: Span, live: boolean, on: boolean, searching: boolean) {
-  const read = useDockRead(() => readTimelineProjects(kind, span), { on, ms: live ? TIMELINE_POLL_MS : 0, key: `${kind}|${span.from}` });
+  const read = useDockRead(() => readTimelineProjects(kind, span), { on, ms: live ? TIMELINE_POLL_MS : 0, key: kind, stamp: String(span.from), name: "card:timeline.projects" });
   const [started, setStarted] = useState<readonly string[] | null>(null);
   const [chosen, setChosen] = useState<ReadonlyMap<string, boolean>>(new Map());
   // A search reads every project, so a match is never behind a closed one; what he closes meanwhile is kept apart.
