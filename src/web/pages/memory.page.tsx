@@ -8,18 +8,20 @@ import { MemorySearchHits } from "@/components/memory.search.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { LearningPanel } from "@/components/workspace.dock.learning.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import { Fold } from "@/components/ui/fold.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { memoryApi } from "@/lib/brain.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { GLOBAL_KEY, isTyping, memoryHref, visibleRows, type MemorySort } from "@/lib/memory.model.ts";
+import { useAutoOpen, useWide, writeLast } from "@/lib/last.opened.ts";
+import { GLOBAL_KEY, isTyping, memoryHref, openOrder, visibleRows, type MemorySort } from "@/lib/memory.model.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    searchFailed: "search the notes", emptyTitle: "No project memory yet", pickTitle: "Pick a project",
+    searchFailed: "search the notes", emptyTitle: "No project memory yet", what: "What is this?",
     about: "Memory is what your managers remember about each project: its goal, where it stands, the decisions made and why, open tasks, conventions, don'ts and risks. A manager reads it at the start of every session, so work picks up where it stopped.",
     writes: "Your manager writes it by itself while working. You can add, change, pin or delete any note, and every change can be undone.",
     keys: "Keys:", keySearch: "search", keyMove: "move between projects", keyNew: "new note",
@@ -28,7 +30,7 @@ const SAY = words(
     learning: "Learning", better: "Is your manager getting better? The last 14 days against the 14 before.",
   },
   {
-    searchFailed: "mencari catatan", emptyTitle: "Belum ada ingatan proyek", pickTitle: "Pilih proyek",
+    searchFailed: "mencari catatan", emptyTitle: "Belum ada ingatan proyek", what: "Apa ini?",
     about: "Memory berisi yang diingat manager tentang tiap proyek: tujuan, keadaan sekarang, keputusan beserta alasannya, tugas terbuka, kebiasaan, larangan dan risiko. Manager membacanya di awal setiap session, jadi kerja berlanjut dari tempat terakhir.",
     writes: "Manager Anda menulisnya sendiri sambil bekerja. Anda bisa menambah, mengubah, menyematkan atau menghapus catatan, dan setiap perubahan bisa dibatalkan.",
     keys: "Key:", keySearch: "cari", keyMove: "pindah antarproyek", keyNew: "catatan baru",
@@ -41,6 +43,7 @@ const SAY = words(
 /** Shortest query that also searches note text (one letter would match nearly every note). */
 const NOTE_SEARCH_MIN = 2;
 const SEARCH_DEBOUNCE_MS = 200;
+const LAST_MEMORY_KEY = "cm.memory.last";
 
 /** Every note matching `q` across all brains, debounced; undefined while a search runs. */
 function useNoteSearch(q: string): { hits: BrainSearchHit[] | undefined; error: string | null } {
@@ -58,16 +61,15 @@ function useNoteSearch(q: string): { hits: BrainSearchHit[] | undefined; error: 
   return state;
 }
 
-/** What memory is and how it fills in: the right pane with nothing open, and the whole page while no project has notes. */
-function MemoryIntro({ empty }: { empty: boolean }) {
+/** What memory is and how it fills in. */
+function MemoryAbout() {
   const t = SAY();
   return (
-    <div className="flex max-w-prose flex-col gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
-      <h2 className="text-base font-semibold text-foreground">{empty ? t.emptyTitle : t.pickTitle}</h2>
+    <>
       <p>{t.about}</p>
       <p>{t.writes}</p>
       <p className="text-xs">{t.keys} <kbd className="rounded border px-1 font-mono">/</kbd> {t.keySearch} · <kbd className="rounded border px-1 font-mono">↑</kbd><kbd className="rounded border px-1 font-mono">↓</kbd> {t.keyMove} · <kbd className="rounded border px-1 font-mono">n</kbd> {t.keyNew}</p>
-    </div>
+    </>
   );
 }
 
@@ -84,7 +86,13 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
   const rows = visibleRows(all, { q, sort, hideEmpty });
   const hidden = visibleRows(all, { q, sort, hideEmpty: false }).length - rows.length;
   const search = useNoteSearch(q);
-  const row = all.find((r) => r.key === selected) ?? all.flatMap((r) => r.worktrees ?? []).find((w) => w.key === selected);
+  // On a wide screen a project is open at once; the address still wins, and on a phone the list stays first.
+  const wide = useWide();
+  const ids = list.data ? openOrder(all) : undefined;
+  const auto = useAutoOpen({ storeKey: LAST_MEMORY_KEY, on: wide, explicit: selected, ids });
+  const shownId = selected ?? auto.id;
+  const row = all.find((r) => r.key === shownId) ?? all.flatMap((r) => r.worktrees ?? []).find((w) => w.key === shownId);
+  useEffect(() => { if (selected && ids?.includes(selected)) writeLast(LAST_MEMORY_KEY, selected); }, [selected, !!list.data]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -92,7 +100,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
       if (e.key === "/") { e.preventDefault(); document.getElementById(SEARCH_ID)?.focus(); return; }
       if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
       const keys = [GLOBAL_KEY, ...rows.map((r) => r.key)];
-      const at = selected ? keys.indexOf(selected) : -1;
+      const at = shownId ? keys.indexOf(shownId) : -1;
       const next = keys[Math.max(0, Math.min(keys.length - 1, at + (e.key === "ArrowDown" ? 1 : -1)))]!;
       e.preventDefault();
       location.hash = memoryHref(next);
@@ -100,13 +108,18 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [rows, selected]);
+  }, [rows, shownId]);
 
   const t = SAY();
   return (
     <div className="flex flex-col gap-4">
-      <div className={cn(selected && "max-md:hidden")}>
+      <div className={cn("flex flex-col gap-2", selected && "max-md:hidden")}>
         <PageHeader icon={NAV_ICON.memory} title="Memory" description={t.description} />
+        {all.length > 0 && (
+          <Fold title={t.what} className="max-w-prose rounded-lg border">
+            <div className="flex flex-col gap-3 p-4 text-sm text-muted-foreground"><MemoryAbout /></div>
+          </Fold>
+        )}
       </div>
       {list.error && !list.data && (
         <p role="alert" className="text-sm text-tone-danger-fg">{COULDNT()(t.loadFailed, list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>{t.retry}</Button></p>
@@ -115,12 +128,12 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
         <aside aria-label={t.list} className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:-m-1 md:overflow-y-auto md:p-1", selected && "max-md:hidden")}>
           <MemoryListControls c={{ q, setQ, sort, setSort, hideEmpty, setHideEmpty }} hidden={hidden} />
           {!list.data && !list.error && <p role="status" className="px-1 text-sm text-muted-foreground">{t.loading}</p>}
-          {list.data && <MemoryProjectList rows={rows} selected={selected} globalCount={global.data?.items.length} />}
+          {list.data && <MemoryProjectList rows={rows} selected={shownId}globalCount={global.data?.items.length} />}
           {list.data && q && !rows.length && <p role="status" className="px-1 text-sm text-muted-foreground">{t.noMatch(q)}</p>}
           {q.trim().length >= NOTE_SEARCH_MIN && <MemorySearchHits q={q} hits={search.hits} error={search.error} rows={all} />}
         </aside>
         <section className={cn("min-w-0", !selected && all.length > 0 && "max-md:hidden")} aria-label={t.notes}>
-          {selected === GLOBAL_KEY ? (
+          {shownId === GLOBAL_KEY ? (
             <div className="flex flex-col gap-3">
               <header className="flex items-start gap-1">
                 <BackToList />
@@ -131,10 +144,13 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
               </header>
               <GlobalNotes brainKey={null} readOnly={readOnly} />
             </div>
-          ) : selected ? (
-            <MemoryDetail key={selected} brainKey={selected} row={row} readOnly={readOnly} params={params} refresh={dataVersion} onListChanged={() => setTick((n) => n + 1)} />
-          ) : (
-            <MemoryIntro empty={!!list.data && all.length === 0} />
+          ) : shownId ? (
+            <MemoryDetail key={shownId} brainKey={shownId} row={row} readOnly={readOnly} params={params} refresh={dataVersion} onListChanged={() => setTick((n) => n + 1)} />
+          ) : list.data && all.length === 0 && (
+            <div className="flex max-w-prose flex-col gap-3 rounded-lg border border-dashed p-6 text-sm text-muted-foreground">
+              <h2 className="text-base font-semibold text-foreground">{t.emptyTitle}</h2>
+              <MemoryAbout />
+            </div>
           )}
         </section>
       </div>

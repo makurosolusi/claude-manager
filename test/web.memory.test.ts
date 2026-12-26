@@ -6,7 +6,8 @@ import { MemoryListControls } from "../src/web/components/memory.list.tsx";
 import { MemorySearchHits } from "../src/web/components/memory.search.tsx";
 import { NoteCard } from "../src/web/components/memory.note.tsx";
 import { deleteWorktree, undoMerge } from "../src/web/lib/memory.actions.ts";
-import { breakdown, highlight, lineThatRemoved, memoryHref, splitWhy, visibleRows } from "../src/web/lib/memory.model.ts";
+import { chooseLast, nextPick } from "../src/web/lib/last.opened.ts";
+import { breakdown, highlight, lineThatRemoved, memoryHref, openOrder, splitWhy, visibleRows } from "../src/web/lib/memory.model.ts";
 
 // test-only fixtures
 const counts = (over: Partial<BrainListRow["counts"]> = {}) => ({ ...(Object.fromEntries(Object.keys(emptySections()).map((s) => [s, 0])) as BrainListRow["counts"]), ...over });
@@ -28,6 +29,15 @@ describe("memory model", () => {
     expect(keys("recent", true)).toEqual(["alpha", "beta", "parent"]);
     expect(keys("recent", false, "ALP")).toEqual(["alpha"]);
     expect(keys("recent", false, "/w/gone")).toEqual(["gone"]);
+  });
+  test("opens by itself the project worked in last; a remembered pick still holds, and only empty projects fall back to Global", () => {
+    const order = openOrder(ROWS);
+    expect(chooseLast(order, null)).toBe("-w-a"); // the newest with notes, not the newer empty one
+    expect(chooseLast(order, "-w-b")).toBe("-w-b");
+    expect(chooseLast(order, "-w-p--claude-worktrees-x")).toBe("-w-p--claude-worktrees-x");
+    expect(chooseLast(openOrder([ROWS[2]!]), null)).toBe("_global");
+    expect(openOrder([])).toEqual([]);
+    expect(nextPick("-w-g", "-w-a", order, "-w-b", [])).toBe("-w-g"); // the address wins
   });
   test("breakdown names the biggest sections first", () => {
     expect(breakdown({ counts: counts({ tasks: 5, decisions: 2, risks: 1, goal: 1 }) })).toBe("5 tasks · 2 decisions · 1 goal");
