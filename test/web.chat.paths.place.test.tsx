@@ -95,6 +95,36 @@ describe("plain message blocks", () => {
   });
 });
 
+describe("a picture's name in a sentence", () => {
+  test("opens the viewer on a click", async () => {
+    const restore = installTinyDom();
+    const { createObjectURL, revokeObjectURL } = URL;
+    URL.createObjectURL = () => "blob:1";
+    URL.revokeObjectURL = () => {};
+    resetSession();
+    globalThis.fetch = (async (url: string) => (String(url).startsWith("/api/session") ? Response.json({ write: true, token: "t", local: false }) : new Response("png"))) as never;
+    const box = document.createElement("div");
+    const root = createRoot(box);
+    try {
+      flushSync(() => root.render(<PathedText parts={splitPaths("/s/b.png")} infos={infos} />));
+      const button = box.childNodes[0] as unknown as Record<string, { onClick: () => void }>;
+      const props = button[Object.keys(button).find((k) => k.startsWith("__reactProps$"))!]!;
+      const page = () => (document.body as unknown as { textContent: string }).textContent;
+      expect(page()).not.toContain("b.png");
+      flushSync(() => props.onClick());
+      await new Promise((r) => setTimeout(r, 30));
+      expect(page()).toContain("b.png");
+    } finally {
+      flushSync(() => root.unmount());
+      await new Promise((r) => setTimeout(r, 30));
+      Object.assign(URL, { createObjectURL, revokeObjectURL });
+      globalThis.fetch = realFetch;
+      resetSession();
+      restore();
+    }
+  });
+});
+
 describe("a failed check", () => {
   test("is asked again after a few seconds and the path comes alive", async () => {
     const restore = installTinyDom();
