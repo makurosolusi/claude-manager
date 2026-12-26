@@ -102,7 +102,7 @@ export function HireButton({ row, ref_, etag, onNotice, onReload }: Props) {
   return (
     <>
       <Button size="sm" variant="outline" disabled={busy} onClick={() => void open()}><UserPlus aria-hidden />{busy && !preview ? SAY().checking : SAY().install}<span className="sr-only"> {row.name}</span></Button>
-      <ConfirmDialog open={!!preview} busy={busy} confirmDisabled={!!teams.restored}title={SAY().title(row.name)} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
+      <ConfirmDialog open={!!preview} busy={busy} confirmDisabled={!!teams.restored} title={SAY().title(row.name)} confirmLabel={installLabel(picked)} onCancel={close} onConfirm={() => void confirm()}
         body={preview ? (
           <div className="flex flex-col gap-4">
             <HirePreviewBody preview={preview} />

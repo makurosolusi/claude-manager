@@ -48,5 +48,5 @@ export function useDivision(cwd: string) {
   const [picked, setPicked] = useState<{ cwd: string; id: string } | null>(null);
   const has = !!data && data.divisions.length > 0;
   const value = !has ? undefined : picked && picked.cwd === cwd ? picked.id : initialDivision(data, cwd);
-  return { choices: data, value, restored, set:(id: string) => setPicked({ cwd, id }) };
+  return { choices: data, value, restored, set: (id: string) => setPicked({ cwd, id }) };
 }

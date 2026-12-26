@@ -44,10 +44,14 @@ let restore = (): void => undefined;
 let box: HTMLElement;
 let root: Root;
 const old = { fetch: globalThis.fetch, socket: globalThis.WebSocket, observer: globalThis.MutationObserver };
-const added = ["getClientRects", "children", "querySelectorAll", "isConnected"];
+/** The page stub's own element methods, put back after: other files share the stub. */
+const patched = ["getClientRects", "children", "querySelectorAll", "isConnected", "focus", "hidePopover", "closest"];
+let own: (PropertyDescriptor | undefined)[] = [];
+const elementProto = () => Object.getPrototypeOf(tinyBox()) as Proto;
 
 beforeAll(() => {
   restore = installTinyDom();
+  own = patched.map((k) => Object.getOwnPropertyDescriptor(elementProto(), k));
   Object.assign(window.location, { hostname: "localhost" });
   const proto = Object.getPrototypeOf(document.createElement("div")) as Proto;
   Object.assign(proto, { getClientRects: () => [], isConnected: true, focus: () => {}, hidePopover: () => {}, closest: () => null });
@@ -62,7 +66,7 @@ afterAll(async () => {
   globalThis.fetch = old.fetch;
   globalThis.WebSocket = old.socket;
   globalThis.MutationObserver = old.observer;
-  for (const k of added) Reflect.deleteProperty(Object.getPrototypeOf(tinyBox()) as object, k);
+  patched.forEach((k, i) => { if (own[i]) Object.defineProperty(elementProto(), k, own[i]); else Reflect.deleteProperty(elementProto(), k); });
   restore();
 });
 beforeEach(() => {

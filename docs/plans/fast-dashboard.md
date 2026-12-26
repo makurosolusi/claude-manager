@@ -14,7 +14,7 @@ Put one shared store under the unchanged `useApi`, save an allow-listed part of 
 - Join an in-flight read only if the full URL is equal and it started after the last write. Answers apply by sequence, so an older one never wins.
 - Mount: show held data; revalidate if older than 2 s. A tick or retry always reads.
 - Abort one tick after the last listener leaves.
-- Bound: 200 entries / 24 MB, LRU among entries without listeners, 10 min idle.
+- Bound: 200 entries / 24 MB, LRU among entries without listeners; no time limit.
 - Any successful write marks all unmounted entries stale.
 - **Never shown from an earlier visit** (skeleton until fresh): `/api/approvals*`, `/api/needs`, `/api/policy*`, `/api/privacy`, `/api/session`, devices, shells, browser state, Claude auth and connections. The per-tab copy that fills a page after a reload (docs/plans/chat-keeps.md, 2A) leaves these out too.
 
