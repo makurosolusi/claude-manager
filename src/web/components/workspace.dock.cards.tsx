@@ -56,6 +56,8 @@ export interface CardView {
   count?: CardCount;
   /** One line beside the title while the card is closed. */
   meta?: string;
+  /** A tile's fact until the first read: one neutral line instead of a grey bar. */
+  unread?: string;
   /** Somebody waits for him though the count does not say so: a tile's fact takes the warning tone. */
   warn?: boolean;
   /** Beside the title, open or closed (the faces of Working now). */

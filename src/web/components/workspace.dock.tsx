@@ -143,8 +143,8 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   const full = spans(tiles.map((id) => ({ id, wide: !listed(id) && isOpen(id) })));
   /** A tile's one live fact: never "nothing" while that is not known. */
   const fact = (id: DockCardId): string | undefined => {
-    const { facts, meta, count } = view(id);
-    if (facts.loading) return undefined;
+    const { facts, meta, count, unread } = view(id);
+    if (facts.loading) return unread;
     if (facts.fail && (!facts.fail.offline || !facts.content)) return t.unknown;
     return meta || (count && count.n > 0 ? `${countText(count)} ${count.n === 1 ? count.one : count.many}` : t.nothing);
   };

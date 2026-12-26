@@ -53,9 +53,9 @@ export function StopConfirm({ id, name, onStopped, onCancel }: { id: string; nam
 }
 
 /** Stop as a square icon that turns to the danger tone on hover; it opens the inline question. */
-export function StopIcon({ name, onClick, className }: { name: string; onClick: () => void; className?: string }) {
+export function StopIcon({ name, onClick, className, disabled }: { name: string; onClick: () => void; className?: string; disabled?: boolean }) {
   return (
-    <Button size="icon-xs" variant="ghost" title={STOP_SAY().stop} aria-label={STOP_SAY().stopOf(name)} onClick={onClick}
+    <Button size="icon-xs" variant="ghost" disabled={disabled} title={STOP_SAY().stop} aria-label={STOP_SAY().stopOf(name)} onClick={onClick}
       className={cn("text-muted-foreground hover:bg-tone-danger-bg hover:text-tone-danger-fg", className, TAP)}><Square aria-hidden className="size-3 fill-current" /></Button>
   );
 }

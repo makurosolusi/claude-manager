@@ -84,7 +84,7 @@ let open: ReturnType<typeof page> | undefined;
 afterEach(async () => { await open?.end(); open = undefined; setCurrentLang("en"); });
 
 const panel = (feed: BrowserFeed, sessions: BrowserSession[]) => {
-  const state: BrowserListState = { list: { sessions, seen: [] }, fail: null, okAt: null, seenError: null, reload: async () => {}, feed, connected: true };
+  const state: BrowserListState = { list: { sessions, seen: [] }, fail: null, okAt: null, restored: false, seenError: null, reload: async () => {}, feed, connected: true };
   return createElement(BrowserPanelView, { state });
 };
 const NAME = "Enlarge example.com";
