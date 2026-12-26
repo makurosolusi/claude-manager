@@ -49,6 +49,8 @@ function unwrap(head: string, count: number): { head: string; missing: number } 
 /** The run of 2 or more source links that ends `text`, or null. */
 export function splitSources(text: string): SourceRun | null {
   if (text.length > INLINE_MAX) return null;
+  // A run is two links or more: without them the text is not parsed here, only once when it is drawn.
+  if (text.indexOf("](") === text.lastIndexOf("](")) return null;
   const tokens = inlineTokens(text);
   const last = tokens.at(-1);
   const after = last?.t === "text" ? last.v : "";
