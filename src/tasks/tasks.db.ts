@@ -155,6 +155,11 @@ function addTaskLinks(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS task_links (task_id INTEGER NOT NULL, waits_for INTEGER NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (task_id, waits_for)) WITHOUT ROWID");
 }
 
+/** What a done task was before a late follow-up opened it (tasks.reopen.ts). Made on every open like addRequestsAndDocs, without a version bump. */
+function addReopened(db: Database): void {
+  db.run("CREATE TABLE IF NOT EXISTS task_reopened (task_id INTEGER PRIMARY KEY, row INTEGER NOT NULL, old TEXT NOT NULL, ref TEXT, result TEXT, done_at INTEGER, unverified INTEGER NOT NULL, at INTEGER NOT NULL)");
+}
+
 /** What Central handed out (host/central.handoffs.ts). Made on every open like addRequestsAndDocs, without a version bump. */
 function addCentralHandoffs(db: Database): void {
   db.run(`CREATE TABLE IF NOT EXISTS central_handoffs (
@@ -210,6 +215,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addProofsTable(db); // made on every open, like addRequestsAndDocs: an older binary ignores it
       addTaskHolds(db);
       addTaskLinks(db);
+      addReopened(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

@@ -362,12 +362,15 @@ export function startFinish(s: SyncCtx): Finish {
   }
 
   /** Closing rows by `where`, each with the newest status row of its task: they differ once the task moved again. */
-  const closeRows = (where: string, ...binds: SQLQueryBindings[]): CloseRow[] => db.query<CloseRow, SQLQueryBindings[]>(`SELECT h.id, h.task_id AS taskId, t.title, h.at, h.ref, h.old,
+  // `at` is when the batch first closed the task: closing it again after a late follow-up does not restart the Undo time.
+  const closeRows = (where: string, ...binds: SQLQueryBindings[]): CloseRow[] => db.query<CloseRow, SQLQueryBindings[]>(`SELECT h.id, h.task_id AS taskId, t.title, h.ref, h.old,
+      (SELECT MIN(at) FROM task_history WHERE task_id = h.task_id AND ref = h.ref) AS at,
       (SELECT MAX(id) FROM task_history WHERE task_id = h.task_id AND kind = 'status') AS latest
     FROM task_history h JOIN tasks t ON t.id = h.task_id WHERE h.kind = 'status' AND ${where} ORDER BY h.at DESC, h.id`).all(...binds);
 
   function closed(): NeedsView["closed"] {
-    const rows = closeRows(`h.at >= ? AND h.ref LIKE '${AUTO}%'`, s.now() - FINISH_UNDO_MS).filter((r) => r.latest === r.id);
+    const since = s.now() - FINISH_UNDO_MS;
+    const rows = closeRows(`h.at >= ? AND h.ref LIKE '${AUTO}%'`, since).filter((r) => r.latest === r.id && r.at >= since);
     return [...Map.groupBy(rows, (r) => r.ref)].map(([ref, of]) => ({ batch: ref.slice(AUTO.length), at: of[0]!.at, tasks: of.map((r) => ({ id: r.taskId, title: r.title })) }));
   }
 
