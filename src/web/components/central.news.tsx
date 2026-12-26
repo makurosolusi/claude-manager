@@ -4,7 +4,7 @@ import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { stampOf, stampText } from "@/lib/stamp.ts";
+import { fmtRelative } from "@/lib/format.ts";
 import type { CentralNews, CentralProject } from "../../host/host.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { words } from "../../lang/lang.ts";
@@ -80,10 +80,8 @@ interface Props {
 export function CentralNewsList({ news, rows, projects, now }: Props) {
   const t = SAY();
   const { visible, pager } = usePager(news, SHOW_MORE_WIDGET);
-  const ago = (at: number) => {
-    const stamp = stampOf(new Date(at).toISOString(), now);
-    return stamp ? stampText(stamp) : "";
-  };
+  // The age alone: with a clock the chip wraps on a narrow phone and leaves the time on a line of its own.
+  const ago = (at: number) => fmtRelative(new Date(at).toISOString(), now);
   const who = (n: CentralNews) => {
     const row = rows.find((r) => r.id === n.managerId);
     const name = row ? row.label ?? row.name : projects.find((p) => p.manager?.id === n.managerId)?.manager?.label;

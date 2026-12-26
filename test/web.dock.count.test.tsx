@@ -145,7 +145,7 @@ describe("each card counts the rows of its list", () => {
   test("a card whose check failed says how old its rows are", () => {
     setSystemTime(new Date(NOW + 5 * 60_000));
     const note = (okAt: number | null) => html(StaleNote, { what: "Telegram", facts: { fail: { offline: false, message: "x" }, okAt }, onRetry: () => {} }).replace(/<[^>]+>/g, "");
-    expect(note(NOW)).toBe("Couldn&#x27;t check Telegram. This may be old. 10:00 AM · 5m agoTry again");
+    expect(note(NOW)).toBe("Couldn&#x27;t check Telegram. This may be old. 10:00 AM · 5m agoTry again");
     expect(note(null)).toBe("Couldn&#x27;t check Telegram.Try again");
     setSystemTime();
   });

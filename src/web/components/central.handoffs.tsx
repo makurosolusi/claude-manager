@@ -43,7 +43,7 @@ export function CentralHandoffs({ handoffs, onNavigate }: { handoffs: readonly C
               <span className="line-clamp-2 max-w-full text-sm [overflow-wrap:anywhere]">{h.text}</span>
               <span className="flex max-w-full items-baseline gap-1 text-xs text-muted-foreground"><span className="truncate">{h.project}</span><span className="shrink-0">· <RelativeTime iso={new Date(h.at).toISOString()} clock /></span></span>
               <StatusPill status={{ key: "idle", act: null, ...pillOf(handoffState(h)) }} />
-              {h.report && <span className="line-clamp-2 max-w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.lastReport}: {h.report.title} · <RelativeTime iso={new Date(h.report.at).toISOString()} clock /></span>}
+              {h.report && <span className="line-clamp-2 max-w-full text-xs text-muted-foreground [overflow-wrap:anywhere]">{t.lastReport}: {h.report.title}{" · "}<RelativeTime iso={new Date(h.report.at).toISOString()} clock /></span>}
             </a>
           </li>
         ))}

@@ -163,7 +163,7 @@ export function StaleNote({ what, facts, onRetry }: { what: string; facts: Pick<
   if (!facts.fail || facts.fail.offline) return null;
   return (
     <div role="alert" title={facts.fail.message} className={cn("flex flex-wrap items-center gap-2 text-xs text-tone-danger-fg", TAP_ROW)}>
-      <span>{SAY().stale(what, !!facts.okAt)}{facts.okAt && <> <Stamp at={new Date(facts.okAt).toISOString()} className="text-inherit" /></>}</span>
+      <span>{SAY().stale(what, !!facts.okAt)}{facts.okAt && <>{" "}<Stamp at={new Date(facts.okAt).toISOString()} className="text-inherit" /></>}</span>
       <Button size="xs" variant="outline" className={TAP} onClick={onRetry}>{SAY().retry}</Button>
     </div>
   );

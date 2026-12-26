@@ -59,7 +59,7 @@ export function CentralProjects({ projects, more, rows, needs, now, onNavigate }
             <>
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-sm font-medium">{p.project}</span>
-                <span className="truncate text-xs text-muted-foreground">{p.manager ? t.tasks(p.openTasks) : t.noManager}{p.manager?.lastActivity && <> · <RelativeTime iso={p.manager.lastActivity} /></>}</span>
+                <span className="flex min-w-0 items-baseline gap-1 text-xs text-muted-foreground"><span className="truncate">{p.manager ? t.tasks(p.openTasks) : t.noManager}</span>{p.manager?.lastActivity && <span className="shrink-0">· <RelativeTime iso={p.manager.lastActivity} /></span>}</span>
               </span>
               <StatusPill status={{ ...LOOK[state], label: t.state[state] }} />
             </>
