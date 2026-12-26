@@ -137,10 +137,10 @@ test("a made file that was shown is in Results with its title; one not shown is 
 
 test("a choice with nothing in it is not offered", () => {
   expect(tabs(view({ shown: [row("a.md", "A")] }))).toEqual([]);
-  expect(tabs(view({ shown: [row("a.md", "A")], fromYou: true }))).toEqual(["Results", "From you"]);
-  expect(tabs(view({ made }))).toEqual(["Results", "Other"]);
+  expect(tabs(view({ shown: [row("a.md", "A")], fromYou: true }))).toEqual(["From managers", "From you"]);
+  expect(tabs(view({ made }))).toEqual(["From managers", "Other"]);
   expect(view({ made })).toContain("Nothing shown yet");
-  expect(tabs(view({ tool: true, fromYou: true }))).toEqual(["Results", "From you", "Other"]);
+  expect(tabs(view({ tool: true, fromYou: true }))).toEqual(["From managers", "From you", "Other"]);
 });
 
 test("the count is what was shown, and the closed line is the newest title, said nowhere else in the open card", () => {

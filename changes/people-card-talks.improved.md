@@ -1,1 +1,1 @@
-The People card now has clearly headed, neatly aligned parts: talks with people, talks between managers (with subject and state) and your managers.
+The People card lists your managers first, then talks with people and between managers, and marks a name that is no longer here.

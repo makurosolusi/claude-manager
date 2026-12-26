@@ -28,12 +28,12 @@ export const LIST_SAY = words(
 export const TALK_SAY = words(
   {
     people: "Talks with people", between: (count: number, names: string) => `Talk ${count > 1 ? "between" : "with"} ${names}`, label: "Talks between managers",
-    going: "still going", stopped: "stopped", goOn: "stopped. Continue?", waits: "waits for your answer", notAnswered: "not answered", last: "last message",
+    going: "still going", stopped: "stopped", goOn: "stopped. Continue?", waits: "waits for your answer", notAnswered: "not answered", gone: "no longer here",
     older: (n: number) => `${n} older ${n === 1 ? "talk" : "talks"}`,
   },
   {
     people: "Obrolan dengan orang", between: (count, names) => `Obrolan ${count > 1 ? "antara" : "dengan"} ${names}`, label: "Obrolan antar manager",
-    going: "masih berjalan", stopped: "berhenti", goOn: "berhenti. Lanjutkan?", waits: "menunggu jawaban Anda", notAnswered: "belum dijawab", last: "pesan terakhir",
+    going: "masih berjalan", stopped: "berhenti", goOn: "berhenti. Lanjutkan?", waits: "menunggu jawaban Anda", notAnswered: "belum dijawab", gone: "sudah tidak ada",
     older: (n) => `${n} obrolan lama`,
   },
 );

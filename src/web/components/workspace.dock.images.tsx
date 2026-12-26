@@ -23,12 +23,12 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     result: "result", results: "results", files: "Files made in this chat", stale: "the images", none: "Nothing yet", noneShown: "Nothing shown yet",
-    views: "Results views", tabResults: "Results", tabYou: "From you", tabOther: "Other", fromTool: "From a tool",
+    views: "Results views", tabResults: "From managers", tabYou: "From you", tabOther: "Other", fromTool: "From a tool",
     hint: "What the manager shows you appears here, with the pictures you send.",
   },
   {
     result: "hasil", results: "hasil", files: "File yang dibuat di chat ini", stale: "gambar", none: "Belum ada", noneShown: "Belum ada hasil yang ditunjukkan",
-    views: "Tampilan hasil", tabResults: "Hasil", tabYou: "Dari Anda", tabOther: "Lainnya", fromTool: "Dari tool",
+    views: "Tampilan hasil", tabResults: "Dari manager", tabYou: "Dari Anda", tabOther: "Lainnya", fromTool: "Dari tool",
     hint: "Yang ditunjukkan manajer kepada Anda muncul di sini, juga gambar yang Anda kirim.",
   },
 );
