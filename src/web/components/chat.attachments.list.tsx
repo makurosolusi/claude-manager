@@ -25,21 +25,22 @@ import { heldName } from "@/lib/workspace.dock.read.ts";
 export { senderOf } from "@/components/files.cells.tsx";
 
 interface Page { items: AttachmentItem[]; next: string | null }
+type Kind = AttachmentItem["kind"];
 /** One chat's reads, run one after another so a refresh and "older" never cross. */
-interface Chat extends Page { id: string; queue: Promise<unknown>; turn: number; older: boolean }
+interface Chat extends Page { id: string; kind?: Kind; queue: Promise<unknown>; turn: number; older: boolean }
 interface Listed extends Page { of: Chat; error: string | null; loading: boolean; busy?: boolean; moreError?: string | null }
 
-const readPage = (managerId: string, before: string | null) =>
-  call<Page>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}${before === null ? "" : `&before=${encodeURIComponent(before)}`}`);
-const newChat = (id: string, kept: Page | undefined): Chat => ({ id, items: kept?.items ?? [], next: kept?.next ?? null, queue: Promise.resolve(), turn: 0, older: false });
+const readPage = (managerId: string, kind: Kind | undefined, before: string | null) =>
+  call<Page>("GET", `${ATTACHMENTS_API}?manager=${encodeURIComponent(managerId)}${kind ? `&kind=${kind}` : ""}${before === null ? "" : `&before=${encodeURIComponent(before)}`}`);
+const newChat = (id: string, kind: Kind | undefined, kept: Page | undefined): Chat => ({ id, kind, items: kept?.items ?? [], next: kept?.next ?? null, queue: Promise.resolve(), turn: 0, older: false });
 /** Until the first read: the pictures kept from the last one, else loading. */
 const unread = (of: Chat): Listed => ({ of, items: of.items, next: of.next, error: null, loading: !of.items.length });
 
 /** The chat's stored images, newest first; read again whenever `refresh` changes (a new message or tool result, a delete). */
-export function useChatAttachments(managerId: string, refresh: unknown) {
-  const { data: kept, restored, hold } = useHeld<Page>(heldName("card:pictures", managerId));
+export function useChatAttachments(managerId: string, refresh: unknown, kind?: Kind) {
+  const { data: kept, restored, hold } = useHeld<Page>(heldName("card:pictures", kind ? `${managerId}:${kind}` : managerId));
   const current = useRef<Chat | null>(null);
-  if (current.current?.id !== managerId) current.current = newChat(managerId, kept);
+  if (current.current?.id !== managerId || current.current.kind !== kind) current.current = newChat(managerId, kind, kept);
   const chat = current.current;
   const [state, setState] = useState<Listed>(() => unread(chat));
   const view = state.of === chat ? state : unread(chat);
@@ -53,7 +54,7 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
       let next: string | null = null;
       do {
         if (!live()) return;
-        const r: Page = await readPage(chat.id, next);
+        const r: Page = await readPage(chat.id, chat.kind, next);
         if (next === null && live()) hold(r);
         items.push(...r.items);
         next = r.next;
@@ -72,7 +73,7 @@ export function useChatAttachments(managerId: string, refresh: unknown) {
     const run = chat.queue.then(async () => {
       const goal = want ?? chat.items.length + 1;
       while (current.current === chat && chat.next !== null && chat.items.length < goal) {
-        const r = await readPage(chat.id, chat.next);
+        const r = await readPage(chat.id, chat.kind, chat.next);
         chat.items = [...chat.items, ...r.items];
         chat.next = r.next;
         patch({ items: chat.items, next: chat.next });
@@ -116,16 +117,22 @@ interface Props {
   prefs: FilesPrefsApi;
   /** In the modal drawer: Undo shows here, not as the page toast. */
   inDrawer?: boolean;
+  /** Only his pictures, or only the ones tools returned. */
+  kind?: Kind;
+  /** A picture's name in words, instead of its file name. */
+  labelOf?: (it: AttachmentItem) => string;
 }
+
+const fileLabel = (it: AttachmentItem) => imageLabel(it, it.idx);
 
 /**
  * The chat's files: every image sent or returned by a tool, as a grid or a list; a click opens the viewer (Show in chat, Delete and Copy
  * in it); Select and Delete (one or a selection, with Undo) for the owner. Expanded, the viewer and the delete confirm live in the expanded layer.
  */
-export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer = false }: Props) {
+export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer = false, kind, labelOf = fileLabel }: Props) {
   // Read again after a new message, and after any delete, restore or Undo in this tab (the chat's thumbnails, the toast, this card).
   const changed = useImagesVersion();
-  const a = useChatAttachments(managerId, filesRefresh(refresh, changed));
+  const a = useChatAttachments(managerId, filesRefresh(refresh, changed), kind);
   const canWrite = useWriteMode() === true;
   const layer = useExpandedLayer();
   // The expanded view shows 20 images, "Show more" and "Show older" add to them.
@@ -147,9 +154,9 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   const visible = layer ? grown.visible : paged.visible;
   const turn = useReadingPager(paged.pager, a.next !== null, a.more);
   const askFrom = useRef<string | null>(null);
-  const ask = (items: AttachmentItem[]) => items[0] && (askFrom.current = itemKey(items[0]), flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })), imageLabel(items[0], items[0].idx)));
+  const ask = (items: AttachmentItem[]) => items[0] && (askFrom.current = itemKey(items[0]), flow.request(items.map(({ uuid, idx }) => ({ uuid, idx })), labelOf(items[0])));
   const viewable = a.items.filter(isViewable);
-  const shown: LightboxImage[] = viewable.map((it) => ({ id: itemKey(it), key: it.key, mime: it.mime, label: imageLabel(it, it.idx), size: it.size }));
+  const shown: LightboxImage[] = viewable.map((it) => ({ id: itemKey(it), key: it.key, mime: it.mime, label: labelOf(it), size: it.size }));
   // The viewer closed inside the layer: focus goes back to the thumbnail that opened it (or the layer), so Esc and Tab keep working there.
   useEffect(() => {
     if (open !== null || opener.current === null) return;
@@ -167,7 +174,7 @@ export function ChatAttachments({ managerId, refresh, onLocate, prefs, inDrawer 
   }, [flow.ask]);
   const show = (it: AttachmentItem) => onLocate && (() => { setOpen(null); layer?.close(); onLocate({ kind: it.kind, uuid: it.uuid }); });
   const rowProps = (it: AttachmentItem) => ({
-    it, canWrite, selecting: sel.on, busy, picked: sel.picked.has(itemKey(it)),
+    it, label: labelOf(it), canWrite, selecting: sel.on, busy, picked: sel.picked.has(itemKey(it)),
     // The grid's hover checkbox starts select mode by itself.
     onToggle: () => { if (!sel.on) sel.start(); sel.toggle(itemKey(it)); },
     onOpen: () => { opener.current = itemKey(it); setOpen(itemKey(it)); }, onDelete: () => ask([it]), onLocate: show(it),
