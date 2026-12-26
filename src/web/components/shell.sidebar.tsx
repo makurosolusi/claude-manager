@@ -36,7 +36,7 @@ function NavLink({ item, active, range, rail, tall, dense, hint, tick = 0, live,
       aria-keyshortcuts={hint ? "Meta+, Control+," : undefined}
       className={cn(
         "relative flex w-full items-center gap-2.5 text-[13px]", tall ? "min-h-11" : dense && !rail ? "h-8 rounded-md" : "h-9", rail ? "justify-center" : "px-3", FOCUS,
-        active ? "bg-surface-hover font-medium text-foreground before:absolute before:inset-y-1 before:left-0 before:w-0.5 before:bg-foreground" : "text-muted-foreground hover:bg-surface-hover hover:text-foreground",
+        active ? "bg-foreground/10 font-semibold text-foreground" :"text-muted-foreground hover:bg-surface-hover hover:text-foreground",
       )}
     >
       <item.icon aria-hidden className="size-4 shrink-0" />

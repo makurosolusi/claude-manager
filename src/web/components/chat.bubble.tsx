@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { words } from "../../lang/lang.ts";
-import { Check, CheckCheck, Clock } from "lucide-react";
+import { Check, CheckCheck, CircleAlert, Clock } from "lucide-react";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { animalOf, ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -52,7 +52,7 @@ const TICKS = {
 };
 
 function Status({ status }: { status: ChatStatus }) {
-  if (status === "failed") return <span className={cn("font-medium", TONE_CLASSES.danger.text)}>{SAY().failed}</span>;
+  if (status === "failed") return <span className={cn("inline-flex items-center gap-1 font-medium", TONE_CLASSES.danger.text)}><CircleAlert aria-hidden className="size-3" />{SAY().failed}</span>;
   return <span role="img" aria-label={SAY()[status]} title={SAY()[status]} className="inline-flex">{TICKS[status]}</span>;
 }
 
@@ -109,7 +109,7 @@ export function ChatBubble(p: ChatBubbleProps) {
           "max-w-full min-w-0 rounded-2xl px-3 py-1.5 text-sm shadow-xs [overflow-wrap:anywhere]",
           mine ? "bg-primary text-primary-foreground [&_a]:underline [&_blockquote]:text-inherit [&_code]:bg-background/20 [&_div:has(>pre)]:bg-card [&_div:has(>pre)]:text-card-foreground" : "border bg-card text-card-foreground",
           p.tail && (mine ? "rounded-br-md" : "rounded-bl-md"),
-          p.status === "failed" && "border-l-4 border-l-tone-danger",
+          p.status === "failed" && "bg-tone-danger-bg text-tone-danger-fg",
           p.flash && "ring-2 ring-ring ring-offset-2 ring-offset-background",
         )}>
           {p.children}

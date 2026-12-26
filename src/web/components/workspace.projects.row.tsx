@@ -1,6 +1,6 @@
 import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
-import { SELECTED, SELECTED_PARENT } from "@/components/workspace.projects.box.ts";
+import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
 import { DotLine, ReadyDot, RowMeta, StateWords, UnreadDot, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
@@ -177,7 +177,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         const who = whoOf(c), doing = chatWords(c.state), here = c.id === h.chatId;
         return (
           <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${[c.title, who.name, doing].filter(Boolean).join(", ")}${c.unread ? t.unread : ""}`} current={here} h={h} onActivate={() => h.onOpen(id, c.id)} extra={{ title: c.title }}
-            className={cn("h-auto min-h-11 px-1.5 py-1 max-sm:h-auto", here && SELECTED)}>
+            className={cn("h-auto min-h-11 px-1.5 py-1 max-sm:h-auto", here && CURRENT)}>
             <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
               <span className="flex min-w-0 items-center gap-1.5">
                 <span className={cn("min-w-0 truncate", (here || c.unread) && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}
@@ -203,7 +203,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     <Item id={id} level={level} label={`${[name, last?.name, said, chats.length > 0 && t.chatsGroup(chats.length, name, chatsOpen)].filter(Boolean).join(", ")}${unread ? t.unread : ""}`} current={filled} expanded={chats.length ? chatsOpen : kids ? true : undefined} h={h}
       itemData={chats.length ? { "data-chats": chatsOpen ? "open" : "folded" } : undefined} itemClass={worktree ? undefined : "p-1"}
       onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={{ ...dragProps, title: hover }} group={kids}
-      className={cn("h-auto min-h-11 py-1.5 max-sm:h-auto", filled ? SELECTED : isSel && SELECTED_PARENT)}>
+      className={cn("h-auto min-h-11 py-1.5 max-sm:h-auto", filled ? CURRENT : isSel && CURRENT_PARENT)}>
       <DropLine edge={d && !worktree ? d.edgeOf(id) : null} />
       {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
       <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">

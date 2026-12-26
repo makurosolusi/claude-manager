@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useReducer, useRef, useState, type MouseEvent } from "react";
-import { Check, ChevronDown, ChevronUp, Copy, Download, LoaderCircle, LocateFixed, Pencil, Play, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Copy, Download, LoaderCircle, LocateFixed, Pencil, Play, Search, Volume2 } from "lucide-react";
 import { currentLang, words } from "../../lang/lang.ts";
 import { clockOf, fullText, textLines } from "../../notes/notes.rec.lines.ts";
 import { REC_FIX_MAX, type RecDetail, type RecSource } from "../../notes/notes.rec.types.ts";
@@ -249,7 +249,7 @@ function Heard({ row, onPlay, q, on, onFix, onEdit, drafts }: HeardProps) {
             <button type="button" aria-expanded={original} onClick={() => setOriginal((v) => !v)} className={SMALL}>{original ? t.hide : t.show}</button>
             {onFix && <button type="button" disabled={fix.busy} title={t.takeBack} onClick={() => void send(null)} className={SMALL}>{t.undo}</button>}
           </div>
-          {original && <p className="mt-1 border-l-2 pl-2 text-sm text-muted-foreground [overflow-wrap:anywhere]"><span className="sr-only">{t.heardAs}</span>{row.original}</p>}
+          {original && <p className="mt-1 rounded-md bg-foreground/[0.04] px-2 py-1 text-smtext-muted-foreground [overflow-wrap:anywhere]"><span className="sr-only">{t.heardAs}</span>{row.original}</p>}
         </>}
         {fix.error !== null && <p role="alert" className="text-sm break-words text-tone-danger-fg">{editing ? t.notSaved : t.notTaken} {fix.error}</p>}
       </div>
@@ -303,9 +303,9 @@ const Line = memo(function Line({ row, isCurrent, isTarget, q, on, onPlay, onRet
   const said = t.saidAt(clockOf(row.at));
   return (
     <li data-row={row.key} aria-current={isCurrent ? "true" : undefined}
-      className={cn(ROW, "group/line flex min-w-0 items-start gap-1 rounded-md border-l-2 border-transparent py-1 pr-2 pl-1.5 transition-colors", row.playable && "hover:bg-surface-hover", isCurrent && "border-tone-info-fg bg-tone-info-bg hover:bg-tone-info-bg", isTarget && TARGET)}>
+      className={cn(ROW, "group/line flex min-w-0 items-start gap-1 rounded-md py-1 pr-2 pl-2 transition-colors", row.playable && "hover:bg-surface-hover", isCurrent && "bg-tone-info-bg font-medium hover:bg-tone-info-bg", isTarget && TARGET)}>
       {row.playable
-        ? <button type="button" aria-label={t.playFrom(at)}title={said} onClick={() => onPlay(row.start)} className={cn(TIME, "focus-ring inline-flex items-center gap-1 rounded-sm text-primary underline-offset-4 hover:underline max-sm:-my-2 max-sm:min-h-touch")}><Play aria-hidden className="size-2.5 flex-none fill-current" />{at}</button>
+        ? <button type="button" aria-label={t.playFrom(at)}title={said} onClick={() => onPlay(row.start)} className={cn(TIME, "focus-ring inline-flex items-center gap-1 rounded-sm text-primary underline-offset-4 hover:underline max-sm:-my-2 max-sm:min-h-touch")}>{isCurrent ? <Volume2 aria-hidden className="size-3 flex-none" /> : <Play aria-hidden className="size-2.5 flex-none fill-current" />}{at}</button>
         : <span title={said} className={cn(TIME, "pl-3.5 text-muted-foreground")}>{at}</span>}
       {row.kind === "missing"
         ? <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 text-sm leading-7 text-muted-foreground"><span>{row.text}</span>{onRetry && <Button size="xs" variant="outline" title={t.retryAll} onClick={onRetry}>{t.retry}</Button>}</div>

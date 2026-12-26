@@ -49,13 +49,13 @@ describe("Telegram bubbles", () => {
     expect(note).toContain("from dashboard");
     const dropped = bubble(msg(4, { from: "bot", status: "dropped" }));
     expect(dropped).toContain("Not sent");
-    expect(dropped).toContain("border-l-tone-danger");
+    expect(dropped).toContain("bg-tone-danger-bg");
     expect(bubble(msg(5))).toContain(">10:05</time>");
   });
 
   test("a reply quote shows who and one clamped line; forwarded, buttons and search marks show; long words wrap", () => {
     const out = bubble(msg(6, { from: "bot", status: "sent", forwarded: true, buttons: ["Approve"], replyTo: { id: 1, from: "owner", text: "Can you deploy?" }, text: `deploy ${"x".repeat(300)}` }), { q: "deploy" });
-    expect(out).toContain("border-l-2");
+    expect(out).toContain("bg-current/10");
     expect(out).toContain(">You</span>");
     expect(out).toContain("line-clamp-1");
     expect(out).toContain("Forwarded");

@@ -4,7 +4,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import { GROUP_BOX, SELECTED, SELECTED_PARENT } from "../src/web/components/workspace.projects.box.ts";
+import { CURRENT, CURRENT_PARENT, GROUP_BOX } from "../src/web/components/workspace.projects.box.ts";
 import { chatsKey, ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { buildSidebar, NO_FILTERS, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
@@ -34,8 +34,8 @@ describe("one highlight", () => {
   const open = { chatsOpen: () => true };
   const at = (handlers: object, chatId?: string) => tree({}, { selected: "/p/api" }, { chatId, ...handlers });
 
-  const full = (html: string) => count(html, ` ${SELECTED.split(" ")[0]} `);
-  const quiet = (html: string) => count(html, SELECTED_PARENT.split(" ")[0]!);
+  const full = (html: string) => count(html, ` ${CURRENT.split(" ")[0]} `);
+  const quiet = (html: string) => count(html, CURRENT_PARENT.split(" ")[0]!);
 
   test("the open chat is on screen: its row is filled, its project quieter, no bar", () => {
     const html = at(open, "c-koala");

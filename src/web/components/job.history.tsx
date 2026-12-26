@@ -87,7 +87,7 @@ export function JobHistory({ j, pageSize = HISTORY_SHOWN, version = 0 }: { j: Pi
   const now = useNow();
   const t = SAY();
   return (
-    <div className="flex min-w-0 flex-col gap-1 border-l-2 pl-2">
+    <div className="flex min-w-0 flex-col gap-1 rounded-md bg-foreground/[0.04] px-2 py-1">
       {pages.error ? <p role="alert" className="text-xs text-tone-danger-fg">{COULDNT()(t.load, pages.error.message)}</p>
         : !pages.rows ? <p className="text-xs text-muted-foreground">{t.loadingRuns}</p>
           : !pages.rows.length ? <p className="text-xs text-muted-foreground">{t.none}</p>
