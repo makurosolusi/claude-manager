@@ -20,6 +20,7 @@ import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts"
 const need = (kind: NeedKind, id: string, over: Partial<NeedItem> = {}): NeedItem =>
   ({ key: `${kind}:${id}`, keys: [`${kind}:${id}`], kind, at: 1, managerId: "m1", taskId: null, title: "Which colour?", tone: "warning", canSnooze: true, ...over });
 const task = (n: number, state: StepState, text = `Task ${n}`, over: Partial<Step> = {}): Step => ({ id: `T-${n}`, text, state, ...over });
+const his = { yourCheck: true } as const;
 const facts = (items: NeedItem[], steps: Step[] = [], over: Partial<StepFacts> = {}): StepFacts => ({
   chat: "m1", needsShown: false, live: false, board: { steps }, needs: { fresh: true, view: { at: 1, count: items.length, items, later: 0, partial: [], closed: [] } },
   rows: { chats: [{ id: "m1", cwd: "/p", status: "waiting", exit: null }, { id: "m2", cwd: "/q", status: "waiting", exit: null }], approvals: [], requests: [], taskHref: (id) => `#/t/${id}` }, ...over,
@@ -54,17 +55,29 @@ describe("which step", () => {
     expect(nextStep(facts([need("question", "7")], [], { live: true }))).toMatchObject({ title: "Which colour?" });
   });
   test("then what is left: begun, finished but unchecked, next; the words name tasks by number only", () => {
-    const steps = [task(4, "next", "T-4 Fourth"), task(3, "review"), task(2, "doing", "T-2 @secret/file Second")];
+    const steps = [task(4, "next", "T-4 Fourth"), task(3, "review", undefined, his), task(2, "doing", "T-2 @secret/file Second")];
     expect(nextStep(facts([], steps))).toMatchObject({ head: "Not finished yet:", title: "@secret/file Second", label: "Go on", act: { kind: "write", text: "Go on with what is not finished yet: T-2." } });
-    expect(nextStep(facts([], [...steps.slice(0, 2), task(5, "review")]))).toMatchObject({ head: "Finished, not checked yet:", more: 1, act: { text: "Check the work that is finished: T-3, T-5." } });
+    expect(nextStep(facts([], [...steps.slice(0, 2), task(5, "review", undefined, his)]))).toMatchObject({ head: "Finished, not checked yet:", more: 1, act: { text: "Check the work that is finished: T-3, T-5." } });
     expect(nextStep(facts([], steps.slice(0, 1)))).toMatchObject({ head: "Next:", title: "Fourth", act: { text: "Go on with the next task, T-4." } });
+  });
+  test("case A: finished work its manager checks is no step for him", () => {
+    expect(nextStep(facts([], [task(3, "review")]))).toBeNull();
+  });
+  test("case B: it is skipped, so the line goes on to what is next", () => {
+    expect(nextStep(facts([], [task(3, "review"), task(4, "next")]))).toMatchObject({ head: "Next:", act: { text: "Go on with the next task, T-4." } });
+  });
+  test("case C: finished work that is his to check is offered", () => {
+    expect(nextStep(facts([], [task(3, "review", undefined, his), task(5, "review")]))).toMatchObject({ head: "Finished, not checked yet:", more: 0, act: { text: "Check the work that is finished: T-3." } });
+  });
+  test("case D: begun work is offered as before", () => {
+    expect(nextStep(facts([], [task(2, "doing"), task(3, "review")]))).toMatchObject({ head: "Not finished yet:" });
   });
   test("a task parked on him, a stuck one and a done one are no next step", () => {
     expect(nextStep(facts([], [task(1, "next", "x", { parked: true }), task(2, "blocked"), task(3, "done")]))).toBeNull();
   });
   test("never a release or a push, whoever words it", () => {
     for (const t of ["Release 3.32.0", "Push main", "Rilis versi ini", "Publish the page", "Deploy to office"]) {
-      expect([t, nextStep(facts([need("question", "7", { title: `${t}?` })], [task(1, "next", t), task(2, "review", t)]))]).toEqual([t, null]);
+      expect([t, nextStep(facts([need("question", "7", { title: `${t}?` })], [task(1, "next", t), task(2, "review", t, his)]))]).toEqual([t, null]);
     }
     const push = { id: "a1", managerId: "m2", requestId: "r", tool: "Bash", kind: "tool" as const, input: { command: "git push" }, createdAt: "", expiresAt: null, status: "pending" as const };
     const f = facts([need("approval", "a1", { managerId: "m2", title: "Run a command" })]);
@@ -119,7 +132,7 @@ describe("in Indonesian", () => {
     expect(nextStep(facts([crash]))).toMatchObject({ head: "Menunggu Anda:", title: "Berhenti karena error" });
     const ask = need("approval", "2", { managerId: "m2", title: "Bash wants your approval", say: { code: "tool-waits", facts: { tool: "Bash" } } });
     expect(nextStep(facts([ask]))).toMatchObject({ head: "", title: "Bash meminta izin Anda" });
-    expect(nextStep(facts([], [task(3, "review")]))).toMatchObject({ head: "Selesai, belum dicek:", label: "Cek" });
+    expect(nextStep(facts([], [task(3, "review", undefined, his)]))).toMatchObject({ head: "Selesai, belum dicek:", label: "Cek" });
   });
   test("a start refused at the cap is said by its code, with its number", () => {
     const sent = "manager cap reached (4) and every manager is busy. Wait for one to finish, or stop one";

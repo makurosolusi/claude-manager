@@ -4,14 +4,17 @@ import { join } from "node:path";
 import { deleteImages } from "../src/attachments/attachments.delete.ts";
 import { putBlob, recordRows } from "../src/attachments/attachments.store.ts";
 import { startBoard, type BoardReg } from "../src/board/board.host.ts";
-import { PAGE_ROWS_MIN } from "../src/board/requests.host.ts";
+import type { Board } from "../src/board/board.types.ts";
+import { PAGE_ROWS_MIN, YOUR_CHECK_MS } from "../src/board/requests.host.ts";
+import { mainAction } from "../src/web/lib/requests.smart.ts";
+import { stateWord } from "../src/web/lib/requests.words.ts";
 import { applyConfig } from "../src/config/config.apply.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { hiddenBuild } from "../src/projects/projects.hidden.ts";
 import { makeTasksModule } from "../src/server/tasks.api.ts";
 import { setPrivacy } from "../src/server/privacy.state.ts";
 import { stripPointing } from "../src/tasks/pointing.line.ts";
-import type { RequestDetail, RequestsPage } from "../src/tasks/requests.types.ts";
+import type { RequestDetail, RequestRow, RequestsPage } from "../src/tasks/requests.types.ts";
 import { addQuestion } from "../src/tasks/questions.store.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
 import { capture, fileRows, pruneInbox } from "../src/tasks/tasks.inbox.ts";
@@ -42,7 +45,7 @@ function setup(now = NOW) {
   const call = <T>(verb: "tasks.requests" | "tasks.request", args: unknown): Promise<T> => board.handlers[verb]!(args as never, {} as never) as Promise<T>;
   const page = (extra: Record<string, unknown> = {}) => call<RequestsPage>("tasks.requests", { project: P, tz: "UTC", ...extra });
   const detail = (id: number) => call<RequestDetail>("tasks.request", { id });
-  return { db, say, ask, call, page, detail };
+  return { db, board, say, ask, call, page, detail };
 }
 
 const keys = (p: RequestsPage) => p.days.flatMap((d) => d.rows.map((r) => r.key));
@@ -352,5 +355,92 @@ describe("tasks.requests", () => {
     const ms = performance.now() - from;
     console.info(`requests page one: ${ms.toFixed(0)} ms, ${keys(p).length} rows, ${p.openEarlier!.length} open earlier`);
     expect(ms).toBeLessThan(150);
+  });
+});
+
+describe("whose check a finished request is", () => {
+  const HOUR = 3_600_000;
+  /** A request in review that nothing moved for `age`, and its row. */
+  const review = (age: number, managerId = LIVE) => {
+    const s = setup();
+    const id = s.ask("tidy the whole page", NOW - age, managerId).id;
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [id]);
+    const row = async () => (await s.page()).days[0]!.rows[0]!;
+    return { ...s, id, row };
+  };
+  const seen = (r: RequestRow): unknown[] => [r.state,r.yourCheck, stateWord(r), mainAction(r, NOW)];
+  const theirs: unknown[] = ["checking", undefined, "Being checked", null];
+  const his: unknown[] = ["checking", true, "Needs checking", "accept"];
+
+  test("case 1: chat there, moved 1 h ago: it is being checked", async () => {
+    const r = await review(HOUR).row();
+    expect(seen(r)).toEqual(theirs);
+    expect(r).not.toHaveProperty("yourCheck");
+  });
+
+  test("case 2: chat there, moved 25 h ago: his, with the main button", async () => {
+    const r = await review(25 * HOUR).row();
+    expect(seen(r)).toEqual(his);
+    expect(r.next).toEqual({ who: "owner", what: null });
+    expect(r.movedAt).toBe(NOW - 25 * HOUR);
+  });
+
+  test("case 3: his at exactly 24 h, not one minute earlier", async () => {
+    const s = review(YOUR_CHECK_MS);
+    expect(seen(await s.row())).toEqual(his);
+    s.db.run("UPDATE task_inbox SET at = at + 60000 WHERE task_id = ?", [s.id]);
+    expect(seen(await s.row())).toEqual(theirs);
+  });
+
+  test("case 4: chat gone, moved 1 min ago: his at once", async () => {
+    expect(seen(await review(60_000, GONE).row())).toEqual(his);
+  });
+
+  test.each([[HOUR, undefined], [25 * HOUR, true]] as const)("the board's step says the same whose check it is (moved %d ms ago)", async (age, expected) => {
+    const s = review(age);
+    const b = (await s.board.handlers.board!({ managerId: LIVE } as never, {} as never)) as Board;
+    const step = b.steps.find((x) => x.id === `T-${s.id}`)!;
+    expect(step.state).toBe("review");
+    expect(step.yourCheck).toBe(expected);
+  });
+
+  test("case 5: an open question or a step parked on him makes it waiting, never his check", async () => {
+    const s = review(3 * DAY);
+    addQuestion(s.db, { managerId: LIVE, project: P, taskId: s.id, text: "Which colour?", recommend: null, options: [], askedAt: NOW, source: "tool" });
+    const asked = await s.row();
+    expect(asked).toMatchObject({ state: "waiting" });
+    expect(asked).not.toHaveProperty("yourCheck");
+    s.db.run("DELETE FROM owner_questions");
+    upsertTask(s.db, { project: P, cwd: "/p", managerId: LIVE, scope: P, title: "Play it loud", body: "", source: "manager", status: "todo", assigneeName: "owner", parentId: s.id }, "manager:test", NOW - 3 * DAY);
+    const parked = await s.row();
+    expect(parked).toMatchObject({ state: "waiting" });
+    expect(parked).not.toHaveProperty("yourCheck");
+  });
+
+  test.each([["later", NOW + DAY], ["kept", null]] as const)("case 6: held (%s) and moved 3 days ago: not his check", async (state, until) => {
+    const s = review(3 * DAY);
+    // A held request is a `backlog` one with a hold (tasks.decide.ts).
+    s.db.run("UPDATE tasks SET status = 'backlog' WHERE id = ?", [s.id]);
+    s.db.run("INSERT INTO task_holds (task_id, until, from_status, by, at) VALUES (?,?,'review','owner',?)", [s.id, until, NOW - 3 * DAY]);
+    const r = await s.row();
+    expect(r).toMatchObject({ state });
+    expect(r).not.toHaveProperty("yourCheck");
+  });
+
+  test("case 7: a live run is never his check, whatever the age", async () => {
+    const s = review(3 * DAY);
+    upsertRun(s.db, { managerId: LIVE, runKey: "r1", taskId: s.id, agentId: "r1", name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: NOW - 3 * DAY, evidence: null, commits: [] });
+    const r = await s.row();
+    expect(r).toMatchObject({ state: "working" });
+    expect(r).not.toHaveProperty("yourCheck");
+  });
+
+  test("case 8: after he writes on an old one it is being checked again", async () => {
+    const s = review(25 * HOUR);
+    expect(seen(await s.row())).toEqual(his);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [s.say("also check the footer", NOW)], action: "merge", into: s.id, by: "manager:test" });
+    const r = await s.row();
+    expect(r.movedAt).toBe(NOW);
+    expect(seen(r)).toEqual(theirs);
   });
 });

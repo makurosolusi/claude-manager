@@ -3,12 +3,12 @@
 import { stuck } from "../../board/work.state.ts";
 import { OWNER_ASSIGNEE } from "../../host/drive.rules.ts";
 import { bestContained } from "../../tasks/tasks.link.ts";
-import { isOpen, taskRef, type InboxItem, type Task, type TaskListItem } from "../../tasks/tasks.types.ts";
+import { isOpen, isOwnRequest, taskRef,type InboxItem, type Task, type TaskListItem } from "../../tasks/tasks.types.ts";
 import { isDocCard } from "./tasks.docs.ts";
 import { stripTaskId } from "./task.title.ts";
 import { suggestTitle, unfiled } from "./tasks.inbox.ts";
 import { mergeNotDetected } from "./tasks.view.ts";
-import { checkingText, isOwnRequest, yourCheckText } from "./tasks.verdict.ts";
+import { checkingText, yourCheckText } from "./tasks.verdict.ts";
 import { words } from "../../lang/lang.ts";
 import { fmtInt } from "./format.ts";
 
@@ -63,7 +63,8 @@ export const elapsedMin = (t: Pick<TaskListItem, "startedAt">, now: number): num
 /** Who checks a task in review, as its details say it; only work that is not his request can be a missed merge. */
 function reviewSays(t: TaskListItem, now: number): { reason: string; quiet?: true } {
   const own = isOwnRequest(t);
-  if (own && !t.managerId) return { reason: yourCheckText() };
+  // An older host sends no `yourCheck`: a request without a chat is then taken as his.
+  if ("yourCheck" in t ? t.yourCheck : own && !t.managerId) return { reason: yourCheckText() };
   if (!own && mergeNotDetected(t, now)) return { reason: SAY().notSeen };
   return { reason: checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), quiet: true };
 }

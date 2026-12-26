@@ -95,6 +95,18 @@ function once(chatOf: ChatOf): ChatOf {
   };
 }
 
+/** A finished request in review that nothing moved for this long is his to check, whatever its chat does. */
+export const YOUR_CHECK_MS = 24 * 3_600_000;
+
+/** When anything of a request last happened; `said` carries his first and latest message where the caller has read them. */
+function movedAtOf(db: Database, request: Task, said?: Pick<Entry, "at" | "said">): number {
+  const own = said ?? db.query<{ at: number | null; said: number | null }, [number]>(
+    "SELECT MIN(at) AS at, MAX(at) AS said FROM task_inbox WHERE task_id = ? AND state IN ('filed','merged')",
+  ).get(request.id)!;
+  const family = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1").all(request.id).map((r) => r.id);
+  return Math.max(own.at ?? request.createdAt, own.said ?? 0, ...movedTimes(db, family).values());
+}
+
 /** Reads of one request: each chat's reader is built once per call. */
 export function reading(db: Database, chatOf: ChatOf, now: number) {
   const chats = new Map<string, { open: boolean; read: ReturnType<typeof requestReader> }>();
@@ -107,7 +119,7 @@ export function reading(db: Database, chatOf: ChatOf, now: number) {
     }
     return hit;
   };
-  return (request: Task, forRow: boolean) => {
+  return (request: Task, forRow: boolean, said?: Pick<Entry, "at" | "said">) => {
     const { open, read } = chat(request.managerId ?? "");
     const rows = read(request);
     const history = new Map<number, TaskHistory[]>([...rows.runs.keys()].map((id) => {
@@ -122,10 +134,12 @@ export function reading(db: Database, chatOf: ChatOf, now: number) {
     const hold = holdOf(db, request.id);
     const state: RequestRow["state"] = hold ? (hold.until === null ? "kept" : "later") : (fateOf(request, viewOf(rows)) as RequestRow["state"]);
     const decision = standingDecision(db, request, hold);
-    // Nobody else can check it: its chat is gone.
-    const yourCheck = request.status === "review" && state === "checking" && !open;
+    let moved: number | undefined;
+    const movedAt = (): number => (moved ??= movedAtOf(db, request, said));
+    // Nobody else can check it (its chat is gone), or nobody did for a day.
+    const yourCheck = request.status === "review" && state === "checking" && (!open || now - movedAt() >= YOUR_CHECK_MS);
     const next = nextOf({ open: isOpen(request.status), state, journey, hasSteps: rows.steps.some((s) => s.status !== "cancelled"), decision, yourCheck });
-    return { journey, open, verified, state, decision, next, yourCheck };
+    return { journey, open, verified, state, decision, next, yourCheck, movedAt };
   };
 }
 
@@ -140,7 +154,7 @@ export function nextOf(r: {
   /** Steps were filed under the request; without them its own title is the one step, never repeated. */
   hasSteps: boolean;
   decision?: RequestRow["decision"];
-  /** Finished, and no manager is left to check it. */
+  /** Finished, and his to check (`reading`). */
   yourCheck?: boolean;
 }): RequestRow["next"] {
   if (!r.open || r.state === "later" || r.state === "kept" || r.state === "working") return undefined;
@@ -181,15 +195,13 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       };
     }
     const task = getTask(db, e.id)!;
-    const { journey, open, verified, state, decision, next, yourCheck } = read(task, true);
+    const { journey, open, verified, state, decision, next, yourCheck, movedAt } = read(task, true, e);
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
-    const family = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1").all(task.id).map((r) => r.id);
-    const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
     const step = journey.work?.reason === "parked" ? parkedStep(db, task.id) : undefined;
     return {
       ...(step ? { step } : {}),
       key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
-      priority: task.priority, movedAt, askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
+      priority: task.priority, movedAt: movedAt(), askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
       ...resultOf(task), ...(next ? { next } : {}), ...(yourCheck ? { yourCheck: true as const } : {}),
     };

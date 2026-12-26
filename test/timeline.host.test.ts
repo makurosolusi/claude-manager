@@ -2,7 +2,9 @@ import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
 import { requestsPage, type ChatOf } from "../src/board/requests.host.ts";
 import { TIMELINE_SQL, timelineHandlers, timelinePage, timelineProjects } from "../src/board/timeline.host.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
+import { barStateWord } from "../src/web/lib/journey.timeline.words.ts";
 import { capture, fileRows } from "../src/tasks/tasks.inbox.ts";
 import { addHistory, endRun, upsertRun,upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TaskStatus } from "../src/tasks/tasks.types.ts";
@@ -424,5 +426,29 @@ describe("tasks.timeline.projects", () => {
     s.ask("two", NOW - DAY, "-work-app", "/work/app");
     expect(timelineProjects(s.db, RANGE, []).projects).toMatchObject([{ asked: 2, open: 2 }]);
     expect(s.page({ project: "-work-app" }).rows).toHaveLength(2);
+  });
+
+  test("case 14: a bar in review says whose check it is in its row's words", () => {
+    const s = setup();
+    const here: ChatOf = () => ({ view: { state: "idle", reason: "ready", since: null, workers: 0, asks: 0 }, turnOpen: false, approvals: [] });
+    const fresh = s.ask("tidy the page", NOW - 3_600_000);
+    const old = s.ask("tidy the footer", NOW - 25 * 3_600_000);
+    const step = s.add("tidy the links", NOW - DAY, { parentId: old.id });
+    const plainTask = s.add("tidy the icons");
+    for (const t of [fresh, old]) s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [t.id]);
+    for (const t of [step, plainTask]) s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [t.id]);
+    const { rows } = timelinePage(s.db, here, { project: P, ...RANGE, kind: "tasks" }, NOW);
+    const bar = (id: number) => rows.find((r) => r.id === id)!;
+    expect([bar(fresh.id).yourCheck, bar(old.id).yourCheck]).toEqual([false, true]);
+    expect(bar(plainTask.id)).not.toHaveProperty("yourCheck");
+    expect(bar(old.id).steps[0]).not.toHaveProperty("yourCheck");
+    try {
+      for (const [lang, theirs, his] of [["en", "Being checked", "Finished, for you to check"], ["id", "Sedang diperiksa", "Selesai, tinggal Anda cek"]] as const) {
+        setCurrentLang(lang);
+        expect([barStateWord(bar(fresh.id)), barStateWord(bar(old.id))]).toEqual([theirs, his]);
+      }
+    } finally {
+      setCurrentLang("en");
+    }
   });
 });

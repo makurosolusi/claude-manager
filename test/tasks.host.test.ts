@@ -10,7 +10,10 @@ import { join } from "node:path";
 import { CliError } from "../src/cli.error.ts";
 import { titleText } from "../src/control/message.mark.ts";
 import { HOST_VERBS, SHUTDOWN_SAFE_VERBS } from "../src/host/host.types.ts";
+import { startBoard, type BoardReg } from "../src/board/board.host.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
+import type { Task } from "../src/tasks/tasks.types.ts";
 import { REVIEW_CHECK_MS } from "../src/tasks/tasks.sync.ts";
 import { getTask, listHistory, upsertTask } from "../src/tasks/tasks.store.ts";
 import type { TasksVerbs } from "../src/tasks/tasks.verbs.types.ts";
@@ -301,6 +304,54 @@ describe("waits-for relations from the manager's tasks", () => {
     await t.tick();
     expect(t.db!.query("SELECT task_id, waits_for FROM task_links ORDER BY task_id").all()).toEqual([{ task_id: 2, waits_for: 1 }, { task_id: 3, waits_for: 2 }]);
     expect(logs.join("\n")).toContain("updated 1 task number(s) the mirror does not know");
+  });
+});
+
+describe("tasks.list and tasks.get say whose check a request is", () => {
+  const HOUR = 3_600_000;
+  const NOW = 100 * 24 * HOUR;
+  const GONE = "bbbbbbbb-0000-4000-8000-000000000002"; // test-only
+  function wired(yourCheck?: (t: Task) => boolean) {
+    const d = mkdtempSync(join(tmpdir(), "tasks-host-"));
+    dirs.push(d);
+    const reg = fakeReg([]);
+    let board: ReturnType<typeof startBoard> | undefined;
+    const t = startTasks({ reg, log: () => undefined, budgetPaused: () => false, dbPath: join(d, "tasks.db"), now: () => NOW, everyMs: 3_600_000, yourCheck: yourCheck ?? ((x) => board!.yourCheck(x)) });
+    t.dispose();
+    const chats: BoardReg = {
+      list: () => [{ id: MID, cwd: "/p", brainKey: "bk", projectKey: "p", status: "working" } as ManagerRecord],
+      workerList: () => [], approvalsOf: () => [], workNow: () => ({ working: false, last: "", shells: [] }),
+    };
+    board = startBoard({ reg: chats, db: t.db, log: () => undefined, now: () => NOW });
+    const call = <V extends keyof TasksVerbs>(v: V, a: TasksVerbs[V]["args"]) => (t.handlers[v] as (x: unknown, c: unknown) => TasksVerbs[V]["result"])(a, {});
+    const add = (title: string, at: number, over: Partial<Parameters<typeof upsertTask>[1]> = {}) =>
+      upsertTask(t.db!, { project: "p", cwd: "/p", managerId: MID, title, source: "owner", status: "review", ...over }, by, at).task;
+    return { call, add };
+  }
+
+  test("cases 9 and 10: the flag is on owner requests in review only, the same in the list and the detail", () => {
+    const s = wired();
+    const fresh = s.add("fresh request", NOW - HOUR);
+    const old = s.add("old request", NOW - 25 * HOUR);
+    const gone = s.add("request without chat", NOW - 60_000, { managerId: GONE });
+    const work = s.add("manager work", NOW - 25 * HOUR, { source: "manager" });
+    const open = s.add("open request", NOW - 25 * HOUR, { status: "todo" });
+    const items = new Map(s.call("tasks.list", {}).items.map((i) => [i.id, i]));
+    const detail = (id: number) => s.call("tasks.get", { id });
+    expect([fresh, old, gone].map((t) => items.get(t.id)!.yourCheck)).toEqual([false, true, true]);
+    expect([fresh, old, gone].map((t) => detail(t.id).yourCheck)).toEqual([false, true, true]);
+    for (const t of [work, open]) {
+      expect(items.get(t.id)).not.toHaveProperty("yourCheck");
+      expect(detail(t.id)).not.toHaveProperty("yourCheck");
+    }
+  });
+
+  test("case 15: a page of 100 normal tasks asks nobody whose check they are", () => {
+    let calls = 0;
+    const s = wired(() => (calls++, true));
+    for (let i = 0; i < 100; i++) s.add(`normal task ${i}`, NOW - i, { source: "manager" });
+    expect(s.call("tasks.list", { limit: 100 }).items).toHaveLength(100);
+    expect(calls).toBe(0);
   });
 });
 

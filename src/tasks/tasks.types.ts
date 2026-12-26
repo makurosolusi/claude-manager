@@ -142,6 +142,9 @@ export interface TaskHistory {
 /** The newest run of a task (latest start), for the live line on its card. */
 export type TaskLastRun = Pick<TaskRun, "name" | "role" | "model" | "wstatus" | "startedAt" | "endedAt" | "outcome">;
 
+/** An owner request, as requests.host.ts reads one (OWNER_REQUEST): in review it is its manager's to check, or his. */
+export const isOwnRequest = (t: Pick<Task, "source" | "parentId" | "kind">): boolean => t.source === "owner" && t.parentId === null && (!t.kind || t.kind === "request");
+
 /** A list row: the task plus its aggregates. */
 export interface TaskListItem extends Task {
   runs: number;
@@ -157,6 +160,8 @@ export interface TaskListItem extends Task {
   lastRun?: TaskLastRun | null;
   /** Only with `requests: "hide"`; absent from an older host. */
   from?: StepFrom;
+  /** Only on an owner request in review: whether it is his to check. Absent from an older host. */
+  yourCheck?: boolean;
 }
 
 export type TaskCounts = Record<TaskStatus, number>;
@@ -186,6 +191,8 @@ export interface TaskDetail {
   bounces: number;
   /** Pictures shared of it and its subtasks; absent from an older host, or when they could not be read. */
   proofs?: ProofList;
+  /** Only on an owner request in review: whether it is his to check. Absent from an older host. */
+  yourCheck?: boolean;
 }
 
 /** Time and tokens of one task (§13). Minutes are whole. */

@@ -29,7 +29,7 @@ import { docClose, docNew, docPromote } from "./tasks.docs.write.ts";
 import { usualSamples } from "./tasks.usual.ts";
 import { capture, fileRows, listInbox, nudgeInbox, pruneInbox, renameVerb, tasksByMessage } from "./tasks.inbox.ts";
 import { noteReply } from "./tasks.reply.ts";
-import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type TaskStatus } from "./tasks.types.ts";
+import { DIGEST_OPEN_MAX, DOC_INDEX_EVERY, isOwnRequest, OPEN_STATUSES, TASK_STATUSES, TASKS_TICK_MS, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
 import type { TypedArgs } from "./questions.host.ts";
 import type { TasksListArgs, TasksVerbs } from "./tasks.verbs.types.ts";
 
@@ -57,6 +57,8 @@ export interface TasksDeps {
   onOwnerText?: (a: TypedArgs) => void;
   /** Tasks changed in a tick or a `tasks.*` write; the chats they belong to (none for tasks without a chat). */
   onChanged?: (managerIds: string[]) => void;
+  /** Whether an owner request in review is his to check (requests.host.ts decides); without it no `yourCheck` is sent. */
+  yourCheck?: (t: Task) => boolean;
   /** Test seams: the DB path, the clock and the interval. */
   dbPath?: string;
   now?: () => number;
@@ -229,12 +231,15 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     if (!t) throw new CliError(`no task ${typeof id === "number" ? taskRef(id) : String(id).slice(0, 20)}`, 1, "not_found");
     return t;
   };
+  /** Only an owner request in review carries the flag, so no other row costs a read. */
+  const checkOf = (t: Task): { yourCheck?: boolean } => (d.yourCheck && t.status === "review" && isOwnRequest(t) ? { yourCheck: d.yourCheck(t) } : {});
   /** Outside `verbs`: it answers later (the picture is re-encoded first) and changes no task. */
   const shareProof = (a: ProofShareArgs) => addProof({ db, host: d.reg, now, log }, a);
   const verbs: { [V in Exclude<keyof TasksVerbs, "tasks.proof.add">]:(a: TasksVerbs[V]["args"]) => TasksVerbs[V]["result"] } = {
     "tasks.list": (a) => {
       try {
-        return listTasks(db, listArgs(a ?? {}));
+        const page = listTasks(db, listArgs(a ?? {}));
+        return { ...page, items: page.items.map((t) => ({ ...t, ...checkOf(t) })) };
       } catch (err) {
         if (err instanceof CliError || !/bad cursor/.test((err as Error).message)) throw err;
         throw new CliError((err as Error).message);
@@ -245,7 +250,7 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       const h = listHistory(db, task.id, typeof a.historyBefore === "number" ? a.historyBefore : undefined);
       const runs = runsOf(db, task.id);
       const subtasks = subtasksOf(db, task.id);
-      return { task, subtasks, history: h.items, historyNext: h.next, runs,
+      return { task, ...checkOf(task), subtasks, history: h.items, historyNext: h.next, runs,
         evidence: runs.flatMap((r) => (r.rid && r.evidence ? [{ rid: r.rid, ...r.evidence }] : [])), bounces: taskBounces(db, task.id),
         ...detailProofs(db, [task, ...subtasks], log) };
     },

@@ -41,6 +41,17 @@ test("attention lists reviews, inbox, stuck, over estimate and unassigned, most 
   expect(attention([], [], NOW)).toEqual([]);
 });
 
+test("cases 11 and 13: a review row follows the host's flag, and without the field guesses from the manager", () => {
+  const row = (over: Partial<TaskListItem>) => attention([item(1, { status: "review", source: "owner", ...over })], [], NOW)[0]!;
+  const his = row({ yourCheck: true });
+  expect(his).toMatchObject({ reason: "Ready for your check" });
+  expect(his).not.toHaveProperty("quiet");
+  expect(row({ yourCheck: false })).toMatchObject({ reason: "Finished. The manager checks it.", quiet: true });
+  expect(row({ yourCheck: false, managerId: null })).toMatchObject({ quiet: true });
+  expect(row({ managerId: null })).not.toHaveProperty("quiet");
+  expect(row({})).toMatchObject({ quiet: true });
+});
+
 test("a review row says who checks it: his own request is his, stale or not; other work is the manager's", () => {
   const said = (over: Partial<TaskListItem>) => attention([item(1, { status: "review", ...over })], [], NOW)[0]!.reason;
   const stale = NOW - REVIEW_STALE_MS - 1;

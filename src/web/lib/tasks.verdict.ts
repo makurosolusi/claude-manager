@@ -2,7 +2,7 @@
 // say it from here. Pure: `now` is passed in.
 import { stuck } from "../../board/work.state.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { STUCK_WHY, type Task, type TaskDetail, type TaskHistory, type TaskRun } from "../../tasks/tasks.types.ts";
+import { isOwnRequest, STUCK_WHY, type Task, type TaskDetail, type TaskHistory, type TaskRun } from "../../tasks/tasks.types.ts";
 import type { VerdictLevel } from "@/components/verdict.line.tsx";
 import { fmtInt } from "./format.ts";
 import { taskWhy } from "./host.words.ts";
@@ -46,9 +46,6 @@ type Managers = readonly ManagerRow[];
 
 /** Who does a task, as a name. */
 export const ownerName = (owner?: string | null): string | undefined => (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
-
-/** An owner request, as requests.host.ts reads one (OWNER_REQUEST): in review it is its manager's to check, his once that is gone. */
-export const isOwnRequest = (t: Pick<Task, "source" | "parentId" | "kind">): boolean => t.source === "owner" && t.parentId === null && (!t.kind || t.kind === "request");
 
 /** What a row and its details say of work the owner checks. */
 export const yourCheckText = (): string => SAY().review;
@@ -98,9 +95,10 @@ function stalled(t: Task, runs: readonly TaskRun[], now: number): string | null 
 /**
  * The first rule that fits. `managers` undefined means the list was not read: no manager is then called gone, and nothing is
  * offered that needs one. `hidePaths`: privacy mode, unknown counts as on. `his`: a task in review is the owner's to check
- * (it is in "Needs you"); his own request in review also is once its manager is gone. Otherwise the manager checks it.
+ * (it is in "Needs you"); his own request in review also is when the host says so (`yourCheck`; an older host: once its
+ * manager is gone). Otherwise the manager checks it.
  */
-export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs">, managers: Managers | undefined, now: number, hidePaths?: boolean, his = true): TaskVerdict {
+export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs" | "yourCheck">, managers: Managers | undefined, now: number, hidePaths?: boolean, his = true): TaskVerdict {
   const { task: t, history, runs } = detail;
   const say = SAY();
   const of = (level: VerdictLevel, title: string, ...buttons: VerdictButton[]): TaskVerdict => ({ level, title, buttons });
@@ -114,7 +112,7 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
     // The same decision as on a request, so the same words.
     const { act } = REQUEST_WORDS();
     const buttons: VerdictButton[] = [{ act: "accept", label: act.accept }, { act: "sendBack", label: act.reopen }];
-    const left = isOwnRequest(t) && (!t.managerId || (!!managers && !managers.some((m) => m.id === t.managerId)));
+    const left = "yourCheck" in detail ? !!detail.yourCheck : isOwnRequest(t) && (!t.managerId || (!!managers && !managers.some((m) => m.id === t.managerId)));
     return his || left ? of("warn", yourCheckText(), ...buttons) : { ...of("info", checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), ...buttons), quiet: true };
   }
   // Before the manager rules: a backlog card without a manager is normal, not a warning.
