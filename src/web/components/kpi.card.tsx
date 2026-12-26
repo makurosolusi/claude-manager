@@ -93,7 +93,7 @@ export interface StatStripProps {
   empty?: string;
 }
 
-const CELL = "relative -mt-px -ml-px flex min-w-0 items-end gap-2 border-t border-l p-2.5 text-left sm:p-3";
+const CELL = "relative -mt-px -ml-px flex min-w-0 items-start gap-2 border-t border-l p-2.5 text-left sm:p-3";
 const PRESSABLE = "cursor-pointer outline-hidden hover:bg-surface-hover/40 active:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11 disabled:cursor-default disabled:hover:bg-transparent";
 
 function Tile({ s }: { s: StatItem }) {
@@ -101,7 +101,7 @@ function Tile({ s }: { s: StatItem }) {
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.icon && <s.icon aria-hidden className="size-3.5 shrink-0" />}<Truncate className="max-sm:whitespace-normal">{s.label}</Truncate></span>
-        {s.value !== undefined && <span className={cn("truncate text-figure leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone ? TONE_CLASSES[s.tone].text : "text-card-foreground")}>{typeof s.value === "string" ? <Truncate>{s.value}</Truncate> : s.value}</span>}
+        {s.value !== undefined && <span className={cn("truncate text-figure leading-7 font-semibold tracking-[-0.02em] tabular-nums", s.tone ? TONE_CLASSES[s.tone].text : "text-card-foreground")}>{typeof s.value === "string" ? <Truncate>{s.value}</Truncate> : s.value}</span>}
         {s.delta && <DeltaLine {...s.delta} />}
         {s.hint && (typeof s.hint === "string" ? <Truncate className="text-xs text-fg-subtle">{s.hint}</Truncate> : <span className="truncate text-xs text-fg-subtle">{s.hint}</span>)}
         {s.meter !== undefined && (
@@ -111,7 +111,7 @@ function Tile({ s }: { s: StatItem }) {
         )}
         {s.extra}
       </span>
-      {s.spark && <Spark values={s.spark} label={s.sparkLabel ?? SAY().perDay(s.label)} width={56} height={24} className="shrink-0 max-sm:hidden" />}
+      {s.spark && <Spark values={s.spark} label={s.sparkLabel ?? SAY().perDay(s.label)} width={56} height={24} className="shrink-0 self-end max-sm:hidden" />}
     </>
   );
 }

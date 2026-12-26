@@ -1,0 +1,1 @@
+Small notices now show at the bottom right (along the bottom on phones) instead of over page titles and buttons; summary figures and the notices over the message box line up, and the Activity search hint is no longer cut off.

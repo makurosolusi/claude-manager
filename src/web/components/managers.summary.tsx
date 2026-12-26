@@ -19,7 +19,7 @@ function BudgetCell({ budget: b, canWrite }: { budget: BudgetCtl; canWrite: bool
   const t = SUMMARY_SAY();
   return (
     <div role="group" aria-label={t.budget} data-level={level} className="flex flex-col gap-1.5 text-sm whitespace-normal">
-      <span className="font-medium tabular-nums">{t.today(spentText(b.state))}</span>
+      <span className="py-1 font-medium tabular-nums">{t.today(spentText(b.state))}</span>
       <span role="meter" aria-label={t.budgetUsed} aria-valuemin={0} aria-valuemax={100} aria-valuenow={usedPct(b.state)} className="h-1.5 w-full max-w-48 overflow-hidden rounded-full bg-muted">
         <span className={cn("block h-full rounded-full", TONE_CLASSES[LEVEL_TONE[level]].dot)} style={{ width: `${usedPct(b.state)}%` }} />
       </span>
@@ -67,7 +67,7 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
       label: budget ? t.budget : t.costToday, icon: Wallet,
       extra: budget ? <BudgetCell budget={budget} canWrite={canWrite} /> : (
         <span className="flex flex-col gap-1">
-          <span className={cn("text-sm tabular-nums", costUsd === undefined ? "text-muted-foreground" : "font-medium")}>{costUsd !== undefined ? t.est(fmtUsd(costUsd)) : costFailed ? "—" : t.loading}</span>
+          <span className={cn("py-1 text-sm tabular-nums", costUsd === undefined ? "text-muted-foreground" : "font-medium")}>{costUsd !== undefined ? t.est(fmtUsd(costUsd)) : costFailed ? "—" : t.loading}</span>
           {costUsd === undefined && costFailed && <span className="text-xs text-muted-foreground">{t.costFailed}</span>}
           <a href={hashHref(BUDGET_ROUTE)} className={cn(LINK, "text-xs underline")}>{t.budgetSettings}</a>
         </span>
@@ -77,14 +77,14 @@ export function SummaryStrip({ host, budget, attention, canWrite, running, costU
       label: t.working, icon: Users,
       extra: working.length
         ? <span className="flex items-center gap-2"><FaceStack bots={working} label={t.working} size={28} max={5} /><span className="text-sm font-medium tabular-nums">{working.length}</span></span>
-        : <span className="text-sm text-muted-foreground">{t.noBots}</span>,
+        : <span className="py-1 text-sm text-muted-foreground">{t.noBots}</span>,
     },
     {
       label: t.attention, icon: CircleCheck,
       extra: attention.length === 0
-        ? <span className="flex items-center gap-1.5 text-sm"><CircleCheck aria-hidden className={cn("size-4", TONE_CLASSES.success.text)} />{t.nothing}</span>
+        ? <span className="flex min-h-7 items-center gap-1.5 text-sm"><CircleCheck aria-hidden className={cn("size-4", TONE_CLASSES.success.text)} />{t.nothing}</span>
         : (
-          <ul className="flex flex-wrap items-center gap-x-1.5 text-sm whitespace-normal">
+          <ul className="flex min-h-7 flex-wrap items-center gap-x-1.5 text-sm whitespace-normal max-sm:-my-2">
             {attention.map((i, n) => (
               <li key={i.key} className="flex items-center gap-1.5">
                 {n > 0 && <span aria-hidden className="text-muted-foreground">·</span>}
