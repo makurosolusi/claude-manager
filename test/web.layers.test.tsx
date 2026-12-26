@@ -15,6 +15,11 @@ const rel = (f: string) => f.slice(WEB.length + 1);
 /** Inline lists that are not floating menus: the folder browser's tree and the composer's slash, #fb and @ lists. */
 // companion.menu.tsx: the radial menu renders inside the companion's root, itself a top-layer popover (companion.layer.tsx COMPANION_ROOT).
 const INLINE_LISTS = new Set(["components/workspace.folder.browser.tsx", "components/workspace.slash.tsx", "components/workspace.feedback.menu.tsx", "components/workspace.mention.menu.tsx", "components/companion.menu.tsx"]);
+/** Menu bodies in a file of their own: each one's host, and the top-layer element the host draws it in. */
+const HOSTED = [
+  { body: "components/faces.menu.tsx", host: "pages/faces.page.tsx", inside: /<Popover[^>]*label=[\s\S]*<FaceMenu [\s\S]*<\/Popover>/ },
+  { body: "components/command.palette.body.tsx", host: "components/command.palette.tsx", inside: /<dialog[\s>][\s\S]*<PaletteBody [\s\S]*<\/dialog>/ },
+];
 
 describe("one layer scale", () => {
   test("no literal z-30/40/50 outside the layer files", () => {
@@ -36,8 +41,9 @@ describe("one layer scale", () => {
       .filter((f) => /role="(menu|listbox)"/.test(readFileSync(f, "utf8")))
       .filter((f) => !/popover=|<Popover|Popover\b|<dialog|SidePanel|showModal/.test(readFileSync(f, "utf8")))
       .map(rel)
-      .filter((f) => !INLINE_LISTS.has(f));
+      .filter((f) => !INLINE_LISTS.has(f) && !HOSTED.some((h) => h.body === f));
     expect(loose).toEqual([]);
+    for (const h of HOSTED) expect(readFileSync(join(WEB, h.host), "utf8")).toMatch(h.inside);
   });
 
   test("Portal renders in place when there is no document (server render)", () => {

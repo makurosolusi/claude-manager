@@ -9,7 +9,10 @@ const listeners = new Map<string, (f: unknown) => void>();
 const socket = { on: (e: string, cb: (f: unknown) => void) => { listeners.set(e, cb); return () => {}; }, subscribe() {}, unsubscribe() {} };
 let host: { pid: number | null; events: unknown[] } = { pid: 42, events: EVENTS };
 let reads = 0;
-mock.module("@/lib/use.managers.ts", () => ({ useManagersSocket: () => socket }));
+// The hook listens for a wake; nothing here ever sleeps, so the listeners are never called.
+const deaf = { visibilityState: "visible", addEventListener() {}, removeEventListener() {} };
+Object.assign(globalThis, { window: deaf, document: deaf });
+mock.module("@/lib/use.managers.ts", () => ({ useManagersSocket: () => socket, refreshInbox: () => {} }));
 globalThis.fetch = (async (url: string) => {
   if (String(url).includes("/api/session")) return Response.json({ token: "t" });
   if (!String(url).endsWith(`/api/managers/${ID}`)) return Response.json({ workers: [] });
