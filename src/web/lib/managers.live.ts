@@ -39,6 +39,8 @@ export function activityOf(c: ChatState): Activity {
 
 export interface ManagersLive {
   data: ManagersList | undefined;
+  /** `data` was read since this mount; until then it is a list from before, which may be shown but starts nothing. */
+  read?: boolean;
   error: Error | undefined;
   loading: boolean;
   /** False once the socket dropped (it reconnects with backoff on its own). */
@@ -58,6 +60,7 @@ export const worstOf = <T extends { severity: Severity }>(items: readonly T[]): 
 /** The managers list kept live: fetch + poll, `status` frames patch rows, one socket subscription per manager feeds cost and workers. */
 export function useManagersLive(socket: ManagersSocket): ManagersLive {
   const [data, setData] = useState(rememberedManagers); // the list held from before, until it is read again
+  const [read, setRead] = useState(false);
   const [error, setError] = useState<Error>();
   const [connected, setConnected] = useState(true);
   const [summaries, setSummaries] = useState<Record<string, RowSummary>>({});
@@ -67,7 +70,7 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
 
   const reload = useCallback(() => {
     listManagers().then(
-      (d) => { setData(d); setError(undefined); },
+      (d) => { setData(d); setRead(true); setError(undefined); },
       (e: unknown) => setError(e instanceof Error ? e : new Error(String(e))),
     );
   }, []);
@@ -106,5 +109,5 @@ export function useManagersLive(socket: ManagersSocket): ManagersLive {
     return () => list.forEach((id) => socket.unsubscribe(id));
   }, [socket, ids]);
 
-  return { data, error, loading: !data && !error, connected, summaries, activity, health, reload };
+  return { data, read, error, loading: !data && !error, connected, summaries, activity, health, reload };
 }
