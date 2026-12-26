@@ -1,8 +1,11 @@
 import { useSyncExternalStore } from "react";
+import { PageHeader } from "@/components/page.header.tsx";
 import { RequestsScreen, type AskRow } from "@/components/requests.screen.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { hashHref, parseHash } from "@/lib/hash.route.ts";
+import { NAV_ICON } from "@/lib/icon.map.ts";
+import { crumbs } from "@/lib/shell.routes.ts";
 import { projectRoot } from "@/lib/project.root.ts";
 import { ALL_PROJECTS } from "@/lib/requests.store.ts";
 import { rangeParams } from "@/lib/tasks.route.ts";
@@ -33,7 +36,11 @@ export function RequestsPage() {
   const readOnly = useWriteMode() === false;
   const { params } = parseHash(useSyncExternalStore(onHash, hashNow, () => ""));
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-col">
+    // The page header names the page, so the screen's own heading is for screen readers only here.
+    <div className="flex h-full min-h-0 min-w-0 flex-col [&>section>div:first-child>h2]:sr-only">
+      <div className="shrink-0 px-3">
+        <PageHeader title={crumbs("/requests")[0]!.label} icon={NAV_ICON.requests} />
+      </div>
       <RequestsScreen project={ALL_PROJECTS} readOnly={readOnly} askHref={(row) => requestHref(row, roots)} params={params}
         viewHref={(extra) => hashHref("/requests", extra)} projectHref={(place, range) => requestsTimelineHref(place, range, roots)} />
     </div>

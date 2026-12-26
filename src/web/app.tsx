@@ -137,7 +137,7 @@ export function App() {
       {/* A docked Chat panel takes its width from the page; the Workspace frame makes that room itself. */}
       <div className={full || fill ? "flex h-dvh min-w-0 flex-1 flex-col" : cn("flex min-w-0 flex-1 flex-col", tall.column)} style={full ? undefined : { paddingRight: `var(${DOCK_VAR}, 0px)` }}>
         {!full && <Topbar route={route} range={range} meta={shownMeta} dataVersion={dataVersion} menuOpen={menu} onMenu={() => setMenu(true)} onSearch={openPalette} />}
-        <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : cn("mx-auto flex w-full max-w-[1280px] flex-col gap-6 px-4 py-6 outline-hidden sm:px-6", tall.main)}>
+        <main id="main" tabIndex={-1} lang={lang === "id" && !full && !IN_ID.has(path) ? "en" : undefined} className={full || fill ? "flex min-h-0 w-full flex-1 flex-col outline-hidden" : cn("mx-auto flex w-full max-w-[1280px] flex-col gap-3 px-4 py-3 outline-hidden sm:gap-6 sm:px-6 sm:py-6", tall.main)}>
           {!full && path !== FEEDBACK_SETTINGS_PATH && <FeedbackBanner />}
           {!full && <SectionTabs path={path} range={range} tick={navTick(shownMeta)} />}
           {renderPage(route, { since, range, dataVersion, tiers, roles })}

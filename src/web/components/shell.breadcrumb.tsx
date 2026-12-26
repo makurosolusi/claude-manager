@@ -16,8 +16,7 @@ export function Breadcrumb({ path, range, version }: { path: string; range: Rang
   const managerId = managerIdOf(path);
   const managerName = useManagerName(managerId);
   const divisionName = useDivisionName(divisionIdOf(path), version);
-  // A raw session id tells the owner nothing, and the name stays unknown while the background service is stopped.
-  const items = withName(crumbs(path), managerId ? (managerName ?? "Manager") : divisionName);
+  const items = withName(crumbs(path), managerId ? managerName : divisionName);
   return (
     <nav aria-label="Breadcrumb" className="min-w-0 flex-1">
       <ol className="flex min-w-0 items-center gap-1.5 text-[13px]">

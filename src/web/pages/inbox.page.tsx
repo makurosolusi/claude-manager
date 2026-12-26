@@ -197,7 +197,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   return (
     <div ref={root} data-companion-clear="" className="flex min-h-0 min-w-0 flex-1 flex-col">
       <header className={cn("flex shrink-0 items-center gap-2 border-b px-3 py-2", (at.c || at.compose) && "max-md:hidden")}>
-        <h1 className="min-w-0 flex-1 truncate text-xl font-semibold">Inbox</h1>
+        <h1 className="min-w-0 flex-1 truncate text-title font-semibold">Inbox</h1>
         <Button ref={peopleRef} type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-haspopup="dialog" onClick={() => go(peopleHref(at.show, at.c ?? undefined))}><Users aria-hidden />{PAGE_SAY().people}</Button>
         <Button type="button" size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label={PAGE_SAY().newMessage} title={PAGE_SAY().newMessageKey} onClick={() => go(composeHref(at.show))}>
           <PenSquare aria-hidden /><span className="max-sm:sr-only">{PAGE_SAY().newMessage}</span>

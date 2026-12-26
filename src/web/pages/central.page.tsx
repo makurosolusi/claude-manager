@@ -131,6 +131,7 @@ export function CentralPage({ params }: Pick<PageProps, "params">) {
       railAs={{ label: SAY().overview, key: OVERVIEW_KEY, count: waiting }}
       rail={(close) => <Overview readOnly={readOnly} onNavigate={close} />}
     >
+      <h1 className="sr-only">{CENTRAL_NAME}</h1>
       {nextFailure && (
         <div className={`${CHAT_COLUMN} pt-2`}>
           <Strip tone="danger" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={() => setNextFailure(null)}>{SAY().dismiss}</Button>}>{nextFailure}</Strip>

@@ -9,7 +9,6 @@ import { liveColumns, liveHideable } from "@/components/live.columns.tsx";
 import { LIVE_SAY } from "@/components/live.page.words.ts";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { ContinueCell, LiveOutside, useOutside } from "@/components/live.outside.tsx";
-import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import type { Column } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
@@ -77,8 +76,8 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
 
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={t.title} icon={NAV_ICON.live} description={t.description(SESSION_STATUS_MIN.idle)} tabs={<ViewSwitch active="live" />} />
-      <div id={`${VIEW_TABS}-panel-live`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-live`} className="flex flex-col gap-4">
+      <PageHeader title={t.title} icon={NAV_ICON.live} description={t.description(SESSION_STATUS_MIN.idle)} />
+      <div className="flex flex-col gap-4">
         <ClientTable
           label={t.title}
           noun={t.noun}

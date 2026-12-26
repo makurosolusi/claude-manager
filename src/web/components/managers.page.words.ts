@@ -68,7 +68,3 @@ export const LIST_SAY = words(
   },
 );
 
-export const SWITCH_SAY = words(
-  { managers: "Managers", live: "Live sessions", work: "Work overview", label: "Managers, live sessions and work overview" },
-  { managers: "Managers", live: "Live sessions", work: "Work overview", label: "Managers, Live sessions, dan Work overview" },
-);

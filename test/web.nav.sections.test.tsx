@@ -32,8 +32,9 @@ describe("section strip", () => {
     expect(await read("lib/use.nav.live.ts")).not.toMatch(/feedback/i);
   });
 
-  test("extra paths keep their tab: /live is Managers, /roles is Agents", () => {
-    expect(strip("/live")).toMatch(/aria-current="page"[^>]*>Managers/);
+  test("Live sessions and Work overview are tabs of their own; /roles stays on Agents", () => {
+    expect(strip("/live")).toMatch(/aria-current="page"[^>]*>Live sessions/);
+    expect(strip("/managers/work")).toMatch(/aria-current="page"[^>]*>Work overview/);
     expect(strip("/roles")).toMatch(/aria-current="page"[^>]*>Agents/);
   });
 

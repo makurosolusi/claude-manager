@@ -225,6 +225,6 @@ test("the Tasks heading counts the team's queue like the card's header, never hi
   expect(onlyOwn).toContain("No tasks right now. Your requests are in My requests.");
 });
 
-test("the overview route has its own breadcrumb under Managers, not a manager named work", () => {
-  expect(crumbs("/managers/work")).toEqual([{ label: "Managers", path: "/managers" }, { label: "Work overview" }]);
+test("the overview route is a page of its own, not a manager named work", () => {
+  expect(crumbs("/managers/work")).toEqual([{ label: "Work overview" }]);
 });

@@ -9,7 +9,7 @@ import { Z } from "@/lib/layers.ts";
  */
 export function Panel({ title, count, action, className, stickyHead, children }: { title: string; count?: number; action?: ReactNode; className?: string; stickyHead?: boolean; children: ReactNode }) {
   return (
-    <section className={cn("flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-gutter [--table-bg:var(--card)]", className)}>
+    <section className={cn("flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-gutter shadow-raised [--table-bg:var(--card)]", className)}>
       <div className={cn("flex items-center justify-between gap-3", stickyHead && `sticky top-0 ${Z.sticky} -mx-gutter -mt-gutter rounded-t-lg bg-card px-gutter pt-gutter pb-2`)}>
         <h2 className="text-[13px] font-medium text-muted-foreground">
           {title}

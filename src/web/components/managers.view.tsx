@@ -10,7 +10,6 @@ import { NeedsYouStrip } from "@/components/managers.needs.tsx";
 import { liveWorkers, ManagerList } from "@/components/managers.list.tsx";
 import { ManagerPeek } from "@/components/managers.peek.tsx";
 import { useTeams } from "@/components/managers.persona.ts";
-import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { VIEW_SAY } from "@/components/managers.page.words.ts";
 import { RunningSection, SavedSection } from "@/components/managers.sections.tsx";
 import { EmptyManagers, HostDownPanel, ListSkeleton, ReadOnlyHint, ReconnectBanner } from "@/components/managers.states.tsx";
@@ -101,9 +100,8 @@ export function ManagersView(p: ManagersViewState) {
         icon={Bot}
         description={t.description}
         actions={<>{p.settings}{canWrite && <Button onClick={p.onNew} className="hidden md:inline-flex"><Plus aria-hidden />{t.newManager}</Button>}</>}
-        tabs={<ViewSwitch active="managers" />}
       />
-      <div id={`${VIEW_TABS}-panel-managers`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-managers`} className="flex flex-col gap-4">
+      <div className="flex flex-col gap-4">
         {p.readOnly && <ReadOnlyHint />}
         {ctl.notice && <RowNoticeBar notice={ctl.notice} onClose={ctl.clear} />}
         {/* Spend comes from the database, so the budget shows even while the host is down. */}

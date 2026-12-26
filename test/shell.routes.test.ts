@@ -53,7 +53,7 @@ test("every old and new hash renders its own page, never the 404; an unknown one
 test("nav has 12 items with Workspace first; sections list their tabs; Team counts what waits, Schedule the due reminders", () => {
   expect(NAV_GROUPS.map((g) => [g.label, g.items.map((i) => [i.label, ...(i.tabs?.map((t) => t.label) ?? [])])])).toEqual([
     ["Work", [["Workspace"], ["Central"], ["Tasks"], ["My requests"], ["Browser"], ["Inbox"]]],
-    ["Manage", [["Team", "Managers", "Agents", "Divisions", "Tools"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
+    ["Manage", [["Team", "Managers", "Live sessions", "Work overview", "Agents", "Divisions", "Tools"], ["Schedule", "Reminders", "Scheduled jobs"], ["Knowledge", "Notes", "Memory"]]],
     ["Insight", [["Activity"], ["Usage", "Overview", "Projects", "Sessions"], ["Devices", "Machine", "Remotes"]]],
   ]);
   expect(NAV_GROUPS.flatMap((g) => g.items)).toHaveLength(12);
@@ -69,7 +69,8 @@ test("navPlace picks the most specific home; stripFor is undefined on record pag
   expect(navPlace("/")?.item.label).toBe("Workspace");
   expect(stripFor("/agents")).toMatchObject({ item: { label: "Team" }, tab: { label: "Agents" } });
   expect(stripFor("/roles")?.tab?.label).toBe("Agents");
-  expect(stripFor("/live")?.tab?.label).toBe("Managers");
+  expect(stripFor("/live")?.tab?.label).toBe("Live sessions");
+  expect(stripFor("/managers/work")?.tab?.label).toBe("Work overview");
   expect(stripFor("/nodes")?.tab?.label).toBe("Remotes");
   expect(stripFor("/market")?.item.label).toBe("Team");
   expect(stripFor("/market")?.tab).toBeUndefined();
@@ -116,7 +117,7 @@ test("the old Protection tabs activity and decisions redirect to Logs, keeping t
 
 test("the breadcrumb shows on detail pages only (a list page's h1 already names it)", () => {
   for (const p of ["/agents", "/managers", "/analytics", "/logs", "/"]) expect([p, showCrumbs(p)]).toEqual([p, false]);
-  for (const p of ["/agents/coder", "/sessions/abc", "/divisions/frontend", "/live", "/memory/proj"]) expect([p, showCrumbs(p)]).toEqual([p, true]);
+  for (const p of ["/agents/coder", "/sessions/abc", "/divisions/frontend", "/memory/proj"]) expect([p, showCrumbs(p)]).toEqual([p, true]);
 });
 
 test("the cost note shows on cost pages only", () => {
@@ -129,9 +130,9 @@ test("an Indonesian owner reads tab and page names in English, the strip link in
   setCurrentLang("id");
   try {
     const items = NAV_GROUPS.flatMap((g) => g.items);
-    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Managers", "Agents", "Divisions", "Tools", "Reminders", "Scheduled jobs", "Notes", "Memory", "Overview", "Projects", "Sessions", "Machine", "Remotes"]);
+    expect(items.flatMap((i) => i.tabs ?? []).map((t) => t.label)).toEqual(["Managers", "Live sessions", "Work overview", "Agents", "Divisions", "Tools", "Reminders", "Scheduled jobs", "Notes", "Memory", "Overview", "Projects", "Sessions", "Machine", "Remotes"]);
     expect(items.find((i) => i.path === "/machine")!.action!.label).toBe("Hubungkan perangkat");
-    expect(crumbs("/jobs/j1")).toEqual([{ label: "Scheduled jobs", path: "/jobs" }, { label: "j1" }]);
+    expect(crumbs("/jobs/j1")).toEqual([{ label: "Scheduled jobs", path: "/jobs" }, { label: "Scheduled job" }]);
     expect(crumbs("/faces")).toEqual([{ label: "Bot faces" }]);
   } finally {
     setCurrentLang("en");
@@ -160,11 +161,13 @@ test("the range picker shows on analytics pages and Logs (notices only; All does
 });
 
 test("detail routes show the parent crumb as a link", () => {
-  expect(crumbs("/sessions/abc")).toEqual([{ label: "Sessions", path: "/sessions" }, { label: "abc" }]);
-  expect(crumbs("/managers/m-1")).toEqual([{ label: "Managers", path: "/managers" }, { label: "m-1" }]);
+  expect(crumbs("/sessions/abc")).toEqual([{ label: "Sessions", path: "/sessions" }, { label: "Chat" }]);
+  expect(crumbs("/managers/m-1")).toEqual([{ label: "Managers", path: "/managers" }, { label: "Manager" }]);
+  expect(crumbs("/jobs/j3")).toEqual([{ label: "Scheduled jobs", path: "/jobs" }, { label: "Scheduled job" }]);
   expect(crumbs("/agents/code%20reviewer")).toEqual([{ label: "Agents", path: "/agents" }, { label: "code reviewer" }]);
   expect(crumbs("/settings/protection")).toEqual([{ label: "Settings" }]);
-  expect(crumbs("/live")[0]).toEqual({ label: "Managers", path: "/managers" });
+  expect(crumbs("/live")).toEqual([{ label: "Live sessions" }]);
+  expect(crumbs("/managers/work")).toEqual([{ label: "Work overview" }]);
   expect(crumbs("/")).toEqual([{ label: "Workspace" }]);
   expect(crumbs("/managers/brain/proj")).toEqual([{ label: "Memory", path: "/memory" }, { label: "Brain" }]);
   expect(crumbs("/roles")).toEqual([{ label: "Agents", path: "/agents" }, { label: "Roles" }]);
@@ -194,7 +197,7 @@ test("breadcrumb links the parent with the range and marks the leaf as the curre
   const html = renderToStaticMarkup(createElement(Breadcrumb, { path: "/sessions/abc", range: "7d" }));
   expect(html).toContain('aria-label="Breadcrumb"');
   expect(html).toContain('href="#/sessions?range=7d"');
-  expect(html).toMatch(/aria-current="page"[^>]*>abc</);
+  expect(html).toMatch(/aria-current="page"[^>]*>Chat</);
 });
 
 test("a division page's trail shows the division's name, not its slug", () => {

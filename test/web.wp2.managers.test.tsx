@@ -10,7 +10,6 @@ import { managerFace, managerRole, teamOf } from "../src/web/components/managers
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
 import { ManagerProfile } from "../src/web/components/managers.profile.tsx";
 import { SummaryStrip } from "../src/web/components/managers.summary.tsx";
-import { ViewSwitch } from "../src/web/components/managers.switch.tsx";
 import { unifiedRows } from "../src/web/lib/managers.unified.ts";
 
 // test-only fixtures
@@ -85,17 +84,12 @@ describe("peek panel", () => {
   });
 });
 
-describe("summary and tabs", () => {
+describe("summary", () => {
   test("the summary shows who works now instead of the host state", () => {
     const h = renderToStaticMarkup(<SummaryStrip host="running" attention={[]} canWrite running={1} working={[{ name: "coder", presence: "working" }]} />);
     expect(h).toContain("Working now");
     expect(h).toContain("Cody");
     expect(h).not.toContain("Host");
-  });
-  test("Managers and Live sessions are page tabs", () => {
-    const h = renderToStaticMarkup(<ViewSwitch active="live" />);
-    expect(h).toContain('role="tablist"');
-    expect(h).toMatch(/id="managers-view-tab-live"[^>]*aria-selected="true"/);
   });
 });
 

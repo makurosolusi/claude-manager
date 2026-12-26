@@ -34,6 +34,20 @@ export function tabStep(key: string, at: number, count: number): number {
 const TAB = "inline-flex h-touch shrink-0 items-center whitespace-nowrap text-sm font-medium focus-ring-inset sm:h-hit";
 const LINE = "rounded-none border-b-2 px-3";
 const SEGMENT = "rounded-md px-3";
+const IDLE = "text-muted-foreground hover:text-foreground";
+const TRACK = "flex min-w-0 w-fit max-w-full items-center gap-1 rounded-lg bg-muted p-0.5";
+
+/** One pill of a pill row: a `segment` tab, or a link in a `PillNav`. */
+export const pillClass = (on: boolean): string => cn(TAB, SEGMENT, on ? SELECTED_FILL : IDLE);
+
+/** The pill row for links (views inside a page): each child takes `pillClass` and the current one `aria-current="page"`. */
+export function PillNav({ label, current, children }: { label: string; current: string; children: ReactNode }) {
+  return (
+    <nav aria-label={label} className={TRACK}>
+      <ScrollFade keep='[aria-current="page"]' keepKey={current} className="flex gap-1">{children}</ScrollFade>
+    </nav>
+  );
+}
 
 /**
  * Tab row: arrow keys / Home / End move and select, a row wider than its box scrolls sideways with an edge fade and the active tab
@@ -51,7 +65,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idBase, 
   };
   const line = variant === "line";
   return (
-    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className={cn("flex min-w-0 items-center gap-1", line ? "border-b" : "w-fit max-w-full rounded-lg bg-muted p-0.5")}>
+    <div role="tablist" aria-label={label} onKeyDown={onKeyDown} className={line ? "flex min-w-0 items-center gap-1 border-b" : TRACK}>
       <ScrollFade keep='[aria-selected="true"]' keepKey={value} className="flex gap-1">
         {items.map((t) => {
           const on = t.id === value;
@@ -60,7 +74,7 @@ export function Tabs<T extends string>({ items, value, onChange, label, idBase, 
               tabIndex={on ? 0 : -1} onClick={() => onChange(t.id)}
               className={cn(TAB, line ? LINE : SEGMENT, dense && "px-2 text-xs", on
                 ? (line ? SELECTED_LINE : SELECTED_FILL)
-                : cn("text-muted-foreground hover:text-foreground", line && "border-transparent"))}>
+                : cn(IDLE, line && "border-transparent"))}>
               {t.label}
               {t.count !== undefined && <span className="ml-1.5 tabular-nums text-fg-subtle">{t.count}</span>}
               {t.marker !== undefined && <span className="ml-1.5 inline-flex">{t.marker}</span>}

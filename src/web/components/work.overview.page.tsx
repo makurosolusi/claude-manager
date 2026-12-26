@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useState } from "react";
 import { CircleHelp, ListChecks } from "lucide-react";
 import { OVERVIEW_REFRESH_MS } from "../../board/board.types.ts";
-import { VIEW_TABS, ViewSwitch } from "@/components/managers.switch.tsx";
 import { DataTable, type Column, type Sort } from "@/components/data.table.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -152,8 +151,8 @@ export function WorkOverviewPage() {
   const t = WORK_SAY();
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader title={t.title} icon={ListChecks} description={t.description} tabs={<ViewSwitch active="work" />} />
-      <div id={`${VIEW_TABS}-panel-work`} role="tabpanel" aria-labelledby={`${VIEW_TABS}-tab-work`} className="flex flex-col gap-3">
+      <PageHeader title={t.title} icon={ListChecks} description={t.description} />
+      <div className="flex flex-col gap-3">
         {error && <p role="alert" className="text-sm text-tone-danger-fg">{t.loadFailed(error)}</p>}
         {loading && !rows.length && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
         {!loading && !error && rows.length === 0 && <p className="text-sm text-muted-foreground">{t.none}</p>}

@@ -49,7 +49,7 @@ export function BrainBody({ view, history, readOnly, stale, error, busy, actions
           <ChevronLeft aria-hidden className="size-4" />
         </a>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h1 className="truncate text-xl font-semibold tracking-[-0.01em]">{view.cwd ? fmtProject(view.cwd) : view.key}</h1>
+          <h1 className="truncate text-title font-semibold">{view.cwd ? fmtProject(view.cwd) : view.key}</h1>
           {view.cwd && <p className="truncate font-mono text-xs text-muted-foreground" title={view.cwd}>{view.cwd}</p>}
           <p className="text-[13px] text-muted-foreground tabular-nums">{costLine(view, now)}</p>
         </div>
