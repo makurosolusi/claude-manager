@@ -5,6 +5,7 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { CATCH_UP_PAGES } from "../src/web/components/manager.session.actions.tsx";
 import { ActiveChat } from "../src/web/components/workspace.active.tsx";
+import { RETRY_WAITS_MS } from "../src/web/lib/read.retry.ts";
 import { useManagersSocket } from "../src/web/lib/use.managers.ts";
 import { ID, act, all, approval, away, back, box, catching, draw, frame, installCatchUp, lose, open, reader, root, rows, server, session, settle, snapshot } from "./web.chat.catchup.helpers.tsx";
 import { markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
@@ -152,7 +153,7 @@ describe("catching up after the chat was away", () => {
     await settle();
     expect(session.problem?.state).toBe("error");
     server.down = false;
-    await Bun.sleep(1100);
+    await Bun.sleep(RETRY_WAITS_MS[0]! + 100);
     expect(session.problem).toBeNull();
     expect(session.fresh).toBe(true);
   });
