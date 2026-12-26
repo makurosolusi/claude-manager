@@ -37,6 +37,7 @@ export function readManagers(read: () => Promise<ManagersList> = listManagers): 
   const seq = ++sent;
   // Answers can overtake each other: one that arrives after a newer read's answers with that newer list.
   const list = read().then((got) => {
+    if (!Array.isArray(got?.managers)) throw new Error("reading the managers list: the reply has no managers list");
     if (seq > applied) { applied = seq; remembered = got; }
     return remembered!;
   });

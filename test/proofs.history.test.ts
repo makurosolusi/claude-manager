@@ -78,7 +78,7 @@ describe("a piece of work's proofs", () => {
     const warn = console.warn;
     console.warn = (l: string) => void lines.push(l);
     try {
-      db.run("DROP TABLE task_proofs");
+      db.run("ALTER TABLE task_proofs RENAME COLUMN caption TO broken"); // only the proof listing reads it
       const task = (t.handlers["tasks.get"] as (a: unknown, c: unknown) => TaskDetail)({ id: request }, {});
       const asked = requestDetail(db, () => null, request, NOW);
       expect(task.task.id).toBe(request);
