@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowUp, Check, Circle, Copy, Eye, EyeOff, FolderInput, FolderX, PaintBucket, Palette, Pencil, Pin, PinOff, Plus, SquarePen, TextCursorInput, Trash2, Undo2 } from "lucide-react";
 import { ContextMenu, type MenuItem } from "@/components/workspace.context.menu.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
+import { pinUndo, tagUndo } from "@/components/workspace.projects.tagdrop.tsx";
 import { cn } from "@/lib/cn.ts";
 import {
   GROUP_BG_PALETTE, GROUP_COLORS, hideRows, moveGroupBy, moveProjectBy, recolorGroup, setAlias, setGroup, setGroupBg, showRows, togglePin, type Edit, type SidebarDoc, type SidebarGroup,
@@ -70,7 +71,7 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     items = [
       { id: "new", label: t.newChat, icon: <SquarePen />, onSelect: () => onNewChat(id) },
       ...(editable ? [
-        { id: "pin", label: n.pinned ? t.unpin : t.pin, icon: n.pinned ? <PinOff /> : <Pin />, onSelect: () => apply(togglePin(id)) },
+        { id: "pin", label: n.pinned ? t.unpin : t.pin, icon: n.pinned ? <PinOff /> : <Pin />, onSelect: () => { apply(togglePin(id)); const u = pinUndo(id, n.pinned); onHidden(u.text, u.edit); } },
         { id: "move", label: t.move, icon: <FolderInput />, onSelect: sub(() => setMenu({ kind: "move", at: menu.at, node: n })) },
         { id: "up", label: t.up, icon: <ArrowUp />, hint: "⌥↑", onSelect: () => move(-1) },
         { id: "down", label: t.down, icon: <ArrowDown />, hint: "⌥↓", onSelect: () => move(1) },
@@ -89,9 +90,10 @@ export function SidebarMenus({ menu, doc, model, editable, setMenu, apply, onReo
     const id = menu.node.root.id;
     const cur = doc.member[id] ?? null;
     label = t.moveToGroup(menu.node.root.name);
+    const moveTo = (group: string | null) => { if (group === cur) return; const u = tagUndo(doc, id, group, t.ungrouped); apply(setGroup(id, group)); onHidden(u.text, u.edit); };
     items = [
-      ...doc.groups.map((g) => ({ id: g.id, label: g.name, icon: cur === g.id ? <Check /> : <span aria-hidden className={cn("size-2.5 rounded-full", SWATCH[g.color])} />, onSelect: () => apply(setGroup(id, g.id)) })),
-      { id: "none", label: t.ungrouped, icon: cur === null ? <Check /> : <Circle />, onSelect: () => apply(setGroup(id, null)) },
+      ...doc.groups.map((g) => ({ id: g.id, label: g.name, icon: cur === g.id ? <Check /> : <span aria-hidden className={cn("size-2.5 rounded-full", SWATCH[g.color])} />, onSelect: () => moveTo(g.id) })),
+      { id: "none", label: t.ungrouped, icon: cur === null ? <Check /> : <Circle />, onSelect: () => moveTo(null) },
       { id: "new", label: t.newGroup, icon: <Plus />, onSelect: () => onNewGroup([id]) },
     ];
   } else if (menu.kind === "group" && menu.g.group) {
