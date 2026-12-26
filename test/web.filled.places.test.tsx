@@ -26,6 +26,7 @@ import { OutsideSessionView } from "../src/web/components/manager.session.outsid
 import { continueOf } from "../src/web/lib/managers.list.ts";
 import { ruleOf } from "../src/web/lib/view.tab.allow.ts";
 import { useShells } from "../src/web/lib/shells.client.ts";
+import { useApps } from "../src/web/lib/machine.apps.ts";
 import { heldName } from "../src/web/lib/workspace.dock.read.ts";
 
 const LONG = `${"a-very-long-project-name-".repeat(6)}end`;
@@ -381,6 +382,21 @@ test("Shells: a return draws the ended ones at once and no running one before th
   flushSync(() => root!.render(<Chip id="m2" />));
   expect(ids()).toEqual([]);
   expect(ruleOf(heldName("card:shells", "m1")) ?? "never").toBe("never");
+});
+
+test("Machine apps: a return draws the list at once with the time it was read; a reload keeps none", async () => {
+  ANSWERS["/api/machine/apps"] = { supported: true, apps: [{ name: "Editor" }], availableBytes: 1, cap: 4, ratio: 1 };
+  let seen!: ReturnType<typeof useApps>;
+  const Card = () => { seen = useApps(0); return null; };
+  open(<Card />);
+  await tick();
+  const okAt = seen.okAt;
+  expect(okAt).toBeGreaterThan(0);
+  await leave();
+  mode = "holds";
+  open(<Card />);
+  expect([seen.data?.apps[0]?.name, seen.okAt, seen.loading]).toEqual(["Editor", okAt, false]);
+  expect(ruleOf("card:machine.apps") ?? "never").toBe("never");
 });
 
 const said = (id: string, words: string) => ({ id, role: "user", ts: ISO, text: words, tools: [] });
