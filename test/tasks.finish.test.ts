@@ -54,7 +54,7 @@ function finished(db: Database, at: number, title = "tidy the page", status: Tas
 }
 
 /** The rule over a real database, a fake clock and a git that knows one merged commit. The one-time sweep has run already. */
-async function setup(o: { path?: string; since?: number; swept?: boolean } = {}) {
+async function setup(o: { path?: string; since?: number; swept?: boolean; gone?: boolean } = {}) {
   let clock = T0;
   const asked: string[] = [];
   const open = new Set<string>();
@@ -71,7 +71,8 @@ async function setup(o: { path?: string; since?: number; swept?: boolean } = {})
     unignored: async (_root, files) => [...files],
     branch: async () => null,
   };
-  const reg = Object.assign(fakeReg([{ id: MID, cwd: "/tmp/proj", projectKey: PROJECT, brainKey: PROJECT, transcriptPath: null }]), { workNow: (id: string) => ({ working: open.has(id) }) });
+  // `gone`: the chat of the requests no longer exists, so he is asked about them after a day.
+  const reg = Object.assign(fakeReg(o.gone ? [] : [{ id: MID, cwd: "/tmp/proj", projectKey: PROJECT, brainKey: PROJECT, transcriptPath: null }]),{ workNow: (id: string) => ({ working: open.has(id) }) });
   const db = openTasksDb(o.path ?? dbPath());
   const s: SyncCtx = { db, host: reg, git, log: (l) => logs.push(l), now: () => clock, record: () => null, brainDone: () => undefined, since: o.since ?? 0, reviewChecked: new Map() };
   const finish = startFinish(s);
@@ -463,7 +464,7 @@ describe("what cannot be proven is asked once", () => {
   }
 
   test("after a quiet day, with a key that changes only when the request does", async () => {
-    const r = await setup();
+    const r = await setup({ gone: true });
     const request = unproven(r);
     r.wait(ASK_QUIET_MS - 1);
     await r.finish.tick();
@@ -479,7 +480,7 @@ describe("what cannot be proven is asked once", () => {
   });
 
   test("a step closed on the manager's word asks too; uncommitted, running, a question and an open turn do not", async () => {
-    const r = await setup();
+    const r = await setup({ gone: true });
     const word = add(r.db, { title: "by word", source: "owner", kind: "request", status: "in_progress" }, T0);
     add(r.db, { parentId: word.id, status: "done" }, T0);
     const dirty = unproven(r, evidence({ commits: [], files: ["b.ts"] }));
@@ -509,7 +510,7 @@ describe("what cannot be proven is asked once", () => {
 
   test("a new host says its list is not complete until it looked", async () => {
     const path = dbPath();
-    const r = await setup({ path });
+    const r = await setup({ path, gone: true });
     unproven(r);
     r.wait(ASK_QUIET_MS);
     const again = startFinish(r.s);
@@ -519,7 +520,7 @@ describe("what cannot be proven is asked once", () => {
   });
 
   test("Undo of his own Close puts it back on the list as it was; proven meanwhile, it closes by itself ten minutes later", async () => {
-    const r = await setup();
+    const r = await setup({ gone: true });
     const request = unproven(r);
     r.wait(ASK_QUIET_MS);
     await r.finish.tick();
@@ -704,7 +705,7 @@ describe("what the host saw of the result: edits in the main branch", () => {
   });
 
   test.each(["/tmp/scratch/notes.md", "/home/x/.claude/memory/notes.md", "../sibling/a.ts"])("a helper that wrote only outside the project (%s) is not held for a commit, but needs the answer", async (file) => {
-    const r = await setup();
+    const r = await setup({ gone: true });
     r.s.git = gitCheck(() => undefined);
     const repo = tempRepo(dirs);
     const t = add(r.db, { title: "explain the page", source: "owner", kind: "request", status: "review", cwd: repo.dir }, T0);

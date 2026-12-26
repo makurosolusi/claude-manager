@@ -22,14 +22,10 @@ export const newestRows = (rows: readonly RequestRow[]): RequestRow[] => [...row
 /** A host that sends no `movedAt` counts a row as moved when it was last written. */
 export const movedOf = (r: Pick<RequestRow, "movedAt" | "updatedAt">): number => r.movedAt ?? r.updatedAt;
 
-type Row = Pick<RequestRow, "state" | "status" | "movedAt" | "updatedAt">;
+type Row = Pick<RequestRow, "state" | "yourCheck" | "movedAt" | "updatedAt">;
 
-/**
- * "checking" with a status other than review: the steps are done and its manager is checking them, so it is not his turn.
- * The host takes "accept" from review only. A caller that knows no status cannot tell, and gets false.
- */
-export const atManager = (r: Pick<RequestRow, "state"> & Partial<Pick<RequestRow, "status">>): boolean =>
-  r.state === "checking" && r.status !== undefined && r.status !== "review";
+/** Finished, and its manager is checking it: not his turn unless the host says nobody else can (`yourCheck`). */
+export const atManager = (r: Pick<RequestRow, "state" | "yourCheck">): boolean => r.state === "checking" && !r.yourCheck;
 
 /** Nobody works on it, it is not held or closed, and nothing moved for a day. */
 const lies = (r: Row, now: number): boolean =>
@@ -72,7 +68,7 @@ export function smartOrder(rows: readonly RequestRow[], now: number): RequestRow
  */
 export type Still = { kind: "still"; ms: number; since: number; tone: StillTone } | { kind: "took"; ms: number; since: number };
 
-export function stillOf(r: Pick<RequestRow, "state" | "movedAt" | "askedAt" | "closedAt"> & Partial<Pick<RequestRow, "status">>, now: number): Still | undefined {
+export function stillOf(r: Pick<RequestRow, "state" | "yourCheck" | "movedAt" | "askedAt" | "closedAt">, now: number): Still | undefined {
   if (r.state === "done" || r.state === "cancelled") return r.closedAt === null ? undefined : { kind: "took", ms: r.closedAt - r.askedAt, since: r.closedAt };
   if (r.movedAt === undefined) return undefined;
   const ms = Math.max(0, now - r.movedAt);
@@ -102,11 +98,10 @@ export function sentenceOf(r: Row, now: number): Sentence {
 }
 
 /** The one obvious move; null for work under way, waiting its turn and closed rows, and for a message not filed yet. */
-export function mainAction(r: Pick<RequestRow, "id" | "state" | "status" | "movedAt" | "updatedAt">, now: number): MainAction | null {
+export function mainAction(r: Pick<RequestRow, "id" | "state" | "status" | "yourCheck" | "movedAt" | "updatedAt">, now: number): MainAction | null {
   if (r.id === null || !r.status) return null;
   if (r.state === "waiting") return "answer";
-  // The host takes "accept" from review only.
-  if (r.state === "checking") return r.status === "review" ? "accept" : null;
+  if (r.state === "checking") return atManager(r) ? null : "accept";
   const resumable = r.state === "stuck" || r.state === "paused" || r.state === "later" || r.state === "kept" || lies(r, now);
   return resumable && r.status !== "done" ? "continue" : null;
 }

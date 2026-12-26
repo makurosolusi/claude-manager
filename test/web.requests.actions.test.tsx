@@ -74,7 +74,12 @@ describe("which buttons", () => {
       return [...view().matchAll(/data-variant="outline"[^>]*aria-label="([^":]+): Add login"/g)].map((m) => m[1]);
     };
     expect(main({})).toEqual([]);
-    expect(main({ state: "checking", status: "review" })).toEqual(["Done"]);
+    expect(main({ state: "checking", status: "review", yourCheck: true })).toEqual(["Done"]);
+    // The manager checks it: no main button, and "Done" and "Not right yet" wait under "⋯".
+    expect(main({ state: "checking", status: "review" })).toEqual([]);
+    expect(validActs(row({ state: "checking", status: "review" }))).toEqual(expect.arrayContaining(["accept", "reopen"]));
+    expect(validActs(row({ state: "checking", status: "review", yourCheck: true }))).not.toContain("accept");
+    expect(validActs(row({ state: "checking", status: "in_progress" }))).not.toContain("accept");
     expect(main({ state: "stuck" })).toEqual(["Continue"]);
     expect(main({ state: "waiting" })).toEqual(["Answer"]);
   });

@@ -12,7 +12,7 @@ import { installTinyDom, press, pressOpener, stubDialog, tinyBox } from "./tiny.
 const NOW = Date.now();
 const today = dayOf(NOW);
 const row = (n: number): RequestRow => ({
-  key: `T:${n}`, id: n, managerId: "m1", chatOpen: true, title: `request number ${n}`, label: null, state: "checking", status: "review",
+  key: `T:${n}`, id: n, managerId: "m1", chatOpen: true, title: `request number ${n}`, label: null, state: "checking", status: "review", yourCheck: true,
   askedAt: NOW, updatedAt: NOW, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
 });
 

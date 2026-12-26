@@ -3,7 +3,9 @@ import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { DriveWake } from "../src/host/drive.wake.ts";
+import { drivableTasks, DriveWake } from "../src/host/drive.wake.ts";
+import { addQuestion, answerQuestion, closeQuestion } from "../src/tasks/questions.store.ts";
+import { upsertRun } from "../src/tasks/tasks.store.ts";
 import { DRIVE_GAP_MIN, DRIVE_IDLE_MIN, DRIVE_MAX_NO_PROGRESS } from "../src/host/drive.rules.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
@@ -84,6 +86,64 @@ describe("DriveWake", () => {
     const s = setup([rec("a")]);
     await s.drive.tick();
     expect(s.sent).toHaveLength(0);
+  });
+
+  /** An owner request of the manager, and what stands under it. */
+  const request = (status: string, o: { assignee?: string; parentId?: number; title?: string } = {}) => {
+    const id = addTask("a", { status, assignee: o.assignee, title: o.title });
+    db.run("UPDATE tasks SET source = 'owner', kind = 'request', parent_id = ? WHERE id = ?", [o.parentId ?? null, id]);
+    return id;
+  };
+  const step = (parentId: number, status: string, assignee: string | null = null) => {
+    const id = addTask("a", { status, assignee });
+    db.run("UPDATE tasks SET parent_id = ? WHERE id = ?", [parentId, id]);
+    return id;
+  };
+  const ask = (taskId: number) => addQuestion(db, { managerId: "a", project: "p", taskId, text: "Which?", recommend: null, options: [], askedAt: T0, source: "tool" }).id;
+  const ids = () => drivableTasks(db, "a").map((t) => [t.id, t.finished ?? false]);
+
+  test("a finished request is the manager's to check and close: the wake says how", async () => {
+    const id = request("review", { title: "Tidy  the page" });
+    step(id, "done");
+    const s = setup([rec("a")]);
+    await s.drive.tick();
+    expect(s.sent[0]!.text).toContain(`Finished but not closed: T-${id} Tidy the page. Check the result yourself, then close it with tasks_close (evidence and one-sentence result). `
+      + `Only if nobody but the owner can judge it: owner_question with task ${id}.`);
+    expect(s.sent[0]!.text).not.toContain("Next:");
+  });
+
+  test("a finished request that waits on the owner, runs, has an open step or is closed is not counted", () => {
+    step(request("review"), "todo", "owner");
+    ask(request("review"));
+    const askedStep = request("review");
+    ask(step(askedStep, "done"));
+    step(request("review"), "in_progress", "coder");
+    const running = request("review");
+    upsertRun(db, { managerId: "a", runKey: "r1", taskId: running, agentId: "r1", name: null, role: "coder", model: null, wstatus: "running", link: "explicit", rid: null, startedAt: T0, evidence: null, commits: [] });
+    request("review", { assignee: "owner" });
+    request("done");
+    request("cancelled");
+    // The open step of one of them is work of its own; the request is not counted.
+    expect(ids().filter(([, finished]) => finished)).toEqual([]);
+  });
+
+  test("a step in review is not a request and is not counted", () => {
+    const parent = addTask("a", { status: "in_progress" });
+    const sub = step(parent, "review");
+    db.run("UPDATE tasks SET source = 'owner', kind = 'request' WHERE id = ?", [sub]);
+    expect(ids()).toEqual([[parent, false]]);
+  });
+
+  test("an open owner question on a task or its request leaves it out until it is answered or closed", () => {
+    const own = addTask("a", { status: "in_progress" });
+    const parent = addTask("a", { status: "todo" });
+    const child = step(parent, "in_progress");
+    const q = ask(own);
+    const onParent = ask(parent);
+    expect(ids()).toEqual([]);
+    answerQuestion(db, q, "blue", "owner:loopback", T0);
+    closeQuestion(db, onParent, "host", "done", T0);
+    expect(ids().map(([id]) => id).sort()).toEqual([own, parent, child].sort());
   });
 
   test("holds after an owner cut, wakes a suspended reaped manager, skips job managers", async () => {
