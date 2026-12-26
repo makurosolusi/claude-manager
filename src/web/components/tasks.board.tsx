@@ -67,6 +67,8 @@ interface Props {
   now: number;
   /** A read-only dashboard: no drag, no Alt+arrow moves. */
   readOnly?: boolean;
+  /** The cards are from before a reload: the board looks the same, and moves nothing until they are read again. */
+  stale?: boolean;
   /** After a move was saved: reload the tasks. */
   onMoved?: () => void;
   /** The status columns shown, in order (default: all of them). */
@@ -79,7 +81,7 @@ interface Props {
  * count per column, Cancelled folded under them. The owner moves a card by dragging it (across: status; up or down: priority)
  * or with Alt+arrows on a focused card; arrows move the focus.
  */
-export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, onMoved, columns = BOARD_COLUMNS, showProject }: Props) {
+export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly = true, stale = false, onMoved, columns = BOARD_COLUMNS, showProject }: Props) {
   const cols = useMemo(() => boardColumns(items, columns), [items, columns]);
   const cancelled = useMemo(() => columnOrder(items.filter((t) => t.status === "cancelled")), [items]);
   const [focusId, setFocusId] = useState<number | null>(null);
@@ -99,7 +101,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
   };
   const run = useCallback(async (a: BoardAction) => {
     const t = items.find((x) => x.id === a.id);
-    if (!t || a.kind === "focus") return;
+    if (!t || a.kind === "focus" || stale) return;
     const say = SAY();
     const what = a.kind === "status" ? say.to(STATUS_LABEL()[a.to]) : say.toPriority(priorityLabel(a.to));
     setNotice(null);
@@ -115,7 +117,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
         onMoved?.();
       } else setNotice(say.failed(taskRef(a.id), what, whyFailed(e)));
     }
-  }, [items, onMoved]);
+  }, [items, onMoved, stale]);
 
   const onKey = (e: KeyboardEvent<HTMLDivElement>) => {
     const id = Number((e.target as HTMLElement).dataset?.taskId);
@@ -189,7 +191,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
                 : (s === "done" ? doneGroups(all, now) : [{ label: null, cards: all }]).map((g) => (
                   <div key={g.label ?? s} role="group" aria-label={g.label ? t.done[g.label] : undefined} className="flex flex-col gap-2">
                     {g.label && <h4 className="px-1 pt-1 text-xs font-medium text-muted-foreground">{t.done[g.label]}</h4>}
-                    {g.cards.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={c.id === tabId} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}
+                    {g.cards.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={c.id === tabId} draggable={!readOnly && !stale} onFocus={() => setFocusId(c.id)} />)}
                   </div>))}
               {nexts?.[s] && <button type="button" onClick={() => onMore?.(s)} className="min-h-8 rounded-md border px-2 text-xs text-muted-foreground hover:bg-accent focus-ring max-sm:min-h-11">{t.more(Math.max(n - all.length, 0))}</button>}
             </section>
@@ -200,7 +202,7 @@ export function TasksBoard({ items, counts, nexts, onMore, href, now, readOnly =
       {(cancelled.length > 0 || (counts?.cancelled ?? 0) > 0 || !readOnly) && (
         <details {...dropOn("cancelled")} className={cn("rounded-lg bg-muted/40 p-2 text-sm", over === "cancelled" && "ring-2 ring-ring/50")}>
           <summary className="min-h-8 cursor-pointer text-xs font-medium max-sm:min-h-11 max-sm:leading-[2.75rem]">{t.cancelled(counts?.cancelled ?? cancelled.length)}{!readOnly && <span className="ml-2 font-normal text-muted-foreground">{t.drop}</span>}</summary>
-          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly} onFocus={() => setFocusId(c.id)} />)}</div>
+          <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">{cancelled.map((c) => <TaskCard showProject={showProject} key={c.id} t={c} href={href(c.id)} now={now} tabbable={false} draggable={!readOnly && !stale} onFocus={() => setFocusId(c.id)} />)}</div>
         </details>
       )}
     </div>
