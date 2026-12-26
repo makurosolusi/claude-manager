@@ -1,0 +1,215 @@
+// The judgement of the Browser page: what was read goes in, the header line, suggestions, profile rows, places and recent cards come out (docs/plans/smart-browser-page.md).
+import type { HistoryOutcome, HistorySession } from "../../browser/browser.history.ts";
+import type { ProfileInfo } from "../../browser/browser.profiles.ts";
+import { addressOf, GOOGLE_SEARCH } from "./browser.address.ts";
+import { failureText, outcomeLabel, placeLabel } from "./browser.labels.ts";
+import { recentForm } from "./browser.recent.ts";
+import { BROWSER_SMART_SAY } from "./browser.smart.words.ts";
+import { needsYouReason, withoutVideo, type BrowserSession } from "./browser.view.ts";
+import { driverOf, liveCallName, type ManagerFields } from "./browser.who.ts";
+import type { ToneKey } from "./color.tokens.ts";
+import { fmtRelative } from "./format.ts";
+import { fmtBytes } from "./machine.ts";
+
+export interface ProfileView extends ProfileInfo {
+  /** null = not measured yet. */
+  bytes: number | null;
+  sessions: number;
+  lastBy: { by: string | null; agent: string } | null;
+  /** The app's video-panel profile. */
+  own: boolean;
+}
+export interface RecentPage { session: string; profile: string; target: string; at: number; by?: string; agent: string; outcome: HistoryOutcome; thumb: string }
+
+/** A read of the server: null while loading, "failed" when it did not answer. */
+export type Read<T> = T | null | "failed";
+export interface BrowserFacts {
+  sessions: Read<BrowserSession[]>;
+  profiles: Read<ProfileView[]>;
+  recent: Read<RecentPage[]>;
+  /** The history of the last 24 h. */
+  history: Read<HistorySession[]>;
+  managers: readonly ManagerFields[];
+  /** Most browsers at once on this machine; null when not read. */
+  cap: number | null;
+}
+export interface BrowserVerdict { level: "good" | "warn" | "unknown"; title: string; line: string; takeOver?: string }
+export type BrowserAdvice = { tone: ToneKey; name: string; why: string; action: string } & (
+  | { kind: "leftovers"; id: "leftovers"; names: string[]; bytes: number; bytesKnown: boolean }
+  | { kind: "failed"; id: `failed:${string}`; session: string }
+);
+export interface StartPlace { url: string; label: string }
+export interface ProfileChoice { name: string; line: string; inUse: boolean }
+export interface RecentCard { session: string; profile: string; thumb: string; name: string; who: string; when: string; outcome: HistoryOutcome; outcomeText: string; url: string | null; history: string }
+
+const LEFTOVER_DAYS = 3;
+const DAY_MS = 24 * 3_600_000;
+const DEFAULT_PROFILE = "default";
+/** The agent name the server records for the owner's own browser (browser.owner.ts). */
+const OWNER_AGENT = "owner";
+const MAX_PLACES = 5;
+const LOCAL_HOST_RE = /^(localhost|0\.0\.0\.0|\[::1\]|127(\.\d+){3})$/;
+
+const listOf = <T>(read: Read<T[]>): T[] => (Array.isArray(read) ? read : []);
+const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+/** Epoch ms of an ISO date; null when missing or broken. */
+function timeOf(iso: string | null): number | null {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isNaN(t) ? null : t;
+}
+const agoOf = (at: number | null, now: number): string | null => (at !== null && Number.isFinite(new Date(at).getTime()) ? fmtRelative(new Date(at).toISOString(), now) : null);
+
+/** Who drove a recorded session: the manager, "you" for the owner's own browser, else the agent's nickname. */
+function whoDrove(by: string | null | undefined, agent: string, managers: readonly ManagerFields[]): string {
+  const d = driverOf(by, managers, agent);
+  return !d.id && agent === OWNER_AGENT ? BROWSER_SMART_SAY().you : d.call;
+}
+
+export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
+  const t = BROWSER_SMART_SAY();
+  if (f.sessions === null) return { level: "unknown", title: t.loading, line: "" };
+  if (f.sessions === "failed") return { level: "unknown", title: t.unread, line: t.unreadLine };
+  const open = withoutVideo(f.sessions);
+  const room = f.cap === null ? null : f.cap > open.length ? t.room(f.cap - open.length) : t.noRoom;
+  const lineOf = (first: string | null) => capital([first, room].filter(Boolean).join(" · "));
+  const who = (s: BrowserSession) => liveCallName(s, f.managers) ?? t.you;
+
+  const waiting = open.find((s) => needsYouReason(s));
+  if (waiting) return { level: "warn", title: capital(t.needs(who(waiting))), line: lineOf(needsYouReason(waiting)), takeOver: waiting.id };
+  if (open.length) {
+    const agents = [...new Set(open.filter((s) => s.control !== "owner").flatMap((s) => liveCallName(s, f.managers) ?? []))];
+    return { level: "good", title: t.open(open.length), line: lineOf(agents.length ? t.working(agents) : t.yours(open.length)) };
+  }
+  if (f.recent === "failed") return { level: "good", title: t.none, line: lineOf(t.historyUnread) };
+  const last = [...listOf(f.recent)].sort((a, b) => b.at - a.at)[0];
+  const ago = last ? agoOf(last.at, now) : null;
+  return { level: "good", title: t.none, line: lineOf(last && ago ? t.usedOne(capital(whoDrove(last.by, last.agent, f.managers)), ago) : null) };
+}
+
+/** A profile nobody would miss: no login, no note, not in use, not one the app relies on, and unused for more than 3 days. A broken date never counts. */
+export function isLeftover(p: ProfileView, now: number): boolean {
+  if (p.name === DEFAULT_PROFILE || p.own || p.heldBy || p.lastLoginAt || p.note.trim()) return false;
+  const used = timeOf(p.lastUsedAt ?? p.createdAt);
+  return used !== null && now - used > LEFTOVER_DAYS * DAY_MS;
+}
+
+/** `bytes` adds up the measured sizes; `bytesKnown` is false while any of them is not measured. */
+export function leftovers(profiles: readonly ProfileView[], now: number): { profiles: ProfileView[]; bytes: number; bytesKnown: boolean } {
+  const found = profiles.filter((p) => isLeftover(p, now));
+  return { profiles: found, bytes: found.reduce((n, p) => n + (p.bytes ?? 0), 0), bytesKnown: found.every((p) => p.bytes !== null) };
+}
+
+function leftoverAdvice(profiles: readonly ProfileView[], sessions: readonly BrowserSession[], now: number): BrowserAdvice[] {
+  const found = leftovers(profiles.filter((p) => !sessions.some((s) => s.profile === p.name)), now);
+  if (!found.profiles.length) return [];
+  const t = BROWSER_SMART_SAY();
+  const name = t.leftoverName(found.profiles.length);
+  return [{
+    kind: "leftovers", id: "leftovers", tone: "info", why: t.leftoverWhy(LEFTOVER_DAYS), action: t.toTrash,
+    name: found.bytesKnown ? `${name} · ${fmtBytes(found.bytes)}` : name,
+    names: found.profiles.map((p) => p.name), bytes: found.bytes, bytesKnown: found.bytesKnown,
+  }];
+}
+
+/** The newest failed session of the last 24 h whose driver had no good one afterwards. */
+function failedAdvice(history: readonly HistorySession[], managers: readonly ManagerFields[], now: number): BrowserAdvice[] {
+  const driver = (s: HistorySession) => s.by ?? s.agent;
+  const day = history.filter((s) => now - s.lastTs <= DAY_MS).sort((a, b) => b.lastTs - a.lastTs);
+  const bad = day.find((s, i) => s.outcome === "failed" && !day.slice(0, i).some((later) => later.outcome === "done" && driver(later) === driver(s)));
+  if (!bad) return [];
+  const t = BROWSER_SMART_SAY();
+  const who = whoDrove(bad.by, bad.agent, managers);
+  const why = bad.failure ? failureText({ ...bad.failure, result: bad.failure.reason === "paused" || bad.failure.reason === "loop" ? "denied" : "error" }) : "";
+  const place = placeLabel(bad.failure?.target || bad.lastTarget);
+  return [{
+    kind: "failed", id: `failed:${bad.id}`, session: bad.id, tone: "warning", action: t.seeWhat,
+    name: who === t.you ? t.yourFailedName : t.failedName(capital(who)),
+    why: why && place ? t.failedOn(why, place) : why || place,
+  }];
+}
+
+/** What is worth doing. No "log in" row: the history does not record that a page waited for the owner. */
+export function browserAdvice(f: BrowserFacts, dismissed: ReadonlySet<string>, now: number): BrowserAdvice[] {
+  // Without the live list a profile in use could be offered for the Trash.
+  const tidy = Array.isArray(f.sessions) ? leftoverAdvice(listOf(f.profiles), f.sessions, now) : [];
+  return [...tidy, ...failedAdvice(listOf(f.history), f.managers, now)].filter((a) => !dismissed.has(a.id));
+}
+
+/** The live session holding the profile itself, else one working on a copy of it. */
+const liveOn = (name: string, sessions: readonly BrowserSession[]) => sessions.find((s) => s.profile === name && !s.clone) ?? sessions.find((s) => s.profile === name);
+
+/** "In use by parrot", or null when the profile is free. A holder that is neither live nor a manager stays unnamed. */
+function inUseText(p: ProfileView, managers: readonly ManagerFields[], sessions: readonly BrowserSession[]): string | null {
+  const t = BROWSER_SMART_SAY();
+  const live = liveOn(p.name, sessions);
+  if (live) return t.inUse(liveCallName(live, managers) ?? t.you);
+  if (!p.heldBy) return null;
+  const holder = managers.find((m) => m.id === p.heldBy);
+  return t.inUse(holder ? driverOf(holder.id, managers, holder.agent ?? "").call : null);
+}
+
+export function profileLine(p: ProfileView, managers: readonly ManagerFields[], sessions: readonly BrowserSession[], now: number): string {
+  const t = BROWSER_SMART_SAY();
+  const usedAgo = agoOf(timeOf(p.lastUsedAt), now);
+  const used = usedAgo ? t.used(usedAgo, p.lastBy ? whoDrove(p.lastBy.by, p.lastBy.agent, managers) : null) : p.lastUsedAt ? null : t.notUsed;
+  const loginAgo = agoOf(timeOf(p.lastLoginAt), now);
+  return [
+    inUseText(p, managers, sessions) ?? (p.own ? t.videoPanel : used),
+    loginAgo ? t.loggedIn(loginAgo) : null,
+    p.sessions > 0 ? t.sessions(p.sessions) : null,
+    p.bytes === null ? null : fmtBytes(p.bytes),
+  ].filter(Boolean).join(" · ");
+}
+
+const byLastUse = (a: ProfileView, b: ProfileView) => (timeOf(b.lastUsedAt) ?? 0) - (timeOf(a.lastUsedAt) ?? 0) || a.name.localeCompare(b.name);
+
+export function orderProfiles(profiles: readonly ProfileView[], sessions: readonly BrowserSession[], now: number): { main: ProfileView[]; leftovers: ProfileView[] } {
+  const inUse = (p: ProfileView) => Boolean(p.heldBy) || Boolean(liveOn(p.name, sessions));
+  const old = (p: ProfileView) => !inUse(p) && isLeftover(p, now);
+  return {
+    main: profiles.filter((p) => !old(p)).sort((a, b) => Number(inUse(b)) - Number(inUse(a)) || byLastUse(a, b)),
+    leftovers: profiles.filter(old).sort(byLastUse),
+  };
+}
+
+/** A recorded place (host + path) as an address to open; null when it is not one. */
+function urlOfTarget(target: string): string | null {
+  const a = target ? addressOf(target) : null;
+  return a && "url" in a && !a.url.startsWith(GOOGLE_SEARCH) ? a.url : null;
+}
+
+/** Host + path, with every name of this machine read as one. */
+function placeKey(url: string): string {
+  const u = new URL(url);
+  const host = LOCAL_HOST_RE.test(u.hostname) ? "local" : u.hostname;
+  return `${host}:${u.port}${u.pathname.replace(/\/$/, "")}`;
+}
+
+export function startPlaces(recentUrls: readonly string[], places: readonly { target: string; count: number }[]): StartPlace[] {
+  const often = [...places].sort((a, b) => b.count - a.count).map((p) => urlOfTarget(p.target));
+  const found = new Map<string, StartPlace>();
+  for (const raw of [...recentUrls, ...often]) {
+    const url = raw ? recentForm(raw) : null;
+    if (!url || found.has(placeKey(url))) continue;
+    found.set(placeKey(url), { url, label: placeLabel(url) });
+  }
+  return [...found.values()].slice(0, MAX_PLACES);
+}
+
+/** The Start bar's profile menu, last used first. */
+export function profileChoices(profiles: readonly ProfileView[], sessions: readonly BrowserSession[], managers: readonly ManagerFields[], now: number): ProfileChoice[] {
+  return [...profiles].sort(byLastUse).map((p) => {
+    const busy = inUseText(p, managers, sessions);
+    return { name: p.name, inUse: busy !== null, line: busy ? BROWSER_SMART_SAY().opensCopy(busy) : profileLine(p, managers, sessions, now) };
+  });
+}
+
+export function recentCards(recent: readonly RecentPage[], managers: readonly ManagerFields[], now: number): RecentCard[] {
+  return recent.map((r) => ({
+    session: r.session, profile: r.profile, thumb: r.thumb,
+    name: placeLabel(r.target), who: capital(whoDrove(r.by, r.agent, managers)), when: agoOf(r.at, now) ?? "",
+    outcome: r.outcome, outcomeText: outcomeLabel(r.outcome),
+    url: urlOfTarget(r.target),
+    history: `#/browser?tab=history&open=${encodeURIComponent(r.session)}`,
+  }));
+}
