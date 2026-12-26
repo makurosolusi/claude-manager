@@ -43,7 +43,7 @@ export function useWorkspaceSend(id: string, onHostOff?: (key: string) => void, 
    */
   const send = (text: string, attachments?: SentImage[], now = false, question = false, dictated = false, landed?: () => void, uuid: string = crypto.randomUUID(), named = false): Promise<boolean> => {
     const key = crypto.randomUUID();
-    setPending((l) => [...l, { key, text, ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
+    setPending((l) => [...l, { key, text, at: Date.now(), ...(attachments?.length ? { imageCount: attachments.length } : {}) }]);
     return entryFor(key, uuid, text, attachments, now, question, dictated, landed, named).go();
   };
   /**
