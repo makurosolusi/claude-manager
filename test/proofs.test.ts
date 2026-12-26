@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { existsSync, linkSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { openDb } from "../src/db/db.schema.ts";
 import { callTimeoutMs, HostDownError } from "../src/host/host.client.ts";
@@ -74,6 +74,8 @@ describe("tasks.proof.add", () => {
     expect(proof.kind).toBe("video");
     expect(new Uint8Array(readFileSync(proof.after.file))).toEqual(MP4);
     expect(proof.note).toContain("not removed");
+    // Bytes ffmpeg cannot read: no still, and the share still goes through.
+    expect([proof.poster, proof.ms]).toEqual([undefined, undefined]);
     await expect(share({ after: join(proj, "run.mp4"), before: join(proj, "before.png") })).rejects.toThrow("not with a video");
   });
 
@@ -87,6 +89,19 @@ describe("tasks.proof.add", () => {
     const proof = await share({ after: path });
     expect(readFileSync(proof.after.file).toString("latin1")).not.toMatch(/loci|SECRET-PHONE/);
     expect(proof.note).toBeUndefined();
+  });
+
+  test.skipIf(!Bun.which("ffmpeg"))("a video gets a still and its length, kept on a retry", async () => {
+    const { proj, share, files } = rig();
+    const path = join(proj, "run.mp4");
+    expect(Bun.spawnSync(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=c=blue:s=32x24:d=4", "-pix_fmt", "yuv420p", path]).exitCode).toBe(0);
+    const proof = await share({ after: path });
+    expect(proof.ms).toBe(4000);
+    expect(await new Bun.Image(readFileSync(proof.poster!)).metadata()).toMatchObject({ width: 32, height: 24, format: "webp" });
+    expect(statSync(proof.poster!).mode & 0o777).toBe(0o600);
+    expect(parseProof(JSON.stringify(proof))).toEqual(proof);
+    expect(await share({ after: path })).toEqual(proof);
+    expect(files()).toHaveLength(2);
   });
 
   test("the same share again within a few minutes returns the first proof", async () => {

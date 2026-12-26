@@ -12,7 +12,7 @@ import { taskRef } from "../tasks/tasks.types.ts";
 import { expandHome, readScreenshot, type ScreenshotFile } from "../telegram/telegram.photo.file.ts";
 import { findProof, insertProof, proofsDir } from "./proofs.store.ts";
 import { CAPTION_MAX, type Proof, type ProofFile, type ProofShareArgs } from "./proofs.types.ts";
-import { stripVideo } from "./proofs.video.ts";
+import { stillOf, stripVideo } from "./proofs.video.ts";
 
 // `tasks.proof.add`: copies a manager's picture or video into the proofs folder and notes it on the task. The source is read
 // by the same checked reader as `telegram photo` (allowed folders only, no links, no secret paths, content checked). A picture
@@ -74,17 +74,23 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
   const source = read(a.after, isVideo);
   const earlier = a.before === undefined ? null : read(a.before, false);
   let note: string | undefined;
+  let poster: Ready | null = null;
+  let ms: number | undefined;
   const video = async (): Promise<Ready> => {
     const ext = extname(source.real).toLowerCase();
     const clean = await stripVideo(source.bytes, ext, d.log);
     if (clean.why) note = `The video was stored as it is, its location and device metadata not removed (${clean.why}).`;
-    return { bytes: clean.bytes ?? source.bytes, ext, at: Math.round(source.mtimeMs), width: null, height: null };
+    const still = await stillOf(source.bytes, ext, d.log);
+    ms = still.ms;
+    // A still that cannot be decoded costs the card its picture, never the share.
+    if (still.png) poster = await picture({ ...source, bytes: still.png }).catch((err: unknown) => { d.log(`proof: no still for ${taskRef(task.id)} (${(err as Error).message})`); return null; });
+    return { bytes: clean.bytes ?? source.bytes, ext, at: Math.round(source.mtimeMs), width: poster?.width ?? null, height: poster?.height ?? null };
   };
   const after: Ready = isVideo ? await video() : await picture(source);
   const before = earlier && await picture(earlier);
   const kind = isVideo ? "video" : "picture";
-  const answer = (id: number, afterFile: ProofFile, beforeFile: ProofFile | null): Proof =>
-    ({ cmProof: id, task: task.id, kind, caption, ...(beforeFile ? { before: beforeFile } : {}), after: afterFile, ...(note ? { note } : {}) });
+  const answer = (id: number, afterFile: ProofFile, beforeFile: ProofFile | null, still: string | null, length: number | null): Proof =>
+    ({ cmProof: id, task: task.id, kind, caption, ...(beforeFile ? { before: beforeFile } : {}), after: afterFile, ...(still ? { poster: still } : {}), ...(length === null ? {} : { ms: length }), ...(note ? { note } : {}) });
   // A retry after a lost reply gets the proof already stored. Looked up after the last await, so two calls at once store one.
   const given = [source, earlier].map((f) => (f ? Bun.SHA256.hash(f.bytes, "hex") : "")).join(":");
   let same;
@@ -93,14 +99,19 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
   } catch (err) {
     throw new CliError(`the proofs of ${taskRef(task.id)} cannot be read (${(err as Error).message}). Nothing was shared.`);
   }
-  if (same && [same.afterFile, same.beforeFile].every((f) => f === null || existsSync(f))) {
-    return answer(same.id, { file: same.afterFile, at: same.afterAt }, same.beforeFile ? { file: same.beforeFile, at: same.beforeAt! } : null);
+  if (same && [same.afterFile, same.beforeFile, same.posterFile].every((f) => f === null || existsSync(f))) {
+    return answer(same.id, { file: same.afterFile, at: same.afterAt }, same.beforeFile ? { file: same.beforeFile, at: same.beforeAt! } : null, same.posterFile, same.ms);
   }
-  return store(task.id, before ? [after, before] : [after], ([afterFile, beforeFile]) => {
+  // A picture may have an earlier one, a video may have a still; never both.
+  const still = poster as Ready | null;
+  const second = before ?? still;
+  return store(task.id, second ? [after, second] : [after], ([afterFile, secondFile]) => {
+    const beforeFile = before ? secondFile! : null;
+    const posterFile = still ? secondFile! : null;
     const id = insertProof(d.db, {
-      taskId: task.id, managerId: m.id, kind, caption, beforeFile: beforeFile ?? null, beforeAt: before?.at ?? null, afterFile: afterFile!, afterAt: after.at,
-      width: after.width, height: after.height, bytes: after.bytes.length + (before?.bytes.length ?? 0), at: d.now(), source: given,
+      taskId: task.id, managerId: m.id, kind, caption, beforeFile, beforeAt: before?.at ?? null, afterFile: afterFile!, afterAt: after.at,
+      width: after.width, height: after.height, bytes: after.bytes.length + (second?.bytes.length ?? 0), at: d.now(), source: given, posterFile, ms: ms ?? null,
     });
-    return answer(id, { file: afterFile!, at: after.at }, before ? { file: beforeFile!, at: before.at } : null);
+    return answer(id, { file: afterFile!, at: after.at }, before ? { file: beforeFile!, at: before.at } : null, posterFile, ms ?? null);
   });
 }

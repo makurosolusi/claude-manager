@@ -13,6 +13,7 @@ const video: Proof = { cmProof: 2, task: 2, kind: "video", caption: "Run", after
 
 let asked: string[] = [];
 let missing = false;
+let gone: string[] = [];
 let restore = (): void => undefined;
 let box: HTMLElement;
 let root: Root;
@@ -30,7 +31,7 @@ beforeAll(() => {
     const url = new URL(String(input), "http://localhost");
     if (url.pathname === "/api/session") return Promise.resolve(Response.json({ token: "t", write: true }));
     asked.push(url.searchParams.get("path")!);
-    return Promise.resolve(missing ? new Response("path: missing", { status: 404 }) : new Response("bytes"));
+    return Promise.resolve(missing || gone.includes(asked.at(-1)!) ?new Response("path: missing", { status: 404 }) : new Response("bytes"));
   }) as typeof fetch;
 });
 afterAll(async () => {
@@ -41,6 +42,7 @@ afterAll(async () => {
 beforeEach(() => {
   asked = [];
   missing = false;
+  gone = [];
   box = tinyBox();
   root = createRoot(box);
 });
@@ -82,9 +84,30 @@ test("a video is not downloaded until played, then plays at once", async () => {
   expect(inBox("VIDEO")).toHaveLength(1);
 });
 
-test("a file that is gone says so and offers no retry", async () => {
+test("a video shows its still and length, loading only the still", async () => {
+  await draw({ ...video, poster: "/p.webp", ms: 4200 });
+  expect(asked).toEqual(["/p.webp"]);
+  expect(inBox("IMG")).toHaveLength(1);
+  expect(box.textContent).toContain("0:04");
+});
+
+test("when both pictures are gone one line says so, with no boxes and no retry", async () => {
   missing = true;
   await draw(picture);
+  expect(box.textContent).toBe("The pictures are no longer on this computer.Tidy");
+  expect(inBox("BUTTON")).toHaveLength(0);
+});
+
+test("when one picture is gone only its box says so", async () => {
+  gone = ["/b.webp"];
+  await draw(picture);
   expect(box.textContent).toContain("This file is no longer on this computer.");
-  expect(box.textContent).not.toContain("Try again");
+  expect(labels().filter((l) => l.startsWith("Enlarge"))).toHaveLength(1);
+});
+
+test("one time for both sides of the same minute, their own when they differ", async () => {
+  await draw(picture);
+  expect(inBox("TIME")).toHaveLength(1);
+  await draw({ ...picture, before: { file: "/b.webp", at: at - 5 * 60_000 } });
+  expect(inBox("TIME")).toHaveLength(2);
 });

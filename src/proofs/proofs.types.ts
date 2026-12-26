@@ -20,6 +20,9 @@ export interface Proof {
   caption: string;
   before?: ProofFile;
   after: ProofFile;
+  /** A video's still picture and length, when ffmpeg could read them. */
+  poster?: string;
+  ms?: number;
   /** For the manager only (the card ignores it): what could not be done to the file. */
   note?: string;
 }
@@ -46,5 +49,6 @@ export function parseProof(text: string | undefined): Proof | null {
     return null; // a cut or edited line is no proof; the step row still shows the text
   }
   const kindOk = v.kind === "picture" || v.kind === "video";
-  return kindOk && typeof v.caption === "string" && isFile(v.after) && (v.before === undefined || isFile(v.before)) ? (v as Proof) : null;
+  const extrasOk = (v.poster === undefined || typeof v.poster === "string") && (v.ms === undefined || Number.isFinite(v.ms));
+  return kindOk && extrasOk && typeof v.caption === "string" && isFile(v.after) && (v.before === undefined || isFile(v.before)) ? (v as Proof) : null;
 }

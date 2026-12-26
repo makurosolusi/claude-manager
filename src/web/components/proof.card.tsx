@@ -8,22 +8,27 @@ import { PictureButton } from "@/components/picture.button.tsx";
 import { Stamp } from "@/components/stamp.tsx";
 import { authedFetch, serveUrl } from "@/lib/chat.paths.lookup.ts";
 import { cn } from "@/lib/cn.ts";
+import { fmtClock } from "@/lib/mic.record.ts";
 import { stampOf } from "@/lib/stamp.ts";
 import type { Proof, ProofFile } from "../../proofs/proofs.types.ts";
 
 const SAY = words(
-  { proof: "Proof of the work", before: "Before", after: "After", video: "Video", play: "Play", noBefore: "No earlier picture",loading: "Loading…", gone: "This file is no longer on this computer.", failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
-  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", video: "Video", play: "Putar", noBefore: "Tidak ada gambar sebelumnya",loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
+  { proof: "Proof of the work", before: "Before", after: "After", video: "Video", play: "Play", noBefore: "No earlier picture",loading: "Loading…", gone: "This file is no longer on this computer.", allGone: "The pictures are no longer on this computer.", pictureGone: "The picture is no longer on this computer.", videoGone: "The video is no longer on this computer.",failed: (why: string) => `Could not load this: ${why}`, retry: "Try again" },
+  { proof: "Bukti pekerjaan", before: "Sebelum", after: "Sesudah", video: "Video", play: "Putar", noBefore: "Tidak ada gambar sebelumnya",loading: "Memuat…", gone: "File ini sudah tidak ada di komputer ini.", allGone: "Gambarnya sudah tidak ada di komputer ini.", pictureGone: "Gambarnya sudah tidak ada di komputer ini.", videoGone: "Videonya sudah tidak ada di komputer ini.",failed: (why) => `Belum bisa dimuat: ${why}`, retry: "Coba lagi" },
 );
 
 const iso = (at: number) => new Date(at).toISOString();
 /** A side's name for the viewer and screen readers: the word and the time, never a file name. */
 const named = (label: string, at: number) => `${label} · ${stampOf(iso(at), Date.now())!.when}`;
 
-/** The one line above a picture or video. */
-function Label({ label, at }: { label: string; at: number }) {
-  return <p className="truncate text-xs text-muted-foreground"><span className="font-medium text-foreground">{label}</span> · <Stamp at={iso(at)} /></p>;
+/** The one line above a picture or video; `timeless` leaves the time to the other side. */
+function Label({ label, at, timeless }: { label: string; at: number; timeless?: boolean }) {
+  return <p className="truncate text-xs text-muted-foreground"><span className="font-medium text-foreground">{label}</span>{!timeless && <> · <Stamp at={iso(at)} /></>}</p>;
 }
+
+const minuteOf = (at: number) => Math.floor(at / 60_000);
+/** Said in place of the boxes once the files are gone. */
+const GoneLine = ({ children }: { children: string }) => <p role="status" className="text-xs text-muted-foreground">{children}</p>;
 
 type Loaded = { state: "loading" } | { state: "ready"; url: string; blob: Blob } | { state: "gone" } | { state: "failed"; why: string };
 
@@ -64,12 +69,12 @@ function Missing({ loaded, name, retry }: { loaded: Exclude<Loaded, { state: "re
 }
 
 /** One side: its label and time on one line, then the whole picture. */
-function Side({ label, at, loaded, retry, onOpen }: { label: string; at: number; loaded: Loaded; retry: () => void; onOpen: () => void }) {
+function Side({ label, at, timeless, loaded, retry, onOpen }: { label: string; at: number; timeless?: boolean; loaded: Loaded; retry: () => void; onOpen: () => void }) {
   const [broken, setBroken] = useState(false);
   const name = named(label, at);
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <Label label={label} at={at} />
+      <Label label={label} at={at} timeless={timeless} />
       {loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
         : broken ? <ImagePlaceholder label={name} why={loadFailed()} className={BOX} />
         : <PictureButton name={name} onOpen={onOpen} className={BOX}><img src={loaded.url} alt={name} onError={() => setBroken(true)} className="max-h-full max-w-full object-contain" /></PictureButton>}
@@ -87,10 +92,11 @@ function Pictures({ before, after, near }: { before?: ProofFile; after: ProofFil
     ...(before && wasBlob ? [{ key: before.file, blob: wasBlob, label: named(SAY().before, before.at) }] : []),
     ...(nowBlob ? [{ key: after.file, blob: nowBlob, label: named(SAY().after, after.at) }] : []),
   ], [before?.file, after.file, wasBlob, nowBlob]);
+  if (now.state === "gone" && (!before || was.state === "gone")) return <GoneLine>{before ? SAY().allGone : SAY().pictureGone}</GoneLine>;
   return (
     <>
       <div className={pictureRow(before ? 2 : 1)}>
-        {before && <Side label={SAY().before} at={before.at} loaded={was} retry={retryWas} onOpen={() => setOpen(before.file)} />}
+        {before && <Side label={SAY().before} at={before.at} timeless={minuteOf(before.at) === minuteOf(after.at)} loaded={was} retry={retryWas} onOpen={() => setOpen(before.file)} />}
         <Side label={SAY().after} at={after.at} loaded={now} retry={retryNow} onOpen={() => setOpen(after.file)} />
       </div>
       {!before && <p className="text-xs text-muted-foreground">{SAY().noBefore}</p>}
@@ -99,22 +105,27 @@ function Pictures({ before, after, near }: { before?: ProofFile; after: ProofFil
   );
 }
 
-/** A video is only downloaded once asked for; until then a plain box with a play button stands in. */
-function Video({ after }: { after: ProofFile }) {
+/** A video is only downloaded once asked for; until then its still (or a quiet surface without one) carries a play button. */
+function Video({ after, poster, ms, near }: { after: ProofFile; poster?: string; ms?: number; near: boolean }) {
   const [asked, setAsked] = useState(false);
+  const [still] = useProofFile(near ? poster : undefined);
   const [loaded, retry] = useProofFile(asked ? after.file : undefined);
   const name = named(SAY().video, after.at);
+  const stillUrl = still.state === "ready" ? still.url : undefined;
+  if (loaded.state === "gone") return <GoneLine>{SAY().videoGone}</GoneLine>;
   return (
     <div className="flex flex-col gap-1">
       <Label label={SAY().video} at={after.at} />
       {!asked ? (
-        <button type="button" aria-label={`${SAY().play} ${name}`} onClick={() => setAsked(true)} className={cn(BOX, NOTE, "cursor-pointer outline-hidden hover:bg-accent focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
-          <Play aria-hidden className="size-4" />{SAY().play}
+        <button type="button" aria-label={`${SAY().play} ${name}`} onClick={() => setAsked(true)} className={cn(BOX, "group relative flex cursor-pointer items-center justify-center overflow-hidden outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring")}>
+          {stillUrl && <img src={stillUrl} alt="" className="absolute inset-0 size-full object-contain" />}
+          <span aria-hidden className="relative inline-flex size-12 items-center justify-center rounded-full border bg-background text-foreground shadow-lg group-hover:bg-accent"><Play className="ml-0.5 size-5 fill-current" /></span>
+          {ms !== undefined && <span className="absolute right-2 bottom-2 rounded-md border bg-background px-1.5 text-xs text-foreground tabular-nums">{fmtClock(ms)}</span>}
         </button>
       ) : loaded.state !== "ready" ? <Missing loaded={loaded} name={name} retry={retry} />
         // A gif is a moving picture, which a video element cannot play.
         : after.file.endsWith(".gif") ? <img src={loaded.url} alt={name} className={cn(BOX, "object-contain")} />
-        : <video controls autoPlay autoFocus playsInline src={loaded.url} aria-label={name} className={cn(BOX, "bg-black")} />}
+        : <video controls autoPlay autoFocus playsInline poster={stillUrl} src={loaded.url} aria-label={name} className={BOX} />}
     </div>
   );
 }
@@ -125,7 +136,7 @@ export function ProofCard({ proof }: { proof: Proof }) {
   const [ref, near] = useNearScreen<HTMLElement>();
   return (
     <figure ref={ref} aria-label={SAY().proof} className={cn("flex min-w-0 flex-col gap-2 rounded-xl border p-2", proof.before ? pictureRoom(2) : "w-full sm:max-w-sm")}>
-      {proof.kind === "video" ? <Video after={proof.after} /> :<Pictures before={proof.before} after={proof.after} near={near} />}
+      {proof.kind === "video" ? <Video after={proof.after} poster={proof.poster} ms={proof.ms} near={near} /> : <Pictures before={proof.before} after={proof.after} near={near} />}
       <figcaption className="text-sm break-words">{proof.caption}</figcaption>
     </figure>
   );
