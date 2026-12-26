@@ -11,6 +11,21 @@ export function placeTooltip(rect: BoxRect, viewport: { width: number; height: n
   return { dx, flip };
 }
 
+/**
+ * Calls `place` once nothing that holds `trigger` is still moving (a layer growing into place would be measured mid-way), or `gone`
+ * when by then the trigger has left the screen. An endless animation is not waited for.
+ */
+export function placeWhenStill(trigger: Element, animations: readonly Animation[], place: () => void, gone: () => void): void {
+  const moving = animations.filter((a) => {
+    const effect = a.effect as KeyframeEffect | null;
+    return a.playState === "running" && effect?.getComputedTiming().endTime !== Infinity && !!effect?.target?.contains(trigger);
+  });
+  const settled = () => (trigger.isConnected && trigger.getClientRects().length ? place() : gone());
+  if (!moving.length) return settled();
+  // A cancelled animation rejects: the trigger stands still then too.
+  void Promise.allSettled(moving.map((a) => a.finished)).then(settled);
+}
+
 /** Space between the trigger and a top-layer bubble, in px. */
 export const TOOLTIP_GAP_PX = 6;
 

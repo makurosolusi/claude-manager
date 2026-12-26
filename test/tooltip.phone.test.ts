@@ -1,5 +1,34 @@
 import { expect, test } from "bun:test";
-import { placeTooltip } from "../src/web/lib/tooltip.place.ts";
+import { placeTooltip, placeWhenStill } from "../src/web/lib/tooltip.place.ts";
+
+/** An animation of a layer that holds the trigger, ended by `end`. */
+function growing(trigger: unknown, endTime = 200) {
+  let end = () => {};
+  const finished = new Promise<void>((done) => { end = done; });
+  return { a: { playState: "running", finished, effect: { getComputedTiming: () => ({ endTime }), target: { contains: (n: unknown) => n === trigger } } } as unknown as Animation, end };
+}
+const onScreen = (on = true) => ({ isConnected: on, getClientRects: () => (on ? [1] : []) }) as unknown as Element & { isConnected: boolean };
+
+test("a tooltip is placed only when the layer around its trigger has stopped moving, and not at all once the trigger left", async () => {
+  const did: string[] = [];
+  const place = (trigger: Element, ...animations: Animation[]) => placeWhenStill(trigger, animations, () => did.push("placed"), () => did.push("gone"));
+  const trigger = onScreen();
+  const layer = growing(trigger);
+  place(trigger, layer.a);
+  expect(did).toEqual([]);
+  layer.end();
+  await Bun.sleep(0);
+  expect(did).toEqual(["placed"]);
+  const leaving = onScreen();
+  const closing = growing(leaving);
+  place(leaving, closing.a);
+  (leaving as { isConnected: boolean }).isConnected = false;
+  closing.end();
+  await Bun.sleep(0);
+  expect(did).toEqual(["placed", "gone"]);
+  place(trigger, growing(trigger, Infinity).a, growing(onScreen()).a); // a spinner, and somebody else's movement
+  expect(did).toEqual(["placed", "gone", "placed"]);
+});
 
 const vp = { width: 390, height: 800 };
 const box = (left: number, width: number, top = 300, height = 40) => ({ left, right: left + width, top, bottom: top + height });
