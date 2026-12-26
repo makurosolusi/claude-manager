@@ -80,7 +80,7 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   const changed = useRef(onRemovedChange);
   changed.current = onRemovedChange;
   const [sync] = useState(() => {
-    const own = createSidebarSync({ onDoc: setDoc, onError: setSaveError, onRead, onRemovedChange: () => changed.current?.(), onSaved: (v) => { for (const c of copies) if (c !== own) c.adopt(v); } }, lastDoc);
+    const own = createSidebarSync({ onDoc: setDoc, onError: setSaveError, onErrorOver: (m) => setSaveError((said) => (said === m ? null : said)), onRead, onRemovedChange: () => changed.current?.(), onSaved: (v) => { for (const c of copies) if (c !== own) c.adopt(v); } }, lastDoc);
     return own;
   });
   useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
