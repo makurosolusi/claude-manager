@@ -5,7 +5,9 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { TimelineRow } from "../src/tasks/timeline.types.ts";
 import type { AskRow } from "../src/web/components/requests.screen.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
+import { readManagers } from "../src/web/lib/managers.list.shared.ts";
 import { setFocusPick } from "../src/web/lib/companion.focus.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 import type { RequestRow, RequestsPage as Page } from "../src/tasks/requests.types.ts";
@@ -121,6 +123,7 @@ describe("a row on the page", () => {
       return Response.json({});
     }) as typeof fetch;
     const label = requestStart(turn({ project: "-p" }), [chat()], roots)!.label;
+    const hash = location.hash;
     const onPage = async (check: (box: HTMLElement) => Promise<void>) => {
       const box = tinyBox();
       const root = createRoot(box);
@@ -136,6 +139,8 @@ describe("a row on the page", () => {
       } finally {
         root.unmount();
         await Bun.sleep(20);
+        // The answers are shared by the whole process: a read-only one would hide buttons in a later file.
+        resetStore();
         resetSession();
       }
     };
@@ -158,6 +163,8 @@ describe("a row on the page", () => {
         expect(box.textContent).not.toContain(label);
       });
     } finally {
+      await readManagers(async () => ({ managers: [], others: [], max: 5 })); // the last list read is remembered too
+      location.hash = hash;
       restore();
     }
   });
