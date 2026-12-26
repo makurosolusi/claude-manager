@@ -30,6 +30,8 @@ export interface NeedItem {
   expiresAt?: number;
   /** The task `taskId` is finished and waits for his check: Accept or Send back. */
   review?: true;
+  /** A task parked on him: its status. Absent otherwise, and from a host older than the page. */
+  status?: Task["status"];
   canSnooze: boolean;
   /** What he asked about it, oldest first, the last few. Absent when nothing, and from a host older than the page. */
   asks?: NeedAsk[];

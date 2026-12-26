@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
+import { seeStepList } from "@/lib/requests.act.ts";
 import { patchRequests, requestsState } from "@/lib/requests.store.ts";
 import { askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
 import { words } from "../../lang/lang.ts";
@@ -73,6 +74,7 @@ interface Props {
 
 export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
   const t = REQUEST_WORDS();
+  seeStepList(ctx.project);
   const [said, setSaid] = useState<Readonly<Record<string, Said>>>({});
   const [renaming, setRenaming] = useState(false);
   const seen = useRef(new Map<string, RequestRow>());

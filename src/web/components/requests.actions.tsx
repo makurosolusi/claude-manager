@@ -4,10 +4,11 @@ import type { RequestRow } from "../../tasks/requests.types.ts";
 import { isOpen } from "../../tasks/tasks.types.ts";
 import { AskButton, CardActions, TAP, TAP_ROW, type CardMenuItem } from "@/components/card.actions.tsx";
 import { inputClass } from "@/components/requests.input.ts";
+import { SendBackForm } from "@/components/tasks.sendback.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
-import { atNine, atNineOn, decide, doFirst, type Act, type Outcome } from "@/lib/requests.act.ts";
+import { atNine, atNineOn, decide, doFirst, stepDone, stepNotYet, type Act, type Outcome } from "@/lib/requests.act.ts";
 import { mainAction } from "@/lib/requests.smart.ts";
 import { dateText, REQUEST_WORDS } from "@/lib/requests.words.ts";
 
@@ -44,8 +45,8 @@ export function report(out: Outcome, said: string, tell: Run["tell"]): void {
   const t = REQUEST_WORDS();
   if (!out.ok) return tell({ tone: "danger", text: out.changed ? t.changed : t.actFailed });
   const finishing = out.finishing > 0 ? ` ${t.said.finishing(out.finishing)}` : "";
-  const { undo } = out;
-  tell({ tone: "success", text: `${said}${finishing}`, undo: undo && (() => void undo().then((back) => report(back && back.ok ? { ...back, finishing: 0 } : back, t.said.undone, (n) => tell({ ...n, undo: undefined })))) });
+  const { undo, lost } = out;
+  tell({ tone: lost ? "danger" : "success", text: lost ?? `${said}${finishing}`, undo: undo && (() => void undo().then((back) => report(back && back.ok ? { ...back, finishing: 0 } : back, t.said.undone, (n) => tell({ ...n, undo: undefined })))) });
 }
 
 /** One decision, from the click to the line that reports it. `why`: what he says is not right yet. */
@@ -53,6 +54,14 @@ export async function runAct({ project, row, tell }: Run, act: Act, until?: numb
   const out = await (act === "first" ? doFirst(project, row) : decide(project, row, act, until, why));
   const t = REQUEST_WORDS();
   report(out, act === "later" ? t.said.later(dateText(until!)) : t.said[act], tell);
+  return out;
+}
+
+/** "It's done", or "Not yet" with his words if any (`note`), on the step the request waits on. */
+export async function runStep({ project, row, tell }: Run, note?: string): Promise<Outcome> {
+  const out = await (note === undefined ? stepDone(project, row) : stepNotYet(project, row, note));
+  const t = REQUEST_WORDS().step;
+  report(out, note === undefined ? t.saidDone : t.saidNot, tell);
   return out;
 }
 
@@ -111,11 +120,16 @@ export type NobodyAct = { label: string; href: string } | { label: string; click
 export function RequestActions({ name, now, start, onReopen, ...run }: Run & { name: string; now: number; start?: NobodyAct; onReopen: () => void }) {
   const t = REQUEST_WORDS();
   const [dating, setDating] = useState(false);
+  /** The words of an open "Not yet" box; Esc keeps them in `kept`. */
+  const [notYet, setNotYet] = useState<string | null>(null);
+  const [kept, setKept] = useState("");
   const { row, onAsk } = run;
   const go = (act: Act, until?: number) => void runAct(run, act, until);
   const point = () => { pickTask(row.id!, row.title); onAsk!(); };
   const kind = mainAction(row, now);
-  const main = kind === "answer" ? (onAsk ? { label: t.answer, click: point } : null)
+  const step = row.step && kind === "answer" ? REQUEST_WORDS().step : null;
+  const main = step ? { label: step.done, click: () => void runStep(run) }
+    : kind === "answer" ? (onAsk ? { label: t.answer, click: point } : null)
     : kind ? { label: t.act[kind], click: () => go(kind) }
     : null;
   const valid = validActs(row);
@@ -132,6 +146,12 @@ export function RequestActions({ name, now, start, onReopen, ...run }: Run & { n
     <Button type="button" size="xs" variant={variant} className={cn("shrink-0", TAP, className)} aria-label={t.actOn(label, name)} onClick={(e) => once(e, () => { keepFocus(e); click(); })}>{label}</Button>
   );
   if (dating) return <DateForm pick={(until) => { setDating(false); go("later", until); }} onBack={() => setDating(false)} />;
+  if (step && notYet !== null) {
+    return (
+      <SendBackForm size="xs" optional note={notYet} onNote={setNotYet} busy={false} onSend={(note) => { setNotYet(null); setKept(""); void runStep(run, note); }}
+        onEsc={(note) => { setKept(note); setNotYet(null); }} onCancel={() => { setKept(""); setNotYet(null); }} />
+    );
+  }
   return (
     <CardActions
       main={!main ? start && ("href" in start
@@ -139,6 +159,7 @@ export function RequestActions({ name, now, start, onReopen, ...run }: Run & { n
         : button(start.label, start.click, "outline")) : (
         <>
           {button(main.label, main.click, "outline")}
+          {step && button(step.not, () => setNotYet(kept), "ghost")}
           {/* "Not right yet" stands beside "Done" only where the row is wide enough for both. */}
           {kind === "accept" && button(t.act.reopen, onReopen,"ghost", "hidden @[20rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex")}
         </>
