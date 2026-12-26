@@ -94,6 +94,33 @@ test.each([[2, "@sm:grid-cols-2"], [3, "@xl:grid-cols-3"], [4, "@sm:grid-cols-2"
   expect(box.textContent).not.toContain("One · Recommended");
 });
 
+const classes = () => all("DIV").find((d) => d.getAttribute!("role") === "group")!.getAttribute!("class")!.split(" ");
+const frames = () => all("SPAN").map((s) => s.getAttribute!("class") ?? "").filter((c) => c.includes("aspect-"));
+
+test.each([[2, ["grid-cols-2", "@lg:grid-cols-3"]], [3, ["grid-cols-2", "@lg:grid-cols-3"]], [4, ["grid-cols-2", "@xl:grid-cols-4"]]])("%i phone screens: tall frames side by side, loading and loaded", async (count, columns) => {
+  const tall = line(count);
+  tall.options = tall.options.map((o, n) => ({ ...o, file: `/proofs/pick-tall-${n}.webp` }));
+  flushSync(() => root.render(<PickCard raw={JSON.stringify(tall)} />));
+  expect(all("IMG")).toHaveLength(0);
+  const loading = frames();
+  await refreshNeeds();
+  await settle();
+  expect(all("IMG")).toHaveLength(count);
+  expect(frames()).toEqual(loading);
+  expect(loading).toHaveLength(count);
+  for (const frame of loading) expect(frame).toContain("aspect-[9/16]");
+  for (const c of columns) expect(classes()).toContain(c);
+  expect(classes()).not.toContain("grid-cols-1");
+});
+
+test("a set with one picture that is not a phone screen keeps the wide frames", async () => {
+  const mixed = line(2);
+  mixed.options = [{ label: "One", file: "/proofs/pick-tall-0.webp" }, mixed.options[1]!];
+  await draw(<PickCard raw={JSON.stringify(mixed)} />);
+  for (const frame of frames()) expect(frame).toContain("aspect-[4/3]");
+  expect(classes()).toContain("grid-cols-1");
+});
+
 test("enlarging does not pick, and is not nested in the pick button", async () => {
   await card();
   expect(all("BUTTON", button("A · One")).length).toBe(1);
@@ -106,7 +133,12 @@ test("one click picks, folds to the choice, and Change takes it back", async () 
   await card();
   await tap("B · Two");
   expect(posts).toEqual([{ path: "/api/needs/answer", body: { answers: [{ id: 7, answer: "Two" }] } }]);
-  expect(all("P").find((p) => p.getAttribute!("role") === "status")!.textContent).toBe("You chose B · Two");
+  const chose = all("P").find((p) => p.getAttribute!("role") === "status")!;
+  expect(chose.textContent).toBe("You chose B · Two");
+  // It takes the focus but is no control, so it draws no ring.
+  expect(chose.getAttribute!("tabindex")).toBe("-1");
+  expect(chose.getAttribute!("class")).toContain("outline-none");
+  expect(chose.getAttribute!("class")).not.toContain("focus-ring");
   expect(all("IMG")).toHaveLength(1);
   await tap("Show the pictures");
   expect(all("IMG")).toHaveLength(3);

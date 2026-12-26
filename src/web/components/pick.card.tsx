@@ -12,7 +12,7 @@ import { whyOf } from "@/lib/managers.client.ts";
 import { answerQuestions, refreshNeeds, undoAnswers, UNDO_ANSWER_MS, useNeeds } from "@/lib/needs.store.ts";
 import { COULDNT } from "@/lib/workspace.dock.read.ts";
 import { words } from "../../lang/lang.ts";
-import { parsePick, type PickLine, type PickOption } from "../../needs/pick.types.ts";
+import { isTall, parsePick, type PickLine, type PickOption } from "../../needs/pick.types.ts";
 import type { PickState } from "../../needs/needs.types.ts";
 
 /** Longest own answer the host takes. */
@@ -38,8 +38,10 @@ const same = (a: string | null | undefined, b: string) => a?.trim().toLowerCase(
 
 /** By the room of the card itself, which is narrow beside panels: one column on a phone. */
 const COLUMNS: Record<number, string> = { 2: "@sm:grid-cols-2", 3: "@sm:grid-cols-2 @xl:grid-cols-3", 4: "@sm:grid-cols-2" };
+/** Phone screens stand side by side, on a phone too; two keep to two of three columns, not the whole width. */
+const TALL_COLUMNS: Record<number, string> = { 2: "grid-cols-2 @lg:grid-cols-3", 3: "grid-cols-2 @lg:grid-cols-3", 4: "grid-cols-2 @xl:grid-cols-4" };
 /** One shape, loading or loaded, so nothing below jumps. */
-const FRAME = "flex aspect-[4/3] w-full items-center justify-center overflow-hidden rounded-md bg-foreground/[0.04]";
+const FRAME = "flex w-full items-center justify-center overflow-hidden rounded-md bg-foreground/[0.04]";
 
 /** By file: the picture, or null when it cannot be shown; absent while it loads. */
 type Loaded = Record<string, { url: string; blob: Blob } | null>;
@@ -79,16 +81,17 @@ interface GridProps {
 function Grid({ question, options, recommend, busy, onPick, chosen, loaded, broke }: GridProps & { chosen?: string | null; loaded: Loaded; broke: (file: string) => void }) {
   const [enlarged, setEnlarged] = useState<string | null>(null);
   const blobs = useMemo(() => options.flatMap((o, i) => { const p = loaded[o.file]; return p ? [{ key: o.file, blob: p.blob, label: `${letter(i)} · ${o.label}` }] : []; }), [loaded, options]);
+  const tall = options.every((o) => isTall(o.file));
   return (
     <>
-      <div role="group" aria-label={question} className={cn("grid grid-cols-1 items-start gap-2", COLUMNS[options.length])}>
+      <div role="group" aria-label={question} className={cn("grid grid-cols-1 items-start gap-2", (tall ? TALL_COLUMNS : COLUMNS)[options.length])}>
         {options.map((o, i) => {
           const p = loaded[o.file];
           const name = `${letter(i)} · ${o.label}`;
           const tile = cn("flex w-full min-w-0 flex-col gap-1 rounded-lg p-1 text-left", same(chosen, o.label) ? "bg-foreground/10" : "bg-foreground/[0.04]");
           const body = (
             <>
-              <span className={FRAME}>
+              <span className={cn(FRAME, tall ? "aspect-[9/16]" : "aspect-[4/3]")}>
                 {p ? <img src={p.url} alt={onPick ? "" : name} onError={() => broke(o.file)} className="max-h-full max-w-full object-contain" />
                   : <span className="flex flex-col items-center gap-1 px-2 text-center text-xs text-muted-foreground">{p === null && <ImageOff aria-hidden className="size-5" />}{p === null ? SAY().missing : SAY().loading}</span>}
               </span>
@@ -180,7 +183,8 @@ function Card({ pick }: { pick: PickLine }) {
       {settled && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           {chosen && <span className="flex h-10 w-14 shrink-0 items-center justify-center overflow-hidden rounded-md bg-foreground/[0.04]">{thumb ? <img src={thumb.url} alt="" className="max-h-full max-w-full object-contain" /> : thumb === null && <ImageOff aria-hidden className="size-4 text-muted-foreground" />}</span>}
-          <p ref={line} role="status" tabIndex={-1} title={chosen?.label} className="min-w-0 flex-1 rounded-sm text-sm [overflow-wrap:anywhere] focus-ring">
+          {/* Only a place for the focus after a pick, not a control: no ring. */}
+          <p ref={line} role="status" tabIndex={-1} title={chosen?.label} className="min-w-0 flex-1 text-sm outline-none [overflow-wrap:anywhere]">
             {state.state === "closed" ? SAY().closed : chosen ? SAY().chose(`${letter(at)} · ${chosen.label}`) : SAY().answered(state.answer ?? "")}
           </p>
           <Button type="button" size="sm" variant="ghost" className="max-sm:h-11" aria-expanded={open} onClick={() => setOpen((o) => !o)}>{open ? SAY().hide : SAY().show}</Button>
