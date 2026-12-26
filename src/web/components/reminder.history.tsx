@@ -71,7 +71,7 @@ export function ReminderHistoryList({ id, tick = 0 }: { id?: string; tick?: numb
   if (!items.length) return <p className="text-sm text-muted-foreground">{t.none}</p>;
   return (
     <div className="flex flex-col gap-3">
-      <ol className="flex flex-col divide-y">
+      <ol className="flex flex-col gap-1">
         {items.map((h, i) => <ReminderChangeItem key={`${h.at}-${h.id}-${i}`} h={h} />)}
       </ol>
       {error && <p role="alert" className="text-sm text-muted-foreground">{error}</p>}

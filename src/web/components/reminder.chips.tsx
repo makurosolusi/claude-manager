@@ -12,8 +12,8 @@ const SAY = words(
   { everywhere: "Shows in every project", global: "Global", fromChat: "from chat", ownerOnly: "Only you can change this. Managers can read it, but not complete, snooze, edit or delete it.", initial: "Y" },
   { everywhere: "Tampil di semua proyek", global: "Global", fromChat: "dari chat", ownerOnly: "Hanya Anda yang bisa mengubahnya. Manager bisa membacanya, tetapi tidak bisa menyelesaikan, menunda, mengedit, atau menghapus.", initial: "A" },
 );
-const CHIP ="inline-flex h-6 max-w-full min-w-0 items-center overflow-hidden gap-1 rounded-full border px-2 text-xs font-medium whitespace-nowrap";
-const PLAIN = "border-border text-muted-foreground";
+const CHIP ="inline-flex h-6 max-w-full min-w-0 items-center overflow-hidden gap-1 rounded-full px-2 text-xs font-medium whitespace-nowrap";
+const PLAIN = "bg-foreground/[0.04] text-muted-foreground";
 
 /** Due as a coloured chip (red overdue, amber today), with the exact time on hover or focus. */
 export function DueChip({ r, now }: { r: Pick<Reminder, "due" | "status">; now: number }) {

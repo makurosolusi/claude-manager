@@ -153,7 +153,7 @@ function FilterPopover({ filter, onFilter, facets, tags, authors, roots, by, onG
         <ListFilter aria-hidden />{t.filter}{active > 0 && <span className="tabular-nums">{active}</span>}
       </Button>
     )}>
-      <div onKeyDown={onKeyDown} className="flex w-80 max-w-full flex-col divide-y">
+      <div onKeyDown={onKeyDown} className="flex w-80 max-w-full flex-col gap-1">
         <Block title={t.project}>
           <Select label={t.project}value={value} onChange={(e) => { const v = e.target.value; onFilter({ scope: v === ALL ? { kind: "all" } : v === GLOBAL ? { kind: "global" } : { kind: "project", id: v } }); }}>
             <option value={ALL}>{t.allProjects}</option>

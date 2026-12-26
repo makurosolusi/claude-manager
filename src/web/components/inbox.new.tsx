@@ -83,7 +83,7 @@ export function Choices({ groups, unavailable, conversations, onPerson, onOpen, 
       {groups.map((g) => (
         <section key={g.label} aria-label={say.groups[g.label]}>
           <h3 className={HEADING}>{say.groups[g.label]}</h3>
-          <ul className="divide-y">
+          <ul className="flex flex-col gap-1">
             {g.targets.map((t) => {
               const { person } = t;
               const open = person ? undefined : newestWith(conversations, t);
@@ -107,7 +107,7 @@ export function Choices({ groups, unavailable, conversations, onPerson, onOpen, 
       {unavailable.length > 0 && (
         <section aria-label={say.cannot}>
           <h3 className={HEADING}>{say.cannot}</h3>
-          <ul className="divide-y">
+          <ul className="flex flex-col gap-1">
             {unavailable.map((u) => (
               <li key={u.name} data-companion-row="" className="flex min-h-11 items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]"><span className="font-medium text-foreground">{u.name}</span> · {u.why}</span>

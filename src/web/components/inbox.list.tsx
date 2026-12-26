@@ -117,9 +117,9 @@ export function InboxRows({ items, show, current }: { items: readonly Conversati
   const need = sorted.filter(needsYou);
   const rest = sorted.filter((c) => !needsYou(c));
   const list = (label: string, rows: Conversation[]) => (
-    <ul aria-label={label} className="divide-y border-t">{rows.map((c) => <Row key={c.id} c={c} current={isOpen(c, current)} show={show} />)}</ul>
+    <ul aria-label={label} className="flex flex-col gap-1">{rows.map((c) => <Row key={c.id} c={c} current={isOpen(c, current)} show={show} />)}</ul>
   );
-  const heading = (text: string) => <h2 className="border-t bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{text}</h2>;
+  const heading = (text: string) => <h2 className="bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{text}</h2>;
   const t = LIST_SAY();
   if (!need.length) return list(t.conversations, rest);
   return <>{heading(t.needs)}{list(t.needs, need)}{rest.length > 0 && <>{heading(t.recent)}{list(t.recent, rest)}</>}</>;
@@ -131,9 +131,9 @@ export interface MessageHit { id: string; threadId: string; device: string; titl
 export function MessageHits({ hits, show, query = "" }: { hits: readonly MessageHit[]; show: InboxFilter; query?: string }) {
   return (
     <>
-      <h2 className="border-t bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{LIST_SAY().inMessages}</h2>
+      <h2 className="bg-muted/40 px-3 py-1 text-xs font-semibold text-muted-foreground uppercase">{LIST_SAY().inMessages}</h2>
       {hits.length === 0 ? <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{LIST_SAY().noHit}</p> : (
-        <ul aria-label={LIST_SAY().found} className="divide-y border-t">
+        <ul aria-label={LIST_SAY().found} className="flex flex-col gap-1">
           {hits.map((h) => (
             <li key={`${h.device}:${h.id}`}>
               <a href={listHref(show, `t:${h.threadId}`)} data-inbox-row data-companion-row="" className="focus-ring-inset flex min-h-11 min-w-0 flex-col justify-center px-3 py-2 hover:bg-accent/50">
@@ -181,7 +181,7 @@ export function InboxList({ items, show, current, feedbackNew, searchRef }: Prop
       <InboxChips items={items} show={show} feedbackNew={feedbackNew} />
       <div className="min-h-0 flex-1 overflow-y-auto max-md:pb-20">
         {rows.length > 0 ? <InboxRows items={rows} show={show} current={current} />
-          : <p role="status" className="border-t px-3 py-4 text-sm text-muted-foreground">{query.trim() ? LIST_SAY().noName : show === "needs" ? LIST_SAY().nothingNeeds : items.length ? LIST_SAY().nothingHere : LIST_SAY().noConversations}</p>}
+          : <p role="status" className="px-3 py-4 text-sm text-muted-foreground">{query.trim() ? LIST_SAY().noName : show === "needs" ? LIST_SAY().nothingNeeds : items.length ? LIST_SAY().nothingHere : LIST_SAY().noConversations}</p>}
         {error && <p role="alert" className="px-3 py-2 text-sm text-tone-danger-fg">{error}</p>}
         {hits && <MessageHits hits={hits} show={show} query={query} />}
       </div>

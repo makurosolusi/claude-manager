@@ -214,7 +214,7 @@ export function ThreadHeader(p: ThreadHeaderProps) {
     <header className="flex items-center gap-2 border-b bg-background px-2 py-1.5">
       {p.onBack && <Button type="button" variant="ghost" size="icon" className="size-11 shrink-0 md:hidden" aria-label={THREAD_SAY().back} onClick={p.onBack}><ArrowLeft aria-hidden /></Button>}
       {animalOf(animal) ? <ManagerAvatar animal={animal} call={name} size={36} />
-        : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>}
+        : <span aria-hidden className="flex size-9 shrink-0 items-center justify-center rounded-full bg-muted text-sm font-semibold text-muted-foreground">{name.charAt(0).toUpperCase()}</span>}
       <div className="min-w-0 flex-1">
         <h2 className="truncate text-sm font-semibold" title={title}>{title}</h2>
         {contact && <p className="text-xs text-muted-foreground">{contact.blocked ? THREAD_SAY().blocked : presenceText(contact, p.now)}</p>}

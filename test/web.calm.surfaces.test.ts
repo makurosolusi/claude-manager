@@ -50,20 +50,18 @@ claude.md.tab.tsx claude.memory.tsx claude.plugins.tsx claude.setting.chips.tsx 
 column.menu.tsx command.palette.body.tsx command.palette.tsx companion.layer.tsx companion.menu.tsx conversation.button.tsx devices.dialog.tsx devices.pair.tsx
 division.look.tsx
 drive.layer.tsx drive.pointer.tsx feedback.inbox.tsx files.info.panel.tsx
-files.toolbar.tsx gantt.frame.tsx gantt.history.tsx handoff.menu.tsx inbox.feedback.tsx inbox.list.tsx inbox.new.tsx inbox.people.tsx inbox.request.tsx
-inbox.thread.tsx install.app.tsx job.empty.tsx job.form.advanced.tsx job.form.limits.tsx job.form.tsx job.form.when.tsx journey.timeline.days.tsx journey.timeline.view.tsx
+files.toolbar.tsx gantt.frame.tsx gantt.history.tsx handoff.menu.tsx install.app.tsx journey.timeline.days.tsx journey.timeline.view.tsx
 manager.avatar.tsx
 manager.exists.dialog.tsx manager.session.division.tsx manager.session.health.tsx manager.session.states.tsx manager.session.worker.list.tsx
 manager.session.workers.tsx manager.timeline.tsx managers.failure.tsx managers.list.tsx managers.others.tsx managers.profile.tsx managers.sections.tsx
 managers.states.tsx managers.unified.cells.tsx managers.view.tsx market.actions.tsx market.add.dialog.tsx market.browse.tsx market.card.tsx market.code.consent.tsx market.detail.tsx
 market.hire.dialog.tsx market.installed.tab.tsx market.markets.tab.tsx market.pack.detail.tsx market.pack.plan.tsx market.packs.tab.tsx market.publish.review.tsx market.welcome.tsx
 memory.detail.tsx memory.note.tsx memory.sections.tsx memory.worktrees.tsx
-nodes.thread.principal.tsx nodes.thread.tsx notes.conflict.tsx notes.decisions.tsx notes.editor.tsx notes.filter.tsx notes.history.tsx notes.items.tsx notes.list.tsx
-notes.notice.tsx notes.trash.tsx peers.chat.file.tsx peers.invite.list.tsx peers.invite.tsx
-people.list.tsx people.menu.tsx people.thread.tsx pointing.chip.tsx policy.authority.overlays.tsx policy.request.card.tsx policy.request.group.tsx policy.sleep.report.tsx
+nodes.thread.principal.tsx nodes.thread.tsx peers.chat.file.tsx peers.invite.list.tsx peers.invite.tsx
+people.menu.tsx pointing.chip.tsx policy.authority.overlays.tsx policy.request.card.tsx policy.request.group.tsx policy.sleep.report.tsx
 policy.sleep.status.tsx preset.cards.tsx preset.editor.tsx privacy.control.tsx
 protection.cells.tsx range.picker.tsx readonly.chip.tsx recording.panel.tsx
-recording.wave.tsx reminder.bars.tsx reminder.chips.tsx reminder.empty.tsx reminder.history.tsx reminder.quick.add.tsx reminders.float.list.tsx remote.add.wizard.tsx
+recording.wave.tsx remote.add.wizard.tsx
 remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.tsx remotes.empty.tsx requests.screen.tsx roles.view.switch.tsx screenshot.editor.tsx
 service.card.tsx session.archive.bar.tsx session.panels.tsx session.row.tsx session.side.panel.tsx session.side.sections.tsx session.tabs.tsx sessions.summary.strip.tsx
 settings.bind.open.tsx settings.feedback.tsx settings.generic.tsx settings.messages.tsx settings.models.tsx settings.sections.tsx shell.chip.tsx shell.ended.tsx shell.status.tsx

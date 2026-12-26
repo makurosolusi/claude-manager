@@ -165,7 +165,7 @@ function Form({ initial, editing, usedProjects, onDone, onClose, relay }: FormPr
   return (
     <>
       <form ref={formRef} noValidate onSubmit={(e) => void submit(e)} onKeyDown={onKey} className="flex min-h-0 flex-1 flex-col">
-        <div className="min-h-0 flex-1 divide-y overflow-y-auto overscroll-contain">
+        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto overscroll-contain">
           <WhatSection f={f} set={set} errors={errors} submitHint={editing ? t.hintSave : t.hintCreate} editing={!!editing} />
           {needsWho(f) && <WhoSection f={f} set={set} errors={errors} agents={agents} projects={projects} loading={agentsApi.loading || projectsApi.loading} />}
           <WhenSection n={needsWho(f) ? 3 : 2} f={f} set={set} errors={errors} tz={tz} now={now} />
