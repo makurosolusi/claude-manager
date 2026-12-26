@@ -27,8 +27,14 @@ describe("a message waiting for a free place", () => {
   });
   test("one sent from this tab is listed once", async () => {
     const r = await probe("own");
-    expect(r.waiting).toEqual([{ text: "hello", uuid: expect.any(String), before: 1 }]);
-    expect(r.sent).toEqual([{ text: "hello", uuid: r.waiting[0].uuid }]);
+    expect(r.waiting).toEqual([{ text: "hello", at: expect.any(Number), uuid: expect.any(String), before: 1 }]);
+    expect(r.sent).toEqual([{ text: "hello", at: r.waiting[0].at, uuid: r.waiting[0].uuid }]);
+  });
+  test("tried again, it keeps the time he first sent it", async () => {
+    const r = await probe("retry");
+    expect(r.failed).toEqual([{ text: "hello", at: expect.any(Number), error: "budget paused for today" }]);
+    expect(r.retried[0].at).toBe(r.failed[0].at);
+    expect(r.retried[0].error).toBeUndefined();
   });
   test("taken back: said so, and its words go into the box", async () => {
     const r = await probe("takeback");

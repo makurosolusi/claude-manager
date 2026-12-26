@@ -2,10 +2,12 @@
 import { render } from "./mini.react.ts";
 
 const sent: string[] = [];
+let refuse = process.argv[2] === "retry";
 globalThis.fetch = (async (url: string, init?: RequestInit) => {
   if (String(url).includes("/api/session")) return Response.json({ token: "t" });
   const path = String(url).split("/").at(-1)!;
   if (path === "messages") sent.push((JSON.parse(String(init?.body)) as { uuid: string }).uuid);
+  if (path === "messages" && refuse) return (refuse = false), Response.json({ error: "budget paused for today" }, { status: 409 });
   return Response.json(path === "messages" ? { accepted: true } : { takenBack: true });
 }) as unknown as typeof fetch;
 const { useWorkspaceSend } = await import("../../src/web/lib/workspace.send.ts");
@@ -28,6 +30,16 @@ if (scene === "own") {
   steps.waiting = list();
   draw({ status: "working" });
   steps.sent = list();
+} else if (scene === "retry") {
+  draw();
+  await out!.send("hello");
+  draw();
+  steps.failed = list();
+  await Bun.sleep(5); // a later clock, so a time taken again would show
+  out!.retry(out!.pending[0]!.key);
+  await Bun.sleep(20);
+  draw();
+  steps.retried = list();
 } else {
   draw({ status: "suspended", waitsBefore: 2, line: two });
   steps.waiting = list();

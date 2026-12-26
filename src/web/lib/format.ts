@@ -43,6 +43,11 @@ const DAY = 24 * HOUR;
 const JUST_NOW_MS = 45 * SEC;
 /** Up to this age a timestamp is shown in days ("3d ago"); older ones get a date. */
 const RELATIVE_DAYS_MAX = 7;
+/** The same limit as an age. */
+export const RELATIVE_MS = RELATIVE_DAYS_MAX * DAY;
+
+/** The clock time alone: "11:05 PM", in Indonesian "23:05". */
+export const fmtClock = (d: Date): string => DATES[currentLang()].time.format(d);
 
 /** Counts from this size up use the compact form. */
 const COMPACT_MIN = 1000;

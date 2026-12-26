@@ -3,6 +3,7 @@ import type { Card } from "../../board/board.types.ts";
 import { AnsweredLine } from "@/components/approval.parts.tsx";
 import { EvidenceLine, LookLine, ResultLine, RiskFold, VoicedText, type ReplyPart } from "@/components/answer.parts.tsx";
 import { PictureContext } from "@/components/chat.picture.mark.tsx";
+import { Stamp } from "@/components/stamp.tsx";
 import { ToolGroup } from "@/components/chat.tool.group.tsx";
 import type { WorkerGroup } from "@/components/manager.session.model.tsx";
 import { WorkCard } from "@/components/work.card.tsx";
@@ -40,6 +41,10 @@ export interface Answer {
   replyPart?: ReplyPart;
   /** What a picture mark in the text opens. */
   pictures: Pictures;
+  /** When this message came out: on its report and on the turn's first note. */
+  at?: string | null;
+  /** On the first message of a reply without a report: when the reply's newest words came out, said once. */
+  stamp?: string | null;
   thought?: { ms: number; text: string };
   /** The call that ended the work. */
   failedId?: string;
@@ -75,11 +80,11 @@ export function AnswerBody({ answer: a, crew, groups }: { answer: Answer; crew: 
         text = kept.map((s) => s.text).join("\n\n");
       }
     }
-    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} reply={a.replyPart} />;
+    return <VoicedText voice={a.voices?.[k]} text={text} parts={parts} hidePaths={crew.hidePaths} reply={a.replyPart} at={a.at} />;
   };
   return (
     <>
-      {opens && <SpeakerLine speaker={crew.speaker} bots={opens.bots} pool={crew.pool} mood={opens.mood} />}
+      {opens ? <SpeakerLine speaker={crew.speaker} bots={opens.bots} pool={crew.pool} mood={opens.mood} at={a.stamp} /> : <Stamp at={a.stamp} />}
       {opens?.result && <ResultLine text={opens.result} />}
       {opens?.plan && <PlanCard items={opens.plan} speaker={crew.speaker} working={opens.working} pool={crew.pool} />}
       {a.thought && <ThoughtRow {...a.thought} />}

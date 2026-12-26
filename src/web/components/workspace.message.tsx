@@ -7,6 +7,7 @@ import { picturesOf } from "@/lib/picture.trail.ts";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Markdown } from "@/components/claude.md.preview.tsx";
 import { PathsProvider } from "@/components/chat.path.tsx";
+import { Stamp } from "@/components/stamp.tsx";
 import { StreamCaret } from "@/components/manager.chat.text.tsx";
 import { plainMarkers } from "../../voice/voice.plain.ts";
 import { useLang } from "@/lib/lang.use.ts";
@@ -32,11 +33,12 @@ export const Prose = memo(({ text, caret = false, quiet = false }: { text: strin
   );
 });
 
-/** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open; `owner` is the message uuid once it is stored. */
-export const UserBubble = ({ children, images, owner }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string }) => (
+/** What the owner said: a right-aligned bubble, with the images attached to it above, which its marks open, and its time below; `owner` is the message uuid once it is stored. */
+export const UserBubble = ({ children, images, owner, at }: { children: ReactNode; images?: readonly AttachmentRef[]; owner?: string; at?: string | null }) => (
   <div className="flex w-full min-w-0 flex-col items-end gap-2">
     {images && images.length > 0 && <div className="max-w-[85%]"><ImageGrid images={images} align="end" owner={owner} numbered /></div>}
     <div className="max-w-[85%] rounded-[10px] bg-secondary px-3.5 py-2 text-[15px] leading-6 break-words whitespace-pre-wrap text-secondary-foreground"><PictureContext.Provider value={picturesOf(images, owner)}>{children}</PictureContext.Provider></div>
+    <Stamp at={at} className="-mt-1" />
   </div>
 );
 
