@@ -1,5 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
+import type { RequestCard } from "../src/board/request.card.types.ts";
+import * as cardModule from "../src/web/components/request.card.tsx";
+import * as workCardModule from "../src/web/components/work.card.tsx";
 import type { ChangeEntry } from "../src/host/shadow.types.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import type { DivisionView, PoolAgent } from "../src/server/divisions.types.ts";
@@ -368,5 +371,54 @@ describe("the real model", () => {
     expect(row("gpt-5.5", "opus")).toContain("Requested");
     expect(row("deepseek-v4", "sonnet[1m]")).toContain("Requested");
     expect(row("claude-sonnet-4-5", "opus")).toContain("Requested");
+  });
+});
+
+describe("the live card of a request (live-card.md, part C)", () => {
+  const card = (over: object = {}) => ({ anchor: "u1", runs: [], running: 0, row: { key: "T:7", id: 7, title: "Fix the form", label: null, state: "done", unverified: false, ...over } }) as unknown as RequestCard;
+  const fates = ["u1", "u2"].map((uuid) => ({ uuid, state: "done", at: 1, task: 7 })) as never;
+  const turn = (n: number) => [
+    { type: "user", uuid: `u${n}`, text: `Ask ${n}` },
+    { type: "message", msgId: `m${n}`, text: `Reply ${n}`, toolUses: [] },
+    { type: "turn_end", userMessageUuid: `u${n}`, isError: false, costUsd: 1, durationMs: 1_000, models: null },
+  ];
+  const viewOf = (...turns: number[]) => turns.flatMap(turn).reduce((v, ev) => reduceView(v, ev as never), emptyView());
+  const closing = (debt: string[] = []) => ({ at: Date.now(), state: "done", done: ["x"], debt, next: [], open: 0 }) as never;
+
+  function draw(props: { cards?: RequestCard[] }, view = viewOf(1, 2), end = closing()) {
+    const spies = [
+      spyOn(cardModule, "RequestCardView").mockImplementation(({ card }) => <section>CARD {card.row.title}</section>),
+      spyOn(cardModule, "AddedTo").mockImplementation(({ name }) => <p>ADDED {name}</p>),
+      spyOn(workCardModule, "WorkCard").mockImplementation(() => <i>CLOSING</i>),
+    ];
+    try {
+      return renderToStaticMarkup(
+        <ChatThread view={view} earlier={earlier} onLoadEarlier={noop} hasTranscript pending={[]} onDismissPending={noop} running={false}
+          crew={{ speaker: max, roster: [], pool: [], entries: [], onAsk: noop, onOpenWorker: noop, card: end }} sys={{ approvals: [], deviceNames: {}, readOnly: false }} onRetry={noop} onRefill={noop} fates={fates} {...props} />,
+      );
+    } finally { for (const s of spies) s.mockRestore(); }
+  }
+
+  test("the message that started a request holds the card, a later one says it was added", () => {
+    const html = draw({ cards: [card()] });
+    expect(html.match(/CARD Fix the form/g)).toHaveLength(1);
+    expect(html.match(/ADDED /g)).toHaveLength(1);
+    expect(html.indexOf("CARD ")).toBeLessThan(html.indexOf("ADDED "));
+    expect(html).not.toContain("data-fate");
+  });
+
+  test("without cards the chat is as before: the fate lines and the closing card", () => {
+    const html = draw({});
+    expect(html).toBe(draw({ cards: [] }));
+    expect(html.match(/data-fate/g)).toHaveLength(2);
+    expect(html).toContain("CLOSING");
+    expect(html).not.toContain("CARD ");
+  });
+
+  test("the closing card goes only when it would repeat the request's card", () => {
+    const view = viewOf(1);
+    expect(draw({ cards: [card()] }, view)).not.toContain("CLOSING");
+    expect(draw({ cards: [card({ unverified: true })] }, view)).toContain("CLOSING");
+    expect(draw({ cards: [card()] }, view, closing(["Which colour?"]))).toContain("CLOSING");
   });
 });

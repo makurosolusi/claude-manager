@@ -17,6 +17,12 @@ import { shellListDelay, useShells } from "../src/web/lib/shells.client.ts";
 import { closeManagersSocket, useManagersSocket } from "../src/web/lib/use.managers.ts";
 import { useRecents } from "../src/web/lib/workspace.use.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
+import type { Board } from "../src/board/board.types.ts";
+import type { RequestCard } from "../src/board/request.card.types.ts";
+import * as cardModule from "../src/web/components/request.card.tsx";
+import * as requestWindow from "../src/web/components/requests.window.tsx";
+import { resetStore } from "../src/web/lib/api.store.ts";
+import { useRequestCards } from "../src/web/lib/request.cards.use.ts";
 
 let restore = () => {};
 beforeAll(() => { restore = installTinyDom(); });
@@ -155,6 +161,59 @@ test("`alike`: the same things in a new list, map or object; a function or anoth
   expect(alike(() => {}, () => {})).toBe(false);
   expect(alike(new Date(1), new Date(1))).toBe(false);
   expect(alike([[[[[1]]]]], [[[[[1]]]]])).toBe(false); // too deep to look: counts as changed, never as the same
+});
+
+describe("his message with a request card", () => {
+  afterEach(resetStore);
+  const card = (id: number, anchor: string, title: string) => ({
+    anchor, runs: [], running: 0,
+    row: { key: `T:${id}`, id, title, label: null, state: "working", unverified: false, last: { at: 1, kind: "x", more: { deep: [1] } } },
+  }) as unknown as RequestCard;
+  const view = [exchange(1), exchange(2)].flat().reduce(step, emptyView());
+  const boardOf = (...cards: RequestCard[]) => ({ managerId: "m", cards: structuredClone(cards) }) as unknown as Board;
+  function Cards({ board, onGo }: { board: Board; onGo?: (go: (c: RequestCard) => void) => void }) {
+    const requests = useRequestCards("m", { board, error: null }, { project: "/p", hidePaths: false, readOnly: false });
+    onGo?.(requests.go);
+    return <>{thread(view, false, { cards: requests.cards, onGo: requests.go })}{requests.sheet}</>;
+  }
+  const one = card(1, "u1", "One");
+  const two = card(2, "u2", "Two");
+
+  test("a board read that changes nothing draws no card again; a changed card draws only its own", () => {
+    const show = place();
+    const drawn = spyOn(cardModule, "RequestCardView").mockImplementation(({ card }) => <p>{card.row.title}</p>);
+    try {
+      show(<Cards board={boardOf(one, two)} />);
+      drawn.mockClear();
+      for (let i = 0; i < 3; i++) show(<Cards board={boardOf(one, two)} />);
+      expect(drawn).not.toHaveBeenCalled();
+      show(<Cards board={boardOf(one, card(2, "u2", "Two, renamed"))} />);
+      expect([...new Set(drawn.mock.calls.map(([p]) => p.card.row.title))]).toEqual(["Two, renamed"]);
+    } finally { drawn.mockRestore(); }
+  });
+
+  test("the card's link lights the request on the page, and opens its window when the page shows none", async () => {
+    let go = (_: RequestCard) => {};
+    const ringed: string[] = [];
+    const line = {
+      dataset: {}, parentElement: null, tabIndex: 0, closest: () => null, getClientRects: () => [{}], dispatchEvent: () => true,
+      hasAttribute: () => true, focus: () => {}, scrollIntoView: () => {}, classList: { add: (c: string) => void ringed.push(c), remove: () => {} },
+    };
+    const all = spyOn(document, "querySelectorAll").mockImplementation(((s: string) => (s === '[data-row="T:1"]' ? [line] : [])) as never);
+    const first = spyOn(document, "querySelector").mockImplementation(((s: string) => (s === '[data-spot="request:T:1"]' ? line : null)) as never);
+    const opened = spyOn(requestWindow, "RequestWindow").mockImplementation(() => <i />);
+    try {
+      place()(<Cards board={boardOf(one)} onGo={(g) => { go = g; }} />);
+      go(one);
+      await Bun.sleep(10);
+      expect(ringed.length).toBe(1);
+      expect(opened).not.toHaveBeenCalled();
+      all.mockImplementation((() => []) as never);
+      flushSync(() => go(one));
+      await Bun.sleep(30);
+      expect(opened.mock.calls.at(-1)?.[0].opened?.key).toBe("T:1");
+    } finally { all.mockRestore(); first.mockRestore(); opened.mockRestore(); }
+  });
 });
 
 describe("pieces of a streamed answer", () => {

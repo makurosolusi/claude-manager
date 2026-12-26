@@ -10,6 +10,10 @@ import { useLang } from "@/lib/lang.use.ts";
 import type { AttachmentRef } from "../../attachments/attachments.types.ts";
 import type { Card } from "../../board/board.types.ts";
 import type { MessageFate } from "../../board/journey.types.ts";
+import type { RequestCard } from "../../board/request.card.types.ts";
+import { AddedTo, RequestCardView } from "@/components/request.card.tsx";
+import { requestCostText } from "@/lib/message.fate.ts";
+import { rowName } from "@/lib/workspace.journey.ts";
 import { NewLine } from "@/components/workspace.answer.scroll.tsx";
 import { FateLine } from "@/components/workspace.fate.tsx";
 import { answerLine, answersTo, sentLine } from "@/components/workspace.answers.line.tsx";
@@ -52,7 +56,7 @@ import { quietRuns } from "@/lib/chat.system.ts";
 import { BLOCKED_PREFIX, blockedReason, messagesById, type ChatState } from "@/lib/managers.model.ts";
 import { CLAUDE_SPEAKER, speakerName, type Speaker } from "@/lib/workspace.persona.ts";
 import { planOf } from "@/lib/workspace.plan.ts";
-import { delegationOf, earlierCalls, workingNow } from "@/lib/workspace.team.ts";
+import { delegationOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team.ts";
 import { botNamesOf, callsOf, outcomeOf, recapOf, repliesOf, spanOf, summaryOf, toolTally, totalsOf, workersOf, type Mood, type Reply } from "@/lib/workspace.turn.ts";
 
 /** The last rows are always laid out: one that takes the place of a sent message or streamed text would start at the hint's height, and
@@ -149,6 +153,14 @@ interface Props {
   sys?: SysCtx;
   /** What became of his messages that are a request (the board's). */
   fates?: readonly MessageFate[];
+  /** The live cards of his requests (the board's); each stands under the message that started it. */
+  cards?: readonly RequestCard[];
+  /** When the cards were last read, while they may be out of date. */
+  unreadSince?: number;
+  /** A card's link to where the request can be answered. */
+  onGo?: (card: RequestCard) => void;
+  /** Brings up the message a card stands under. */
+  onShowCard?: (uuid: string) => void;
   /** The message "New" stands before; none when all is read. */
   newAt?: string | null;
   /** The owner's requests (the board's), to say which one each note is about. */
@@ -163,7 +175,7 @@ interface Props {
 
 /** The conversation: owner bubbles on the right (mentions as file chips); each reply opens with who answered and who it went to,
  *  the plan, then text, tool steps and hand-off cards in stream order, and ends with the team recap and a footer. */
-export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], newAt, topics, only, restarts = [], chatId }: Props) {
+export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pending, onDismissPending, onRetryPending, onEditPending, onTakeBack, after, running, footer, onRetry, onRefill, answered = [], crew = { speaker: CLAUDE_SPEAKER }, connection, sys, fates = [], cards = [], unreadSince, onGo, onShowCard, newAt, topics, only, restarts = [], chatId }: Props) {
   const { chat } = view;
   const thoughts = useThoughts(chat.streaming);
   // While an answer streams only `chat.streaming` changes: what is read from the messages is kept, and so are the rows drawn from it.
@@ -185,6 +197,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   now.current = crew;
   const askLatest = useCallback((text: string) => now.current.onAsk?.(text), []);
   const openLatest = useCallback((task: string) => now.current.onOpenWorker?.(task), []);
+  const links = useRef({ onGo, onShowCard });
+  links.current = { onGo, onShowCard };
+  const goLatest = useCallback((card: RequestCard) => links.current.onGo?.(card), []);
+  const showLatest = useCallback((uuid: string) => links.current.onShowCard?.(uuid), []);
   const onAsk = crew.onAsk && askLatest;
   const ctx = { ...crew, onAsk, onOpenWorker: crew.onOpenWorker && openLatest, notes: notes.byCard, manager: speakerName(crew.speaker) };
   /** A machine-written user turn: a peer's collapsed line, its loose event line, or nothing. */
@@ -288,11 +304,27 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
   /** The word under a message of his; `answering` is the one the running turn is for. */
   const answering = running ? chat.messages.findLast((m) => m.role === "user" && (m.own || (!isInjected(m.text) && !isHostNote(m))))?.id : undefined;
   const fateAt = new Map(fates.toReversed().map((f) => [f.uuid, f] as const));
-  const fate = (id: string) => <FateLine fate={fateAt.get(id)} answering={id === answering} />;
+  const cardAt = new Map(cards.map((c) => [c.anchor, c] as const));
+  const cardOf = new Map(cards.map((c) => [c.row.id, c] as const));
+  const costOf = (task: number | null) => { const cost = fates.find((f) => f.task === task && f.cost)?.cost; return cost && requestCostText(cost); };
+  /** The card a later message of his belongs to. */
+  const addedTo = (id: string) => { const task = fateAt.get(id)?.task; return !cardAt.has(id) && task !== undefined ? cardOf.get(task) : undefined; };
+  const fate = (id: string) => {
+    const card = cardAt.get(id);
+    if (card) return <RequestCardView card={card} unreadSince={unreadSince} cost={costOf(card.row.id)} hidePaths={crew.hidePaths} now={Date.now()} onGo={onGo && (() => goLatest(card))} />;
+    const on = addedTo(id);
+    if (on) return <AddedTo name={taskText(rowName(on.row.title, on.row.label ?? undefined), crew.hidePaths)} onShow={() => showLatest(on.anchor)} />;
+    return <FateLine fate={fateAt.get(id)} answering={id === answering} />;
+  };
   /** What a hand-off card is drawn from, besides its call. */
   const handoffs = [ctx.notes, ctx.manager, view.workerViews, view.workers, crew.workers, crew.groups, crew.entries, crew.spend, crew.logFor, crew.pool, crew.hidePaths, crew.onOpenFile, crew.onOpenChanges, ctx.onOpenWorker];
   /** What his own message is drawn from, besides itself. */
-  const hisOf = (id: string) => [sentImages.get(id), sentKeys.get(id), fateAt.get(id), id === answering, repliedAbout.get(id)?.name, repliedAbout.get(id)?.hue, crew.onOpenFile, crew.known];
+  const hisOf = (id: string) => {
+    const card = cardAt.get(id);
+    const on = addedTo(id);
+    return [sentImages.get(id), sentKeys.get(id), fateAt.get(id), id === answering, repliedAbout.get(id)?.name, repliedAbout.get(id)?.hue, crew.onOpenFile, crew.known,
+      card, card && [unreadSince, costOf(card.row.id), !!onGo], on && [on.anchor, on.row.title, on.row.label], (card || on) && crew.hidePaths];
+  };
   const sysParts = [sys?.approvals, sys?.deviceNames, sys?.readOnly, sys?.nameOf, view.workerViews, topics, crew.hidePaths, ctx.onOpenWorker];
   const sysCtx: SysCtx = { ...sys, workers: view.workerViews, topics, hidePaths: crew.hidePaths, onOpenWorker: ctx.onOpenWorker };
   // A turn that has not said anything yet still gets its speaker line, so the owner sees who picked it up. In a new chat it
@@ -371,7 +403,10 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         // Nothing to show (yet): no empty row with a gap of its own.
         if (m.role === "assistant" && !first && !end && !m.text.trim() && !m.toolIds.length && !m.error && !thoughts[m.id] && !answeredAt.has(m.id) && m.id !== newAt) return null;
         const isLast = reply !== undefined && reply === lastReply && !running;
-        const card = isLast ? crew.card : null;
+        const closing = isLast ? crew.card : null;
+        // The request's own card already says it, unless something is unchecked or waits on him.
+        const request = reply?.user ? cardAt.get(reply.user) : undefined;
+        const card = request && !request.row.unverified && !closing?.debt.length ? null : closing;
         const changed = end?.user ? replyEntry(crew.entries ?? [], end.user) : undefined;
         const risk = end ? riskLine(calls, answered) : null;
         const own = m.role === "user" && !isHostNote(m);
@@ -387,14 +422,14 @@ export function ChatThread({ view, earlier, onLoadEarlier, hasTranscript, pendin
         const to = m.role === "assistant" ? answersTo(m, fates) : [];
         const from = [
           m, at, stamp, to.map((x) => `${x.uuid} ${hisText(x.uuid)}`).join(), voices.get(m.id), about.get(m.id)?.key, only, m.id === newAt, m.role === "user" ? hisOf(m.id) : null, own ? null : sysParts, cutBy, blocked, reply?.ids.map((id) => byId.get(id)), first, end !== undefined, end === lastReply, isLast,
-          calls, tools, liveRuns.extra.get(m.id), live, failedId, card, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
+          calls, tools, liveRuns.extra.get(m.id), live, failedId, card, closing, moodOf(reply), foot, turnWorkers, turnWorkers.length > 0 && crew.entries, changed, end && footer, model, again && [again, onRetry, onRefill], !!onRefill,
           thoughts[m.id], pictures.at.get(m.id), answeredAt.get(m.id), plan && [...working], tools.some((t) => delegationOf(t)) && handoffs,
           risk, crew.speaker, crew.pool, crew.roster, crew.hidePaths, ctx.onOpenWorker, onAsk, turnWorkers.length > 0 && crew.checked,
         ];
         return keep(m.id, from, () => {
         const recap = end ? recapOf(turnWorkers, crew.entries ?? [], crew.pool) : [];
         const text = end ? replyText(end.ids) : "";
-        const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(card, moodOf(reply)) : null;
+        const result = first && isLast && replyText(reply.ids).length >= LONG_ANSWER ? resultLine(closing, moodOf(reply)) : null;
         // Deleted files are said once: by the risk line when it knows them.
         const look = end ? lookReason(calls, risk?.deletes ? undefined : changed) : null;
         const proof = end && !failedId && !look && moodOf(reply) !== "stopped" ? evidenceOf(text, calls, turnWorkers, crew.checked) : [];

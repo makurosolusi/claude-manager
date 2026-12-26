@@ -176,3 +176,9 @@ test("a broken copy is dropped, and one bad entry costs only itself", () => {
   expect(ruleOf("/api/roles")).toBe("keep");
   warn.mockRestore();
 });
+
+test("a request's card held over a reload names no run and nothing as working", () => {
+  hold("card:request.cards?k=m1", [{ anchor: "u1", runs: [{ who: "Coder", step: "Build", since: 1 }], running: 1, row: { key: "T:1", state: "working", title: "Form" } }]);
+  const back = reload()["cm:card:request.cards?k=m1"];
+  expect(back).toEqual([{ anchor: "u1", runs: [], running: 0, row: { key: "T:1", state: "next", title: "Form" } }]);
+});

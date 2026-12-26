@@ -2,6 +2,7 @@
 
 import type { TaskStatus } from "../tasks/tasks.types.ts";
 import type { Journey, MessageFate } from "./journey.types.ts";
+import type { RequestCard } from "./request.card.types.ts";
 import type { WorkView } from "./work.state.ts";
 
 export type StepState = "done" | "doing" | "review" | "next" | "blocked";
@@ -100,6 +101,7 @@ export interface Board {
   journeys?: Journey[];
   /** What became of the owner's newest messages, for those that are a request (`board` verb only); absent when there are none. */
   fates?: MessageFate[];
+  cards?: RequestCard[]; // the live cards of the chat; absent from an older host or when the read failed
   managerId: string;
   at: string;
   now: NowRow[];
