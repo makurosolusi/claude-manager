@@ -7,6 +7,7 @@ import { ActiveChat } from "../src/web/components/workspace.active.tsx";
 import { useChatPlace } from "../src/web/lib/chat.place.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
+import { resetSubtitles } from "../src/web/lib/subtitle.store.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -65,6 +66,7 @@ let box: HTMLElement;
 beforeEach(() => {
   closeManagersSocket();
   resetStore();
+  resetSubtitles(); // a sentence a voice test left as "playing now" would put the subtitle bar, which this DOM cannot measure, in the chat
   server = { approvals: [card], posts: [], gate: null };
   box = tinyBox();
   root = createRoot(box);

@@ -1,16 +1,19 @@
 // A chat that was hidden (<Activity>), offline or asleep catches up: no missing turns, no repeats, no answered card, no stale "working".
-import { describe, expect, test } from "bun:test";
+import { beforeEach, describe, expect, test } from "bun:test";
 import { Activity } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { CATCH_UP_PAGES } from "../src/web/components/manager.session.actions.tsx";
 import { ActiveChat } from "../src/web/components/workspace.active.tsx";
 import { RETRY_WAITS_MS } from "../src/web/lib/read.retry.ts";
+import { resetSubtitles } from "../src/web/lib/subtitle.store.ts";
 import { useManagersSocket } from "../src/web/lib/use.managers.ts";
 import { ID, act, all, approval, away, back, box, catching, draw, frame, installCatchUp, lose, open, reader, root, rows, server, session, settle, snapshot } from "./web.chat.catchup.helpers.tsx";
 import { markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 installCatchUp();
+// A sentence a voice test left as "playing now" would put the subtitle bar, which this DOM cannot measure, in the chat.
+beforeEach(resetSubtitles);
 
 function Shell() {
   useManagersSocket();
