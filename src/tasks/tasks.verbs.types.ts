@@ -1,3 +1,4 @@
+import type { Proof, ProofShareArgs } from "../proofs/proofs.types.ts";
 import type { DecisionAct, RequestDecision, RequestDetail, RequestsPage } from "./requests.types.ts";
 import type { InboxChannel, InboxItem, InboxState, Task, TaskAnalytics, TaskDetail, TaskDigest, TaskHistory, TaskPage, TaskPriority, TaskStatus } from "./tasks.types.ts";
 import type { HostSample } from "./tasks.usual.ts";
@@ -43,6 +44,8 @@ export interface RequestsVerbs {
  */
 export interface TasksVerbs {
   "tasks.list": { args: TasksListArgs; result: TaskPage };
+  /** A manager shares proof of a task of its own project (proofs.host.ts). */
+  "tasks.proof.add": { args: ProofShareArgs; result: Proof };
   "tasks.get": { args: { id: number; historyBefore?: number }; result: TaskDetail };
   "tasks.create": { args: { cwd: string; /** Absent: the task stays unassigned in todo and no manager is told. */ managerId?: string; title: string; body?: string; priority?: TaskPriority; parentId?: number; by: string }; result: { task: Task } };
   "tasks.priority": { args: { id: number; priority: TaskPriority; by: string }; result: { task: Task } };

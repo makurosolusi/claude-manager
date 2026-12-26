@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
 import { Check, ChevronRight, CircleAlert, Info } from "lucide-react";
 import { ToolRow } from "@/components/manager.chat.tool.tsx";
+import { ProofCard } from "@/components/proof.card.tsx";
+import { parseProof, PROOF_TOOL } from "../../proofs/proofs.types.ts";
 import { ToneBadge } from "@/components/tone.badge.tsx";
 import { groupSummary, workStepsLabel } from "@/lib/chat.tool.line.ts";
 import { words } from "../../lang/lang.ts";
@@ -30,8 +32,13 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
     return () => window.removeEventListener(REVEAL_TOOL_EVENT, reveal);
   }, [tools]);
   if (tools.length === 0) return null;
+  // A shared proof is for the owner to see, so its card stands under the line, folded or not.
+  const cards = tools.map((t) => {
+    const proof = t.name === PROOF_TOOL && t.status === "done" ? parseProof(t.preview) : null;
+    return proof && <ProofCard key={proof.cmProof} proof={proof} />;
+  });
   // Opened on purpose (defaultOpen): one call is just its row.
-  if (tools.length === 1 && defaultOpen) return <ToolRow tool={tools[0]!} hidePaths={hidePaths} broke={tools[0]!.id === failedId} defaultOpen />;
+  if (tools.length === 1 && defaultOpen) return <><ToolRow tool={tools[0]!} hidePaths={hidePaths} broke={tools[0]!.id === failedId} defaultOpen />{cards}</>;
   const s = groupSummary(tools);
   const broke = tools.some((t) => t.id === failedId && t.status === "error");
   const notes = s.failed - (broke ? 1 : 0);
@@ -42,6 +49,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
     : notes > 0 ? <Info aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
     : <Check aria-label={SAY().done} className="size-3.5 shrink-0 text-tone-success-fg" />;
   return (
+    <>
     <div className="min-w-0 overflow-hidden rounded-xl border border-border/60">
       <button type="button" aria-expanded={open} title={s.text} onClick={() => setOpen((o) => !o)} className="flex min-h-8 w-full cursor-pointer items-center gap-2 px-3 py-1 text-left text-xs text-muted-foreground outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">
         <ChevronRight aria-hidden className={`size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform ${open ? "rotate-90" : ""}`} />
@@ -55,5 +63,7 @@ export function ToolGroup({ tools, hidePaths, defaultOpen = false, failedId, liv
       </button>
       {shown.length > 0 && <div className="flex flex-col divide-y border-t">{shown.map((t) => <ToolRow key={t.id} tool={t} hidePaths={hidePaths} broke={t.id === failedId} bare />)}</div>}
     </div>
+    {cards}
+    </>
   );
 }

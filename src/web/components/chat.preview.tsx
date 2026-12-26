@@ -35,7 +35,7 @@ const TALL_RATIO = 1.3;
 type Loaded = { kind: "url"; url: string; blob: Blob } | { kind: "text"; text: string; cut: boolean } | { kind: "error"; why: string } | null;
 
 /** True once the element has scrolled near the screen (or at once where there is no IntersectionObserver). */
-function useNearScreen<T extends Element>(): [React.RefObject<T | null>, boolean] {
+export function useNearScreen<T extends Element>(): [React.RefObject<T | null>, boolean] {
   const ref = useRef<T>(null);
   const [near, setNear] = useState(typeof IntersectionObserver === "undefined");
   useEffect(() => {
@@ -70,13 +70,13 @@ const name = (info: FileInfo) => info.real.split(/[\\/]/).pop() ?? info.real;
 const NOTE = "px-3 py-6 text-center text-xs text-muted-foreground";
 
 /** One height for a picture's box, loading or loaded, so nothing below it jumps; a shared row sets it lower. */
-const PICTURE_H = "h-[var(--picture-h,16rem)]";
+export const PICTURE_H ="h-[var(--picture-h,16rem)]";
 
 /** Several pictures: one above the other on a phone, else one row to compare at a glance: two columns, three where the
  * row has room. The row's room decides (a narrow panel on a wide window), so its width is set, not taken from its
  * content. One picture stays as it is. */
-const pictureRoom = (count: number) => (count < 2 ? "contents" : "@container w-xl max-w-full");
-const pictureRow = (count: number) => count < 2 ? "contents"
+export const pictureRoom = (count: number) => (count < 2 ? "contents" : "@container w-xl max-w-full");
+export const pictureRow =(count: number) => count < 2 ? "contents"
   : cn("grid grid-cols-1 gap-2 [--picture-h:13rem] sm:grid-cols-2 sm:[--picture-h:7.5rem] sm:@md:[--picture-h:11rem]", count > 2 && "sm:@md:grid-cols-3");
 
 /** The picture in its box: whole and never stretched, except a tall one, which shows its top across the card. */
