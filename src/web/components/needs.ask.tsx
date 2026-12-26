@@ -1,9 +1,9 @@
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { ChevronDown } from "lucide-react";
+import { ChevronDown, MessageCircleQuestion } from "lucide-react";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import { Markdown } from "@/components/claude.md.preview.tsx";
-import { AskButton, TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
+import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { ManagerAvatar } from "@/components/manager.avatar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -166,7 +166,12 @@ export function useNeedAsk({ item, title, detail, chats, open, readOnly, onLeave
   );
 
   return {
-    button: to && !readOnly && <AskButton ref={opener} label={t.askAbout(title)} title={t.ask} expanded={shown} onClick={() => setShown((s) => !s)} />,
+    // With its word: in this row the icon alone stands away from what it asks about.
+    button: to && !readOnly && (
+      <Button ref={opener} type="button" size="xs" variant="ghost" className={cn(TAP, "text-muted-foreground")} aria-label={t.askAbout(title)} title={t.ask} aria-expanded={shown} onClick={() => setShown((s) => !s)}>
+        <MessageCircleQuestion aria-hidden />{t.ask}
+      </Button>
+    ),
     box: (history || form) && <>{history}{form}</>,
   };
 }
