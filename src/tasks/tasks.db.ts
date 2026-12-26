@@ -160,6 +160,12 @@ function addReopened(db: Database): void {
   db.run("CREATE TABLE IF NOT EXISTS task_reopened (task_id INTEGER PRIMARY KEY, row INTEGER NOT NULL, old TEXT NOT NULL, ref TEXT, result TEXT, done_at INTEGER, unverified INTEGER NOT NULL, at INTEGER NOT NULL)");
 }
 
+/** When a resume last opened an ended run, so an older report is not taken for the follow-up's. Added on open like addOriginColumn. */
+function addResumedColumn(db: Database): void {
+  const cols = db.query<{ name: string }, []>("PRAGMA table_info(task_runs)").all();
+  if (!cols.some((c) => c.name === "resumed_at")) db.run("ALTER TABLE task_runs ADD COLUMN resumed_at INTEGER");
+}
+
 /** What Central handed out (host/central.handoffs.ts). Made on every open like addRequestsAndDocs, without a version bump. */
 function addCentralHandoffs(db: Database): void {
   db.run(`CREATE TABLE IF NOT EXISTS central_handoffs (
@@ -216,6 +222,7 @@ export function openTasksDb(path = join(tasksDir(), "tasks.db")): Database {
       addTaskHolds(db);
       addTaskLinks(db);
       addReopened(db);
+      addResumedColumn(db);
     }).immediate();
   } catch (err) {
     db.close(); // a garbage or newer file must not stay open for the life of the host

@@ -8,7 +8,7 @@ import { gitCheck } from "../src/tasks/tasks.git.ts";
 import { startTasks } from "../src/tasks/tasks.host.ts";
 import { ownerSaid } from "../src/tasks/tasks.proof.ts";
 import type { SyncCtx } from "../src/tasks/tasks.sync.ts";
-import { addHistory, getTask, listTasks } from "../src/tasks/tasks.store.ts";
+import { addHistory, getTask, listTasks, runsOf } from "../src/tasks/tasks.store.ts";
 import { writeRecord } from "../src/verify/verify.store.ts";
 import type { ReportRecord } from "../src/verify/verify.types.ts";
 import { fakeReg, MID, record, tempRepo, worker } from "./tasks.fixture.ts";
@@ -18,8 +18,8 @@ afterAll(() => dirs.forEach((d) => rmSync(d, { recursive: true, force: true })))
 const DONE_AT = Date.now() - 60_000;
 let n = 0;
 
-/** An owner request closed by the finish rule a minute ago, whose one run is then resumed. */
-async function reopened(by = "host") {
+/** An owner request closed by the finish rule a minute ago, whose one run is then resumed; `committed` dates its first commit. */
+async function reopened(by = "host", committed?: string) {
   const repo = tempRepo(dirs);
   const reg = fakeReg([{ id: MID, cwd: repo.dir, projectKey: "-tmp-proj", brainKey: "-tmp-proj", transcriptPath: null }]);
   const dir = mkdtempSync(join(tmpdir(), "tasks-reopen-"));
@@ -29,7 +29,12 @@ async function reopened(by = "host") {
   const w = worker({ taskId: `again${++n}` });
   reg.workers.set(MID, [w]);
   await t.tick();
-  const sha = repo.commit("page.ts");
+  let sha = repo.commit("page.ts");
+  if (committed) {
+    const env = { ...process.env, GIT_COMMITTER_DATE: committed };
+    expect(Bun.spawnSync(["git", "-C", repo.dir, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-q", "--amend", "--no-edit"], { env }).exitCode).toBe(0);
+    sha = repo.git("rev-parse", "HEAD");
+  }
   const report = (o: Partial<ReportRecord> = {}) => writeRecord(record(w, { commits: [sha], files: ["page.ts"], cwd: repo.dir, ...o }));
   report();
   reg.workers.set(MID, [{ ...w, status: "completed" }]);
@@ -47,7 +52,14 @@ async function reopened(by = "host") {
     return getTask(db, id)!;
   };
   const finish = () => startFinish({ db, host: reg, git: gitCheck(() => undefined), log: () => undefined, now: Date.now, record: () => null, brainDone: () => undefined, since: 0, reviewChecked: new Map() } satisfies SyncCtx);
-  return { db, repo, id, end, finish, dispose: t.dispose };
+  /** The host restarted: the helper is gone from its list, and `o` writes a new report first. */
+  const lose = async (o?: Partial<ReportRecord>) => {
+    if (o) report(o);
+    reg.workers.set(MID, []);
+    await t.tick();
+    return getTask(db, id)!;
+  };
+  return { db, repo, id, end, lose, finish, dispose: t.dispose };
 }
 const asBefore = { status: "done", result: "The page is tidy.", doneAt: DONE_AT, unverified: false };
 
@@ -98,6 +110,61 @@ describe("a late follow-up on a done request", () => {
   test("that failed does not close", async () => {
     const r = await reopened();
     expect((await r.end({ status: "FAILED" }, "failed")).status).toBe("blocked");
+    r.dispose();
+  });
+
+  test("lost in a host restart: the report from before the resume does not finish it", async () => {
+    const r = await reopened();
+    expect((await r.lose()).status).toBe("blocked");
+    expect(runsOf(r.db, r.id)[0]).toMatchObject({ outcome: "stopped" });
+    r.dispose();
+  });
+
+  test("lost in a host restart: a report written after the resume ends it and closes it again", async () => {
+    const r = await reopened();
+    expect(await r.lose({ at: new Date(Date.now() + 1000).toISOString() })).toMatchObject(asBefore);
+    expect(runsOf(r.db, r.id)[0]).toMatchObject({ outcome: "verified" });
+    r.dispose();
+  });
+
+  /** A commit on a side branch that changes page.ts again. */
+  const sideCommit = (r: Awaited<ReturnType<typeof reopened>>) => {
+    r.repo.git("checkout", "-q", "-b", "side");
+    writeFileSync(join(r.repo.dir, "page.ts"), "tidier\n");
+    r.repo.git("commit", "-q", "-am", "tidier");
+    const sha = r.repo.git("rev-parse", "HEAD");
+    r.repo.git("checkout", "-q", "main");
+    return sha;
+  };
+
+  test("whose commit was squash-merged closes again", async () => {
+    const r = await reopened();
+    const sha = sideCommit(r);
+    r.repo.git("merge", "-q", "--squash", "side");
+    r.repo.git("commit", "-q", "-m", "squashed");
+    expect(await r.end({ commits: [sha] })).toMatchObject(asBefore);
+    r.dispose();
+  });
+
+  test("whose commit is nowhere in main stays in review, also on a file the first work changed", async () => {
+    const r = await reopened("host", new Date(Date.now() - 3_600_000).toISOString());
+    // The first work's commit stands between the task's start and the resume.
+    r.db.run("UPDATE tasks SET created_at = created_at - 7200000 WHERE id = ?", [r.id]);
+    expect((await r.end({ commits: [sideCommit(r)] })).status).toBe("review");
+    r.dispose();
+  });
+
+  test("stays in review: he wrote in the chat after it was done and before the resume", async () => {
+    const r = await reopened();
+    ownerSaid(r.db, MID, DONE_AT + 1000);
+    expect((await r.end()).status).toBe("review");
+    r.dispose();
+  });
+
+  test("closes again: he wrote before it was done and nothing since", async () => {
+    const r = await reopened();
+    ownerSaid(r.db, MID, DONE_AT - 1000);
+    expect(await r.end()).toMatchObject(asBefore);
     r.dispose();
   });
 });

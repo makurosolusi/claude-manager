@@ -32,21 +32,26 @@ function touched(db: Database, t: Task, r: Reopened): boolean {
   const marks = family.map(() => "?").join(",");
   const moved = db.query(`SELECT 1 FROM task_history WHERE id > ? AND task_id IN (${marks})
     AND (by LIKE 'owner:%' OR by LIKE 'telegram:%' OR (kind = 'status' AND by <> 'host') OR kind = 'run')`).get(r.row, ...family);
-  return !!moved || (!!t.managerId && lastSaid(db, t.managerId) > r.at) || openStepsOf(db, t.id).length > 0 || t.assigneeName === OWNER_ASSIGNEE
+  // What he said since the close counts, also before the resume.
+  return !!moved || (!!t.managerId && lastSaid(db, t.managerId) > (r.doneAt ?? r.at)) || openStepsOf(db, t.id).length > 0 || t.assigneeName === OWNER_ASSIGNEE
     || waitsOnAnswer(db, family, [], r.at);
 }
 
 /** The follow-up's run ended well and left no edit that is uncommitted or not in the main branch. No verify record: not known. */
-async function leftNothing(s: SyncCtx, t: Task, run: TaskRun): Promise<boolean> {
+async function leftNothing(s: SyncCtx, t: Task, run: TaskRun, resumed: number): Promise<boolean> {
   const e = run.evidence;
   if (!e || e.status === "PARTIAL" || e.status === "BLOCKED" || e.status === "FAILED" || (run.outcome !== "verified" && run.outcome !== "unverified")) return false;
-  for (const sha of e.commits) if (!(await s.git.merged(t.cwd, sha))) return false;
+  let byHash = true;
+  for (const sha of e.commits) if (!(byHash = await s.git.merged(t.cwd, sha))) break;
   const files = projectFiles(t.cwd, e.files);
   // A worktree that still stands may hold edits the main checkout knows nothing about.
   for (const [tree, of] of Map.groupBy(files, (f) => treeOf(t.cwd, f))) {
     if (tree && existsSync(tree) && !(await s.git.allInBase(tree, of, t.createdAt))) return false;
   }
-  return (await changeInMain(s.git, [{ cwd: t.cwd, files, commits: e.commits, startedAt: t.createdAt }])) !== false;
+  // A squash merge gives the commit another hash: then the change must be seen in the main branch, made since the resume
+  // (the work the task was first closed on changed these files too).
+  const inMain = await changeInMain(s.git, [{ cwd: t.cwd, files, commits: e.commits, startedAt: byHash ? t.createdAt : resumed }]);
+  return byHash ? inMain !== false : inMain === true;
 }
 
 /** After a run reported: closes the reopened task again with the result, `doneAt` and `unverified` it had, or leaves it in review. */
@@ -56,7 +61,7 @@ export async function closeAgain(s: SyncCtx, taskId: number): Promise<void> {
   if (!r || !t || t.status !== "review") return; // still in progress: another run of it is live
   let nothing = !touched(s.db, t, r);
   for (const run of runsOf(s.db, taskId)) {
-    if (nothing && run.endedAt !== null && run.endedAt >= r.at) nothing = await leftNothing(s, t, run);
+    if (nothing && run.endedAt !== null && run.endedAt >= r.at) nothing = await leftNothing(s, t, run, r.at);
   }
   s.db.transaction(() => {
     forget(s.db, taskId);
