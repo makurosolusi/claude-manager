@@ -55,7 +55,7 @@ Uses `SmartRow` + `CardActions` like the Machine page. At most 3, only when true
 - **login**: a session of the last 24 h ended while the page needed the owner (login wall) and the profile has no login: **Log in** → the login dialog for that profile. Only if the data says so; else left out.
 "Not now" hides a row for 24 h (localStorage, same helper as Machine).
 
-`isLeftover(p, now)`: not `default`, not in use, no recorded login, no note, `lastUsedAt ?? createdAt` older than 3 days. Never by its name.
+`isLeftover(p, now)`: not `default`, not in use, no recorded login, no note, `lastUsedAt ?? createdAt` older than 3 days, and not the app's own video profile (`VIDEO_PROFILE`; the Workspace's video panel keeps its logins there: its row says "Used by the video panel" and has no Move to Trash). Otherwise never judged by name.
 
 ### Pick up where it stopped
 Up to 4 cards (8 from "Show more"): newest sessions of distinct place + profile that have a picture. Picture = the last thumbnail, lazy loaded, fixed 16:10 box, soft fallback icon when it fails. **Open again** opens the last page on the same profile as the owner's browser. History keeps host + path only, so no query comes back; fine. Hidden when there is no history. In privacy mode pictures are not shown (whatever History does today applies).
@@ -113,6 +113,6 @@ interface RecentPage { session: string; profile: string; target: string; at: num
 1. With nothing open, the first screen lets you open a page with one field and shows what was going on.
 2. One **Open**/**New browser** action, never two of the same on one screen.
 3. Leftover profiles go in one click and come back in one click, with files and metadata intact (test).
-4. No profile with a recorded login, a note, in use, or named `default` is ever suggested (test).
+4. No profile with a recorded login, a note, in use, named `default` or the video panel's own is ever suggested (test).
 5. The profiles answer comes within 100 ms with 430 recorded sessions after the first read (measured).
 6. Looked at in all sizes and states with pictures.
