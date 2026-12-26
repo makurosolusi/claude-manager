@@ -69,6 +69,16 @@ describe("sessionSentence", () => {
     expect(say({ prompts: mine, last: answer("end_turn"), manager: m })).toBe('Diminta: "make the login remember me". Claude selesai menjawab 3 mnt lalu. 4 dari 7 selesai, 1 pertanyaan terbuka.');
   });
 
+  test("a quote that ends its own sentence gets no second full stop, in both languages", () => {
+    for (const end of [".", "!", "?", "…"]) {
+      const prompts = [prompt("human", `add a test for it${end}`)];
+      setCurrentLang("en");
+      expect(say({ prompts, last: answer("end_turn") })).toBe(`Asked: "add a test for it${end}" Claude finished its answer 3m ago.`);
+      setCurrentLang("id");
+      expect(say({ prompts })).toBe(`Diminta: "add a test for it${end}"`);
+    }
+  });
+
   test("a cut step on an ended session, and a live one still working", () => {
     expect(say({ last: answer("tool_use") })).toBe("It stopped in the middle of a step.");
     expect(say({ last: answer("tool_use"), lastTs: ago(1) })).toBe("Still working.");
@@ -91,7 +101,7 @@ describe("sessionSentence", () => {
   });
 
   test("a long ask is cut and privacy mode hides paths, unknown counting as on", () => {
-    expect(say({ prompts: [prompt("typed", "a".repeat(200))] })).toBe(`Asked: "${"a".repeat(120)}…".`);
+    expect(say({ prompts: [prompt("typed", "a".repeat(200))] })).toBe(`Asked: "${"a".repeat(120)}…"`);
     const path = [prompt("human", "read /Users/dev/code/shop/a.ts")];
     for (const hidePaths of [true, undefined]) expect(say({ prompts: path, hidePaths })).toBe('Asked: "read …/a.ts".');
   });

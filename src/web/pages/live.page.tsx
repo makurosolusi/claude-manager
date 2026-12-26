@@ -25,7 +25,7 @@ import { NOW_TICK_MS, useNow } from "@/lib/now.ts";
 import { STATUS_TONE, LEVEL_TONE, sessionStatus } from "@/lib/status.level.ts";
 import type { Presence } from "@/lib/bot.persona.ts";
 import { runClientTable } from "@/lib/table.client.ts";
-import { NO_GROUP } from "@/lib/table.query.ts";
+import { NO_GROUP, type TableState } from "@/lib/table.query.ts";
 import { facetOptions, useTableView } from "@/lib/use.table.view.ts";
 import type { ContextLevel } from "@/lib/context.level.ts";
 
@@ -49,6 +49,10 @@ function liveGrouping(byLevel: boolean): ClientGrouping<LiveSession> {
     totals: (rows) => ({ cost: <CostCell usd={rows.reduce((a, r) => a + r.cost_usd, 0)} /> }),
   };
 }
+
+/** Read, no session at all and nothing typed or picked: a toolbar and table header would stand over nothing. */
+export const nothingToList = (data: readonly LiveSession[] | undefined, error: Error | undefined, state: Pick<TableState, "q" | "filters">) =>
+  data?.length === 0 && !error && state.q === "" && Object.values(state.filters).every((v) => !v.length);
 
 /** Active sessions (last 15 minutes) as a table: status, context meter and cost; refreshes only with the shell's `dataVersion`. */
 export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
@@ -80,28 +84,31 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
     { id: "family", label: t.model, icon: UI_ICON.model, options: facetOptions(FAMILIES.map((v) => ({ value: v, label: FAMILY_LABEL[v], icon: FAMILY_ICON[v] })), result?.counts.family), selected: state.filters.family ?? [], onChange: set("family") },
   ];
   const n = data?.length ?? 0;
+  const empty = <EmptyState icon={Radio} title={t.emptyTitle} line={t.emptyLine(SESSION_STATUS_MIN.idle)} size="compact" />;
 
   return (
     <div className="flex flex-col gap-4">
       <PageHeader title={t.title} icon={NAV_ICON.live} description={t.description(SESSION_STATUS_MIN.idle)} />
       <div className="flex flex-col gap-4">
-        <ClientTable
-          label={t.title}
-          noun={t.noun}
-          empty={<EmptyState icon={Radio} title={t.emptyTitle} line={t.emptyLine(SESSION_STATUS_MIN.idle)} size="compact" />}
-          view={view}
-          columns={columns}
-          facets={facets}
-          searchPlaceholder={t.search}
-          grouping={liveGrouping(state.group === GROUP_LEVEL)}
-          result={result}
-          summary={error ? undefined : t.active(fmtInt(n), n === 1)}
-          rowKey={(s) => s.id}
-          rowHref={(s) => hashHref(`/sessions/${encodeURIComponent(s.id)}`)}
-          loading={loading}
-          error={error && new Error(t.loadFailed(error.message))}
-          onRetry={() => setRetry((x) => x + 1)}
-        />
+        {nothingToList(data, error, state) ? empty : (
+          <ClientTable
+            label={t.title}
+            noun={t.noun}
+            empty={empty}
+            view={view}
+            columns={columns}
+            facets={facets}
+            searchPlaceholder={t.search}
+            grouping={liveGrouping(state.group === GROUP_LEVEL)}
+            result={result}
+            summary={error ? undefined : t.active(fmtInt(n), n === 1)}
+            rowKey={(s) => s.id}
+            rowHref={(s) => hashHref(`/sessions/${encodeURIComponent(s.id)}`)}
+            loading={loading}
+            error={error && new Error(t.loadFailed(error.message))}
+            onRetry={() => setRetry((x) => x + 1)}
+          />
+        )}
         <LiveOutside outside={outside} tableIds={tableIds} />
       </div>
     </div>
