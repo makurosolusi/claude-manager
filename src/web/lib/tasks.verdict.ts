@@ -1,0 +1,97 @@
+// Where a task stands, in one sentence, and the buttons that move it on: the Tasks drawer and the "For the team" rows both
+// say it from here. Pure: `now` is passed in.
+import { stuck } from "../../board/work.state.ts";
+import type { ManagerRow } from "../../server/managers.types.ts";
+import type { Task, TaskDetail, TaskHistory, TaskRun } from "../../tasks/tasks.types.ts";
+import type { VerdictLevel } from "@/components/verdict.line.tsx";
+import { fmtInt } from "./format.ts";
+import { taskWhy } from "./host.words.ts";
+import { callNameOf } from "./manager.callname.ts";
+import { currentLang, words } from "../../lang/lang.ts";
+
+const SAY = words(
+  {
+    done: (on: string) => `Done on ${on}`, cancelled: (on: string) => `Cancelled on ${on}`,
+    blocked: (on: string, why: string) => `Blocked since ${on}: ${why}`, lastNote: (note: string) => `Last note: ${note}`, noReason: "no reason was written",
+    review: "Ready for your check", nobody: "Nobody was told about this yet", gone: "Its manager no longer exists",
+    stuck: (span: string) => `No progress for ${span}`, hours: (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`, days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
+    working: (who: string) => `${who} is working on it`, notStarted: (who: string) => `${who} has it, not started yet`, backlog: "Not planned yet",
+    unblock: "Unblock", accept: "Accept", sendBack: "Send back", give: (who: string) => `Give to ${who}`, start: "Start a manager",
+    askAgain: (who: string) => `Ask ${who} again`, chat: "Open chat", askStart: (who: string) => `Ask ${who} to start`, move: "Move to To do",
+    itsManager: "Its manager",
+  },
+  {
+    done: (on) => `Selesai ${on}`, cancelled: (on) => `Dibatalkan ${on}`,
+    blocked: (on, why) => `Terhambat sejak ${on}: ${why}`, lastNote: (note) => `Catatan terakhir: ${note}`, noReason: "alasannya tidak ditulis",
+    review: "Siap Anda periksa", nobody: "Belum ada yang diberi tahu", gone: "Manajernya sudah tidak ada",
+    stuck: (span) => `Tidak ada kemajuan ${span}`, hours: (n) => `${fmtInt(n)} jam`, days: (n) => `${fmtInt(n)} hari`,
+    working: (who) => `${who} sedang mengerjakannya`, notStarted: (who) => `Sudah di ${who}, belum dimulai`, backlog: "Belum direncanakan",
+    unblock: "Buka hambatan", accept: "Terima", sendBack: "Kirim balik", give: (who) => `Serahkan ke ${who}`, start: "Mulai manager",
+    askAgain: (who) => `Tanya ${who} lagi`, chat: "Buka chat", askStart: (who) => `Minta ${who} mulai`, move: "Pindahkan ke To do",
+    itsManager: "Manajernya",
+  },
+);
+
+export type TaskAct = "unblock" | "accept" | "sendBack" | "give" | "start" | "askAgain" | "chat" | "askStart" | "move";
+export interface VerdictButton { act: TaskAct; label: string; /** Whom `give`, `askAgain`, `askStart` and `chat` reach. */ managerId?: string }
+export interface TaskVerdict { level: VerdictLevel; title: string; buttons: VerdictButton[] }
+
+type Managers = readonly ManagerRow[];
+
+/** The newest live manager of the task's project, the one a task is given to; null when there is none. */
+export function managerFor(task: Pick<Task, "project">, managers: Managers): ManagerRow | null {
+  const live = managers.filter((m) => m.projectKey === task.project && m.status !== "exited" && !m.closing && !m.outside);
+  return live.sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0] ?? null;
+}
+
+/** "24 Dec", with the year when it is not this one. */
+function day(at: number, now: number): string {
+  const year = new Date(at).getFullYear() === new Date(now).getFullYear() ? undefined : "numeric";
+  return new Intl.DateTimeFormat(currentLang() === "id" ? "id-ID" : "en-GB", { day: "numeric", month: "short", year }).format(at);
+}
+
+function reasonOf(t: Task, history: readonly TaskHistory[]): string {
+  if (t.why) return taskWhy(t.why);
+  const note = history.filter((h) => h.kind === "comment" && h.new).sort((a, b) => b.at - a.at || b.id - a.id)[0];
+  return note ? SAY().lastNote(note.new!) : SAY().noReason;
+}
+
+/** How long an in-progress task has had no progress, or null while it moves. */
+function stalled(t: Task, runs: readonly TaskRun[], now: number): string | null {
+  const last = [...runs].sort((a, b) => b.startedAt - a.startedAt)[0];
+  const s = stuck({ runs: runs.length, updatedAt: t.updatedAt, lastRun: last ? { ...last, endedAt: last.endedAt ?? null } : null }, now);
+  if (!s) return null;
+  const hours = Math.max(1, Math.floor(s.idleMin / 60));
+  return hours < 24 ? SAY().hours(hours) : SAY().days(Math.floor(hours / 24));
+}
+
+/**
+ * The first rule that fits. `managers` undefined means the list was not read: no manager is then called gone, and nothing is
+ * offered that needs one.
+ */
+export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs">, managers: Managers | undefined, now: number): TaskVerdict {
+  const { task: t, history, runs } = detail;
+  const say = SAY();
+  const of = (level: VerdictLevel, title: string, ...buttons: VerdictButton[]): TaskVerdict => ({ level, title, buttons });
+  if (t.status === "done") return of("good", say.done(day(t.doneAt ?? t.updatedAt, now)));
+  if (t.status === "cancelled") return of("unknown", say.cancelled(day(t.updatedAt, now)));
+  if (t.status === "blocked") {
+    const moved = history.filter((h) => h.kind === "status" && h.new === "blocked").sort((a, b) => b.at - a.at)[0];
+    return of("bad", say.blocked(day(moved?.at ?? t.updatedAt, now), reasonOf(t, history)), { act: "unblock", label: say.unblock });
+  }
+  if (t.status === "review") return of("warn", say.review, { act: "accept", label: say.accept }, { act: "sendBack", label: say.sendBack });
+  // Before the manager rules: a backlog card without a manager is normal, not a warning.
+  if (t.status === "backlog") return of("unknown", say.backlog, { act: "move", label: say.move });
+
+  const next = managers ? managerFor(t, managers) : null;
+  const give: VerdictButton[] = !managers ? [] : next ? [{ act: "give", label: say.give(callNameOf(next)), managerId: next.id }] : [{ act: "start", label: say.start }];
+  if (!t.managerId) return of("warn", say.nobody, ...give);
+  const mine = managers?.find((m) => m.id === t.managerId);
+  if (t.why === "manager removed" || (managers && !mine)) return of("warn", say.gone, ...give);
+  const who = mine ? callNameOf(mine) : say.itsManager;
+  const to = (act: TaskAct, label: string): VerdictButton => ({ act, label, managerId: t.managerId! });
+  if (t.status === "todo") return of("unknown", say.notStarted(who), to("askStart", say.askStart(who)));
+  const idle = stalled(t, runs, now);
+  if (idle) return of("bad", say.stuck(idle), to("askAgain", say.askAgain(who)));
+  return of("good", say.working(who), to("chat", say.chat));
+}
