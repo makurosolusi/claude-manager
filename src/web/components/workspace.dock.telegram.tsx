@@ -4,7 +4,6 @@ import { TelegramBubble } from "@/components/telegram.bubble.tsx";
 import { cardCount, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
-import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { fmtInt } from "@/lib/format.ts";
 import { useNow } from "@/lib/now.ts";
 import { words } from "../../lang/lang.ts";
@@ -30,13 +29,13 @@ const NO_MORE = () => {};
 
 const SAY = words(
   {
-    loadFailed: "Couldn't load Telegram", load: "load the conversation", retry: "Try again", loading: "Loading Telegram", off: "The background service is off", again: "Retry",
+    loadFailed: "Couldn't load Telegram", load: "load the conversation", retry: "Try again", unchecked: "Not checked yet", off: "The background service is off", again: "Retry",
     unlinked: "Telegram is not linked", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
     one: "message not sent", many: "messages not sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
     unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages",
   },
   {
-    loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", loading: "Memuat Telegram", off: "Layanan latar belakang mati", again: "Coba lagi",
+    loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", unchecked: "Belum dicek", off: "Layanan latar belakang mati", again: "Coba lagi",
     unlinked: "Telegram belum terhubung", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
     one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
     unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan",
@@ -50,7 +49,7 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
   const { visible, pager } = usePager(page ? chatRows(page).reverse() : [], TELEGRAM_WIDGET_SHOWN);
   const rows = visible.reverse();
   if (!page && error) return <EmptyState size="compact" title={t.loadFailed} line={COULDNT()(t.load, error)} action={{ label: t.retry, onClick: onRetry }} />;
-  if (!page) return <div role="status" aria-busy className="flex flex-col gap-1.5"><span className="sr-only">{t.loading}</span><SkeletonBar className="h-6 w-2/3 rounded-xl" /><SkeletonBar className="h-6 w-1/2 self-end rounded-xl" /></div>;
+  if (!page) return <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>;
   if (page.hostDown) return <EmptyState size="compact" title={t.off} action={{ label: t.again, onClick: onRetry }} />;
   if (!page.linked) return <EmptyState size="compact" icon={Send} title={t.unlinked} action={{ label: t.setUp, href: TELEGRAM_SETTINGS_HREF }} />;
   return (
@@ -96,6 +95,7 @@ export function useTelegramCard(on: boolean): CardView {
   return {
     facts: { ...facts, content: !!page?.linked && chatRows(page).length > 0, still: failed.length === 0 },
     count,
+    unread: SAY().unchecked,
     meta: failed.length ? unsentText(failed.length) : widgetMeta(page) || SAY().none,
     body: (
       <>

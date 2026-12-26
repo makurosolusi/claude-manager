@@ -37,13 +37,13 @@ const SAY = words(
   {
     count: "unread or waiting", waits: (n: number) => (n === 1 ? "waits for you" : "wait for you"), unread: "unread", nothing: "Nothing new",
     online: (name: string) => `${name} online`, onlineCount: (n: number) => `${n} online`, list: "Conversations", unreadOf: (n: number) => `${n} unread`,
-    paused: "Paused. Open to go on.", stale: "people", loading: "Loading…", noPeople: "No people yet", how: "Send someone a code. Once they join, you can write to each other.",
+    paused: "Paused. Open to go on.", stale: "people", unchecked: "Not checked yet", noPeople: "No people yet", how: "Send someone a code. Once they join, you can write to each other.",
     connect: "Connect someone", noPeopleShort: "No people yet.", inbox: "Open Inbox",
   },
   {
     count: "belum dibaca atau menunggu", waits: () => "menunggu Anda", unread: "belum dibaca", nothing: "Tidak ada yang baru",
     online: (name) => `${name} online`, onlineCount: (n) => `${fmtInt(n)} online`, list: "Percakapan", unreadOf: (n) => `${fmtInt(n)} belum dibaca`,
-    paused: "Dijeda. Buka untuk melanjutkan.", stale: "orang", loading: "Memuat…", noPeople: "Belum ada orang", how: "Kirim kode ke seseorang. Setelah bergabung, kalian bisa saling berkirim pesan.",
+    paused: "Dijeda. Buka untuk melanjutkan.", stale: "orang", unchecked: "Belum dicek", noPeople: "Belum ada orang", how: "Kirim kode ke seseorang. Setelah bergabung, kalian bisa saling berkirim pesan.",
     connect: "Hubungkan seseorang", noPeopleShort: "Belum ada orang.", inbox: "Buka Inbox",
   },
 );
@@ -135,7 +135,7 @@ function usePeople(on: boolean) {
     }
     setBusy(false);
   }, [reload]);
-  return { read, talks, contacts: read.data?.peers?.contacts ?? [], busy, problem, act };
+  return { read, talks, chatsRead: chats !== null, contacts: read.data?.peers?.contacts ?? [], busy, problem, act };
 }
 
 /** Every manager that can be reached; this computer's own say what the rest of the page says of them. */
@@ -152,16 +152,17 @@ function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; pan
       conversations={s.read.data?.talks} canMention={canMention} onAct={(what, fn) => void s.act(what, fn)} />
   );
   const t = SAY();
+  const nobody = !!s.read.data && !talks.length && !s.contacts.length;
   return (
     <>
       <StaleNote what={t.stale} facts={s.read} onRetry={() => void s.read.reload()} />
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
-      {!s.read.data && !s.read.fail && <p role="status" className="text-xs text-muted-foreground">{t.loading}</p>}
+      {((!s.read.data && !s.read.fail) || (nobody && !s.chatsRead)) && <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>}
       <TalkRows talks={talks} panel={panel} />
       {contacts(s.contacts.filter((c) => c.state === "pending"))}
       {peers && <Managers peers={peers} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
       {contacts(s.contacts.filter((c) => c.state !== "pending"))}
-      {s.read.data && !talks.length && !s.contacts.length && (panel
+      {nobody && s.chatsRead && (panel
         ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
         : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)}
       {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: t.inbox }} />}
@@ -180,7 +181,7 @@ export function usePeopleCard(on: boolean): CardView {
   const count = !s.read.data || s.read.fail ? undefined : peopleCount(open, s.contacts);
   return {
     facts: peopleFacts({ peers: s.read.data?.peers ?? null, talks: open, contacts: s.contacts, loading: on && !s.read.data && !s.read.fail, fail: s.read.fail, okAt: s.read.okAt }),
-    count, meta: peopleMeta(open, s.contacts), body: <PeopleBody s={s} />,
+    count, meta: peopleMeta(open, s.contacts), unread: SAY().unchecked, body: <PeopleBody s={s} />,
   };
 }
 
