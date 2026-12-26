@@ -25,7 +25,11 @@ const routes: Record<string, () => Response | Promise<Response>> = {
   "/token": () => new Response(null, { status: 302, headers: { location: "/page?token=1" } }),
   "/loop": () => new Response(null, { status: 301, headers: { location: "/loop" } }),
   "/json": () => new Response('{"title":"x"}', { headers: { "content-type": "application/json" } }),
-  "/big": () => new Response(gzipSync(`<html><head><title>Early</title>${" ".repeat(BIG)}<meta name="description" content="too late"></head></html>`), { headers: { "content-type": "text/html", "content-encoding": "gzip" } }),
+  "/big": () => html(`<title>Early</title>${" ".repeat(BIG)}<meta name="description" content="too late">`),
+  "/packed": () => new Response(gzipSync(`<html><head><title>Packed</title>${" ".repeat(BIG)}</head></html>`), { headers: { "content-type": "text/html", "content-encoding": "gzip" } }),
+  "/unpacked": () => html("<title>As is</title>", undefined, { "content-encoding": "identity" }),
+  "/hostile": () => html(`<title>${"&lt;a".repeat(64 * 1024)}</title>`),
+  "/long-icon": () => html(`<title>Long icon</title><link rel="icon" href="/${"a-".repeat(100 * 1024)}">`),
   "/slow": async () => {
     await Bun.sleep(600);
     return html("<title>late</title>");
@@ -73,6 +77,7 @@ describe("readableAddress", () => {
     "ftp://a.example/", "http://user:pw@a.example/", "http://a.example:8080/", "http://127.0.0.1/", "http://2130706433/", "http://[::1]/",
     "https://a.example/?token=abc", "https://a.example/?access_token=abc", "https://a.example/?sig=1", "https://a.example/?code=1", `https://a.example/?q=${"a".repeat(41)}`,
     `https://a.example/k/sk-ant-api03-${"Ab1".repeat(20)}`,
+    "https://a.example/?otp=123456", `https://a.example/${"a/".repeat(2000)}`,
   ])("refuses %s", (address) => expect(readableAddress(address)).toBeNull());
 
   test("allows a plain public address and drops the fragment", () => {
@@ -86,7 +91,29 @@ test("plainText decodes, strips and cuts", () => {
   expect(plainText(" \n ", 4)).toBeUndefined();
 });
 
+test("plainText stays quick on 256 KB made to stall it", () => {
+  for (const raw of ["&lt;a".repeat(64 * 1024), "<a".repeat(128 * 1024)]) {
+    const from = performance.now();
+    plainText(raw, 300);
+    expect(performance.now() - from).toBeLessThan(200);
+  }
+});
+
 describe("page reader", () => {
+  test("a packed page is refused, an identity one is read", async () => {
+    const read = makePageReader({ net: net() });
+    expect(await read(at("/packed"))).toBeNull();
+    expect((await read(at("/unpacked")))?.title).toBe("As is");
+  });
+
+  test("a huge hostile title or icon link does not stall the server", async () => {
+    const read = makePageReader({ net: net() });
+    const from = performance.now();
+    expect((await read(at("/hostile")))?.title?.length).toBe(200);
+    expect((await read(at("/long-icon")))?.title).toBe("Long icon");
+    expect(performance.now() - from).toBeLessThan(1000);
+  });
+
   test("gives plain text and a data URL icon, sending no cookie, auth or referrer", async () => {
     expect(await makePageReader({ net: net() })(at("/page"))).toEqual({
       site: "Pages", title: "Plain & simple", description: "Og “words” bold x", icon: `data:image/png;base64,${PNG.toString("base64")}`,
@@ -144,7 +171,7 @@ describe("page reader", () => {
     expect(hits.map((h) => h.path)).toEqual(["/svg", "/drawn", "/json"]);
   });
 
-  test("reads at most 256 KB of the unpacked page", async () => {
+  test("reads at most 256 KB of the page",async () => {
     expect(await makePageReader({ net: net() })(at("/big"))).toEqual({ site: "pages.example.test", title: "Early" });
   });
 

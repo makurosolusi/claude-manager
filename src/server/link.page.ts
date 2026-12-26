@@ -11,6 +11,10 @@ const REDIRECTS_MAX = 3;
 const PAGE_MAX_BYTES = 256 * 1024;
 const ICON_MAX_BYTES = 32 * 1024;
 const QUERY_VALUE_MAX = 40;
+/** A longer address is not read: the secret check is not made for text of any length. */
+const ADDRESS_MAX = 2048;
+/** Page text is cut to this before any regex sees it: the tag pattern is quadratic, and the server has one thread. */
+const RAW_TEXT_MAX = 4096;
 const TITLE_MAX = 200;
 const SITE_MAX = 80;
 const DESCRIPTION_MAX = 300;
@@ -19,12 +23,13 @@ const CACHE_OK_MS = 24 * 60 * 60 * 1000;
 const CACHE_FAIL_MS = 10 * 60 * 1000;
 const AGENT = "Mozilla/5.0 (compatible; link-preview)";
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
-const SECRET_KEY = /token|key|sig|code|auth|session|secret|passw|pwd|jwt|credential/i;
+const SECRET_KEY = /token|key|sig|code|auth|session|secret|passw|pwd|jwt|credential|otp/i;
 
 export interface PageInfo { site: string; title?: string; description?: string; icon?: string }
 
 /** `text` as an address a hover may contact; null when a rule refuses it. */
 export function readableAddress(text: string): URL | null {
+  if (text.length > ADDRESS_MAX) return null;
   let url: URL;
   try {
     url = new URL(text);
@@ -53,6 +58,7 @@ const NAMED: Record<string, string> = {
 /** Page text made safe to show: entities decoded, tags, control and direction characters removed, whitespace collapsed, cut to `max`. */
 export function plainText(raw: string, max: number): string | undefined {
   const text = raw
+    .slice(0, RAW_TEXT_MAX)
     .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (all, ref: string) => {
       if (ref[0] !== "#") return NAMED[ref.toLowerCase()] ?? all;
       const code = /^#x/i.test(ref) ? Number.parseInt(ref.slice(2), 16) : Number(ref.slice(1));
@@ -75,7 +81,7 @@ function parsePage(html: string): { title?: string; site?: string; description?:
   new HTMLRewriter()
     .on("title", {
       element: () => void titles++,
-      text: (t) => void (titles === 1 && (title += t.text)),
+      text: (t) => void (titles === 1 && title.length < RAW_TEXT_MAX && (title += t.text.slice(0, RAW_TEXT_MAX))),
     })
     .on("meta", {
       element: (el) => {
@@ -146,9 +152,16 @@ async function get<T>(address: string, accept: string, net: ProxyNet, signal: Ab
         keepalive: false,
         signal,
         headers: { "user-agent": AGENT, accept, "accept-encoding": "identity" },
+        // Bun unpacks a whole compressed answer before the size cap can act: a small one can fill the memory.
+        decompress: false,
       });
       const location = REDIRECTS.has(res.status) ? res.headers.get("location") : null;
-      if (location === null) return res.ok ? await use(res, url) : null;
+      if (location === null) {
+        const packed = (res.headers.get("content-encoding") ?? "identity").trim().toLowerCase() !== "identity";
+        if (res.ok && !packed) return await use(res, url);
+        await res.body?.cancel();
+        return null;
+      }
       await res.body?.cancel();
       url = readableAddress(new URL(location, url).href);
     } finally {

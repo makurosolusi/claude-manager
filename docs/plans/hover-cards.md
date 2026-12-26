@@ -41,7 +41,7 @@ Later: manager names, commits, a "pages read" row per answer.
 - Pass `proxy: { url, respectNoProxy: false }`. Bun otherwise lets `NO_PROXY` bypass an explicit proxy, and with it the guard.
 - `redirect: "manual"`, at most 3 redirects, all rules rechecked each time (a redirect target need not be a looked-up address).
 - No cookies, auth or referrer; generic user agent.
-- 4 s total, `text/html` only, stop at 256 KB decompressed and parse what came.
+- 4 s total, `text/html` only, compressed answers refused, stop at 256 KB and parse what came.
 - Return plain text: title (200 characters), site (80), description (300).
 - Icon: same guard, 32 KB, PNG/JPEG/WEBP/ICO by magic bytes, no SVG, sent as a data URL. The browser never loads a third-party address.
 - Memory cache: 200 entries, 1 day; failures 10 minutes. Any failure gives the plain card.

@@ -19,7 +19,8 @@ const NOT_ALLOWED = 405;
 const AGENT_REFUSED = "Only the owner's page reads link cards; agents use their own tools.";
 const TITLE_MAX = 200;
 
-export interface LinkCard { url: string; site: string; title?: string; description?: string; icon?: string; from: "address" | "search" | "page" }
+/** `site` may be the name the page claims; `host` is always the real host of the address. */
+export interface LinkCard { url: string; host: string; site: string;title?: string; description?: string; icon?: string; from: "address" | "search" | "page" }
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 
@@ -35,9 +36,11 @@ async function answer(url: URL, req: Request | undefined, session: WriteSession 
   const known = lookedUp(transcript).get(address);
   const page = known && url.searchParams.get("page") !== "0" && loadConfigSync().linkPreviews !== false ? await read(address) : null;
   const searched = known?.title ? plainText(known.title, TITLE_MAX) : undefined;
+  const host = new URL(address).hostname;
   const card: LinkCard = {
     url: asked,
-    site: new URL(address).hostname.replace(/^www\./, ""),
+    host,
+    site: host.replace(/^www\./, ""),
     ...(searched ? { title: searched } : {}),
     ...page,
     from: page ? "page" : searched ? "search" : "address",
