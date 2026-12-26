@@ -31,6 +31,7 @@ const SAY = words(
     last: (task: string) => `Last: ${task}`, noSpend: "no spend yet", page: "Open bot page", recent: "Recent work in this chat", lastRun: "Open its last run",
     team: (name: string) => `${name} team`, bots: (n: number) => plural(n, "bot"), busy: (n: number) => (n ? `${n} working now` : "all quiet"),
     noBots: "This team has no bots yet. Add some on the Divisions page.", list: "Bots", helpers: (n: number) => `Helpers in this chat (${n})`,
+    unchecked: "Not checked yet",
   },
   {
     idle: "Menganggur", working: "Bekerja", paused: "Dijeda", done: "Selesai", stopped: "Dihentikan", failed: "Gagal",
@@ -38,8 +39,11 @@ const SAY = words(
     last: (task) => `Terakhir: ${task}`, noSpend: "belum ada biaya", page: "Buka halaman bot", recent: "Pekerjaan terakhir di chat ini", lastRun: "Buka hasil terakhirnya",
     team: (name) => `Tim ${name}`, bots: (n) => `${fmtInt(n)} bot`, busy: (n) => (n ? `${fmtInt(n)} sedang bekerja` : "semua tenang"),
     noBots: "Tim ini belum punya bot. Tambahkan di halaman Divisions.", list: "List bot", helpers: (n) => `Helper di chat ini (${fmtInt(n)})`,
+    unchecked: "Belum dicek",
   },
 );
+/** Said instead of who works or who is free while that was not read. */
+export const notChecked = (): string => SAY().unchecked;
 /** Tone and plain word of each bot state; colour is never the only cue. The word is in the language of the page when it is read. */
 /** The two palest fills vanish on the grey team block in the light theme: there they take a stronger one. */
 const ON_BLOCK: Partial<Record<ToneKey, string>> = {
@@ -145,7 +149,7 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-sm font-semibold"><a href={divisionHref(team.id)} className={`inline-flex rounded-sm underline-offset-2 hover:underline max-sm:min-h-11 max-sm:items-center ${FOCUS}`}>{divisionLabel(team.name)}</a></h2>
           {team.purpose && <p className="line-clamp-2 text-xs text-muted-foreground">{purposeText(team)}</p>}
-          <p className="text-xs text-muted-foreground">{t.bots(bots.length)} · {t.busy(busy)}</p>
+          <p className="text-xs text-muted-foreground">{t.bots(bots.length)} · {workers === null ? t.unchecked : t.busy(busy)}</p>
         </div>
       </header>
       {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t.noBots}</p>

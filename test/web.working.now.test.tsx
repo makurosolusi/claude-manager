@@ -1,8 +1,17 @@
 // T-1774: who works in a chat, and who is free, is never said before it was read: kept over a page change, unknown after a reload.
 import { afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { useActiveData, type ActiveData } from "../src/web/components/workspace.active.data.tsx";
+import { NowBody, nowCard, type RunData } from "../src/web/components/workspace.dock.now.tsx";
+import { peopleMeta } from "../src/web/components/workspace.dock.people.tsx";
+import { freeMeta, TeamFaces } from "../src/web/components/workspace.dock.team.tsx";
+import { TeamHero } from "../src/web/components/workspace.hero.tsx";
+import { TeamView, type TeamProps } from "../src/web/components/workspace.team.tsx";
+import { PLAIN, type Hero } from "../src/web/lib/workspace.hero.ts";
+import { botsOf } from "../src/web/lib/workspace.team.ts";
 import { heldEntries, resetStore } from "../src/web/lib/api.store.ts";
 import { fill } from "../src/web/lib/first.draw.ts";
 import { useHeroData, type HeroData } from "../src/web/lib/workspace.hero.use.ts";
@@ -151,13 +160,53 @@ test("the new-chat box keeps who is busy over a page change, and not over a relo
   const Hero = () => { hero = useHeroData(); return null; };
   flushSync(() => root.render(<Hero />));
   await settle();
-  expect([...hero!.busy].sort()).toEqual(["claude", "coder"]);
+  expect([...hero!.busy!].sort()).toEqual(["claude", "coder"]);
   leave();
   host.gate = gate().promise;
   flushSync(() => root.render(<Hero />));
-  expect([...hero!.busy].sort()).toEqual(["claude", "coder"]);
+  expect([...hero!.busy!].sort()).toEqual(["claude", "coder"]);
   leave();
   reload();
   flushSync(() => root.render(<Hero />));
-  expect([...hero!.busy]).toEqual([]);
+  expect(hero!.busy).toBeNull();
+});
+
+// Not read yet: every place says so on its own line, and none says who is free or that nobody works.
+const CLAIMS = /free|all quiet|Nobody/i;
+const names = ["coder", "tester"];
+const division = { id: "default", name: "Default", implicit: true, manager: "manager", purpose: "", roster: names } as never;
+const team = (workers: WorkerView[] | null): TeamProps => ({ team: division, bots: botsOf({ roster: names }, [], workers ?? [], {}), managerId: ID, workers, readOnly: true });
+const run: RunData = { speaker: { role: "manager", nickname: "Max", title: "Manager", manager: true, call: "robin" }, live: false, mood: "done", label: "Done", bots: [], shells: [], shellInfos: [] };
+const html = (node: ReactNode) => renderToStaticMarkup(node);
+
+test("the team's faces and its list say Not checked yet until the helpers were read", () => {
+  expect(freeMeta(team(null))).toBe("Not checked yet");
+  expect(freeMeta(team([]))).toBe("2 free");
+  for (const out of [html(<TeamFaces {...team(null)} />), html(<TeamView {...team(null)} />)]) {
+    expect(out).toContain("Not checked yet");
+    expect(out).not.toMatch(CLAIMS);
+  }
+  expect(html(<TeamView {...team([])} />)).toContain("all quiet");
+});
+
+test("Working now says Not checked yet once, with a team or without", () => {
+  expect(nowCard({ ...run, unread: true }, team(null)).meta).toBe("Not checked yet");
+  expect(nowCard({ ...run, unread: true }, undefined).meta).toBe("Not checked yet");
+  expect(nowCard(run, undefined).meta).toBe("Nobody at work");
+  const body = html(<NowBody run={{ ...run, unread: true }} />);
+  expect(body).toContain("Not checked yet");
+  expect(body).not.toMatch(CLAIMS);
+});
+
+test("the new-chat box does not say everyone is free before who is busy was read", () => {
+  const hero = { ...PLAIN, key: "default", agent: "manager", manager: { nickname: "Max", title: "Manager" }, bots: [] } as unknown as Hero;
+  const box = (busy: ReadonlySet<string> | null) => html(<TeamHero hero={hero} cards={[]} onPick={() => {}} busy={busy} onAsk={() => {}} />);
+  expect(box(null)).toContain("Not checked yet");
+  expect(box(null)).not.toContain("Everyone is free");
+  expect(box(new Set())).toContain("Everyone is free");
+});
+
+test("People does not say Nothing new before the chats were read", () => {
+  expect(peopleMeta([], [], false)).toBe("Not checked yet");
+  expect(peopleMeta([], [])).toBe("Nothing new");
 });

@@ -14,7 +14,7 @@ import { cardCount, NothingNow, type CardView } from "@/components/workspace.doc
 import { Elsewhere, type ElsewhereRow } from "@/components/workspace.dock.elsewhere.tsx";
 import { freeMeta, TeamFaces } from "@/components/workspace.dock.team.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { Face, type TeamProps } from "@/components/workspace.team.tsx";
+import { Face, notChecked, type TeamProps } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { plainTaskTitle } from "@/lib/worker.title.ts";
@@ -42,6 +42,7 @@ const SAY = words(
 export interface RunData {
   speaker: Speaker; live: boolean; mood: Mood; label: string; bots: ActiveBot[];
   /** A question or an approval of this chat waits for the owner. */ waiting?: boolean;
+  /** The chat's helpers were not read yet, so "nobody" cannot be said. */ unread?: boolean;
   shells: readonly ShellRun[]; shellInfos: readonly ShellInfo[];
   /** Commands the host found finished without an end event, and what Dismiss needs. */
   ended?: readonly ShellInfo[]; managerId?: string; readOnly?: boolean;
@@ -69,8 +70,8 @@ export function nowFacts(r: RunData, waits: readonly WaitingBot[]) {
 }
 
 /** The closed card in one line, who works first (the number beside the title): "2 working · 1 waits for you". */
-export const nowMeta = (n: { working: number; waiting: number }): string =>
-  [n.working ? `${n.working} ${SAY().working}` : "", n.waiting ? `${n.waiting} ${SAY().waitsCount(n.waiting)}` : ""].filter(Boolean).join(" · ") || SAY().nobody;
+export const nowMeta = (n: { working: number; waiting: number }, unread = false): string =>
+  [n.working ? `${n.working} ${SAY().working}` : "", n.waiting ? `${n.waiting} ${SAY().waitsCount(n.waiting)}` : ""].filter(Boolean).join(" · ") || (unread ? notChecked() : SAY().nobody);
 
 function WaitingRow({ bot: b, topic, hidePaths, onOpen }: { bot: WaitingBot; topic?: Topic; hidePaths?: boolean; onOpen?: (taskId: string) => void }) {
   const body = (
@@ -121,7 +122,7 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
             : <li key={v.ended.taskId}><EndedShellRow info={v.ended} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>))}
         </ul>
       )}
-      {rows.length === 0 && !managerRow(r) && <NothingNow>{t.nobodyNow}</NothingNow>}
+      {rows.length === 0 && !managerRow(r) && <NothingNow>{r.unread || team?.workers === null ? notChecked() : t.nobodyNow}</NothingNow>}
       {!panel && <Pager {...paged.pager} label={t.list} />}
       <ShowMore left={panel ? grown.left : 0} onMore={grown.more} />
     </>
@@ -156,7 +157,7 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
     facts: { content: busy || !!free, still: !busy },
     count,
     warn: n.waiting > 0,
-    meta: [busy || !free ? nowMeta(n) : "", free].filter(Boolean).join(" · "),
+    meta: [busy || !free ? nowMeta(n, run.unread) : "", free].filter(Boolean).join(" · "),
     head: <Faces names={[...waits, ...run.bots].map((b) => b.name)} />,
     body: <>{(facts.content || !waitsThere) && <NowBody run={run} team={team} />}{picture}{team && <TeamFaces {...team} seeAll={{ href: divisionHref(team.team.id), label: SAY().team }} />}<Elsewhere rows={others} /></>,
   };

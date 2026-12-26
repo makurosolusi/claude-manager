@@ -43,8 +43,8 @@ export async function busyAgents(d: { list: typeof listManagers; workers: typeof
   return out;
 }
 
-/** `waits`: the teams are those from before a reload, not read again yet: no chat starts with one of them. */
-export interface HeroData { snap?: DivisionsResponse; waits: boolean; busy: ReadonlySet<string>; roles: RoleRow[] }
+/** `waits`: the teams are those from before a reload, not read again yet: no chat starts with one of them. `busy` is null until read. */
+export interface HeroData { snap?: DivisionsResponse; waits: boolean; busy: ReadonlySet<string> | null; roles: RoleRow[] }
 
 /** Who was busy at the last read, held over a page change only: no rule in view.tab.allow.ts lets it outlive a reload. */
 const BUSY = "busy";
@@ -52,7 +52,7 @@ const BUSY = "busy";
 /** The divisions snapshot, kept over a reload, then who is busy and today's spend per role, polled while the page is visible. */
 export function useHeroData(): HeroData {
   const teams = useRetriedApi<DivisionsResponse>("/api/divisions");
-  const [busy, setBusy] = useState<ReadonlySet<string>>(() => new Set(peek(heldKey(BUSY))?.data as string[] | undefined));
+  const [busy, setBusy] = useState<ReadonlySet<string> | null>(() => { const kept = peek(heldKey(BUSY))?.data as string[] | undefined; return kept ? new Set(kept) : null; });
   const [roles, setRoles] = useState<RoleRow[]>([]);
   useEffect(() => { if (teams.error) console.warn(`teams unavailable: ${whyOf(teams.error)}`); }, [teams.error]);
   useEffect(() => {

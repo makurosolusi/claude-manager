@@ -69,13 +69,13 @@ const asking = (contacts: readonly PeerContact[]) => contacts.filter((c) => c.st
 export const peopleCount = (talks: readonly Conversation[], contacts: readonly PeerContact[]) =>
   cardCount(talks.length + asking(contacts), SAY().count, SAY().count, { warn: talks.some(needsYou) || asking(contacts) > 0 });
 
-/** The closed card: "2 wait for you · 3 unread", else who is online. */
-export function peopleMeta(talks: readonly Conversation[], contacts: readonly PeerContact[]): string {
+/** The closed card: "2 wait for you · 3 unread", else who is online. `known`: the talks were all read, so "nothing new" can be said. */
+export function peopleMeta(talks: readonly Conversation[], contacts: readonly PeerContact[], known = true): string {
   const waiting = talks.filter(needsYou).length + asking(contacts);
   const unread = talks.reduce((n, c) => n + c.unread, 0);
   const t = SAY();
   const news = [waiting ? `${waiting} ${t.waits(waiting)}` : "", unread ? `${unread} ${t.unread}` : ""].filter(Boolean).join(" · ");
-  return news || friendsOnline(contacts) || t.nothing;
+  return news || friendsOnline(contacts) || (known ? t.nothing : t.unchecked);
 }
 
 /** "Budi online", "3 online": friends only, the owner's own devices are no news. */
@@ -181,7 +181,7 @@ export function usePeopleCard(on: boolean): CardView {
   const count = !s.read.data || s.read.fail ? undefined : peopleCount(open, s.contacts);
   return {
     facts: peopleFacts({ peers: s.read.data?.peers ?? null, talks: open, contacts: s.contacts, loading: on && !s.read.data && !s.read.fail, fail: s.read.fail, okAt: s.read.okAt }),
-    count, meta: peopleMeta(open, s.contacts), unread: SAY().unchecked, body: <PeopleBody s={s} />,
+    count, meta: peopleMeta(open, s.contacts, !!s.read.data && s.chatsRead), unread: SAY().unchecked, body: <PeopleBody s={s} />,
   };
 }
 

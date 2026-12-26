@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { Face, TeamView, type TeamProps } from "@/components/workspace.team.tsx";
+import { Face, notChecked, TeamView, type TeamProps } from "@/components/workspace.team.tsx";
 import { actOfTool } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
@@ -36,8 +36,8 @@ export function facesShown(width: number, all: number): number {
 /** Who could take a task now: neither at work nor paused. */
 const freeOf = (bots: TeamProps["bots"]): number => bots.filter((b) => b.state !== "working" && b.state !== "paused").length;
 
-/** "7 free", for the closed card; a team without members says nothing. */
-export const freeMeta = (team: TeamProps | undefined): string => (team?.bots.length ? SAY().free(freeOf(team.bots)) : "");
+/** "7 free", for the closed card; a team without members says nothing, one whose helpers were not read yet says that. */
+export const freeMeta = (team: TeamProps | undefined): string => (!team?.bots.length ? "" : team.workers === null ? notChecked() : SAY().free(freeOf(team.bots)));
 
 /**
  * The card's footer: the members' faces in one row, the working ones first and ringed, then how many are free (it opens the whole
@@ -62,7 +62,7 @@ export function TeamFaces({ seeAll, ...team }: TeamProps & { seeAll?: { href: st
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 px-1">
         {members.length > 0 && (
           <button type="button" title={SAY().show} aria-expanded={open} onClick={() => setOpen((o) => !o)} className={cn("flex min-h-8 min-w-0 cursor-pointer items-center gap-1 rounded-md text-left text-xs text-muted-foreground hover:text-foreground max-sm:min-h-11", FOCUS)}>
-            {SAY().line(freeOf(team.bots), team.bots.length)}<ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
+            {team.workers === null ? notChecked() : SAY().line(freeOf(team.bots), team.bots.length)}<ChevronRight aria-hidden className={cn("size-3 shrink-0 motion-safe:transition-transform", open && "rotate-90")} />
           </button>
         )}
         {link}
