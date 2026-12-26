@@ -1,6 +1,11 @@
 import { words } from "../../lang/lang.ts";
 
-const many = (names: readonly string[], and: string): string => (names.length > 1 ? `${names.slice(0, -1).join(", ")} ${and} ${names.at(-1)}` : (names[0] ?? ""));
+/** Names kept in the header line; the others are counted. */
+const NAMES_MAX = 2;
+const many = (names: readonly string[], and: string, others: (n: number) => string): string => {
+  const shown = names.length > NAMES_MAX ? [...names.slice(0, NAMES_MAX), others(names.length - NAMES_MAX)] : names;
+  return shown.length > 1 ? `${shown.slice(0, -1).join(", ")} ${and} ${shown.at(-1)}` : (shown[0] ?? "");
+};
 
 /** The words of the smart Browser page: header line, suggestions, profile rows and recent cards. */
 export const BROWSER_SMART_SAY = words(
@@ -12,14 +17,15 @@ export const BROWSER_SMART_SAY = words(
     historyUnread: "Could not read the history",
     needs: (who: string) => `${who} needs you`,
     open: (n: number) => `${n} browser${n === 1 ? "" : "s"} open`,
-    working: (names: readonly string[]) => `${many(names, "and")} ${names.length > 1 ? "are" : "is"} working`,
+    working: (names: readonly string[]) => `${many(names, "and", (n) => `${n} more`)} ${names.length > 1 ? "are" : "is"} working`,
     yours: (n: number) => (n === 1 ? "You are using it" : "You are using them"),
     none: "No browser is open",
     usedOne: (who: string, ago: string) => `${who} used one ${ago}`,
     room: (n: number) => `room for ${n} at once`,
+    roomMore: (n: number) => `room for ${n} more`,
     noRoom: "no room for another: close one first",
     leftoverName: (n: number) => (n === 1 ? "1 profile looks like a leftover" : `${n} profiles look like leftovers`),
-    leftoverWhy: (days: number) => `Not used for ${days} days, no login saved`,
+    leftoverWhy: (days: number) => `Not used for ${days} days, no login recorded`,
     toTrash: "Move to Trash",
     failedName: (who: string) => `${who}'s last browser stopped on an error`,
     yourFailedName: "Your last browser stopped on an error",
@@ -41,14 +47,15 @@ export const BROWSER_SMART_SAY = words(
     historyUnread: "Riwayat tidak bisa dibaca",
     needs: (who) => `${who} menunggu Anda`,
     open: (n) => `${n} browser terbuka`,
-    working: (names) => `${many(names, "dan")} sedang bekerja`,
+    working: (names) => `${many(names, "dan", (n) => `${n} lainnya`)} sedang bekerja`,
     yours: (n) => (n === 1 ? "Anda sedang memakainya" : "Anda sedang memakai semuanya"),
     none: "Tidak ada browser yang terbuka",
     usedOne: (who, ago) => `${who} memakainya ${ago}`,
     room: (n) => `muat ${n} sekaligus`,
+    roomMore: (n) => `muat ${n} lagi`,
     noRoom: "tidak muat lagi: tutup satu dulu",
     leftoverName: (n) => `${n} profil tampaknya sisa`,
-    leftoverWhy: (days) => `Tidak dipakai ${days} hari, tidak ada login tersimpan`,
+    leftoverWhy: (days) => `Tidak dipakai ${days} hari, tidak ada login yang tercatat`,
     toTrash: "Pindahkan ke Sampah",
     failedName: (who) => `Browser terakhir ${who} berhenti karena error`,
     yourFailedName: "Browser terakhir Anda berhenti karena error",

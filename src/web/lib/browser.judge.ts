@@ -1,6 +1,6 @@
 // The judgement of the Browser page: what was read goes in, the header line, suggestions, profile rows, places and recent cards come out (docs/plans/smart-browser-page.md).
-import type { HistoryOutcome, HistorySession } from "../../browser/browser.history.ts";
-import type { ProfileInfo } from "../../browser/browser.profiles.ts";
+import type { HistoryOutcome, HistorySession, RecentPage } from "../../browser/browser.history.ts";
+import type { ProfileView } from "../../server/browser.profiles.api.ts";
 import { addressOf, GOOGLE_SEARCH } from "./browser.address.ts";
 import { failureText, outcomeLabel, placeLabel } from "./browser.labels.ts";
 import { recentForm } from "./browser.recent.ts";
@@ -11,15 +11,7 @@ import type { ToneKey } from "./color.tokens.ts";
 import { fmtRelative } from "./format.ts";
 import { fmtBytes } from "./machine.ts";
 
-export interface ProfileView extends ProfileInfo {
-  /** null = not measured yet. */
-  bytes: number | null;
-  sessions: number;
-  lastBy: { by: string | null; agent: string } | null;
-  /** The app's video-panel profile. */
-  own: boolean;
-}
-export interface RecentPage { session: string; profile: string; target: string; at: number; by?: string; agent: string; outcome: HistoryOutcome; thumb: string }
+export type { ProfileView, RecentPage };
 
 /** A read of the server: null while loading, "failed" when it did not answer. */
 export type Read<T> = T | null | "failed";
@@ -70,7 +62,7 @@ export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
   if (f.sessions === null) return { level: "unknown", title: t.loading, line: "" };
   if (f.sessions === "failed") return { level: "unknown", title: t.unread, line: t.unreadLine };
   const open = withoutVideo(f.sessions);
-  const room = f.cap === null ? null : f.cap > open.length ? t.room(f.cap - open.length) : t.noRoom;
+  const room = f.cap === null ? null : f.cap > open.length ? (open.length ? t.roomMore : t.room)(f.cap - open.length) : t.noRoom;
   const lineOf = (first: string | null) => capital([first, room].filter(Boolean).join(" · "));
   const who = (s: BrowserSession) => liveCallName(s, f.managers) ?? t.you;
 
@@ -86,9 +78,9 @@ export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
   return { level: "good", title: t.none, line: lineOf(last && ago ? t.usedOne(capital(whoDrove(last.by, last.agent, f.managers)), ago) : null) };
 }
 
-/** A profile nobody would miss: no login, no note, not in use, not one the app relies on, and unused for more than 3 days. A broken date never counts. */
+/** A profile nobody would miss: no recorded login, never used by the owner, no note, not in use, not one the app relies on, and unused for more than 3 days. A broken date never counts. */
 export function isLeftover(p: ProfileView, now: number): boolean {
-  if (p.name === DEFAULT_PROFILE || p.own || p.heldBy || p.lastLoginAt || p.note.trim()) return false;
+  if (p.name === DEFAULT_PROFILE || p.own || p.ownerUsed || p.heldBy || p.lastLoginAt || p.note.trim()) return false;
   const used = timeOf(p.lastUsedAt ?? p.createdAt);
   return used !== null && now - used > LEFTOVER_DAYS * DAY_MS;
 }

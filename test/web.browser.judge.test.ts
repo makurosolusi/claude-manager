@@ -19,7 +19,7 @@ const managers: ManagerFields[] = [
   { id: "m2", callName: "Owl", agent: "manager", animal: "owl", cwd: "/w/blog" },
 ];
 const profile = (name: string, o: Partial<ProfileView> = {}): ProfileView => ({
-  name, note: "", createdAt: iso(10 * DAY), lastLoginAt: null, lastUsedAt: iso(6 * HOUR), heldBy: null, bytes: 100 * MB, sessions: 2, lastBy: { by: "m1", agent: "coder" }, own: false, ...o,
+  name, note: "", createdAt: iso(10 * DAY), lastLoginAt: null, lastUsedAt: iso(6 * HOUR), heldBy: null, bytes: 100 * MB, sessions: 2, lastBy: { by: "m1", agent: "coder" }, own: false, ownerUsed: false, ...o,
 });
 const old = (name: string, o: Partial<ProfileView> = {}) => profile(name, { lastUsedAt: iso(4 * DAY), ...o });
 const session = (o: Partial<BrowserSession> = {}): BrowserSession =>
@@ -37,14 +37,22 @@ afterEach(() => setCurrentLang("en"));
 describe("header line", () => {
   test("an agent that needs the owner comes first, with Take over", () => {
     const v = browserVerdict(facts({ sessions: [session(), session({ id: "b-2", attention: "a CAPTCHA", owner: { agent: "coder", callerId: "m2" } } as Partial<BrowserSession>)] }), NOW);
-    expect(v).toEqual({ level: "warn", title: "Owl needs you", line: "A CAPTCHA · room for 1 at once", takeOver: "b-2" });
+    expect(v).toEqual({ level: "warn", title: "Owl needs you", line: "A CAPTCHA · room for 1 more", takeOver: "b-2" });
   });
   test("open browsers: who is working, room left, none left", () => {
-    expect(browserVerdict(facts({ sessions: [session()] }), NOW)).toMatchObject({ title: "1 browser open", line: "Parrot is working · room for 2 at once" });
+    expect(browserVerdict(facts({ sessions: [session()] }), NOW)).toMatchObject({ title: "1 browser open", line: "Parrot is working · room for 2 more" });
     const two = [session(), session({ id: "b-2", owner: { agent: "coder", callerId: "m2" } } as Partial<BrowserSession>)];
     expect(browserVerdict(facts({ sessions: two, cap: 2 }), NOW)).toMatchObject({ title: "2 browsers open", line: "Parrot and Owl are working · no room for another: close one first" });
     const mine = session({ startedBy: "owner", control: "owner", owner: { agent: "owner" } } as Partial<BrowserSession>);
     expect(browserVerdict(facts({ sessions: [mine], cap: null }), NOW).line).toBe("You are using it");
+  });
+  test("more than two managers: two names, then how many others", () => {
+    const crew = ["Parrot", "Owl", "Otter", "Fox"].map((callName, i): ManagerFields => ({ id: `m${i + 1}`, callName, agent: "manager", animal: "owl", cwd: "/w/shop" }));
+    const sessions = crew.map((m) => session({ id: `b-${m.id}`, owner: { agent: "coder", callerId: m.id } } as Partial<BrowserSession>));
+    const f = facts({ sessions, managers: crew, cap: 6 });
+    expect(browserVerdict(f, NOW).line).toBe("Parrot, Owl and 2 more are working · room for 2 more");
+    setCurrentLang("id");
+    expect(browserVerdict(f, NOW).line).toBe("Parrot, Owl dan 2 lainnya sedang bekerja · muat 2 lagi");
   });
   test("nothing open: the last use, and nothing made up", () => {
     expect(browserVerdict(facts({ recent: [page()] }), NOW)).toEqual({ level: "good", title: "No browser is open", line: "Parrot used one 6h ago · room for 3 at once" });
@@ -63,14 +71,14 @@ describe("header line", () => {
   test("Indonesian", () => {
     setCurrentLang("id");
     expect(browserVerdict(facts({ recent: [page()] }), NOW)).toMatchObject({ title: "Tidak ada browser yang terbuka", line: "Parrot memakainya 6 jam lalu · muat 3 sekaligus" });
-    expect(browserVerdict(facts({ sessions: [session()] }), NOW)).toMatchObject({ title: "1 browser terbuka", line: "Parrot sedang bekerja · muat 2 sekaligus" });
+    expect(browserVerdict(facts({ sessions: [session()] }), NOW)).toMatchObject({ title: "1 browser terbuka", line: "Parrot sedang bekerja · muat 2 lagi" });
   });
 });
 
 describe("leftovers", () => {
   test("only an unused profile nothing relies on, older than 3 days", () => {
     expect(isLeftover(old("qa"), NOW)).toBe(true);
-    for (const p of [old("default"), old("video", { own: true }), old("n", { note: "keep" }), old("l", { lastLoginAt: iso(9 * DAY) }), old("h", { heldBy: "m1" })])
+    for (const p of [old("default"), old("video", { own: true }), old("n", { note: "keep" }), old("l", { lastLoginAt: iso(9 * DAY) }), old("h", { heldBy: "m1" }), old("o", { ownerUsed: true })])
       expect(isLeftover(p, NOW)).toBe(false);
     expect(isLeftover(profile("edge", { lastUsedAt: iso(3 * DAY) }), NOW)).toBe(false);
     expect(isLeftover(profile("edge", { lastUsedAt: iso(3 * DAY + 1) }), NOW)).toBe(true);
@@ -95,6 +103,12 @@ describe("worth doing", () => {
     expect(browserAdvice(facts({ profiles: [old("a")], sessions: [session({ profile: "a", clone: "c" })] }), NONE, NOW)).toEqual([]);
     expect(browserAdvice(facts({ profiles: [old("a")], sessions: null }), NONE, NOW)).toEqual([]);
     expect(browserAdvice(facts({ profiles: [old("a")] }), new Set(["leftovers"]), NOW)).toEqual([]);
+  });
+  test("leftovers: says only that no login is recorded", () => {
+    const why = () => browserAdvice(facts({ profiles: [old("a")] }), NONE, NOW)[0]!.why;
+    expect(why()).toBe("Not used for 3 days, no login recorded");
+    setCurrentLang("id");
+    expect(why()).toBe("Tidak dipakai 3 hari, tidak ada login yang tercatat");
   });
   test("failed: the sentence and the session, in both languages", () => {
     const f = facts({ history: [run("b-7")] });
