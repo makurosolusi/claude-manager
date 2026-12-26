@@ -21,7 +21,7 @@ test("an Indonesian owner reads the table, the empty list and the run history in
   setCurrentLang("id");
   try {
     const html = table([job({ status: "paused", pauseReason: "owner", waitingForOk: true })]);
-    for (const h of ["Tugas terjadwal", "Jalan berikutnya", "Biaya hari ini", ">Lanjutkan<", "Riwayat", "Belum pernah jalan"]) expect(html).toContain(h);
+    for (const h of ["Tugas terjadwal", "Menunggu persetujuan Anda.", "hari ini", ">Lanjutkan<", "Riwayat"]) expect(html).toContain(h);
     expect(table([])).toContain("Belum ada tugas terjadwal");
     expect(runColumns.map((c) => c.header)).toEqual(["Kali jalan", "Hasil", "Mulai", "Lama", "Biaya", "Ringkasan", "Sesi"]);
   } finally {
@@ -40,46 +40,42 @@ test("status chips say what the job is doing, and why it is paused", () => {
   expect(statusOf(job({ status: "paused", pauseReason: "owner", waitingForOk: true, createdBy: "manager:abc" }))).toEqual({ text: "Waiting for your OK", tone: "warning" });
 });
 
-test("the table shows the agent, type and schedule, project, next run, last result, spend against the cap and status", () => {
-  const html = table([job({ lastResult: "3 new issues" }), job({ id: "j2", status: "paused", pauseReason: "errors", type: "loop", schedule: undefined, loop: { checkCmd: "bun test", gapMin: 5 }, nextDueAt: undefined })]);
-  for (const h of ["Job", "Project", "Next run", "Last result", "Spend today", "Status"]) expect(html).toContain(h);
+test("a row shows the agent, type and schedule, project, its sentence, the last result on hover and spend against the cap", () => {
+  const html = table([job({ lastResult: "3 new issues" }), job({ id: "j2", status: "paused", pauseReason: "errors", failStreak: 2, type: "loop", schedule: undefined, loop: { checkCmd: "bun test", gapMin: 5 }, nextDueAt: undefined })]);
   expect(html).toContain("researcher");
   expect(html).toContain("Schedule: Mon-Fri 09:00");
   expect(html).toContain("Loop until `bun test` passes, gap 5m");
   expect(html).toContain("acme/app");
   expect(html).toContain("3 new issues");
-  expect(html).toContain("$0.40 of $1");
-  expect(html).toContain("Active");
-  expect(html).toContain("paused: errors");
+  expect(html).toContain("$0.40 of $1 today");
+  expect(html).toContain("Paused after 2 failures in a row.");
   expect(html).toContain("data-avatar"); // the agent's face
 });
 
-test("a manager's new job shows Waiting for your OK with a Resume button for the owner, none for a reader", () => {
+test("a manager's new job says Waiting for your OK with a Resume button for the owner, none for a reader", () => {
   const waiting = job({ status: "paused", pauseReason: "owner", waitingForOk: true, createdBy: "manager:abc" });
   expect(table([waiting])).toMatch(/Waiting for your OK[\s\S]*>Resume</);
   expect(table([waiting], false)).toContain("Waiting for your OK");
   expect(table([waiting], false)).not.toMatch(/>Resume</);
 });
 
-test("each row shows its last run, a History toggle and a visible Run now or Send now for the owner, none for a reader", () => {
+test("a row has History only when it ran, and a visible Run now or Send now for the owner, none for a reader", () => {
   const ran: JobRun = { id: "r1", jobId: "j1", n: 1, managerId: "", startedAt: "2026-12-02T09:00:00.000Z", endedAt: "2026-12-02T09:00:00.000Z", status: "ok", summary: "sent to Telegram" };
-  const html = table([job({ lastRun: ran }), job({ id: "j2", type: "telegram", agent: "", brief: "ini test job" })]);
-  expect(html).toMatch(/Last run: OK · /);
-  expect(html).toContain("No runs yet");
-  expect(html.match(/>History</g)).toHaveLength(2);
-  expect(html).toContain('aria-label="Run now: job j1"');
-  expect(html).toContain('aria-label="Send now: job j2"');
-  expect(table([job()], false)).not.toContain("Run now: job j1");
+  const html = table([job({ lastRun: ran }), job({ id: "j2", type: "telegram", agent: "", brief: "ini test job", runs: 0 })]);
+  expect(html).toContain("Last run worked, ");
+  expect(html).toContain("Has not run yet.");
+  expect(html.match(/>History</g)).toHaveLength(1);
+  expect(html).toContain('aria-label="Run now: researcher"');
+  expect(html).toContain('aria-label="Send now: &quot;ini test job&quot;"');
+  expect(table([job()], false)).not.toContain("Run now: researcher");
 });
 
-test("below sm a row is a stacked card: Status and actions columns hide, and show under the name in the Job cell", () => {
+test("below sm a row is a stacked card: the actions column hides, and its button and menu show in the Job cell", () => {
   const html = table([job()]);
-  expect(html).toMatch(/<th[^>]*max-sm:hidden[^>]*>Status</);
+  expect(html).toMatch(/<th[^>]*max-sm:hidden[^>]*><span class="sr-only">Actions</);
   const cell = /<td[^>]*min-w-44[^>]*>([\s\S]*?)<\/td>/.exec(html)?.[1] ?? "";
-  expect(cell).toContain("researcher");
-  expect(cell).toMatch(/class="sm:hidden"><span[^>]*>[\s\S]*Active/);
-  expect(cell).toMatch(/class="ml-auto sm:hidden">[\s\S]*aria-label="Run now: job j1"/);
-  expect(cell).toContain('aria-label="More actions for job j1"');
+  expect(cell).toMatch(/class="sm:hidden">[\s\S]*aria-label="Run now: researcher"/);
+  expect(cell).toContain('aria-label="More actions for researcher"');
 });
 
 test("the row menu has a 44px tap target on phones", () => {

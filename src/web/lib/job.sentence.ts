@@ -1,0 +1,122 @@
+// How each scheduled job stands, in one sentence; the order of the list, the one button and the page's verdict. Pure.
+import { nextDue } from "../../jobs/job.next.ts";
+import { words } from "../../lang/lang.ts";
+import type { VerdictLevel } from "@/components/verdict.line.tsx";
+import { fmtInt, plural } from "./format.ts";
+import { fmtNext, fmtRelative, jobSubject, runSummary, runWhen, type JobView } from "./jobs.client.ts";
+
+const SAY = words(
+  {
+    waiting: "Waiting for your OK.", done: "Done. It will not run again.", expired: "Expired. Extend it to use it again.",
+    paused: "Paused.", resumeNext: (when: string) => `Paused. Resume it and it runs next ${when}.`, resumeNow: "Paused. Resume it and it runs right away.",
+    errors: (n: number) => `Paused after ${n} failures in a row.`, budget: "Paused: its spending limit was reached.", noManager: "Paused: no manager to run it.",
+    running: (since: string) => `Running now, since ${since}.`, next: (when: string) => `Runs ${when}.`, due: "Due now.", noNext: "No next run set.",
+    worked: (when: string) => `Last run worked, ${when}.`, skipped: (when: string) => `Last run was skipped, ${when}.`, never: "Has not run yet.",
+    failed: (why: string) => (why ? `Last run failed: ${why}.` : "Last run failed."), timedOut: (why: string) => (why ? `Last run timed out: ${why}.` : "Last run timed out."),
+    vFailed: (n: number) => `${plural(n, "job")} failed last time`, vWaiting: (n: number) => `${plural(n, "job")} ${n === 1 ? "waits" : "wait"} for your OK`,
+    vRunning: (n: number) => `${plural(n, "job")} running now`, vNext: (name: string, when: string) => `Next: ${name}, ${when}`, now: "now",
+    count: (n: number) => plural(n, "job"), shown: (n: number) => `${plural(n, "job")} shown, more not loaded`,
+    allPaused: (jobs: string, n: number) => `${jobs}, ${n === 1 ? "paused" : n === 2 ? "both paused" : "all paused"}`,
+    idle: (jobs: string) => `${jobs}, none scheduled`, somePaused: (n: number) => `${n} paused`,
+  },
+  {
+    waiting: "Menunggu persetujuan Anda.", done: "Selesai. Tidak akan jalan lagi.", expired: "Kedaluwarsa. Perpanjang untuk memakainya lagi.",
+    paused: "Dijeda.", resumeNext: (when) => `Dijeda. Jika dilanjutkan, jalan berikutnya ${when}.`, resumeNow: "Dijeda. Jika dilanjutkan, langsung jalan.",
+    errors: (n) => `Dijeda setelah ${fmtInt(n)} kali gagal berturut-turut.`, budget: "Dijeda: batas biayanya tercapai.", noManager: "Dijeda: tidak ada manager untuk menjalankannya.",
+    running: (since) => `Sedang berjalan sejak ${since}.`, next: (when) => `Jalan ${when}.`, due: "Waktunya jalan sekarang.", noNext: "Jalan berikutnya belum ditentukan.",
+    worked: (when) => `Terakhir berhasil, ${when}.`, skipped: (when) => `Terakhir dilewati, ${when}.`, never: "Belum pernah jalan.",
+    failed: (why) => (why ? `Terakhir gagal: ${why}.` : "Terakhir gagal."), timedOut: (why) => (why ? `Terakhir kehabisan waktu: ${why}.` : "Terakhir kehabisan waktu."),
+    vFailed: (n) => `${fmtInt(n)} tugas terjadwal gagal saat terakhir jalan`, vWaiting: (n) => `${fmtInt(n)} tugas terjadwal menunggu persetujuan Anda`,
+    vRunning: (n) => `${fmtInt(n)} tugas terjadwal sedang berjalan`, vNext: (name, when) => `Berikutnya: ${name}, ${when}`, now: "sekarang",
+    count: (n) => `${fmtInt(n)} tugas terjadwal`, shown: (n) => `${fmtInt(n)} tugas terjadwal ditampilkan, sisanya belum dimuat`,
+    allPaused: (jobs, n) => `${jobs}, ${n === 1 ? "dijeda" : n === 2 ? "keduanya dijeda" : "semuanya dijeda"}`,
+    idle: (jobs) => `${jobs}, tidak ada yang terjadwal`, somePaused: (n) => `${fmtInt(n)} dijeda`,
+  },
+);
+
+const lastFailed = (j: JobView) => j.lastRun?.status === "failed" || j.lastRun?.status === "timeout";
+/** Something went wrong that the owner should open: paused after errors, or an active job whose last run failed. */
+export const jobFailed = (j: JobView): boolean => (j.status === "paused" ? j.pauseReason === "errors" : j.status === "active" && lastFailed(j));
+const running = (j: JobView) => j.status === "active" && j.lastRun?.status === "running";
+
+/** "Last run failed: <reason>." from the newest run; empty when it did not fail. */
+function failure(j: JobView): string {
+  const r = j.lastRun;
+  if (!r || !lastFailed(j)) return "";
+  const why = r.summary ? runSummary(j, r).replace(/[.\s]+$/, "") : "";
+  return (r.status === "timeout" ? SAY().timedOut : SAY().failed)(why);
+}
+
+/** When a paused job would run if resumed now, by the host's own rule: a loop at once, a schedule at its next slot. */
+function ifResumed(j: JobView, now: number): string {
+  if (j.schedule) return SAY().resumeNext(fmtNext(nextDue(j.schedule, new Date(now)).toISOString(), now));
+  return j.loop ? SAY().resumeNow : SAY().paused;
+}
+
+export interface JobSentence { level: "good" | "warn" | "bad"; text: string }
+
+export function jobSentence(j: JobView, now: number): JobSentence {
+  const t = SAY();
+  if (j.waitingForOk) return { level: "warn", text: t.waiting };
+  if (j.status === "done") return { level: "good", text: t.done };
+  if (j.status !== "active" && j.status !== "paused") return { level: "warn", text: t.expired };
+  if (j.status === "paused") {
+    if (j.pauseReason === "errors") return { level: "bad", text: [t.errors(j.failStreak), failure(j)].filter(Boolean).join(" ") };
+    if (j.pauseReason === "budget") return { level: "warn", text: t.budget };
+    if (j.pauseReason === "manager-missing") return { level: "warn", text: t.noManager };
+    return { level: "good", text: ifResumed(j, now) };
+  }
+  const r = j.lastRun;
+  if (r?.status === "running") return { level: "good", text: t.running(runWhen(r.startedAt, now)) };
+  const next = !j.nextDueAt ? t.noNext : Date.parse(j.nextDueAt) <= now ? t.due : t.next(fmtNext(j.nextDueAt, now));
+  const failed = failure(j);
+  if (failed) return { level: "bad", text: `${failed} ${next}` };
+  const last = !r ? t.never : (r.status === "skipped" ? t.skipped : t.worked)(fmtRelative(r.startedAt, now));
+  return { level: "good", text: `${next} ${last}` };
+}
+
+export type JobButtonKind = "resume" | "run" | "open";
+
+/** The one button of a job: Open for a failure, a run in progress, a finished job or a reader; else Resume or Run now. */
+export function jobButton(j: JobView, canWrite: boolean): JobButtonKind {
+  if (!canWrite || jobFailed(j) || running(j)) return "open";
+  return j.status === "paused" ? "resume" : j.status === "active" ? "run" : "open";
+}
+
+const rank = (j: JobView): number =>
+  jobFailed(j) ? 0 : j.waitingForOk ? 1 : running(j) ? 2 : j.status === "active" ? 3 : j.status === "paused" ? 4 : 5;
+const due = (j: JobView): number => (j.status === "active" && j.nextDueAt ? Date.parse(j.nextDueAt) : Number.MAX_SAFE_INTEGER);
+
+/** Failed, waiting for the owner, running, next due, paused, done; otherwise as served. */
+export const jobOrder = (jobs: readonly JobView[]): JobView[] => [...jobs].sort((a, b) => rank(a) - rank(b) || due(a) - due(b));
+
+/** The page header's verdict; `more` says that older jobs are not loaded, so no claim is made about them. */
+export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number): { level: VerdictLevel; title: string; line: string } {
+  const t = SAY();
+  const count = (more ? t.shown : t.count)(jobs.length);
+  const upcoming = jobs.filter((j) => j.status === "active" && !running(j) && j.nextDueAt).sort((a, b) => due(a) - due(b))[0];
+  const next = upcoming ? t.vNext(jobSubject(upcoming), due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now)) : "";
+  const failed = jobs.filter(jobFailed).length;
+  const waiting = jobs.filter((j) => j.waitingForOk).length;
+  const busy = jobs.filter(running).length;
+  if (failed) return { level: "bad", title: t.vFailed(failed), line: next || count };
+  if (waiting) return { level: "warn", title: t.vWaiting(waiting), line: next || count };
+  if (busy) return { level: "good", title: t.vRunning(busy), line: next || count };
+  const paused = jobs.filter((j) => j.status === "paused");
+  if (next) return { level: "good", title: next, line: paused.length ? `${count} · ${t.somePaused(paused.length)}` : count };
+  if (paused.length === jobs.length) {
+    const held = paused.some((j) => j.pauseReason === "budget" || j.pauseReason === "manager-missing");
+    return { level: held ? "warn" : "unknown", title: t.allPaused(count, paused.length), line: "" };
+  }
+  return { level: "unknown", title: t.idle(count), line: paused.length ? t.somePaused(paused.length) : "" };
+}
+
+/**
+ * True when the opposite action puts the job back as it was. Resume resets the error count and counts the next run from
+ * now, so a Pause is undone only for a clock-time schedule that is not yet due; a Resume only of the owner's own pause.
+ */
+export function undoRestores(action: "pause" | "resume", before: JobView, now: number): boolean {
+  if (before.failStreak !== 0) return false;
+  if (action === "resume") return (before.pauseReason ?? "owner") === "owner" && !before.waitingForOk && !before.needsOk;
+  return !!before.schedule?.at && !before.retryOf && !before.runNowAt && !!before.nextDueAt && Date.parse(before.nextDueAt) > now;
+}

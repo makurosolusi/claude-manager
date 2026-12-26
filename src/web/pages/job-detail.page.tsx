@@ -3,16 +3,19 @@ import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { doneOfRun, JobSheet, type JobDone } from "@/components/job.form.tsx";
 import { JobRuns } from "@/components/job.runs.tsx";
 import { JobToast } from "@/components/job.toast.tsx";
-import { JobStatus, type JobAction } from "@/components/job.row.tsx";
+import { JobLine, type JobAction } from "@/components/job.row.tsx";
+import { useJobUndo } from "@/components/job.undo.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { Panel } from "@/components/panel.tsx";
+import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtInt, fmtProject } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fmtNext, fmtTime, jobAction, JOBS_PATH, kindLabel, lastRunText, runNowBusy, runNowLabel, runSummary, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { jobButton } from "@/lib/job.sentence.ts";
+import { fmtNext, fmtTime, jobAction, JOBS_PATH, kindLabel, lastRunText, runNowBusy, runNowLabel, runSummary, spendText, statusOf, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { useManagerLabel } from "@/components/notes.author.tsx";
 import { jobName, startCap } from "@/lib/plain.names.ts";
@@ -55,6 +58,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const closeToast = useCallback(() => setDone(null), []);
   const now = useNow();
   const manager = useManagerLabel();
+  const undo = useJobUndo(() => setVersion((n) => n + 1));
   const j = data?.job;
 
   const act = async (a: JobAction, job: JobView) => {
@@ -65,6 +69,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
     try {
       const res = await jobAction(a, job.id);
       if (a === "run") setDone(doneOfRun(res));
+      if (a === "pause" || a === "resume") undo.answer(a, job);
       if (a === "delete") location.hash = "#/jobs";
       else setVersion((n) => n + 1);
     } catch (e) {
@@ -77,10 +82,15 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
   const t = SAY();
   if (error && !j) return <p role="alert" className="text-sm">{isNotFound(error) ? t.gone : t.couldnt("load", error.message)}</p>;
   if (!j) return <p className="text-sm text-muted-foreground">{t.loading}</p>;
-  const btn = (a: JobAction, label: string) => <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
+  const main = jobButton(j, canWrite); // the same one button as the job's row, filled here
+  const btn = (a: JobAction, label: string) => <Button size="sm" variant={a === main ? "default" : "outline"} className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
+  const status = statusOf(j);
   return (
     <div className="flex flex-col gap-4">
-      <PageHeader icon={NAV_ICON.jobs} title={startCap(jobName(j))} description={<span className="inline-flex items-center gap-2" title={j.id}><AgentAvatar role={j.agent || j.type} size={20} decorative />{kindLabel(j)}</span>}
+      <PageHeader icon={NAV_ICON.jobs} title={startCap(jobName(j))} description={<span className="flex flex-col gap-1" title={j.id}>
+          <span className="flex items-center gap-2"><AgentAvatar role={j.agent || j.type} size={20} decorative />{kindLabel(j)}</span>
+          <JobLine j={j} />
+        </span>}
         actions={canWrite && <div className="flex flex-wrap gap-2">
           {j.status !== "done" && btn("edit", t.edit)}
           {j.status === "active" && btn("run", busy && running ? runNowBusy(j) : runNowLabel(j))}
@@ -92,8 +102,8 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
       <Panel title={t.details}>
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
-          <Fact label={t.status}><JobStatus j={j} canWrite={canWrite} onAct={(a, x) => void act(a, x)} /></Fact>
-          <Fact label={t.next}>{j.status === "active" ? fmtNext(j.nextDueAt, now) : "—"}</Fact>
+          <Fact label={t.status}><ToneBadge tone={status.tone}>{status.text}</ToneBadge></Fact>
+          {j.status === "active" && j.nextDueAt && <Fact label={t.next}>{fmtNext(j.nextDueAt, now)}</Fact>}
           <Fact label={t.last}>{j.lastRun ? `${lastRunText(j.lastRun, now).replace(t.lastPrefix, "")}. ${runSummary(j, j.lastRun)}` : t.noRuns}</Fact>
           <Fact label={t.project}><span title={j.project}>{fmtProject(j.project)}</span></Fact>
           <Fact label={t.runs}>{t.runCount(j.runs, j.caps.maxRuns, j.failStreak, j.caps.failPause)}</Fact>
@@ -110,6 +120,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
       <JobSheet open={editing} editing={j} usedProjects={[j.project]} onClose={() => setEditing(false)}
         onDone={(d) => { setEditing(false); setDone(d); setVersion((n) => n + 1); }} />
       <JobToast done={done} onClose={closeToast} link={false} />
+      {undo.toast}
     </div>
   );
 }
