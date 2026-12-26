@@ -97,18 +97,16 @@ export function gauges(f: MachineFacts): Gauge[] {
 /** Apps whose numbers may be used: read, supported and not hidden. */
 const readApps = (a: AppsView | null): AppsView | null => (a && a.supported && !a.privacy ? a : null);
 
-/** The plain name of what works the processor hardest, or null when nothing named does. */
-function busiest(f: MachineFacts): string | null {
+/** What works the processor hardest, in plain names, hardest first; `cpu` is percent of one core. */
+export function hardest(f: MachineFacts): { name: string; cpu: number }[] {
   const t = SMART_SAY();
   const g = groupProcs(f.procs ?? []);
-  const who: [string, number][] = [
-    [t.share.managers, sum(g.managers, (p) => p.cpu)],
-    [t.share.self, sum(g.cm, (p) => p.cpu)],
-    [t.share.sessions, sum(g.sessions, (p) => p.cpu)],
-    ...(readApps(f.apps)?.apps ?? []).map((a): [string, number] => [a.name, a.cpu]),
-  ];
-  const top = who.sort((a, b) => b[1] - a[1])[0];
-  return top && top[1] > 0 ? top[0] : null;
+  return [
+    { name: t.share.managers, cpu: sum(g.managers, (p) => p.cpu) },
+    { name: t.share.self, cpu: sum(g.cm, (p) => p.cpu) },
+    { name: t.share.sessions, cpu: sum(g.sessions, (p) => p.cpu) },
+    ...(readApps(f.apps)?.apps ?? []).map((a) => ({ name: a.name, cpu: a.cpu })),
+  ].filter((w) => w.cpu > 0).sort((a, b) => b.cpu - a.cpu);
 }
 
 const isMemoryRemedy = (a: Advice) => a.id === "leftovers" || a.id.startsWith("app:");
@@ -131,7 +129,7 @@ export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
     return { level, title: level === "bad" ? t.memoryBad : t.memoryWarn, line: top ? t.adviceLine(top.name, top.gainText) : t.helpersWait };
   }
   if (worst.id === "cpu") {
-    const who = busiest(f);
+    const who = hardest(f)[0]?.name;
     return { level, title: t.cpuTitle, line: who ? t.cpuWho(who) : t.cpuWait };
   }
   return { level, title: level === "bad" ? t.diskBad : t.diskWarn, line: t.diskLeft(fmtBytes(fullestDisk(f.sys)!.freeBytes)) };

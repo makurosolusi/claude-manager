@@ -23,6 +23,17 @@ const PCT = 100;
 interface Props {
   facts: MachineFacts; readOnly: boolean; busy: boolean; now: number; scanning: boolean;
   onScan: () => void; onClean: (item: CleanupId) => void; onRestore: (batch: string) => void; onEmpty: (batch: string) => void; onJumpToPictures: () => void;
+  /** A source that could not be read; without it a null fact counts as still loading. */
+  failed?: Partial<Record<"usage" | "trash", { error: string; retry: () => void }>>;
+}
+
+function Unread({ text, retry }: { text: string; retry: () => void }) {
+  return (
+    <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
+      {text}
+      <Button size="xs" variant="outline" onClick={retry} className={TAP}>{DISK_SAY().retry}</Button>
+    </p>
+  );
 }
 
 /** `-Users-me-Projects-my-app` reads as `my-app`: the folder name without the home and the usual code folder. */
@@ -214,7 +225,7 @@ function Checked({ usage, scanning, readOnly, busy, now, onScan }: { usage: Usag
 }
 
 /** The Disk section: a bar per volume, what fills the disk biggest first, and the cleanup trash. */
-export function DiskSection({ facts, readOnly, busy, now, scanning, onScan, onClean, onRestore, onEmpty, onJumpToPictures }: Props) {
+export function DiskSection({ facts, readOnly, busy, now, scanning, onScan, onClean, onRestore, onEmpty, onJumpToPictures, failed }: Props) {
   const t = DISK_SAY();
   const usage = facts.usage;
   const hidden = facts.apps?.privacy === true;
@@ -228,7 +239,7 @@ export function DiskSection({ facts, readOnly, busy, now, scanning, onScan, onCl
   return (
     <div id="machine-disk" className="@container min-w-0 scroll-mt-16">
       <Panel title={t.disk} action={usage && <Checked usage={usage} scanning={scanning} readOnly={readOnly} busy={busy} now={now} onScan={onScan} />}>
-        {!usage && <Skeleton label={t.loading} rows={5} />}
+        {!usage && (failed?.usage ? <Unread text={t.failedFirst(failed.usage.error)} retry={failed.usage.retry} /> : <Skeleton label={t.loading} rows={5} />)}
         {usage?.status === "error" && !scanning && (
           <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
             {(measured ? t.failed : t.failedFirst)(usage.error ?? MACHINE_SAY().unknownError)}
@@ -250,6 +261,7 @@ export function DiskSection({ facts, readOnly, busy, now, scanning, onScan, onCl
             <ul className="flex flex-col divide-y px-2">{rows(parts.small)}</ul>
           </Fold>
         )}
+        {failed?.trash && <Unread text={t.trashUnread(failed.trash.error)} retry={failed.trash.retry} />}
         {facts.trash && <TrashLine view={facts.trash} readOnly={readOnly} busy={busy} now={now} onRestore={onRestore} onEmpty={onEmpty} />}
       </Panel>
     </div>

@@ -13,7 +13,7 @@ export const DISK_SAY = words(
     projects: "By project", sessions: (n: number) => plural(n, "session"), allProjects: (n: number) => `Show all ${n} projects`,
     trash: "Trash", gone: (days: number) => (days <= 0 ? "gone today" : `gone in ${plural(days, "day")}`), restore: "Restore", empty: "Empty Trash", emptyBatch: "Empty this batch",
     showBatches: (n: number) => `Show ${n} batches`, hideBatches: "Hide batches", batch: (name: string, size: string) => `${name} · ${size}`, attention: "Needs a look",
-    trashMore: "More for the Trash",
+    trashMore: "More for the Trash", trashUnread: (why: string) => `Could not read the Trash: ${why}.`,
     // pictures
     pictures: "Biggest pictures", picturesMore: "More for pictures", noPictures: "No pictures yet. Pictures you and Claude share in chats show here.",
     loadingPictures: "Loading pictures…", listFailed: (why: string) => `Could not read the pictures: ${why}.`, showMore: "Show more",
@@ -36,7 +36,7 @@ export const DISK_SAY = words(
     projects: "Per proyek", sessions: (n) => `${n} session`, allProjects: (n) => `Tampilkan semua ${n} proyek`,
     trash: "Trash", gone: (days) => (days <= 0 ? "hilang hari ini" : `hilang ${days} hari lagi`), restore: "Pulihkan", empty: "Kosongkan Trash", emptyBatch: "Kosongkan kelompok ini",
     showBatches: (n) => `Tampilkan ${n} kelompok`, hideBatches: "Sembunyikan kelompok", batch: (name, size) => `${name} · ${size}`, attention: "Perlu Anda periksa",
-    trashMore: "Lainnya untuk Trash",
+    trashMore: "Lainnya untuk Trash", trashUnread: (why) => `Trash tidak bisa dibaca: ${why}.`,
     pictures: "Gambar terbesar", picturesMore: "Lainnya untuk gambar", noPictures: "Belum ada gambar. Gambar yang Anda dan Claude bagikan di chat muncul di sini.",
     loadingPictures: "Memuat gambar…", listFailed: (why) => `Gambar tidak bisa dibaca: ${why}.`, showMore: "Tampilkan lagi",
     open: "Buka di chat", openName: (chat, size) => `Buka di chat: ${chat}, ${size}`, unshown: "Tidak tampil di chat mana pun",

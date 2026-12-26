@@ -183,12 +183,15 @@ export interface MemorySectionProps {
   procsHidden?: boolean;
   /** False where there is no process list (Windows). */
   procsSupported?: boolean;
+  /** The page's close flow, shared with its suggestions; it then shows the dialog and the outcome. */
+  close?: ReturnType<typeof useAppClose>;
 }
 
-export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStopProcess, onAppsChanged, open, failed, procsHidden, procsSupported }: MemorySectionProps) {
+export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStopProcess, onAppsChanged, open, failed, procsHidden, procsSupported, close: shared }: MemorySectionProps) {
   const [opened, setOpened] = useState<ReadonlySet<string>>(() => new Set(open ? ["managers", open] : ["managers"]));
   const all = useRef<HTMLDivElement>(null);
-  const close = useAppClose(onAppsChanged);
+  const local = useAppClose(onAppsChanged);
+  const close = shared ?? local;
   useEffect(() => {
     if (!open) return;
     setOpened((s) => new Set(s).add(open));
@@ -273,7 +276,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
     <ShareHighlightProvider>
       {headline}
       <ShareBar label={t.barLabel} parts={parts} onPick={pick} striped={reclaim > 0 ? { pct: (reclaim / sys.mem.totalBytes) * 100, label: t.striped(fmtBytes(reclaim)), after } : undefined} />
-      {close.notice && <NoticeBar tone={close.notice.tone} onClose={close.dismissNotice}>{close.notice.text}</NoticeBar>}
+      {!shared && close.notice && <NoticeBar tone={close.notice.tone} onClose={close.dismissNotice}>{close.notice.text}</NoticeBar>}
       {procsFailed}
       {appsFailed}
       {loading && <p role="status" className="text-xs text-muted-foreground">{t.reading}</p>}
@@ -290,7 +293,7 @@ export function MemorySection({ facts, readOnly, busy, onStop, onStopAll, onStop
         </li>
       </ul>
       {table}
-      <ConfirmDialog {...close.dialog} />
+      {!shared && <ConfirmDialog {...close.dialog} />}
     </ShareHighlightProvider>,
   );
 }
