@@ -108,7 +108,7 @@ function Grid({ question, options, recommend, busy, onPick, chosen, loaded, brok
           );
           return (
             <div key={o.file} className="relative min-w-0">
-              {onPick ? <button type="button" disabled={busy} onClick={() => onPick(o.label)} className={cn(tile, "group cursor-pointerhover:bg-foreground/10 focus-ring disabled:cursor-default disabled:opacity-60")}>{body}</button>
+              {onPick ? <button type="button" disabled={busy} onClick={() => onPick(o.label)} className={cn(tile, "group cursor-pointer hover:bg-foreground/10 focus-ring disabled:cursor-default disabled:opacity-60")}>{body}</button>
                 : <div className={tile}>{body}</div>}
               {/* Beside the pick button, never inside it: looking closer must not choose. */}
               {p && (
