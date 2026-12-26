@@ -31,15 +31,19 @@ const SAY = words(
 );
 
 /** The chips a task shows in a row and in the drawer: priority (when not normal), assignee, unverified, merge not detected. */
-export function TaskChips({ t, now }: { t: Pick<TaskListItem, "priority" | "assigneeName" | "unverified" | "status" | "updatedAt">; now: number }) {
+export function TaskChips({ t, now, noMerge }: { t: Pick<TaskListItem, "priority" | "assigneeName" | "unverified" | "status" | "updatedAt">; now: number; noMerge?: boolean }) {
   return (
     <>
       {t.priority !== 2 && <ToneBadge tone={PRIORITY_TONE[t.priority]}>{priorityLabel(t.priority)}</ToneBadge>}
       {t.assigneeName && <ToneBadge icon={User}>{t.assigneeName}</ToneBadge>}
       {t.unverified && <ToneBadge tone="warning" icon={ShieldQuestion}>{SAY().unverified}</ToneBadge>}
-      {mergeNotDetected(t, now) && <ToneBadge tone="warning" icon={GitMerge}>{SAY().merge}</ToneBadge>}
+      {!noMerge && <MergeChip t={t} now={now} />}
     </>
   );
+}
+
+export function MergeChip({ t, now }: { t: Pick<TaskListItem, "status" | "updatedAt">; now: number }) {
+  return mergeNotDetected(t, now) ? <ToneBadge tone="warning" icon={GitMerge}>{SAY().merge}</ToneBadge> : null;
 }
 
 const CONFLICT = 409;

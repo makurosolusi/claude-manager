@@ -176,7 +176,7 @@ export function TaskOpen({ managers, readOnly }: Props) {
               <>
                 <span title={fullDate(t.createdAt)}>{[ref, ownerName(t.assigneeName ?? t.assigneeRole), askedText(t.createdAt, now, TASK_WORDS().made)].filter(Boolean).join(" · ")}</span>
                 {/* Only the warnings: who is in the line, the priority under "Details". */}
-                <TaskChips t={{ ...t, assigneeName: null, priority: 2 }} now={now} />
+                <TaskChips t={{ ...t, assigneeName: null, priority: 2 }} now={now} noMerge />
               </>
             )}
             {taskId != null && <a href={href(taskId)} data-task-page className="ml-auto rounded-sm underline-offset-2 hover:underline focus-ring max-sm:inline-flex max-sm:min-h-11 max-sm:items-center">{say.page}</a>}

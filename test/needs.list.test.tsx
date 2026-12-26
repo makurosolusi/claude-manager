@@ -154,7 +154,7 @@ describe("what a button sends", () => {
     await accept.undo!();
     const back = await runNeedAct({ kind: "back", task: 76, note: "darker" }, it, []);
     await back.undo!();
-    expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Sent back “New colours”"]);
+    expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Marked “New colours” not right yet"]);
     const path = "/api/tasks/76/status";
     expect(sent).toEqual([
       // Each Undo says it is one, so the host brings back the reason and the time in review (753ab903).

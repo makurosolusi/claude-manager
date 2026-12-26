@@ -19,8 +19,8 @@ const SAY = words(
   {
     closedOne: (title: string) => `Closed “${title}”`, closedMany: (n: number) => `Closed ${plural(n, "finished request")}`, closedList: "Closed requests",
     answered: (answer: string) => `Answered: ${answer}`, sent: (n: number) => `Sent ${plural(n, "answer")}`, allowed: "Allowed", denied: "Denied", approved: "Approved",
-    ran: "Started a new run", resumed: "Resumed", accepted: (title: string) => `Accepted “${title}”`, sentBack: (title: string) => `Sent back “${title}”`,
-    what: { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "send it back" },
+    ran: "Started a new run", resumed: "Resumed", accepted: (title: string) => `Accepted “${title}”`, sentBack: (title: string) => `Marked “${title}” not right yet`,
+    what: { answer: "send the answer", approve: "answer the approval", policy: "answer the request", run: "start the job", resume: "resume the chat", close: "close the requests", accept: "accept it", back: "mark it not right yet" },
     today: (at: string) => `today at ${at}`, tomorrow: (at: string) => `tomorrow at ${at}`, onDay: (day: string, at: string) => `${day} at ${at}`,
     dismissed: "Dismissed", putOff: (title: string, at: string) => `${title}: back ${at}`,
     undo: "Undo", undoIt: "undo it", bringBack: "bring it back", sendAnswers: "send the answers", dismissIt: "dismiss it", putItOff: "put it off",
@@ -28,8 +28,8 @@ const SAY = words(
   {
     closedOne: (title) => `“${title}” ditutup`, closedMany: (n) => `${fmtInt(n)} permintaan yang selesai ditutup`, closedList: "Permintaan yang ditutup",
     answered: (answer) => `Dijawab: ${answer}`, sent: (n) => `${fmtInt(n)} jawaban terkirim`, allowed: "Diizinkan", denied: "Ditolak", approved: "Disetujui",
-    ran: "Dijalankan lagi", resumed: "Dilanjutkan", accepted: (title) => `“${title}” diterima`, sentBack: (title) => `“${title}” dikirim balik`,
-    what: { answer: "mengirim jawaban", approve: "menjawab permintaan izin", policy: "menjawab permintaan", run: "menjalankan pekerjaan terjadwal", resume: "melanjutkan chat", close: "menutup permintaan", accept: "menerimanya", back: "mengirim balik tugasnya" },
+    ran: "Dijalankan lagi", resumed: "Dilanjutkan", accepted: (title) => `“${title}” diterima`, sentBack: (title) => `“${title}” ditandai belum beres`,
+    what: { answer: "mengirim jawaban", approve: "menjawab permintaan izin", policy: "menjawab permintaan", run: "menjalankan pekerjaan terjadwal", resume: "melanjutkan chat", close: "menutup permintaan", accept: "menerimanya", back: "menandai belum beres" },
     today: (at) => `hari ini pukul ${at}`, tomorrow: (at) => `besok pukul ${at}`, onDay: (day, at) => `${day} pukul ${at}`,
     dismissed: "Diabaikan", putOff: (title, at) => `${title}: kembali ${at}`,
     undo: "Batalkan", undoIt: "membatalkannya", bringBack: "memunculkannya lagi", sendAnswers: "mengirim jawaban", dismissIt: "mengabaikannya", putItOff: "menundanya",

@@ -51,11 +51,17 @@ export function cardTitle(t: Pick<TaskListItem, "title" | "doc">): string {
   return stripTaskId(pathLike ? fileWords(t.title.trim()) : t.title);
 }
 
+type Said = readonly Pick<TaskHistory, "kind" | "why" | "new">[];
+const flatten = (text: string | null | undefined): string => (text ?? "").replace(/\s+/g, " ").trim();
+const saidBy = (t: Pick<Doc, "body">, history: Said) => flatten(history.find((h) => h.kind === "comment" && h.why === OWNER_REQUEST_WHY)?.new ?? t.body);
+
+/** His words are the description itself (white space aside), so a view that shows the description in full quotes nothing. */
+export const quoteIsBody = (t: Pick<Doc, "body">, history: Said): boolean => flatten(t.body) !== "" && saidBy(t, history) === flatten(t.body);
+
 /** The owner's own words on a request card: the filing note in the history, else the body; cut to QUOTE_MAX. */
-export function ownerWords(t: Pick<Doc, "kind" | "body">, history: readonly Pick<TaskHistory, "kind" | "why" | "new">[] = []): string | null {
+export function ownerWords(t: Pick<Doc, "kind" | "body">, history: Said = []): string | null {
   if (t.kind !== "request") return null;
-  const said = history.find((h) => h.kind === "comment" && h.why === OWNER_REQUEST_WHY)?.new ?? t.body;
-  const flat = (said ?? "").replace(/\s+/g, " ").trim();
+  const flat = saidBy(t, history);
   if (!flat) return null;
   return flat.length > QUOTE_MAX ? `${flat.slice(0, QUOTE_MAX - 1).trimEnd()}…` : flat;
 }

@@ -260,3 +260,34 @@ test("the window says what the row says, and asks nothing of him for work that i
   }
   setCurrentLang("en");
 });
+
+test("a request shows its words once; different words from him stay beside the description", async () => {
+  const long = `Make   the export faster ${"and keep every column of the sheet ".repeat(8)}`.trim();
+  const times = (box: Node, part: string) => box.textContent!.split(part).length - 1;
+  const show = async (body: string, said?: string) => {
+    const history = said === undefined ? [] : [{ id: 1, taskId: 2, at: 0, by: "host", kind: "comment", field: null, old: null, new: said, why: "owner request", ref: null }];
+    const box = await mount(async (id) => ({ ...detail(id), task: task(id, { kind: "request", body }), history: history as TaskDetail["history"] }));
+    await click(LINK);
+    return box;
+  };
+  const unmount = async () => { flushSync(() => root!.unmount()); await Bun.sleep(5); read.mockRestore(); };
+  // The history under "Details" repeats his words as "Comment: …"; only the text above it counts.
+  const above = (box: Node) => ({ textContent: box.textContent!.split("Details")[0]! }) as Node;
+  for (const [body, said, part] of [["Fix the\n\nlogin page", undefined, "Fix the"], ["Fix the\n\nlogin page", "Fix the login page ", "Fix the"], [long, undefined, "Make "], [long, long, "Make "]] as const) {
+    const box = await show(body, said);
+    expect(times(above(box), part)).toBe(1);
+    expect(box.textContent).toContain(body);
+    await unmount();
+  }
+  const box = await show("The manager's summary", "my own words");
+  expect(above(box).textContent).toContain("The manager's summary");
+  expect(above(box).textContent).toContain("my own words");
+});
+
+test("the missing merge is told under Details, not in the window's header", async () => {
+  const box = await mount(async (id) => ({ ...detail(id), task: task(id, { status: "review" }) }));
+  await click(LINK);
+  const text = box.textContent!;
+  expect(text.split("merge not detected")).toHaveLength(2);
+  expect(text.indexOf("merge not detected")).toBeGreaterThan(text.indexOf("Details"));
+});

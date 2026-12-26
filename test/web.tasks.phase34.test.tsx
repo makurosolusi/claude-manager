@@ -68,7 +68,7 @@ test("analytics numbers become links: the list view, the most sent back task, an
   const html = renderToStaticMarkup(createElement(AnalyticsSummaryLine, { a, onDetails: () => {}, links: { list: "#/list", task: (id: number) => `#/task/${id}` } }));
   expect(html).toContain('href="#/list"');
   expect(html).toContain('href="#/task/2"');
-  expect(html).toContain("4 sent back");
+  expect(html).toContain("Not right yet: 4");
   expect(html).toMatch(/<button[^>]*>1 of 2 runs passed<\/button>/);
   const plain = renderToStaticMarkup(createElement(AnalyticsSummaryLine, { a, onDetails: () => {} }));
   expect(plain).not.toContain("href=");
