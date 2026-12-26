@@ -266,6 +266,16 @@ export const markOwnerUsed = (name: string): Promise<void> => withProfilesLock((
 });
 
 /**
+ * The owner drives this session, or can in its window: remember it on the profile. A copy is thrown away at close, so
+ * it does not count. Not awaited, and a failure is only logged: it must never delay or undo what was asked for.
+ */
+export function noteOwnerUse(rec: { id: string; profile: string; clone: string | null }): void {
+  if (rec.clone) return;
+  // One retry: a tracked profile with a lost mark would read as never used by him.
+  markOwnerUsed(rec.profile).catch(() => markOwnerUsed(rec.profile)).catch((err: Error) => console.warn(`browser: owner use of profile ${rec.profile} (session ${rec.id}) not recorded: ${err.message}`));
+}
+
+/**
  * Reap tick: delete clones whose owner is not a live session and free exclusive holds of dead owners.
  * Entries younger than `graceMs` are kept (their session record may not exist yet). Returns removed clone names.
  */

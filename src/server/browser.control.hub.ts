@@ -1,7 +1,7 @@
 import { clearNeedsYou } from "../browser/browser.attention.ts";
 import { setControl } from "../browser/browser.control.ts";
 import type { BrowserDeps } from "../browser/browser.deps.ts";
-import { noteOwnerUse } from "../browser/browser.owner.ts";
+import { noteOwnerUse } from "../browser/browser.profiles.ts";
 import { reap } from "../browser/browser.reap.ts";
 import { readSessions, updateSession, type StoredSession } from "../browser/browser.registry.ts";
 import type { TerminalInput } from "../config/config.managers.ts";

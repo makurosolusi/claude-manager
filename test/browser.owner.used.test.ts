@@ -39,6 +39,16 @@ test("an owner session on the profile itself is remembered; one on a copy is not
   expect(usedAt("admin")).toBeNull();
 });
 
+test("a visible window counts whoever opened it, on the profile itself only", async () => {
+  const open = (profile: string, id: string, headed: boolean) => openSession({ url: `${site.url}/account`, profile, task: "t", headed }, caller(id), rig.deps);
+  await open("admin", "abcdef123456", false);
+  expect(usedAt("admin")).toBeNull();
+  expect((await open("admin", "bbbbbbbb2222", true)).clone).toBeTruthy();
+  expect(usedAt("admin")).toBeNull();
+  await open("seen", "cccccccc3333", true);
+  await until(() => usedAt("seen") !== null);
+});
+
 test("take over is remembered, not for a copy, and a record that fails does not stop it", async () => {
   const first = await agentOpen();
   const copy = await agentOpen("bbbbbbbb2222");

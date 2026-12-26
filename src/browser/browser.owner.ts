@@ -2,7 +2,7 @@ import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { PROFILE_NAME_RE } from "./browser.paths.ts";
-import { listProfiles, markOwnerUsed, noteProfile } from "./browser.profiles.ts";
+import { listProfiles, noteOwnerUse, noteProfile } from "./browser.profiles.ts";
 import { readSession, updateSession, type StoredSession } from "./browser.registry.ts";
 import { BLANK_URL, closeById, openSession } from "./browser.session.ts";
 import { VIDEO_PROFILE, type AttachedAgent } from "./browser.types.ts";
@@ -46,16 +46,6 @@ export async function openAsOwner(o: OwnerOpen, caller: Caller, deps: BrowserDep
   }
   noteOwnerUse(rec);
   return rec;
-}
-
-/**
- * The owner drives this session: remember it on the profile. A copy is thrown away at close, so it does not count.
- * Not awaited, and a failure is only logged: it must never delay or undo what the owner asked for.
- */
-export function noteOwnerUse(rec: Pick<StoredSession, "id" | "profile" | "clone">): void {
-  if (rec.clone) return;
-  // One retry: a tracked profile with a lost mark would read as never used by him.
-  markOwnerUsed(rec.profile).catch(() => markOwnerUsed(rec.profile)).catch((err: Error) => console.warn(`browser: owner use of profile ${rec.profile} (session ${rec.id}) not recorded: ${err.message}`));
 }
 
 /** True when the session was started by the owner (files from before v2 have no startedBy: an agent's). */
