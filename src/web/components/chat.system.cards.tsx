@@ -53,7 +53,7 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
   // From the request itself, never from the message, whose command may be cut.
   const words = pending ? actionWords(live) : null;
   return (
-    <article id={needAnchor(`approval:${ap.id}`)} aria-label={t.region(ap.worker)} className={`group/reply flex min-w-0 flex-col gap-2.5 rounded-xl ${NEEDS_YOU_BG} px-3.5 py-3 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1`}>
+    <article id={needAnchor(`approval:${ap.id}`)} aria-label={t.region(ap.worker)} className={`group/reply flex min-w-0 flex-col gap-2.5 rounded-xl ${NEEDS_YOU_BG} px-4 py-3 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1`}>
       <header className="flex flex-wrap items-center gap-2 text-sm">
         <ApprovalMark />
         <span className="min-w-0 break-words">{t.helper} <strong className="font-medium">{ap.worker}</strong> {t.wants}</span>
