@@ -185,6 +185,7 @@ const DONE: readonly string[] = [
   "components/jobs.float.tsx",
   "components/journey.timeline.days.tsx",
   "components/journey.timeline.view.tsx",
+  "components/main.agent.start.tsx",
   "components/manager.abilities.tsx",
   "components/manager.chat.composer.tsx",
   "components/manager.chat.empty.tsx",

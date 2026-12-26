@@ -3,6 +3,7 @@ import { useId, useState } from "react";
 import type { AgentRow } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
+import { MainAgentStart } from "@/components/main.agent.start.tsx";
 import { TierCard } from "@/components/tier.card.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { buildHierarchy, TIER_LIST } from "@/lib/agents.hierarchy.ts";
@@ -18,13 +19,11 @@ import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    mainIn: "Main agent in at least one install", unmanaged: (n: number) => `Not managed (${n})`, title: "Hierarchy", you: "You (owner)",
-    noMain: "No main agent. Sessions start as plain Claude Code and delegate to agents by their description. To start a project's sessions as its manager, set a default division there, then run plain",
+    mainIn: "Main agent in at least one install", unmanaged: (n: number) => `Not managed (${n})`, title: "Who runs on which model", you: "You (owner)",
     loadTiers: "load tier models", retry: "Try again", tiersFailed: "Tier models failed to load", tiersLoading: "Loading tier models…", pinned: "Pinned (not affected by tier edits)",
   },
   {
-    mainIn: "Agent utama di setidaknya satu pemasangan", unmanaged: (n) => `Tidak dikelola (${n})`, title: "Susunan", you: "Anda",
-    noMain: "Tidak ada agent utama. Sesi mulai sebagai Claude Code biasa dan menyerahkan tugas ke agent menurut deskripsinya. Agar sesi sebuah proyek mulai sebagai manager-nya, atur divisi default di sana, lalu jalankan",
+    mainIn: "Agent utama di setidaknya satu pemasangan", unmanaged: (n) => `Tidak dikelola (${n})`, title: "Siapa memakai model apa", you: "Anda",
     loadTiers: "memuat model tier", retry: "Coba lagi", tiersFailed: "Model tier gagal dimuat", tiersLoading: "Memuat model tier…", pinned: "Dikunci (tidak terpengaruh perubahan tier)",
   },
 );
@@ -115,10 +114,7 @@ export function AgentsHierarchy({ items, tiers, write, tiersError, onRetry, onEd
         {h.mains.length ? (
           <div className="flex flex-col gap-2">{h.mains.map((a) => <MainNode key={a.name} a={a} multiple={h.mains.length > 1} />)}</div>
         ) : (
-          <div className="rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
-            <p>{say.noMain} <code className="font-mono text-xs">claude</code>:</p>
-            <code className="font-mono text-xs">claude-manager divisions default default</code>
-          </div>
+          <MainAgentStart write={write} />
         )}
       </div>
       {tiersError && !tiers && (

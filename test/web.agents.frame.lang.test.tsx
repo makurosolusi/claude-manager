@@ -60,9 +60,9 @@ describe("the frame of the Agents page in Indonesian", () => {
       "Search name", "Search agents", "Recently used", ">Sort", "Layout", "Source", ">Division<","Has update", "No tier", "Main agent", "Actions",
       "Selected agents", "selected<", "Select all", "Add to division", "Disable…", "Remove…", "Clear selection",
       "Clear compare", "No agent with this name", "from compare", "Prefer coder for coding work",
-      "Hierarchy", "You (owner)", "No main agent", "Loading tier models",
+      "Who runs on which model", "You (owner)", "No main agent", "Loading tier models",
     ]) expect(html.match(new RegExp(`.{0,80}${english.replace(/[()]/g, "\\$&")}.{0,40}`))?.[0]).toBeUndefined();
-    for (const indonesian of ["My team", "Available", "Tim Anda", "Cari nama", "agent dipilih", "Bandingkan", "Susunan"]) expect(html).toContain(indonesian);
+    for (const indonesian of ["My team", "Available", "Tim Anda", "Cari nama", "agent dipilih", "Bandingkan", "Siapa memakai model apa"]) expect(html).toContain(indonesian);
   });
 
   test("the words the helpers build follow the language", () => {
