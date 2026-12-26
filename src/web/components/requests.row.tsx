@@ -2,7 +2,14 @@ import { createContext, useContext } from "react";
 import { Ban, CalendarClock, Check, CircleAlert, ClockAlert, Eye, Hammer, Hourglass, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
+import { TAP } from "@/components/card.actions.tsx";
+import { CENTRAL_NEEDS_ID } from "@/components/central.today.tsx";
+import { needSpot } from "@/components/needs.row.tsx";
 import { RequestActions, type NobodyAct, type Notice } from "@/components/requests.actions.tsx";
+import { dockCardDomId } from "@/components/workspace.dock.cards.tsx";
+import { FOCUS } from "@/components/workspace.header.tsx";
+import { cn } from "@/lib/cn.ts";
+import { spotlight } from "@/lib/spotlight.ts";
 import { SmartRow } from "@/components/smart.row.tsx";
 import type { StateMotion } from "@/components/state.badge.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -37,6 +44,15 @@ export interface RowContext {
   journeys?: readonly Journey[];
   /** The rows are from before a reload: their buttons stay where they are and wait for the read. */
   stale?: boolean;
+  /** Task id to the key of the "Needs you" item on the same screen that lists it: such a row leaves the buttons there. */
+  listed?: ReadonlyMap<number, string>;
+}
+
+/** Shows the item's row in "Needs you", opening the card around it. A row on another page of the list is not drawn: then the list. */
+function showAbove(key: string): void {
+  const spot = needSpot(key);
+  const list = document.getElementById(CENTRAL_NEEDS_ID) ? CENTRAL_NEEDS_ID : dockCardDomId("needs");
+  void spotlight(document.querySelector(`[data-spot="${spot}"]`) ? spot : list);
 }
 
 /** The keys of the rows that have a window: a message not filed yet has none. */
@@ -86,6 +102,7 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
   const startFor = useContext(StartManager);
   const start = nobody ? startFor?.(row) : undefined;
   const main = mainAction(row, ctx.now);
+  const above = ctx.listed && [row.id, row.step?.id].map((id) => (id == null ? undefined : ctx.listed!.get(id))).find(Boolean);
   const said = saidOf(row);
   const added = said > row.askedAt;
   // A still-time that only repeats the age in "Asked … ago" stays in the label and title.
@@ -95,7 +112,8 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
       <SmartRow
         name={name}
         sub={row.place?.name}
-        sentence={sentence}
+        // Listed above: the badge stays, and the state line is the link below.
+        sentence={above ? { ...sentence, text: "" } : sentence}
         still={still && {
           at: still.since, full: twice ? `${t.stillFor(spanText(still.ms))} · ${fullDate(still.since)}` : fullDate(still.since),
           ...(still.kind === "took"
@@ -108,8 +126,10 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
           : { at: row.askedAt, text: askedText(row.askedAt, ctx.now), full: fullDate(row.askedAt) }}
         onOpen={filed ? () => ctx.open({ key: row.key, keys }) : undefined}
         // A row with nothing to press keeps the same room, so the time columns line up.
-        actions={ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} /> : <span />)}
-        lone={filed && !!ctx.tell && !onAsk && !start && !row.step && (main === null || main === "answer")}
+        actions={above
+          ? <button type="button" onClick={() => showAbove(above)} className={cn(TAP, "cursor-pointer rounded-sm text-left text-xs text-primary hover:underline", FOCUS)}>{t.seeAbove}</button>
+          : ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} /> : <span />)}
+        lone={!above && filed && !!ctx.tell && !onAsk && !start && !row.step && (main === null || main === "answer")}
         stale={ctx.stale}
       />
     </li>
