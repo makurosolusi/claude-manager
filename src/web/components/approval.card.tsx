@@ -2,10 +2,9 @@ import { useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import { words } from "../../lang/lang.ts";
 import { AlwaysUndoLine, EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
-import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, CheckingLine, type Checking, NEEDS_YOU_BG, ON_AMBER, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer, voidedText } from "@/components/approval.parts.tsx";
+import { AnsweredLine, ApprovalMark, BTN, GONE_TEXT, ApprovalReadOnlyHint, CheckingLine, type Checking, NEEDS_YOU_BG, PlanLink,settledText, suggestionsOf, TerminalWaitCard, useAnswer, voidedText } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { ToneBadge } from "@/components/tone.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { alwaysChoice, alwaysLabel, alwaysUndo } from "@/lib/approval.always.ts";
@@ -15,7 +14,6 @@ import { actionWords, requestDetails, warningOf } from "@/lib/approval.sentence.
 import { alreadyAnswered, PLAN_IN_CHAT, planOf, questionsOf, whoAnswered } from "@/lib/approval.summary.ts";
 import { cn } from "@/lib/cn.ts";
 import { PLAN_SAY } from "@/lib/overview.suggest.ts";
-import { toolIcon } from "@/lib/icon.map.ts";
 import { answerApproval } from "@/lib/managers.client.ts";
 import { needAnchor } from "@/lib/needs.jump.ts";
 import { altShiftLabel } from "@/lib/workspace.floats.ts";
@@ -92,7 +90,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       onKeyDown={keys && !checking ? (e) => { if (pressAnswer(e.nativeEvent, e.target, e.currentTarget)) e.preventDefault(); } : undefined}
       className={cn("flex min-w-0 flex-col rounded-lg", NEEDS_YOU_BG, keys && "outline-hidden focus:ring-2 focus:ring-ring focus:ring-inset", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
-        <ToneBadge tone="warning" icon={toolIcon(approval.tool)} className={ON_AMBER}>{approval.kind === "question" ? t.question : plan ? t.plan : approval.tool}</ToneBadge>
+        <ApprovalMark label={approval.kind === "question" ? t.question : plan ? t.plan : undefined} />
         <span className="text-sm text-muted-foreground">{words ? t.needs : plan ? t.proposes : t.asks}</span>
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} clock /></span>
       </header>
@@ -106,7 +104,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       {approval.kind !== "question" && !ro && (
         <div className="flex flex-col gap-1.5" inert={!!checking}>
           <div className="flex flex-wrap gap-2">
-            <PressButton data-answer="allow" label={words?.allow ?? PLAN_SAY().approve} twice={twice} disabled={off} onPress={() => answer({ decision: "allow" })} />
+            <PressButton data-answer="allow" label={words?.allow ?? PLAN_SAY().approve} twice={twice} variant={twice ? "outline" : "default"} disabled={off} onPress={() => answer({ decision: "allow" })} />
             {choice && <PressButton label={choice.button} twice={twice} variant="outline" disabled={off} title={always ?? undefined} onPress={() => answer({ decision: "allow", always: true })} />}
             <Button data-answer="deny" size="sm" variant="outline" disabled={off}className={BTN} onClick={() => answer(plan ? { decision: "deny", message: KEEP_PLANNING } : { decision: "deny" })}>{words?.deny ?? PLAN_SAY().keep}</Button>
           </div>

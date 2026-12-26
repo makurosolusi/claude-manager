@@ -14,11 +14,11 @@ export function AgentBanner({ data }: { data: Pick<AgentsResponse, "warnings" | 
   return (
     <div className="flex flex-col gap-2">
       {data.warnings.map((w) => (
-        <p key={w} role="status" className={cn("flex items-start gap-2 rounded-md border p-3 text-[13px]", TONE_CLASSES.warning.badge)}>
+        <p key={w} role="status" className={cn("flex items-start gap-2 rounded-md p-3 text-[13px]", TONE_CLASSES.warning.badge)}>
           <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{w}
         </p>
       ))}
-      {!data.installed && <p className="rounded-md border p-3 text-[13px] text-muted-foreground">{SAY().notInstalled}{" "}<code className="font-mono">claude-manager install</code>.</p>}
+      {!data.installed && <p className="rounded-md bg-foreground/[0.04] p-3 text-[13px] text-muted-foreground">{SAY().notInstalled}{" "}<code className="font-mono">claude-manager install</code>.</p>}
     </div>
   );
 }

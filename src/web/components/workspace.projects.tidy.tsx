@@ -12,7 +12,7 @@ const BTN = `inline-flex h-7 items-center rounded px-2 text-xs font-medium hover
 /** The offer made once a month (lib/workspace.sidebar.others.ts): take the leftover projects off the list. Nothing on disk changes. */
 export function TidyOffer({ count, onHide, onLater }: { count: number; onHide: () => void; onLater: () => void }) {
   return (
-    <div role="region" aria-label={SAY().region} className="mx-1 mt-2 rounded-md border bg-card px-2 py-1.5 text-xs">
+    <div role="region" aria-label={SAY().region} className="mx-1 mt-2 rounded-md bg-foreground/[0.05] px-2 py-1.5 text-xs">
       <p>{SAY().offer(count)}</p>
       <div className="mt-1 flex gap-1">
         <button type="button" onClick={onHide} className={`${BTN} text-primary`}>{SAY().take}</button>

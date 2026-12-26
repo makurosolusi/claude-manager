@@ -28,7 +28,7 @@ export function HostDownNotice({ onStarted, canStart, said }: { onStarted: () =>
     }
   };
   return (
-    <div role="alert" className="flex flex-col items-start gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
+    <div role="alert" className="flex flex-col items-start gap-2 rounded-lg bg-tone-warning-bg p-4 text-sm text-tone-warning-fg">
       <p className="flex items-start gap-2"><ServerOff aria-hidden className="mt-0.5 size-4 shrink-0" />{said ?? t.cannotLoad}</p>
       {(canStart ?? writable) && <Button className="max-sm:min-h-11" disabled={busy} onClick={() => void start()}>{busy ? t.starting : t.start}</Button>}
       {failed && <p className="text-xs">{t.failed}</p>}

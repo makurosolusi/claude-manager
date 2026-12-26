@@ -91,7 +91,7 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
   const busyBots = hero.bots.filter((b) => busy.has(b.name)).length + (hero.agent && busy.has(hero.agent) ? 1 : 0);
   const t = SAY();
   return (
-    <section aria-label={m ? t.teamNamed(divisionLabel(hero.name)) : hero.pending ? t.team : t.plain}aria-busy={hero.pending === "loading" || undefined} className="flex flex-col gap-4 rounded-2xl border bg-card p-5 shadow-sm max-sm:gap-3 max-sm:p-3">
+    <section aria-label={m ? t.teamNamed(divisionLabel(hero.name)) : hero.pending ? t.team : t.plain}aria-busy={hero.pending === "loading" || undefined} className="flex flex-col gap-4 rounded-2xl bg-card p-5 max-sm:gap-3 max-sm:p-3">
       <div className="flex items-start gap-4 max-sm:items-center max-sm:gap-3">
         <span className="max-sm:hidden"><TeamFace hero={hero} size={72} /></span>
         <span className="sm:hidden"><TeamFace hero={hero} size={40} /></span>
@@ -116,7 +116,7 @@ export function TeamHero({ hero, cards, onPick, busy, spendUsd, onAsk }: HeroPro
       )}
       {m && hero.bots.length === 0 && <p className="text-sm text-muted-foreground">{t.noBots} <a href="#/divisions" className="underline underline-offset-2">{t.divisions}</a>.</p>}
       {m && (
-        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground tabular-nums max-sm:hidden">
+        <p role="status" className="flex flex-wrap items-center gap-x-3 gap-y-1 pt-1 text-xs text-muted-foreground tabular-nums max-sm:hidden">
           <span className="inline-flex items-center gap-1.5">
             {busyBots ? <ActMark act="think" size={12} /> : <span aria-hidden className="size-2 rounded-full bg-muted-foreground/40" />}
             {busyBots ? t.busyNowCount(busyBots) : t.free}
@@ -141,7 +141,7 @@ export function HowItWorks() {
   const t = SAY();
   const steps = howItWorks();
   return (
-    <aside aria-label={t.how}className="flex items-center gap-2 rounded-xl border border-dashed px-3 py-2 text-xs text-muted-foreground max-sm:items-start">
+    <aside aria-label={t.how}className="flex items-center gap-2 rounded-xl bg-foreground/[0.04] px-3 py-2 text-xs text-muted-foreground max-sm:items-start">
       <ol className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1.5 gap-y-1">
         {steps.map((s, i) => (
           <li key={s} className="inline-flex items-center gap-1.5">

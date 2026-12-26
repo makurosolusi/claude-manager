@@ -53,9 +53,9 @@ export function CodeBlock({ code, lang }: { code: string; lang: string }) {
     (e: unknown) => console.warn(`copy code block failed: ${e instanceof Error ? e.message : String(e)}`),
   );
   return (
-    <div className="overflow-hidden rounded-md border bg-muted/60">
+    <div className="overflow-hidden rounded-md bg-foreground/[0.05]">
       <CodeScroll code={code} className="p-3 leading-5" tools={(wrap) => (
-        <div className="flex h-8 items-center gap-1 border-b px-2 text-xs text-muted-foreground">
+        <div className="flex h-8 items-center gap-1 px-2 text-xs text-muted-foreground">
           <span className="mr-auto font-mono">{lang || "text"}</span>
           {wrap}
           <button type="button" onClick={copy} aria-label={copied ? SAY().copied : SAY().copyWhat(lang)} className="inline-flex h-6 items-center gap-1 rounded px-1.5 outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11">

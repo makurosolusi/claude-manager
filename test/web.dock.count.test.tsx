@@ -24,7 +24,7 @@ const NOW = new Date(2026, 11, 19, 10, 0).getTime();
 const ISO = new Date(NOW - 3_600_000).toISOString();
 const html = <P,>(c: ComponentType<P>, props: P) => renderToStaticMarkup(createElement(c as ComponentType<object>, props as object));
 /** Rows of the list named `label`. */
-const rows = (out: string, label: string) => (out.split(`aria-label="${label}"`)[1]?.split("</ul>")[0]?.match(/<li/g) ?? []).length;
+const rows = (out: string, label: string) => (out.split(`aria-label="${label}"`)[1]?.split("</ul>")[0]?.match(/<li\b/g) ?? []).length;
 /** What is seen, and what a screen reader hears after the title. */
 const mark = (count?: CardCount) => {
   const out = html(CountMark, { count });
@@ -54,7 +54,7 @@ describe("each card counts the rows of its list", () => {
     const item = (taskId: number) => ({ taskId, title: `T${taskId}`, project: "app" });
     const view: SinceView = { span: { from: NOW - 7_200_000, to: NOW }, finished: { count: 2, items: [item(1), item(2)] }, stuck: { count: 1, items: [item(3)] }, newNeeds: 0, cost: null };
     const count = sinceCount(view);
-    expect(count?.n).toBe(html(SinceLines, { view, now: NOW, onOpen: noop }).match(/<li/g)!.length);
+    expect(count?.n).toBe(html(SinceLines, { view, now: NOW, onOpen: noop }).match(/<li\b/g)!.length);
     expect(beside(sinceMeta(view), count)).toBe("2 finished · 1 stuck or failed");
     const onlyDone = { ...view, stuck: { count: 0, items: [] } };
     expect(sinceMeta(onlyDone)).toBe("2 finished"); // a tile's fact carries its own number

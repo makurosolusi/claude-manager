@@ -41,7 +41,13 @@ const SAY = words(
   },
 );
 /** Tone and plain word of each bot state; colour is never the only cue. The word is in the language of the page when it is read. */
-export const STATE_TONE: Record<BotState, { tone: ToneKey; label: string }> = {
+/** The two palest fills vanish on the grey team block in the light theme: there they take a stronger one. */
+const ON_BLOCK: Partial<Record<ToneKey, string>> = {
+  info: "bg-tone-info-border/60 dark:bg-tone-info-bg",
+  neutral: "bg-tone-neutral-border/60 dark:bg-tone-neutral-bg",
+};
+
+export const STATE_TONE:Record<BotState, { tone: ToneKey; label: string }> = {
   idle: { tone: "neutral", get label() { return SAY().idle; } }, working: { tone: "info", get label() { return SAY().working; } },
   paused: { tone: "warning", get label() { return SAY().paused; } }, done: { tone: "success", get label() { return SAY().done; } },
   stopped: { tone: "neutral", get label() { return SAY().stopped; } }, failed: { tone: "danger", get label() { return SAY().failed; } },
@@ -83,7 +89,7 @@ function BotRow({ bot: b, hidePaths, act }: { bot: Bot; hidePaths?: boolean; act
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-center gap-2">
             <Truncate className="text-sm font-medium">{label}</Truncate>
-            <ToneBadge tone={s.tone} className="ml-auto shrink-0">{s.label}</ToneBadge>
+            <ToneBadge tone={s.tone} className={`ml-auto shrink-0 ${ON_BLOCK[s.tone] ?? ""}`}>{s.label}</ToneBadge>
           </span>
           {b.job && <Truncate className="text-xs text-muted-foreground">{b.job}</Truncate>}
           {b.state === "working" && task && <span className="text-xs break-words">{task} · <Elapsed since={b.worker!.startedAt} /></span>}

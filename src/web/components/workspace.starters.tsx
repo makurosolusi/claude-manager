@@ -12,7 +12,7 @@ export function TeamStarters({ starters, onPick }: { starters: Starter[]; onPick
     <div role="group" aria-label={SAY().group} className="grid gap-2 sm:grid-cols-2">
       {starters.map((s) => (
         <button key={s.label} type="button" onClick={() => onPick(s.prompt)}
-          className={`group flex min-h-11 items-center gap-3 rounded-xl border bg-background px-3 py-2.5 text-left hover:border-ring/60 hover:bg-accent motion-safe:transition-colors ${FOCUS}`}>
+          className={`group flex min-h-11 items-center gap-3 rounded-xl bg-card px-3 py-2.5 text-left hover:bg-accent motion-safe:transition-colors ${FOCUS}`}>
           {s.faces.length > 0
             ? <span aria-hidden className="flex flex-none -space-x-2">{s.faces.map((f, i) => <AgentAvatar key={f} role={f} size={26} manager={i === 0} decorative className="rounded-full ring-2 ring-background" />)}</span>
             : <Sparkles aria-hidden className="size-4 flex-none text-primary" />}
