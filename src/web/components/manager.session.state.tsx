@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
+import { heldStart } from "@/components/manager.session.held.ts";
 import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
 import { emptyView, GONE_BY,isWire, mergeSnapshot, rebase, reduceView, resolveApproval, setWorkerViews, takeSnapshot, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView, type Gap } from "@/components/manager.session.model.tsx";
@@ -56,11 +57,13 @@ type Frame = { managerId?: string } & Record<string, any>;
 /** One manager's live state: the status view over REST, then snapshot + events, status, health and approvals over the shared socket. */
 export function useManagerSession(id: string): SessionData {
   const socket = useManagersSocket();
-  const [load, setLoad] = useState<Load>({ state: "loading" });
-  const [manager, setManager] = useState<ManagerRecord | null>(null);
+  // The rows held from before are drawn until the chat was read; what they stand for now is not known (`fresh` stays false).
+  const [start] = useState(() => heldStart(id));
+  const [load, setLoad] = useState<Load>({ state: start ? "ready" : "loading" });
+  const [manager, setManager] = useState<ManagerRecord | null>(start?.manager ?? null);
   const [health, setHealth] = useState<HealthItem[]>([]);
   const [approvals, setApprovals] = useState<Approval[]>([]);
-  const [view, setView] = useState<ChatView>(emptyView);
+  const [view, setView] = useState<ChatView>(() => start?.view ?? emptyView());
   const [reconnecting, setReconnecting] = useState(false);
   const [tick, setTick] = useState(0);
   // Pieces of a streamed answer come many to a frame and are drawn once; everything else is applied as it comes, after the held pieces.
@@ -70,6 +73,8 @@ export function useManagerSession(id: string): SessionData {
   const [problem, setProblem] = useState<Load | null>(null);
   const held = useRef(false);
   held.current ||= manager !== null;
+  /** The chat was read on this page, not only drawn from what was held. */
+  const wasRead = useRef(false);
   /** The page was away (hidden, or the link down): what comes next may not join up with what it holds. */
   const away = useRef(false);
   /** The last read of a chat on the page failed: the next snapshot tries again. */
@@ -86,6 +91,7 @@ export function useManagerSession(id: string): SessionData {
       (d) => {
         if (n !== reading.current.n) return;
         events.flush();
+        wasRead.current = true;
         const since = reading.current.since;
         const check = away.current;
         // An idle chat whose host remembers nothing of a turn (a restart) has no turn open, whatever was last seen.
@@ -160,7 +166,7 @@ export function useManagerSession(id: string): SessionData {
     const lost = () => {
       away.current = true;
       // A first read still out is kept: nothing else would ask for the chat again.
-      if (!held.current) return;
+      if (!wasRead.current) return;
       joined = true;
       clearTimeout(again.current.timer);
       reading.current.n++;

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import type { Page, RoleRow } from "../../server/dashboard.types.ts";
 import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
-import { getJson } from "./api.client.ts";
+import { getJson, rereading, useApi } from "./api.client.ts";
 import { listManagers, whyOf } from "./managers.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { listWorkers } from "./workers.client.ts";
@@ -41,16 +41,17 @@ export async function busyAgents(d: { list: typeof listManagers; workers: typeof
   return out;
 }
 
-export interface HeroData { snap?: DivisionsResponse; busy: ReadonlySet<string>; roles: RoleRow[] }
+/** `waits`: the teams are those from before a reload, not read again yet: no chat starts with one of them. */
+export interface HeroData { snap?: DivisionsResponse; waits: boolean; busy: ReadonlySet<string>; roles: RoleRow[] }
 
-/** The divisions snapshot once, then who is busy and today's spend per role, polled while the page is visible. */
+/** The divisions snapshot, kept over a reload, then who is busy and today's spend per role, polled while the page is visible. */
 export function useHeroData(): HeroData {
-  const [snap, setSnap] = useState<DivisionsResponse>();
+  const teams = useApi<DivisionsResponse>("/api/divisions");
   const [busy, setBusy] = useState<ReadonlySet<string>>(new Set());
   const [roles, setRoles] = useState<RoleRow[]>([]);
+  useEffect(() => { if (teams.error) console.warn(`teams unavailable: ${whyOf(teams.error)}`); }, [teams.error]);
   useEffect(() => {
     let alive = true;
-    getJson<DivisionsResponse>("/api/divisions").then((d) => alive && setSnap(d), (e: unknown) => console.warn(`teams unavailable: ${whyOf(e)}`));
     const live = () => Promise.all([
       busyAgents().then((b) => alive && setBusy(b), (e: unknown) => console.warn(`busy bots unavailable: ${whyOf(e)}`)),
       getJson<Page<RoleRow>>("/api/roles", { since: startOfDay(new Date()), page: 1, pageSize: ROLES_PAGE })
@@ -60,5 +61,5 @@ export function useHeroData(): HeroData {
     const stop = startVisiblePoll(live, HERO_POLL_MS);
     return () => { alive = false; stop(); };
   }, []);
-  return { snap, busy, roles };
+  return { snap: teams.data, waits: rereading(teams), busy, roles };
 }

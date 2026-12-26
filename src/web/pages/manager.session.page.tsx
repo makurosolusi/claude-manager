@@ -1,6 +1,7 @@
 import { useEffect } from "react";
 import { showsHistory, useSessionActions } from "@/components/manager.session.actions.tsx";
 import { useCatchUp } from "@/components/manager.session.catchup.tsx";
+import { useHoldChat } from "@/components/manager.session.held.ts";
 import { OutsideSessionView } from "@/components/manager.session.outside.tsx";
 import { useManagerSession } from "@/components/manager.session.state.tsx";
 import { HostDown, LoadError, NotFound, SessionSkeleton } from "@/components/manager.session.states.tsx";
@@ -14,6 +15,7 @@ import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 function Session({ id }: { id: string }) {
   const s = useManagerSession(id);
   const act = useSessionActions(id);
+  useHoldChat(id, s.view, act.earlier.items);
   const scroll = useStickToEnd(s.view.chat.messages.length);
   const catching = useCatchUp(s, act, scroll);
   const inbox = useInbox();

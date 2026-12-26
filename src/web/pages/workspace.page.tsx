@@ -83,7 +83,8 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const chat = params.get("chat") ?? undefined;
   const first = usePhoneFirst(usePhone(), chat);
   // Where to land: the link's project, else the last used, else the first. A bare `#/workspace` also reopens that project's last chat.
-  const root = pickRoot(roots, rootId, readLastRoot());
+  const lastRoot = readLastRoot();
+  const root = pickRoot(roots, rootId, lastRoot);
   // Tasks shows beside the chat (`tasks=1`) or instead of it (`view=tasks`); either way `chat` stays, so closing returns to it.
   const place = tasksPlace(params);
   const tasksTab = place === "full";
@@ -95,10 +96,12 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const lastChat = bare && root ? readLastChat(root.id) : undefined;
   // A list from memory can show a chat, not say that one is gone: that waits for this visit's read (`fresh`).
   const lastKnown = !!lastChat && recents.live.some((m) => m.id === lastChat && !isCentralRow(m));
+  // Projects from memory can place a bare link when the last used one is among them; without it another project would stand in.
+  const placed = rootsFresh || !!refreshError || (bare && root?.id === lastRoot);
   // A bare link stays loading until it is settled where it lands. Once its new-chat box is shown, a later read moves nothing.
   const landed = useRef(false);
   if (!bare) landed.current = false;
-  const restoring = bare && !landed.current && !!root && ((!rootsFresh && !refreshError) || lastKnown || (!!lastChat && !recents.fresh && !recents.failure));
+  const restoring = bare && !landed.current && !!root && (!placed || lastKnown || (!!lastChat && !recents.fresh && !recents.failure));
   // Waiting on a read that failed: it is not waited for again.
   const listRead = recents.fresh || !!recents.failure;
   // Central has its own page: a link to its chat goes there, and it is never remembered as a project's chat.
@@ -120,13 +123,13 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const finding = unknownRoot || (elsewhere && !chat) || (linkOnly && (!!ownRoot || !listRead));
   useEffect(() => { if (ownRoot) location.replace(withParams(parseHash(location.hash), { root: ownRoot })); }, [ownRoot]);
   useEffect(() => {
-    if (!root || !roots || finding || absent || (!rootsFresh && !refreshError)) return;
+    if (!root || !roots || finding || absent || !placed) return;
     if (!bare) { if (rootsFresh) { rememberRoot(root.id); rememberChat(root.id, central ? null : chat ?? null); } return; }
     if (!lastChat) return;
     if (lastKnown) { if (!landed.current) location.replace(workspaceHref(root.id, lastChat)); }
     // A chat that was deleted since is forgotten instead of opened, and so is Central's.
     else if (recents.fresh && rootsFresh) rememberChat(root.id, null);
-  }, [root?.id, roots, rootsFresh, refreshError, bare, chat, central, lastChat, lastKnown, recents.fresh, finding, absent]);
+  }, [root?.id, roots, rootsFresh, placed, bare, chat, central, lastChat, lastKnown, recents.fresh, finding, absent]);
   const readOnly = useWriteMode() === false;
   const [open, setOpen] = useState(false);
   const ctl = usePanelController(root?.id);
@@ -136,7 +139,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   const [mention, setMention] = useQuoteInsert();
   usePanelLink(ctl, root?.id, params);
   // Who answers a new chat: the link's `agent`, the owner's pick for this project, its default team, else Manager (never plain by fallback).
-  const { agent, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
+  const { agent, waits: agentWaits, pick: pickAgent, divisions } = useNewChatAgent(root?.id, params.get("agent"));
   const { auth, signIn, setSignIn, openSignIn, gate } = useSignIn(readOnly);
   // Open folder… / New project…: web dialogs; in the macOS app Open folder… is the native panel (its menu owns ⌘O).
   const [folder, setFolder] = useState<FolderDialogKind | null>(null);
@@ -245,7 +248,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
   );
   else {
     landed.current = bare;
-    body = <NewChat key={root.id} root={root} agent={agent} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} signInGate={gate} />;
+    body = <NewChat key={root.id} root={root} agent={agent} agentWaits={agentWaits} draft={carried} carry={drafts} readOnly={readOnly} insert={mention} onAgent={pickAgent} onChat={recents.reload} onBrowse={browse} onSignIn={openSignIn} signInGate={gate} />;
   }
 
   const header = chatHeader(!tasksTab && !requestsTab && !termId && central,

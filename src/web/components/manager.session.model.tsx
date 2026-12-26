@@ -42,6 +42,8 @@ export interface ChatView {
   shells: readonly ShellRun[];
   /** A snapshot shared no message with what was held: turns are missing between them until the transcript is read. */
   gap?: Gap;
+  /** The rows are the ones held from before (manager.session.held.ts); the first snapshot takes them over. */
+  kept?: true;
 }
 
 /** `stale`: the ids held before that snapshot, to drop once read again; `anchor`: the oldest of them the transcript can name. */
@@ -132,6 +134,7 @@ function mergeNote(v: ChatView, note: Note, after: readonly WireEvent[]): ChatVi
  * turns. Worker counts can't be deduped, so groups in the snapshot replace the ones held.
  */
 export function mergeSnapshot(v: ChatView, events: readonly unknown[]): ChatView {
+  if (v.kept) return joinKept(v, events);
   const evs = events.filter(isWire);
   const next = evs.reduce((s, e, i) => (e.type === "worker" ? s : isRestartNote(e) ? mergeNote(s, e, evs.slice(i + 1)) : reduceView(s, e)), v);
   const snap = evs.reduce<WorkerGroup[]>((g, e) => (e.type === "worker" ? addWorker(g, e) : g), []);
@@ -148,9 +151,24 @@ export function hasGap(v: ChatView, events: readonly unknown[]): boolean {
   return !v.chat.messages.some((m) => ids.has(m.id)) && !Object.keys(v.chat.streaming).some((id) => ids.has(id));
 }
 
+/**
+ * The first snapshot over rows held from before: from the first one it names on, the host's own take their place (held rows know no
+ * tools); the ones before it stay until the transcript was read.
+ */
+function joinKept({ kept: _, ...v }: ChatView, events: readonly unknown[]): ChatView {
+  const live = new Set(messageIds(events));
+  const cut = v.chat.messages.findIndex((m) => live.has(m.id));
+  const before = cut < 0 ? v.chat.messages : v.chat.messages.slice(0, cut);
+  const next = mergeSnapshot({ ...v, chat: { ...v.chat, messages: before } }, events);
+  if (!before.length) return next;
+  // His own rows have the same id in the transcript, an answer may not.
+  const anchor = (before.find((m) => m.role === "user") ?? before.find((m) => m.role !== "notice"))?.id;
+  return { ...next, gap: { stale: before.map((m) => m.id), anchor } };
+}
+
 /** `mergeSnapshot` for a chat that was away: the rows held stay, and `gap` notes which of them to read again. */
 export function takeSnapshot(v: ChatView, events: readonly unknown[]): ChatView {
-  if (!hasGap(v, events)) return mergeSnapshot(v, events);
+  if (v.kept || !hasGap(v, events)) return mergeSnapshot(v, events);
   // After a gap, a turn still open or an answer still streaming that the snapshot does not name is over: its end was never heard.
   // A message of the owner still queued on the host stays in view: it is listed from the chat's record, not from here.
   const open = new Set(events.filter(isWire).flatMap((e) => (e.type === "lifecycle" ? [e.commandUuid] : messageIds([e]))));

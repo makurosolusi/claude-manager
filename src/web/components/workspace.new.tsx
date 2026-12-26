@@ -53,6 +53,8 @@ interface Props {
   root: WorkspaceRoot;
   /** Who answers the first message (`resolveAgent`); null while that is still being worked out, so Send waits. */
   agent: AgentKey | null;
+  /** `agent` comes from teams kept over a reload: it is shown, and Send waits until they are read. */
+  agentWaits?: boolean;
   /** Text the box starts with (a draft carried over by Open folder). */
   draft?: string;
   /** Told what is typed, that the carried text was taken (mount) and that this screen went away (unmount). */
@@ -62,7 +64,7 @@ interface Props {
 }
 
 /** The empty Workspace: the team that will work (switchable), the composer and starters from the team's roles. The chat is only started by the first message. */
-export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, onChat, onBrowse, onSignIn, signInGate }: Props) {
+export function NewChat({ root, agent, agentWaits = false, draft, carry, readOnly, insert, onAgent, onChat, onBrowse, onSignIn, signInGate }: Props) {
   const attach = useAttachments(root.id);
   const [fill, setFill] = useState<ComposerFill | undefined>(() => (draft ? { text: draft, n: 1 } : undefined));
   const [model, setModel] = useState<string | undefined>(() => readLastModel(root.id));
@@ -80,6 +82,8 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
   const typing = useDraftText();
   // Not resolved yet: the loading hero (a team face, Send off), never plain Claude as a stand-in.
   const hero = agent ? heroOf(agent, data.snap) : heroOf("manager", undefined);
+  // Plain Claude needs no team; a team from before a reload is only shown until it is read.
+  const waits = hero.pending === "loading" || agentWaits || (agent !== "claude" && data.waits);
   const put = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1 }));
 
   /** Resolves true once the chat started (the box's saved draft goes then). */
@@ -124,7 +128,7 @@ export function NewChat({ root, agent, draft, carry, readOnly, insert, onAgent, 
           draftKey={newChatDraftKey(root.id)}
           onSend={(t, i) => start(t, i)}
           working={false}
-          starting={starting || hero.pending === "loading"}
+          starting={starting || waits}
           onStop={() => {}}
           onNewChat={() => put("")}
           meta={EMPTY_META}

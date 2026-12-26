@@ -2,11 +2,11 @@ import { describe, expect, test } from "bun:test";
 import { createQueue, priorityOf } from "../src/web/lib/net.queue.ts";
 
 /** A queue over a fake server: each call stays open until the test answers it. */
-function setup(slotMs?: number) {
+function setup(slotMs?: number, lowWaitMs?: number) {
   const sent: { url: string; answer: (res?: Response) => void; fail: (e: Error) => void }[] = [];
   const get = createQueue(
     (input) => new Promise<Response>((resolve, reject) => sent.push({ url: String(input), answer: (res = new Response("ok")) => resolve(res), fail: reject })),
-    { max: 5, maxLow: 2, slotMs },
+    { max: 5, maxLow: 2, slotMs, lowWaitMs },
   );
   return { get, sent, urls: () => sent.map((s) => s.url) };
 }
@@ -17,6 +17,46 @@ describe("the read queue", () => {
   test("background paths are low priority", () => {
     for (const path of ["/api/whatsnew", "/api/feedback/inbox?x=1", "/api/update", "/api/companion", "/api/usage/teams"]) expect(priorityOf(path)).toBe("low");
     for (const path of ["/api/overview", "/api/usages", "/api/agent-use"]) expect(priorityOf(path)).toBe("high");
+  });
+
+  test("what makes the page usable is first; slow counts over every project are low", () => {
+    for (const path of ["/api/workspace/roots", "/api/workspace/sidebar"]) expect(priorityOf(path)).toBe("first");
+    for (const path of ["/api/managers", "/api/managers/m1", "/api/managers/m1/transcript?limit=50", "/api/managers/divisions?cwd=%2Fp", "/api/divisions"]) expect(priorityOf(path)).toBe("next");
+    for (const path of ["/api/projects?hidden=include", "/api/workspace/git"]) expect(priorityOf(path)).toBe("low");
+    for (const path of ["/api/managers/m1/workers", "/api/workspace/history?root=p", "/api/divisions/web/stats"]) expect(priorityOf(path)).toBe("high");
+  });
+
+  test("the page's own reads pass those that waited longer, and slow ones hold two turns at most", async () => {
+    const { get, sent, urls } = setup();
+    void get("/api/projects?a");
+    void get("/api/projects?b");
+    void get("/api/workspace/git");
+    void fill(get, 4); // r3 waits
+    void get("/api/divisions");
+    void get("/api/workspace/roots");
+    expect(urls()).toEqual(["/api/projects?a", "/api/projects?b", "/api/r0", "/api/r1", "/api/r2"]);
+    for (const i of [2, 3, 4]) sent[i]!.answer();
+    await settle();
+    expect(urls().slice(5)).toEqual(["/api/workspace/roots", "/api/divisions", "/api/r3"]);
+    sent[5]!.answer();
+    await settle();
+    expect(sent).toHaveLength(8); // a turn stays free: git waits for one of the slow ones
+    sent[0]!.answer();
+    await settle();
+    expect(urls()[8]).toBe("/api/workspace/git");
+  });
+
+  test("a low read that waited long enough goes before the high ones, still at most two at once", async () => {
+    const { get, sent, urls } = setup(undefined, 20);
+    void fill(get, 5);
+    void get("/api/usage/a");
+    void get("/api/usage/b");
+    void get("/api/usage/c");
+    await Bun.sleep(30);
+    for (const n of [5, 6]) void get(`/api/r${n}`);
+    for (const i of [0, 1, 2]) sent[i]!.answer();
+    await settle();
+    expect(urls().slice(5)).toEqual(["/api/usage/a", "/api/usage/b", "/api/r5"]);
   });
 
   test("five reads at once; the next goes when a body has ended", async () => {

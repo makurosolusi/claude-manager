@@ -261,8 +261,20 @@ test("a bare Workspace shows no box to type in until it is settled where he land
   stored.set("cm-workspace-last-root", "/p");
   stored.set("cm-workspace-last-chat:/p", "m1");
   const kept = { "/api/workspace/roots": { roots: [root("/p")] }, "/api/managers": chatList("m1") };
-  // The kept lists know the last chat, but this visit's roots are not read yet.
+  // The kept lists know the last project and its last chat: it lands there before this visit's reads.
   let close = await page("", kept);
+  expect([composing(), went]).toEqual([false, ["#/workspace?root=%2Fp&chat=m1"]]);
+  close();
+  resetStore();
+  went.length = 0;
+  // The kept list lacks the last chat: it may be new, so that waits for the read.
+  close = await page("", { ...kept, "/api/managers": chatList() });
+  expect([composing(), went]).toEqual([false, []]);
+  close();
+  resetStore();
+  // The kept list lacks the last project: another one does not stand in for it.
+  stored.set("cm-workspace-last-root", "/new");
+  close = await page("", kept);
   expect([composing(), went]).toEqual([false, []]);
   close();
   resetStore();
