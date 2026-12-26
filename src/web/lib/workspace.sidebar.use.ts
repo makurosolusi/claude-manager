@@ -121,9 +121,11 @@ export interface SidebarPrefs { collapsed: boolean; folded: string[]; sort: Sort
   /** The chat last open per project: a click on the project row selects it. */
   lastChat: Record<string, string>;
   /** The monthly offer to take leftover projects off the list. */
-  tidy: Tidy | null }
+  tidy: Tidy | null;
+  /** The Workspace board opens on this view. */
+  boardView: "status" | "tag" }
 export const PREFS_KEY = "cm-workspace-sidebar";
-export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], sort: "manual", filters: NO_FILTERS, lastChat: {}, tidy: null };
+export const DEFAULT_PREFS: SidebarPrefs = { collapsed: false, folded: [], sort: "manual", filters: NO_FILTERS, lastChat: {}, tidy: null, boardView: "status" };
 
 /** Parses stored prefs; anything unreadable falls back to the defaults field by field. */
 export function parsePrefs(text: string | null | undefined): SidebarPrefs {
@@ -141,6 +143,7 @@ export function parsePrefs(text: string | null | undefined): SidebarPrefs {
     },
     lastChat: Object.fromEntries(Object.entries(raw.lastChat && typeof raw.lastChat === "object" ? raw.lastChat : {}).filter((e): e is [string, string] => typeof e[1] === "string")),
     tidy: typeof raw.tidy?.at === "number" ? { at: raw.tidy.at, done: raw.tidy.done === true } : null,
+    boardView: raw.boardView === "tag" ? "tag" : "status",
   };
 }
 

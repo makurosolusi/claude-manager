@@ -57,7 +57,7 @@ interface DockFocus { focus?: boolean; onFocused?: () => void }
 
 /** The one message when nobody answers: how old everything below is. The page tries again by itself. */
 export const ServerGone = ({ since }: { since: number | null }) => (
-  <p role="status" className="rounded-lg border border-tone-warning-border px-3 py-2 text-xs text-tone-warning-fg">
+  <p role="status" className="rounded-lg bg-tone-warning-bg px-3 py-2 text-xs text-tone-warning-fg">
     {SAY().gone(since ? clockAt(since) : null)}
   </p>
 );

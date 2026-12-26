@@ -83,8 +83,8 @@ function WaitingRow({ bot: b, topic, hidePaths, onOpen }: { bot: WaitingBot; top
       </span>
     </>
   );
-  const box = "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md border border-tone-warning-border bg-background py-1 pr-2 pl-1.5 text-sm max-sm:min-h-11";
-  return onOpen ? <button type="button" onClick={() => onOpen(b.taskId)} className={cn(box, "hover:bg-accent", FOCUS)}>{body}</button> : <div className={box}>{body}</div>;
+  const box = "flex min-h-8 w-full min-w-0 items-center gap-2 rounded-md bg-tone-warning-bg py-1 pr-2 pl-1.5 text-sm max-sm:min-h-11";
+  return onOpen ? <button type="button" onClick={() => onOpen(b.taskId)} className={cn(box, "hover:bg-tone-warning-bg/70", FOCUS)}>{body}</button> : <div className={box}>{body}</div>;
 }
 
 type NowRow = { waits: WaitingBot } | { bot: ActiveBot } | { shell: ShellRun } | { ended: ShellInfo };

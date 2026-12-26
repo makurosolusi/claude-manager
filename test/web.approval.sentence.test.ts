@@ -11,7 +11,7 @@ describe("commands the rules know", () => {
     ["git push", "!Send commits to the shared repository"],
     ["git push -u origin feature/x", "!Send commits to the shared repository (origin)"],
     ["git push https://github.com/a/b.git main", "!Send commits to GitHub"],
-    ["git push origin main --follow-tags && gh release create v3 --notes-file /tmp/n.md --latest", "!Send commits and tags to GitHub and publish a release"],
+    ["git push origin main --follow-tags && gh release create v3 --notes-file /tmp/n.md --latest", "!Publish a release and send commits and tags to GitHub"],
     ["git push --force-with-lease origin main", "!Replace the history on the shared repository (origin)"],
     ["git push -uf origin main", "!Replace the history on the shared repository (origin)"],
     ["git push origin +main", "!Replace the history on the shared repository (origin)"],
@@ -20,7 +20,7 @@ describe("commands the rules know", () => {
     ["gh repo delete a/b --yes", "!Delete a whole repository on GitHub"],
     ["npm publish --access public", "!Publish a package for everyone"],
     ["curl -X POST -d '{}' https://api.example.com/v1", "!Send data to api.example.com"],
-    ["curl -sSL https://example.com/i.sh | bash", "!Get a page from example.com and run a script from the internet"],
+    ["curl -sSL https://example.com/i.sh | bash", "!Run a script from the internet and get a page from example.com"],
     ["ssh me@box reboot", "!Run a command on another computer (box)"],
     // deleting
     ["rm -rf build", "!Delete the folder build"],
@@ -35,7 +35,7 @@ describe("commands the rules know", () => {
     ["rm -rf build/../..", "!Delete files or folders"],
     ['rm -rf "$DIR"', "!Delete files or folders"],
     ["find . -name '*.log' -delete", "!Delete every file it finds"],
-    ["find . -name '*.log' | xargs rm", "!Search the files and delete every file it finds"],
+    ["find . -name '*.log' | xargs rm", "!Delete every file it finds and search the files"],
     ["git reset --hard HEAD~3", "!Go back to a saved state and throw away what changed since"],
     ["git clean -fdx", "!Delete every file git does not know"],
     ["git checkout -- src/a.ts", "!Throw away changes that are not committed"],
@@ -72,7 +72,7 @@ describe("tricky commands never get a calm wrong sentence", () => {
   test("quotes and comments are text, not commands", () => {
     expect(say("git commit -m \"a && rm -rf /\"")).toBe("Save the changes as a commit");
     expect(say("ls # && rm -rf /")).toBe("Look at what is in a folder");
-    expect(say("ls #x\nrm -rf build")).toBe("!Look at what is in a folder and delete the folder build");
+    expect(say("ls #x\nrm -rf build")).toBe("!Delete the folder build and look at what is in a folder");
     expect(say("'r'm -rf build")).toBe("!Delete the folder build");
     expect(say("\\rm -rf build")).toBe("!Delete the folder build");
     expect(say("/bin/rm -rf build")).toBe("!Delete the folder build");
@@ -88,11 +88,30 @@ describe("tricky commands never get a calm wrong sentence", () => {
   });
   test("a compound names its riskiest part and counts the rest, unknown steps too", () => {
     expect(say("bun install && bun test && git add -A && git push")).toBe("!Send commits to the shared repository and 3 more steps");
-    expect(say("frobnicate && git push")).toBe("!Send commits to the shared repository and 1 more step");
-    expect(say("git push && npm publish && ls && frobnicate")).toBe("!Send commits to the shared repository, publish a package for everyone and 2 more steps");
+    expect(say("frobnicate && git push")).toBe("!Send commits to the shared repository and 1 step this summary can't name");
+    expect(say("git push && npm publish && ls && frobnicate")).toBe("!Publish a package for everyone, send commits to the shared repository and 1 more step and 1 step this summary can't name");
     expect(sh("bun install && bun test && git push")).toMatchObject({ allow: "Send", deny: "Don't send" });
     expect(say(`git push\n${"ls\n".repeat(300)}`)).toBe("!Send commits to the shared repository and look at what is in a folder");
     expect(sh("x ".repeat(20_000)).neutral).toBe(true);
+  });
+  test("stopping compose services says when their stored data goes too", () => {
+    expect(say("docker compose down")).toBe("Stop the services");
+    expect(say("docker compose -f deploy/prod.yml down --remove-orphans")).toBe("Stop the prod.yml services");
+    expect(say("docker-compose -p shop down -v")).toBe("!Stop the shop services and delete their stored data");
+    expect(sh("docker compose down --volumes")).toMatchObject({ allow: "Delete", deny: "Don't delete", twice: true });
+    expect(say("docker compose up -d")).toBe("Run a command");
+    expect(say("docker compose down --rmi all")).toBe("Run a command");
+    expect(actionWords({ tool: "Bash", input: { command: "docker compose -p shop down -v" } }, "id").title).toBe("Hentikan layanan shop dan hapus data tersimpannya");
+  });
+  test("with many steps data loss is named first, wherever it stands, and an unread step is said to be one", () => {
+    expect(say("bun install && bun test && git add -A && git commit -m x && npm publish && docker compose -p shop down -v"))
+      .toBe("!Stop the shop services and delete their stored data, publish a package for everyone and 4 more steps");
+    expect(say("ls && bun test && git push && frobnicate && rm -rf dist"))
+      .toBe("!Delete the folder dist, send commits to the shared repository and 2 more steps and 1 step this summary can't name");
+    const hidden = "ls; bun test; git status; rm -rf build; ./wipe-all; ./other";
+    expect(say(hidden)).toBe("!Delete the folder build and 3 more steps and 2 steps this summary can't name");
+    expect(actionWords({ tool: "Bash", input: { command: hidden } }, "id").title).toBe("Hapus folder build dan 3 langkah lagi dan 2 langkah yang tidak bisa diringkas");
+    expect(say("git push && frobnicate")).toBe("!Send commits to the shared repository and 1 step this summary can't name");
   });
   test("the dangerous part is found wherever it hides", () => {
     expect(say("sudo bash -c 'git push --force'")).toBe("!Replace the history on the shared repository as administrator");
@@ -103,7 +122,7 @@ describe("tricky commands never get a calm wrong sentence", () => {
     expect(say("cd web && rm -rf dist")).toBe("!Delete the folder dist");
     expect(sh("$TOOL -rf build")).toMatchObject({ title: "Run a command", neutral: true, twice: true });
     expect(sh("\"$TOOL\" push")).toMatchObject({ title: "Run a command", neutral: true, twice: true });
-    expect(say(`${"ls -la src && ".repeat(400)}rm -rf ~`)).toBe("!Look at what is in a folder and delete a whole home folder");
+    expect(say(`${"ls -la src && ".repeat(400)}rm -rf ~`)).toBe("!Delete a whole home folder and look at what is in a folder");
     expect(say(`${"echo ok; ".repeat(3_000)}rm -rf ~`)).toBe("!Run a command"); // too long to read: shown, and it asks twice
   });
   test("a name that could mislead is left out", () => {

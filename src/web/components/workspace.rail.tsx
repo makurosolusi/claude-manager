@@ -105,7 +105,7 @@ export function WorkspaceRail(p: Props) {
   useKeyEffect(() => setArchived(false), [root?.id]); // another project opens on its chats, never on the previous project's archive
   const phone = usePhone();
   const pane = (
-    <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} titleOf={chatTitle} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged}
+    <ProjectsPane chats={panel} roots={p.roots} root={root} chatId={p.chatId} managers={recents.all ?? recents.live} terminal={recents.terminal} fresh={recents.fresh} titleOf={chatTitle} onNavigate={onNavigate} onFolder={p.onFolder} onRootsChanged={p.onRootsChanged}
       compactChats={<CompactChats project={root && { name: root.name, path: root.path_display }} newChatHref={workspaceHref(root?.id)} archived={archived} onNavigate={onNavigate} auth={auth} onSignIn={onSignIn} onArchived={() => setArchived(true)} />}>
       {(view) => <ChatsNav {...p} view={view} panel={panel} archived={archived} setArchived={setArchived} />}
     </ProjectsPane>

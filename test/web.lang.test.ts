@@ -400,6 +400,8 @@ const DONE: readonly string[] = [
   "components/workspace.archived.tsx",
   "components/workspace.ask.switch.tsx",
   "components/workspace.attach.chips.tsx",
+  "components/workspace.board.brief.tsx",
+  "components/workspace.board.card.tsx",
   "components/workspace.board.column.tsx",
   "components/workspace.board.picker.tsx",
   "components/workspace.board.tsx",

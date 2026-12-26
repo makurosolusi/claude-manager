@@ -64,7 +64,7 @@ export function CompactTeamStrip(p: TeamStripProps & { compact: "slim" | "alert"
     const why = first.status === "paused" ? t.waiting : t.stuck;
     const title = plainTaskTitle(taskText(first.description.trim() || who, p.hidePaths));
     return (
-      <section aria-label={t.needs} className="flex min-w-0 items-center gap-2 rounded-xl border border-tone-warning-fg/40 bg-card/80 px-2.5 py-1 text-xs">
+      <section aria-label={t.needs} className="flex min-w-0 items-center gap-2 rounded-xl bg-tone-warning-bg px-2.5 py-1 text-xs">
         <CirclePause aria-hidden className="size-4 shrink-0 text-tone-warning-fg" />
         <span className="min-w-0 flex-1 truncate"><span className="font-medium">{who}</span> {why}<span className="text-muted-foreground"> · {title}{stuck.length > 1 && t.more(stuck.length - 1)}</span></span>
         {p.onOpenWorker && <button type="button" onClick={() => p.onOpenWorker!(first.taskId)} className={cn("inline-flex min-h-7 shrink-0 items-center rounded-full border bg-background px-2.5 font-medium max-sm:min-h-11", CHIP_CLICKABLE)}>{t.open}</button>}
@@ -94,7 +94,7 @@ export function CompactTeamStrip(p: TeamStripProps & { compact: "slim" | "alert"
 /** What the slim chip opens: the manager's state, every worker, and how the last turn ended with its changes. */
 export function SlimDetail({ id, p, chips, changes, showOutcome }: { id: string; p: TeamStripProps; chips: Chip[]; changes: ReturnType<typeof outcomeLine>; showOutcome: boolean }) {
   return (
-    <div id={id} className="flex w-full min-w-0 flex-col gap-1.5 rounded-xl border bg-card/80 px-2.5 py-1.5 text-xs shadow-xs backdrop-blur">
+    <div id={id} className="flex w-full min-w-0 flex-col gap-1.5 rounded-xl bg-card px-2.5 py-1.5 text-xs">
       {p.live && <span className="flex min-w-0 items-center gap-2"><SpeakerFace speaker={p.speaker} size={22} mood={p.mood} /><span className="truncate font-medium">{speakerName(p.speaker)}<span className="font-normal text-muted-foreground"> · {p.label}</span></span></span>}
       {chips.length > 0 && (
         <ul aria-label={SAY().everyone} className="flex max-h-60 flex-col gap-1.5 overflow-auto">

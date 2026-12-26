@@ -167,7 +167,7 @@ describe("sidebar model", () => {
     expect(initials("acme")).toBe("AC");
     expect(parsePrefs("{bad")).toEqual(DEFAULT_PREFS);
     expect(parsePrefs(JSON.stringify({ collapsed: true, sort: "name", folded: ["x", 3], filters: { status: ["needs", "bogus"], idleDays: 7 } })))
-      .toEqual({ collapsed: true, folded: ["x"], sort: "name", filters: { status: ["needs"], group: null, idleDays: 7 }, lastChat: {}, tidy: null });
+      .toEqual({ collapsed: true, folded: ["x"], sort: "name", filters: { status: ["needs"], group: null, idleDays: 7 }, lastChat: {}, tidy: null, boardView: "status" });
   });
 });
 

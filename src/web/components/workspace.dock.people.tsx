@@ -88,10 +88,10 @@ export function friendsOnline(contacts: readonly PeerContact[]): string {
 export function TalkRows({ talks, panel = false }: { talks: readonly Conversation[]; panel?: boolean }) {
   const { visible, pager } = usePager(talks, panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET);
   if (!talks.length) return null;
-  const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
+  const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
   return (
     <>
-      <ul aria-label={SAY().list}className="flex flex-col divide-y rounded-md border">
+      <ul aria-label={SAY().list}className="flex flex-col gap-1">
         {visible.map((c) => {
           const device = personOf(c.id);
           const body = (

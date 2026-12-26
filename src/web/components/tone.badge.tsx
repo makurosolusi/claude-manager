@@ -17,12 +17,12 @@ interface ToneBadgeProps {
   wrap?: boolean;
 }
 
-/** 20px badge: icon + label with fg/border tokens (bg only if the hue has one); colour is never the only cue. */
+/** 20px badge: icon + label on a tinted fill (the hue's own, else a neutral one), no outline; colour is never the only cue. */
 export function ToneBadge({ tone = "neutral", hue, icon: Icon, lead, children, className, wrap }: ToneBadgeProps) {
   return (
     <span
       className={cn(
-        "inline-flex h-5 max-w-full items-center gap-1 rounded-sm border px-1.5 text-xs font-medium whitespace-nowrap",
+        "inline-flex h-5 max-w-full items-center gap-1 rounded-sm bg-foreground/[0.06] px-1.5 text-xs font-medium whitespace-nowrap",
         wrap && "max-sm:h-auto max-sm:min-h-5 max-sm:items-start max-sm:py-0.5 max-sm:whitespace-normal",
         (hue ?? TONE_CLASSES[tone]).badge,
         className,

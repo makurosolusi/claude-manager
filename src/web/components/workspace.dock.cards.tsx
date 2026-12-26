@@ -131,13 +131,13 @@ export function DockCard({ id, title, count, meta, head, tool, menu, anchor, col
     // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
     // details hides everything but its summary. The summary keeps room for them.
     <div data-widget={id} className={cn("group/slot relative col-span-full min-w-0 motion-safe:transition-opacity motion-safe:starting:opacity-0", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
-    <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg border bg-card">
+    <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg bg-card">
       <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length], FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
         <TitleRow title={title} className="text-sm font-semibold"><CountMark count={count} />{head}</TitleRow>
         {meta && <span title={beside(meta, count)} className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground group-open/card:hidden">{beside(meta, count)}</span>}
       </summary>
-      <div className="flex flex-col gap-2 border-t p-3">{anchor && <span id={dockCardDomId(anchor)} />}{children}</div>
+      <div className="flex flex-col gap-2 p-3 pt-1">{anchor && <span id={dockCardDomId(anchor)} />}{children}</div>
     </details>
     {(tool || reorder || menu) && (
       <CardControls>

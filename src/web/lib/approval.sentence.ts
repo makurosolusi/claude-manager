@@ -4,6 +4,7 @@ import { commandWords, filesWords, internetScript, isSecretPath, movedBy, sayIn,
 import { fmtInt } from "./format.ts";
 import { parseShell, type Step, type Word } from "./approval.shell.ts";
 import { VERB, type Verb } from "./approval.codes.ts";
+import { composeDown } from "./approval.compose.ts";
 
 // The approval card's sentence, by fixed rules (no model): what a tool call or command does, the words on its two buttons, and
 // whether it can be undone. What the rules do not know stays neutral ("Run a command"): never a guess.
@@ -16,6 +17,8 @@ export interface ActionWords {
   twice: boolean;
   /** The rules do not know it: the card shows the command itself. */
   neutral: boolean;
+  /** What the Allow button does, the same in every language. */
+  verb: Verb;
 }
 
 /** `bash -c "bash -c …"` is followed this deep. */
@@ -38,6 +41,7 @@ const SAY = words(
     deny: "Deny", dont: (verb: string) => `Don't ${lower(verb)}`,
     runCommand: "Run a command", runAsAdmin: "Run a command as administrator", asAdmin: (say: string) => `${say} as administrator`,
     moreSteps: (named: string, more: number) => `${named} and ${more} more ${more === 1 ? "step" : "steps"}`, and: " and ",
+    unnamed: (named: string, n: number) => `${named} and ${n} ${n === 1 ? "step" : "steps"} this summary can't name`,
     searchWeb: "Search the web", openOn: (host: string) => `Open a page on ${host}`, openWeb: "Open a page on the web",
     helper: "Start a helper", stopBackground: "Stop a background command", useToolFrom: (tool: string, server: string) => `Use the tool ${tool} from ${server}`, useTool: (tool: string) => `Use the tool ${tool}`,
     mayNotUndo: "This may not be undoable.", notUndo: "This cannot be undone.",
@@ -50,6 +54,7 @@ const SAY = words(
     deny: "Tolak", dont: (verb) => `Jangan ${lower(verb)}`,
     runCommand: "Jalankan perintah", runAsAdmin: "Jalankan perintah sebagai administrator", asAdmin: (say) => `${say} sebagai administrator`,
     moreSteps: (named, more) => `${named} dan ${fmtInt(more)} langkah lagi`, and: " dan ",
+    unnamed: (named, n) => `${named} dan ${fmtInt(n)} langkah yang tidak bisa diringkas`,
     searchWeb: "Cari di web", openOn: (host) => `Buka halaman di ${host}`, openWeb: "Buka halaman di web",
     helper: "Mulai helper", stopBackground: "Hentikan perintah di latar belakang", useToolFrom: (tool, server) => `Pakai tool ${tool} dari ${server}`, useTool: (tool) => `Pakai tool ${tool}`,
     mayNotUndo: "Ini mungkin tidak bisa dibatalkan.", notUndo: "Ini tidak bisa dibatalkan.",
@@ -63,7 +68,7 @@ const buttons = (verb: Verb, lang: Lang): Pick<ActionWords, "allow" | "deny"> =>
   const allow = SAY(lang).verbs[verb];
   return { allow, deny: verb === VERB.allow ? SAY(lang).deny : SAY(lang).dont(allow) };
 };
-const neutral = (title: string, twice: boolean, lang: Lang): ActionWords => ({ title, ...buttons(VERB.allow, lang), twice, neutral: true });
+const neutral = (title: string, twice: boolean, lang: Lang): ActionWords => ({ title, ...buttons(VERB.allow, lang), twice, neutral: true, verb: VERB.allow });
 
 /** One step's act and whether it runs as administrator. */
 interface Read { said: Said; admin: boolean }
@@ -104,8 +109,11 @@ function readStep(step: Step, before: Step | undefined, near: Omit<Around, "pipe
     return done(flag && !flag.text.startsWith("-") ? scriptFile(flag) : null);
   }
   if (name.includes("/")) return done(SCRIPT_FILE.test(name) ? scriptFile(head) : null);
-  return done(commandWords(name, args, { ...near, piped: step.piped }));
+  return done(composeDown(name, args) ?? commandWords(name, args, { ...near, piped: step.piped }));
 }
+
+/** Final, and what is gone with it is data: deleted, thrown away or overwritten. */
+const loses = (a: Act): boolean => a.final && (a.verb === VERB.delete || a.verb === VERB.throwAway || a.verb === VERB.replace);
 
 /** What each step does, in order. */
 function readSteps(steps: readonly Step[]): Read[] {
@@ -135,12 +143,16 @@ function shellWords(command: string, lang: Lang): ActionWords {
   if (!known.length || (unread && !finals.length)) return plain(as);
   // The same words once ("Read files" twice is one thing to decide).
   const all = [...new Map(known.map((a) => [a.say, a])).values()];
-  const byRank = [...all].sort((a, b) => Number(b.final) - Number(a.final) || b.rank - a.rank);
-  const named = all.length === 2 && !unread ? all : all.filter((a) => byRank.slice(0, Math.max(1, Math.min(2, finals.length))).includes(a));
-  const more = all.length - named.length + unread;
+  const byRank = [...all].sort((a, b) => Number(b.final) - Number(a.final) || Number(loses(b)) - Number(loses(a)) || b.rank - a.rank);
+  // Where something cannot be undone the worst is said first; calm steps keep the order they run in.
+  const picked = all.length === 2 && !unread ? all : byRank.slice(0, Math.max(1, Math.min(2, finals.length)));
+  const named = finals.length ? byRank.filter((a) => picked.includes(a)) : all.filter((a) => picked.includes(a));
+  const more = all.length - named.length;
   const say = named.map((a, i) => (i ? lower(sayOf(a)) : sayOf(a)));
-  const title = more ? t.moreSteps(say.join(", "), more) : say.join(t.and);
-  return { title, ...buttons(byRank[0]!.verb, lang), twice: as || finals.length > 0, neutral: false };
+  const counted = more ? t.moreSteps(say.join(", "), more) : say.join(unread ? ", " : t.and);
+  // A step nobody understood is never counted among the known ones: it could be the worst.
+  const title = unread ? t.unnamed(counted, unread) : counted;
+  return { title, ...buttons(byRank[0]!.verb, lang), twice: as || finals.length > 0, neutral: false, verb: byRank[0]!.verb };
 }
 
 const str = (v: unknown): string => (typeof v === "string" ? v : "");
@@ -148,7 +160,7 @@ const word = (text: string): Word => ({ text, dynamic: false, glob: false });
 /** What a tool other than the shell does. */
 function toolWords(tool: string, input: Record<string, unknown>, lang: Lang): ActionWords {
   const t = SAY(lang);
-  const calm = (title: string, verb: Verb = VERB.allow): ActionWords => ({ title, ...buttons(verb, lang), twice: false, neutral: false });
+  const calm = (title: string, verb: Verb = VERB.allow): ActionWords => ({ title, ...buttons(verb, lang), twice: false, neutral: false, verb });
   const path = str(input.file_path) || str(input.notebook_path) || str(input.path);
   const file: Phrase = path ? filesWords([word(path)]) : (s) => s.aFile;
   const ruled = (say: (s: Parameters<Phrase>[0], named: string) => string) => sayIn((s) => say(s, file(s)), lang);

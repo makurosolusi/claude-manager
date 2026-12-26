@@ -114,7 +114,7 @@ const only = (flags: readonly string[], known: RegExp) => flags.every((f) => (/^
 const has = (flags: readonly string[], letter: string, long?: string) => flags.some((f) => (/^-[A-Za-z]+$/.test(f) ? f.includes(letter, 1) : !!long && f.startsWith(long)));
 
 /** The last part of a path, when it can be read as one plain name; else null (a variable, a pattern, "..", odd letters). */
-function nameOf(w: Word): string | null {
+export function nameOf(w: Word): string | null {
   if (w.dynamic || w.glob || w.text.split("/").includes("..")) return null;
   const last = w.text.replace(/\/+$/, "").split("/").at(-1) ?? "";
   return SAFE_NAME.test(last) && last !== "." && last !== "~" ? last : null;

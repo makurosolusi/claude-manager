@@ -56,7 +56,7 @@ export function ToolRow({ tool, hidePaths, bare = false, defaultOpen = false, br
   const act = actOfTool(tool.name);
   const wait = tool.status === "running" ? (tool.input as { description?: unknown } | null)?.description : undefined;
   return (
-    <div id={toolAnchor(tool.id)} className={cn("group/tool min-w-0 scroll-mt-24 text-[13px]", !bare && "rounded-lg border bg-card")}>
+    <div id={toolAnchor(tool.id)} className={cn("group/tool min-w-0 scroll-mt-24 text-[13px]", !bare && "overflow-hidden rounded-lg bg-foreground/[0.04]")}>
       <div className="flex items-center hover:bg-surface-hover">
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)} title={line.title} className={`flex min-h-7 min-w-0 flex-1 cursor-pointer items-center gap-2 py-0.5 pl-3 text-left max-sm:min-h-11 ${FOCUS} focus-visible:-outline-offset-2`}>
           <ChevronRight aria-hidden className={cn("size-3.5 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />

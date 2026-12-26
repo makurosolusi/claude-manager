@@ -35,7 +35,7 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
       {questions.map((q, i) => (
         <fieldset key={q.question} className="flex min-w-0 flex-col gap-2">
           {/* A legend takes no part in the fieldset's flex gap. */}
-          <legend className={q.question === titled ? "sr-only" : "mb-2 text-sm font-medium text-foreground"}>{q.header && <span className="mr-2 rounded-sm border px-1.5 text-xs font-normal text-muted-foreground">{q.header}</span>}{q.question}</legend>
+          <legend className={q.question === titled ? "sr-only" : "mb-2 text-sm font-medium text-foreground"}>{q.header && <span className="mr-2 rounded-sm bg-foreground/[0.06] px-1.5 text-xs font-normal text-muted-foreground">{q.header}</span>}{q.question}</legend>
           <div className="flex flex-col gap-2 @sm:flex-row @sm:flex-wrap">
             {q.options.map((o) => (
               <Button key={o.label} type="button" variant={(picks[q.question] ?? []).includes(o.label) && !other[q.question] ? "default" : "outline"} disabled={busy} title={o.description}

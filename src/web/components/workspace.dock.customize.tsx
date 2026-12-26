@@ -93,7 +93,7 @@ export function CustomizePanel({ id, widgets, hidden, states = {}, onShow, onMov
     return states[w] && t.states[states[w]];
   };
   return (
-    <section id={id} aria-label={t.customize} className="flex flex-col gap-2 rounded-lg border bg-card p-3"
+    <section id={id} aria-label={t.customize} className="flex flex-col gap-2 rounded-lg bg-card p-3"
       onKeyDown={(e) => { if (e.key === "Escape") { e.stopPropagation(); onClose(); } }}>
       <p className="text-xs font-medium tabular-nums" data-widgets="">{widgetsLine(cards, hidden, states)}</p>
       <p className="text-xs text-muted-foreground">{t.hint}</p>

@@ -26,7 +26,7 @@ const SAY = words(
 export function AcceptAllList({ all, busy, onSend, onCancel }: { all: AcceptAll; busy: boolean; onSend: () => void; onCancel: () => void }) {
   const t = SAY();
   return (
-    <section aria-label={t.region}className="flex min-w-0 flex-col gap-2 rounded-md border bg-background p-2.5">
+    <section aria-label={t.region}className="flex min-w-0 flex-col gap-2 rounded-md bg-foreground/[0.04] p-2.5">
       <ul className="flex max-h-60 min-w-0 flex-col gap-1.5 overflow-y-auto">
         {all.answers.map((a) => <li key={a.id} className="min-w-0 text-xs [overflow-wrap:anywhere]"><span className="text-muted-foreground">{a.question}</span> <strong className="font-medium">{a.answer}</strong>{a.note && <span className="block text-muted-foreground">{a.note}</span>}</li>)}
       </ul>
