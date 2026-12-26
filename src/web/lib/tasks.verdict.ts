@@ -8,6 +8,7 @@ import { fmtInt } from "./format.ts";
 import { taskWhy } from "./host.words.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { managerStatus } from "./managers.status.ts";
+import { REQUEST_WORDS } from "./requests.words.ts";
 import { TASK_WORDS } from "./tasks.smart.words.ts";
 import { taskText } from "./workspace.team.ts";
 import { currentLang, words } from "../../lang/lang.ts";
@@ -20,7 +21,7 @@ const SAY = words(
     review: "Ready for your check", nobody: "Nobody was told about this yet", gone: "Its manager no longer exists",
     stuck: (span: string) => `No progress for ${span}`, hours: (n: number) => `${n} ${n === 1 ? "hour" : "hours"}`, days: (n: number) => `${n} ${n === 1 ? "day" : "days"}`,
     working: (who: string) => `${who} is working on it`, notStarted: (who: string) => `${who} has it, not started yet`, backlog: "Not planned yet",
-    unblock: "Unblock", accept: "Accept", sendBack: "Send back", give: (who: string) => `Give to ${who}`, start: "Start a manager",
+    unblock: "Unblock", give: (who: string) => `Give to ${who}`, start: "Start a manager",
     askAgain: (who: string) => `Ask ${who} again`, chat: "Open chat", askStart: (who: string) => `Ask ${who} to start`, move: "Move to To do",
     itsManager: "Its manager",
   },
@@ -31,7 +32,7 @@ const SAY = words(
     review: "Siap Anda periksa", nobody: "Belum ada yang diberi tahu", gone: "Manajernya sudah tidak ada",
     stuck: (span) => `Tidak ada kemajuan ${span}`, hours: (n) => `${fmtInt(n)} jam`, days: (n) => `${fmtInt(n)} hari`,
     working: (who) => `${who} sedang mengerjakannya`, notStarted: (who) => `Sudah di ${who}, belum dimulai`, backlog: "Belum direncanakan",
-    unblock: "Buka blokir", accept: "Terima", sendBack: "Kirim balik", give: (who) => `Serahkan ke ${who}`, start: "Mulai manager",
+    unblock: "Buka blokir", give: (who) => `Serahkan ke ${who}`, start: "Mulai manager",
     askAgain: (who) => `Tanya ${who} lagi`, chat: "Buka chat", askStart: (who) => `Minta ${who} mulai`, move: "Pindahkan ke To do",
     itsManager: "Manajernya",
   },
@@ -104,7 +105,9 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
     return of("bad", blockedWords(t, history, day(moved?.at ?? t.updatedAt, now), hidePaths), { act: "unblock", label: say.unblock });
   }
   if (t.status === "review") {
-    const buttons: VerdictButton[] = [{ act: "accept", label: say.accept }, { act: "sendBack", label: say.sendBack }];
+    // The same decision as on a request, so the same words.
+    const { act } = REQUEST_WORDS();
+    const buttons: VerdictButton[] = [{ act: "accept", label: act.accept }, { act: "sendBack", label: act.reopen }];
     return his ? of("warn", say.review, ...buttons) : { ...of("info", checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), ...buttons), quiet: true };
   }
   // Before the manager rules: a backlog card without a manager is normal, not a warning.

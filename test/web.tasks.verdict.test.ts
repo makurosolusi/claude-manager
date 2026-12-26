@@ -25,7 +25,7 @@ test("each state has one sentence and its buttons", () => {
   expect(say({ status: "done", doneAt: DEC_26 })).toEqual(["Done on 26 Dec"]);
   expect(say({ status: "cancelled", updatedAt: DEC_26 })).toEqual(["Cancelled on 26 Dec"]);
   expect(say({ status: "blocked", why: "Waiting for the mail provider", updatedAt: DEC_26 })).toEqual(["Blocked since 26 Dec: Waiting for the mail provider", "Unblock"]);
-  expect(say({ status: "review" })).toEqual(["Ready for your check", "Accept", "Send back"]);
+  expect(say({ status: "review" })).toEqual(["Ready for your check", "Done", "Not right yet"]);
   expect(say({ status: "todo", managerId: null })).toEqual(["Nobody was told about this yet", "Give to Rafi"]);
   expect(say({ status: "in_progress", managerId: "old" })).toEqual(["Its manager no longer exists", "Give to Rafi"]);
   expect(say({ status: "in_progress", updatedAt: NOW - 2 * 86_400_000 })).toEqual(["No progress for 2 days", "Ask Rafi again"]);

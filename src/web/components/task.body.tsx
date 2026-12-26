@@ -28,25 +28,25 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import type { DecisionAct } from "../../tasks/requests.types.ts";
 import { BOUNCE_WHY, TASK_COMMENT_MAX, TASKS_TICK_MS, taskRef, type Task, type TaskDetail, type TaskHistory, type TaskPriority } from "../../tasks/tasks.types.ts";
 
-const H = "text-xs font-semibold tracking-wide text-muted-foreground uppercase";
+const H = "text-xs font-medium text-muted-foreground";
 const PRIORITIES: TaskPriority[] = [0, 1, 2, 3];
 
 const SAY = words(
   {
-    ran: "Run started", ranAuto: "Run started automatically", created: "Created", comment: (text: string) => `Comment: ${text}`, status: (from: string, to: string) => `Status: ${from} → ${to}`, field: "Field", bounced: " (bounced back)",
-    links: "Kind and links", cost: "Cost", time: "Time", tokens: "Tokens", runs: "Runs", bounces: "Bounces", work: "Work", branch: "Branch",
+    ran: "Run started", ranAuto: "Run started automatically", created: "Created", comment: (text: string) => `Comment: ${text}`, status: (from: string, to: string) => `Status: ${from} → ${to}`, field: "Field", bounced: " (not right yet)", yourBounce: " (you marked it not right yet)",
+    links: "Kind and links", cost: "Cost", time: "Time", tokens: "Tokens", runs: "Runs", bounces: "Not right yet", work: "Work", branch: "Branch",
     chat: "Open the manager's chat", removed: "The manager was removed.", noChat: "No chat linked.", evidence: "Evidence", resolved: (how: string) => `resolved: ${how}`,
     commits: (list: string) => `Commits: ${list}`, files: (n: number, list: string) => `${n} file${n === 1 ? "" : "s"}: ${list}`, subtasks: "Subtasks", owner: "Owner actions", priority: "Priority",
     commentLabel: "Comment", placeholder: "Comment for the manager", note: "Priority changes and comments reach the manager as a note. They are not orders to push or deploy.",
-    history: "History", older: "Older history", nothingRan: "Nothing has run for this task yet.", unblocked: "Unblocked.", moved: "Moved to To do.", accepted: "Accepted.", details: "Details",
+    history: "History", older: "Older history", nothingRan: "Nothing has run for this task yet.", unblocked: "Unblocked.", moved: "Moved to To do.", accepted: "You marked it done.", details: "Details",
   },
   {
-    ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, field: "Isian", bounced: " (dikirim balik)",
-    links: "Jenis dan link", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Dikirim balik", work: "Pekerjaan", branch: "Branch",
+    ran: "Dijalankan", ranAuto: "Dijalankan otomatis", created: "Dibuat", comment: (text) => `Komentar: ${text}`, status: (from, to) => `Status: ${from} → ${to}`, field: "Isian", bounced: " (belum beres)", yourBounce: " (Anda menandai belum beres)",
+    links: "Jenis dan link", cost: "Biaya", time: "Waktu", tokens: "Token", runs: "Run", bounces: "Belum beres", work: "Pekerjaan", branch: "Branch",
     chat: "Buka chat manager", removed: "Managernya sudah dihapus.", noChat: "Belum ada chat tertaut.", evidence: "Bukti", resolved: (how) => `diselesaikan: ${how}`,
     commits: (list) => `Commit: ${list}`, files: (n, list) => `${fmtInt(n)} file: ${list}`, subtasks: "Subtugas", owner: "Tindakan pemilik", priority: "Prioritas",
     commentLabel: "Komentar", placeholder: "Komentar untuk manager", note: "Perubahan prioritas dan komentar sampai ke manager sebagai catatan. Itu bukan perintah untuk push atau deploy.",
-    history: "Riwayat", older: "Riwayat lebih lama", nothingRan: "Belum ada yang dijalankan untuk tugas ini.", unblocked: "Blokir dibuka.", moved: "Dipindahkan ke To do.", accepted: "Diterima.", details: "Rincian",
+    history: "Riwayat", older: "Riwayat lebih lama", nothingRan: "Belum ada yang dijalankan untuk tugas ini.", unblocked: "Blokir dibuka.", moved: "Dipindahkan ke To do.", accepted: "Anda menandai beres.", details: "Rincian",
   },
 );
 
@@ -74,7 +74,9 @@ export function historyText(h: TaskHistory): string {
   }
   const label = (s: string) => (STATUS_LABEL() as Record<string, string>)[s] ?? s;
   const what = h.kind === "status" ? t.status(label(h.old ?? "—"), label(h.new ?? "—")) : h.kind === "field" ? `${h.field ?? t.field}: ${h.old ?? "—"} → ${h.new ?? "—"}` : `${h.kind}${h.new ? `: ${h.new}` : ""}`;
-  return h.why ? `${what}${h.why === BOUNCE_WHY ? t.bounced : ` (${h.why})`}` : what;
+  // The host bounces work too (a failed review), so "you" only for his own move.
+  const bounce = /^(owner|telegram):/.test(h.by) ? t.yourBounce : t.bounced;
+  return h.why ? `${what}${h.why === BOUNCE_WHY ? bounce : ` (${h.why})`}` : what;
 }
 
 /** What the owner has typed for one task and not sent: kept while another task is looked at. */
@@ -183,13 +185,18 @@ interface BodyProps {
   life?: ReactNode;
   /** The window: the technical parts stand last, folded under "Details". */
   folded?: boolean;
+  /** The task a way back is already shown to: its parent link would say it twice. */
+  backTo?: number | null;
+  /** The parent's title, when it was read before. */
+  parentName?: string;
 }
 
 /** Everything about a read task below its verdict. */
-export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded }: BodyProps) {
+export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backTo, parentName }: BodyProps) {
   const say = SAY();
   const d = c.d!;
   const t: Task = d.task;
+  const parent = t.parentId != null && t.parentId !== backTo;
   const status = STATUS_LABEL();
   const minutes = d.runs.reduce((n, r) => n + Math.round(((r.endedAt ?? now) - r.startedAt) / 60_000), 0);
   const runTokens = d.runs.some((r) => r.tokens != null) ? d.runs.reduce((n, r) => n + (r.tokens ?? 0), 0) : null;
@@ -222,20 +229,23 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded }: Bod
       <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]}>{status[s.status]}</ToneBadge><span className="shrink-0 font-mono text-xs whitespace-nowrap">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
     </section>
   );
-  const owner = !readOnly && (
-    <section aria-label={say.owner} className="flex flex-col gap-2">
-      <label className="flex items-center gap-2"><span className={H}>{say.priority}</span>
-        <Select label={say.priority} value={t.priority} disabled={c.busy} onChange={(e) => void c.act(() => setPriority(t.id, Number(e.target.value) as TaskPriority))}>
-          {PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(p)}</option>)}
-        </Select>
-      </label>
-      <form onSubmit={c.submit} className="flex flex-col gap-2">
-        <textarea aria-label={say.commentLabel} value={c.text} maxLength={TASK_COMMENT_MAX} onChange={(e) => c.setText(e.target.value)} rows={2} placeholder={say.placeholder}className="rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40" />
-        <Button type="submit" size="sm" disabled={c.busy || !c.text.trim()} className="self-end">{say.commentLabel}</Button>
-      </form>
-      <p className="text-xs text-muted-foreground">{say.note}</p>
-    </section>
+  const priority = !readOnly && (
+    <label className="flex items-center gap-2"><span className={H}>{say.priority}</span>
+      <Select label={say.priority} value={t.priority} disabled={c.busy} onChange={(e) => void c.act(() => setPriority(t.id, Number(e.target.value) as TaskPriority))}>
+        {PRIORITIES.map((p) => <option key={p} value={p}>{priorityLabel(p)}</option>)}
+      </Select>
+    </label>
   );
+  const note = !readOnly && <p className="text-xs text-muted-foreground">{say.note}</p>;
+  // In the window the box is one line until he is in it or has typed; typed text keeps it tall, so its button never moves under the pointer.
+  const comment = !readOnly && (
+    <form onSubmit={c.submit} className="flex flex-col gap-2">
+      <textarea aria-label={say.commentLabel} value={c.text} maxLength={TASK_COMMENT_MAX} onChange={(e) => c.setText(e.target.value)} rows={!folded ? 2 : c.text ? 3 : 1} placeholder={say.placeholder}
+        className={`rounded-md border bg-background p-2 outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/40 ${folded ? "resize-none focus:min-h-20" : ""}`} />
+      {(!folded || c.text.trim() !== "") && <Button type="submit" size="sm" disabled={c.busy || !c.text.trim()} className="self-end">{say.commentLabel}</Button>}
+    </form>
+  );
+  const owner = !readOnly && <section aria-label={say.owner} className="flex flex-col gap-2">{priority}{comment}{note}</section>;
   const past = (
     <>
       <section aria-label={say.history} className="flex flex-col gap-2">
@@ -264,9 +274,9 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded }: Bod
       {/* A blocked task's reason is in its verdict; the host's own text stays in the history below. */}
       {t.why && t.status !== "blocked" && <p className="text-tone-danger-fg">{taskWhy(t.why)}</p>}
       {life}
-      {(t.kind || t.parentId != null) && (
+      {(t.kind || parent) && (
         <section aria-label={say.links}className="flex flex-col gap-2">
-          <span className="flex flex-wrap items-center gap-2"><KindChip t={t} /><ParentChip t={t} href={taskHref} /></span>
+          <span className="flex flex-wrap items-center gap-2"><KindChip t={t} />{parent && <ParentChip t={t} href={taskHref} name={parentName} />}</span>
           <PlanProgress t={{ kind: t.kind, subtasks: d.subtasks.length, subtasksDone: d.subtasks.filter((s) => s.status === "done").length }} />
           <OwnerQuote t={t} history={c.history} />
           {!readOnly && <DocActions t={t} act={c.act} busy={c.busy} />}
@@ -276,9 +286,9 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded }: Bod
       {folded ? (
         <>
           {subtasks}
-          {owner}
-          <PanelSection title={say.details} collapsible className="shrink-0">
-            <div className="flex flex-col gap-5 pt-2">{technical}{past}</div>
+          {comment}
+          <PanelSection title={say.details} collapsible className="shrink-0 [&>summary_span]:text-xs [&>summary_span]:tracking-normal [&>summary_span]:normal-case">
+            <div className="flex flex-col gap-5 pt-2">{!readOnly && <section aria-label={say.owner} className="flex flex-col gap-2">{priority}{note}</section>}{technical}{past}</div>
           </PanelSection>
         </>
       ) : <>{technical}{subtasks}{owner}{past}</>}

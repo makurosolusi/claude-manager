@@ -7,6 +7,7 @@ const ARROWS: Record<string, string> = {
   "components/pagination.tsx": "the one pagination",
   "components/browser.lightbox.tsx": "lightbox: steps through screenshots",
   "components/chat.lightbox.tsx": "lightbox: steps through pictures",
+  "components/detail.window.tsx": "detail window: walks the opened item one at a time",
   "components/gantt.frame.tsx": "timeline: moves the visible days",
   "components/journey.timeline.view.tsx": "timeline: moves through time",
   "lib/icon.map.ts": "icon registry: imports every icon by name, draws nothing",
