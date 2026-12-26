@@ -88,7 +88,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   const write = !readOnly && !noWrite;
   const [opened, setOpened] = useState<Opened | null>(null);
   const root = useRef<HTMLDivElement>(null);
-  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, open: setOpened };
+  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, open: setOpened, stale: restored };
   const filtered = s.filter !== "all";
   const earlier = filtered ? [] : openFromEarlier(s);
   const matched = filtered ? shownRows(s, s.filter) : [];

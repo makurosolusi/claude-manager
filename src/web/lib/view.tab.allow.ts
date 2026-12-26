@@ -120,6 +120,8 @@ export const NEVER: readonly string[] = [
   "/api/whatsnew", "/api/update", "/api/autopilot", "/api/decisions", "/api/budget", "/api/claude/mcp", "/api/claude/binary",
   // About this very moment, or what a tool said.
   "/api/since/now", "/api/managers/outside", "/api/machine/processes", "/api/nodes", "/api/remotes", "/api/windows", "/api/tools/recent",
+  // What pages hold by their own name; `page:inbox` also covers `page:inbox.<part>`.
+  "page:inbox", "page:telegram.history", "page:central.overview", "page:home.workers", "page:budget", "page:remotes",
 ];
 
 /** `*` stands for one part of the path. */
@@ -133,9 +135,9 @@ const RULES: Readonly<Record<string, TabRule>> = {
   "/api/workspace/sidebar": (data) => keptData("/api/workspace/sidebar", data),
   "/api/live": noLive, "/api/overview": noLive, "/api/projects": noLive, "/api/projects/insights": noLive,
   "/api/sessions": noLive, "/api/sessions/summary": noLive, "/api/sessions/groups": noLive, "/api/sessions/*": noLive, "/api/sessions/*/requests": noLive,
-  "/api/sessions/*/timeline": "never",
+  "/api/sessions/*/timeline": "never", "/api/managers/*/board": "never",
   "/api/jobs": noRunningJob, "/api/jobs/*": noRunningJob, "/api/jobs/*/runs": noRunningJob,
-  "/api/tasks": noOpenRun, "/api/tasks/requests": noWorkingRequest,
+  "/api/tasks": noOpenRun, "/api/tasks/requests": noWorkingRequest, "/api/tasks/inbox": "keep", "/api/tasks/analytics": "keep",
   "/api/projects/hidden": "keep", "/api/agents": "keep", "/api/agents/*": "keep", "/api/agent-use": "keep", "/api/tiers": "keep", "/api/roles": "keep",
   "/api/divisions": "keep", "/api/managers/divisions": "keep", "/api/usage/teams": "keep", "/api/usage/speech": "keep",
   "/api/reminders": "keep", "/api/reminders/history": "keep", "/api/notes": "keep", "/api/learning": "keep", "/api/since": "keep",
@@ -146,6 +148,10 @@ const RULES: Readonly<Record<string, TabRule>> = {
   "/api/tools": "keep", "/api/tools/use": "keep", "/api/tools/toolbox": "keep",
   "/api/machine/system": "keep", "/api/machine/usage": "keep", "/api/machine/trash": "keep", "/api/machine/history": "keep", "/api/storage": "keep",
   "/api/claude/projects": "keep", "/api/claude/version": "keep",
+  // This machine's rows of the Work overview; whether one is stalled is a claim about now. Other machines' are not kept.
+  "page:work.overview": still((r) => ("stalled" in r ? { ...r, stalled: false } : r)),
+  "page:work.remotes": "never",
+  "page:notes": "keep", "page:notes.roots": "keep", "page:notes.open": "keep", "page:brain.global": "keep",
   // The cards beside the chat, by the name they give useDockRead and useHeld.
   "card:since": "keep", "card:notes": "keep", "card:saver": "keep", "card:suggestion": "keep", "card:rules": "keep", "card:images": "keep",
   "card:checked": "keep", "card:changes": "keep", "card:archived": "keep", "card:timeline.projects": "keep",
@@ -161,7 +167,8 @@ const PATTERNS = Object.keys(RULES).filter((p) => p.includes("*")).map((p) => [n
 export function ruleOf(path: string): TabRule | undefined {
   if (path.startsWith("chat:")) return keptChat;
   if (path.startsWith("ui:")) return "keep";
-  if (neverOld(path) || NEVER.some((p) => path === p || path.startsWith(`${p}/`))) return "never";
+  // A path's parts are split by "/", a page name's by ".".
+  if (neverOld(path) || NEVER.some((p) => path === p || path.startsWith(p.startsWith("page:") ? `${p}.` : `${p}/`))) return "never";
   return (Object.hasOwn(RULES, path) ? RULES[path] : undefined) ?? PATTERNS.find(([re]) => re.test(path))?.[1];
 }
 

@@ -37,7 +37,7 @@ const keptLists = [entry("/api/workspace/roots", { roots: [{ id: "/a", name: "An
 let answers: Record<string, () => Response> = {};
 let sent: string[] = [];
 let replaced: string[] = [];
-const open: (() => void)[] = [];
+const open: { path: string; resolve: (res: Response) => void }[] = [];
 let restore = () => {};
 let undoProto = () => {};
 const old = { fetch: globalThis.fetch, socket: globalThis.WebSocket, storage: Object.getOwnPropertyDescriptor(globalThis, "localStorage") };
@@ -57,15 +57,28 @@ beforeAll(() => {
     const path = url.split("?", 1)[0]!;
     if (path === "/api/session") return Promise.resolve(Response.json({ token: "test-only", write: true }));
     return new Promise<Response>((resolve) => {
-      const go = () => { if (answers[path]) resolve(answers[path]()); else open.push(go); };
-      go();
+      if (answers[path]) resolve(answers[path]());
+      else open.push({ path, resolve });
     });
   }) as typeof fetch;
 });
-beforeEach(() => { answers = {}; sent = []; replaced = []; open.length = 0; saved.clear(); resetStore(); });
-afterEach(() => { fill([]); });
+
+/**
+ * Fails every read still waiting, and those their failing starts: a module's store keeps its running read and asks nothing
+ * more while it is open, so one left here would leave the next test file waiting for ever.
+ */
+async function settle() {
+  for (let round = 0; open.length; round++) {
+    if (round === 20) throw new Error(`reads still start after 20 rounds: ${open.map((w) => w.path).join(", ")}`);
+    for (const w of open.splice(0)) w.resolve(Response.json({ error: "busy" }, { status: 500 }));
+    await Bun.sleep(5);
+  }
+}
+beforeEach(() => { answers = {}; sent = []; replaced = []; saved.clear(); resetStore(); });
+afterEach(async () => { await settle(); fill([]); });
 afterAll(async () => {
   closeManagersSocket();
+  await settle();
   resetStore();
   resetSession();
   await Bun.sleep(20); // React's own scheduler still looks at `window` once after the last unmount
@@ -81,8 +94,15 @@ afterAll(async () => {
 /** Answers the reads that wait and all later ones. */
 async function answer(more: Record<string, () => Response>) {
   Object.assign(answers, more);
-  for (const go of open.splice(0)) go();
+  for (const w of open.splice(0)) {
+    if (answers[w.path]) w.resolve(answers[w.path]!());
+    else open.push(w);
+  }
   await Bun.sleep(30);
+}
+/** Waits for what a loaded machine may take longer over; the assertion after it says what is missing. */
+async function until(done: () => boolean) {
+  for (const end = Date.now() + 2_000; !done() && Date.now() < end; ) await Bun.sleep(5);
 }
 function draw(node: ReactNode) {
   const box = tinyBox();
@@ -253,6 +273,7 @@ test("kept lists never forget a chat or stand in another project: both wait for 
   expect(readLastChat("/p")).toBe("newer");
   expect(first.text()).not.toContain("Web Shop Team");
   await answer({ "/api/workspace/roots": ok({ roots: [ROOT] }), "/api/managers": ok({ managers: [row], others: [], max: 5 }) });
+  await until(() => !readLastChat("/p"));
   expect(readLastChat("/p") ?? null).toBeNull(); // read now, and really gone
   first.leave();
 
@@ -261,7 +282,7 @@ test("kept lists never forget a chat or stand in another project: both wait for 
   rememberRoot("/made-since");
   fill([...keptTeams, ...keptLists]);
   const second = draw(page());
-  await Bun.sleep(20);
+  await until(() => !!find(second.box as unknown as Node, "Connecting to your chat"));
   expect(find(second.box as unknown as Node, "Connecting to your chat")).toBeDefined();
   second.leave();
 });

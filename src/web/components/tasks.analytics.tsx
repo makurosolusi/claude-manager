@@ -3,6 +3,7 @@ import { ChartColumn } from "lucide-react";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { CostlyTable, RolesTable } from "@/components/tasks.analytics.table.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useHeld } from "@/lib/held.use.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { fetchAnalytics, whyFailed } from "@/lib/tasks.client.ts";
 import { groupRoles, humanMin, mostBounced, passedText, summaryOf } from "@/lib/tasks.analytics.ts";
@@ -87,17 +88,17 @@ export function AnalyticsSummaryLine({ a, onDetails, links }: { a: TaskAnalytics
 
 /** Collapsed analytics above the board: a one-line summary; the tables open in a drawer, so the board stays in view. */
 export function AnalyticsStrip({ project, visible, now, rev, links }: { project: string | undefined; visible?: boolean; now: number; rev: number; links?: AnalyticsLinks }) {
-  const [a, setA] = useState<TaskAnalytics | null>(null);
+  const { data: a, hold } = useHeld<TaskAnalytics>(`/api/tasks/analytics?k=${encodeURIComponent(JSON.stringify([project ?? null, !!visible]))}`);
   const [error, setError] = useState<string | null>(null);
   const [open, setOpen] = useState(false);
   useEffect(() => {
     let alive = true;
-    fetchAnalytics(now - ANALYTICS_DAYS * DAY_MS, project, visible).then((r) => { if (alive) { setA(r); setError(null); } }, (e: unknown) => { if (alive) setError(whyFailed(e)); });
+    fetchAnalytics(now - ANALYTICS_DAYS * DAY_MS, project, visible).then((r) => { if (alive) { hold(r); setError(null); } }, (e: unknown) => { if (alive) setError(whyFailed(e)); });
     return () => { alive = false; };
     // `now` moves every render; the window re-reads on a project change and when the board refreshes (`rev`).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [project, visible, rev]);
-  if (error) return <p role="alert" className="text-xs text-tone-danger-fg">{SAY().unavailable(error)}</p>;
+  if (error && !a) return <p role="alert" className="text-xs text-tone-danger-fg">{SAY().unavailable(error)}</p>;
   if (!a || (a.roles.length === 0 && a.tasks.length === 0)) return null;
   return (
     <>

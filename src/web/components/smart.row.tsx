@@ -28,6 +28,8 @@ interface SmartRowProps {
   actions?: ReactNode;
   /** The actions are one icon button: on a phone it sits in the row's corner instead of on a line of its own. */
   lone?: boolean;
+  /** The row is from before a reload: its actions stay in place, disabled. */
+  stale?: boolean;
 }
 
 const Stamp = ({ at, full, children }: { at: number; full: string; children: ReactNode }) => (
@@ -44,7 +46,7 @@ const AT_TEXT = "[&>div>span:first-child]:-ml-1.5 @[54rem]:[&>div>span:first-chi
  * Wide only from 54rem, where the name keeps about 20rem: ages in fixed columns at the right so they line up, the sentence under all of
  * them, and no progress column in a row without progress. Stacked below that.
  */
-export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, href, actions, lone }: SmartRowProps) {
+export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, href, actions, lone, stale }: SmartRowProps) {
   // Keeps the lower lines clear of the corner button.
   const clear = lone && "max-sm:pr-11";
   const body = (
@@ -93,7 +95,7 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
         ? <a href={href} className={cn(box, "hover:bg-surface-hover", FOCUS)}>{body}</a>
         : <div className={box}>{body}</div>}
       {/* A form opened from the menu needs the full line again. */}
-      {actions && <div className={cn("flex min-w-0 pr-2 pb-1 pl-10 has-[form]:pl-2 @[54rem]:w-44 @[54rem]:shrink-0 @[54rem]:justify-end @[54rem]:pb-0 @[54rem]:pl-2 @[60rem]:w-60", AT_TEXT, lone && "max-sm:not-has-[form]:absolute max-sm:not-has-[form]:right-0 max-sm:not-has-[form]:bottom-0 max-sm:not-has-[form]:pb-0 max-sm:not-has-[form]:pl-0 max-sm:[&>div]:py-0")}>{actions}</div>}
+      {actions && <fieldset disabled={stale} className={cn("flex min-w-0 pr-2 pb-1 pl-10 has-[form]:pl-2 @[54rem]:w-44 @[54rem]:shrink-0 @[54rem]:justify-end @[54rem]:pb-0 @[54rem]:pl-2 @[60rem]:w-60", AT_TEXT, lone && "max-sm:not-has-[form]:absolute max-sm:not-has-[form]:right-0 max-sm:not-has-[form]:bottom-0 max-sm:not-has-[form]:pb-0 max-sm:not-has-[form]:pl-0 max-sm:[&>div]:py-0")}>{actions}</fieldset>}
     </div>
   );
 }
