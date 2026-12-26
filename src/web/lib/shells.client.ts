@@ -5,6 +5,7 @@ import { sendJson } from "./api.write.ts";
 import { startVisiblePoll, type PollDoc, type PollTimers } from "./poll.visible.ts";
 import { useManagersSocket } from "./use.managers.ts";
 import { apiJson } from "./workspace.files.ts";
+import { useKeyEffect } from "./key.effect.use.ts";
 
 /** How often the open drawer re-reads the output tail. */
 export const SHELL_TAIL_MS = 2000;
@@ -69,7 +70,7 @@ export function useShells(managerId: string, active: boolean): ShellInfo[] {
 export function useShellTail(managerId: string, taskId: string | null, open: boolean): { tail: ShellTail | null; error: string | null } {
   const [state, setState] = useState<{ tail: ShellTail | null; error: string | null }>({ tail: null, error: null });
   // Another shell starts from nothing; the same shell that ended keeps its last tail on screen.
-  useEffect(() => { setState({ tail: null, error: null }); }, [managerId, taskId]);
+  useKeyEffect(() => { setState({ tail: null, error: null }); }, [managerId, taskId]);
   useEffect(() => {
     if (!open || !taskId) return;
     return startPolling(() => fetchShellTail(managerId, taskId), (tail) => setState({ tail, error: null }), (e) => setState((s) => ({ ...s, error: e instanceof Error ? e.message : String(e) })), SHELL_TAIL_MS);

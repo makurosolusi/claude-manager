@@ -57,7 +57,7 @@ import { Z } from "@/lib/layers.ts";
 /** Settings › Feedback shows the queue itself, so the feedback banner stays off there. */
 const FEEDBACK_SETTINGS_PATH = "/settings/feedback";
 /** Chat pages (Workspace, Central) held while another page shows; 0 keeps none. */
-const KEPT_CHAT_PAGES = 1;
+const KEPT_CHAT_PAGES = 2;
 /** Pages with the shell around them that speak Indonesian; the others are still English there. */
 const IN_ID: ReadonlySet<string> = new Set(["/tasks", "/requests", "/managers"]);
 

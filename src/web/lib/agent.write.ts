@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiWriteError, getSession, loadSession } from "./api.write.ts";
 import { fieldForError, type FormErrors } from "./agent.form.ts";
 import { words } from "../../lang/lang.ts";
@@ -36,7 +36,14 @@ export const takeNotice = (to: string): Notice | null => { const h = held; held 
 /** Notice state for the page at route `path`; `key` (path + query) is the route identity. The notice is bound to the key it was set under, so it never shows on another route. */
 export function useNotice(path: string, key: string): [Notice | null, (n: Notice | null) => void] {
   const [state, setState] = useState<{ key: string; notice: Notice | null } | null>(null);
-  useEffect(() => { setState({ key, notice: takeNotice(path) }); }, [key]);
+  const read = useRef<string>(undefined);
+  useEffect(() => {
+    // Effects also run again when a page held hidden is shown: the notice on it stays unless a new one was handed over.
+    const held = takeNotice(path);
+    if (!held && read.current === key) return;
+    read.current = key;
+    setState({ key, notice: held });
+  }, [key]);
   return [state?.key === key ? state.notice : null, (n) => setState({ key, notice: n })];
 }
 
