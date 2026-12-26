@@ -47,7 +47,7 @@ describe("waitingText", () => {
     expect(waitingText(many, NOW)).toBe("Waiting on 4 helpers: a (1m), b (1m), c (1m) +1");
   });
   test("owner, timer and unknown", () => {
-    expect(waitingText({ kind: "owner", what: "tool", tool: "Bash", since: ago(4) }, NOW)).toBe("Waiting on your approval (Bash, 4m)");
+    expect(waitingText({ kind: "owner", what: "tool", tool: "Bash", since: ago(4) }, NOW)).toBe("Waiting for your approval (Bash, 4m)");
     expect(waitingText({ kind: "timer", due: ago(-2), label: "automatic resume" }, NOW)).toBe("Waiting for automatic resume in 2m");
     expect(waitingText(null, NOW)).toBeNull();
   });

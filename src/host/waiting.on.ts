@@ -36,10 +36,10 @@ export function waitingOnOf(i: WaitingInput): WaitingOn | null {
 
 const elapsed = (iso: string, now: number) => fmtDuration(now - (Date.parse(iso) || now));
 
-/** "Waiting on 2 workers: coder (12m), reviewer (3m)", "Waiting on your answer (Bash, 4m)", "Waiting for automatic resume in 45s". */
+/** "Waiting on 2 workers: coder (12m), reviewer (3m)", "Waiting for your approval (Bash, 4m)", "Waiting for automatic resume in 45s". */
 export function waitingText(w: WaitingOn | null | undefined, now: number): string | null {
   if (!w) return null;
-  if (w.kind === "owner") return `Waiting on your ${w.what === "question" ? "answer" : "approval"} (${w.tool}, ${elapsed(w.since, now)})`;
+  if (w.kind === "owner") return `Waiting for your ${w.what === "question" ? "answer" : "approval"} (${w.tool}, ${elapsed(w.since, now)})`;
   if (w.kind === "timer") return `Waiting for ${w.label} in ${fmtDuration(Date.parse(w.due) - now)}`;
   const shown = w.workers.slice(0, SHOWN).map((x) => `${x.name} (${elapsed(x.startedAt, now)})`);
   const more = w.workers.length - SHOWN;

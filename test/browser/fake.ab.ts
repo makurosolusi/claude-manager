@@ -11,6 +11,11 @@ export const FAKE_VERSION = "0.45.1";
 // 8x8 PNG, so screenshots decode as real images.
 const TINY_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAgAAAAICAIAAABLbSncAAAAD0lEQVR4nGNowAEYhpYEAILzYAGc7g8kAAAAAElFTkSuQmCC", "base64");
 
+function writePng(path: string): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, TINY_PNG);
+}
+
 /** The EBML header every webm starts with, then filler: a recording as far as the checks look. */
 const TINY_WEBM = Buffer.concat([Buffer.from([0x1a, 0x45, 0xdf, 0xa3]), Buffer.alloc(2048, 7)]);
 
@@ -134,9 +139,6 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     else if (args[0] === "value") ok({ value: fieldValue(s.id, args[1] ?? "") }, fieldValue(s.id, args[1] ?? ""));
     else if (args[0] === "cdp-url") { const u = readJson<string | null>(join(sdir(), `${s.id}.cdpurl.json`), null) ?? FAKE_CDP_URL; ok({ cdpUrl: u }, u); }
     else fail(`Unknown get subcommand: ${args[0]}`);
-  } else if (verb === "eval" && args[0]?.includes("matchMedia")) {
-    const s = state(); // the page probe of `browser shot`; every other script stays unanswered
-    ok({ result: JSON.stringify({ href: s.url, scheme: "light" }) }, s.url);
   } else if (verb === "tab") {
     state();
     tabVerb(p.session, args, ok, fail);
@@ -151,7 +153,7 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
     console.log(`✓ Done${p.observe ? `\n${observation(s.id)}` : ""}`);
   } else if (verb === "batch") {
     const s = state();
-    const steps = batchSteps(s, JSON.parse(await Bun.stdin.text()));
+    const steps = batchSteps(s, JSON.parse(await Bun.stdin.text()), writePng);
     const failed = steps.some((x) => !x.success);
     console.log(p.json ? JSON.stringify(steps) : `✓ Done${p.observe && !failed ? `\n${observation(s.id)}` : ""}`);
     if (failed) process.exit(1);
@@ -159,8 +161,7 @@ export async function main(argv = process.argv.slice(2), script = process.argv[1
   else if (verb === "screenshot") {
     state();
     const out = args[0] ?? join(stateDir(), `${p.session}.png`);
-    mkdirSync(dirname(out), { recursive: true });
-    writeFileSync(out, TINY_PNG);
+    writePng(out);
     console.log(out);
   } else if (verb === "record") {
     // The frame source of `browser record` tests: `start <path>` remembers the file, `stop` writes a tiny webm there.

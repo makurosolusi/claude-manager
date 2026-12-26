@@ -12,8 +12,8 @@ describe("Changes tab stays current", () => {
   test("opening the Changes tab reads the list again, in place", () => {
     expect(web("components/workspace.panel.tsx")).toMatch(/tab === "changes"\) reloadChanges\(\)/);
     const hook = web("lib/workspace.changes.ts");
-    expect(hook).toMatch(/\[rootId, enabled\]\);\n/); // the list is cleared only when the project changes ...
-    expect(hook).toMatch(/\[rootId, enabled, tick\]\)/); // ... a reload (tick) refetches without a loading flash
+    expect(hook).toContain('heldName("card:changes", rootId)'); // the list is held per project, so only another project empties it ...
+    expect(hook).toMatch(/\[rootId, enabled, tick, update\]\)/); // ... and a reload (tick) refetches over it without a loading flash
   });
 });
 

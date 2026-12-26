@@ -74,16 +74,21 @@ describe("remove, undo, restore", () => {
 describe("a removed project leaves the sidebar at once (the roots list is read once per page load)", () => {
   const roots = [root("/p/api"), root("/p/web"), root("/p/docs")];
 
-  test("the model drops a project the doc lists as removed, from the tree, the strip's flat list, the count and the bell", () => {
+  test("a removed project leaves the tree, the strip's flat list and the count; its chats stay in sight under Temporary & removed and in the bell", () => {
     const managers = [mgr("c1", "/p/api", "needs_you")];
     const before = build({ roots, managers });
     expect(before.flat.map((n) => n.root.id)).toContain("/p/api");
     expect(before.attention.map((a) => a.root)).toEqual(["/p/api"]);
-    const gone = build({ roots, managers, doc: removeProjects(["/p/api"])(emptySidebar()) });
+    const doc = removeProjects(["/p/api"])(emptySidebar());
+    const gone = build({ roots, managers, doc });
     expect(gone.groups.flatMap((g) => g.projects.map((n) => n.root.id))).toEqual(["/p/docs", "/p/web"]); // unplaced: by name
     expect(gone.flat.map((n) => n.root.id)).toEqual(["/p/docs", "/p/web"]);
     expect(gone.total).toBe(2);
-    expect(gone.attention).toEqual([]);
+    expect(gone.temp.map((n) => n.root.id)).toEqual(["/p/api"]);
+    expect(gone.attention.map((a) => [a.chat, a.root])).toEqual([["c1", "/p/api"]]);
+    const empty = build({ roots, doc }); // no chat there: gone everywhere
+    expect([...empty.all, ...empty.temp].map((n) => n.root.id).sort()).toEqual(["/p/docs", "/p/web"]);
+    expect(empty.attention).toEqual([]);
   });
 
   test("Undo / Restore brings the same project back with its pin and alias", () => {
