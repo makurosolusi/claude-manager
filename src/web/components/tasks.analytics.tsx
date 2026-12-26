@@ -23,14 +23,14 @@ const TABS: readonly Tab[] = ["roles", "tasks"];
 const SAY = words(
   {
     tab: { roles: "By role", tasks: "Costliest tasks" }, window: (d: number) => `Last ${d} days`, described: "Runs that ended and tasks that changed in this window.", analytics: "Analytics",
-    tasks: (n: number) => `${n} task${n === 1 ? "" : "s"}`, showList: "Show these tasks as a list", back: (n: number) => `${n} sent back`,
-    openWorst: (ref: string, n: number) => `Open ${ref}, sent back ${n} time${n === 1 ? "" : "s"}`, byRole: "Show the runs by role", work: (t: string) => `${t} work`, tokens: (t: string) => `${t} tokens`,
+    tasks: (n: number) => `${n} task${n === 1 ? "" : "s"}`, showList: "Show these tasks as a list", back: (n: number) => `Not right yet: ${n}`,
+    openWorst: (ref: string, n: number) => `Open ${ref}, not right yet ${n} time${n === 1 ? "" : "s"}`, byRole: "Show the runs by role", work: (t: string) => `${t} work`, tokens: (t: string) => `${t} tokens`,
     details: "Details", unavailable: (why: string) => `Analytics unavailable: ${why}`,
   },
   {
     tab: { roles: "By role", tasks: "Costliest tasks" }, window: (d) => `${fmtInt(d)} hari terakhir`, described: "Run yang selesai dan tugas yang berubah dalam rentang ini.", analytics: "Analitik",
-    tasks: (n) => `${fmtInt(n)} tugas`, showList: "Tampilkan tugas-tugas ini sebagai list", back: (n) => `${fmtInt(n)} dikirim balik`,
-    openWorst: (ref, n) => `Buka ${ref}, dikirim balik ${fmtInt(n)} kali`, byRole: "Tampilkan run per peran", work: (t) => `${t} kerja`, tokens: (t) => `${t} token`,
+    tasks: (n) => `${fmtInt(n)} tugas`, showList: "Tampilkan tugas-tugas ini sebagai list", back: (n) => `Belum beres: ${fmtInt(n)}`,
+    openWorst: (ref, n) => `Buka ${ref}, ${fmtInt(n)} kali belum beres`, byRole: "Tampilkan run per peran", work: (t) => `${t} kerja`, tokens: (t) => `${t} token`,
     details: "Rincian", unavailable: (why) => `Analitik tidak tersedia: ${why}`,
   },
 );
@@ -60,7 +60,7 @@ function AnalyticsDrawer({ a, open, onClose }: { a: TaskAnalytics; open: boolean
 /** Where the strip's numbers lead: the list view of the tasks, and one task's drawer. Absent: plain text. */
 export interface AnalyticsLinks { list: string; task: (id: number) => string }
 
-/** The analytics strip: one summary line (tasks, sent back, success, work time, tokens) and Details, which opens the tables. */
+/** The analytics strip: one summary line (tasks, not right yet, success, work time, tokens) and Details, which opens the tables. */
 export function AnalyticsSummaryLine({ a, onDetails, links }: { a: TaskAnalytics; onDetails: () => void; links?: AnalyticsLinks }) {
   const s = summaryOf(a);
   const worst = mostBounced(a);

@@ -12,6 +12,7 @@ import { centralHref, isCentralRow } from "./central.ts";
 import { fmtInt } from "./format.ts";
 import { hashHref } from "./hash.route.ts";
 import type { NeedsState, OwnerAnswer } from "./needs.store.ts";
+import { REQUEST_WORDS } from "./requests.words.ts";
 import { settingsHref } from "./settings.routes.ts";
 import { clockAt } from "./workspace.dock.read.ts";
 
@@ -21,7 +22,7 @@ export const PLAN_SAY = words({ approve: "Approve plan", keep: "Keep planning" }
 /** The English `yes` and `no` are also what is sent as the answer. */
 const SAY = words(
   {
-    yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", accept: "Accept", takeOver: "Take over", resume: "Resume",
+    yes: "Yes", no: "No", approve: "Approve", deny: "Deny", open: "Open", terminal: "Open terminal", takeOver: "Take over", resume: "Resume",
     connections: "Open Connections", budget: "Open budget", again: "Run again", close: (n: number) => (n > 1 ? `Close ${n}` : "Close"),
     unknown: "unknown", risk: (risk: string) => `${risk} risk`,
     source: { approval: "approvals", question: "questions", browser: "browsers", crash: "stopped chats", budget: "paused chats", friend: "friends' requests", job: "jobs", finished: "finished requests" },
@@ -30,7 +31,7 @@ const SAY = words(
     old: (count: number, at: string) => `${count ? "This list is" : "Nothing waited on you"} as of ${at}.`, missing: (names: string) => `Couldn't check ${names}.`,
   },
   {
-    yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", accept: "Terima", takeOver: "Ambil alih", resume: "Lanjutkan",
+    yes: "Ya", no: "Tidak", approve: "Setujui", deny: "Tolak", open: "Buka", terminal: "Buka terminal", takeOver: "Ambil alih", resume: "Lanjutkan",
     connections: "Buka Connections", budget: "Buka Budget", again: "Jalankan lagi", close: (n) => (n > 1 ? `Tutup ${fmtInt(n)}` : "Tutup"),
     unknown: "tidak diketahui", risk: (risk) => `risiko ${({ low: "rendah", medium: "sedang", high: "tinggi" } as Record<string, string>)[risk] ?? risk}`,
     source: { approval: "persetujuan", question: "pertanyaan", browser: "browser", crash: "chat yang terhenti", budget: "chat yang dijeda", friend: "permintaan teman", job: "pekerjaan terjadwal", finished: "permintaan yang selesai" },
@@ -145,7 +146,7 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       const [id] = idsOf(item, "question").map(Number);
       if (!id) { // a task parked on him, with no question filed
         const link = { label: t.open, href: x.taskHref(`T-${item.taskId}`) };
-        return item.review && item.taskId ? { item, buttons: [{ label: t.accept,best: false, act: { kind: "accept", task: item.taskId } }], back: item.taskId, link } : { item, buttons: [], link };
+        return item.review && item.taskId ? { item, buttons: [{ label: REQUEST_WORDS().act.accept, best: false, act: { kind: "accept", task: item.taskId } }], back: item.taskId, link } : { item, buttons: [], link };
       }
       const answers = answersOf(item);
       return { item, buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };

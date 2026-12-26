@@ -202,9 +202,10 @@ describe("Browser widget", () => {
     const own = renderToStaticMarkup(createElement(OwnedRow, { session: owned("a"), feed: null, connected: false, now: 2000, onStopped: () => {} }));
     const detected = renderToStaticMarkup(createElement(SeenRow, { seen: seen(), now: 61_000, onStopped: () => {} }));
     const tile = renderToStaticMarkup(createElement(SeenTile, { seen: seen(), feed: null, connected: true, now: 61_000 }));
-    expect(own).toContain('aria-label="Enlarge example.com" title="Double-click to enlarge"');
-    for (const out of [detected, tile]) expect(out).toContain('aria-label="Enlarge the page" title="Double-click to enlarge"');
+    expect(own).toContain('aria-label="Enlarge example.com" title="Click to enlarge"');
+    for (const out of [detected, tile]) expect(out).toContain('aria-label="Enlarge the page" title="Click to enlarge"');
     for (const out of [own, detected, tile]) expect(out).not.toContain("<dialog");
+    expect(own).toMatch(/lucide-square[^"]*size-3 fill-current/); // Stop is filled: an outlined square reads as a checkbox
   });
   test("a view that ended leaves a sentence, not an empty box", () => {
     const feed = { state: () => ({ tabs: [], url: "", stream: "ended" }), on: () => () => {} } as unknown as BrowserFeed;

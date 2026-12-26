@@ -8,6 +8,8 @@ import { WorkBody } from "../src/web/components/workspace.dock.work.tsx";
 import { TaskOpen } from "../src/web/components/task.window.tsx";
 import { taskOfLink, walkOf } from "../src/web/lib/task.open.ts";
 import * as client from "../src/web/lib/tasks.client.ts";
+import * as needsStore from "../src/web/lib/needs.store.ts";
+import type { NeedsView } from "../src/needs/needs.types.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import type { Task, TaskDetail } from "../src/tasks/tasks.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
@@ -87,6 +89,12 @@ async function click(href: string, { walk, inside, page, extra, focused }: { wal
 }
 const LINK = "#/workspace?root=r&chat=c&view=tasks&task=T-2";
 
+/** The `role` of each button that reads `text`: null is a button in sight, "menuitem" one under "⋯". */
+function roles(node: Node, text: string): (string | null)[] {
+  const own = node.nodeName === "BUTTON" && node.textContent === text ? [(node as Element).getAttribute("role")] : [];
+  return [...own, ...[...node.childNodes].flatMap((c) => roles(c, text))];
+}
+
 test("only links to one task count", () => {
   expect(taskOfLink(LINK)).toBe(2);
   expect(taskOfLink("#/workspace?tasks=1&task=7")).toBe(7);
@@ -147,10 +155,39 @@ test("a subtask opens in the same window with a way back", async () => {
   expect(prevented).toBe(true);
   expect(box.textContent).toContain("Job 9");
   expect(box.textContent).not.toContain("of 3");
-  flushSync(() => press(box, "Back to T-2"));
+  flushSync(() => press(box, "Back to Job 2"));
   await Bun.sleep(10);
   expect(box.textContent).toContain("Job 2");
   expect(box.textContent).toContain("2 of 3");
+});
+
+test("while the manager checks, nothing is asked of him and the decisions wait under \"⋯\"; on his turn they are buttons", async () => {
+  const review = async (id: number) => ({ ...detail(id), task: task(id, { status: "review", assigneeName: "rafi" }) });
+  let box = await mount(review);
+  await click(LINK);
+  expect(box.textContent).toContain("Nothing you need to do.");
+  expect(box.textContent).toContain("T-2 · Rafi · Made");
+  expect(roles(box, "Not right yet")).toEqual(["menuitem"]);
+  flushSync(() => root!.unmount());
+  await Bun.sleep(5);
+  read.mockRestore();
+  const view = { items: [{ kind: "finished", keys: ["finished:2:at"] }] } as unknown as NeedsView;
+  const needs = spyOn(needsStore, "useNeeds").mockReturnValue({ view } as ReturnType<typeof needsStore.useNeeds>);
+  box = await mount(review);
+  await click(LINK);
+  needs.mockRestore();
+  expect(box.textContent).not.toContain("Nothing you need to do.");
+  expect(roles(box, "Done")).toEqual([null]);
+  expect(roles(box, "Not right yet")).toEqual([null]);
+});
+
+test("a subtask opened from a list names its parent once that was read", async () => {
+  const box = await mount(async (id) => ({ ...detail(id), task: task(id, { parentId: id === 9 ? 2 : null }) }));
+  await click("#/workspace?view=tasks&task=T-9");
+  expect(box.textContent).toContain("Parent T-2");
+  await click(LINK);
+  await click("#/workspace?view=tasks&task=T-9");
+  expect(box.textContent).toContain("Parent Job 2");
 });
 
 test("closing returns the focus to the clicked row", async () => {
@@ -222,4 +259,35 @@ test("the window says what the row says, and asks nothing of him for work that i
     expect(windowSays("todo").title).not.toBe(windowSays("in_progress").title);
   }
   setCurrentLang("en");
+});
+
+test("a request shows its words once; different words from him stay beside the description", async () => {
+  const long = `Make   the export faster ${"and keep every column of the sheet ".repeat(8)}`.trim();
+  const times = (box: Node, part: string) => box.textContent!.split(part).length - 1;
+  const show = async (body: string, said?: string) => {
+    const history = said === undefined ? [] : [{ id: 1, taskId: 2, at: 0, by: "host", kind: "comment", field: null, old: null, new: said, why: "owner request", ref: null }];
+    const box = await mount(async (id) => ({ ...detail(id), task: task(id, { kind: "request", body }), history: history as TaskDetail["history"] }));
+    await click(LINK);
+    return box;
+  };
+  const unmount = async () => { flushSync(() => root!.unmount()); await Bun.sleep(5); read.mockRestore(); };
+  // The history under "Details" repeats his words as "Comment: …"; only the text above it counts.
+  const above = (box: Node) => ({ textContent: box.textContent!.split("Details")[0]! }) as Node;
+  for (const [body, said, part] of [["Fix the\n\nlogin page", undefined, "Fix the"], ["Fix the\n\nlogin page", "Fix the login page ", "Fix the"], [long, undefined, "Make "], [long, long, "Make "]] as const) {
+    const box = await show(body, said);
+    expect(times(above(box), part)).toBe(1);
+    expect(box.textContent).toContain(body);
+    await unmount();
+  }
+  const box = await show("The manager's summary", "my own words");
+  expect(above(box).textContent).toContain("The manager's summary");
+  expect(above(box).textContent).toContain("my own words");
+});
+
+test("the missing merge is told under Details, not in the window's header", async () => {
+  const box = await mount(async (id) => ({ ...detail(id), task: task(id, { status: "review" }) }));
+  await click(LINK);
+  const text = box.textContent!;
+  expect(text.split("merge not detected")).toHaveLength(2);
+  expect(text.indexOf("merge not detected")).toBeGreaterThan(text.indexOf("Details"));
 });

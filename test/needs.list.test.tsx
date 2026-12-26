@@ -12,6 +12,7 @@ import { NeedRowView, type NeedRowProps } from "../src/web/components/needs.row.
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { SendBackForm } from "../src/web/components/tasks.sendback.tsx";
 import { needRow, type NeedRow } from "../src/web/lib/overview.suggest.ts";
+import { clockAt } from "../src/web/lib/workspace.dock.read.ts";
 
 // The rows of the "Needs you" list and what their buttons send (IMPROVE B5-B7, W3).
 
@@ -30,15 +31,15 @@ const question: NeedRow = {
 const review = needRow(item("question", ["task:76"], { taskId: 76, title: "New colours", review: true, canSnooze: true }), { chats: [], approvals: [], requests: [], taskHref: (id) => `#/tasks/${id}` });
 
 describe("a row", () => {
-  test("a finished request that waits for his check has Accept and Send back in place; any other parked task only Open", () => {
+  test("a finished request that waits for his check has Done and Not right yet in place; any other parked task only Open", () => {
     const out = html(review);
-    // The title opens it; Accept stays in sight, the rest is under "⋯" (the menu's entries are in the page, closed).
-    expect(text(out)).toBe("Needs you New colours Checkout · waits 2h Accept Send back Later Tonight Tomorrow Dismiss");
+    // The title opens it; Done stays in sight, the rest is under "⋯" (the menu's entries are in the page, closed).
+    expect(text(out)).toBe(`Needs you New colours Checkout · ${clockAt(NOW - 2 * 3_600_000)} · waits 2h Done Not right yet Later Tonight Tomorrow Dismiss`);
     expect(out).toMatch(/<a href="#\/tasks\/T-76"[^>]*>New colours<\/a>/);
     expect(out).toMatch(/aria-label="More actions: New colours"/);
     expect(html(review, { readOnly: true })).not.toContain("<button");
     const { review: _, ...todo } = review.item;
-    expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe("Needs you New colours Checkout · waits 2h Later Tonight Tomorrow Dismiss");
+    expect(text(html(needRow(todo, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" })))).toBe(`Needs you New colours Checkout · ${clockAt(NOW - 2 * 3_600_000)} · waits 2h Later Tonight Tomorrow Dismiss`);
   });
   test("with room of its own the actions sit beside the words; the width is the row's, not the screen's", () => {
     const out = html(review);
@@ -53,7 +54,7 @@ describe("a row", () => {
   });
   test("its own words first, then who asks and for how long, the host's note, and the buttons in place", () => {
     const out = html(question);
-    expect(text(out)).toBe("Needs you May I start? Checkout · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Later Tonight Tomorrow Dismiss");
+    expect(text(out)).toBe(`Needs you May I start? Checkout · ${clockAt(NOW - 2 * 3_600_000)} · waits 2h Your answer does not allow a push or release by itself. Yes recommended No Write… Later Tonight Tomorrow Dismiss`);
     for (const b of out.match(/<(button|a) (?![^>]*role="menuitem")[^>]*>/g)!) expect(b).toMatch(/max-sm:after:absolute/); // small to the eye, 44 px for a finger
   });
   test("Resume is 44 px high on a phone and on touch, not only in its hit area", () => {
@@ -153,7 +154,7 @@ describe("what a button sends", () => {
     await accept.undo!();
     const back = await runNeedAct({ kind: "back", task: 76, note: "darker" }, it, []);
     await back.undo!();
-    expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Sent back “New colours”"]);
+    expect([accept.text, back.text]).toEqual(["Accepted “New colours”", "Marked “New colours” not right yet"]);
     const path = "/api/tasks/76/status";
     expect(sent).toEqual([
       // Each Undo says it is one, so the host brings back the reason and the time in review (753ab903).
