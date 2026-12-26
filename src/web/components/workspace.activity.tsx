@@ -41,14 +41,14 @@ const tip = (b: ActiveBot) => (b.task ? `${b.task} · ${b.step}` : b.step);
 /** A working bot's face, name, task (else step) and time. A strip chip folds to its face on a phone; a dock row has the width and keeps its text. */
 const BotChip = ({ bot: b, row, topic, hidePaths }: { bot: ActiveBot; row?: boolean; topic?: Topic; hidePaths?: boolean }) => {
   if (row) {
-    // Line 1: "Rita (coder)" and the time (never wraps). Line 2: what it works on, two lines at most (the full text is the tooltip).
+    // "Rita (coder)" and the time; in a narrow row the role, then the time, drop to the next line. Then what it works on, two lines at most (the full text is the tooltip).
     return (
       <>
         <Face role={b.name} size={22} act={actOfTool(b.tool)} />
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="flex min-w-0 items-baseline gap-1">
-            <span className="min-w-0 flex-1 truncate font-medium">{b.nickname} <span className="font-normal text-muted-foreground">({b.name})</span></span>
-            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">· <Elapsed since={b.since} /></span>
+          <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+            <span className="max-w-full min-w-0 font-medium break-words">{b.nickname} <span className="font-normal text-muted-foreground">({b.name})</span></span>
+            <span className="ml-auto whitespace-nowrap text-xs text-muted-foreground"><Elapsed since={b.since} /></span>
           </span>
           {topic && <TopicTag topic={topic} hidePaths={hidePaths} className="text-xs" />}
           <span className="line-clamp-2 break-words text-xs text-muted-foreground">{b.task ? SAY().working(plainTaskTitle(b.task)) : b.step}</span>

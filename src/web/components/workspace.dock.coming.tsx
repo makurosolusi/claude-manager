@@ -225,6 +225,8 @@ function useComing(on: boolean) {
       content: hasComing(c), still: c.due.length + c.running.length === 0,
       loading: on && (list.loading || jobs.loading), fail: error ? failOf(error) : null, okAt: times.length === 2 ? Math.min(...times) : null,
     },
+    /** The reminders read alone, the jobs aside. */
+    read: list.error ? ("failed" as const) : list.loading ? ("loading" as const) : ("ok" as const),
     busy: acts.busy || starting,
     onDone: (r: Reminder) => void acts.complete([r]), onSnooze: (r: Reminder, at: string, label: string) => void acts.snooze([r], at, label),
     onMoveAll: (rs: readonly Reminder[]) => { const at = presetDue(TOMORROW_MORNING); void acts.snooze(rs, at, snoozeLabel(at, Date.now())); },
@@ -249,11 +251,11 @@ export const remindAction = (onAdded: Added | undefined): CardView["action"] =>
   onAdded && { label: remindName(), icon: <Plus aria-hidden className="size-3.5" />, focus: REMIND_FIELD };
 
 /** The Reminders card: what is due or running, the next things to come, and "Remind me…". */
-export function useComingCard(on: boolean): CardView & { due: number } {
+export function useComingCard(on: boolean): CardView & { due: number; reminders: "ok" | "loading" | "failed" } {
   const s = useComing(on);
   const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);
   return {
-    due: s.c.due.length, facts: s.facts, count, meta: comingMeta(s.c, s.now), toast: s.toast,
+    due: s.c.due.length, reminders: s.read, facts: s.facts, count, meta: comingMeta(s.c, s.now), toast: s.toast,
     action: remindAction(s.onAdded),
     body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
   };

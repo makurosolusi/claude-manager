@@ -160,9 +160,12 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
       {find.length > 0 && (found.rows && open.rows ? <MatchLine q={q} n={matches} onClear={search?.clear} /> : !error && <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>)}
       {items.length === 0 ? !find.length && <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
         <>
-          <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
-            shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
-            more={[part("done")]} />
+          {/* With one state the bar and its chip only repeat the heading under them. */}
+          {(active || new Set(items.map(taskSection)).size > 1) && (
+            <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
+              shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
+              more={[part("done")]} />
+          )}
           <div ref={box} className="@container flex min-w-0 flex-col gap-2">
             <ul aria-label={t.list} className="flex min-w-0 flex-col">
               {visible.flatMap((item, i) => {

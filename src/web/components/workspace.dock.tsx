@@ -95,7 +95,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }, [video.asked, hidden, collapsed, show]);
   const available = order.filter((id) => (id !== "files" || !!data.files) && (id !== "video" || !!video.site));
   const visible = available.filter((id) => !hidden.includes(id));
-  const { cards, prefs, brief, due, working, waiting: waits } = useCards(data, (id) => !visible.includes(id), docked, !opened.includes("browser"));
+  const { cards, prefs, brief, due, reminders, stuck, working, waiting: waits } = useCards(data, (id) => !visible.includes(id), docked, !opened.includes("browser"));
   // The expanded layer's own search, apart from the card's behind it.
   const bigSearch = useCardSearch(expanded === "work" ? FIND_WORDS().tasks : FIND_WORDS().requests);
   const bigSearched = expanded === "requests" ? !!data.root : expanded === "work" && !!data.board?.steps.length;
@@ -163,7 +163,7 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   // Nothing to speak of at all: no card has something to show, nothing was spent, no step on the board.
   const empty = !available.some((id) => cards[id].facts.content && !cards[id].facts.still) && !((data.session.costUsd ?? 0) > 0) && !data.board?.steps.length && !brief.foot;
   const headline = gone ? <ServerGone since={gone.since} /> : (
-    <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
+    <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, stuck, reminders, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
   );
   const line = !hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />;
   // Docked, the headline sits under the title row. In the drawer it comes first and the title row's button goes below the tiles.

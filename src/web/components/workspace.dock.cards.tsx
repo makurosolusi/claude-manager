@@ -77,8 +77,12 @@ export function openAndFocus(card: Pick<HTMLDetailsElement, "open" | "querySelec
   card.querySelector<HTMLElement>(selector)?.focus();
 }
 
-/** The summary's right padding, by the number of header buttons over it. */
-const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", "pr-[4.5rem] max-sm:pr-[6.75rem]", "pr-[6.75rem] max-sm:pr-[9.75rem]"];
+/**
+ * The summary's right padding, by the number of header buttons over it. In a narrow column all but "⋯" make room only while they are
+ * seen (pointed at, focused, or always for a finger), so that the title stays whole.
+ */
+const NARROW_ROOM = "@max-[15rem]:pr-11 pointer-fine:@max-[15rem]:group-hover/slot:pr-[var(--room)] @max-[15rem]:group-focus-within/slot:pr-[var(--room)] pointer-coarse:@max-[15rem]:pr-[var(--room)]";
+const HEADER_ROOM = ["pr-11 max-sm:pr-14", "pr-11 max-sm:pr-14", `pr-[4.5rem] max-sm:pr-[6.75rem] [--room:4.5rem] ${NARROW_ROOM}`, `pr-[6.75rem] max-sm:pr-[9.75rem] [--room:6.75rem] ${NARROW_ROOM}`];
 
 /** DOM id of a dock card (the status line scrolls to and focuses `now`). */
 export const dockCardDomId = (id: DockCardId) => `dock-${id}`;

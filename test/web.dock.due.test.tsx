@@ -7,6 +7,30 @@ import { forgetReads } from "../src/web/lib/api.client.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 // The headline counts due reminders also while the Reminders card is hidden (T-1662). test-only fixtures
+test.each([
+  ["loading", () => new Promise<Response>(() => {})],
+  ["failed", async () => Response.json({ error: "broken" }, { status: 500 })],
+] as const)("a reminders read that is %s is told to the headline", async (state, answer) => {
+  const restore = installTinyDom();
+  const real = globalThis.fetch;
+  forgetReads();
+  globalThis.fetch = answer as unknown as typeof fetch;
+  const root = createRoot(tinyBox());
+  let seen = "";
+  const Probe = () => { seen = useComingCard(false).reminders; return null; };
+  try {
+    flushSync(() => root.render(createElement(Probe)));
+    await Bun.sleep(50);
+    expect(seen).toBe(state);
+  } finally {
+    flushSync(() => root.unmount());
+    await Bun.sleep(20); // React's own scheduled work needs the page
+    globalThis.fetch = real;
+    restore();
+    forgetReads();
+  }
+});
+
 test("a hidden Reminders card still reads the reminders, and only them", async () => {
   const restore = installTinyDom();
   const real = globalThis.fetch;

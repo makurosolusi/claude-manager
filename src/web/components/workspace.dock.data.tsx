@@ -6,6 +6,8 @@ import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
 import { VideoBody } from "@/components/video.widget.tsx";
 import { SITES } from "@/lib/break.site.ts";
 import { useVideo } from "@/lib/video.widget.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
+import { taskNumber } from "@/lib/tasks.smart.ts";
 import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
 import { browserCard, HerePicture, useBrowserList } from "@/components/workspace.dock.browser.tsx";
 import { useManagerNames } from "@/components/notes.author.tsx";
@@ -70,8 +72,11 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
     learning: useLearningCard(!off("learning")),
   };
   const waits = waitingBots(team);
+  // A stuck task Needs you already asks about is not counted again.
+  const asked = new Set(useNeeds().view?.items.map((i) => i.taskId));
+  const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
   return {
-    cards, prefs, brief: needs.brief, due: coming.due,
+    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck,
     working: nowFacts(run, waits).working,
     /** How many wait for him as Working now sees it, here and in other chats. */
     waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,

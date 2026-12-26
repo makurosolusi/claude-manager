@@ -45,7 +45,7 @@ describe("the Work widget is the team's queue", () => {
   });
   test("a question in the debt is no row and no number here", () => {
     const out = text(work(board([step("T-1", "next")], [{ kind: "question", text: "waits on you: Bash" }])));
-    expect(out).toContain("Up next 1");
+    expect(out).toContain("Up next · 1"); // one state: its heading, with no chip repeating it
     expect(out).not.toContain("Bash");
   });
   test("the next ones say for whom, the stuck ones why", () => {
