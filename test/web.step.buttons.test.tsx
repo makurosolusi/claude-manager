@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import type { NeedItem } from "../src/needs/needs.types.ts";
-import "../src/board/board.types.ts";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
 import { runNeedAct, type NeedsActions } from "../src/web/components/needs.act.tsx";
 import { NeedRowView } from "../src/web/components/needs.row.tsx";

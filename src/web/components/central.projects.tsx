@@ -6,6 +6,7 @@ import { notChecked } from "@/components/workspace.team.tsx";
 import { PROJECT_STATES, projectState, type ProjectState } from "@/lib/central.overview.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
+import { useManagersUnread } from "@/lib/managers.list.store.ts";
 import type { RowStatus } from "@/lib/managers.status.ts";
 import type { CentralProject } from "../../host/host.types.ts";
 import type { NeedItem } from "../../needs/needs.types.ts";
@@ -48,8 +49,10 @@ interface Props {
 
 export function CentralProjects({ projects, more, rows, needs, now, unchecked, onNavigate }: Props) {
   const t = SAY();
+  // Rows that were not read on this visit (held, or their read failed) say nothing about how a manager is now.
+  const read = useManagersUnread() ? [] : rows;
   const list = projects
-    .map((p) => ({ p, state: projectState(p, rows, needs, now) }))
+    .map((p) => ({ p, state: projectState(p, read, needs, now) }))
     .sort((a, b) => PROJECT_STATES.indexOf(a.state) - PROJECT_STATES.indexOf(b.state));
   const { visible, pager } = usePager(list, SHOW_MORE_WIDGET);
   if (!list.length && !more) return null;
@@ -58,7 +61,7 @@ export function CentralProjects({ projects, more, rows, needs, now, unchecked, o
       <h2 className="px-2 text-sm font-semibold">{t.projects}</h2>
       <ul className="flex min-w-0 flex-col">
         {visible.map(({ p, state }) => {
-          const old = unchecked && state !== "off" && !rows.some((r) => r.id === p.manager?.id);
+          const old = unchecked && state !== "off" && !read.some((r) => r.id === p.manager?.id);
           const body = (
             <>
               <span className="flex min-w-0 flex-1 flex-col">

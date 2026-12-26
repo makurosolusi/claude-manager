@@ -246,7 +246,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
                   <PeopleList current={person} onOpen={openPerson} inviteHref={INVITE_HREF} codeHref={CODE_HREF} className="h-auto flex-1 border-t" />
                 </>
               ) : !data && !error ? <p role="status" className="px-3 text-sm text-muted-foreground">{PAGE_SAY().loading}</p>
-                : <InboxList items={items} show={at.show} current={at.c ?? undefined} feedbackNew={feedbackNew} searchRef={searchRef} />}
+                : <InboxList items={items} show={at.show} current={at.c ?? undefined} feedbackNew={feedbackNew} searchRef={searchRef} unread={!!error || !!data?.failed.length} />}
             </div>
             <section aria-label={LIST_SAY().conversation} className={paneClass}>{pane}</section>
           </>

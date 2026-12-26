@@ -7,7 +7,7 @@ import { MemoryListControls, MemoryProjectList, SEARCH_ID } from "@/components/m
 import { MemorySearchHits } from "@/components/memory.search.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { LearningPanel } from "@/components/workspace.dock.learning.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { StaleNote } from "@/components/workspace.dock.cards.tsx";
 import { QuietFold } from "@/components/quiet.fold.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -25,7 +25,7 @@ const SAY = words(
     about: "Memory is what your managers remember about each project: its goal, where it stands, the decisions made and why, open tasks, conventions, don'ts and risks. A manager reads it at the start of every session, so work picks up where it stopped.",
     writes: "Your manager writes it by itself while working. You can add, change, pin or delete any note, and every change can be undone.",
     keys: "Keys:", keySearch: "search", keyMove: "move between projects", keyNew: "new note",
-    description: "What your managers remember about each project.", loadFailed: "load the memory", retry: "Try again", list: "Project list", loading: "Loading projects…",
+    description: "What your managers remember about each project.", what_read: "the project memory", list: "Project list", loading: "Loading projects…",
     noMatch: (q: string) => `No project name matches “${q}”.`, notes: "Notes", global: "Notes every project starts with.",
     learning: "Learning", better: "Is your manager getting better? The last 14 days against the 14 before.",
   },
@@ -34,7 +34,7 @@ const SAY = words(
     about: "Memory berisi yang diingat manager tentang tiap proyek: tujuan, keadaan sekarang, keputusan beserta alasannya, tugas terbuka, kebiasaan, larangan dan risiko. Manager membacanya di awal setiap session, jadi kerja berlanjut dari tempat terakhir.",
     writes: "Manager Anda menulisnya sendiri sambil bekerja. Anda bisa menambah, mengubah, menyematkan atau menghapus catatan, dan setiap perubahan bisa dibatalkan.",
     keys: "Key:", keySearch: "cari", keyMove: "pindah antarproyek", keyNew: "catatan baru",
-    description: "Yang diingat manager tentang tiap proyek.", loadFailed: "memuat ingatan", retry: "Coba lagi", list: "List proyek", loading: "Memuat proyek…",
+    description: "Yang diingat manager tentang tiap proyek.", what_read: "ingatan proyek", list: "List proyek", loading: "Memuat proyek…",
     noMatch: (q) => `Tidak ada nama proyek yang cocok dengan “${q}”.`, notes: "Catatan", global: "Catatan yang dipakai semua proyek sejak awal.",
     learning: "Pembelajaran", better: "Apakah manager Anda makin baik? 14 hari terakhir dibandingkan 14 hari sebelumnya.",
   },
@@ -122,9 +122,8 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
       <div className={cn(selected && "max-md:hidden")}>
         <MemoryListControls c={{ q, setQ, sort, setSort, hideEmpty, setHideEmpty }} hidden={hidden} />
       </div>
-      {list.error && !list.data && (
-        <p role="alert" className="text-sm text-tone-danger-fg">{COULDNT()(t.loadFailed, list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>{t.retry}</Button></p>
-      )}
+      {/* The read retries by itself (useApi); the button asks at once. */}
+      {list.error && <StaleNote what={t.what_read} facts={{ fail: { offline: false, message: list.error.message }, okAt: list.okAt ?? null }} onRetry={() => setTick((n) => n + 1)} />}
       <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
         <aside aria-label={t.list} className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:-m-1 md:overflow-y-auto md:p-1", selected && "max-md:hidden")}>
           {!list.data && !list.error && <p role="status" className="px-1 text-sm text-muted-foreground">{t.loading}</p>}
@@ -146,7 +145,7 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
             </div>
           ) : shownId ? (
             <MemoryDetail key={shownId} brainKey={shownId} row={row} readOnly={readOnly} params={params} refresh={dataVersion} onListChanged={() => setTick((n) => n + 1)} />
-          ) : list.data && all.length === 0 && (
+          ) : list.data && !list.error && all.length === 0 && (
             <div className="flex max-w-prose flex-col gap-3 rounded-lg bg-card p-6 text-sm text-muted-foreground">
               <h2 className="text-base font-semibold text-foreground">{t.emptyTitle}</h2>
               <MemoryAbout />

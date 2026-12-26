@@ -10,7 +10,11 @@ export interface RequestDecision { act: DecisionAct; by: "owner"|"manager"|"host
 /** How many of the requests he wrote about last stand first in the list; the host sends them however old they are. */
 export const NEWEST_ROWS = 3;
 export interface ProjectPlace { root: string; name: string } // root is masked by send()
+/** The task parked on him that a request waits on, for "It's done" and "Not yet" on its row. */
+export interface ParkedStep { id: number; status: TaskStatus }
 export interface RequestRow {
+  /** Absent when it needs him for another reason, and from a host older than the page. */
+  step?: ParkedStep
   key: string; // "T:12", or "M:34" when unfiled
   id: number|null; managerId: string|null; chatOpen: boolean;
   project?: string; // the task's project key; absent for an unfiled message and from an older host
