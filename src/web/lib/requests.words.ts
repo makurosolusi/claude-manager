@@ -66,7 +66,7 @@ export const REQUEST_WORDS = words(
     tomorrow: "Tomorrow", nextWeek: "Next week", pickDate: "Pick a date", back: "Back", undo: "Undo",
     said: {
       first: "It goes first now.", later: (until: string) => `Put off until ${until}.`, keep: "Kept for later.",
-      continue: "The manager has been asked to go on.", drop: "Dropped.", accept: "Closed as done.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone: "Undone.",
+      continue: "The manager has been asked to go on.", drop: "Dropped.", accept: "Closed as done.", reopen: "Opened again.", reopenPointed: "Opened again. Write what is missing.", undone:"Undone.",
       allDone: (n: number) => `Closed ${fmtInt(n)} as done.`, notClosed: (n: number) => `${fmtInt(n)} could not be closed.`,
       finishing: (n: number) => (n === 1 ? "1 helper is still finishing." : `${fmtInt(n)} helpers are still finishing.`),
       renamed: "Renamed.",    },
@@ -133,7 +133,7 @@ export const REQUEST_WORDS = words(
     tomorrow: "Besok", nextWeek: "Minggu depan", pickDate: "Pilih tanggal", back: "Kembali", undo: "Batalkan",
     said: {
       first: "Sekarang dikerjakan lebih dulu.", later: (until) => `Ditunda sampai ${until}.`, keep: "Disimpan dulu.",
-      continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", accept: "Ditutup sebagai selesai.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone: "Sudah dibatalkan.",
+      continue: "Manager diminta melanjutkannya.", drop: "Dihentikan.", accept: "Ditutup sebagai selesai.", reopen: "Dibuka lagi.", reopenPointed: "Dibuka lagi. Tulis apa yang kurang.", undone:"Sudah dibatalkan.",
       allDone: (n) => `${fmtInt(n)} ditutup sebagai selesai.`, notClosed: (n) => `${fmtInt(n)} tidak bisa ditutup.`,
       finishing: (n) => `${fmtInt(n)} agent masih menyelesaikan pekerjaannya.`,
       renamed: "Judul diganti.",    },

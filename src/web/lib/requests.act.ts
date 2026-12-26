@@ -40,8 +40,8 @@ function putRow(project: string, row: RequestRow): void {
 }
 
 /** What the row will read once the server agrees. */
-function after(row: RequestRow, act: DecisionAct, until: number | undefined, now = Date.now()): RequestRow {
-  const decision = { act, by: "owner" as const, at: now, ...(until ? { until } : {}) };
+function after(row: RequestRow, act: DecisionAct, until: number | undefined, why: string | undefined, now = Date.now()): RequestRow {
+  const decision = { act, by: "owner" as const, at: now, ...(until ? { until } : {}), ...(why ? { why } : {}) };
   const to = (status: TaskStatus, state: RequestRow["state"]): RequestRow => ({ ...row, status, state, decision });
   if (act === "later") return to("backlog", "later");
   if (act === "keep") return to("backlog", "kept");
@@ -88,15 +88,15 @@ async function write(project: string, row: RequestRow, name: string, shown: Requ
 
 const post = (id: number, body: Record<string, unknown>) => sendJson<Decided>("POST", `${TASKS_PATH}/${id}/decide`, body, "*");
 
-export function decide(project: string, row: RequestRow, act: DecisionAct, until?: number): Promise<Outcome> {
-  const shown = after(row, act, until);
+export function decide(project: string, row: RequestRow, act: DecisionAct, until?: number, why?: string): Promise<Outcome> {
+  const shown = after(row, act, until, why);
   return write(project, row, act, shown, async () => {
-    const res = await post(row.id!, { act, from: row.status, ...(until ? { until } : {}) });
+    const res = await post(row.id!, { act, from: row.status, ...(until ? { until } : {}), ...(why ? { why } : {}) });
     const done: RequestRow = { ...shown, status: res.task.status };
     putRow(project, done);
     const undo = () => write(project, done, "undo", row, async () => {
       await post(row.id!, { act: "undo", from: done.status });
-      return { ok: true, finishing: 0, undo: () => decide(project, row, act, until) };
+      return { ok: true, finishing: 0, undo: () => decide(project, row, act, until, why) };
     });
     return { ok: true, finishing: res.finishing, undo };
   });
