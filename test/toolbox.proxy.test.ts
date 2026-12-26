@@ -51,6 +51,16 @@ test("only public addresses that are not this computer's", () => {
     expect([a, isPublic(a, [])]).toEqual([a, false]);
   expect(isPublic(PUBLIC, [PUBLIC])).toBe(false);
   expect(isPublic("2606:4700::1111", ["2606:4700::1111%en0"])).toBe(false);
+  // A neighbour on the same network as one of the interfaces.
+  expect(isPublic("2606:4700:1:2::9", ["2606:4700:1:2:aaaa::1/64"])).toBe(false);
+  expect(isPublic("93.184.216.99", ["93.184.216.34/24"])).toBe(false);
+  expect(isPublic("2606:4700:1:3::9", ["2606:4700:1:2:aaaa::1/64"])).toBe(true);
+  // A single address (VPN) stays single; a prefix of 0 does not swallow the internet.
+  for (const own of ["2606:4700::1/128", "2606:4700::1/0"]) {
+    expect(isPublic("2606:4700::1", [own])).toBe(false);
+    expect(isPublic("2606:4700::2", [own])).toBe(true);
+  }
+  expect(isPublic("8.8.8.8", ["93.184.216.34/32", "93.184.216.34/0"])).toBe(true);
 });
 
 test("password, declared hosts only, checked addresses only, bounded headers", async () => {

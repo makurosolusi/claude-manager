@@ -27,7 +27,7 @@ beforeAll(async () => {
   const links = [{ title: "Found &amp; <b>shown</b>", url: "https://www.found.example/a" }];
   await Bun.write(join(dir, "claude", "projects", "p", `${SESSION}.jsonl`), [
     { type: "assistant", message: { content: [{ type: "tool_use", id: "s", name: "WebSearch", input: { query: "q" } }] } },
-    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "s", content: `Web search results for query: "q"\n\nLinks: ${JSON.stringify(links)}` }] } },
+    { type: "user", message: { content: [{ type: "tool_result", tool_use_id: "s", content: "" }] }, toolUseResult: { query: "q", results: [{ tool_use_id: "srv", content: links }] } },
   ].map((e) => `${JSON.stringify(e)}\n`).join(""));
 });
 afterAll(async () => {
@@ -53,19 +53,20 @@ describe("GET /api/links/card", () => {
 
   test("reads a looked-up address", async () => {
     const { body } = await card("https://www.found.example/a#x");
-    expect(body).toEqual({ url: "https://www.found.example/a#x", site: "Read site", title: "Read title", description: "Read words", from: "page" });
+    // The page claims a site name; `host` still says where the link really goes.
+    expect(body).toEqual({ url: "https://www.found.example/a#x", host: "www.found.example", site: "Read site", title: "Read title", description: "Read words", from: "page" });
     expect(reads).toEqual(["https://www.found.example/a"]);
   });
 
   test("an address not looked up is never read", async () => {
     for (const url of ["https://www.found.example/a?d=secret", "https://www.found.example/b"]) {
-      expect((await card(url)).body).toEqual({ url, site: "found.example", from: "address" });
+      expect((await card(url)).body).toEqual({ url, host: "www.found.example", site: "found.example", from: "address" });
     }
     expect(reads).toEqual([]);
   });
 
   test("page=0 and linkPreviews off answer from the transcript with no read", async () => {
-    const searched = { url: "https://www.found.example/a", site: "found.example", title: "Found & shown", from: "search" };
+    const searched = { url: "https://www.found.example/a", host: "www.found.example", site: "found.example",title: "Found & shown", from: "search" };
     expect((await card("https://www.found.example/a", { page: "0" })).body).toEqual(searched);
     await Bun.write(join(dir, "home", "config.json"), JSON.stringify({ linkPreviews: false }));
     expect((await card("https://www.found.example/a")).body).toEqual(searched);

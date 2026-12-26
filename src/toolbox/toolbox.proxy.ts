@@ -13,7 +13,8 @@ export interface ProxyNet {
 
 export const systemNet: ProxyNet = {
   resolve: async (host) => (await lookup(host, { all: true })).map((a) => a.address),
-  ownAddresses: () => Object.values(networkInterfaces()).flatMap((list) => list?.map((i) => i.address) ?? []),
+  // With the prefix where there is one: a neighbour on the same network has a global IPv6 address too.
+  ownAddresses: () => Object.values(networkInterfaces()).flatMap((list) => list?.map((i) => i.cidr ?? i.address) ?? []),
   connect: (address, port) => connect({ host: address, port }),
 };
 
@@ -36,7 +37,14 @@ export function isPublic(address: string, own: string[]): boolean {
   if (!version) return false;
   const family = version === 4 ? "ipv4" : "ipv6";
   const mine = new BlockList();
-  for (const a of own) mine.addAddress(a.split("%")[0]!, isIP(a.split("%")[0]!) === 4 ? "ipv4" : "ipv6");
+  for (const entry of own) {
+    const [scoped = "", bits] = entry.split("/");
+    const ip = scoped.split("%")[0]!;
+    const type = isIP(ip) === 4 ? "ipv4" : "ipv6";
+    // A prefix of 0 would cover every address: only the interface's own one counts then.
+    if (Number(bits) > 0) mine.addSubnet(ip, Number(bits), type);
+    else mine.addAddress(ip, type);
+  }
   return !special.check(address, family) && !mine.check(address, family) && (version === 4 || global6.check(address, "ipv6"));
 }
 

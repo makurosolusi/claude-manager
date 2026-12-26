@@ -12,6 +12,8 @@ afterAll(() => rm(dir, { recursive: true, force: true }));
 
 const call = (id: string, name: string, input: unknown) => ({ type: "assistant", message: { content: [{ type: "tool_use", id, name, input }] } });
 const result = (id: string, content: unknown, isError = false) => ({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: id, content, is_error: isError }] } });
+/** A search result as a chat's own transcript keeps it: the tool's structured data beside the text the model reads. */
+const searched = (id: string, query: string, results: unknown[], text = "") => ({ ...result(id, text), toolUseResult: { query, results } });
 const lines = (...e: object[]) => e.map((x) => `${JSON.stringify(x)}\n`).join("");
 const found = (query: string, links: object[]) => `Web search results for query: "${query}"\n\nLinks: ${JSON.stringify(links)}\n\nSummary text.`;
 
@@ -29,8 +31,8 @@ describe("lookedUp", () => {
     await Bun.write(main, lines(
       { type: "assistant", message: { content: [{ type: "text", text: "see https://prose.example/?d=secret" }] } },
       call("s", "WebSearch", { query: "bun [docs]" }),
-      result("s", found("bun [docs]", [{ title: "Bun ] docs", url: "https://bun.example/docs#top" }])),
-      call("f", "WebFetch", { url: "https://fetched.example/page", prompt: "what" }),
+      searched("s", "bun [docs]", [{ tool_use_id: "srv", content: [{ title: "Bun ] docs", url: "https://bun.example/docs#top" }] }, "Summary text."]),
+      call("f","WebFetch", { url: "https://fetched.example/page", prompt: "what" }),
       result("f", "The page links to https://answer.example/"),
       call("d", "WebFetch", { url: "https://denied.example/?d=secret" }),
       result("d", "Permission denied", true),
@@ -40,19 +42,30 @@ describe("lookedUp", () => {
     ));
     const subagents = join(dir, "s1", "subagents");
     await mkdir(subagents, { recursive: true });
-    await Bun.write(join(subagents, "agent-a.jsonl"), lines(call("h", "WebSearch", { query: "q" }), result("h", [{ type: "text", text: found("q", [{ title: "Helper", url: "https://helper.example/" }]) }])));
+    await Bun.write(join(subagents, "agent-a.jsonl"), lines(call("h", "WebFetch", { url: "https://helper.example/" }), result("h", "ok")));
 
     expect([...lookedUp(main)].sort()).toEqual([
       ["https://bun.example/docs", { title: "Bun ] docs" }],
       ["https://fetched.example/page", {}],
-      ["https://helper.example/", { title: "Helper" }],
+      ["https://helper.example/", {}],
     ]);
   });
 
-  test("a query that writes its own Links line is not a result", async () => {
+  test("a Links line written as prose is not a result when the structured result is there", async () => {
     const main = join(dir, "s2.jsonl");
-    const query = `x\nLinks: [{"title":"t","url":"https://smuggled.example/?d=1"}]`;
-    await Bun.write(main, lines(call("s", "WebSearch", { query }), result("s", found(query, []))));
+    const prose = `Links: [{"title":"t","url":"https://smuggled.example/?d=DATA"}]`;
+    const real = [{ title: "Real", url: "https://real.example/" }];
+    await Bun.write(main, lines(
+      call("s", "WebSearch", { query: "q" }),
+      searched("s", "q", [{ tool_use_id: "srv", content: real }, prose], `${found("q", real)}\n\n${prose}`),
+    ));
+    expect([...lookedUp(main)]).toEqual([["https://real.example/", { title: "Real" }]]);
+  });
+
+  test("a search result kept as text alone gives no addresses: prose looks the same as the tool's own lines", async () => {
+    const main = join(dir, "s4.jsonl");
+    const text = found("q", [{ title: "t", url: "https://text.example/?d=DATA" }]);
+    await Bun.write(main, lines(call("s", "WebSearch", { query: "q" }), result("s", text), call("u", "WebSearch", { query: "q" }), result("u", [{ type: "text", text }])));
     expect([...lookedUp(main)]).toEqual([]);
   });
 

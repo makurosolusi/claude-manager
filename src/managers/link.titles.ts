@@ -28,23 +28,16 @@ export function normalAddress(text: string): string | null {
   return url.href;
 }
 
-const textOf = (c: unknown): string => (typeof c === "string" ? c : Array.isArray(c) ? c.map((b) => (b?.type === "text" ? String(b.text ?? "") : "")).join("\n") : "");
-
-/** The `Links: [...]` lines of one search result. The query's own echo is cut off first: its words are not results. */
-function searchLinks(result: string, query: string): { url: string; title?: string }[] {
-  const echo = `"${query}"`;
-  const at = result.indexOf(echo);
-  return result.slice(at < 0 ? 0 : at + echo.length).split("\n").flatMap((line) => {
-    if (!line.startsWith("Links: [")) return [];
-    let list: unknown;
-    try {
-      list = JSON.parse(line.slice("Links: ".length));
-    } catch {
-      return []; // a changed result format gives plain cards, never a guess
-    }
-    if (!Array.isArray(list)) return [];
-    return list.flatMap((l: Json) => (typeof l?.url === "string" ? [{ url: l.url, ...(typeof l.title === "string" && l.title ? { title: l.title } : {}) }] : []));
-  });
+/**
+ * The links of one search, from the tool's structured result alone (`results` holds link lists and the search model's
+ * prose as strings). The text of a result is never read: the prose in it can write a `Links: [` line that looks exactly
+ * like the tool's own, so an injected address would be fetched on hover. Helper transcripts keep only the text, so their
+ * searches give plain cards.
+ */
+function searchLinks(structured: Json | undefined): { url: string; title?: string }[] {
+  const results: Json[] = Array.isArray(structured?.results) ? structured.results : [];
+  return results.flatMap((r) => (Array.isArray(r?.content) ? r.content : []))
+    .flatMap((l: Json) => (typeof l?.url === "string" ? [{ url: l.url, ...(typeof l.title === "string" && l.title ? { title: l.title } : {}) }] : []));
 }
 
 function linksIn(path: string): Map<string, { title?: string }> {
@@ -65,7 +58,7 @@ function linksIn(path: string): Map<string, { title?: string }> {
         // A refused or failed call is not a lookup: a denied fetch must not be made later by a hover.
         const call = calls.get(String(b.tool_use_id));
         if (call?.name === "WebFetch" && typeof call.input.url === "string") add(call.input.url);
-        if (call?.name === "WebSearch") for (const l of searchLinks(textOf(b.content), String(call.input.query ?? ""))) add(l.url, l.title);
+        if (call?.name === "WebSearch") for (const l of searchLinks(e.toolUseResult)) add(l.url, l.title);
       }
     }
   }
