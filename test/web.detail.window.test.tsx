@@ -18,7 +18,8 @@ beforeAll(() => {
   proto.showModal = function (this: Proto) { this.open = true; };
   proto.close = function (this: Proto) { this.open = false; };
 });
-afterAll(() => {
+afterAll(async () => {
+  await Bun.sleep(20); // React's last effects run before the page goes
   const proto = Object.getPrototypeOf(tinyBox()) as Proto;
   delete proto.showModal;
   delete proto.close;
@@ -86,6 +87,21 @@ test("Esc, Close and a click outside close it; typed text stops the click outsid
   w.draw({ guard: true });
   outside();
   expect(w.log).toHaveLength(3);
+});
+
+test("opening focuses the window itself, and Next reaching the end keeps the focus inside", async () => {
+  const proto = Object.getPrototypeOf(tinyBox()) as Proto & { focus?: (this: { nodeName: string }) => void };
+  const focused: string[] = [];
+  proto.focus = function () { focused.push(this.nodeName); };
+  const w = mount({ walk: { at: 1, of: 3, onStep: () => {} } });
+  await Bun.sleep(10);
+  expect(focused[0]).toBe("DIALOG");
+  focused.length = 0;
+  // The tiny page has no active element, as after a focused button went away.
+  w.draw({ walk: { at: 2, of: 3, onStep: () => {} } });
+  await Bun.sleep(10);
+  delete proto.focus;
+  expect(focused).toEqual(["DIALOG"]);
 });
 
 test("closing gives the focus back to the opener", async () => {

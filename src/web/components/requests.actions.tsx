@@ -48,16 +48,12 @@ export function report(out: Outcome, said: string, tell: Run["tell"]): void {
   tell({ tone: "success", text: `${said}${finishing}`, undo: undo && (() => void undo().then((back) => report(back && back.ok ? { ...back, finishing: 0 } : back, t.said.undone, (n) => tell({ ...n, undo: undefined })))) });
 }
 
-/** One decision, from the click to the line that reports it. "Not right yet" also points the message box at the request. */
-export async function runAct({ project, row, tell, onAsk }: Run, act: Act, until?: number): Promise<void> {
-  const out = await (act === "first" ? doFirst(project, row) : decide(project, row, act, until));
+/** One decision, from the click to the line that reports it. `why`: what he says is not right yet. */
+export async function runAct({ project, row, tell }: Run, act: Act, until?: number, why?: string): Promise<Outcome> {
+  const out = await (act === "first" ? doFirst(project, row) : decide(project, row, act, until, why));
   const t = REQUEST_WORDS();
-  const said = act === "later" ? t.said.later(dateText(until!)) : act === "reopen" && onAsk ? t.said.reopenPointed : t.said[act];
-  report(out, said, tell);
-  if (act === "reopen" && out?.ok && onAsk) {
-    pickTask(row.id!, row.title);
-    onAsk();
-  }
+  report(out, act === "later" ? t.said.later(dateText(until!)) : t.said[act], tell);
+  return out;
 }
 
 /** Accepts every finished result at once, one after another, with one Undo for all that worked. */
@@ -102,14 +98,17 @@ function DateForm({ pick, onBack }: { pick: (until: number) => void; onBack: () 
   );
 }
 
-/** The action is about to move or change the row: the focus goes to the row itself, which stays. */
-const keepFocus = (e: { currentTarget: Element }) => e.currentTarget.closest?.("li")?.querySelector?.<HTMLElement>("[aria-expanded]")?.focus();
+/** The action is about to move or change the row: the focus goes to what stays, the row itself or the window's foot. */
+const keepFocus = (e: { currentTarget: Element }) => {
+  const box = e.currentTarget.closest?.<HTMLElement>("li, [data-keep]");
+  (box?.querySelector?.<HTMLElement>("[aria-haspopup=dialog]") ?? box)?.focus?.();
+};
 
 /** The one way out of a request nobody was told about: a link to start a manager, or a write that gives it to one. */
 export type NobodyAct = { label: string; href: string } | { label: string; click: () => void };
 
-/** The row's one line of actions. It sits beside the row's toggle, never inside it, so a click neither opens nor closes the row. */
-export function RequestActions({ name, now, start, ...run }: Run & { name: string; now: number; start?: NobodyAct }) {
+/** The one line of actions, on the row (beside its button, so a click does not open it) and in its window. `onReopen` asks what is not right yet. */
+export function RequestActions({ name, now, start, onReopen, ...run }: Run & { name: string; now: number; start?: NobodyAct; onReopen: () => void }) {
   const t = REQUEST_WORDS();
   const [dating, setDating] = useState(false);
   const { row, onAsk } = run;
@@ -128,7 +127,7 @@ export function RequestActions({ name, now, start, ...run }: Run & { name: strin
         item(t.pickDate, () => setDating(true)),
       ]
     : [];
-  const more = [...valid.filter((a) => a !== "later" && a !== kind).map((a) => item(t.act[a], () => go(a))), ...later];
+  const more = [...valid.filter((a) => a !== "later" && a !== kind).map((a) => item(t.act[a], () => (a === "reopen" ? onReopen() : go(a)))), ...later];
   const button = (label: string, click: () => void, variant: "outline" | "ghost", className?: string) => (
     <Button type="button" size="xs" variant={variant} className={cn("shrink-0", TAP, className)} aria-label={t.actOn(label, name)} onClick={(e) => once(e, () => { keepFocus(e); click(); })}>{label}</Button>
   );
@@ -141,7 +140,7 @@ export function RequestActions({ name, now, start, ...run }: Run & { name: strin
         <>
           {button(main.label, main.click, "outline")}
           {/* "Not right yet" stands beside "Done" only where the row is wide enough for both. */}
-          {kind === "accept" && button(t.act.reopen, () => go("reopen"), "ghost", "hidden @[20rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex")}
+          {kind === "accept" && button(t.act.reopen, onReopen,"ghost", "hidden @[20rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex")}
         </>
       )}
       ask={onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={point} />}

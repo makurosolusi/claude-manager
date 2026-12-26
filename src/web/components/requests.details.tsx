@@ -3,8 +3,6 @@ import type { Journey } from "../../board/journey.types.ts";
 import type { RequestDetail, RequestRow } from "../../tasks/requests.types.ts";
 import type { TimelineState } from "../../tasks/timeline.types.ts";
 import { Pager, useCardPager } from "@/components/pager.tsx";
-import type { Notice } from "@/components/requests.actions.tsx";
-import { RequestTitle } from "@/components/requests.title.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { JourneyDetails } from "@/components/workspace.journey.details.tsx";
 import { readDetail } from "@/lib/requests.store.ts";
@@ -63,16 +61,12 @@ export function Decisions({ decisions }: { decisions: NonNullable<RequestDetail[
 /** What the details read of a row without the rename; a timeline row has this and no more. */
 type ShownRow = Pick<RequestRow, "id" | "title"> & { state: TimelineState } & Partial<Pick<RequestRow, "updatedAt" | "result" | "unverified" | "checked">>;
 
-type DetailsProps = { hidePaths: boolean | undefined; now: number; project: string } & ({ row: RequestRow; tell?: (n: Notice) => void } | { row: ShownRow; tell?: undefined });
-
-/** What opens under a row: loading, the error with Retry, or his messages, the steps and the journey. */
-export function RequestDetails(props: DetailsProps) {
-  const { row, hidePaths, now, project } = props;
+/** A request's story, in its window or under a timeline row: loading, the error with Retry, or his messages, the steps and the journey. */
+export function RequestDetails({ row, hidePaths, now }: { row: ShownRow; hidePaths: boolean | undefined; now: number }) {
   const [allEvents, setAllEvents] = useState(false);
   const read = useDockRead(() => readDetail(row.id!), { on: true, ms: 0, key: `${row.id}:${row.updatedAt}:${row.state}` });
   const t = REQUEST_WORDS();
   const d = read.data;
-  const title = props.tell && <RequestTitle project={project} row={props.row} hidePaths={hidePaths} tell={props.tell} />;
   const result = row.state === "unknown" ? null : resultText({ state: row.state, unverified: !!row.unverified, checked: !!row.checked }, d?.result ?? row.result);
   if (!d) {
     const waiting = read.fail ? (
@@ -81,11 +75,10 @@ export function RequestDetails(props: DetailsProps) {
         <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>
       </div>
     ) : <p role="status" className="px-3 py-3 text-xs text-muted-foreground">{t.loading}</p>;
-    return <>{title}{waiting}</>;
+    return waiting;
   }
   return (
     <>
-      {title}
       {result && <p className="px-3 pt-3 text-sm break-words whitespace-pre-wrap">{t.resultLine(taskText(result, hidePaths))}</p>}
       <Asked messages={d.messages} title={row.title} hidePaths={hidePaths} />
       {d.decisions && <Decisions decisions={d.decisions} />}

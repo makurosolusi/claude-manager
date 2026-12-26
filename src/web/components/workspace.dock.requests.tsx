@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { nextNotice, type Notice } from "@/components/requests.actions.tsx";
 import { Day, Fold, MatchDay } from "@/components/requests.day.tsx";
 import { smartEntries, SmartList } from "@/components/requests.smart.list.tsx";
@@ -6,7 +6,8 @@ import { MatchLine, NothingMatches, type CardSearch } from "@/components/search.
 import { SmartHead } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
-import { Row, type RowContext } from "@/components/requests.row.tsx";
+import { keysOf, Row, type Opened, type RowContext } from "@/components/requests.row.tsx";
+import { RequestWindow } from "@/components/requests.window.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -72,7 +73,9 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
   const closeNotice = useCallback(() => setNotice(null), []);
   const tell = useCallback((n: Notice) => setNotice((shown) => nextNotice(shown, n)), []);
   const write = !readOnly && !noWrite;
-  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, openRow: s.openRow, onOpenRow: (openRow) => patchRequests(project, { openRow }) };
+  const [opened, setOpened] = useState<Opened | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  const ctx: RowContext = { journeys, hidePaths, now, project, onAsk: write ? onAsk : undefined, askFor: write ? askFor : undefined, tell: write ? tell : undefined, open: setOpened };
   const filtered = s.filter !== "all";
   const earlier = filtered ? [] : openFromEarlier(s);
   const matched = filtered ? shownRows(s, s.filter) : [];
@@ -95,7 +98,8 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
     return line && <div className="mx-auto w-full max-w-5xl min-w-0">{line}</div>;
   }
   return (
-    <div className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
+    <div ref={root} className="mx-auto flex w-full max-w-5xl min-w-0 flex-col gap-2">
+      <RequestWindow opened={opened} onOpened={setOpened} rows={[...knownRows(s), ...s.days.flatMap((d) => d.rows)]} ctx={ctx} opener={(key) => root.current?.querySelector?.<HTMLElement>(`[data-row="${key}"] [aria-haspopup=dialog]`)} />
       {found !== null && found > 0 && <MatchLine q={q} n={found} />}
       {(filtered || counts.all + counts.done + counts.cancelled > 0) && (
         <SmartHead label={t.filterLabel} moreLabel={t.more} active={s.filter === "all" ? null : s.filter} onPick={(f) => chooseFilter(project, f ?? "all")}
@@ -108,7 +112,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
           <div className="min-w-0 text-xs font-medium">
             <Fold open={s.earlierOpen} controls={earlierId} onToggle={() => patchRequests(project, { earlierOpen: !s.earlierOpen })}>{t.earlier(earlier.length)}</Fold>
             <ul id={earlierId} hidden={!s.earlierOpen} className="flex flex-col font-normal">
-              {s.earlierOpen && earlier.map((r) => <Row key={r.key} row={r} list="earlier" ctx={ctx} />)}
+              {s.earlierOpen && earlier.map((r) => <Row key={r.key} row={r} keys={keysOf(earlier)} ctx={ctx} />)}
             </ul>
           </div>
         )}
@@ -119,7 +123,7 @@ export function RequestsList({ project = "", hidePaths, readOnly, onAsk, askFor,
         {smart ? <SmartList key={listKey} project={project} s={s} ctx={ctx} paged={paged} card={!!scroll} />
           : paged ? <RequestsPaged key={listKey} project={project} s={s} ctx={ctx} />
           : filtered
-          ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} ctx={ctx} />)
+          ? byDay(matched).map(([day, rows]) => <MatchDay key={day} day={day} rows={rows} keys={keysOf(matched)} ctx={ctx} />)
           : s.days.filter((d) => !q || d.rows.length || d.talks.length).map((d) =><Day key={d.day} day={d} open={!!s.opened[d.day]} onToggle={() => patchRequests(project, { opened: { ...s.opened, [d.day]: !s.opened[d.day] } })} ctx={ctx} />)}
         {filtered && matched.length === 0 && !older && (
           <div className={cn("flex flex-wrap items-center gap-2", TAP_ROW)}>

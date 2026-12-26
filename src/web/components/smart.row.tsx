@@ -20,8 +20,8 @@ interface SmartRowProps {
   /** Only for more than one step. */
   progress?: { done: number; total: number; text: string };
   asked?: SmartTime;
-  /** Opens under the row. With neither this nor `href`, the row does not open. */
-  toggle?: { expanded: boolean; controls: string; onClick: () => void };
+  /** Opens the row's window. With neither this nor `href`, the row does not open. */
+  onOpen?: () => void;
   /** The row is a link to its own page. */
   href?: string;
   actions?: ReactNode;
@@ -37,7 +37,7 @@ const Stamp = ({ at, full, children }: { at: number; full: string; children: Rea
  * Wide only from 54rem, where the name keeps about 20rem: ages in fixed columns at the right so they line up, the sentence under all of
  * them, and no progress column in a row without progress. Stacked below that.
  */
-export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, href, actions, lone }: SmartRowProps) {
+export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, href, actions, lone }: SmartRowProps) {
   const { Icon } = sentence;
   // Keeps the lower lines clear of the corner button.
   const clear = lone && "max-sm:pr-11";
@@ -80,8 +80,8 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, 
   const box = "grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-2 gap-y-0.5 rounded-md px-1 py-1.5 text-left @[54rem]:grid-cols-[auto_minmax(0,1fr)_fit-content(6rem)_10rem_4.5rem]";
   return (
     <div className={cn("flex min-w-0 flex-col @[54rem]:flex-row @[54rem]:items-center @[54rem]:gap-x-2", lone && "max-sm:relative")}>
-      {toggle
-        ? <button type="button" aria-expanded={toggle.expanded} aria-controls={toggle.controls} onClick={toggle.onClick} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
+      {onOpen
+        ? <button type="button" aria-haspopup="dialog" onClick={onOpen} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
         : href
         ? <a href={href} className={cn(box, "hover:bg-surface-hover", FOCUS)}>{body}</a>
         : <div className={box}>{body}</div>}
