@@ -99,7 +99,7 @@ const writeHold = (db: Database, id: number, h: Hold | null): void => {
 function write(db: Database, t: Task, act: DecisionAct | "undo", ref: Ref, why: string | null, taskWhy: string | null, by: string, at: number, unverified?: boolean, takes?: number): void {
   const statusRef = takes === undefined ? `decide:${act}` : `decide:${UNDONE}${takes}`;
   const history = t.status === ref.to ? [] : [{ kind: "status" as const, field: "status", old: t.status, new: ref.to, why: null, ref: statusRef }];
-  if (!applyStep(db, t, { status: ref.to, why: taskWhy, history, ...(unverified === undefined ? {} : { unverified }) }, by, at)) {
+  if (!applyStep(db, t, { status: ref.to, why: taskWhy, undo: act === "undo", history, ...(unverified === undefined ? {} : { unverified }) }, by, at)) {
     throw conflict(`task ${taskRef(t.id)} changed meanwhile; reload and try again`);
   }
   addHistory(db, t.id, { kind: "field", field: "decision", new: act, why, ref: JSON.stringify(ref) }, by, at);

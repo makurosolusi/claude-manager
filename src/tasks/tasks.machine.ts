@@ -20,6 +20,8 @@ export interface StepResult {
   unverified?: boolean;
   /** What a close came to; without it applyStep stores a code. */
   result?: string;
+  /** It takes back the task's last move: what that move closed with it opens again. */
+  undo?: boolean;
   history: HistoryDraft[];
 }
 

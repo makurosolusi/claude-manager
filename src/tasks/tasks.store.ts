@@ -3,11 +3,12 @@ import type { StepFrom } from "../board/board.types.ts";
 import { projectScopes } from "../board/project.scope.ts";
 import { OWNER_REQUEST } from "../board/requests.host.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import { numberOf, searchWords, textTest } from "./search.match.ts";
 import type { HistoryDraft, StepResult } from "./tasks.machine.ts";
 import {
-  emptyCounts, isOpen, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
+  emptyCounts, isOpen, taskRef, TASKS_PAGE_DEFAULT, TASKS_PAGE_MAX, HISTORY_PAGE,
   type ResultCode, type RunEvidence, type Task, type TaskHistory, type TaskListItem, type TaskPage, type TaskRun, type TaskSource, type TaskStatus,
 } from "./tasks.types.ts";
 import type { TasksListArgs } from "./tasks.verbs.types.ts";
@@ -103,10 +104,12 @@ export function updateFields(db: Database, id: number, patch: TaskPatch, by: str
 /**
  * Applies a machine step to `task` if its status is still `task.status` (compare-and-set). Writes the step's history rows.
  * started_at is set on the first in_progress; done_at on done (cleared when it leaves done). Every close gets a `result` (the step's
- * text, else a code); leaving done or cancelled clears it. Returns false when the row moved.
+ * text, else a code); leaving done or cancelled clears it. Closing an owner request closes its open steps that wait on him, and an
+ * `undo` step brings those back. Returns false when the row moved.
  */
 export function applyStep(db: Database, task: Task, step: StepResult, by: string, at: number): boolean {
   return db.transaction(() => {
+    const last = step.undo ? lastMove(db, task.id) : null;
     const unv = step.unverified === undefined ? (step.status === "done" ? task.unverified : false) : step.unverified;
     const result = isOpen(step.status) ? null : step.result ?? defaultResult(step.status, by);
     const res = db.run(`UPDATE tasks SET result = CASE WHEN status = ? THEN result ELSE ? END, status = ?, why = ?, unverified = ?, updated_at = ?,
@@ -115,8 +118,52 @@ export function applyStep(db: Database, task: Task, step: StepResult, by: string
       WHERE id = ? AND status = ?`, [step.status, result, step.status, step.why, unv ? 1 : 0, at, step.status, at, step.status, at, task.id, task.status]);
     if (res.changes === 0) return false;
     for (const h of step.history) addHistory(db, task.id, h, by, at);
+    if (last?.old === step.status && last.new === task.status) openLinked(db, last.id, by, at);
+    if (isOpen(task.status) && !isOpen(step.status) && requestOf(db, task.id)?.id === task.id) {
+      for (const s of openStepsOf(db, task.id)) if (s.assigneeName === OWNER_ASSIGNEE) closeWith(db, s, task.id, step.status, by, at);
+    }
     return true;
   }).immediate();
+}
+
+/** History `ref` of a move made because another task moved: the status row that caused it, then what the task was before. Its Undo carries `UNDONE` and the row it takes back. */
+export const WITH = "with:";
+
+type Move = { id: number; old: TaskStatus; new: TaskStatus; by: string; ref: string | null };
+
+/** The newest status row of a task. */
+export const lastMove = (db: Database, id: number): Move | null =>
+  db.query<Move, [number]>("SELECT id, old, new, by, ref FROM task_history WHERE task_id = ? AND kind = 'status' ORDER BY id DESC LIMIT 1").get(id);
+
+/** Closes `t` because task `cause` just moved; the Undo of that move opens it again. False when `t` moved meanwhile. */
+export function closeWith(db: Database, t: Task, cause: number, to: TaskStatus, by: string, at: number): boolean {
+  const ref = `${WITH}${lastMove(db, cause)!.id}:${JSON.stringify({ why: t.why, unverified: t.unverified })}`;
+  return applyStep(db, t, { status: to, why: null, history: [{ kind: "status", field: "status", old: t.status, new: to, why: `closed with ${taskRef(cause)}`, ref }] }, by, at);
+}
+
+/** Puts back what closed because of the status row `row` and did not move since. */
+function openLinked(db: Database, row: number, by: string, at: number): void {
+  for (const { id } of db.query<{ id: number }, [number, string]>("SELECT DISTINCT task_id AS id FROM task_history WHERE id > ? AND kind = 'status' AND ref LIKE ?").all(row, `${WITH}${row}:%`)) {
+    const t = getTask(db, id);
+    const m = lastMove(db, id);
+    const link = `${WITH}${row}:`;
+    if (!t || !m?.ref?.startsWith(link) || m.new !== t.status) continue;
+    const was = JSON.parse(m.ref.slice(link.length)) as Pick<Task, "why" | "unverified">;
+    applyStep(db, t, { status: m.old, ...was, undo: true, history: [{ kind: "status", field: "status", old: t.status, new: m.old, why: was.why, ref: `${WITH}${UNDONE}${m.id}` }] }, by, at);
+  }
+}
+
+/** The owner request a task belongs to at any depth, or is itself; null when it belongs to none. */
+export function requestOf(db: Database, id: number): Task | null {
+  const r = db.query<Row, [number]>(`WITH RECURSIVE up(id) AS (SELECT ? UNION SELECT p.parent_id FROM tasks p JOIN up ON p.id = up.id WHERE p.parent_id IS NOT NULL)
+    SELECT ${TASK_COLS} FROM tasks t WHERE t.id IN (SELECT id FROM tasks WHERE id IN (SELECT id FROM up) AND ${OWNER_REQUEST})`).get(id);
+  return r ? rowTask(r) : null;
+}
+
+/** The open steps below a task, at any depth. */
+export function openStepsOf(db: Database, id: number): Task[] {
+  return db.query<Row, [number]>(`WITH RECURSIVE down(id) AS (SELECT id FROM tasks WHERE parent_id = ? UNION SELECT c.id FROM tasks c JOIN down ON c.parent_id = down.id)
+    SELECT ${TASK_COLS} FROM tasks t WHERE t.id IN (SELECT id FROM down) ORDER BY t.id`).all(id).map(rowTask).filter((t) => isOpen(t.status));
 }
 
 /** The code of a close nobody described: who closed it says what it was. */

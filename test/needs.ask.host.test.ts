@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { ANSWER_WAIT_MS, GONE_KEEP_MS, startNeedAsks, storedAsks, type NeedAskDeps } from "../src/needs/needs.ask.host.ts";
+import { ANSWER_WAIT_MS, askTurnText, GONE_KEEP_MS, startNeedAsks, storedAsks, type NeedAskDeps } from "../src/needs/needs.ask.host.ts";
 import type { NeedItem, NeedsVerbs, NeedsView } from "../src/needs/needs.types.ts";
 import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -63,6 +63,19 @@ test("asked: an app turn with the item and his words; answered with the reply, s
   expect(done!.answer!.length).toBe(4000);
   expect(done!.answer).not.toContain("hunter2secret");
   expect(s.changed.length).toBe(2);
+});
+
+test("the turn says what his words may settle: the item itself, and never an approval", () => {
+  const text = (o: Partial<NeedItem>) => askTurnText({ ...item("task:7"), taskId: 7, ...o }, "ini sudah beres", null);
+  expect(text({})).toContain("(task T-7)");
+  expect(text({})).toContain("Only if his words say it is settled");
+  expect(text({})).toContain("tasks_close on T-7 as done, his words as evidence");
+  expect(text({})).toContain("take T-7 back to work");
+  expect(text({ key: "question:3" })).toContain("owner_question close on Q-3");
+  const approval = text({ key: "approval:a1", kind: "approval" });
+  expect(approval).toContain("Leave the item open.");
+  expect(approval).not.toContain("settled");
+  for (const t of [text({}), approval]) expect(t).toContain("never push, release, deploy, approve, spend or delete");
 });
 
 test("another chat answers: it is told whose item it is", async () => {
