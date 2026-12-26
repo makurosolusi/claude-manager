@@ -4,14 +4,20 @@ import { afterAll, afterEach, beforeAll, expect, spyOn, test } from "bun:test";
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { smartDefaults } from "../src/config/config.smart.ts";
 import type { CentralOverview } from "../src/host/host.types.ts";
 import { GlobalNotes } from "../src/web/components/brain.global.tsx";
 import { CentralSide } from "../src/web/components/central.side.tsx";
+import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { HomeSeen } from "../src/web/lib/home.workers.ts";
+import { seedManagers } from "../src/web/lib/managers.list.shared.ts";
+import { unifiedRows } from "../src/web/lib/managers.unified.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { BudgetPage } from "../src/web/pages/budget.page.tsx";
+import { ManagersPage } from "../src/web/pages/managers.page.tsx";
 import { RemotesPage } from "../src/web/pages/remotes.page.tsx";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -35,6 +41,11 @@ const remote = {
   unacked: 1, blockers: 0, asks: 0, remote: { tunnelOn: true, localPort: 5859, label: null, localhostNames: false },
 };
 
+/** What each remote's card asks for itself, folded or not. These never fail: a refusal raises a toast, which this tiny page cannot draw. */
+const CARD_ANSWERS: Record<string, unknown> = {
+  "/api/nodes/build-box/status": { online: true, version: "1.4.0", protocol: 1, mismatch: false, signedIn: true, unattended: false, freeDiskBytes: 1e9, error: null },
+  "/api/remotes/build-box/forwards": { forwards: [] },
+};
 const ANSWERS: Record<string, unknown> = {
   "/api/nodes": { nodes: [remote] },
   "/api/central": overview,
@@ -51,6 +62,7 @@ const fakeFetch = (async (input: string | URL | Request) => {
   const { pathname } = new URL(String(input), "http://localhost");
   if (pathname === "/api/session") return Response.json({ token: "test-only", write: true });
   asked.push(pathname);
+  if (pathname in CARD_ANSWERS) return Response.json(CARD_ANSWERS[pathname]);
   if (mode === "holds") await new Promise<void>((done) => waiting.push(done));
   if (mode === "fails") return Response.json({ error: "broken" }, { status: 500 });
   return answer(pathname);
@@ -202,13 +214,13 @@ test("Remotes: the list is there at once, says nothing is up, and can be changed
   expect(text()).not.toMatch(/1 online|Connecting/);
   flushSync(() => press("build-box"));
   // The first of each: the closed "Remove?" question behind the button has a Remove of its own.
-  for (const label of REMOTE_ACTIONS) expect([label, off(named(label)[0]!)]).toEqual([label, true]);  await tick();
+  for (const label of REMOTE_ACTIONS) expect([label, off(named(label)[0]!)]).toEqual([label, true]);
+  await tick();
   expect(asked.filter((p) => p === "/api/nodes")).toHaveLength(1);
   await land();
   expect(text()).toContain("1 online");
   expect(dot()).toContain("Healthy");
-  for (const label of REMOTE_ACTIONS) expect([label, named(label).some(off)]).toEqual([label, false]);
-});
+  for (const label of REMOTE_ACTIONS) expect([label, named(label).some(off)]).toEqual([label, false]);});
 
 test("Remotes: a failed read keeps the list, unchecked, and Retry reads again", async () => {
   await visitAgain(remotes, "fails");
@@ -222,6 +234,61 @@ test("Remotes: a failed read keeps the list, unchecked, and Retry reads again", 
   expect(text()).not.toContain("Couldn't load remotes");
   expect(dot()).toContain("Healthy");
 });
+
+const shop = { id: "m-shop", cwd: `/p/${LONG}`, label: "Shop", callName: "gull", agent: "manager", mode: "chat", status: "working", pid: 1, createdAt: ISO, restarts: [], transcriptPath: null, workers: 1 };
+const helper = { taskId: "t1", agentId: "a1", type: "coder", description: "Builds the cart", status: "running", by: null, startedAt: ISO, lastTool: null, unsafe: false, transcriptPath: null };
+const home = <ManagersPage since="" range="30d" dataVersion={0} params={new URLSearchParams()} />;
+/** Runs `check` while the server knows one working manager with one helper. */
+const withManager = async (check: () => Promise<void>) => {
+  const none = ANSWERS["/api/managers"];
+  Object.assign(ANSWERS, { "/api/managers": { managers: [shop], others: [], max: 5 }, "/api/managers/m-shop/workers": { workers: [helper] } });
+  try { await check(); } finally {
+    await land();
+    await leave();
+    ANSWERS["/api/managers"] = none;
+    delete ANSWERS["/api/managers/m-shop/workers"];
+    seedManagers([]); // forgets the list for the next test
+  }
+};
+const faces = () => all().filter((n) => n.getAttribute?.("data-bot") === "coder" || n.getAttribute?.("aria-label")?.includes("working for")).length;
+
+test("Home: the managers are there at once, nobody is said to work, and rows can be changed after the read", () => withManager(async () => {
+  await visitAgain(home, "holds");
+  expect(text()).toContain(LONG);
+  expect(text()).toContain("Not checked yet");
+  expect(text()).not.toMatch(/Loading managers|Working,|1 helper/);
+  expect(faces()).toBe(0);
+  expect(named("More actions").every(off)).toBe(true);
+  expect(off(named("New manager")[0]!)).toBe(false);
+  await tick();
+  expect(asked.filter((p) => p === "/api/managers/m-shop/workers")).toHaveLength(1);
+  await land();
+  await tick();
+  expect(text()).not.toContain("Not checked yet");
+  expect(faces()).toBeGreaterThan(0);
+  expect(named("More actions").some(off)).toBe(false);
+}));
+
+test("Home: the peek panel does not say who works before the read", () => {
+  const [row] = unifiedRows({ managers: [shop as never], others: [], now: Date.parse(ISO), home: null }).running;
+  const peek = (stale: boolean) => renderToStaticMarkup(
+    <HomeSeen value={{ stale, unread: new Set() }}><ManagerPeek row={row!} teams={[]} onClose={() => {}} /></HomeSeen>);
+  expect(peek(true)).toContain("Not checked yet");
+  expect(peek(true)).not.toMatch(/>Working<|1 helper/);
+  expect(peek(false)).not.toContain("Not checked yet");
+});
+
+test("Home: a failed read keeps the managers, unchecked and locked, and Try again reads again", () => withManager(async () => {
+  await visitAgain(home, "fails");
+  await tick();
+  expect(text()).toContain(LONG);
+  expect(text()).toContain("Not checked yet");
+  expect(named("More actions").every(off)).toBe(true);
+  mode = "answers";
+  flushSync(() => press("Try again"));
+  await tick();
+  expect(named("More actions").some(off)).toBe(false);
+}));
 
 test("Budget: a failed read keeps the settings, locked, with Retry", async () => {
   await visitAgain(<BudgetPage />, "fails");

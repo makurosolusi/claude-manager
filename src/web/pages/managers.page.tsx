@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
 import { AutopilotPopover } from "@/components/managers.autopilot.tsx";
+import { liveWorkers } from "@/components/managers.list.tsx";
 import { NewManagerDialog } from "@/components/managers.new.dialog.tsx";
 import { ManagersView } from "@/components/managers.view.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useContinue } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { useHomeDetail } from "@/lib/home.workers.ts";
+import { HomeSeen, useHomeDetail } from "@/lib/home.workers.ts";
 import { shouldAutoStart, startHostThen } from "@/lib/host.autostart.ts";
 import { dismissHostWarning, ManagersApiError, startHost } from "@/lib/managers.client.ts";
 import { sortManagers } from "@/lib/managers.list.ts";
@@ -23,6 +24,10 @@ export function ManagersPage({ since, range }: PageProps) {
   // Workers of every running host manager, refetched on its events: the faces in rows, the summary and the peek.
   const detail = useHomeDetail(socket, sortManagers(live.data?.managers ?? []).filter((m) => m.status !== "suspended" && m.status !== "exited"), { workersOnly: true });
   const workersOf = Object.fromEntries(Object.entries(detail).map(([id, d]) => [id, d.workers]));
+  const seen = {
+    stale: !!live.data && live.read === false,
+    unread: new Set(Object.entries(detail).filter(([, d]) => liveWorkers(d.before).length > 0).map(([id]) => id)),
+  };
   const write = useWriteStatus();
   const [dialog, setDialog] = useState<"new" | null>(null);
   const [hostBusy, setHostBusy] = useState(false);
@@ -66,7 +71,7 @@ export function ManagersPage({ since, range }: PageProps) {
 
   return (
     <div className="flex flex-col gap-4">
-      <ManagersView
+      <HomeSeen value={seen}><ManagersView
         live={live}
         canWrite={canWrite}
         readOnly={write.status === "read-only"}
@@ -85,7 +90,7 @@ export function ManagersPage({ since, range }: PageProps) {
         spent={spend.view?.state.perManager}
         workersOf={workersOf}
         settings={<AutopilotPopover readOnly={write.status !== "write"} />}
-      />
+      /></HomeSeen>
       <NewManagerDialog open={dialog === "new" && canWrite} onClose={() => setDialog(null)} managers={live.data?.managers ?? []} since={since} range={range} onStarted={(m) => open(m.id)} />
     </div>
   );

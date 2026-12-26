@@ -13,7 +13,9 @@ import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useSeen } from "@/lib/home.workers.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import type { ContinueOpts } from "@/lib/continue.session.ts";
 import { hashHref } from "@/lib/hash.route.ts";
@@ -54,6 +56,8 @@ export const liveWorkers = (list: readonly WorkerView[] | undefined): WorkerView
 /** Faces of the workers running for a row (each with its activity), the count when only that is known, "—" when none. */
 export function WorkersCell({ r, workers }: { r: UnifiedRow; workers?: readonly WorkerView[] }) {
   const live = liveWorkers(workers as WorkerView[] | undefined);
+  const { helpersUnchecked } = useSeen(r);
+  if (helpersUnchecked && !live.length) return <span className="text-muted-foreground">{notChecked()}</span>;
   if (live.length) return <FaceStack bots={live.map((w) => ({ name: w.type, presence: w.status === "running" ? "working" as const : "waiting" as const, act: w.status === "paused" ? "paused" as const : undefined }))} label={LIST_SAY().workingFor(r.name)} size={24} />;
   return <span className="text-muted-foreground">{r.workers ? r.workersText : "—"}</span>;
 }
@@ -63,11 +67,21 @@ const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 const LEVEL_TEXT = { good: "", warn: TONE_CLASSES.warning.text, bad: TONE_CLASSES.danger.text, unknown: "text-muted-foreground" } as const;
 
+/** In place of the sentence of a running row that was not read on this visit yet. */
+const UncheckedLine = () => (
+  <span className="flex min-w-0 items-start gap-1.5">
+    <span aria-hidden className={cn("mt-1.5 size-2 shrink-0 rounded-full", TONE_CLASSES.neutral.dot)} />
+    <span className="text-sm text-muted-foreground">{notChecked()}</span>
+  </span>
+);
+
 /**
  * The row's sentence behind its coloured dot (the status label is the dot's name), Answer while it waits, and under it a
  * health or self-work line with its button, or what the sentence leaves unsaid. `clamp`: two lines, all of it on hover.
  */
 function Happening({ r, p, now, hidePaths, clamp }: { r: UnifiedRow; p: ManagerListProps; now: number; hidePaths: boolean | undefined; clamp?: boolean }) {
+  const { stale, unchecked } = useSeen(r);
+  if (unchecked) return <UncheckedLine />;
   const m = r.m;
   const s = managerSentence(r, now, hidePaths);
   const text = (m ? p.ctl.pending[m.id] : undefined) ?? s.text;
@@ -84,17 +98,22 @@ function Happening({ r, p, now, hidePaths, clamp }: { r: UnifiedRow; p: ManagerL
       <span className="flex min-w-0 flex-col items-start gap-0.5">
         {clamp ? <Tooltip content={more ? `${text} · ${more}` : text} focusable>{line}</Tooltip> : line}
         {s.rule === "waits" && m && p.canWrite && <a href={hashHref(r.href)} onClick={stop} className={cn(buttonVariants({ size: "xs", variant: "outline" }), "max-sm:min-h-11")}>{SENTENCE_SAY().answerButton}</a>}
-        <ReasonLine r={under} clamp={clamp} canWrite={p.canWrite} busy={!!m && p.ctl.busyId === m.id} onAction={(a) => m && p.ctl.health(m, a)} />
+        <ReasonLine r={under} clamp={clamp} canWrite={p.canWrite} busy={stale || (!!m && p.ctl.busyId === m.id)} onAction={(a) => m && p.ctl.health(m, a)} />
       </span>
     </span>
   );
 }
 
-/** The ⋯ menu: host rows get the full host menu (Open, Resume, Stop, …), terminal rows Open, Continue and copy commands. Read-only: none. */
+/** The ⋯ menu: host rows get the full host menu (Open, Resume, Stop, …), terminal rows Open, Continue and copy commands. Read-only: none. Locked until the list is read on this visit; the row itself still opens. */
 function Menu({ r, p, className }: { r: UnifiedRow; p: ManagerListProps; className?: string }) {
+  const { stale } = useSeen(r);
   if (!p.canWrite) return null;
-  if (r.m) return <RowMenu m={r.m} status={r.status} warn={p.health[r.m.id]} workers={r.workers ?? 0} ctl={p.ctl} ask={p.ask} className={className} />;
-  return r.o ? <TerminalMenu o={r.o} name={r.name} busy={p.busyId === r.o.sessionId} onContinue={p.onContinue} className={className} /> : null;
+  return (
+    <fieldset disabled={stale} className="contents">
+      {r.m ? <RowMenu m={r.m} status={r.status} warn={p.health[r.m.id]} workers={r.workers ?? 0} ctl={p.ctl} ask={p.ask} className={className} />
+        : r.o && <TerminalMenu o={r.o} name={r.name} busy={p.busyId === r.o.sessionId} onContinue={p.onContinue} className={className} />}
+    </fieldset>
+  );
 }
 
 /** Hover and focus actions: peek, and Open chat for a dashboard manager. */
@@ -116,7 +135,7 @@ function Row({ r, p, now, hidePaths, divisions }: RowProps & { divisions: boolea
   return (
     <TableRow className="group cursor-pointer" onClick={() => (p.onPeek ? p.onPeek(r) : (location.hash = href))}>
       {/* The widths keep all columns inside a 1280 px window (about 960 px for the table): long text wraps. */}
-      <TableCell className="px-1.5 whitespace-normal"><a href={href} onClick={stop} className={`block w-max max-w-44 min-w-0 [&_.truncate]:break-words [&_.truncate]:whitespace-normal ${LINK}`}><ManagerCell r={r} teams={p.teams ?? []} /></a><div onClick={stop} className="mt-1 xl:hidden"><SourceBadge source={r.source} /></div></TableCell>
+      <TableCell className="px-1.5 whitespace-normal"><a href={href} onClick={stop} className={`block w-max max-w-44 min-w-0 [&_.truncate]:break-words [&_.truncate]:whitespace-normal ${LINK}`}><ManagerCell r={useSeen(r).r} teams={p.teams ?? []} /></a><div onClick={stop} className="mt-1 xl:hidden"><SourceBadge source={r.source} /></div></TableCell>
       {divisions && <TableCell className="px-1.5"><div className="max-w-28" title={r.division ?? undefined}><TeamChip name={r.division} team={team} /></div></TableCell>}
       <TableCell onClick={stop} className="cursor-default px-1.5 whitespace-normal"><div className="w-max max-w-64 min-w-0"><Happening r={r} p={p} now={now} hidePaths={hidePaths} clamp /></div></TableCell>
       <TableCell className="px-1.5 tabular-nums"><WorkersCell r={r} workers={r.m ? p.workersOf?.[r.m.id] : undefined} /></TableCell>
@@ -132,7 +151,7 @@ function Card({ r, p, now, hidePaths }: RowProps) {
   return (
     <li className="flex items-start gap-1 rounded-lg bg-card p-3 text-card-foreground">
       <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <a href={hashHref(r.href)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><ManagerCell r={r} teams={p.teams ?? []} /></a>
+        <a href={hashHref(r.href)} className={`flex min-h-11 items-start justify-between gap-2 ${LINK}`}><ManagerCell r={useSeen(r).r} teams={p.teams ?? []} /></a>
         <Happening r={r} p={p} now={now} hidePaths={hidePaths} />
         <span className="flex flex-wrap items-center gap-1.5"><TeamChip name={r.division} team={teamOf(r.agent, p.teams)} /><SourceBadge source={r.source} /><WorkersCell r={r} workers={r.m ? p.workersOf?.[r.m.id] : undefined} /></span>
         <span className="text-xs text-muted-foreground tabular-nums">{costText(r.costUsd)} · <RelativeTime iso={r.lastActivity} /></span>
