@@ -2,14 +2,14 @@ import { useState } from "react";
 import { Input } from "@/components/ui/input.tsx";
 import { claudeHref, type ClaudeTab } from "@/lib/claude.params.ts";
 import { cn } from "@/lib/cn.ts";
-import { SELECTED } from "@/lib/selected.style.ts";
+import { CHIP_FILL, CHIP_ON } from "@/lib/chip.style.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
 import { PAGE_SAY } from "@/lib/claude.page.words.ts";
 
 /** A source filter chip; `id` null is "All". */
 export interface SourceChip { id: string; label: string }
 
-const CHIP = "inline-flex min-h-11 items-center rounded-full border px-3 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-w-11 max-sm:justify-center sm:min-h-7";
+const CHIP = "inline-flex min-h-11 items-center rounded-full px-3 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-w-11 max-sm:justify-center sm:min-h-7";
 
 /**
  * Search box bound to the `q` hash param (replaced, so typing adds no history entries) plus optional source chips.
@@ -36,7 +36,7 @@ export function ClaudeListToolbar({ tab, project, q, placeholder = PAGE_SAY().se
           {[{ id: null, label: PAGE_SAY().all }, ...chips].map((c) => (
             <button
               key={c.id ?? ""} type="button" aria-pressed={(source ?? null) === c.id} onClick={() => onSource(c.id)}
-              className={cn(CHIP, (source ?? null) === c.id ? SELECTED : "text-muted-foreground hover:text-foreground")}
+              className={cn(CHIP, (source ?? null) === c.id ? CHIP_ON : cn("text-muted-foreground hover:text-foreground", CHIP_FILL))}
             >{c.label}</button>
           ))}
         </div>

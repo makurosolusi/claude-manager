@@ -8,6 +8,7 @@ import type { TeamStripProps } from "@/components/activity.team.tsx";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { SpeakerFace } from "@/components/workspace.speaker.tsx";
 import { cn } from "@/lib/cn.ts";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
 import { allChips, chipState, type Chip, inlineChips, outcomeLine, turnEntries } from "@/lib/activity.strip.ts";
@@ -67,7 +68,7 @@ export function CompactTeamStrip(p: TeamStripProps & { compact: "slim" | "alert"
       <section aria-label={t.needs} className="flex min-w-0 items-center gap-2 rounded-xl bg-tone-warning-bg px-2.5 py-1 text-xs">
         <CirclePause aria-hidden className="size-4 shrink-0 text-tone-warning-fg" />
         <span className="min-w-0 flex-1 truncate"><span className="font-medium">{who}</span> {why}<span className="text-muted-foreground"> · {title}{stuck.length > 1 && t.more(stuck.length - 1)}</span></span>
-        {p.onOpenWorker && <button type="button" onClick={() => p.onOpenWorker!(first.taskId)} className={cn("inline-flex min-h-7 shrink-0 items-center rounded-full border bg-background px-2.5 font-medium max-sm:min-h-11", CHIP_CLICKABLE)}>{t.open}</button>}
+        {p.onOpenWorker && <button type="button" onClick={() => p.onOpenWorker!(first.taskId)} className={cn("inline-flex min-h-7 shrink-0 items-center rounded-full px-2.5 font-medium max-sm:min-h-11", CHIP_CLICKABLE, CHIP_FILL)}>{t.open}</button>}
       </section>
     );
   }
@@ -82,7 +83,7 @@ export function CompactTeamStrip(p: TeamStripProps & { compact: "slim" | "alert"
   return (
     <section ref={box} aria-label={SAY().region} className="flex min-w-0 flex-col items-start gap-1.5">
       <button type="button" aria-expanded={open} aria-controls={listId} onClick={() => setOpen((o) => !o)}
-        className={cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-full border bg-background px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground max-sm:h-11", CHIP_CLICKABLE)}>
+        className={cn("inline-flex h-7 shrink-0 items-center gap-1 rounded-full px-2.5 text-xs font-medium text-muted-foreground hover:text-foreground max-sm:h-11", CHIP_CLICKABLE, CHIP_FILL)}>
         {p.live && working === 0 ? p.label : slimLabel(working, p.live)}
         <ChevronDown aria-hidden className={cn("size-3.5 motion-safe:transition-transform", open && "rotate-180")} />
       </button>

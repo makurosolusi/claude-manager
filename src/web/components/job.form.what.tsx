@@ -4,6 +4,8 @@ import { Segmented } from "@/components/job.form.when.tsx";
 import { Field, fieldIds, INPUT, Section } from "@/components/job.field.tsx";
 import { Picker, type PickerOption } from "@/components/job.picker.tsx";
 import { TierBadge } from "@/components/tier.badge.tsx";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
+import { cn } from "@/lib/cn.ts";
 import { isMac } from "@/components/command.palette.tsx";
 import { briefTemplates, type FieldErrors, type JobForm } from "@/lib/job.form.model.ts";
 import { words } from "../../lang/lang.ts";
@@ -30,7 +32,7 @@ const SAY = words(
 );
 
 const RECENT_SHOWN = 5;
-const CHIP = "inline-flex min-h-11 items-center rounded-full border px-3 text-xs outline-hidden hover:bg-surface-hover focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8";
+const CHIP = cn("inline-flex min-h-11 items-center rounded-full px-3 text-xs outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50 sm:min-h-8", CHIP_FILL);
 
 /** Agent options: face, name, role line, tier and model, and the divisions it works in. */
 export function agentOptions(agents: readonly AgentRow[], divisionsOf: (name: string) => string[], tiers?: Partial<Tiers>): PickerOption[] {

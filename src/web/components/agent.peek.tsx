@@ -8,6 +8,8 @@ import { StatusPill } from "@/components/status.pill.tsx";
 import { buttonVariants } from "@/components/ui/button.tsx";
 import { liveLine, type LiveBot } from "@/lib/agents.live.ts";
 import { purposeText } from "@/lib/agents.owner.ts";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
+import { cn } from "@/lib/cn.ts";
 import { personaFor } from "@/lib/bot.persona.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 
@@ -32,7 +34,7 @@ export interface AgentPeekProps {
   href: string;
 }
 
-const CHIP = "inline-flex min-h-7 items-center rounded-full border px-2.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11";
+const CHIP = cn("inline-flex min-h-7 items-center rounded-full px-2.5 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11", CHIP_FILL);
 
 /** Quick look at one agent without leaving the list: who it is, what it is doing, its teams and the plain facts (model, edit, cost). */
 export function AgentPeek({ open, onClose, row, write, live, divisions, routed, href }: AgentPeekProps) {

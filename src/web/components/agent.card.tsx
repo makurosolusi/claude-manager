@@ -15,6 +15,7 @@ import { answerText, deleteAnswer, editAnswer, modelText, ownerLabel, purposeTex
 import { personaText } from "@/lib/persona.text.ts";
 import { words } from "../../lang/lang.ts";
 import { cn } from "@/lib/cn.ts";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -113,7 +114,7 @@ export interface AgentCardProps extends Omit<MenuProps, "here"> {
   live?: LiveBot;
 }
 
-const CHIP = "relative z-10 inline-flex h-7 items-center gap-1 rounded-full border bg-card px-2.5 text-xs outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11";
+const CHIP = cn("relative z-10 inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-xs outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:h-11", CHIP_FILL);
 const ICON_BTN = "relative z-10 inline-flex size-8 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:size-11";
 
 /** Presence line of a card: live work first ("Working for Max on shop-web"), else Off/Unknown when it can't run, else when it last worked. */
@@ -182,7 +183,7 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
         <ul aria-label={t.teamsOf(persona.nickname)} className="flex min-w-0 flex-wrap gap-1.5">
           {divisions.map((d) => <li key={d.id}><a href={hashHref(`/divisions/${encodeURIComponent(d.id)}`)} className={CHIP}>{d.name}</a></li>)}
           {write && (
-            <li><button type="button" className={cn(CHIP, "border-dashed text-muted-foreground")} onClick={() => ops.askDivisions([row.name])}>
+            <li><button type="button" className={cn(CHIP, "text-muted-foreground")} onClick={() => ops.askDivisions([row.name])}>
               <Plus aria-hidden className="size-3" />{divisions.length ? t.team : t.addTeam}<span className="sr-only"> {t.forName(row.name)}</span>
             </button></li>
           )}
