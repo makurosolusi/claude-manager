@@ -79,8 +79,19 @@ export function requestReader(db: Database, managerId: string, chat: JourneyChat
   };
 }
 
+/** Reads one list of the board by its key: nothing for an empty one, or (`failed` told) when its read throws, so the others still come. */
+export const partReader = (failed: (key: string, err: unknown) => void) => <K extends string, T>(key: K, read: () => T[]): { [P in K]?: T[] } => {
+  try {
+    const rows = read();
+    return (rows.length ? { [key]: rows } : {}) as { [P in K]?: T[] };
+  } catch (err) {
+    failed(key, err);
+    return {};
+  }
+};
+
 /** The journeys of one manager's live owner requests (≤ JOURNEYS_OPEN_MAX): a request whose steps are all done, or that is closed, is left out. */
-export function buildJourneys(db: Database, managerId: string, now: number, chat: JourneyChat): Journey[] {
+export function buildJourneys(db: Database, managerId: string, now: number, chat: JourneyChat, log?: (line: string) => void): Journey[] {
   const shown = requestsOf(db, managerId);
   if (!shown.length) return [];
   const times = roleTimes(db, now);
@@ -90,7 +101,7 @@ export function buildJourneys(db: Database, managerId: string, now: number, chat
     const history = new Map<number, TaskHistory[]>([...rows.runs.keys()].map((id) => [id, listHistory(db, id).items]));
     return { request, journey: buildJourney({ ...rows, now, history, times }) };
   }).filter(({ journey: j }) => j.state !== "done" && (j.waiting.length > 0 || j.total === 0 || j.done < j.total)).slice(0, JOURNEYS_OPEN_MAX).map(({ request, journey }) => {
-    const costRefs = costRefsOf(db, managerId, chat.sessions ?? [managerId], request);
+    const costRefs = costRefsOf(db, managerId, chat.sessions ?? [managerId], request, log);
     // Only a backlog task can be held, so the others cost no query.
     const hold = request.status === "backlog" ? holdOf(db, request.id) : null;
     return { ...journey, ...(hold ? { held: { until: hold.until } } : {}), ...(costRefs ? { costRefs } : {}) };
