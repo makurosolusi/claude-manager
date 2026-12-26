@@ -20,7 +20,8 @@ describe("the read queue", () => {
   });
 
   test("what makes the page usable is first; slow counts over every project are low", () => {
-    for (const path of ["/api/workspace/roots", "/api/workspace/sidebar", "/api/managers", "/api/managers/m1", "/api/managers/m1/transcript?limit=50", "/api/managers/divisions?cwd=%2Fp", "/api/divisions"]) expect(priorityOf(path)).toBe("first");
+    for (const path of ["/api/workspace/roots", "/api/workspace/sidebar"]) expect(priorityOf(path)).toBe("first");
+    for (const path of ["/api/managers", "/api/managers/m1", "/api/managers/m1/transcript?limit=50", "/api/managers/divisions?cwd=%2Fp", "/api/divisions"]) expect(priorityOf(path)).toBe("next");
     for (const path of ["/api/projects?hidden=include", "/api/workspace/git"]) expect(priorityOf(path)).toBe("low");
     for (const path of ["/api/managers/m1/workers", "/api/workspace/history?root=p", "/api/divisions/web/stats"]) expect(priorityOf(path)).toBe("high");
   });
@@ -31,14 +32,18 @@ describe("the read queue", () => {
     void get("/api/projects?b");
     void get("/api/workspace/git");
     void fill(get, 4); // r3 waits
+    void get("/api/divisions");
     void get("/api/workspace/roots");
     expect(urls()).toEqual(["/api/projects?a", "/api/projects?b", "/api/r0", "/api/r1", "/api/r2"]);
     for (const i of [2, 3, 4]) sent[i]!.answer();
     await settle();
-    expect(urls().slice(5)).toEqual(["/api/workspace/roots", "/api/r3"]); // a turn stays free: git waits for a slow one
+    expect(urls().slice(5)).toEqual(["/api/workspace/roots", "/api/divisions", "/api/r3"]);
+    sent[5]!.answer();
+    await settle();
+    expect(sent).toHaveLength(8); // a turn stays free: git waits for one of the slow ones
     sent[0]!.answer();
     await settle();
-    expect(urls()[7]).toBe("/api/workspace/git");
+    expect(urls()[8]).toBe("/api/workspace/git");
   });
 
   test("a low read that waited long enough goes before the high ones, still at most two at once", async () => {
