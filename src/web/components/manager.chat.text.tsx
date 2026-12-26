@@ -25,10 +25,10 @@ function CodeBlock({ lang, code }: { lang: string; code: string }) {
       (e: unknown) => console.warn(`copy code block failed: ${(e as Error).message}`),
     );
   return (
-    <div className="my-2 min-w-0 overflow-hidden rounded-md border bg-muted/50">
+    <div className="my-2 min-w-0 overflow-hidden rounded-md bg-foreground/[0.04]">
       {/* Long lines scroll inside the block, never the page. */}
       <CodeScroll code={code} className="px-3 py-2 leading-relaxed" tools={(wrap) => (
-        <div className="flex items-center gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
+        <div className="flex items-center gap-2 px-3 py-1 text-xs text-muted-foreground">
           <span className="mr-auto truncate font-mono">{lang || SAY().code}</span>
           {wrap}
           <button

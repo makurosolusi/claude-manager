@@ -182,7 +182,7 @@ export function ContactRow({ contact: c, now, myProjects = [], hidden = [], conv
         )}
       </div>
       <p className="pl-4 text-[11px] break-words text-muted-foreground">{line ?? deviceLine(c, now)}</p>
-      <ContactOff contact={c} settings={null} busy={busy} onTurnOn={(l) => onAct(t.doMessagesOn,() => turnOn(l.device, l.on))} />
+      <div className="pl-4 empty:hidden"><ContactOff contact={c} settings={null} busy={busy} onTurnOn={(l) => onAct(t.doMessagesOn,() => turnOn(l.device, l.on))} /></div>
     </li>
   );
 }

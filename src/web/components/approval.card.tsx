@@ -2,7 +2,7 @@ import { useState } from "react";
 import type { Approval } from "../../host/approvals.ts";
 import { words } from "../../lang/lang.ts";
 import { AlwaysUndoLine, EndsLine, PressButton, RequestDetails } from "@/components/approval.actions.tsx";
-import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, CheckingLine, type Checking, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer, voidedText } from "@/components/approval.parts.tsx";
+import { AnsweredLine, BTN, GONE_TEXT, ApprovalReadOnlyHint, CheckingLine, type Checking, NEEDS_YOU_BG, ON_AMBER, PlanLink, settledText, suggestionsOf, TerminalWaitCard, useAnswer, voidedText } from "@/components/approval.parts.tsx";
 import { QuestionForm } from "@/components/approval.question.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { ToneBadge } from "@/components/tone.badge.tsx";
@@ -90,9 +90,9 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
     // The ring stands whenever Y and N work, however the focus got here.
     <article ref={ref} id={needAnchor(`approval:${approval.id}`)} aria-label={t.label(approval.tool)} tabIndex={keys ? -1 : undefined} {...(keys ? { "aria-keyshortcuts": "Alt+Shift+A" } : {})}
       onKeyDown={keys && !checking ? (e) => { if (pressAnswer(e.nativeEvent, e.target, e.currentTarget)) e.preventDefault(); } : undefined}
-      className={cn("flex min-w-0 flex-col rounded-lg bg-tone-warning-bg", keys && "outline-hidden focus:ring-2 focus:ring-ring focus:ring-inset", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+      className={cn("flex min-w-0 flex-col rounded-lg", NEEDS_YOU_BG, keys && "outline-hidden focus:ring-2 focus:ring-ring focus:ring-inset", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
-        <ToneBadge tone="warning" icon={toolIcon(approval.tool)}>{approval.kind === "question" ? t.question : plan ? t.plan : approval.tool}</ToneBadge>
+        <ToneBadge tone="warning" icon={toolIcon(approval.tool)} className={ON_AMBER}>{approval.kind === "question" ? t.question : plan ? t.plan : approval.tool}</ToneBadge>
         <span className="text-sm text-muted-foreground">{words ? t.needs : plan ? t.proposes : t.asks}</span>
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} clock /></span>
       </header>

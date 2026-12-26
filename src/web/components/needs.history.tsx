@@ -55,7 +55,7 @@ export function AnswersList({ requests, names, enabled = true }: { requests: rea
     <>
       {error && <p role="alert" className="mt-2 text-xs text-tone-danger-fg">{error}</p>}
       {!rows.length && !error && <p className="mt-2 text-sm text-muted-foreground">{SAY().empty}</p>}
-      <ul className="mt-2 flex flex-col divide-y">
+      <ul className="mt-2 flex flex-col gap-1">
         {rows.map((r) => (
           <li key={r.id} className="flex items-start justify-between gap-3 py-2 text-sm">
             <span className="flex min-w-0 flex-col gap-1">
@@ -74,7 +74,7 @@ export function AnswersList({ requests, names, enabled = true }: { requests: rea
 export function NeedsHistory({ requests, names }: { requests: readonly RequestView[]; names: Record<string, string> }) {
   const [opened, setOpened] = useState(false);
   return (
-    <details className="rounded-lg border bg-card p-4" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
+    <details className="rounded-lg bg-card p-4" onToggle={(e) => e.currentTarget.open && setOpened(true)}>
       <summary className="min-h-6 max-sm:py-3 cursor-pointer rounded-sm text-[13px] font-medium text-muted-foreground outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">{SAY().history}</summary>
       <AnswersList requests={requests} names={names} enabled={opened} />
     </details>

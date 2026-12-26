@@ -97,12 +97,17 @@ export function PlanLink({ planId }: { planId: string }) {
   );
 }
 
+/** The surface of a card that needs the owner: amber, at half strength in the dark so a wide card is not a brown slab. */
+export const NEEDS_YOU_BG = "bg-tone-warning-bg dark:bg-tone-warning-bg/50";
+/** A badge or mark on that surface: the amber fill would vanish, so one neutral step darker. */
+export const ON_AMBER = "bg-foreground/[0.08]";
+
 /** A prompt waiting in a terminal manager's TUI: answered only there, so the card opens the terminal instead of Allow/Deny. */
 export function TerminalWaitCard({ approval, compact }: { approval: Approval; compact: boolean }) {
   return (
-    <article aria-label={SAY().waiting(approval.tool)} className={cn("flex min-w-0 flex-col rounded-lg border bg-card", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+    <article aria-label={SAY().waiting(approval.tool)} className={cn("flex min-w-0 flex-col rounded-lg", NEEDS_YOU_BG, compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
-        <ToneBadge tone="warning" icon={SquareTerminal}>{approval.tool}</ToneBadge>
+        <ToneBadge tone="warning" icon={SquareTerminal} className={ON_AMBER}>{approval.tool}</ToneBadge>
         <span className="text-sm font-medium text-foreground">{SAY().waitingIn}</span>
         <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} clock /></span>
       </header>
@@ -121,7 +126,7 @@ export function TerminalWaitCard({ approval, compact }: { approval: Approval; co
 export function BlockedRow({ tool, reason }: { tool: string; reason?: string | null }) {
   const kind = denialKind(reason ?? undefined);
   return (
-    <div role="status" className="flex flex-col gap-1 rounded-lg border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+    <div role="status" className="flex flex-col gap-1 rounded-lg bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
       <p className="flex items-center gap-2">
         <ShieldBan aria-hidden className="size-4 shrink-0" />
         <span className="min-w-0 break-words">
@@ -143,7 +148,7 @@ export function AnsweredLine({ text, at }: { text: string; at?: string }) {
   const now = useNow(SECOND_TICK_MS);
   const t = at ? Date.parse(at) : NaN;
   return (
-    <p role="status" className="flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm text-muted-foreground">
+    <p role="status" className="flex items-center gap-2 rounded-lg bg-foreground/[0.04] px-3 py-2 text-sm text-muted-foreground">
       <Check aria-hidden className="size-4 shrink-0 text-tone-success" />
       <span className="min-w-0 break-words">{text === GONE_TEXT ? SAY().gone : text}{Number.isNaN(t) ? "" : ` · ${fmtDuration(now - t)}`}</span>
     </p>
