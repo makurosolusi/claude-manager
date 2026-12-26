@@ -1,7 +1,7 @@
 // The shared head and section headings of a smart list (docs/plans/smart-request-cards.md): a share bar, at most a few names with
 // counts that filter, the rest under "More", and a heading with its count. It knows nothing of requests or tasks.
 import type { ReactNode } from "react";
-import { Check, ChevronRight } from "lucide-react";
+import { Check, ChevronRight, type LucideIcon } from "lucide-react";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
@@ -11,6 +11,8 @@ import { fmtInt } from "@/lib/format.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 
 export interface SmartPart<K extends string> { key: K; label: string; count: number }
+
+interface Look { tone: ToneKey; Icon: LucideIcon }
 
 const CHIP = cn(TAP, "inline-flex min-h-6 cursor-pointer items-center gap-1 rounded-full border px-2 text-xs");
 const chip = (on: boolean) => cn(CHIP, on ? SELECTED : "text-muted-foreground hover:bg-surface-hover", FOCUS);
@@ -26,8 +28,8 @@ export interface SmartChoice<V extends string> { label: string; value: V; option
  */
 export function SmartHead<K extends string, V extends string = string>({ label, shown, more, moreLabel, active, onPick, choice }: {
   label: string;
-  /** The names always in view, each with the tone of its part of the bar. */
-  shown: readonly (SmartPart<K> & { tone: ToneKey })[];
+  /** The names always in view, each with the tone and icon of its part of the bar: the chips are the legend. */
+  shown: readonly (SmartPart<K> & Look)[];
   more: readonly SmartPart<K>[];
   moreLabel: string;
   active: K | null;
@@ -37,8 +39,9 @@ export function SmartHead<K extends string, V extends string = string>({ label, 
   const there = <P extends SmartPart<K>>(parts: readonly P[]) => parts.filter((p) => p.count > 0 || p.key === active);
   const rest = there(more);
   const picked = rest.find((p) => p.key === active);
-  const button = (p: SmartPart<K>) => (
+  const button = (p: SmartPart<K> & Partial<Look>) => (
     <button key={p.key} type="button" aria-pressed={p.key === active} onClick={() => onPick(p.key === active ? null : p.key)} className={chip(p.key === active)}>
+      {p.Icon && p.tone && <p.Icon aria-hidden className={cn("size-3 shrink-0", TONE_CLASSES[p.tone].text)} />}
       {p.label} <span className="tabular-nums">{fmtInt(p.count)}</span>
     </button>
   );
