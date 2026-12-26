@@ -1,7 +1,9 @@
 // T-1774: after a reload the open chat is drawn from the rows the tab kept, claims nothing about now, and then takes over what is new.
 import { afterEach, describe, expect, test } from "bun:test";
 import { flushSync } from "react-dom";
-import { finishedRows, useHoldChat } from "../src/web/components/manager.session.held.ts";
+import type { ManagerRecord } from "../src/host/host.types.ts";
+import { finishedRows, heldStart, useHoldChat } from "../src/web/components/manager.session.held.ts";
+import { useWorkspaceSend } from "../src/web/lib/workspace.send.ts";
 import { emptyView, type ChatView } from "../src/web/components/manager.session.model.tsx";
 import { heldKey, peek } from "../src/web/lib/api.store.ts";
 import { fill } from "../src/web/lib/first.draw.ts";
@@ -44,6 +46,25 @@ describe("a chat opened from the kept copy", () => {
     expect(session.view.chat.turn).toBe("idle");
     expect(session.approvals).toEqual([]);
     expect(session.manager).toMatchObject({ status: "waiting", pid: null });
+  });
+
+  test("a message queued when the tab was kept is offered neither again nor as running, until the read says it still waits", async () => {
+    const queued = { uuid: "q1", text: "later please" };
+    const kept = { ...row, line: [queued], waitsBefore: 2, waiting: [queued], unread: { uuids: ["q1"] } };
+    fill([
+      { url: `cm:chat:${ID}`, path: `chat:${ID}`, data: { rows: [user(1)] }, okAt: Date.now() },
+      { url: "/api/managers", path: "/api/managers", data: { managers: [kept], others: [], max: 5 }, okAt: Date.now() },
+    ]);
+    const manager = heldStart(ID)!.manager;
+    for (const field of ["line", "waitsBefore", "waiting", "unread"] as const) expect(manager[field]).toBeUndefined();
+
+    let sends: ReturnType<typeof useWorkspaceSend>;
+    const Probe = ({ rec }: { rec: ManagerRecord }) => { sends = useWorkspaceSend(ID, undefined, rec); return null; };
+    flushSync(() => root.render(<Probe rec={manager} />));
+    expect(sends!.pending).toEqual([]);
+    flushSync(() => root.render(<Probe rec={{ ...manager, waiting: [queued] }} />));
+    await settle();
+    expect(sends!.pending.map((p) => p.text)).toEqual(["later please"]);
   });
 
   test("the answer joins the kept rows: nothing twice, nothing missing, and now the approval is there", async () => {

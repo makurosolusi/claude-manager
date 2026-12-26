@@ -13,6 +13,8 @@ import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { useNewChatAgent } from "../src/web/lib/workspace.agent.use.ts";
 import { useTeamData } from "../src/web/lib/workspace.team.ts";
+import { useHeroData } from "../src/web/lib/workspace.hero.use.ts";
+import { ManagerSessionPage } from "../src/web/pages/manager.session.page.tsx";
 import { readLastChat, rememberChat, rememberRoot } from "../src/web/lib/workspace.restore.ts";
 import { ManagersPage } from "../src/web/pages/managers.page.tsx";
 import { WorkspacePage } from "../src/web/pages/workspace.page.tsx";
@@ -126,8 +128,77 @@ test("a failed read of the teams holds nothing off, and a pick that needs no tea
   expect(seen.null).toMatchObject({ agent: "division:web", waits: true });
   expect(seen.claude).toMatchObject({ agent: "claude", waits: false });
   await answer({ "/api/managers/divisions": () => Response.json({ error: "busy" }, { status: 500 }) });
-  expect(seen.null).toMatchObject({ agent: "division:web", waits: false });
+  expect(seen.null).toMatchObject({ agent: "manager", waits: false }); // not the kept default team: it may be gone
   leave();
+});
+
+test("a failed read of the teams is asked again by itself", async () => {
+  fill(keptTeams);
+  let state: ReturnType<typeof useNewChatAgent>;
+  let hero: ReturnType<typeof useHeroData>;
+  const Probe = () => { state = useNewChatAgent("/p", null); hero = useHeroData(); return null; };
+  const busy = () => Response.json({ error: "busy" }, { status: 500 });
+  const { leave } = draw(<Probe />);
+  await answer({ "/api/managers/divisions": busy, "/api/divisions": busy });
+  expect(state!.agent).toBe("manager");
+  answers["/api/managers/divisions"] = ok(CHOICES);
+  answers["/api/divisions"] = ok({ ...TEAMS, items: [] });
+  await Bun.sleep(1_200);
+  expect(state!.agent).toBe("division:web");
+  expect(hero!.snap?.items).toEqual([]);
+  leave();
+});
+
+test("a chat drawn from the kept copy still offers Start host on the Team page when the host is down", async () => {
+  fill([...keptLists, entry("cm:chat:m1", { rows: [{ id: "u1", role: "user", text: "turn 1", toolIds: [] }] })]);
+  const { text, leave } = draw(<ManagerSessionPage id="m1" since="" range="30d" dataVersion={0} params={new URLSearchParams()} tiers={undefined as never} roles={undefined as never} />);
+  await answer({ "/api/managers/m1": () => Response.json({ error: "host is not running", action: "start-host" }, { status: 503 }) });
+  expect(text()).toContain("Start host");
+  leave();
+});
+
+/** A bare link that lands from the kept lists, then follows the address it was sent to. */
+function landed() {
+  rememberRoot("/p");
+  rememberChat("/p", "m1");
+  fill([...keptTeams, ...keptLists]);
+  const box = tinyBox();
+  const root = createRoot(box);
+  flushSync(() => root.render(page()));
+  const go = (query = "") => flushSync(() => root.render(page(query)));
+  return { text: () => box.textContent ?? "", go, leave: () => flushSync(() => root.unmount()) };
+}
+const OTHER = { id: "/a", name: "Another", path_display: "~/a" };
+
+test("a project that is gone by the read does not open its chat under another one", async () => {
+  const at = landed();
+  await Bun.sleep(5);
+  at.go("root=%2Fp&chat=m1");
+  replaced = [];
+  await answer({ "/api/workspace/roots": ok({ roots: [OTHER] }), "/api/managers": ok({ managers: [row], others: [], max: 5 }) });
+  expect(new Set(replaced)).toEqual(new Set([workspaceHref(undefined)]));
+  expect(readLastChat("/a") ?? null).toBeNull();
+  replaced = [];
+  at.go();
+  await Bun.sleep(20);
+  expect(replaced).toEqual([]);
+  at.leave();
+});
+
+test("a chat that is gone by the read ends on the project's new-chat box", async () => {
+  const at = landed();
+  await Bun.sleep(5);
+  at.go("root=%2Fp&chat=m1");
+  replaced = [];
+  await answer({ "/api/workspace/roots": ok({ roots: [ROOT] }), "/api/managers": ok({ managers: [], others: [], max: 5 }) });
+  expect(new Set(replaced)).toEqual(new Set([workspaceHref(undefined)]));
+  expect(readLastChat("/p") ?? null).toBeNull();
+  replaced = [];
+  at.go();
+  await Bun.sleep(20);
+  expect(replaced).toEqual([]);
+  expect(at.text()).toContain("Web Shop Team");
+  at.leave();
 });
 
 test("teams kept for another project are not used for this one", async () => {

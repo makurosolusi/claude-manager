@@ -35,6 +35,8 @@ function Session({ id }: { id: string }) {
     case "error": return <LoadError message={s.load.message} onRetry={s.reload} />;
   }
   if (!s.manager) return <SessionSkeleton />;
+  // Only the kept rows are on the page and the host is down: the card that starts it, not a failed read.
+  if (s.view.kept && s.problem?.state === "host-down") return <HostDown cause={s.problem.cause} stoppedByOwner={s.problem.stoppedByOwner} canStart={!readOnly} onStarted={s.reload} />;
   const why = s.problem?.state === "error" ? s.problem.message : s.problem?.state === "host-down" ? s.problem.cause : null;
   return (
     <ManagerSessionView
