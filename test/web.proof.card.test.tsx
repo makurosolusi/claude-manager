@@ -31,6 +31,22 @@ describe("proof card", () => {
     expect(html).toContain(">After · part of the screen<");
     expect(html).not.toContain(">Before<");
   });
+  test("a tall pair stands side by side on a phone too, in phone frames held before loading", () => {
+    const html = renderToStaticMarkup(<ProofCard proof={{ ...proof, width: 390, height: 844 }} />);
+    expect(html).toContain("grid gap-2 grid-cols-2");
+    expect(html).not.toContain("grid-cols-1");
+    expect(html.match(/aspect-ratio:9 \/ 16/g)).toHaveLength(2);
+    expect(html.match(/aria-busy="true"/g)).toHaveLength(2);
+    expect(html).toContain("max-w-lg");
+    expect(renderToStaticMarkup(<ProofCard proof={{ ...proof, before: undefined, width: 390, height: 844 }} />)).toContain("max-w-60");
+  });
+  test("a wide picture's frame follows its ratio, a very flat one is capped, and a video uses its still's size", () => {
+    const wide = renderToStaticMarkup(<ProofCard proof={{ ...proof, width: 1200, height: 800 }} />);
+    expect(wide.match(/aspect-ratio:1\.5"/g)).toHaveLength(2);
+    expect(wide).toContain("grid-cols-1 sm:grid-cols-2");
+    expect(renderToStaticMarkup(<ProofCard proof={{ ...proof, width: 2000, height: 100 }} />)).toContain('aspect-ratio:3"');
+    expect(renderToStaticMarkup(<ProofCard proof={{ ...proof, kind: "video", before: undefined, width: 390, height: 844 }} />)).toContain("aspect-ratio:9 / 16");
+  });
   test("a video is labelled as one", () => {
     const html = renderToStaticMarkup(<ProofCard proof={{ ...proof, kind: "video", before: undefined }} />);
     expect(html).toContain(">Video<");

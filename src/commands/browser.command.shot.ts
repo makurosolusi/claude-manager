@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { shotsDir } from "../browser/browser.paths.ts";
 import { evalProbe } from "../browser/browser.page.ts";
 import { execVerb } from "../browser/browser.session.ts";
+import { projectKeyOf } from "../host/pins.ts";
 import { PAGE_PROBE, writeShotNote } from "../proofs/proofs.shot.note.ts";
 import { defaultSession, printFail, sessionIdArg, type BrowserIo } from "./browser.command.io.ts";
 
@@ -40,7 +41,7 @@ export async function runShot(args: string[], io: BrowserIo, usage: (problem: st
   io.out(`${path}\n${size ? `${size} px, ` : ""}${Math.max(1, Math.round(bytes.length / KB))} KB. Open it with your Read tool to see it.`);
   if (size) {
     try {
-      writeShotNote(path, await evalProbe(id, PAGE_PROBE, io.deps), size, io.deps.now());
+      writeShotNote(path, await evalProbe(id, PAGE_PROBE, io.deps), size, io.deps.now(), projectKeyOf(process.cwd()));
     } catch (err) {
       io.err(`shot: the page of ${path} was not noted, the shot itself is fine: ${(err as Error).message}`);
     }

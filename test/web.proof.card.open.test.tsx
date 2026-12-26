@@ -112,9 +112,17 @@ test("when one picture is gone only its box says so", async () => {
   expect(labels().filter((l) => l.startsWith("Enlarge"))).toHaveLength(1);
 });
 
-test("one time for both sides of the same minute, their own when they differ", async () => {
+test("both sides say their own time, even in the same minute", async () => {
   await draw(picture);
-  expect(inBox("TIME")).toHaveLength(1);
-  await draw({ ...picture, before: { file: "/b.webp", at: at - 5 * 60_000 } });
   expect(inBox("TIME")).toHaveLength(2);
+});
+
+test("each picture's magnifier shows without hover, at the top right", async () => {
+  await draw(picture);
+  const marks = inBox("SPAN").map((s) => s.getAttribute!("class") ?? "").filter((c) => c.includes("pointer-events-none"));
+  expect(marks).toHaveLength(2);
+  for (const c of marks) {
+    expect(c).toContain("top-2");
+    expect(c).not.toContain("opacity-0");
+  }
 });

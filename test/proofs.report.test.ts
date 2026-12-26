@@ -72,6 +72,16 @@ describe("pictures of a report", () => {
     expect(r.of(b)[0]!.caption).toBe("The list");
   });
 
+  test('a lone "Before" picture is handed in with no earlier one searched for it', async () => {
+    const r = rig();
+    const a = r.add();
+    await r.say([`## [T-${a}] Login`, `Before - old button: ${r.shot("old.png")}`, `Form - new button: ${r.shot("new.png")}`].join("\n"));
+    const sources = r.db.query<{ source: string }, []>("SELECT source FROM task_proofs ORDER BY id").all().map((x) => x.source.endsWith(":none"));
+    expect(sources).toEqual([true, false]);
+    // Only the other picture was looked for.
+    expect(r.logs.filter((l) => l.includes("no earlier picture found"))).toHaveLength(1);
+  });
+
   test("the same message twice, and a picture already shared, add nothing", async () => {
     const r = rig();
     const a = r.add();

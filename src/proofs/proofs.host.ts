@@ -141,6 +141,7 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
       cmProof: r.id, task: task.id, kind, caption, ...(r.beforeFile ? { before: { file: r.beforeFile, at: r.beforeAt! } } : {}), after: { file: r.afterFile, at: r.afterAt },
       ...(r.beforeFrom === "owner" ? { beforeFrom: r.beforeFrom } : {}), ...(r.part ? { part: true as const } : {}),
       ...(r.posterFile ? { poster: r.posterFile } : {}), ...(r.ms === null ? {} : { ms: r.ms }), ...(said ? { note: said } : {}),
+      ...(r.width && r.height ? { width: r.width, height: r.height } : {}),
     };
   };
   // A retry after a lost reply gets the proof already stored: the key holds what was handed in, not what was found.
@@ -165,6 +166,6 @@ export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">;
       ...row, taskId: task.id, managerId: m.id, kind, caption,
       width: after.width, height: after.height, bytes: after.bytes.length + (second?.bytes.length ?? 0), at: d.now(), source: handed,
     });
-    return answer({ ...row, id });
+    return answer({ ...row, id, width: after.width, height: after.height });
   });
 }
