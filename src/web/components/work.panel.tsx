@@ -4,7 +4,7 @@ import type { WorkStep, WorkStepsResponse } from "../../work/work.types.ts";
 import { SidePanel } from "@/components/side.panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { mergeFirstPage } from "@/lib/activity.feed.ts";
-import { fmtTime } from "@/lib/format.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { fetchSteps, stepLabel, type WorkRowItem } from "@/lib/work.client.ts";
 import { COULDNT } from "@/lib/workspace.dock.read.ts";
 
@@ -21,7 +21,7 @@ export function StepList({ steps }: { steps: readonly WorkStep[] }) {
           <span className="flex flex-wrap items-baseline gap-x-3">
             <span className="font-medium">{stepLabel(s)}</span>
             {s.failed && <span className="text-xs text-tone-danger-fg">{SAY().failed}</span>}
-            <time dateTime={s.at} className="ml-auto text-xs tabular-nums text-muted-foreground">{fmtTime(s.at)}</time>
+            <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={s.at} clock /></span>
           </span>
           {s.target && <span className="break-all text-xs text-muted-foreground">{s.target}</span>}
           {s.command && <code className="whitespace-pre-wrap break-all text-xs">{s.command}</code>}
@@ -82,7 +82,7 @@ function Steps({ row, tick }: { row: WorkRowItem; tick: number }) {
 /** Side panel with the steps of the clicked row. */
 export function WorkPanel({ row, tick, onClose }: { row: WorkRowItem | undefined; tick: number; onClose: () => void }) {
   return (
-    <SidePanel open={!!row} title={row?.title || SAY().title} description={row && fmtTime(row.at)} onClose={onClose}>
+    <SidePanel open={!!row} title={row?.title || SAY().title} description={row && <RelativeTime iso={row.at} clock />} onClose={onClose}>
       {row && <Steps key={row.id} row={row} tick={tick} />}
     </SidePanel>
   );

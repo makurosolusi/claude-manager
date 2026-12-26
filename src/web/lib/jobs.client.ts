@@ -7,6 +7,7 @@ import { getJson } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import { fmtDuration, fmtInt, fmtRelative, fmtTime } from "./format.ts";
 import type { ToneKey } from "./color.tokens.ts";
+import { stampOf, stampText } from "./stamp.ts";
 
 export const JOBS_PATH = "/api/jobs";
 export type { JobRun, JobView };
@@ -94,8 +95,11 @@ export function runWhen(iso: string, now: number): string {
   return d.toDateString() === new Date(now).toDateString() ? CLOCKS[currentLang()].format(d) : fmtTime(iso, now);
 }
 
-/** The collapsed row's line: "Last run: OK · 12:50 PM", or "Working now". */
-export const lastRunText = (r: JobRun, now: number): string => (r.status === "running" ? SAY().workingNow : SAY().lastRun(RUN_WORD[r.status], runWhen(r.startedAt, now)));
+/** When a run started and how long ago: "12:50 PM · 5m ago"; no age once the date says it all. */
+export const runWhenAge = (iso: string, now: number): string => stampText({ when: runWhen(iso, now), age: stampOf(iso, now)?.age ?? null });
+
+/** The collapsed row's line: "Last run: OK · 12:50 PM · 5m ago", or "Working now". */
+export const lastRunText = (r: JobRun, now: number): string => (r.status === "running" ? SAY().workingNow : SAY().lastRun(RUN_WORD[r.status], runWhenAge(r.startedAt, now)));
 
 /** What a run did: a telegram job's "Sent to Telegram" or why it failed; an agent job's report. */
 export function runSummary(j: Pick<JobView, "type">, r: JobRun): string {

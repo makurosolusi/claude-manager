@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { History, LoaderCircle, Terminal, TriangleAlert, Undo2 } from "lucide-react";
 import type { ChangeEntry, ChangedFile } from "../../host/shadow.types.ts";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
@@ -120,7 +121,7 @@ function EntryCard({ e, part, focused, undo, onView }: { e: ChangeEntry; /** Its
       <header className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 pr-1.5 pl-3">
         <h3 className="flex min-w-0 flex-1 flex-col text-[13px] font-medium">
           <span className="truncate">{open && e.kind === "manual" ? t.saving : (e.label ?? t.kind[e.kind])}</span>
-          <span className="text-xs font-normal text-muted-foreground">{fmtRelative(e.at, Date.now())}{stats && <> · {stats}</>}</span>
+          <span className="text-xs font-normal text-muted-foreground"><RelativeTime iso={e.at} clock />{stats && <> · {stats}</>}</span>
         </h3>
         {!open && !untracked && e.files.length > 0 && (
           <Button size="xs" variant="ghost" className="h-7 text-muted-foreground hover:text-foreground max-sm:min-h-11" disabled={undo.busy !== null} onClick={() => undo.ask(e, undefined, undoLabel)}>

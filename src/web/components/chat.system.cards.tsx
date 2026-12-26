@@ -57,7 +57,7 @@ export function ApprovalRequestCard({ msg, ctx, at }: { msg: SysMessage; ctx?: A
         <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full border ${TONE_CLASSES.warning.badge}`}><Shield className="size-4" /></span>
         <ToneBadge tone="warning">{t.approval}</ToneBadge>
         <span className="min-w-0 break-words">{t.helper} <strong className="font-medium">{ap.worker}</strong> {t.wants}</span>
-        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums"><RelativeTime iso={at} /><CopyText text={ap.command || ap.tool} label={t.copyCommand} /></span>
+        <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums"><RelativeTime iso={at} clock /><CopyText text={ap.command || ap.tool} label={t.copyCommand} /></span>
       </header>
       {words ? (
         <>
@@ -92,7 +92,7 @@ export function CompactedDivider({ at, summary, carried, running }: { at: string
   const line = (
     <>
       <span aria-hidden className="h-px flex-1 bg-border" />
-      <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{label}{!!carried && ` · ${t.carried(carried)}`}{!running && at && <> · <RelativeTime iso={at} /></>}</span>
+      <span className="inline-flex items-center gap-1.5"><Shrink aria-hidden className="size-3.5" />{label}{!!carried && ` · ${t.carried(carried)}`}{!running && at && <> · <RelativeTime iso={at} clock /></>}</span>
       <span aria-hidden className="h-px flex-1 bg-border" />
     </>
   );

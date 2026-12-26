@@ -4,8 +4,8 @@ import type { NodeLinkResult, TelegramStatus } from "../../telegram/telegram.ver
 import { NoticeBar } from "@/components/notice.bar.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useApi } from "@/lib/api.client.ts";
-import { fmtRelative } from "@/lib/format.ts";
 import { NODES_PATH } from "@/lib/nodes.client.ts";
+import { stampOf, stampText } from "@/lib/stamp.ts";
 import { linkRemotes, recoveryText, unlinkRemotes } from "@/lib/telegram.client.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -49,7 +49,8 @@ const SAY = words(
 export function linkText(r: RemoteRow, now: number): string {
   if (!r.linked) return SAY().notLinked;
   if (!r.current) return SAY().old;
-  return SAY().linked(fmtRelative(r.linkedAt, now));
+  const stamp = stampOf(r.linkedAt, now);
+  return SAY().linked(stamp ? stampText(stamp) : "—");
 }
 
 /** What one remote answered, as the owner reads it. */

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, setSystemTime, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { WorkerView } from "../src/host/workers.types.ts";
@@ -92,7 +92,9 @@ describe("This chat, one line in the head", () => {
     const known = { usedPct: 10, costUsd: 13.76, at };
     expect(withKnown({ usedPct: null, costUsd: 0 }, known)).toEqual({ usedPct: 10, costUsd: 13.76, at });
     expect(withKnown({ usedPct: 20, costUsd: 14 }, known)).toEqual({ usedPct: 20, costUsd: 14 });
-    expect(text(renderToStaticMarkup(createElement(SessionBody, { session: { usedPct: 10, costUsd: 13.76, at } })))).toContain("as of 14:02, when this chat last ran");
+    setSystemTime(new Date(at + 5 * 60_000));
+    expect(text(renderToStaticMarkup(createElement(SessionBody, { session: { usedPct: 10, costUsd: 13.76, at } })))).toContain("as of 14:02 · 5m ago, when this chat last ran");
+    setSystemTime();
   });
   test("the numbers are remembered by chat, the oldest dropped; junk or blocked storage means none", () => {
     const g = globalThis as unknown as { localStorage?: unknown };

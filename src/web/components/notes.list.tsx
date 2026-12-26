@@ -16,7 +16,7 @@ import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { cn } from "@/lib/cn.ts";
 import { SELECTED_FILL } from "@/lib/selected.style.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
-import { fmtInt } from "@/lib/format.ts";
+import { fmtInt, fmtTime } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { keysHint, KEYS_HINT_CLASS, useListKeys, type ListKeys } from "@/lib/list.keys.ts";
@@ -139,7 +139,7 @@ function Row({ n, q, selected, time, nameOf, project, onOpen, actions, rowProps 
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-ui font-medium text-foreground" title={title}>{title}</span>
             {n.pinned && <Pin role="img" aria-label={SAY().pinned}className="size-3 shrink-0 self-center fill-current text-muted-foreground" />}
-            <time dateTime={n.updated} title={`${timesTitle(n)}${editedByOther(n) ? `\n${SAY().editedBy(personIn(n.updatedBy, nameOf))}` : ""}`} className="shrink-0 text-meta text-muted-foreground tabular-nums">{time}</time>
+            <time dateTime={n.updated} title={`${timesTitle(n)}${editedByOther(n) ? `\n${SAY().editedBy(personIn(n.updatedBy, nameOf))}` : ""}`} aria-label={`${fmtTime(n.updated)} · ${time}`} className="shrink-0 text-meta text-muted-foreground tabular-nums">{time}</time>
           </span>
           {heard ? <Said text={heard.text} q={q} /> : preview && <span className="line-clamp-2 text-meta break-words text-muted-foreground">{preview}</span>}
           {details && (
