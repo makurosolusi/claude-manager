@@ -1,11 +1,11 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CleanPreview, StorageGroup, StorageItem, StorageSummary } from "../src/attachments/storage.types.ts";
+import type { CleanPreview, StorageGroup, StorageSummary } from "../src/attachments/storage.types.ts";
 import { PreviewBody, previewText } from "../src/web/components/storage.clean.dialog.tsx";
-import { GroupRow, ItemRow } from "../src/web/components/storage.lists.tsx";
-import { deletedTotals, emptyTrashText, StoragePanel, summaryLines } from "../src/web/components/storage.panel.tsx";
+import { GroupRow } from "../src/web/components/storage.lists.tsx";
 import { loadSession } from "../src/web/lib/api.write.ts";
 import { cleanPreview, cleanResultText, runClean, storageGroups, storageItems } from "../src/web/lib/storage.client.ts";
+import { deletedTotals } from "../src/web/lib/storage.totals.ts";
 
 // test-only fixtures
 const MB = 1024 * 1024;
@@ -16,9 +16,6 @@ const summary = (over: Partial<StorageSummary> = {}): StorageSummary => ({
 });
 const ROOT = "/work/app";
 const SID = "4b0cf840-1111-4222-8333-44445555aaaa";
-const big: StorageItem = { sha: "c".repeat(64), bytes: 6 * MB, mime: "image/png", name: "shot.png", at: NOW, refCount: 2, ref: { managerId: SID, uuid: "msg-1", kind: "user", root: ROOT, title: "Fix login" } };
-const panel = (readOnly: boolean, s = summary()) =>
-  renderToStaticMarkup(<StoragePanel summary={s} readOnly={readOnly} busy={false} now={NOW} tick={0} onEmptyTrash={() => {}} onCleanOlder={() => {}} />);
 
 const real = globalThis.fetch;
 afterEach(() => { globalThis.fetch = real; });
@@ -32,50 +29,9 @@ function fakeServer(answer: unknown) {
   return sent;
 }
 
-describe("Machine › Chat images", () => {
-  test("the totals read as plain lines", () => {
-    expect(summaryLines(summary())).toEqual([
-      "In chats: 120 images, 340.0 MB.",
-      "Deleted images: 4 images, 12.0 MB, kept 30 days.",
-      "No chat shows: 3 images, 2.0 MB, removed after 7 days.",
-      "Previews: 2.0 MB.",
-      "On disk: 356.0 MB.",
-    ]);
-    expect(summaryLines(summary({ orphans: { files: 0, bytes: 0 }, unreferenced: { files: 0, bytes: 0 } }))).not.toContain(expect.stringContaining("No chat shows"));
-    const held = summaryLines(summary({ heldByTrashedChats: { files: 3, bytes: 9 * MB } }));
-    expect(held[1]).toBe("Deleted images: 1 image, 3.0 MB, kept 30 days.");
-    expect(held[2]).toBe("3 images (9.0 MB) held by deleted chats; freed when those chats are purged.");
-  });
-  test("one meaning of Trash: the chat images panel says Deleted images, never Trash", () => {
-    const html = panel(false, summary({ heldByTrashedChats: { files: 1, bytes: MB } }));
-    expect(html).not.toMatch(/trash/i);
-    expect(html).toContain("Deleted images: 3 images");
-  });
-  test("the owner gets Empty deleted images and Delete older than…; a read-only dashboard gets neither", () => {
-    const owner = panel(false);
-    expect(owner).toContain(">Empty deleted images</button>");
-    expect(owner).toContain("Delete older than…");
-    const ro = panel(true);
-    expect(ro).not.toContain("Empty deleted images");
-    expect(ro).not.toContain("Delete older than");
-    expect(ro).toContain("Biggest images");
-    expect(panel(false, summary({ trash: { files: 0, bytes: 0, batches: 0 } }))).not.toContain("Empty deleted images");
-    // Only deleted chats hold images: the action would remove nothing, so it is not offered.
-    expect(panel(false, summary({ heldByTrashedChats: { files: 4, bytes: 12 * MB } }))).not.toContain("Empty deleted images");
-  });
-  test("Empty deleted images confirms with the size of the images you deleted, and says deleted chats keep theirs", () => {
-    expect(emptyTrashText(deletedTotals(summary({ heldByTrashedChats: { files: 1, bytes: 2 * MB } })).bytes)).toBe(
-      "Permanently delete the 10.0 MB of images you deleted? This can't be undone. Deleted chats keep their images until those chats are purged.");
-  });
-  test("a big image links to its chat at the message, and has no Delete; a chat that is not open is reopened", () => {
-    const html = renderToStaticMarkup(<ul><ItemRow it={big} /></ul>);
-    const href = `#/workspace?root=${encodeURIComponent(ROOT)}&amp;chat=${SID}&amp;locate=user%3Amsg-1&amp;reopen=1`;
-    expect(html).toContain(`href="${href}"`);
-    expect(html).toContain(">Locate</a>");
-    expect(html).toContain("shot.png · 6.0 MB");
-    expect(html).toContain("Fix login · shown in 2 messages");
-    expect(html).not.toContain("Delete");
-    expect(renderToStaticMarkup(<ul><ItemRow it={{ ...big, ref: null }} /></ul>)).toContain("No chat shows it");
+describe("chat pictures", () => {
+  test("Empty deleted images counts only what you deleted: deleted chats keep theirs", () => {
+    expect(deletedTotals(summary({ heldByTrashedChats: { files: 1, bytes: 2 * MB } }))).toEqual({ files: 3, bytes: 10 * MB });
   });
   test("a chat row links to the chat with its numbers", () => {
     const g: StorageGroup = { key: SID, kind: "chat", root: ROOT, title: "Fix login", managerId: SID, files: 3, bytes: 3 * MB, lastAt: NOW - 2 * 86_400_000 };

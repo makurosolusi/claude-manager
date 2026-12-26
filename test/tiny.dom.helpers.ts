@@ -37,6 +37,8 @@ class TinyElement extends TinyNode {
   scrollHeight = 0; clientHeight = 0; scrollTop = 0; scrollLeft = 0;
   constructor(name: string, readonly namespaceURI: string) { super(1, name.toUpperCase()); }
   get tagName(): string { return this.nodeName; }
+  /** React reads these when it draws a `<select>`. */
+  get options(): TinyNode[] { return this.childNodes; }
   setAttribute(k: string, v: unknown): void { this.attributes.set(k, String(v)); }
   removeAttribute(k: string): void { this.attributes.delete(k); }
   getAttribute(k: string): string | null { return this.attributes.get(k) ?? null; }
@@ -44,6 +46,7 @@ class TinyElement extends TinyNode {
   querySelector(): null { return null; }
   querySelectorAll(): [] { return []; }
   scrollTo(): void {}
+  focus(): void {}
   getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
 }
 

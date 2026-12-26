@@ -1,68 +1,44 @@
-import { useEffect, useRef, useState, type RefObject } from "react";
-import type { Board } from "../../board/board.types.ts";
-import { DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
-import { nowCard, type RunData } from "@/components/workspace.dock.now.tsx";
-import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { UndoToast } from "@/components/workspace.toast.tsx";
+import { countText, DockCard, dockCardDomId, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { useCards, type DockData } from "@/components/workspace.dock.data.tsx";
+import { DockTile } from "@/components/workspace.dock.tile.tsx";
+import { CardControls, CardMenu, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
+import { mineCard } from "@/components/workspace.dock.mine.tsx";
+import { Headline } from "@/components/workspace.dock.headline.tsx";
 import { SessionLine } from "@/components/workspace.dock.session.tsx";
-import { VideoBody } from "@/components/video.widget.tsx";
-import { SITES } from "@/lib/break.site.ts";
 import { findVideo, useVideo, videoSeen } from "@/lib/video.widget.ts";
-import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
-import { useBrowserCard } from "@/components/workspace.dock.browser.tsx";
-import { useComingCard } from "@/components/workspace.dock.coming.tsx";
-import { useImagesCard, type ImagesData } from "@/components/workspace.dock.images.tsx";
-import { useRequestsCard } from "@/components/workspace.dock.requests.tsx";
 import { FIND_WORDS, useCardSearch } from "@/components/search.results.tsx";
-import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
-import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
-import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
-import { useSinceCard } from "@/components/workspace.dock.since.tsx";
 import { TokenSaverLine } from "@/components/workspace.dock.saver.tsx";
 import { SuggestionLine } from "@/components/workspace.dock.suggestion.tsx";
-import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
-import { useNeedsCard } from "@/components/needs.list.tsx";
 import { DockResizeHandle, useDockWidth } from "@/components/dock.resize.tsx";
-import { ExpandedOverlay } from "@/components/dock.expand.tsx";
+import { ExpandedOverlay, expandButtonId } from "@/components/dock.expand.tsx";
 import { ExpandedBody } from "@/components/dock.expanded.body.tsx";
 import { ViewToggle } from "@/components/files.toolbar.tsx";
-import type { TeamProps } from "@/components/workspace.team.tsx";
-import { useFilesPrefs } from "@/lib/files.view.ts";
 import { OverviewHeader } from "@/components/workspace.dock.customize.tsx";
+import { cn } from "@/lib/cn.ts";
+import { DOCK_PAIR } from "@/lib/workspace.dock.order.ts";
 import { clockAt } from "@/lib/workspace.dock.read.ts";
 import { useDockOrder } from "@/lib/workspace.dock.reorder.ts";
-import { placeOf, serverGone, widgetState } from "@/lib/workspace.dock.rule.ts";
+import { placeOf, serverGone, spans, weightOf, widgetState } from "@/lib/workspace.dock.rule.ts";
 import { useSettled } from "@/lib/workspace.dock.settle.ts";
 import { useUnusedWidget } from "@/lib/workspace.dock.usage.ts";
-import { CHAT_MIN_PX, DOCK_ID, dockTitles, readCollapsed, writeCollapsed, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
+import { verdict } from "@/lib/workspace.dock.verdict.ts";
+import { CHAT_MIN_PX, DOCK_ID, dockTitles, readCollapsed, readOpenTiles, writeCollapsed, writeOpenTiles, type DockCardId, type DockItemId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
-import { useNowHints } from "@/lib/workspace.now.hints.ts";
-import type { SessionData } from "@/lib/workspace.session.numbers.ts";
+
+export type { DockData };
 
 const SAY = words(
   {
-    quiet: "All quiet here.", overview: "Overview", loading: "Loading…", nothing: "Nothing now", unknown: "Not known", allHidden: "All widgets are hidden. Use Customize widgets to show them again.",
+    overview: "Overview", mine: "My work", nothing: "Nothing now", unknown: "Couldn't check", hidden: (title: string) => `${title} hidden`, allHidden: "All widgets are hidden. Use Customize widgets to show them again.",
     gone: (at: string | null) => `claude-manager does not answer. ${at ? `This is as of ${at}.` : "Nothing could be read yet."} Trying again…`,
   },
   {
-    quiet: "Semua tenang.", overview: "Overview", loading: "Memuat…", nothing: "Belum ada", unknown: "Belum diketahui", allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
+    overview: "Overview", mine: "Pekerjaan saya", nothing: "Belum ada", unknown: "Tidak bisa memeriksa", hidden: (title) => `${title} disembunyikan`, allHidden: "Semua widget disembunyikan. Buka Atur widget untuk menampilkannya lagi.",
     gone: (at) => `claude-manager tidak merespons. ${at ? `Ini data per ${at}.` : "Belum ada data yang bisa dibaca."} Mencoba lagi…`,
   },
 );
-
-/** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
-export interface DockData {
-  team?: TeamProps;
-  run: RunData;
-  session: SessionData;
-  board: Board | null;
-  onOpenBoard: () => void;
-  /** Runs before a link in the Needs you card leads into a chat: the drawer steps aside. */
-  onLeave?: () => void;
-  files?: ImagesData;
-  /** The project folder of this chat: whose notes count as written "here", and whose requests show. */ root?: string;
-  hidePaths?: boolean;
-  /** Opens the message box after Your requests pointed at one. */ onAsk?: () => void;
-}
 
 /** Moves the focus to what runs: the Working now card, opened; with nothing running to the column's first control, at its top. */
 export function focusWorkingCard(): void {
@@ -77,35 +53,6 @@ export function focusWorkingCard(): void {
 /** An explicit request to focus the Working now card, and the callback once it is done. */
 interface DockFocus { focus?: boolean; onFocused?: () => void }
 
-/** Every widget as the column sees it; one that is `off` (hidden by the owner) reads nothing. */
-function useCards(data: DockData, off: (id: DockCardId) => boolean, docked: boolean) {
-  const { team, run, board, onOpenBoard, files } = data;
-  const prefs = useFilesPrefs();
-  const work = board && workSummary(board);
-  const needs = useNeedsCard({ chat: run.managerId, onLeave: data.onLeave });
-  const coming = useComingCard(!off("coming"));
-  const video = useVideo();
-  const workSearch = useCardSearch(FIND_WORDS().tasks);
-  const requestsSearch = useCardSearch(FIND_WORDS().requests);
-  const cards: Record<DockCardId, CardView> = {
-    video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
-    // What is only in progress is Working now's news; Work says it when nobody is seen working on it.
-    work: { facts: { content: !!work && work.waiting + (run.live ? 0 : work.doing.length) > 0 }, count: workCount(board), meta: workMeta(board, workCount(board)), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board}onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
-    requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch),
-    needs,
-    since: useSinceCard(!off("since"), run.readOnly === true),
-    now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, useElsewhere(!off("now"), run.managerId)),
-    coming,
-    people: usePeopleCard(!off("people")),
-    browser: useBrowserCard(!off("browser"), run.managerId),
-    files: useImagesCard(!off("files"), files, prefs, !docked),
-    notes: useNotesCard(!off("notes"), { chat: run.managerId, root: data.root }),
-    telegram: useTelegramCard(!off("telegram")),
-    learning: useLearningCard(!off("learning")),
-  };
-  return { cards, prefs, calm: needs.calm };
-}
-
 /** The one message when nobody answers: how old everything below is. The page tries again by itself. */
 export const ServerGone = ({ since }: { since: number | null }) => (
   <p role="status" className="rounded-lg border border-tone-warning-border px-3 py-2 text-xs text-tone-warning-fg">
@@ -114,15 +61,18 @@ export const ServerGone = ({ since }: { since: number | null }) => (
 );
 
 /**
- * The Overview: its title row with this chat's numbers and Customize widgets, then every card he did not hide; one with nothing to
- * say is a closed line. New cards join when he looks away. Cards collapse one by one (remembered) and expand into
- * a large layer (docked only: the drawer is modal already). `focus` (an explicit request) moves the focus to Working now once.
+ * The Overview: its title row with this chat's numbers and Customize widgets, the headline, then every card he did not hide: one with
+ * news is a full-width block, every other one a tile with one live fact. New blocks join when he looks away. Blocks collapse and tiles
+ * open one by one (remembered); both expand into a large layer (docked only: the drawer is modal already). `focus` (an explicit
+ * request) moves the focus to Working now once.
  */
 function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean; box: RefObject<HTMLElement | null> }) {
   const [collapsed, setCollapsed] = useState(readCollapsed);
-  /** Closed lines the owner opened, for this visit. */
-  const [peeked, setPeeked] = useState<readonly DockCardId[]>([]);
+  const [opened, setOpened] = useState(readOpenTiles);
   const [expanded, setExpanded] = useState<DockCardId | null>(null);
+  // The card just hidden from its menu, while Undo is offered.
+  const [hid, setHid] = useState<{ text: string; ids: DockCardId[]; kept: DockCardId[] } | null>(null);
+  const closeHid = useCallback(() => setHid(null), []);
   // One frame later: in the drawer the dialog opens after its children mount, and a closed dialog cannot take focus.
   useEffect(() => {
     if (!focus) return;
@@ -145,56 +95,117 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
   }, [video.asked, hidden, collapsed, show]);
   const available = order.filter((id) => (id !== "files" || !!data.files) && (id !== "video" || !!video.site));
   const visible = available.filter((id) => !hidden.includes(id));
-  const { cards, prefs, calm } = useCards(data, (id) => !visible.includes(id), docked);
+  const { cards, prefs, brief, due, reminders, stuck, working, waiting: waits } = useCards(data, (id) => !visible.includes(id), docked, !opened.includes("browser"));
   // The expanded layer's own search, apart from the card's behind it.
   const bigSearch = useCardSearch(expanded === "work" ? FIND_WORDS().tasks : FIND_WORDS().requests);
   const bigSearched = expanded === "requests" ? !!data.root : expanded === "work" && !!data.board?.steps.length;
-  const place = (id: DockCardId) => placeOf(cards[id].facts, id !== "needs" || kept.includes(id));
-  const facts = visible.map((id) => cards[id].facts);
-  const loading = facts.some((f) => f.loading);
-  const gone = serverGone(facts);
-  // Quiet: no card has news, also none he hid that knows without asking (something waits on him, somebody works, a task waits).
-  const quiet = !loading && !gone && visible.length > 0 && !available.some((id) => place(id) === "card" && !cards[id].facts.still && (visible.includes(id) || id === "needs" || id === "now" || id === "work"));
-  const wanted = visible.filter((id) => place(id) !== "none");
-  const { shown: settled, waiting, join } = useSettled(box, wanted, [...kept, "video"], !loading);
-  const shown = visible.filter((id) => settled.includes(id));
-  const unused = useUnusedWidget(box, shown, [...kept, "video"]);
-  // The needs card gone at zero: its one line says whether that is known. The server being gone is said once for the column.
-  const said = visible.includes("needs") && !shown.includes("needs") && !gone && calm;
   const t = SAY();
   const titles = dockTitles();
-  const toggle = (id: DockCardId, open: boolean) => {
-    if (place(id) !== "card") return setPeeked((p) => (open ? [...p, id] : p.filter((x) => x !== id)));
-    setCollapsed((c) => {
-      const list = open ? c.filter((x) => x !== id) : [...c, id];
-      writeCollapsed(list);
-      return list;
-    });
+  // Tasks and My requests are one card, "My work", under the id that comes first.
+  const [lead, partner] = visible.filter((id) => DOCK_PAIR.includes(id));
+  const parts = (id: DockCardId): DockCardId[] => (id === lead && partner ? [id, partner] : [id]);
+  const list = visible.filter((id) => id !== partner);
+  const views = new Map<DockCardId, CardView>(list.map((id) => [id, DOCK_PAIR.includes(id)
+    ? mineCard(visible.includes("work") ? cards.work : undefined, visible.includes("requests") ? { ...cards.requests, journeys: data.board?.journeys } : undefined)
+    : cards[id]]));
+  const view = (id: DockCardId) => views.get(id)!;
+  const titleOf = (id: DockCardId) => (id === lead && partner ? t.mine : titles[id]);
+  const place = (id: DockCardId) => placeOf(view(id).facts, id !== "needs" || kept.includes(id));
+  const gone = serverGone(visible.map((id) => cards[id].facts));
+  const wanted = list.filter((id) => place(id) !== "none");
+  const blocks = wanted.filter((id) => weightOf(id, view(id).facts) === "block");
+  const keep = [...kept, "video" as const, ...(partner && kept.includes(partner) ? [lead!] : [])];
+  const { shown: settled, waiting, join } = useSettled(box, blocks, keep, !visible.some((id) => cards[id].facts.loading));
+  const shown = list.filter((id) => settled.includes(id));
+  const tiles = wanted.filter((id) => !shown.includes(id));
+  const drawn = [...shown, ...tiles];
+  const unused = useUnusedWidget(box, drawn, [...kept, "video"]);
+  // A block is closed when each of its parts with something to say was closed.
+  const isOpen = (id: DockCardId) => {
+    if (!shown.includes(id)) return parts(id).some((p) => opened.includes(p));
+    const speaking = parts(id).filter((p) => cards[p].facts.content);
+    return !(speaking.length ? speaking : parts(id)).every((p) => collapsed.includes(p));
   };
-  const closed = (id: DockCardId) => (place(id) === "card" ? collapsed.includes(id) : !peeked.includes(id));
-  /** An empty card's line: never "nothing" while that is not known. */
-  const meta = (id: DockCardId) => { const f = cards[id].facts; return place(id) === "card" ? cards[id].meta : f.loading ? t.loading : f.fail ? t.unknown : cards[id].meta || t.nothing; };
-  const states = Object.fromEntries(visible.map((id) => [id, widgetState(shown.includes(id) && place(id) === "card", waiting.includes(id), cards[id].facts.loading)]));
+  const toggle = (id: DockCardId, open: boolean) => {
+    const ids = parts(id);
+    const without = (c: readonly DockCardId[]) => c.filter((x) => !ids.includes(x));
+    if (shown.includes(id)) setCollapsed((c) => { const next = open ? without(c) : [...without(c), ...ids]; writeCollapsed(next); return next; });
+    else setOpened((o) => { const next = open ? [...without(o), ...ids] : without(o); writeOpenTiles(next); return next; });
+  };
+  const full = spans(tiles.map((id) => ({ id, wide: isOpen(id) })));
+  /** A tile's one live fact: never "nothing" while that is not known. */
+  const fact = (id: DockCardId): string | undefined => {
+    const { facts, meta, count } = view(id);
+    if (facts.loading) return undefined;
+    if (facts.fail && (!facts.fail.offline || !facts.content)) return t.unknown;
+    return meta || (count && count.n > 0 ? `${countText(count)} ${count.n === 1 ? count.one : count.many}` : t.nothing);
+  };
+  const menu = (id: DockCardId) => (
+    <CardMenu id={id} title={titleOf(id)} action={view(id).action}
+      reorder={reorderFor(id, shown.includes(id) ? shown : tiles)}
+      expand={docked && id !== "needs" && id !== "since" && id !== "video" ? parts(id).map((p) => ({ title: titles[p], open: () => setExpanded(p) })) : undefined}
+      onHide={id === "needs" ? undefined : () => hide(parts(id), titleOf(id))} />
+  );
+  const hide = (ids: DockCardId[], title: string) => {
+    setHid({ text: t.hidden(title), ids, kept: ids.filter((x) => kept.includes(x)) });
+    show(ids, false);
+  };
+  const closeExpanded = () => {
+    // The pair's second card has no button of its own: the focus goes back to the one of the card they share.
+    if (expanded === partner && lead) requestAnimationFrame(() => document.getElementById(expandButtonId(lead))?.focus());
+    setExpanded(null);
+    bigSearch.close();
+  };
+  const states = Object.fromEntries(visible.map((id) => {
+    const on = id === partner ? lead! : id;
+    return [id, widgetState(drawn.includes(on) && placeOf(cards[id].facts, id !== "needs" || kept.includes(id)) === "card", waiting.includes(on), cards[id].facts.loading)];
+  }));
+  // Nothing to speak of at all: no card has something to show, nothing was spent, no step on the board.
+  const empty = !available.some((id) => cards[id].facts.content && !cards[id].facts.still) && !((data.session.costUsd ?? 0) > 0) && !data.board?.steps.length && !brief.foot;
+  const headline = gone ? <ServerGone since={gone.since} /> : (
+    <Headline onLeave={data.onLeave} {...verdict({ waits: Math.max(brief.count, waits), working, due, stuck, reminders, allClear: brief.allClear, loading: brief.loading, empty, readOnly: data.run.readOnly === true, note: brief.note })} />
+  );
+  const line = !hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />;
+  // Docked, the headline sits under the title row. In the drawer it comes first and the title row's button goes below the tiles.
+  const header = (
+    <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} states={states} titled={docked}
+      line={docked && line} news={waiting.length} onNews={join}
+      onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed}>
+      {docked && headline}
+    </OverviewHeader>
+  );
   return (
     <>
-      <OverviewHeader widgets={["session" as DockItemId, ...available]} hidden={hidden} states={states} titled={docked}
-        line={!hidden.includes("session") && <SessionLine chat={data.run.managerId} session={data.session} />}
-        news={waiting.length} onNews={join}
-        onShow={(id, on) => show(id, on)} onMove={(id, delta) => step(id, delta, available)} onReset={reset} changed={changed} />
+      {docked ? header : <div className="flex flex-col gap-1">{headline}{line}</div>}
       <p role="status" className="sr-only">{moved}</p>
       {!gone && <TokenSaverLine root={data.root} />}
       {!gone && <SuggestionLine unused={unused} onWidget={(id, on) => show(id, on, false)} />}
-      {gone && <ServerGone since={gone.since} />}
-      {said}
-      {quiet && !said && <p role="status" className="px-1 text-sm text-muted-foreground">{t.quiet}</p>}
-      {shown.map((id) => (
-        <DockCard key={id} id={id} title={titles[id]} count={cards[id].count} meta={meta(id)} head={cards[id].head} action={cards[id].action} tool={cards[id].tool} collapsed={closed(id)} onToggle={toggle}
-          onExpand={docked && id !== "needs" && id !== "since" && id !== "video" ? () => setExpanded(id) : undefined} reorder={reorderFor(id, shown)}>{cards[id].body}</DockCard>
-      ))}
-      {visible.map((id) => cards[id].toast && <div key={id}>{cards[id].toast}</div>)}
+      {/* The Needs you card gone at zero leaves what it still has to offer. */}
+      {!gone && visible.includes("needs") && !drawn.includes("needs") && brief.foot}
+      <div className="@container">
+        <div className="grid grid-cols-1 gap-2 @min-[19rem]:grid-cols-2">
+          {shown.map((id) => (
+            <DockCard key={id} id={id} title={titleOf(id)} count={view(id).count} meta={view(id).meta} head={view(id).head} tool={view(id).tool} menu={menu(id)} anchor={parts(id)[1]}
+              collapsed={!isOpen(id)} onToggle={toggle} reorder={reorderFor(id, shown)}>{view(id).body}</DockCard>
+          ))}
+          {tiles.map((id) => {
+            const open = isOpen(id);
+            const tool = open ? view(id).tool : undefined;
+            return (
+              <DockTile key={id} id={id} title={titleOf(id)} head={view(id).head} fact={fact(id)} warn={view(id).warn ?? view(id).count?.warn} open={open} wide={full.has(id)} onToggle={toggle} anchor={parts(id)[1]}
+                controls={<CardControls><span className={cn("flex items-center gap-1", !open && ON_HOVER)}>{tool}{menu(id)}</span></CardControls>}>
+                {view(id).body}
+              </DockTile>
+            );
+          })}
+        </div>
+      </div>
+      {list.map((id) => view(id).toast && <div key={id}>{view(id).toast}</div>)}
+      {hid && <UndoToast toast={hid} onUndo={() => { show(hid.ids, true, hid.kept); setHid(null); }} onClose={closeHid} />}
       {visible.length === 0 && <p className="text-xs text-muted-foreground">{t.allHidden}</p>}
+      {!docked && header}
       {expanded && (
-        <ExpandedOverlay id={expanded} title={titles[expanded]} onClose={() => { setExpanded(null); bigSearch.close(); }} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : bigSearched ? bigSearch.button : undefined}>
+        <ExpandedOverlay id={expanded} title={titles[expanded]} onClose={closeExpanded} actions={expanded === "files" ? <ViewToggle view={prefs.view} onChange={prefs.setView} /> : bigSearched ? bigSearch.button : undefined}>
           <ExpandedBody id={expanded} data={data} files={prefs} search={bigSearch} />
         </ExpandedOverlay>
       )}
@@ -203,8 +214,8 @@ function DockCards({ docked, box, focus, onFocused, ...data }: DockData & DockFo
 }
 
 /**
- * The chat's dock: a vertical list of cards for what crowded the top bar and the bottom strip. `docked` makes it the `aside` in the
- * gutter beside the chat (280 px, or the width the owner dragged its left edge to); otherwise it is the plain body of the drawer.
+ * The chat's dock: a column of cards for what crowded the top bar and the bottom strip. `docked` makes it the `aside` in the gutter
+ * beside the chat (340 px, or the width the owner dragged its left edge to); otherwise it is the plain body of the drawer.
  * Both carry the id the status line and the Overview button control.
  */
 export function ChatDock({ docked, focus, onFocused, ...data }: DockData & DockFocus & { docked: boolean }) {

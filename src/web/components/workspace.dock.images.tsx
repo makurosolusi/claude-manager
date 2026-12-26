@@ -40,6 +40,15 @@ export function imagesCount(page: ImagesPage | null, managerId: string | undefin
   return cardCount((own?.n ?? 0) + files, files ? t.result : t.picture, files ? t.results : t.pictures, { more: own?.more });
 }
 
+/** The card's one line: the newest file it made, else how many pictures. `made` is newest first. */
+export function imagesMeta(page: ImagesPage | null, managerId: string | undefined, made: readonly MadeFile[] = []): string {
+  if (made[0]) return made[0].name;
+  const t = SAY();
+  const own = page && page.managerId === managerId ? page : null;
+  if (!own?.n) return t.none;
+  return own.more ? `${own.n}+ ${t.pictures}` : `${own.n} ${own.n === 1 ? t.picture : t.pictures}`;
+}
+
 /** The files a chat made; a click opens one beside the chat. A name is his or a model's text. */
 export function MadeFiles({ files, onOpen }: { files: readonly MadeFile[]; onOpen?: (path: string) => void }) {
   const layer = useExpandedLayer();
@@ -87,10 +96,11 @@ export function useImagesCard(on: boolean, files: ImagesData | undefined, prefs:
   const some = pictures || made > 0;
   const t = SAY();
   const note = <StaleNote what={t.stale} facts={read} onRetry={() => void read.reload()} />;
+  const count = read.fail ? undefined : imagesCount(read.data, files?.managerId, made);
   return {
     facts: { content: some, loading: on && !!files && read.data === null && !read.fail, fail: read.fail, okAt: read.okAt },
-    count: read.fail ? undefined : imagesCount(read.data, files?.managerId, made),
-    meta: some ? undefined : t.none,
+    count,
+    meta: imagesMeta(read.data, files?.managerId, files?.made),
     body: files && some
       ? <>{!pictures && note}<Results files={files} prefs={prefs} inDrawer={inDrawer} pictures={pictures} /></>
       : <>{note}<p className="text-xs text-muted-foreground">{t.hint}</p></>,

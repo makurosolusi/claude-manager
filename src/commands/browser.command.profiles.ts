@@ -1,7 +1,9 @@
 import { CliError } from "../cli.error.ts";
 import { runDetection } from "../browser/browser.detect.ts";
 import { ensureAgentBrowser } from "../browser/browser.install.ts";
-import { listProfiles, noteProfile, removeProfile } from "../browser/browser.profiles.ts";
+import { listProfiles, noteProfile } from "../browser/browser.profiles.ts";
+import { trashProfiles } from "../browser/browser.profiles.trash.ts";
+import { TRASH_RETENTION_DAYS } from "../machine/trash.store.ts";
 import { ownerOnly } from "./browser.command.guard.ts";
 import type { BrowserIo } from "./browser.command.io.ts";
 
@@ -21,8 +23,9 @@ export async function runProfiles(args: string[], io: BrowserIo): Promise<number
   }
   if (sub === "rm") {
     ownerOnly(io.caller, "browser profiles rm", "profiles-rm");
-    await removeProfile(name);
-    io.out(`Removed profile ${name} and its saved logins.`);
+    const [skip] = (await trashProfiles([name], { own: true })).skipped;
+    if (skip) throw new CliError(`profiles rm ${name}: ${skip.reason}.`);
+    io.out(`Moved profile ${name} and its saved logins to the Trash. To get it back within ${TRASH_RETENTION_DAYS} days: \`claude-manager dashboard\`, then Machine > Trash > Restore.`);
     return 0;
   }
   throw new CliError(`profiles: unknown subcommand "${sub}". Use list, note <name> <text> or rm <name>.`);

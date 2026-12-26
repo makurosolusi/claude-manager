@@ -7,8 +7,8 @@ import { words } from "../../lang/lang.ts";
 export const CHAT_COLUMN = "mx-auto w-full max-w-[760px] px-4";
 /** On the chat's scroll content: the words of an answer (`Prose`, found by its line height) stop at about 75 letters; code, tables and cards keep the column. */
 export const READING_LINES = String.raw`[&_div.leading-\[1\.7\]>:is(p,ul,ol,blockquote,h1,h2,h3,h4,h5,h6)]:max-w-[34rem]`;
-/** Width of the gutter dock, in px (the class `w-70` in workspace.dock.tsx). */
-export const DOCK_PX = 280;
+/** Width of the gutter dock until he drags it, in px: room for two columns of tiles. */
+export const DOCK_PX = 340;
 /** Narrowest the chat may get beside a docked dock, in px; the dock shrinks (down to its 240 px minimum) before the chat goes below this. */
 export const CHAT_MIN_PX = 500;
 /**
@@ -20,6 +20,14 @@ export const DOCK_MIN_AREA = CHAT_MIN_PX + 240;
 export const DOCK_KEY = "cm-workspace-work-dock";
 /** localStorage key of the collapsed dock cards (comma list of card ids). */
 export const DOCK_CARDS_KEY = "cm-workspace-dock-cards";
+/** localStorage key of the tiles he opened (comma list of card ids); tiles start closed. */
+export const DOCK_OPEN_KEY = "cm-workspace-dock-open";
+export function readOpenTiles(): DockCardId[] {
+  try { return (localStorage.getItem(DOCK_OPEN_KEY) ?? "").split(",").filter((id): id is DockCardId => (DOCK_CARD_IDS as readonly string[]).includes(id)); } catch { return []; } // storage blocked: all closed
+}
+export function writeOpenTiles(ids: readonly DockCardId[]): void {
+  try { localStorage.setItem(DOCK_OPEN_KEY, ids.join(",")); } catch { /* storage blocked: not remembered */ }
+}
 /** DOM id of the dock (the status line's `aria-controls`). */
 export const DOCK_ID = "chat-dock";
 /** DOM id of the Work board opened from the chat. */

@@ -8,7 +8,7 @@ import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeDrawer, ContactRows } from "@/components/workspace.dock.contacts.tsx";
-import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { ReachList } from "@/components/workspace.dock.reach.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
@@ -70,11 +70,11 @@ export const peopleCount = (talks: readonly Conversation[], contacts: readonly P
   cardCount(talks.length + asking(contacts), SAY().count, SAY().count, { warn: talks.some(needsYou) || asking(contacts) > 0 });
 
 /** The closed card: "2 wait for you · 3 unread", else who is online. */
-export function peopleMeta(talks: readonly Conversation[], contacts: readonly PeerContact[], count?: CardCount): string {
+export function peopleMeta(talks: readonly Conversation[], contacts: readonly PeerContact[]): string {
   const waiting = talks.filter(needsYou).length + asking(contacts);
   const unread = talks.reduce((n, c) => n + c.unread, 0);
   const t = SAY();
-  const news = [waiting ? countedWords(waiting, t.waits(waiting), count) : "", unread ? countedWords(unread, t.unread, count) : ""].filter(Boolean).join(" · ");
+  const news = [waiting ? `${waiting} ${t.waits(waiting)}` : "", unread ? `${unread} ${t.unread}` : ""].filter(Boolean).join(" · ");
   return news || friendsOnline(contacts) || t.nothing;
 }
 
@@ -180,7 +180,7 @@ export function usePeopleCard(on: boolean): CardView {
   const count = !s.read.data || s.read.fail ? undefined : peopleCount(open, s.contacts);
   return {
     facts: peopleFacts({ peers: s.read.data?.peers ?? null, talks: open, contacts: s.contacts, loading: on && !s.read.data && !s.read.fail, fail: s.read.fail, okAt: s.read.okAt }),
-    count, meta: peopleMeta(open, s.contacts, count), body: <PeopleBody s={s} />,
+    count, meta: peopleMeta(open, s.contacts), body: <PeopleBody s={s} />,
   };
 }
 

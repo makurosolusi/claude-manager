@@ -1,5 +1,6 @@
 import { loadConfig } from "../config/config.store.ts";
 import { APPS_SAMPLE_MS, sampleFront } from "../machine/apps.activity.ts";
+import { sampleLoad } from "../machine/load.history.ts";
 import { scanApps } from "../machine/apps.scan.ts";
 import { holdAlertTick } from "./apps.alert.ts";
 import { lessonsTick } from "../lessons/lessons.learn.ts";
@@ -133,7 +134,8 @@ export function hostTimers({ reg, log, notifyCommand, conn, budget, wake, drive,
       log, notify: (text) => void runNotify(notifyCommand, { kind: "market", managerId: "market", title: text }).then((r) => !r.ok && log(`notify market: ${r.error}`)),
     })), MARKET_REFRESH_INTERVAL_MS),
     setInterval(() => (markTick("apps"), void sampleFront(Date.now()).catch((err: unknown) => logOnce(log, `front-app sample failed: ${msg(err)}`)),
-      void holdAlertTick({ ownerAlert, telegramClose, scan: scanApps, log }).catch((err: unknown) => log(`memory hold alert tick failed: ${msg(err)}`))), APPS_SAMPLE_MS), // both do nothing off macOS
+      void holdAlertTick({ ownerAlert, telegramClose, scan: scanApps, log }).catch((err: unknown) => log(`memory hold alert tick failed: ${msg(err)}`)), // these two do nothing off macOS
+      void sampleLoad(Date.now()).catch((err: unknown) => logOnce(log, `load sample failed: ${msg(err)}`))), APPS_SAMPLE_MS),
     setInterval(() => {
       markTick("vault.copy");
       reg.list().filter((m) => m.pid !== null).forEach((m) => vaultCopy(m.id));

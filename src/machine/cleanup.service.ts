@@ -5,7 +5,7 @@ import { CliError } from "../cli.error.ts";
 import type { CleanupId, CleanupPreview, CleanupResult } from "../server/machine.types.ts";
 import { inspect, isCleanupId, itemRoot, listEntries, signature, usesRetention, verdict, type Candidate, type SelectCtx } from "./cleanup.catalog.ts";
 import { protectedSessions, psClaude, retention, type ProtectDeps, type Retention } from "./cleanup.protect.ts";
-import { displayPath } from "./disk.walk.ts";
+import { displayPath, maskHome } from "./disk.walk.ts";
 import { moveToTrash, rootDir, trashDir, underLock, type RenameFn } from "./trash.store.ts";
 
 // Preview and run of one cleanup (PLAN/18 §4, §7). A preview is a server-side plan of entries; a run re-checks every
@@ -30,7 +30,7 @@ const plans = new Map<string, Plan>();
 const clock = (deps: CleanupDeps) => (deps.now ?? Date.now)();
 
 /** Fresh R, protected set and selection context; `olderThanDays` absent means R. */
-async function context(item: CleanupId, olderThanDays: number | undefined, deps: CleanupDeps): Promise<{ ctx: SelectCtx; ret: Retention }> {
+async function context(item: CleanupId | "sizes", olderThanDays: number | undefined, deps: CleanupDeps): Promise<{ ctx: SelectCtx; ret: Retention }> {
   // Without the project list R could be read too short, so a missing list is our bug, never "no projects".
   if (!deps.projects) throw new CliError(`cleanup ${item}: no project list was passed`, 1, "server");
   const projects = await deps.projects();
@@ -78,19 +78,16 @@ function prune(nowMs: number): void {
   for (const [id, p] of plans) if (p.expiresMs + PLAN_TTL_MS < nowMs) plans.delete(id);
 }
 
-/** POST /cleanup/preview: what `item` would move now, held as a plan for PLAN_TTL_MS. */
-export async function previewCleanup(item: CleanupId, olderThanDays?: number, deps: CleanupDeps = {}): Promise<CleanupPreview> {
-  if (!isCleanupId(item)) throw new CliError(`unknown cleanup item ${JSON.stringify(item)}`, 1, "invalid");
-  if (olderThanDays !== undefined && !(Number.isInteger(olderThanDays) && olderThanDays >= 1 && olderThanDays <= MAX_DAYS)) {
-    throw new CliError(`olderThanDays must be a whole number from 1 to ${MAX_DAYS}`, 1, "invalid");
-  }
-  const { ctx, ret } = await context(item, olderThanDays, deps);
+const totalBytes = (list: Candidate[]) => list.reduce((s, c) => s + c.bytes, 0);
+
+/** The one rule of what `item` would move under `ctx`: the preview and the scan's figures both come from here. */
+async function select(item: CleanupId, ctx: SelectCtx, ret: Retention, budgetMs: number) {
   const blocked = blockedFor(item, ret) ?? (await diskBlocked(item));
   const picked: Candidate[] = [];
   let protectedSkipped = 0;
   let partialReason: string | null = null;
   if (!blocked) {
-    const found = await inspectAll(item, await listEntries(item), deps.budgetMs ?? BUDGET_MS);
+    const found = await inspectAll(item, await listEntries(item), budgetMs);
     partialReason = found.partialReason;
     for (const c of found.out) {
       const v = c ? verdict(item, c, ctx) : "no";
@@ -98,12 +95,42 @@ export async function previewCleanup(item: CleanupId, olderThanDays?: number, de
       else if (v === "protected") protectedSkipped++;
     }
   }
+  return { blocked, picked, protectedSkipped, partialReason };
+}
+
+/** What a default preview of each item would move now, within one shared budget; blocked, failed or unfinished items are left out. */
+export async function reclaimFigures(items: readonly CleanupId[], deps: CleanupDeps, signal?: AbortSignal): Promise<Map<CleanupId, { bytes: number; count: number }>> {
+  const deadline = performance.now() + (deps.budgetMs ?? BUDGET_MS);
+  const out = new Map<CleanupId, { bytes: number; count: number }>();
+  const { ctx, ret } = await context("sizes", undefined, deps);
+  for (const item of items) {
+    signal?.throwIfAborted();
+    const left = deadline - performance.now();
+    if (left <= 0) break;
+    try {
+      const s = await select(item, ctx, ret, left);
+      if (!s.blocked && !s.partialReason) out.set(item, { bytes: totalBytes(s.picked), count: s.picked.length });
+    } catch (err) {
+      console.warn(`machine: cleanup ${item}: size not known: ${maskHome((err as Error).message)}`);
+    }
+  }
+  return out;
+}
+
+/** POST /cleanup/preview: what `item` would move now, held as a plan for PLAN_TTL_MS. */
+export async function previewCleanup(item: CleanupId, olderThanDays?: number, deps: CleanupDeps = {}): Promise<CleanupPreview> {
+  if (!isCleanupId(item)) throw new CliError(`unknown cleanup item ${JSON.stringify(item)}`, 1, "invalid");
+  if (olderThanDays !== undefined && !(Number.isInteger(olderThanDays) && olderThanDays >= 1 && olderThanDays <= MAX_DAYS)) {
+    throw new CliError(`olderThanDays must be a whole number from 1 to ${MAX_DAYS}`, 1, "invalid");
+  }
+  const { ctx, ret } = await context(item, olderThanDays, deps);
+  const { blocked, picked, protectedSkipped, partialReason } = await select(item, ctx, ret, deps.budgetMs ?? BUDGET_MS);
   prune(ctx.nowMs);
   const planId = randomUUID();
   const expiresMs = ctx.nowMs + PLAN_TTL_MS;
   const preview: CleanupPreview = {
     planId, item, olderThanDays: ctx.days, retentionDays: ret.blocked ? null : ret.days,
-    count: picked.length, bytes: picked.reduce((s, c) => s + c.bytes, 0), protectedSkipped,
+    count: picked.length, bytes: totalBytes(picked), protectedSkipped,
     sample: picked.slice(0, SAMPLE_MAX).map((c) => displayPath(c.abs)), blocked, expiresAt: new Date(expiresMs).toISOString(), partialReason,
   };
   plans.set(planId, { preview, rels: picked.map((c) => c.rel), sigs: new Map(picked.map((c) => [c.rel, c.sig])), expiresMs });

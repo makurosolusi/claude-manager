@@ -3,9 +3,16 @@
 /** A change's kind, shown as a chip: New, Improved, Fixed, Breaking. */
 export type NoteCategory = "new" | "improved" | "fixed" | "breaking";
 
+/** A `[words](#/page)` link into the dashboard, as written inside a sentence. */
+export const JUMP_LINK = /\[([^\]]+)\]\((#\/[^)\s]*)\)/g;
+
+/** The sentence in plain words: each jump link is replaced by its words. */
+export const unlink = (s: string): string => s.replace(JUMP_LINK, "$1");
+
 /**
- * One change. `title` is plain text; `body` keeps light markdown (`**bold**`, `` `code` ``, `[text](https://…)`).
- * `links` are jump links into the dashboard (`href` starts with `#/`); `image` is a media name for `/api/whatsnew/media/<name>`.
+ * One change. `title` is plain text plus jump links where they were written; `body` keeps light markdown
+ * (`**bold**`, `` `code` ``, `[text](https://…)`, jump links). Show either one without links with `unlink`.
+ * `links` lists the jump links into the dashboard (`href` starts with `#/`); `image` is a media name for `/api/whatsnew/media/<name>`.
  */
 export interface NoteItem { id: string; category: NoteCategory; title: string; body: string;
   highlight: boolean; links: { label: string; href: string }[]; image?: string }

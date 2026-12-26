@@ -38,6 +38,8 @@ function page() {
   const restore = installTinyDom();
   const proto = Object.getPrototypeOf(tinyBox()) as Record<string, unknown>;
   const log: string[] = [];
+  // The tiny element has methods of its own (focus): they go back afterwards, for the other test files.
+  const own = ["showModal", "close", "focus"].map((k) => [k, Object.getOwnPropertyDescriptor(proto, k)] as const);
   const name = (el: { getAttribute(k: string): string | null; nodeName: string }) => el.getAttribute("aria-label") ?? el.nodeName;
   Object.assign(proto, {
     showModal(this: never) { log.push(`modal ${name(this)}`); },
@@ -67,7 +69,10 @@ function page() {
     async end() {
       flushSync(() => root.unmount());
       await Bun.sleep(20);
-      for (const k of ["showModal", "close", "focus"]) delete proto[k];
+      for (const [k, d] of own) {
+        if (d) Object.defineProperty(proto, k, d);
+        else delete proto[k];
+      }
       restore();
     },
   };

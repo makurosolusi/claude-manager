@@ -12,7 +12,7 @@ import { SmartHead, SmartHeading } from "@/components/smart.sections.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { topicOfStep } from "@/components/topic.tag.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
-import { cardCount, countedWords, type CardCount } from "@/components/workspace.dock.cards.tsx";
+import { cardCount } from "@/components/workspace.dock.cards.tsx";
 import { TaskRow } from "@/components/workspace.dock.work.row.tsx";
 import { type DoneRow, useDoneTasks } from "@/components/workspace.dock.work.tabs.ts";
 import { ACTION_TOAST_MS } from "@/components/workspace.toast.tsx";
@@ -48,12 +48,12 @@ export function workSummary(board: Pick<Board, "steps">) {
 
 export const workCount = (board: Board | null) => cardCount(board ? workSummary(board).waiting : 0, TASK_WORDS().one, TASK_WORDS().many);
 
-/** The one line of the card while closed ("21 waiting for the team · 2 in progress"), beside `count`. */
-export function workMeta(board: Board | null, count?: CardCount): string {
+/** The one line of the card while closed ("21 waiting for the team · 2 in progress"). */
+export function workMeta(board: Board | null): string {
   if (!board) return "";
   const w = workSummary(board);
   const t = TASK_WORDS();
-  return [w.waiting && countedWords(w.waiting, t.waiting, count), w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
+  return [w.waiting && `${w.waiting} ${t.waiting}`, w.doing.length && t.inProgress(w.doing.length)].filter(Boolean).join(" · ") || (w.yours ? t.noneNow : t.queued);
 }
 
 /** Every status that is not finished. */
@@ -160,9 +160,12 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
       {find.length > 0 && (found.rows && open.rows ? <MatchLine q={q} n={matches} onClear={search?.clear} /> : !error && <p role="status" className="text-xs text-muted-foreground">{r.loading}</p>)}
       {items.length === 0 ? !find.length && <p className="text-xs text-muted-foreground">{w.yours ? t.yoursOnly : t.queued}</p> : (
         <>
-          <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
-            shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
-            more={[part("done")]} />
+          {/* With one state the bar and its chip only repeat the heading under them. */}
+          {(active || new Set(items.map(taskSection)).size > 1) && (
+            <SmartHead label={t.filter} moreLabel={t.more} active={active} onPick={setFilter}
+              shown={[{ ...part("stuck"), tone: "danger" }, { ...part("check"), tone: "success" }, { ...part("doing"), tone: "info" }, { ...part("next"), tone: "neutral" }]}
+              more={[part("done")]} />
+          )}
           <div ref={box} className="@container flex min-w-0 flex-col gap-2">
             <ul aria-label={t.list} className="flex min-w-0 flex-col">
               {visible.flatMap((item, i) => {

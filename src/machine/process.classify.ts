@@ -81,11 +81,12 @@ const recordIdIn = (command: string, ctx: ClassifyCtx) => ctx.records.find((r) =
 
 function orphanVerdict(o: Orphan, k: Kit): Verdict {
   if (o.kind === "dashboard") {
-    const port = o.port ?? k.ctx.dashboards.find((d) => d.pid === o.pid)?.port ?? null;
+    const recorded = k.ctx.dashboards.find((d) => d.pid === o.pid);
+    const port = o.port ?? recorded?.port ?? null;
     const label = port && !o.port ? `${o.label} :${port}` : o.label;
-    return o.status === "leftover"
-      ? { cls: "dashboard-leftover", label, why: WHY.dashboardLeftover }
-      : { cls: "dashboard", label, why: WHY.dashboard };
+    if (o.status !== "leftover") return { cls: "dashboard", label, why: WHY.dashboard };
+    // A detached dashboard under init is the normal installed one when it is on record.
+    return recorded ? { cls: "dashboard", label, why: WHY.dashboardRecorded } : { cls: "dashboard-leftover", label, why: WHY.dashboardLeftover };
   }
   if (o.kind === "chrome-headless") {
     // A live parent (a test run or an agent of the owner's) may still drive it, however old it is; an unseen parent may too.

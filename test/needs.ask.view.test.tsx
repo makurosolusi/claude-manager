@@ -69,6 +69,11 @@ const settle = async () => { await Bun.sleep(10); flushSync(() => {}); };
 const done = (over: Partial<NeedAsk> = {}): NeedAsk => ({ id: 1, key: "question:1", managerId: "m1", text: "Why?", at: 5, state: "answered", answer: "Because.\nSecond line.", why: null, ...over });
 
 describe("asking about an item", () => {
+  test("the Ask button says its word, and names the item to a screen reader", () => {
+    const b = mount(item("question")).find("Ask")!;
+    expect(b.textContent).toBe("Ask");
+    expect(b.attributes?.get("aria-label")).toBe("Ask about: May I start?");
+  });
   test("a one-click question goes to the item's chat, waits quietly, and is no answer", async () => {
     const row = mount(item("question"));
     row.press("Ask");

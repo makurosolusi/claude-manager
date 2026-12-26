@@ -153,19 +153,24 @@ function NeedMore(p: RowsProps) {
   return <><NeedRows {...p} items={visible} /><ShowMore left={left} onMore={more} /></>;
 }
 
+/** What the Overview's headline needs of this list. `foot`: what stands under it while the card itself is not there. */
+export interface NeedsBrief { count: number; allClear: boolean; loading: boolean; note?: string; foot?: ReactNode }
+
 /** The Overview's first card. `calm`: the one line that stands in its place at zero, never a claim that is not known. */
-export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () => void }): CardView & { calm: ReactNode } {
+export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () => void }): CardView & { calm: ReactNode; brief: NeedsBrief } {
   const needs = useNeeds();
   const actions = useNeedsActions();
   const readOnly = useWriteMode() === false;
   const now = useNow();
-  const { view, count, error } = needs;
+  const { view, count, error, allClear } = needs;
+  const loading = !view && !error;
+  const tail = actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0));
   const fail = error && failOf(error);
   const note = needsNote(needs);
   const foot = <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />;
   const line = note && <p role="status" className="text-sm text-muted-foreground">{note}</p>;
   return {
-    facts: { content: count > 0, loading: !view && !error, fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
+    facts: { content: count > 0, loading,fail: fail?.offline ? fail : null /* else said by the note */, okAt: view?.at },
     head: <CountMark count={cardCount(count, SAY().thing, SAY().things, { warn: true })} />, // not `count`: the phone's title shows `head` too
     meta: count > 0 && !needs.fresh ? asOf(view!.at) : "",
     body: (
@@ -179,7 +184,11 @@ export function useNeedsCard({ chat, onLeave }: { chat?: string; onLeave?: () =>
         {foot}
       </CardPageSize>
     ),
-    calm: (line || actions.said.length > 0 || (view && (view.later > 0 || view.closed.length > 0))) && <CardPageSize value={NEEDS_PAGE}><div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div></CardPageSize>,
+    calm: (line || tail) && <CardPageSize value={NEEDS_PAGE}><div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{line}{foot}</div></CardPageSize>,
+    brief: {
+      count, allClear, loading, note: (!allClear && note) || undefined, // when all is clear, the headline itself says so
+      foot: tail ? <CardPageSize value={NEEDS_PAGE}><div className="flex min-w-0 flex-col gap-1 px-1">{actions.said}{foot}</div></CardPageSize> : undefined,
+    },
   };
 }
 

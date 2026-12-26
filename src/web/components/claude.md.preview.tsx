@@ -14,17 +14,24 @@ export const QUOTE_DEPTH = 8;
 
 const pathed = (words: string): ReactNode => (words.includes("/") ? <PathText text={words} /> : words);
 
+/** A link to a dashboard page inside a sentence: same tab, underlined, with more to tap on a phone. */
+export const JumpLink = ({ href, children }: { href: string; children: ReactNode }) => (
+  <a href={href} className="rounded-sm font-medium text-primary underline underline-offset-2 focus-ring max-sm:py-2">{children}</a>
+);
+
 /** Inline markdown (`code`, **bold**, *italic*, [text](http(s) url)) to React nodes; text is always a React string child, never
- *  HTML. Bold, italic and link text are parsed again inside, so `code` in a bold list item renders as code, not backticks. */
-export function renderInline(s: string, depth = 0, links = true): ReactNode[] {
+ *  HTML. Bold, italic and link text are parsed again inside, so `code` in a bold list item renders as code, not backticks.
+ *  `jump` also links `[text](#/page)`, for our own release notes. */
+export function renderInline(s: string, depth = 0, links = true, jump = false): ReactNode[] {
   if (depth > INLINE_DEPTH) return [s];
-  return inlineTokens(s).map((t, k) => {
+  return inlineTokens(s, jump).map((t, k) => {
     // A path links only inside a chat reply (PathsProvider), a picture mark only where the chat knows its picture (PictureContext).
     if (t.t === "text") return t.v.includes("[") ? <PictureText key={k} text={t.v}>{pathed}</PictureText> : t.v.includes("/") ? <PathText key={k} text={t.v} /> : t.v;
     if (t.t === "code") return <code key={k} className="rounded-sm bg-muted px-1 font-mono text-[0.85em]">{t.v.includes("/") ? <PathText text={t.v} /> : t.v}</code>;
-    if (t.t === "strong") return <strong key={k}>{renderInline(t.v, depth + 1, links)}</strong>;
-    if (t.t === "em") return <em key={k}>{renderInline(t.v, depth + 1, links)}</em>;
+    if (t.t === "strong") return <strong key={k}>{renderInline(t.v, depth + 1, links, jump)}</strong>;
+    if (t.t === "em") return <em key={k}>{renderInline(t.v, depth + 1, links, jump)}</em>;
     if (!links) return <span key={k}>{renderInline(t.v, depth + 1, links)} ({t.href})</span>; // untrusted text: the address is shown, never made clickable
+    if (t.href.startsWith("#/")) return <JumpLink key={k} href={t.href}>{renderInline(t.v, depth + 1)}</JumpLink>;
     return <a key={k} href={t.href} target="_blank" rel="noopener noreferrer" className="underline">{renderInline(t.v, depth + 1)}</a>;
   });
 }
@@ -89,10 +96,10 @@ const startsBlock = (lines: string[], i: number) => {
   return HEAD.test(l) || BULLET.test(l) || NUMBER.test(l) || FENCE.test(l) || QUOTE.test(l) || RULE.test(l) || isTable(lines, i);
 };
 
-function listItem(text: string, indent: number, key: number, links: boolean): ReactNode {
+function listItem(text: string, indent: number, key: number, links: boolean, jump: boolean): ReactNode {
   const task = TASK.exec(text);
   const style = indent ? { marginLeft: `${Math.min(indent, 8) * 0.5}rem` } : undefined;
-  if (!task) return <li key={key} style={style}>{renderInline(text, 0, links)}</li>;
+  if (!task) return <li key={key} style={style}>{renderInline(text, 0, links, jump)}</li>;
   const done = task[1] !== " ";
   return (
     <li key={key} style={style} className="flex list-none items-start gap-2 -ml-5">
@@ -104,9 +111,11 @@ function listItem(text: string, indent: number, key: number, links: boolean): Re
 
 /** Block-level markdown (headings, paragraphs, lists with task items, tables, quotes, rules, fenced code) to React nodes.
  *  `links: false` shows `text (url)` as plain text instead of an `<a>`, for text that is not ours (a remote's report).
+ *  `jump` links `[text](#/page)` in paragraphs and list items.
  *  ponytail: nested lists are indented items, not nested lists; table alignment is ignored. */
-export function renderMarkdown(text: string, opts: { links?: boolean; depth?: number } = {}): ReactNode[] {
+export function renderMarkdown(text: string, opts: { links?: boolean; depth?: number; jump?: boolean } = {}): ReactNode[] {
   const links = opts.links ?? true;
+  const jump = opts.jump ?? false;
   const depth = opts.depth ?? 0;
   const lines = text.split("\n");
   const out: ReactNode[] = [];
@@ -144,7 +153,7 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
       const items: ReactNode[] = [];
       for (; i < lines.length && list.test(lines[i]!); i++) {
         const m = list.exec(lines[i]!)!;
-        items.push(listItem(m[2]!, m[1]!.length, items.length, links));
+        items.push(listItem(m[2]!, m[1]!.length, items.length, links, jump));
       }
       out.push(createElement(list === BULLET ? "ul" : "ol", { key: out.length, className: `${list === BULLET ? "list-disc" : "list-decimal"} pl-5` }, ...items));
     } else if (QUOTE.test(line)) {
@@ -159,7 +168,7 @@ export function renderMarkdown(text: string, opts: { links?: boolean; depth?: nu
     else {
       const para: string[] = [];
       for (; i < lines.length && lines[i]!.trim() && (para.length === 0 || !startsBlock(lines, i)); i++) para.push(lines[i]!.trim());
-      out.push(<p key={out.length}>{renderInline(para.join(" "), 0, links)}</p>);
+      out.push(<p key={out.length}>{renderInline(para.join(" "), 0, links, jump)}</p>);
     }
   }
   return out;
@@ -174,10 +183,10 @@ export class MarkdownBoundary extends Component<{ text: string; children: ReactN
   override render() { return this.state.failed ? <pre className="font-sans whitespace-pre-wrap">{this.props.text}</pre> : this.props.children; }
 }
 
-const Rendered = ({ text, links }: { text: string; links: boolean }) => <>{renderMarkdown(text, { links })}</>;
+const Rendered = ({ text, links, jump }: { text: string; links: boolean; jump?: boolean }) => <>{renderMarkdown(text, { links, jump })}</>;
 
 /** Markdown rendered inside an error boundary (the way every view should show markdown); `links={false}` for text that is not ours. */
-export const Markdown = ({ text, links = true }: { text: string; links?: boolean }) => <MarkdownBoundary text={text}><Rendered text={text} links={links} /></MarkdownBoundary>;
+export const Markdown = ({ text, links = true, jump }: { text: string; links?: boolean; jump?: boolean }) => <MarkdownBoundary text={text}><Rendered text={text} links={links} jump={jump} /></MarkdownBoundary>;
 
 /** Rendered view of a markdown text; scrollable, so the outline can scroll it to a heading. */
 export function Preview({ text, id }: { text: string; id?: string }) {

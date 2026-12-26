@@ -1,6 +1,6 @@
 import { addressOf } from "./browser.view.ts";
 
-// What the New browser form remembers in this browser: the profile used last and the last few start pages.
+// What the Browser page's address bar remembers in this browser: the profile used last and the last few start pages.
 
 export const LAST_PROFILE_KEY = "cm-browser-last-profile";
 export const RECENT_URLS_KEY = "cm-browser-recent-urls";

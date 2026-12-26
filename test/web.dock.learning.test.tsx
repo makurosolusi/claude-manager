@@ -49,9 +49,9 @@ describe("the Learning widget", () => {
     expect(out).not.toMatch(/NaN|null|undefined/);
   });
 
-  test("the header counts what was learned, and is empty with nothing new", () => {
+  test("the header counts what was learned, says it fills in by itself with nothing new, and is empty while unread", () => {
     expect(learningMeta(stats())).toBe("4 learned");
-    expect(learningMeta(stats({ owner: { captured: 0 } }))).toBe("");
+    expect(learningMeta(stats({ owner: { captured: 0 } }))).toBe("Nothing yet");
     expect(learningMeta(undefined)).toBe("");
   });
 

@@ -6,7 +6,7 @@ import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
-import { cardCount, countedWords, NothingNow, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
@@ -31,7 +31,7 @@ const SAY = words(
     finished: "finished", stuck: "stuck or failed", spent: (about: boolean, usd: string) => `${about ? "About " : ""}${usd} spent`, needs: (n: number) => `${n} new in Needs you`,
     more: (n: number) => `${n} more on the Tasks page`, finishedHead: (n: number) => `${n} finished`, stuckHead: (n: number) => `${n} stuck or failed`, usage: "Open Usage",
     written: (cost: string) => `Written by Claude from the titles above. Cost ${cost}.`, busy: "Summarising…", ask: "Summarise in two sentences", price: "One small Claude call",
-    got: "Got it", what: "what happened since you left", last: "Last", lastAway: "Last time you were away", never: "Fills in when you are away",
+    got: "Got it", what: "what happened since you left", last: "Last", lastAway: "Last time you were away", never: "Nothing yet",
     about: "When you are away for 30 minutes or more, this shows what finished, what got stuck and what it cost.",
   },
   {
@@ -39,7 +39,7 @@ const SAY = words(
     finished: "selesai", stuck: "macet atau gagal", spent: (about, usd) => `${about ? "Sekitar " : ""}${usd} terpakai`, needs: (n) => `${fmtInt(n)} baru di Menunggu Anda`,
     more: (n) => `${fmtInt(n)} lagi di halaman Tasks`, finishedHead: (n) => `${fmtInt(n)} selesai`, stuckHead: (n) => `${fmtInt(n)} macet atau gagal`, usage: "Buka Usage",
     written: (cost) => `Ditulis Claude dari judul di atas. Biaya ${cost}.`, busy: "Meringkas…", ask: "Ringkas dalam dua kalimat", price: "Satu panggilan kecil ke Claude",
-    got: "Mengerti", what: "apa yang terjadi sejak Anda pergi", last: "Terakhir", lastAway: "Terakhir Anda pergi", never: "Terisi saat Anda pergi",
+    got: "Mengerti", what: "apa yang terjadi sejak Anda pergi", last: "Terakhir", lastAway: "Terakhir Anda pergi", never: "Belum ada",
     about: "Saat Anda pergi 30 menit atau lebih, di sini muncul apa yang selesai, apa yang macet, dan biayanya.",
   },
 );
@@ -56,7 +56,7 @@ export const sinceCount = (v: SinceView | null) => cardCount(v ? v.finished.coun
 export const offersSummary = (s: Span): boolean => s.to - s.from >= SUMMARY_AWAY_MS;
 
 /** The closed card: "4 finished · 1 stuck or failed". */
-export const sinceMeta = (v: SinceView, count?: CardCount): string => [v.finished.count && countedWords(v.finished.count, SAY().finished, count), v.stuck.count && countedWords(v.stuck.count, SAY().stuck, count)].filter(Boolean).join(" · ");
+export const sinceMeta = (v: SinceView): string => [v.finished.count && `${v.finished.count} ${SAY().finished}`, v.stuck.count && `${v.stuck.count} ${SAY().stuck}`].filter(Boolean).join(" · ");
 
 /** "About $4.20 spent" when a part has no price yet or work still runs. */
 const costWords = (c: NonNullable<SinceView["cost"]>): string => SAY().spent(!!c.about, fmtUsd(c.usd));
@@ -221,7 +221,7 @@ export function useSinceCard(on: boolean, readOnly: boolean): CardView {
   const view: SinceView | null = held && !held.seen && held.span.from === done ? { ...held, seen: true, newNeeds: 0 } : held;
   const facts = { content: view !== null && !view.seen, fail: read.fail, okAt: read.okAt };
   const count = read.fail || view?.seen ? undefined : sinceCount(view);
-  const meta = !view ? SAY().never : view.seen ? `${SAY().last}: ${awayWords(view.span, Date.now())} · ${sinceMeta(view)}` : sinceMeta(view, count);
+  const meta = !view ? SAY().never : view.seen ? `${SAY().last}: ${awayWords(view.span, Date.now())} · ${sinceMeta(view)}` : sinceMeta(view);
   return {
     facts,
     count,

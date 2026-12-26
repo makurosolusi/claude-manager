@@ -15,7 +15,8 @@ interface SmartRowProps {
   sub?: ReactNode;
   /** The fixed slot; `label` says it in words. */
   still?: SmartTime & { label: string; tone: ToneKey };
-  sentence: { text: string; tone: ToneKey; Icon: LucideIcon };
+  /** `quiet`: muted text, only the icon keeps the tone (tinted text can read as a link). */
+  sentence: { text: string; tone: ToneKey; Icon: LucideIcon; quiet?: boolean };
   /** Only for more than one step. */
   progress?: { done: number; total: number; text: string };
   asked?: SmartTime;
@@ -54,8 +55,8 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, toggle, 
           </Stamp>
         )}
       </span>
-      <span title={sentence.text} className={cn("col-start-2 col-end-4 flex min-w-0 items-start gap-1 text-xs @[54rem]:col-end-6 @[54rem]:row-start-2", sentence.tone === "neutral" ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text)}>
-        <Icon aria-hidden className="mt-0.5 size-3 shrink-0" />
+      <span title={sentence.text} className={cn("col-start-2 col-end-4 flex min-w-0 items-start gap-1 text-xs @[54rem]:col-end-6 @[54rem]:row-start-2", sentence.tone === "neutral" || sentence.quiet ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text)}>
+        <Icon aria-hidden className={cn("mt-0.5 size-3 shrink-0", sentence.quiet && TONE_CLASSES[sentence.tone].text)} />
         <span className="line-clamp-2 min-w-0 break-words">{sentence.text}</span>
       </span>
       {progress && (

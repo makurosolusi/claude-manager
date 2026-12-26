@@ -10,7 +10,8 @@ import { usageJob } from "../machine/usage.job.ts";
 import type { ApiModule } from "./api.routes.ts";
 import { isMachineWriteRoute, machineError, routeMachineWrite } from "./machine.write.api.ts";
 import { createMachineScanner, type MachineScanner } from "./machine.scanner.ts";
-import type { CleanupId, CleanupPreview, CleanupResult, KillResult, KillTarget, ProcRow, RestoreResult, SystemView, TrashView, UsageView } from "./machine.types.ts";
+import { machineHistory } from "./machine.history.ts";
+import type { CleanupId, CleanupPreview, CleanupResult, KillResult, KillTarget, ProcRow, RestoreResult, SystemView, TrashItemId, TrashView, UsageView } from "./machine.types.ts";
 import { fail, STATUS, trim } from "./policy.api.ts";
 import { isPrivacy } from "./privacy.state.ts";
 import { privateMachine } from "./machine.privacy.ts";
@@ -19,7 +20,7 @@ import { privateMachine } from "./machine.privacy.ts";
 // answer from caches or cheap samples; a disk scan never blocks a route.
 
 export const MACHINE_PREFIX = "/api/machine";
-const READ_PATHS = new Set(["system", "processes", "usage", "trash"].map((p) => `${MACHINE_PREFIX}/${p}`));
+const READ_PATHS = new Set(["system", "processes", "usage", "trash", "history"].map((p) => `${MACHINE_PREFIX}/${p}`));
 const NO_STORE = { "Cache-Control": "no-store" };
 
 /** GET /api/machine/processes (also the Overview card). */
@@ -46,19 +47,19 @@ export interface ProjectsDep { projects: () => ClaudeProject[] }
 export interface MachineDeps {
   system: () => Promise<SystemView>;
   processes: MachineScanner;
-  usage: { view(): UsageView; start(): UsageView };
-  trash: { view(): Promise<TrashView>; restore(batch: string): Promise<RestoreResult>; empty(batch: string): Promise<TrashView> };
+  usage: { view(projects?: ProjectsDep["projects"]): UsageView; start(projects?: ProjectsDep["projects"]): UsageView };
+  trash: { view(): Promise<TrashView>; restore(batch: string): Promise<RestoreResult>; empty(batch: string, keep?: TrashItemId): Promise<TrashView> };
   /** `ctx.projects` reads the server's db (retention R needs every known project). */
   preview: (item: CleanupId, olderThanDays: number | undefined, ctx: ProjectsDep) => Promise<CleanupPreview>;
   run: (planId: string, ctx: ProjectsDep) => Promise<CleanupResult>;
   kill: (targets: KillTarget[]) => Promise<KillResult[]>;
 }
 
-async function routeRead(deps: MachineDeps, path: string): Promise<Response> {
+async function routeRead(deps: MachineDeps, path: string, ctx: ProjectsDep): Promise<Response> {
   if (!READ_PATHS.has(path)) return fail(STATUS.notFound, `unknown endpoint ${path}`);
   try {
     const name = path.slice(MACHINE_PREFIX.length + 1);
-    const body = name === "system" ? await deps.system() : name === "processes" ? (isPrivacy() ? privateMachine() : await deps.processes()) : name === "usage" ? deps.usage.view() : await deps.trash.view();
+    const body = name === "system" ? await deps.system() : name === "processes" ? (isPrivacy() ? privateMachine() : await deps.processes()) : name === "usage" ? deps.usage.view(ctx.projects) : name === "history" ? machineHistory() : await deps.trash.view();
     return Response.json(body, { headers: NO_STORE });
   } catch (err) {
     return machineError(err, `GET ${path}`);
@@ -70,7 +71,7 @@ export function makeMachineModule(deps: MachineDeps): ApiModule {
   return {
     matches: isMachinePath,
     isWrite: isMachineWriteRoute,
-    read: (_db: Database, url: URL) => routeRead(deps, trim(url.pathname)),
+    read: (db: Database, url: URL) => routeRead(deps, trim(url.pathname), { projects: () => knownProjects(db) }),
     write: (req, db, pathname, session, port) => routeMachineWrite(req, trim(pathname), session, port, deps, { projects: () => knownProjects(db) }),
   };
 }

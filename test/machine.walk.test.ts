@@ -153,7 +153,8 @@ describe("usageJob", () => {
 
   test("cold start loads the persisted scan, shows its age and does not rescan", async () => {
     usageJob.reset();
-    const saved = { status: "idle", scannedAt: "2026-01-01T00:00:00.000Z", tookMs: 5, rows: [{ id: "x", group: "claude", label: "X", path_display: "~/x", bytes: 7, files: 1, partial: false, cleanup: null, note: null }], projects: [], totalBytes: 7, error: null, partialReason: null };
+    // Recent: numbers older than 6 h are measured again (machine.usage.smart.test.ts).
+    const saved = { status: "idle", scannedAt: new Date().toISOString(), tookMs: 5, rows: [{ id: "x", group: "claude", label: "X", path_display: "~/x", bytes: 7, files: 1, partial: false, cleanup: null, note: null, reclaimBytes: null, reclaimCount: null }], projects: [], totalBytes: 7, error: null, partialReason: null };
     mkdirSync(join(ctx.app, "machine"), { recursive: true });
     writeFileSync(join(ctx.app, "machine", "usage.json"), JSON.stringify(saved));
     const v = usageJob.view();

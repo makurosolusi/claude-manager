@@ -3,18 +3,22 @@ import type { SessionLookup } from "../attachments/attachments.usage.ts";
 import { CliError } from "../cli.error.ts";
 import { loadState } from "../host/host.state.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
+import { sayingTitles } from "./chat.title.facts.ts";
 import { privatePath } from "./privacy.state.ts";
-import { chatTitle, FIRST_PROMPT_SQL } from "./workspace.api.ts";
+import { chatTitle, FIRST_PROMPT_SQL, titleLine } from "./workspace.api.ts";
 import { errorResponse, fail } from "./workspace.http.ts";
 
 // What the storage routes know of a chat (project, title, the manager that opens it), and their error answer.
 
 const HTTP_SERVER_ERROR = 500;
 
-/** The manager id (what `#/workspace?chat=` opens) of each session a manager runs or started as, from one read of the host state. */
-export function managerIdsBySession(): Map<string, string> {
-  const out = new Map<string, string>();
-  let managers: Pick<ManagerRecord, "id" | "sessionId">[];
+/** The manager that runs a session: its id (what `#/workspace?chat=` opens) and the chat name the sidebar shows. */
+export interface SessionManager { id: string; title?: string }
+
+/** The manager of each session a manager runs or started as, from one read of the host state. */
+export function managersBySession(): Map<string, SessionManager> {
+  const out = new Map<string, SessionManager>();
+  let managers: Pick<ManagerRecord, "id" | "sessionId" | "name" | "title">[];
   try {
     managers = loadState().managers;
   } catch (err) {
@@ -24,8 +28,9 @@ export function managerIdsBySession(): Map<string, string> {
   }
   for (const m of managers) {
     if (typeof m.id !== "string") continue;
-    out.set(m.id, m.id);
-    if (typeof m.sessionId === "string") out.set(m.sessionId, m.id);
+    const found = { id: m.id, title: titleLine(m.name ?? m.title ?? null) };
+    out.set(m.id, found);
+    if (typeof m.sessionId === "string") out.set(m.sessionId, found);
   }
   return out;
 }
@@ -34,15 +39,17 @@ export function managerIdsBySession(): Map<string, string> {
  * Sessions from the server's db, with the manager that runs each (one host-state read per lookup, never one per row): the
  * project id is the one GET /api/workspace/roots shows (masked in privacy mode).
  */
-export const sessionLookup = (db: Database, managers: () => Map<string, string> = managerIdsBySession): SessionLookup => (ids) => {
+export const sessionLookup = (db: Database, managers: () => Map<string, SessionManager> = managersBySession): SessionLookup => (ids) => {
   if (!ids.length) return new Map();
   const rows = db.query<{ id: string; project_cwd: string | null; title: string | null; main_agent: string | null; first: string | null }, [string]>(
     `SELECT s.id, s.project_cwd, s.title, s.main_agent, ${FIRST_PROMPT_SQL} AS first FROM sessions s WHERE s.id IN (SELECT value FROM json_each(?))`,
   ).all(JSON.stringify(ids));
   const byManager = managers();
-  return new Map(rows.map((r) => {
-    const managerId = byManager.get(r.id);
-    return [r.id, { root: r.project_cwd ? privatePath(r.project_cwd) : null, title: chatTitle(r, r.project_cwd ?? ""), ...(managerId ? { managerId } : {}) }];
+  const named = rows.map((r) => ({ ...r, title: chatTitle(r, r.project_cwd ?? "") }));
+  const better = sayingTitles(db, named); // "baru" says nothing: the history list names such a chat by a later message
+  return new Map(named.map((r) => {
+    const manager = byManager.get(r.id);
+    return [r.id, { root: r.project_cwd ? privatePath(r.project_cwd) : null, title: manager?.title || (better.get(r.id) ?? r.title), ...(manager ? { managerId: manager.id } : {}) }];
   }));
 };
 

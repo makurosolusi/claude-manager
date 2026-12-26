@@ -3,14 +3,20 @@ import { mkdir, readdir, rename, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { appDir, claudeDir, pluginsRoot } from "../app.paths.ts";
+import type { ClaudeProject } from "../server/claude.types.ts";
 import type { CleanupId, ProjectUsage, UsageRow, UsageView } from "../server/machine.types.ts";
 import { listEntries } from "./cleanup.catalog.ts";
+import { reclaimFigures } from "./cleanup.service.ts";
 import { DEFAULT_WALK_CAPS, displayPath, maskHome, walkSize, type WalkResult } from "./disk.walk.ts";
 
 /** Biggest projects listed in the "By project" table. */
 export const MAX_PROJECTS = 50;
 /** A scan that outlives the walk budget by this much (a hung syscall) is given up on. */
 const WATCHDOG_MARGIN_MS = 10_000;
+/** A look at numbers older than this starts a rescan. */
+export const STALE_MS = 6 * 3_600_000;
+/** After a failed scan a look starts no new one for this long. */
+export const RETRY_MS = 10 * 60_000;
 const USAGE_FILE_MODE = 0o600;
 const USAGE_DIR_MODE = 0o700;
 const HINT_NOTE = "bun pm cache rm · npm cache clean --force";
@@ -45,8 +51,25 @@ async function findOrphanVersions(cache: string): Promise<string[]> {
   return found;
 }
 
+/** The known projects, as the preview gets them; without them no clean-up figure is worked out. */
+type Projects = () => ClaudeProject[] | Promise<ClaudeProject[]>;
+
+/** Fills what each row's clean-up would move now; a row stays null when that can't be told. */
+async function addReclaim(rows: UsageRow[], projects: Projects, budgetMs: number, signal?: AbortSignal): Promise<void> {
+  try {
+    const figures = await reclaimFigures(rows.flatMap((r) => (r.cleanup ? [r.cleanup] : [])), { projects, budgetMs }, signal);
+    for (const r of rows) {
+      const f = r.cleanup ? figures.get(r.cleanup) : undefined;
+      if (f) { r.reclaimBytes = f.bytes; r.reclaimCount = f.count; }
+    }
+  } catch (err) {
+    signal?.throwIfAborted();
+    console.warn(`machine: usage scan: clean-up sizes not known: ${maskHome((err as Error).message)}`);
+  }
+}
+
 /** One scan: walks every fixed root in turn (gentle on the disk) under a shared 60 s budget; `signal` ends it early. */
-async function scan(signal?: AbortSignal): Promise<Scan> {
+async function scan(signal?: AbortSignal, known?: Projects): Promise<Scan> {
   const deadline = performance.now() + DEFAULT_WALK_CAPS.maxMs;
   const reasons: string[] = [];
   const walk = async (path: string): Promise<WalkResult> => {
@@ -62,7 +85,7 @@ async function scan(signal?: AbortSignal): Promise<Scan> {
       const r = await walk(p);
       bytes += r.bytes; files += r.files; partial ||= r.partial;
     }
-    rows.push({ id, group, label, path_display: display, bytes, files, partial, cleanup, note });
+    rows.push({ id, group, label, path_display: display, bytes, files, partial, cleanup, note, reclaimBytes: null, reclaimCount: null });
     return bytes;
   };
   const c = claudeDir();
@@ -80,7 +103,7 @@ async function scan(signal?: AbortSignal): Promise<Scan> {
     const sessions = (await names(dir)).filter((n) => n.endsWith(".jsonl")).length;
     projects.push({ slug, path_display: displayPath(dir), bytes: r.bytes, sessions, oldestAt: isoOrNull(r.oldestMtimeMs), newestAt: isoOrNull(r.newestMtimeMs) });
   }
-  rows.push({ id: "transcripts", group: "claude", label: "Transcripts", path_display: displayPath(projectsDir), bytes: tBytes, files: tFiles, partial: tPartial, cleanup: "transcripts", note: "Memory folders are never cleaned" });
+  rows.push({ id: "transcripts", group: "claude", label: "Transcripts", path_display: displayPath(projectsDir), bytes: tBytes, files: tFiles, partial: tPartial, cleanup: "transcripts", note: "Memory folders are never cleaned", reclaimBytes: null, reclaimCount: null });
   projects.sort((a, b) => b.bytes - a.bytes);
 
   await area("file-history", "claude", "File history", [cd("file-history")], displayPath(cd("file-history")), "file-history");
@@ -117,7 +140,8 @@ async function scan(signal?: AbortSignal): Promise<Scan> {
   const uid = process.getuid?.();
   const claudeTmp = join(tmpdir(), `claude-${uid ?? ""}`);
   await area("claude-temp", "temp", "Claude temp folder", uid === undefined ? [] : [claudeTmp], displayPath(claudeTmp), null, "Shown only");
-  rows.push({ id: "hint-caches", group: "temp", label: "Other caches", path_display: "", bytes: 0, files: 0, partial: false, cleanup: null, note: HINT_NOTE });
+  rows.push({ id: "hint-caches", group: "temp", label: "Other caches", path_display: "", bytes: 0, files: 0, partial: false, cleanup: null, note: HINT_NOTE, reclaimBytes: null, reclaimCount: null });
+  if (known) await addReclaim(rows, known,Math.max(0, deadline - performance.now()), signal);
   return { rows, projects: projects.slice(0, MAX_PROJECTS), partialReason: reasons.length ? reasons.slice(0, 3).join("; ") : null };
 }
 
@@ -126,7 +150,10 @@ let loaded = false;
 let running: Promise<void> | null = null;
 let generation = 0;
 let rescan = false;
-let scanner: (signal: AbortSignal) => Promise<Scan> = scan;
+let scanner: (signal: AbortSignal, projects?: Projects) => Promise<Scan> = scan;
+/** The project list the latest caller gave; the scans use it. */
+let projectList: Projects | undefined;
+let failedAt = 0;
 let watchdogMs = DEFAULT_WALK_CAPS.maxMs + WATCHDOG_MARGIN_MS;
 /** A scan the watchdog gave up on, until it has really ended; the next scan waits for it, so two walks never overlap. */
 let abandoned: Promise<unknown> | null = null;
@@ -135,7 +162,9 @@ let abandoned: Promise<unknown> | null = null;
 function loadFromDisk(): UsageView | null {
   try {
     const v = JSON.parse(readFileSync(usageFile(), "utf8")) as UsageView;
-    return v && Array.isArray(v.rows) && Array.isArray(v.projects) ? { ...v, status: "idle" } : null;
+    if (!v || !Array.isArray(v.rows) || !Array.isArray(v.projects)) return null;
+    // A file saved by an older version has no clean-up figures.
+    return { ...v, status: "idle", rows: v.rows.map((r) => ({ ...r, reclaimBytes: r.reclaimBytes ?? null, reclaimCount: r.reclaimCount ?? null })) };
   } catch {
     // Missing or corrupt cache file: treated as a cold start.
     return null;
@@ -174,7 +203,7 @@ function begin(): void {
   const ctrl = new AbortController();
   const dog = watchdog(watchdogMs, ctrl);
   // Waits for an abandoned walk first (the watchdog covers that wait too): a hung disk fails scans, never stacks them.
-  const work = (abandoned ?? Promise.resolve()).then(() => scanner(ctrl.signal));
+  const work = (abandoned ?? Promise.resolve()).then(() => scanner(ctrl.signal, projectList));
   running = (async () => {
     let next: UsageView;
     try {
@@ -196,6 +225,7 @@ function begin(): void {
     if (gen !== generation) return; // reset() ran meanwhile; this result belongs to an old world.
     cache = next;
     running = null;
+    failedAt = next.status === "error" ? Date.now() : 0;
     if (next.status === "idle") await persist(next);
     if (rescan) { rescan = false; begin(); } // something changed on disk during the scan; its numbers are stale
   })();
@@ -203,22 +233,25 @@ function begin(): void {
 
 /** Disk-use scan with one scan at a time; reads answer from the last result and never wait on a walk. */
 export const usageJob = {
-  /** Last result (loaded from disk on a cold start); a cold cache starts a scan and answers `scanning`. */
-  view(): UsageView {
+  /** Last result (loaded from disk on a cold start); a cold cache or one older than STALE_MS starts a scan and answers `scanning`. */
+  view(projects?: Projects): UsageView {
+    projectList = projects ?? projectList;
     if (!loaded) { loaded = true; cache = loadFromDisk(); }
-    if (!cache && !running) begin();
+    const stale = !cache?.scannedAt || Date.now() - Date.parse(cache.scannedAt) > STALE_MS;
+    if (stale && !running && Date.now() - failedAt >= RETRY_MS) begin();
     return running ? { ...(cache ?? emptyView("scanning")), status: "scanning" } : cache ?? emptyView("scanning");
   },
   /** Starts a rescan; one already running is followed by another, since its numbers predate this call. Returns the view. */
-  start(): UsageView {
+  start(projects?: Projects): UsageView {
+    projectList = projects ?? projectList;
     if (!loaded) { loaded = true; cache = loadFromDisk(); }
     if (running) rescan = true;
     else begin();
     return usageJob.view();
   },
   /** Forgets all state; tests may swap the scan and the watchdog limit. */
-  reset(o: { scan?: (signal: AbortSignal) => Promise<Scan>; watchdogMs?: number } = {}): void {
-    generation++; cache = null; loaded = false; running = null; rescan = false; abandoned = null;
+  reset(o: { scan?: (signal: AbortSignal, projects?: Projects) => Promise<Scan>; watchdogMs?: number } = {}): void {
+    generation++; cache = null; loaded = false; running = null; rescan = false; abandoned = null; projectList = undefined; failedAt = 0;
     scanner = o.scan ?? scan;
     watchdogMs = o.watchdogMs ?? DEFAULT_WALK_CAPS.maxMs + WATCHDOG_MARGIN_MS;
   },

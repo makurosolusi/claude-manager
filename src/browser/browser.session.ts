@@ -11,6 +11,7 @@ import { ensureDownloadsDir } from "./browser.downloads.ts";
 import { buildLaunchArgs, downloadPathArgs, ensureLaunchConfig } from "./browser.launch.ts";
 import { DASHBOARD_REFUSED, showsDashboard } from "./browser.dashboard.ts";
 import { openedTitle } from "./browser.observe.ts";
+import { noteOwnerUse } from "./browser.profiles.ts";
 import { freshSeen } from "./browser.seen.ts";
 import { VIDEO_PROFILE } from "./browser.types.ts";
 import type { BreakSite } from "../web/lib/break.site.ts";
@@ -168,6 +169,8 @@ export async function openSession(o: OpenOpts, caller: Caller, deps: BrowserDeps
     r.acting = null;
     if (title) r.title = title;
   });
+  // A visible window lets the owner log in without ever taking over.
+  if (o.headed) noteOwnerUse({ id: sid, profile, clone: held.clone });
   const thumb = await captureThumb(sid, deps.now(), deps);
   auditBrowser({ verb: "open", decision: "allow", session: sid, profile, agent, target: rec.url, callerId: caller.id, by: driverOf(rec), thumb });
   return { ...(done ?? rec), ...(title && { title }) };

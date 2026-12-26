@@ -1,5 +1,5 @@
 import { CATEGORIES, fragmentCategory, fragmentLine, HIGHLIGHT_MARK, type Fragment } from "./whatsnew.fragment.ts";
-import type { NoteCategory, NoteItem, Release } from "./whatsnew.types.ts";
+import { JUMP_LINK, unlink, type NoteCategory, type NoteItem, type Release } from "./whatsnew.types.ts";
 
 // CHANGELOG.md and changes/*.md to release notes (docs/whatsnew.md). Lenient by design: an odd line is skipped, never
 // fatal, because the file is hand-written and every build parses it. parseFragment throws on a malformed fragment; the
@@ -12,7 +12,6 @@ const ID_LENGTH = 12;
 const VERSION_HEADING = /^## \[(\d+\.\d+\.\d+)\](?:\s*-\s*(\d{4}-\d{2}-\d{2}))?/;
 const UNRELEASED_HEADING = /^## \[Unreleased\]/i;
 const IMAGE = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
-const JUMP_LINK = /\[([^\]]+)\]\((#\/[^)\s]*)\)/g;
 const SAFE_MEDIA = /^[\w-]+(\.[\w-]+)*$/;
 const OTHER_LINK = /\[([^\]]+)\]\(([^)\s]+)\)/g;
 /** Longest title; a longer one is cut at a word and ends in an ellipsis (the full text then goes to the body). */
@@ -44,25 +43,28 @@ const plain = (s: string) => s.replace(/\*\*|__|`/g, "").trim();
  * Splits a bullet's text into title and body. A leading bold run is the title when it stands alone (`**Lead.** rest`,
  * `**Lead**, rest`); a bold word inside a sentence (`**⌘K** finds…`) is not. Otherwise the first sentence is the title.
  * A title over MAX_TITLE is cut with an ellipsis and the body keeps the whole text; a line that is only one sentence stays
- * whole up to MAX_ONE_LINE, so it is not shown twice.
+ * whole up to MAX_ONE_LINE, so it is not shown twice. Lengths count a jump link as its words; a cut title has no links
+ * (the body has them).
  */
 function titleAndBody(text: string): { title: string; body: string } {
   const bold = /^\*\*(.+?)\*\*(.*)$/s.exec(text);
   let split: { title: string; body: string };
-  if (bold && (/[.:!?]$/.test(bold[1]!) || /^\s*([,;:.!?(—–-]|$)/.test(bold[2]!))) {
+  if (bold && (/[.:!?]$/.test(bold[1]!) || /^\s*([,;:.!?(—–-]|$)/.test(bold[2]!.replace(JUMP_LINK, "")))) {
     split = { title: plain(bold[1]!).replace(/[.:]$/, ""), body: tidy(bold[2]!) };
   } else {
     const end = /[.!?](\s+|$)/.exec(text);
     split = end ? { title: plain(text.slice(0, end.index)), body: tidy(text.slice(end.index + end[0].length)) } : { title: plain(text), body: "" };
   }
-  const oneLine = !split.body && !text.includes("](");
-  if (split.title.length <= (oneLine ? MAX_ONE_LINE : MAX_TITLE)) return split;
-  const cut = split.title.slice(0, MAX_TITLE - 1);
+  // A body that is only jump links ("Sentence. [Open X](#/x)") leaves the line one sentence.
+  const oneLine = !tidy(split.body.replace(JUMP_LINK, "")) && !/\]\(https:/i.test(text);
+  const title = unlink(split.title);
+  if (title.length <= (oneLine ? MAX_ONE_LINE : MAX_TITLE)) return split;
+  const cut = title.slice(0, MAX_TITLE - 1);
   return { title: `${cut.slice(0, cut.lastIndexOf(" ") > 0 ? cut.lastIndexOf(" ") : cut.length).replace(/[\s,;:]+$/, "")}…`, body: tidy(text) };
 }
 
-/** Keeps `[text](https://…)` links; any other target (http, relative, mailto) leaves only its text. */
-const httpsOnly = (s: string) => s.replace(OTHER_LINK, (m, label: string, href: string) => (/^https:\/\//i.test(href) ? m : label));
+/** Keeps `[text](https://…)` and jump links; any other target (http, relative, mailto) leaves only its text. */
+const linksKept = (s: string) => s.replace(OTHER_LINK, (m, label: string, href: string) => (/^(https:\/\/|#\/)/i.test(href) ? m : label));
 
 /** One bullet (its first line plus nested lines) to an item; `category` comes from its heading or fragment name. */
 export function parseItem(raw: string, category: NoteCategory): NoteItem | null {
@@ -76,8 +78,8 @@ export function parseItem(raw: string, category: NoteCategory): NoteItem | null 
     if (!image && !/^[a-z]+:/i.test(src) && SAFE_MEDIA.test(name)) image = name;
     return " ";
   });
-  const links: NoteItem["links"] = [];
-  text = httpsOnly(text.replace(JUMP_LINK, (_m, label: string, href: string) => { links.push({ label: plain(label), href }); return " "; }));
+  const links: NoteItem["links"] = [...text.matchAll(JUMP_LINK)].map((m) => ({ label: plain(m[1]!), href: m[2]! }));
+  text = linksKept(text);
   const [first = "", ...rest] = text.split("\n");
   let line = tidy(first);
   if (/^(\*\*)?Breaking\b/i.test(line)) {
@@ -85,7 +87,8 @@ export function parseItem(raw: string, category: NoteCategory): NoteItem | null 
     line = line.replace(/^\*\*Breaking:?\*\*\s*/i, "").replace(/^(\*\*)?Breaking:?\s*/i, "$1");
   }
   const { title, body } = titleAndBody(line);
-  if (!title) return null;
+  // A line of links alone says nothing about the change.
+  if (!title || !tidy(line.replace(JUMP_LINK, ""))) return null;
   const nested = rest.map((l) => l.trim()).filter(Boolean).join("\n");
   return {
     id: itemId(raw), category, title,

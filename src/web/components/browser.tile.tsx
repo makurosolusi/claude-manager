@@ -13,16 +13,16 @@ import { DriverName, type HistoryManager } from "@/components/browser.history.li
 import { elapsedText, liveTitle } from "@/lib/browser.card.ts";
 import { askSay } from "@/components/browser.permission.tsx";
 import { words } from "../../lang/lang.ts";
-import { browserName, browserSummary, copyHint,needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
+import { browserName, copyHint, needsYouReason, profileLabel, stageMode, startedByText, statusOf, type BrowserSession, type ViewMode } from "@/lib/browser.view.ts";
 import { liveDriver } from "@/lib/browser.who.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
-import { cardPlace, SeenTile } from "@/components/browser.seen.tile.tsx";
+import { cardFrame, cardPlace, SeenTile } from "@/components/browser.seen.tile.tsx";
 import type { SeenView } from "../../server/browser.seen.hub.ts";
 
 const SAY = words(
   {
-    live: (n: number) => `${n} live`, outside: (n: number) => `${n} started outside`, endSession: "End session", closeBrowser: "Close browser",
+    endSession: "End session", closeBrowser: "Close browser",
     open: (name: string) => `Open ${name}`, view: (place: string) => `Live view of ${place || "the page"}`, waiting: "Waiting for a picture…", blank: "Page is blank",
     you: "You", openFor: (elapsed: string) => `Open for ${elapsed}`, task: "Task: ", noTask: "No task given",
     last: (step: string) => `Last: ${step}`, needs: (why: string) => `Needs you: ${why}`, answer: "Answer", handOver: "Hand over", takeOver: "Take over",
@@ -30,7 +30,7 @@ const SAY = words(
     loading: "Loading browser sessions", none: "No browsers open", noneLine: "Start one yourself, or an agent opens one when it needs a web page.", newBrowser: "New browser",
   },
   {
-    live: (n) => `${n} terbuka`, outside: (n) => `${n} dimulai dari luar`, endSession: "Akhiri sesi", closeBrowser: "Tutup browser",
+    endSession: "Akhiri sesi", closeBrowser: "Tutup browser",
     open: (name) => `Buka ${name}`, view: (place) => `Tampilan langsung ${place || "halaman"}`, waiting: "Menunggu gambar…", blank: "Halaman kosong",
     you: "Anda", openFor: (elapsed) => `Terbuka selama ${elapsed}`, task: "Tugas: ", noTask: "Tanpa tugas",
     last: (step) => `Terakhir: ${step}`, needs: (why) => `Menunggu Anda: ${why}`, answer: "Jawab", handOver: "Serahkan", takeOver: "Ambil alih",
@@ -38,13 +38,6 @@ const SAY = words(
     loading: "Memuat sesi browser", none: "Tidak ada browser yang terbuka", noneLine: "Mulai sendiri, atau agent membukanya saat butuh halaman web.", newBrowser: "Browser baru",
   },
 );
-
-/** The page header line: browserSummary, with browsers started outside claude-manager counted as live and named, e.g. "2 live · 1 started outside". */
-export function livePageSummary(sessions: Parameters<typeof browserSummary>[0], seen: number, profiles: number): string {
-  const parts = browserSummary(sessions, profiles).split(" · ");
-  if (seen > 0) parts.splice(0, 1, SAY().live(sessions.length + seen), SAY().outside(seen));
-  return parts.join(" · ");
-}
 
 /** Props of one grid tile. */
 export interface BrowserTileProps {
@@ -61,6 +54,8 @@ export interface BrowserTileProps {
   onEnd?: (s: BrowserSession) => void;
   /** The managers list: the driver's call name, animal and project come from it. */
   managers?: readonly HistoryManager[];
+  /** The only card: picture left, facts and actions right when there is room. */
+  wide?: boolean;
 }
 
 /** The end button's name: a browser the agent shares is ended, one of yours is closed. */
@@ -73,7 +68,7 @@ export const endLabel = (s: Pick<BrowserSession, "startedBy" | "attached" | "log
 export const tileWatch = (visible: boolean, staged: boolean): { watch: boolean; mode: ViewMode } => ({ watch: visible || staged, mode: staged ? "stage" : "thumb" });
 
 /** One session in the grid: a live thumbnail, the page title and place, who drives it, its task, state and how long it has been open. Watches only while on screen. */
-export function BrowserTile({ session: s, feed, staged, onOpen, connected, now = Date.now(), onEnd, managers = [] }: BrowserTileProps) {
+export function BrowserTile({ session: s, feed, staged, onOpen, connected, now = Date.now(), onEnd, managers = [], wide = false }: BrowserTileProps) {
   const ref = useRef<HTMLElement>(null);
   const visible = useOnScreen(ref);
   const { watch, mode } = tileWatch(visible, staged);
@@ -93,10 +88,11 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
   const takeOver = () => { feed?.control(s.id, true); onOpen(s.id); };
   const t = SAY();
   return (
-    <article ref={ref} aria-label={`${name}: ${title}`} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
+    <article ref={ref} aria-label={`${name}: ${title}`} className={cardFrame(wide)}>
       <button type="button" onClick={() => onOpen(s.id)} aria-label={t.open(name)}className="group relative block aspect-video w-full overflow-hidden rounded-md border bg-muted outline-hidden focus-visible:ring-[3px] focus-visible:ring-ring/50">
         <BrowserCanvas feed={feed} id={s.id} connected={connected ?? feed?.connected ?? false} input={false} variant="thumb" label={t.view(place)} placeholder={s.url ? t.waiting : t.blank} />
       </button>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
       <div className="flex min-w-0 flex-col">
         <p className="truncate text-sm font-semibold text-foreground" title={s.title || undefined}>{title}</p>
         <p className="truncate text-xs text-muted-foreground" title={s.url || undefined}>{place || "about:blank"}</p>
@@ -127,6 +123,7 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
         {!needs && stageMode(s) === "shared" && s.control !== "owner" && <Button size="xs" variant="secondary" onClick={takeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>}
         {onEnd && <IconButton label={`${endLabel(s)}: ${name}`} onClick={() => onEnd(s)} className="-my-1.5 -mr-1.5"><Power aria-hidden className="size-4" /></IconButton>}
       </div>
+      </div>
     </article>
   );
 }
@@ -141,7 +138,7 @@ export interface BrowserGridProps {
   connected?: boolean;
   stageId: string | null;
   onOpen: (id: string) => void;
-  /** Opens the New browser form. */
+  /** Puts the cursor in the address bar. */
   onNew: () => void;
   now?: number;
   onEnd?: (s: BrowserSession) => void;
@@ -154,10 +151,11 @@ const SKELETON_CARDS = 3;
 /** The tiles in a grid; before the first answer grey cards, with no sessions a New browser button. */
 export function BrowserGrid({ sessions, seen = [], loading, feed, connected, stageId, onOpen, onNew, now, onEnd, managers }: BrowserGridProps) {
   if (sessions.length + seen.length > 0) {
+    const only = sessions.length + seen.length === 1;
     return (
-      <div className={GRID}>
-        {sessions.map((s) => <BrowserTile key={s.id} session={s} feed={feed} connected={connected} staged={s.id === stageId} onOpen={onOpen} now={now} onEnd={onEnd} managers={managers} />)}
-        {seen.map((b) => <SeenTile key={b.id} seen={b} feed={feed} connected={connected ?? feed?.connected ?? false} now={now ?? Date.now()} />)}
+      <div className={only ? "grid grid-cols-1" : GRID}>
+        {sessions.map((s) => <BrowserTile key={s.id} session={s} feed={feed} connected={connected} staged={s.id === stageId} onOpen={onOpen} now={now} onEnd={onEnd} managers={managers} wide={only} />)}
+        {seen.map((b) => <SeenTile key={b.id} seen={b} feed={feed} connected={connected ?? feed?.connected ?? false} now={now ?? Date.now()} wide={only} />)}
       </div>
     );
   }

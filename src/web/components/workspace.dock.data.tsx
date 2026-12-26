@@ -1,0 +1,84 @@
+// What the Overview reads: every widget's card, and what the headline counts.
+import type { Board } from "../../board/board.types.ts";
+import type { CardView } from "@/components/workspace.dock.cards.tsx";
+import { nowCard, nowFacts, waitingBots, type RunData } from "@/components/workspace.dock.now.tsx";
+import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
+import { VideoBody } from "@/components/video.widget.tsx";
+import { SITES } from "@/lib/break.site.ts";
+import { useVideo } from "@/lib/video.widget.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
+import { taskNumber } from "@/lib/tasks.smart.ts";
+import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
+import { browserCard, HerePicture, useBrowserList } from "@/components/workspace.dock.browser.tsx";
+import { useManagerNames } from "@/components/notes.author.tsx";
+import { useComingCard } from "@/components/workspace.dock.coming.tsx";
+import { useImagesCard, type ImagesData } from "@/components/workspace.dock.images.tsx";
+import { useRequestsCard } from "@/components/workspace.dock.requests.tsx";
+import { FIND_WORDS, useCardSearch } from "@/components/search.results.tsx";
+import { useNotesCard } from "@/components/workspace.dock.notes.tsx";
+import { useLearningCard } from "@/components/workspace.dock.learning.tsx";
+import { usePeopleCard } from "@/components/workspace.dock.people.tsx";
+import { useSinceCard } from "@/components/workspace.dock.since.tsx";
+import { useTelegramCard } from "@/components/workspace.dock.telegram.tsx";
+import { useNeedsCard } from "@/components/needs.list.tsx";
+import type { TeamProps } from "@/components/workspace.team.tsx";
+import { useFilesPrefs } from "@/lib/files.view.ts";
+import type { DockCardId } from "@/lib/workspace.layout.ts";
+import { useNowHints } from "@/lib/workspace.now.hints.ts";
+import type { SessionData } from "@/lib/workspace.session.numbers.ts";
+
+/** What the dock shows: the team (a plain Claude chat has none), what runs, the session's numbers and the Work board's summary. */
+export interface DockData {
+  team?: TeamProps;
+  run: RunData;
+  session: SessionData;
+  board: Board | null;
+  onOpenBoard: () => void;
+  /** Runs before a link in the Needs you card leads into a chat: the drawer steps aside. */
+  onLeave?: () => void;
+  files?: ImagesData;
+  /** The project folder of this chat: whose notes count as written "here", and whose requests show. */ root?: string;
+  hidePaths?: boolean;
+  /** Opens the message box after Your requests pointed at one. */ onAsk?: () => void;
+}
+
+/** Every widget as the column sees it; one that is `off` (hidden by the owner) reads nothing. `picture`: Working now shows this chat's browser. */
+export function useCards(data: DockData, off: (id: DockCardId) => boolean, docked: boolean, picture: boolean) {
+  const { team, run, board, onOpenBoard, files } = data;
+  const prefs = useFilesPrefs();
+  const work = board && workSummary(board);
+  const needs = useNeedsCard({ chat: run.managerId, onLeave: data.onLeave });
+  const coming = useComingCard(!off("coming"));
+  const video = useVideo();
+  const workSearch = useCardSearch(FIND_WORDS().tasks);
+  const requestsSearch = useCardSearch(FIND_WORDS().requests);
+  // One list and one live socket for the Browser tile and Working now's picture.
+  const browsers = useBrowserList(!off("browser"));
+  const others = useElsewhere(!off("now"), run.managerId);
+  const cards: Record<DockCardId, CardView> = {
+    video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
+    // Work in progress is news also while the chat runs: Working now says who, this says which tasks.
+    work: { facts: { content: !!work && work.waiting + work.doing.length > 0 }, count: workCount(board), meta: workMeta(board), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board} onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
+    requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch),
+    needs,
+    since: useSinceCard(!off("since"), run.readOnly === true),
+    now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, others, picture && !off("browser") ? <HerePicture list={browsers} chat={run.managerId} /> : undefined),
+    coming,
+    people: usePeopleCard(!off("people")),
+    browser: browserCard(browsers, run.managerId, useManagerNames(), !off("browser")),
+    files: useImagesCard(!off("files"), files, prefs, !docked),
+    notes: useNotesCard(!off("notes"), { chat: run.managerId, root: data.root }),
+    telegram: useTelegramCard(!off("telegram")),
+    learning: useLearningCard(!off("learning")),
+  };
+  const waits = waitingBots(team);
+  // A stuck task Needs you already asks about is not counted again.
+  const asked = new Set(useNeeds().view?.items.map((i) => i.taskId));
+  const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
+  return {
+    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck,
+    working: nowFacts(run, waits).working,
+    /** How many wait for him as Working now sees it, here and in other chats. */
+    waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,
+  };
+}

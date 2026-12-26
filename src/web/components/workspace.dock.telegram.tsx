@@ -1,7 +1,7 @@
 import { Send } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { TelegramBubble } from "@/components/telegram.bubble.tsx";
-import { cardCount, StaleNote, type CardCount, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { cardCount, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET, ShowMore } from "@/components/show.more.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
@@ -29,13 +29,13 @@ const SAY = words(
   {
     loadFailed: "Couldn't load Telegram", load: "load the conversation", retry: "Try again", loading: "Loading Telegram", off: "The background service is off", again: "Retry",
     unlinked: "Telegram is not linked", setUp: "Set up", latest: "Latest Telegram messages", empty: "No messages yet. Send /status to your bot.", seeAll: "See all",
-    one: "message not sent", many: "messages not sent", unsent: "could not be sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
+    one: "message not sent", many: "messages not sent", unsentCount: (n: number) => `${n} ${n === 1 ? "message" : "messages"} could not be sent`,
     unsentList: "Telegram messages that could not be sent", stale: "Telegram", none: "No messages",
   },
   {
     loadFailed: "Telegram tidak bisa dimuat", load: "memuat percakapan", retry: "Coba lagi", loading: "Memuat Telegram", off: "Layanan latar belakang mati", again: "Coba lagi",
     unlinked: "Telegram belum terhubung", setUp: "Siapkan", latest: "Pesan Telegram terbaru", empty: "Belum ada pesan. Kirim /status ke bot Anda.", seeAll: "Lihat semua",
-    one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsent: "tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
+    one: "pesan tidak terkirim", many: "pesan tidak terkirim", unsentCount: (n) => `${fmtInt(n)} pesan tidak terkirim`,
     unsentList: "Pesan Telegram yang tidak terkirim", stale: "Telegram", none: "Belum ada pesan",
   },
 );
@@ -53,7 +53,7 @@ export function TelegramWidgetView({ page, error, onRetry }: { page: TgHistoryPa
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {rows.length ? (
-        <ul aria-label={t.latest}className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
+        <ul aria-label={t.latest} className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
           {rows.map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
         </ul>
       ) : <p className="text-xs text-muted-foreground">{t.empty}</p>}
@@ -69,15 +69,15 @@ export const unsent = (page: TgHistoryPage | null, now: number): ChatMsg[] =>
 
 export const telegramCount = (failed: readonly ChatMsg[]) => cardCount(failed.length, SAY().one, SAY().many);
 
-/** "1 message could not be sent"; beside `count`, only "could not be sent". */
-export const unsentText = (n: number, count?: CardCount): string => (n === count?.n ? SAY().unsent : SAY().unsentCount(n));
+/** "1 message could not be sent". */
+export const unsentText = (n: number): string => SAY().unsentCount(n);
 
 /** The messages that could not be sent, above the latest ones. */
 export function UnsentView({ rows }: { rows: readonly ChatMsg[] }) {
   return (
     <div className="flex min-w-0 flex-col gap-1">
       <p className="text-xs text-tone-danger-fg">{unsentText(rows.length)}</p>
-      <ul aria-label={SAY().unsentList}className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
+      <ul aria-label={SAY().unsentList} className="flex min-w-0 flex-col rounded-lg bg-muted/30 p-1.5">
         {rows.slice(0, TELEGRAM_WIDGET_SHOWN).map((m) => <TelegramBubble key={m.id} msg={m} tight={false} tail compact />)}
       </ul>
     </div>
@@ -93,7 +93,7 @@ export function useTelegramCard(on: boolean): CardView {
   return {
     facts: { ...facts, content: !!page?.linked && chatRows(page).length > 0, still: failed.length === 0 },
     count,
-    meta: failed.length ? unsentText(failed.length, count) : widgetMeta(page) || SAY().none,
+    meta: failed.length ? unsentText(failed.length) : widgetMeta(page) || SAY().none,
     body: (
       <>
         {page && <StaleNote what={SAY().stale} facts={facts} onRetry={() => void reload()} />}

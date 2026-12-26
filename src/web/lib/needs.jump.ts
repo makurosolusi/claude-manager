@@ -51,6 +51,9 @@ export function jumpToNeed(item: Jumpable): void {
 function show(el: HTMLElement | null): void {
   if (!el) return;
   el.scrollIntoView({ block: "center", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  // A moment later: a drawer that steps aside gives the focus back to its button first.
+  if (!el.hasAttribute("tabindex")) el.tabIndex = -1;
+  setTimeout(() => el.focus({ preventScroll: true }), STEP_MS);
   el.classList.add("ring-2", "ring-ring");
   setTimeout(() => el.classList.remove("ring-2", "ring-ring"), FLASH_MS);
 }

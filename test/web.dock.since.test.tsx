@@ -133,13 +133,13 @@ describe("an absence that was seen", () => {
 
   test("never an absence with news: the card says when it fills in, in both languages", async () => {
     let card = await cardOf(null);
-    expect(card.meta).toBe("Fills in when you are away");
+    expect(card.meta).toBe("Nothing yet");
     expect(renderToStaticMarkup(card.body as never)).toContain("When you are away for 30 minutes or more, this shows what finished, what got stuck and what it cost.");
     await open!.close();
     setCurrentLang("id");
     try {
       card = await cardOf(null);
-      expect(card.meta).toBe("Terisi saat Anda pergi");
+      expect(card.meta).toBe("Belum ada");
       expect(renderToStaticMarkup(card.body as never)).toContain("Saat Anda pergi 30 menit atau lebih, di sini muncul apa yang selesai, apa yang macet, dan biayanya.");
     } finally {
       setCurrentLang("en");

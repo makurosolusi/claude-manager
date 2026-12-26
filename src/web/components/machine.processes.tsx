@@ -14,6 +14,7 @@ import { callNameOf } from "@/lib/manager.callname.ts";
 import { privacyHidden }from "@/lib/privacy.ts";
 import { fmtDuration, fmtFixed } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { offered } from "@/lib/machine.judge.ts";
 import { fmtMb, groupProcs, stopAllLabel } from "@/lib/machine.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
 import { baseName } from "@/lib/palette.sources.ts";
@@ -87,6 +88,14 @@ function Group({ rows, sort, onStop, stopLabel, busy, ...head }: GroupProps) {
   );
 }
 
+/** A manager as face, call name and project, linked to its page. */
+export function ManagerFace({ id, m, now }: { id: string; m: ManagerRow | undefined; now: number }) {
+  const who = managerPersona(m?.agent ?? "manager");
+  const project = m ? baseName(m.cwd) : undefined;
+  return <BotIdentity name={m?.agent ?? "manager"} manager size="md" label={m ? callNameOf(m, who.nickname) : undefined} presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
+    line={[m?.name ?? who.title, project].filter(Boolean).join(" · ")} href={`#/managers/${encodeURIComponent(id)}`} />;
+}
+
 /** "Which bots are running": each manager as face, nickname and project, with its processes indented under it. */
 function ManagerGroups({ rows, sort, busy }: { rows: ProcRow[]; sort: ProcSort | null; busy: boolean }) {
   const list = useApi<ManagersList>(rows.length ? "/api/managers" : null);
@@ -98,15 +107,11 @@ function ManagerGroups({ rows, sort, busy }: { rows: ProcRow[]; sort: ProcSort |
     <tbody className="max-sm:block">
       <GroupHead title={t.managers} hint={t.managersHint} />
       {byManager(rows).map(([id, procs]) => {
-        const m = id ? byId.get(id) : undefined;
-        const who = managerPersona(m?.agent ?? "manager");
-        const project = m ? baseName(m.cwd) : undefined;
         return [
           <tr key={`h-${id ?? "none"}`} className="border-t max-sm:block">
             <td colSpan={5} className="py-2 max-sm:block">
               {id
-                ? <BotIdentity name={m?.agent ?? "manager"} manager size="md" label={m ? callNameOf(m, who.nickname) : undefined} presence={m ? presenceOf(managerStatus(m, now).key) : undefined}
-                    line={[m?.name ?? who.title, project].filter(Boolean).join(" · ")} href={`#/managers/${encodeURIComponent(id)}`} />
+                ? <ManagerFace id={id} m={byId.get(id)} now={now} />
                 : <span className="text-xs text-muted-foreground">{t.noManager}</span>}
             </td>
           </tr>,
@@ -120,7 +125,7 @@ function ManagerGroups({ rows, sort, busy }: { rows: ProcRow[]; sort: ProcSort |
 function SortHead({ id, sort, onSort }: { id: ProcSort; sort: ProcSort | null; onSort: (s: ProcSort | null) => void }) {
   const on = sort === id;
   return (
-    <th scope="col" aria-sort={on ? "descending" : "none"} className="w-24 px-2 pb-1 text-right font-normal">
+    <th scope="col" aria-sort={on ? "descending" : "none"} className="w-18 px-2 pb-1 text-right font-normal">
       <button type="button" onClick={() => onSort(on ? null : id)} className={cn("inline-flex items-center gap-1 rounded-sm text-xs hover:text-foreground", on ? "text-foreground" : "text-muted-foreground", FOCUS)}>
         {sortLabel(id)}{on && <ArrowDown aria-hidden className="size-3" />}
       </button>
@@ -140,18 +145,24 @@ interface Props {
   onStopAll: (rows: ProcRow[]) => void;
   /** Stop process on one of your sessions: the page reads its command line and asks first. */
   onStopProcess?: (p: ProcRow) => void;
+  /** Without its own card, for use inside another section. */
+  bare?: boolean;
 }
 
+const Bare = ({ children }: { title: string; count?: number; children: ReactNode }) => <div className="flex min-w-0 flex-col gap-3">{children}</div>;
+
 /** Process table: claude-manager, Managers (face per manager, workers indented), your sessions (protected), Leftovers (Stop), Zombies; CPU, memory and uptime sort. */
-export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy, onStop, onStopAll, onStopProcess }: Props) {
+export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy, onStop, onStopAll, onStopProcess, bare }: Props) {
   const [sort, setSort] = useState<ProcSort | null>(null);
   const t = MACHINE_SAY();
-  if (hidden) return <Panel title={t.processes}><p className="text-sm text-muted-foreground">{privacyHidden()}</p></Panel>;
-  if (!supported) return <Panel title={t.processes}><EmptyState size="compact" icon={MonitorX} title={t.winTitle} line={t.winLine} /></Panel>;
+  const Frame = bare ? Bare : Panel;
+  if (hidden) return <Frame title={t.processes}><p className="text-sm text-muted-foreground">{privacyHidden()}</p></Frame>;
+  if (!supported) return <Frame title={t.processes}><EmptyState size="compact" icon={MonitorX} title={t.winTitle} line={t.winLine} /></Frame>;
   const g = groupProcs(procs);
+  const all = offered(g.leftovers);
   const Lock = UI_ICON.lock;
   return (
-    <Panel title={t.processes} count={procs.length}>
+    <Frame title={t.processes} count={procs.length}>
       {!procs.length && <EmptyState size="compact" icon={UI_ICON.time} title={t.nothing} line={t.nothingLine} />}
       {procs.length > 0 && (
         <table className="w-full table-fixed border-collapse text-sm max-sm:block">
@@ -160,7 +171,7 @@ export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy
             <tr className="text-xs text-muted-foreground">
               <th scope="col" className="pb-1 text-left font-normal">{t.process}</th>
               {(Object.keys(SORTS) as ProcSort[]).map((id) => <SortHead key={id} id={id} sort={sort} onSort={setSort} />)}
-              <th scope="col" className="w-40 pb-1"><span className="sr-only">{t.action}</span></th>
+              <th scope="col" className="w-32 pb-1"><span className="sr-only">{t.action}</span></th>
             </tr>
           </thead>
           <Group title="claude-manager" hint={t.cmHint} rows={g.cm} busy={busy} sort={sort} />
@@ -169,11 +180,11 @@ export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy
             onStop={readOnly ? undefined : onStopProcess} stopLabel={t.stopProcess} />
           <Group
             title={t.leftovers} rows={g.leftovers} busy={busy} sort={sort} onStop={readOnly ? undefined : onStop}
-            action={!readOnly && g.leftovers.length > 0 ? <Button size="xs" variant="outline" disabled={busy} onClick={() => onStopAll(g.leftovers)} className={TAP}>{stopAllLabel(g.leftovers)}</Button> : undefined}
+            action={!readOnly && all.length > 0 ? <Button size="xs" variant="outline" disabled={busy} onClick={() => onStopAll(all)} className={TAP}>{stopAllLabel(all)}</Button> : undefined}
           />
           <Group title={t.zombies} hint={t.zombiesHint} rows={g.zombies} busy={busy} sort={sort} />
         </table>
       )}
-    </Panel>
+    </Frame>
   );
 }

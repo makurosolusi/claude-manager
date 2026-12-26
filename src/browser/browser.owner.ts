@@ -2,7 +2,7 @@ import { CliError } from "../cli.error.ts";
 import type { Caller } from "../control/control.caller.ts";
 import type { BrowserDeps } from "./browser.deps.ts";
 import { PROFILE_NAME_RE } from "./browser.paths.ts";
-import { listProfiles, noteProfile } from "./browser.profiles.ts";
+import { listProfiles, noteOwnerUse, noteProfile } from "./browser.profiles.ts";
 import { readSession, updateSession, type StoredSession } from "./browser.registry.ts";
 import { BLANK_URL, closeById, openSession } from "./browser.session.ts";
 import { VIDEO_PROFILE, type AttachedAgent } from "./browser.types.ts";
@@ -44,6 +44,7 @@ export async function openAsOwner(o: OwnerOpen, caller: Caller, deps: BrowserDep
     await closeById(rec.id, caller, deps);
     throw inUse(o.profile);
   }
+  noteOwnerUse(rec);
   return rec;
 }
 

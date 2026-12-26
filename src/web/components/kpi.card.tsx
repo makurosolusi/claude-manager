@@ -56,7 +56,8 @@ function DeltaLine({ value, unit, periodLabel, prevLabel, trend, isNew }: KpiDel
 /** Headline metric panel: label, large tabular value, optional neutral delta and hint line. */
 export function KpiCard({ label, value, delta, hint, icon: Icon, tone }: KpiCardProps) {
   return (
-    <section className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-4">
+    // `relative` keeps the delta's absolute sr-only text inside a scrolling row; without it the whole page scrolls sideways.
+    <section className="relative flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-4">
       <h2 className="flex items-center gap-1.5 text-[13px] font-medium text-muted-foreground">
         {Icon && <Icon aria-hidden className="size-4 shrink-0" />}
         {label}
