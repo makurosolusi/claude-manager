@@ -57,16 +57,17 @@ export function AgentLink({ role }: { role: string }) {
 export function RoleCell({ role }: { role: string }) {
   const name = roleName(role);
   return (
-    <span className="inline-flex min-w-0 items-center gap-1.5">
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1.5" title={role}>
       <BotIdentity name={role} from="preset" manager={role === "manager"} size="sm" label={name} />
-      {name !== role && <code className="truncate font-mono text-xs text-muted-foreground">{role}</code>}
+      {/* A phone has no room for both; the raw role stays in the tooltip. */}
+      {name !== role && <code className="truncate font-mono text-xs text-muted-foreground max-sm:hidden">{role}</code>}
     </span>
   );
 }
 
 /** Name column(s) for a view: the child rows show the other dimension, indented under the group label. */
 export function nameColumns(view: RolesView, roles?: readonly RoleMeta[]): Column<TieredRow>[] {
-  const wrap = "inline-flex min-w-0 items-center gap-1.5";
+  const wrap = "inline-flex max-w-full min-w-0 items-center gap-1.5";
   if (view === "tier") {
     return [
       {

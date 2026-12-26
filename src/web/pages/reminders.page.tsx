@@ -134,7 +134,7 @@ export function RemindersPage({ dataVersion, params }: { dataVersion: number; pa
 
   const t = SAY();
   return (
-    <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 pb-24">
+    <div className="flex w-full max-w-4xl flex-col gap-4 pb-24">
       <PageHeader icon={NAV_ICON.reminders} title={t.title} description={t.what} />
       <DueBanner count={dueNow.length} canWrite={canWrite} busy={act.busy} onDone={() => void act.complete(dueNow)} onSnooze={(at, label) => void act.snooze(dueNow, at, label)} />
       {canWrite && <QuickAdd key={seed.n} initial={seed.text} project={quickProject} onAdded={refresh} onMore={(text) => setSheet({ initial: { text } })} />}

@@ -96,7 +96,7 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
         <AgentAvatar role={j.agent || j.type} size={28} decorative />
         <span className="flex min-w-0 flex-col">
           <span className="flex min-w-0 items-center gap-1.5">
-            <a href={hashHref(`/jobs/${j.id}`)} title={j.id} className="min-w-0 rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:flex max-sm:min-h-11 max-sm:items-center">{name}</a>
+            <a href={hashHref(`/jobs/${j.id}`)} title={j.id} className="min-w-0 rounded-sm font-medium outline-hidden [overflow-wrap:anywhere] focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:relative max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-inset-y-3">{name}</a>
             {j.id === highlight && <ToneBadge tone="success">{t.fresh}</ToneBadge>}
           </span>
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]" title={j.brief}>{kindLabel(j)}</span>

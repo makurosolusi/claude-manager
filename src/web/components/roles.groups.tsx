@@ -24,7 +24,8 @@ export interface GroupCtx {
 
 function label(key: string, rows: TieredRow[], c: GroupCtx): ReactNode {
   const mark = <NameReroute count={sumRerouted(rows)} total={sumUsage(rows).requests} />;
-  if (c.view === "role") return <span className="inline-flex items-center gap-2"><RoleCell role={key} />{mark}</span>;
+  // A block, not inline: an inline box sits on the text baseline (2 px above the numbers) and is cut off without an ellipsis.
+  if (c.view === "role") return <span className="flex min-w-0 items-center gap-2"><RoleCell role={key} />{mark}</span>;
   if (c.view === "model") return <span className="inline-flex items-center gap-2"><ModelBadge model={key} />{mark}</span>;
   const tier = rows[0]!.tier;
   const model = tier === "other" ? undefined : c.tiers?.[tier];

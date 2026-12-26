@@ -32,13 +32,16 @@ const FACE = "flex w-full flex-col items-center gap-1 rounded-lg border p-3 text
 /** An app's own button for one face (to open a menu from it): render a button with `className` around `children`. */
 export type FaceButton = (face: { id: BotId; ref: string; className: string; children: ReactNode }) => ReactNode;
 
-/** The 32 bots as buttons (name + id under each face), in one colour/size/theme; `onPick` gets the clicked id, `face` replaces the button. */
+const plain = (s: string): string => s.toLowerCase().replace(/[\s-]/g, "");
+
+/** The 32 bots as buttons (name under each face, and the id when it says something else), in one colour/size/theme; `onPick` gets the clicked id, `face` replaces the button. */
 export function BotGrid({ color, size, theme, picked, onPick, face }: { color: BotColor | "own"; size: number; theme: Theme; picked?: BotId; onPick: (id: BotId) => void; face?: FaceButton }) {
   const forced = theme === "page" ? undefined : theme;
   return (
     <ul
       data-bot-theme={forced}
-      className="grid gap-3 rounded-lg p-2"
+      // Only the forced preview has a background to pad; otherwise the first face starts at the page edge.
+      className={`grid gap-3 rounded-lg ${forced ? "p-2" : "py-2"}`}
       style={{
         gridTemplateColumns: `repeat(auto-fill, minmax(${Math.max(size, 96) + 24}px, 1fr))`,
         // The forced preview also sets --background, which the 96+ px disc tints against.
@@ -49,7 +52,7 @@ export function BotGrid({ color, size, theme, picked, onPick, face }: { color: B
         const children = <>
           <BotFace id={id} color={galleryColor(id, color)} size={size} decorative />
           <span className="text-sm font-medium">{BOT_LABEL[id]}</span>
-          <code className="font-mono text-xs opacity-70">{id}</code>
+          {plain(BOT_LABEL[id]) !== plain(id) && <code className="font-mono text-xs opacity-70">{id}</code>}
         </>;
         return (
           <li key={id}>

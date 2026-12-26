@@ -161,7 +161,8 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   // Insights (Last activity, Analytics) is one closed line until opened, so the board starts near the top.
   const say = SAY();
   return (
-    <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
+    // On #/tasks the shell already pads the page (the -mx-1 px-1 only keeps focus rings unclipped); in the Workspace this view pads itself.
+    <div className={cn("flex flex-1 flex-col gap-3 overflow-y-auto py-3", global ? "-mx-1 px-1" : "w-full px-3 sm:px-4", f.mode === "list" && "max-w-[1200px]", f.mode === "list" && !global && "mx-auto")}>
       <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={count || null} projectName={root ? root.name : say.thisProject} allProjects={global}
         managerIds={managerIds} labelOf={labelOf} agents={agents} machines={local !== false} onNew={canCreate && !global ? () => setCreating(true) : undefined} />
       {f.mode === "list" && !needs && (

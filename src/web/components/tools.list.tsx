@@ -6,7 +6,7 @@ import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import { toolKey, type ToolRow } from "../../tools/tools.types.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt } from "@/lib/format.ts";
-import { isSkill, purposeOf, sectionOf, toolSections, toolTitle, useLine, whoName, type ToolSection, type UseMap } from "@/lib/tools.view.ts";
+import { groupFacts, isSkill, purposeOf, sectionOf, toolSections, toolTitle, useLine, whoName, type ToolSection, type UseMap } from "@/lib/tools.view.ts";
 import { TOOLS_SAY } from "@/lib/tools.words.ts";
 
 interface Props {
@@ -64,6 +64,7 @@ function Row({ row, hrefOf, ...use }: { row: ToolRow } & Omit<Props, "rows">) {
 function Section({ section, open, of, onToggle, ...rest }: { section: ToolSection; open: boolean; /** Tools in the group before the search and filters. */ of?: number; onToggle: () => void } & Omit<Props, "rows">) {
   const say = TOOLS_SAY();
   const [title, what] = section.id === "undescribed" ? [say.notDescribedTitle, say.notDescribedWhat] : say.groups[section.id];
+  const facts = groupFacts(section.rows, rest.use);
   const id = `tools-${section.id}`;
   return (
     <section aria-labelledby={`${id}-h`} className="overflow-clip rounded-lg border bg-card">
@@ -71,9 +72,12 @@ function Section({ section, open, of, onToggle, ...rest }: { section: ToolSectio
         <button type="button" aria-expanded={open} aria-controls={id} onClick={onToggle}
           className="flex min-h-11 w-full items-center gap-3 px-3 py-2 text-left outline-hidden hover:bg-muted/50 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-solid focus-visible:outline-ring">
           <ChevronRight aria-hidden className={cn("size-4 shrink-0 text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
-          <span className="flex min-w-0 flex-1 flex-col">
-            <span>{title} <span className="ml-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground tabular-nums">{of === undefined ? fmtInt(section.rows.length) : say.shownOf(section.rows.length, of)}</span></span>
-            <span className="text-xs font-normal text-muted-foreground">{what}</span>
+          <span className="flex min-w-0 flex-1 flex-col @3xl:flex-row @3xl:items-center @3xl:gap-3">
+            <span className="flex min-w-0 flex-col">
+              <span>{title} <span className="ml-1 rounded-full bg-muted px-2 text-xs font-medium text-muted-foreground tabular-nums">{of === undefined ? fmtInt(section.rows.length) : say.shownOf(section.rows.length, of)}</span></span>
+              <span className="text-xs font-normal text-muted-foreground">{what}</span>
+            </span>
+            {facts && <span data-facts className="text-xs font-normal text-muted-foreground tabular-nums @3xl:ml-auto @3xl:shrink-0">{facts}</span>}
           </span>
         </button>
       </h2>

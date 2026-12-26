@@ -91,9 +91,13 @@ describe("picker and gallery", () => {
     expect(out.match(/checked=""/g)).toHaveLength(2);
   });
 
-  test("gallery renders all 32 with name and id, swatches plus 'own', sizes and previews", () => {
+  test("gallery renders all 32 by name, the id only when it differs, swatches plus 'own', sizes and previews", () => {
     const out = renderToStaticMarkup(<BotGallery />);
-    for (const id of BOT_IDS) expect(out).toContain(`<code class="font-mono text-xs opacity-70">${id}</code>`);
+    const plain = (s: string) => s.toLowerCase().replace(/[\s-]/g, "");
+    for (const id of BOT_IDS) {
+      expect(out).toContain(`>${BOT_LABEL[id]}</span>`);
+      expect(out.includes(`>${id}</code>`)).toBe(plain(BOT_LABEL[id]) !== plain(id));
+    }
     expect(out.match(/data-bot="/g)).toHaveLength(32);
     expect(out.match(/name="gallery-color"/g)).toHaveLength(13);
     expect(out.match(/name="gallery-size"/g)).toHaveLength(3);

@@ -19,7 +19,7 @@ export function TasksPage({ params }: { params: URLSearchParams }) {
   const [creating, setCreating] = useState(false);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-      <div className="shrink-0 px-3 sm:px-4">
+      <div className="shrink-0">
         <PageHeader title={crumbs("/tasks")[0]!.label} icon={NAV_ICON.tasks}
           actions={!readOnly && <Button size="sm" onClick={() => setCreating(true)} aria-keyshortcuts="n"><Plus aria-hidden />{SAY().create}</Button>} />
       </div>

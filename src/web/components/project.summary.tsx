@@ -45,7 +45,7 @@ function Delta({ s, period }: { s: ProjectsSummary; period: string }) {
   // A huge % is noise (a tiny previous period): say what it was instead.
   const amount = flat ? "0.0%" : Math.abs(s.delta) >= HUGE_DELTA_PCT ? t.from(fmtUsd(s.prev)) : fmtDeltaPct(s.delta);
   return (
-    <span className="inline-flex items-center gap-0.5 tabular-nums" title={t.previous(period, fmtUsdExact(s.prev))}>
+    <span className="flex flex-wrap items-center gap-x-0.5 whitespace-normal tabular-nums" title={t.previous(period, fmtUsdExact(s.prev))}>
       <Icon aria-hidden className="size-3" /><span className="sr-only">{flat ? t.unchanged : s.delta > 0 ? t.up : t.down} </span>
       {t.versus(amount, period)}
     </span>

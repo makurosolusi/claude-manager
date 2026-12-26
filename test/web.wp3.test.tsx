@@ -14,6 +14,7 @@ import { rosterNote } from "../src/web/components/division.overview.tsx";
 import { MemberCard } from "../src/web/components/division.member.tsx";
 import { MarketWelcome } from "../src/web/components/market.welcome.tsx";
 import { RoleCell } from "../src/web/components/roles.columns.tsx";
+import { roleGroups } from "../src/web/components/roles.groups.tsx";
 import { MarketPage } from "../src/web/pages/market.page.tsx";
 import { liveByAgent, liveLine } from "../src/web/lib/agents.live.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
@@ -119,6 +120,15 @@ describe("agents surfaces", () => {
       expect(out).toContain(`>${name}<`);
       expect(out).toContain(`>${role}</code>`);
     }
+  });
+  test("on a phone the raw name gives its room to the readable one and stays in the tooltip", () => {
+    const out = html(<RoleCell role="fork" />);
+    expect(out).toContain('title="fork"');
+    expect(out).toMatch(/<code class="[^"]*max-sm:hidden[^"]*">fork<\/code>/);
+    expect(out).toMatch(/^<span class="[^"]*max-w-full[^"]*min-w-0/);
+    const [group] = roleGroups([{ role: "fork", model: "m", tier: "work", requests: 1, input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0, unpriced: 0, rerouted: 0 }],
+      { view: "role", share: () => 0, isOpen: () => false, toggle: () => {} });
+    expect(html(<>{group!.label}</>)).toMatch(/^<span class="flex min-w-0 items-center/);
   });
   test("an untitled session reads as words, not an id", () => {
     expect(untitled({ project_cwd: "/w/shop-web", last_ts: "2026-11-25T10:00:00Z" })).toBe("Untitled · w/shop-web · Nov 25");
