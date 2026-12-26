@@ -172,12 +172,12 @@ export function parseCursor(text: string): ListCursor | null {
 }
 
 /** One page of a chat's stored images, newest first, then by message and index; `before` is the previous page's `next`, so a page boundary inside one message loses nothing. */
-export function listFor(managerId: string, o: { before?: ListCursor; limit?: number } = {}, db = attachmentsDb()): { items: AttachmentItem[]; next: string | null } {
+export function listFor(managerId: string, o: { before?: ListCursor; limit?: number; kind?: AttachmentItem["kind"] } = {}, db = attachmentsDb()): { items: AttachmentItem[]; next: string | null } {
   const limit = Math.min(Math.max(1, Math.trunc(o.limit ?? LIST_MAX)), LIST_MAX);
   const c = o.before ?? { at: Number.MAX_SAFE_INTEGER, uuid: "", idx: -1 };
-  const rows = db.query<AttachmentRow, Record<string, string | number>>(`SELECT * FROM message_attachments WHERE manager_id = $m
+  const rows = db.query<AttachmentRow, Record<string, string | number>>(`SELECT * FROM message_attachments WHERE manager_id = $m AND ($kind = '' OR kind = $kind)
     AND (at < $at OR (at = $at AND (uuid > $uuid OR (uuid = $uuid AND idx > $idx)))) ORDER BY at DESC, uuid, idx LIMIT $n`)
-    .all({ m: managerId, at: c.at, uuid: c.uuid, idx: c.idx, n: limit + 1 });
+    .all({ m: managerId, kind: o.kind ?? "", at: c.at, uuid: c.uuid, idx: c.idx, n: limit + 1 });
   const page = rows.slice(0, limit);
   const items = page.map((r) => ({ ...refOfRow(r), key: r.sha, uuid: r.uuid, idx: r.idx, kind: r.kind, by: r.by, at: r.at }));
   const last = page.at(-1);

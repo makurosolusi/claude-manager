@@ -118,19 +118,10 @@ describe("each card counts the rows of its list", () => {
     expect(browserMeta(state.list)).toBe("2 open");
     expect(browserCount({ sessions: [], seen: [] })).toBeUndefined();
   });
-  test("Results: with files it made, both count", () => {
-    const page = { managerId: "m1", n: 2, more: false };
-    expect(mark(imagesCount(page, "m1", 3))).toEqual(["5", ", 5 results"]);
-    expect(mark(imagesCount(page, "m2", 1))).toEqual(["1", ", 1 result"]);
-    expect(mark(imagesCount({ ...page, more: true }, "m1", 1))).toEqual(["3+", ", 3 or more results"]);
-  });
-  test("Results: every picture of this chat, with a plus while there are older ones", () => {
-    const page = { managerId: "m1", n: 24, more: false };
-    expect(mark(imagesCount(page, "m1"))).toEqual(["24", ", 24 pictures"]);
-    expect(mark(imagesCount({ ...page, more: true }, "m1"))).toEqual(["24+", ", 24 or more pictures"]);
-    expect(imagesCount({ ...page, n: 0 }, "m1")).toBeUndefined();
-    expect(imagesCount(page, "m2")).toBeUndefined(); // another chat's answer is not this chat's number
-    expect(imagesCount(null, "m1")).toBeUndefined();
+  test("Results: only what was shown counts", () => {
+    expect(mark(imagesCount(1))).toEqual(["1", ", 1 result"]);
+    expect(mark(imagesCount(5))).toEqual(["5", ", 5 results"]);
+    expect(imagesCount(0)).toBeUndefined();
   });
   test("Notes: the notes the card lists", () => {
     const note = (id: string): NoteMeta => ({ id, title: id, project: "p", created: ISO, updated: ISO, createdBy: "manager:m1", excerpt: "", pinned: false }) as unknown as NoteMeta;

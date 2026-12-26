@@ -28,6 +28,7 @@ import { stoppedByBudget } from "@/lib/budget.stop.ts";
 import { CHAT_KEYS_ATTR } from "@/lib/chat.keys.ts";
 import type { LocateTarget } from "@/lib/chat.locate.ts";
 import { madeFiles } from "@/lib/made.files.ts";
+import { noteOpened, replyMentions } from "@/lib/results.shown.ts";
 import type { ChangesState } from "@/lib/workspace.changes.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
@@ -65,7 +66,9 @@ function HeldAnnouncer({ held, name, signal }: { held: boolean } & ComponentProp
 }
 
 /** One live chat: its head, the conversation, the message box with what stands over it, and the Overview or a helper's view beside it. */
-export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, signInGate, onOpenFile, filesRev = "", onNext }: Props) {
+export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, signInGate, onOpenFile: openFile, filesRev = "", onNext }: Props) {
+  // A file he opens from the chat counts as shown in its Results card.
+  const onOpenFile = openFile && ((path: string) => { noteOpened(id, path); openFile(path); });
   const data = useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev });
   const { s, act, meta, smart, hidePaths, readOnly, scroll, dock, board, shellInfos, setOpenShell, setOpenWorker, showWorker, panelWorker, locator, waiting } = data;
   if (s.load.state === "loading" || (s.load.state === "ready" && !s.manager)) return <ConnectingSkeleton />;
@@ -90,7 +93,8 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: leave,
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { leave(); locator.locate(t); },
-      made: madeFiles(changes.entries, id), onOpenFile: (path: string) => { leave(); onOpenFile?.(path); } },
+      made: madeFiles(changes.entries, id), onOpenFile: (path: string) => { leave(); onOpenFile?.(path); }, root: root?.id,
+      replies: replyMentions([...act.earlier.items, ...chat.messages]), said: new Map([...act.earlier.items, ...chat.messages].flatMap((x) => (x.role === "user" ? [[x.id, x.text] as const] : []))) },
   };
   // The chat stays on the page; a read that failed is said above it. A host that is down has its own bar over the message box.
   const { catching, host } = data;
