@@ -30,7 +30,8 @@ export function JumpToLatest({ onJump, unseen }: { onJump: () => void; unseen: n
 /** A transcript scroll box that stays pinned to its end and offers Jump to latest while the reader is higher up. */
 export function ScrollPane({ scroll, className, children }: { scroll: ReturnType<typeof useStickToEnd>; className?: string; children: ReactNode }) {
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col">
+    // An open picture choice keeps a strip under the text for the arrow, so it never lies on an option; always there, so nothing shifts.
+    <div className="relative flex min-h-0 flex-1 flex-col [&:has([data-pick-open])>:first-child]:mb-14">
       <div ref={scroll.ref} tabIndex={-1} onScroll={scroll.onScroll} onScrollEnd={scroll.onScrollEnd} onWheel={scroll.onUserScroll} onTouchStart={scroll.onUserScroll}className={cn("min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-hidden", className)}>{children}</div>
       <span role="status" aria-live="polite" className="sr-only">{!scroll.atBottom && scroll.unseen > 0 ? SAY().arrived(scroll.unseen) : ""}</span>
       {!scroll.atBottom && <JumpToLatest onJump={scroll.jump} unseen={scroll.unseen} />}

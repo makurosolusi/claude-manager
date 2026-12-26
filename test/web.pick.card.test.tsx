@@ -90,7 +90,13 @@ test.each([[2, "@sm:grid-cols-2"], [3, "@xl:grid-cols-3"], [4, "@sm:grid-cols-2"
   expect(all("IMG")).toHaveLength(count);
   for (const img of all("IMG")) expect(img.getAttribute!("class")).toContain("object-contain");
   expect(buttons().filter((b) => /^[A-D] · /.test(b))).toHaveLength(count);
-  expect(button("B · Two").textContent).toBe("B · Two · Recommended");
+  // Each tile says it picks, inside its one button and outside its name.
+  expect(button("B · Two").textContent).toBe("B · Two · RecommendedChoose");
+  const chips = all("SPAN").filter((s) => s.textContent === "Choose");
+  expect(chips).toHaveLength(count);
+  for (const chip of chips) expect(chip.getAttribute!("aria-hidden")).toBe("true");
+  // The arrow of the chat keeps off an open choice (scroll.pane.tsx).
+  expect(all("FIGURE")[0]!.getAttribute!("data-pick-open")).toBe("true");
   expect(box.textContent).not.toContain("One · Recommended");
 });
 
@@ -140,8 +146,10 @@ test("one click picks, folds to the choice, and Change takes it back", async () 
   expect(chose.getAttribute!("class")).toContain("outline-none");
   expect(chose.getAttribute!("class")).not.toContain("focus-ring");
   expect(all("IMG")).toHaveLength(1);
+  expect(all("FIGURE")[0]!.getAttribute!("data-pick-open")).toBeFalsy();
   await tap("Show the pictures");
   expect(all("IMG")).toHaveLength(3);
+  expect(box.textContent).not.toContain("Choose");
   expect(buttons().some((b) => b.startsWith("A · "))).toBe(false);
   await tap("Change");
   expect(posts[1]).toEqual({ path: "/api/needs/undo", body: { ids: [7] } });
@@ -171,7 +179,7 @@ test("his own words are sent as the answer", async () => {
 test("a missing picture says so and can still be picked", async () => {
   gone = ["/p0.webp"];
   await card();
-  expect(button("Picture not available").textContent).toBe("Picture not availableA · One");
+  expect(button("Picture not available").textContent).toBe("Picture not availableA · OneChoose");
   expect(buttons()).not.toContain("Enlarge A · One");
   await tap("Picture not available");
   expect(posts[0]!.body).toEqual({ answers: [{ id: 7, answer: "One" }] });
@@ -204,18 +212,39 @@ test("the chat draws the card under the step, but not for an error text", async 
   expect(all("FIGURE")).toHaveLength(0);
 });
 
-test("a Needs you row shows the pictures instead of text buttons, except in the open chat", async () => {
+test("a Needs you row shows the pictures instead of text buttons; in the open chat it leads to the card", async () => {
   const item: NeedItem = { key: "question:7", keys: ["question:7"], kind: "question", at: 1, managerId: "m1", taskId: null, title: "Which header?", tone: "warning", canSnooze: false, options: ["One", "Two"], pictures: ["/p0.webp", "/p1.webp"] };
   const row = needRow(item, { chats: [], approvals: [], requests: [], taskHref: () => "#/t" });
   const acted: unknown[] = [];
   const actions: NeedsActions = { busy: new Set(), act: (_, act) => void acted.push(act), answerAll: () => {}, later: () => {}, back: () => {}, undoClosed: () => {}, said: [] };
-  const show = (openChat?: string) => draw(<NeedRowView row={row} now={2} readOnly={false} actions={actions} requests={[]} open={openChat} />);
+  const done: string[] = [];
+  const view = (openChat?: string, withCard = false) => (
+    <>
+      {withCard && <PickCard raw={JSON.stringify(line(2))} />}
+      <ul><NeedRowView row={row} now={2} readOnly={false} actions={actions} requests={[]} open={openChat} onLeave={() => done.push("leave")} /></ul>
+    </>
+  );
+  const show = (openChat?: string, withCard?: boolean) => draw(view(openChat, withCard));
   await show();
   expect(all("IMG")).toHaveLength(2);
   expect(buttons()).not.toContain("One");
   await tap("B · Two");
   expect(acted).toEqual([{ kind: "answer", id: 7, answer: "Two" }]);
+  // The open chat whose card is not on the page: the pictures stay in the row.
   await show("m1");
-  expect(all("IMG")).toHaveLength(0);
-  expect(buttons()).toContain("One");
+  expect(all("IMG")).toHaveLength(2);
+  expect(buttons()).not.toContain("See the pictures");
+  // With the card on the page: one button to it, no pictures and no blind choice in the row.
+  await show("m1", true);
+  expect(all("IMG", all("LI")[0]!)).toHaveLength(0);
+  expect(buttons()).not.toContain("One");
+  expect(buttons().filter((b) => b === "See the pictures")).toHaveLength(1);
+  const card = all("FIGURE")[0]! as unknown as { scrollIntoView: () => void; focus: () => void };
+  card.scrollIntoView = () => void done.push("scroll");
+  card.focus = () => void done.push("focus");
+  await tap("See the pictures");
+  expect(done).toEqual(["leave", "scroll", "focus"]);
+  // The card goes (older part, another filter): the row draws the pictures again.
+  await show("m1");
+  expect(all("IMG")).toHaveLength(2);
 });

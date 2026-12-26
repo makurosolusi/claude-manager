@@ -3,14 +3,18 @@ import { createElement } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import type { NeedsView } from "../src/needs/needs.types.ts";
 import { AddressCard } from "../src/web/components/workspace.address.card.tsx";
+import type { ManagersSocket } from "../src/web/lib/managers.socket.ts";
+import { refreshNeeds, subscribeNeeds } from "../src/web/lib/needs.store.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 const values: Record<string, unknown> = {};
 const puts: unknown[] = [];
 const store = new Map<string, string>();
 const view = () => ({ etag: "e", local: true, settings: ["ownerAddress", "ownerName"].map((key) => ({ key, value: values[key] ?? null })) });
-const fake = async (_url: unknown, init?: RequestInit) => {
+const fake = async (url: unknown, init?: RequestInit) => {
+  if (String(url).includes("/api/needs")) return Response.json({ at: 1, count: 0, items: [], later: 0, partial: [], closed: [] });
   if (init?.method === "PUT") {
     const body = JSON.parse(String(init.body)) as { key: string; value?: unknown };
     puts.push(body);
@@ -38,7 +42,7 @@ describe("the address card", () => {
   });
   beforeEach(() => { for (const k of Object.keys(values)) delete values[k]; puts.length = 0; store.clear(); setCurrentLang("id"); box = tinyBox(); root = createRoot(box); });
   afterEach(() => { flushSync(() => root.unmount()); setCurrentLang("en"); });
-  const draw = async (answers = 1) => { flushSync(() => root.render(createElement(AddressCard, { answers }))); await Bun.sleep(5); };
+  const draw = async (answers = 1, waiting = false) => { flushSync(() => root.render(createElement(AddressCard, { answers, chat: "m1", waiting }))); await Bun.sleep(5); };
   const text = () => markupOf(box);
 
   test("never on an empty chat, never once a title or the name is known", async () => {
@@ -51,6 +55,43 @@ describe("the address card", () => {
     values.ownerName = "Sari";
     await draw(2);
     expect(text()).toBe("");
+  });
+
+  test("stays away while a question of this chat waits, and comes back by itself", async () => {
+    let items: { key: string; keys: string[]; kind: string; managerId: string }[] = [];
+    // Before the card mounts: the first subscriber says how the list is read.
+    const stop = subscribeNeeds({ you: {}, on: () => () => {} } as unknown as ManagersSocket, () => {}, {
+      fetch: async () => ({ at: 1, count: 0, later: 0, partial: [], closed: [], items }) as unknown as NeedsView,
+      doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} },
+    });
+    const read = async () => { await refreshNeeds(); await Bun.sleep(5); flushSync(() => {}); };
+    try {
+      await draw(1, true);
+      expect(text()).toBe("");
+      items = [{ key: "question:7", keys: ["question:7"], kind: "question", managerId: "m1" }];
+      await read();
+      await draw(1);
+      expect(text()).toBe("");
+      // A task parked on him is no question in the chat, and another chat's question is not this one's.
+      items = [{ key: "task:3", keys: ["task:3"], kind: "question", managerId: "m1" }, { key: "question:8", keys: ["question:8"], kind: "question", managerId: "m2" }];
+      await read();
+      expect(text()).toContain("Anda ingin dipanggil apa?");
+    } finally {
+      stop();
+    }
+  });
+
+  test("a question does not take it away while he types in it, nor the thanks line", async () => {
+    await draw();
+    type Node = { childNodes: Node[]; nodeName: string };
+    const find = (n: Node): Node | undefined => (n.nodeName === "INPUT" ? n : n.childNodes.map(find).find(Boolean));
+    const props = Object.entries(find(box as unknown as Node)!).find(([k]) => k.startsWith("__reactProps$"))![1] as unknown as { onFocus: () => void };
+    flushSync(() => props.onFocus());
+    await draw(1, true);
+    expect(text()).toContain("Anda ingin dipanggil apa?");
+    press(box, "Bu");
+    await Bun.sleep(5);
+    expect(text()).toContain("Tersimpan: Bu.");
   });
 
   test("one click saves; Undo takes it back and asks again", async () => {

@@ -5,6 +5,7 @@ import { startBoard, type BoardReg } from "../src/board/board.host.ts";
 import type { Board } from "../src/board/board.types.ts";
 import { requestDetail, requestsPage } from "../src/board/requests.host.ts";
 import { CliError, REASON_STATUS } from "../src/cli.error.ts";
+import { insertProof } from "../src/proofs/proofs.store.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import { decidePlan } from "../src/server/tasks.api.write.ts";
 import { decisions } from "../src/tasks/tasks.decide.ts";
@@ -103,6 +104,21 @@ describe("movedAt of a request", () => {
     s.clock.now = T0 + 3 * HOUR;
     s.decide(id, "keep"); // already in backlog: a decision row and no status row
     expect(s.row(id)).toMatchObject({ state: "kept", movedAt: T0 + 3 * HOUR });
+  });
+
+  test("a shared proof is movement of its task, and of the request whose step it is", () => {
+    const s = setup();
+    const id = s.add("show me the new header");
+    const step = s.add("draw it", "todo", id);
+    const share = (taskId: number, at: number) => insertProof(s.db, {
+      taskId, managerId: MID, kind: "picture", caption: "the header", beforeFile: null, beforeAt: null, afterFile: "/p/after.webp", afterAt: at,
+      width: 10, height: 10, bytes: 1, at, source: "test", posterFile: null, ms: null,
+    });
+    s.clock.now = T0 + 3 * HOUR;
+    share(id, T0 + HOUR);
+    expect(s.row(id).movedAt).toBe(T0 + HOUR);
+    share(step, T0 + 2 * HOUR);
+    expect(s.row(id).movedAt).toBe(T0 + 2 * HOUR);
   });
 
   test("an unfiled message has not moved since he asked", () => {

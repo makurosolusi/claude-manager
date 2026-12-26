@@ -3,13 +3,14 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { ImageOff, ZoomIn } from "lucide-react";
 import { BlobLightbox, enlargeLabel } from "@/components/chat.lightbox.tsx";
 import { useNearScreen } from "@/components/chat.preview.tsx";
-import { Button } from "@/components/ui/button.tsx";
+import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
 import { getSession } from "@/lib/api.write.ts";
 import { fetchServed } from "@/lib/chat.paths.lookup.ts";
 import { cn } from "@/lib/cn.ts";
 import { whyOf } from "@/lib/managers.client.ts";
 import { answerQuestions, refreshNeeds, undoAnswers, UNDO_ANSWER_MS, useNeeds } from "@/lib/needs.store.ts";
+import { showPickCard } from "@/lib/pick.shown.ts";
 import { COULDNT } from "@/lib/workspace.dock.read.ts";
 import { words } from "../../lang/lang.ts";
 import { isTall, parsePick, type PickLine, type PickOption } from "../../needs/pick.types.ts";
@@ -24,12 +25,12 @@ const SAY = words(
   {
     recommended: "Recommended", missing: "Picture not available", loading: "Loading…", other: "Something else…", own: (q: string) => `Something else: ${q}`, send: "Send",
     chose: (what: string) => `You chose ${what}`, answered: (answer: string) => `You answered: ${answer}`, closed: "Closed without an answer",
-    change: "Change", show: "Show the pictures", hide: "Hide the pictures", sendIt: "send the answer", changeIt: "change it",
+    change: "Change", show: "Show the pictures", hide: "Hide the pictures", sendIt: "send the answer", changeIt: "change it", choose: "Choose",
   },
   {
     recommended: "Disarankan", missing: "Gambar tidak tersedia", loading: "Memuat…", other: "Yang lain…", own: (q) => `Yang lain: ${q}`, send: "Kirim",
     chose: (what) => `Anda memilih ${what}`, answered: (answer) => `Jawaban Anda: ${answer}`, closed: "Ditutup tanpa jawaban",
-    change: "Ubah", show: "Tampilkan gambar", hide: "Sembunyikan gambar", sendIt: "mengirim jawaban", changeIt: "mengubahnya",
+    change: "Ubah", show: "Tampilkan gambar", hide: "Sembunyikan gambar", sendIt: "mengirim jawaban", changeIt: "mengubahnya", choose: "Pilih",
   },
 );
 
@@ -95,9 +96,13 @@ function Grid({ question, options, recommend, busy, onPick, chosen, loaded, brok
                 {p ? <img src={p.url} alt={onPick ? "" : name} onError={() => broke(o.file)} className="max-h-full max-w-full object-contain" />
                   : <span className="flex flex-col items-center gap-1 px-2 text-center text-xs text-muted-foreground">{p === null && <ImageOff aria-hidden className="size-5" />}{p === null ? SAY().missing : SAY().loading}</span>}
               </span>
-              <span className="px-1 pb-0.5 text-sm [overflow-wrap:anywhere]">
-                <span className="font-medium">{name}</span>
-                {same(recommend, o.label) && <span className="text-xs text-muted-foreground"> · {SAY().recommended}</span>}
+              <span className="flex flex-wrap items-center gap-1 px-1 pb-0.5 text-sm [overflow-wrap:anywhere]">
+                <span className="min-w-0">
+                  <span className="font-medium">{name}</span>
+                  {same(recommend, o.label) && <span className="text-xs text-muted-foreground"> · {SAY().recommended}</span>}
+                </span>
+                {/* Only says that the tile picks: part of its button, not of its name. */}
+                {onPick && <span aria-hidden="true" className={cn(buttonVariants({ size: "xs", variant: "secondary" }), "ml-auto")}>{SAY().choose}</span>}
               </span>
             </>
           );
@@ -154,6 +159,7 @@ function Card({ pick }: { pick: PickLine }) {
   const canAnswer = !!state && getSession()?.token !== null;
 
   useEffect(() => { if (settled && picked.current) { picked.current = false; line.current?.focus(); } }, [settled]);
+  useEffect(() => showPickCard(pick.cmPick, ref.current!), [pick.cmPick]);
   useEffect(() => {
     if (!state?.undoable) return;
     const timer = setTimeout(() => void refreshNeeds(), UNDO_REREAD_MS);
@@ -178,7 +184,8 @@ function Card({ pick }: { pick: PickLine }) {
   const thumb = chosen && loaded[chosen.file];
 
   return (
-    <figure ref={ref} aria-label={pick.question} className="@container flex w-full min-w-0 max-w-3xl flex-col gap-2 rounded-xl bg-foreground/[0.04] p-2">
+    // Takes the focus from its "Needs you" row. While it is open, ScrollPane keeps its arrow off it (`data-pick-open`).
+    <figure ref={ref} tabIndex={-1} data-pick-open={!settled || undefined} aria-label={pick.question} className="@container flex w-full min-w-0 max-w-3xl flex-col gap-2 rounded-xl bg-foreground/[0.04] p-2 outline-none focus:bg-foreground/[0.08]">
       <figcaption className="text-sm font-medium [overflow-wrap:anywhere]">{pick.question}</figcaption>
       {settled && (
         <div className="flex min-w-0 flex-wrap items-center gap-2">

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
+import { flushSync } from "react-dom";
 import type { NeedItem } from "../../needs/needs.types.ts";
 import { PUT_OFF } from "../../needs/needs.build.ts";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
@@ -20,6 +21,7 @@ import { answerApproval } from "@/lib/managers.client.ts";
 import { chatIsOpen, jumpToNeed } from "@/lib/needs.jump.ts";
 import type { NeedRow } from "@/lib/overview.suggest.ts";
 import { refreshNeeds } from "@/lib/needs.store.ts";
+import { usePickCard } from "@/lib/pick.shown.ts";
 import { ago } from "@/lib/reminders.view.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { useTasksLink } from "@/lib/tasks.link.ts";
@@ -55,13 +57,13 @@ const SAY = words(
     answerFor: (title: string) => `Your answer: ${title}`, answer: "Your answer", send: "Send", dismiss: "Dismiss", later: "Later", tonight: "Tonight", tomorrow: "Tomorrow",
     about: (name: string, title: string) => `${name}: ${title}`, justNow: "just now", waits: (ms: number) => `waits ${ago(ms)}`, until: (at: string) => `until ${at}`,
     problem: "Problem", needs: "Needs you", recommended: "recommended", hide: "Hide", show: "Show", write: "Write…", finished: "Finished requests",
-    more: (n: number) => `${n} more on Tasks`, all: "Show all", less: "Show less", open: "Open", moreOf: (title: string) => `More actions: ${title}`,
+    more: (n: number) => `${n} more on Tasks`, all: "Show all", less: "Show less", open: "Open", moreOf: (title: string) => `More actions: ${title}`, see: "See the pictures",
   },
   {
     answerFor: (title) => `Jawaban Anda: ${title}`, answer: "Jawaban Anda", send: "Kirim", dismiss: "Abaikan", later: "Nanti", tonight: "Malam ini", tomorrow: "Besok",
     about: (name, title) => `${name}: ${title}`, justNow: "baru saja", waits: (ms) => `menunggu ${fmtDuration(ms)}`, until: (at) => `sampai ${at}`,
     problem: "Masalah", needs: "Menunggu Anda", recommended: "disarankan", hide: "Sembunyikan", show: "Tampilkan", write: "Tulis…", finished: "Permintaan yang selesai",
-    more: (n) => `${fmtInt(n)} lainnya di Tasks`, all: "Tampilkan semua", less: "Ringkas lagi", open: "Buka", moreOf: (title) => `Aksi lain: ${title}`,
+    more: (n) => `${fmtInt(n)} lainnya di Tasks`, all: "Tampilkan semua", less: "Ringkas lagi", open: "Buka", moreOf: (title) => `Aksi lain: ${title}`, see: "Lihat gambarnya",
   },
 );
 
@@ -165,10 +167,17 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
     ...(close && { done: () => actions.act(item, close.act, requests) }),
   };
-  // In the open chat the card there shows the pictures, so this row stays short.
-  const pick = item.managerId !== null && item.managerId === open ? undefined : row.pick;
-  const buttons = pick ? row.buttons.filter((b) => !(b.act.kind === "answer" && pick.some((o) => o.label === (b.act as { answer: string }).answer))) : row.buttons;
+  // The open chat's card shows the pictures: the row leads there, and draws them itself only while that card is not on the page.
+  const card = usePickCard(row.pick && item.managerId !== null && item.managerId === open ? field?.id : undefined);
+  const pick = card ? undefined : row.pick;
+  const buttons = row.pick ? row.buttons.filter((b) => !(b.act.kind === "answer" && row.pick!.some((o) => o.label === (b.act as { answer: string }).answer))) : row.buttons;
+  const see = () => {
+    flushSync(() => onLeave?.()); // a drawer is modal: it closes before the card can take the focus
+    card!.scrollIntoView({ block: "start" });
+    card!.focus({ preventScroll: true });
+  };
   const main = [
+    ...(card ? [<Button key="see" type="button" size="xs" variant="outline" className={WRAP} onClick={see}>{t.see}</Button>] : []),
     ...buttons.map((b) => b.twice ? (
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
     ) : (

@@ -185,7 +185,7 @@ export function listHistory(db: Database, taskId: number, before?: number, limit
 export const UNDONE = "undo:";
 
 /**
- * When each task last moved: a run started or ended, its status changed, or a decision was made; a move that was undone does not
+ * When each task last moved: a run started or ended, its status changed, a decision was made, or a proof was shared; a move that was undone does not
  * count. A task that never did is left out. One query over all history, not a page of it, so later field rows cannot hide a status row.
  */
 export function movedTimes(db: Database, ids: readonly number[]): Map<number, number> {
@@ -199,6 +199,7 @@ export function movedTimes(db: Database, ids: readonly number[]): Map<number, nu
     SELECT id, MAX(at) AS at FROM (
       SELECT task_id AS id, at FROM moves WHERE row NOT IN (SELECT row FROM gone)
       UNION ALL SELECT task_id AS id, MAX(started_at, COALESCE(ended_at, 0)) AS at FROM task_runs WHERE task_id IN (SELECT id FROM ids)
+      UNION ALL SELECT task_id AS id, at FROM task_proofs WHERE task_id IN (SELECT id FROM ids)
     ) GROUP BY id`).all(JSON.stringify(ids));
   return new Map(rows.map((r) => [r.id, r.at]));
 }

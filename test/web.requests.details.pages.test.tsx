@@ -53,6 +53,19 @@ async function open(card: boolean) {
   return { box, shown };
 }
 
+test("his words come first, then the proof, then the rest", async () => {
+  const before = detail.proofs;
+  detail.proofs = { items: [{ cmProof: 1, task: 1, kind: "picture", caption: "proof-caption", after: { file: "/p/after.webp", at: NOW }, at: NOW }], total: 1 };
+  try {
+    const text = (await open(true)).box.textContent!;
+    const at = ["said-01", "proof-caption", "why-01", "step-01"].map((word) => text.indexOf(word));
+    expect(at.every((i) => i >= 0)).toBe(true);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+  } finally {
+    detail.proofs = before;
+  }
+});
+
 test("from the card and from the large view the window shows everything, with no pager", async () => {
   for (const card of [true, false]) {
     const p = await open(card);

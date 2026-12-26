@@ -132,7 +132,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <CardJourneys chat={id} journeys={board.board?.journeys} team={facts.joined && <ActivityStrip {...strip!} />}>
           <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
         </CardJourneys>
-        {!readOnly && <AddressCard key={id} answers={chat.messages.filter((x) => x.role === "assistant").length} />}
+        {!readOnly && <AddressCard key={id} chat={id} waiting={waiting > 0} answers={chat.messages.filter((x) => x.role === "assistant").length} />}
         <ActiveFoot id={id} root={root} divisions={divisions} manager={m} data={data} facts={facts} insert={insert} onBrowse={onBrowse} signInGate={signInGate} />
       </div>
       {place === "side" && sideView}
