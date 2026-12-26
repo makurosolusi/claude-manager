@@ -34,15 +34,25 @@ function AddItem({ row, onEdit }: { row: SectionRow; onEdit: SectionsProps["onEd
   );
 }
 
-/** The eight sections in order. An empty section shows only its heading and (for the owner) the add button. */
+/** A section shows its count only from this share of its cap on, when the limit starts to matter. */
+const NEARLY_FULL = 0.8;
+
+/** The sections with notes, in order, then the empty ones as one line whose words add the first note there. */
 export function BrainSectionsList({ sections, readOnly, onEdit, onPin, onMove }: SectionsProps) {
+  /** The empty section being written in. */
+  const [adding, setAdding] = useState<BrainSectionId | null>(null);
+  /** The word to give focus back to after Cancel. */
+  const [cancelled, setCancelled] = useState<BrainSectionId | null>(null);
+  const rows = sectionRows(sections);
+  const writing = rows.find((r) => r.id === adding && !r.items.length);
+  const empty = rows.filter((r) => !r.items.length && r !== writing);
   return (
     <div className="flex flex-col gap-4">
-      {sectionRows(sections).map((row) => (
+      {[...rows.filter((r) => r.items.length), ...(writing ? [writing] : [])].map((row) => (
         <section key={row.id} aria-labelledby={`brain-${row.id}`} className="rounded-lg border bg-card p-4">
           <h2 id={`brain-${row.id}`} className="flex items-baseline justify-between gap-2 text-sm font-semibold">
             {row.title}
-            <span className="text-xs font-normal text-muted-foreground tabular-nums">{row.items.length}/{row.cap}</span>
+            {row.items.length >= row.cap * NEARLY_FULL && <span className="text-xs font-normal text-muted-foreground tabular-nums">{row.items.length}/{row.cap}</span>}
           </h2>
           {row.items.length > 0 && (
             <ul className="mt-1 flex flex-col divide-y">
@@ -59,9 +69,35 @@ export function BrainSectionsList({ sections, readOnly, onEdit, onPin, onMove }:
               ))}
             </ul>
           )}
-          {!readOnly && <div className="mt-1"><AddItem row={row} onEdit={onEdit} /></div>}
+          {!readOnly && (
+            <div className="mt-1">
+              {row === writing ? (
+                <ItemEditor
+                  label={`New item in ${row.title}`}
+                  onSave={async (text) => { const err = await onEdit({ kind: "add", section: row.id, text }); if (!err) setAdding(null); return err; }}
+                  onCancel={() => { setAdding(null); setCancelled(row.id); }}
+                />
+              ) : <AddItem row={row} onEdit={onEdit} />}
+            </div>
+          )}
         </section>
       ))}
+      {empty.length > 0 && (
+        <p className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
+          <span>Empty:</span>
+          {empty.map((r, i) => (
+            <span key={r.id} className="inline-flex items-center">
+              {readOnly ? r.title.toLowerCase() : (
+                <button type="button" autoFocus={r.id === cancelled} aria-label={`Add to ${r.title}`} onClick={() => setAdding(r.id)}
+                  className="rounded-sm px-1 text-foreground underline underline-offset-2 outline-hidden hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:min-w-11">
+                  {r.title.toLowerCase()}
+                </button>
+              )}
+              {i < empty.length - 1 && ","}
+            </span>
+          ))}
+        </p>
+      )}
     </div>
   );
 }

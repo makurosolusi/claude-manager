@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { ChevronLeft, TriangleAlert } from "lucide-react";
-import type { BrainHistoryLine, BrainSectionId, BrainView } from "../../brain/brain.types.ts";
+import type { BrainHistoryLine, BrainListRow, BrainSectionId, BrainView } from "../../brain/brain.types.ts";
 import { BrainHistory } from "@/components/brain.history.tsx";
 import { GlobalNotes } from "@/components/brain.global.tsx";
 import { BrainSectionsList } from "@/components/brain.sections.tsx";
@@ -8,6 +8,7 @@ import { BrainTabs, type BrainTab } from "@/components/brain.tabs.tsx";
 import { HostDown, SessionSkeleton } from "@/components/manager.session.states.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
+import { useApi } from "@/lib/api.client.ts";
 import { brainApi, type BrainApi } from "@/lib/brain.client.ts";
 import { globalBrainApi, type GlobalBrainApi } from "@/lib/brain.global.client.ts";
 import { costLine, isEmptyBrain, saveEdit, type BrainEdit } from "@/lib/brain.model.ts";
@@ -35,10 +36,12 @@ interface BodyProps {
   /** Ts of the undo in flight. */
   busy: string | null;
   actions: BrainActions;
+  /** The project's name from the memory list, for a brain that records no folder. */
+  name?: string | undefined;
 }
 
 /** Header, cost line, failure line with Retry, the sections and the history of one loaded brain. */
-export function BrainBody({ view, history, readOnly, stale, error, busy, actions }: BodyProps) {
+export function BrainBody({ view, history, readOnly, stale, error, busy, actions, name }: BodyProps) {
   const now = useNow();
   const failure = view.meta.failure;
   const back = { href: "#/managers", label: "Back to managers" }; // #/memory has its own page now
@@ -49,7 +52,7 @@ export function BrainBody({ view, history, readOnly, stale, error, busy, actions
           <ChevronLeft aria-hidden className="size-4" />
         </a>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <h1 className="truncate text-title font-semibold" title={view.key}>{view.cwd ? fmtProject(view.cwd) : "Project brain"}</h1>
+          <h1 className="truncate text-title font-semibold" title={view.key}>{view.cwd ? fmtProject(view.cwd) : name ?? "Project brain"}</h1>
           {view.cwd && <p className="truncate font-mono text-xs text-muted-foreground" title={view.cwd}>{view.cwd}</p>}
           <p className="text-[13px] text-muted-foreground tabular-nums">{costLine(view, now)}</p>
         </div>
@@ -96,6 +99,8 @@ function ProjectBrain({ brainKey, params, api, globalApi }: { brainKey: string; 
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const managerId = params.get("m");
+  const unnamed = load.state === "ready" && !load.view.cwd;
+  const list = useApi<{ items: BrainListRow[] }>(unnamed ? "/api/brain" : null);
 
   const guard = async (call: () => Promise<unknown>, name: string | null = null) => {
     setBusy(name);
@@ -132,5 +137,5 @@ function ProjectBrain({ brainKey, params, api, globalApi }: { brainKey: string; 
     reload: reloadFresh,
     move: (id) => void guard(() => globalApi.move("project", id, view.key)),
   };
-  return <BrainBody view={view} history={history} readOnly={readOnly} stale={stale} error={error} busy={busy} actions={actions} />;
+  return <BrainBody name={list.data?.items.find((r) => r.key === view.key)?.name} view={view} history={history}readOnly={readOnly} stale={stale} error={error} busy={busy} actions={actions} />;
 }
