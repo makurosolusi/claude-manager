@@ -62,7 +62,7 @@ export const keysOf = (rows: readonly (RequestRow | null)[]): string[] => rows.f
 /** Tone, icon and motion of each state; the tone is that of the filter the row is counted under. */
 export const SENTENCE: Record<Sentence, [ToneKey, LucideIcon, StateMotion?]> = {
   waiting: ["warning", MessageCircleWarning, "nudge"], stuck: ["danger", TriangleAlert], working: ["info", Hammer, "work"], still: ["danger", ClockAlert],
-  checking: ["success", Eye], turn: ["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
+  checking: ["success", Eye], reviewing: ["info", Eye], turn:["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
   kept: ["neutral", CalendarClock], done: ["success", Check], cancelled: ["neutral", Ban],
 };
 

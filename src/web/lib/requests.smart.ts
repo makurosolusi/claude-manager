@@ -10,7 +10,7 @@ export const STILL_DANGER_MS = 3 * DAY_MS;
 export const SECTIONS = ["needs", "lying", "running", "check", "next", "held", "finished"] as const;
 export type Section = (typeof SECTIONS)[number];
 export type StillTone = "neutral" | "warning" | "danger";
-export type Sentence = "waiting" | "stuck" | "working" | "still" | "checking" | "turn" | "paused" | "later" | "kept" | "done" | "cancelled";
+export type Sentence = "waiting" | "stuck" | "working" | "still" | "checking" | "reviewing" | "turn" | "paused" | "later" | "kept" | "done" | "cancelled";
 export type MainAction = "answer" | "continue" | "accept";
 
 /** When he last wrote about it; a host that sends no `saidAt` knows only when he asked. */
@@ -22,7 +22,14 @@ export const newestRows = (rows: readonly RequestRow[]): RequestRow[] => [...row
 /** A host that sends no `movedAt` counts a row as moved when it was last written. */
 export const movedOf = (r: Pick<RequestRow, "movedAt" | "updatedAt">): number => r.movedAt ?? r.updatedAt;
 
-type Row = Pick<RequestRow, "state" | "movedAt" | "updatedAt">;
+type Row = Pick<RequestRow, "state" | "status" | "movedAt" | "updatedAt">;
+
+/**
+ * "checking" with a status other than review: the steps are done and its manager is checking them, so it is not his turn.
+ * The host takes "accept" from review only. A caller that knows no status cannot tell, and gets false.
+ */
+export const atManager = (r: Pick<RequestRow, "state"> & Partial<Pick<RequestRow, "status">>): boolean =>
+  r.state === "checking" && r.status !== undefined && r.status !== "review";
 
 /** Nobody works on it, it is not held or closed, and nothing moved for a day. */
 const lies = (r: Row, now: number): boolean =>
@@ -31,7 +38,7 @@ const lies = (r: Row, now: number): boolean =>
 export function sectionOf(r: Row, now: number): Section {
   if (r.state === "waiting") return "needs";
   if (r.state === "stuck" || lies(r, now)) return "lying";
-  if (r.state === "working") return "running";
+  if (r.state === "working" || atManager(r)) return "running";
   if (r.state === "checking") return "check";
   if (r.state === "later" || r.state === "kept") return "held";
   if (r.state === "done" || r.state === "cancelled") return "finished";
@@ -65,11 +72,11 @@ export function smartOrder(rows: readonly RequestRow[], now: number): RequestRow
  */
 export type Still = { kind: "still"; ms: number; since: number; tone: StillTone } | { kind: "took"; ms: number; since: number };
 
-export function stillOf(r: Pick<RequestRow, "state" | "movedAt" | "askedAt" | "closedAt">, now: number): Still | undefined {
+export function stillOf(r: Pick<RequestRow, "state" | "movedAt" | "askedAt" | "closedAt"> & Partial<Pick<RequestRow, "status">>, now: number): Still | undefined {
   if (r.state === "done" || r.state === "cancelled") return r.closedAt === null ? undefined : { kind: "took", ms: r.closedAt - r.askedAt, since: r.closedAt };
   if (r.movedAt === undefined) return undefined;
   const ms = Math.max(0, now - r.movedAt);
-  const calm = r.state === "working" || r.state === "later" || r.state === "kept";
+  const calm = r.state === "working" || atManager(r) || r.state === "later" || r.state === "kept";
   const tone = calm || ms < STILL_WARNING_MS ? "neutral" : ms < STILL_DANGER_MS ? "warning" : "danger";
   return { kind: "still", ms, since: r.movedAt, tone };
 }
@@ -91,7 +98,7 @@ export function sentenceOf(r: Row, now: number): Sentence {
   if (r.state === "paused") return "paused";
   if (lies(r, now)) return "still";
   if (r.state === "next" || r.state === "received") return "turn";
-  return r.state;
+  return atManager(r) ? "reviewing" : r.state;
 }
 
 /** The one obvious move; null for work under way, waiting its turn and closed rows, and for a message not filed yet. */

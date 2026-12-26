@@ -5,6 +5,7 @@ import { Pager, usePager } from "@/components/pager.tsx";
 import { keysOf, Row, type RowContext } from "@/components/requests.row.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { atManager } from "@/lib/requests.smart.ts";
 import { dayOf } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
@@ -26,8 +27,8 @@ export function dayCounts(rows: readonly RequestRow[]): string[] {
   const parts: [number, (n: number) => string][] = [
     [rows.length, t.requests],
     [count((r) => r.state === "done"), t.done],
-    [count((r) => r.state === "working"), t.running],
-    [count((r) => r.state === "checking"), t.toCheck],
+    [count((r) => r.state === "working" || atManager(r)), t.running],
+    [count((r) => r.state === "checking" && !atManager(r)), t.toCheck],
     [count((r) => r.state === "waiting"), t.waiting],
   ];
   return parts.filter(([n]) => n > 0).map(([n, say]) => say(n));

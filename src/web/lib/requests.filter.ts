@@ -1,7 +1,7 @@
 // Filtering "Your requests" by state: which rows there are, what matches and how many; then reading older pages for the closed ones.
 import type { RequestRow, RequestState } from "../../tasks/requests.types.ts";
 import { heldKey, hold, peek } from "./api.store.ts";
-import { sectionOf } from "./requests.smart.ts";
+import { atManager, sectionOf } from "./requests.smart.ts";
 import { dayOf, loadOlder, patchRequests, queryOf, requestsState, type RequestsState } from "./requests.store.ts";
 import { heldName } from "./workspace.dock.read.ts";
 
@@ -17,12 +17,12 @@ type Rows = Pick<RequestsState, "days" | "openEarlier" | "firstFrom">;
 const isClosed = (state: RequestState): boolean => state === "done" || state === "cancelled";
 const isClosedFilter = (f: SmartFilter): f is "done" | "cancelled" => f === "done" || f === "cancelled";
 
-export function matches(row: Pick<RequestRow, "state">, filter: RequestFilter): boolean {
+export function matches(row: Pick<RequestRow, "state"> & Partial<Pick<RequestRow, "status">>, filter: RequestFilter): boolean {
   if (filter === "all") return true;
   if (filter === "open") return !isClosed(row.state);
   if (filter === "idle") return row.state === "next" || row.state === "received" || row.state === "paused";
   if (filter === "held") return row.state === "later" || row.state === "kept";
-  return row.state === filter;
+  return (atManager(row) ? "working" : row.state) === filter;
 }
 
 /** Every request read, once per key, newest first. */

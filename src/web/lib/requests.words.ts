@@ -5,7 +5,7 @@ import { RESULT_CODES, type ResultCode } from "../../tasks/tasks.types.ts";
 import type { ToneKey } from "./color.tokens.ts";
 import { fmtInt } from "./format.ts";
 import { FILTERS, type RequestFilter } from "./requests.filter.ts";
-import { DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
+import { atManager, DAY_MS, repeats, type Sentence } from "./requests.smart.ts";
 import { dayOf } from "./requests.store.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -30,7 +30,7 @@ export const REQUEST_WORDS = words(
       working: "Working", waiting: "Waiting for you", done: "Done", stuck: "Stuck", paused: "Paused", next: "Up next",
       received: "Received", checking: "Needs checking", cancelled: "Dropped", later: "Put off", kept: "Kept for later",
     },
-    checked: "done, checked", unchecked: "done, not double-checked",
+    checked: "done, checked", unchecked: "done, not double-checked", beingChecked: "Being checked",
     resultLine: (what: string) => `Result: ${what}`,
     span: (n: number, unit: "d" | "h" | "m") => (unit === "d" ? `${fmtInt(n)} ${n === 1 ? "day" : "days"}` : `${fmtInt(n)} ${unit === "h" ? "h" : "min"}`),
     stillFor: (span: string) => `No movement for ${span}`, took: (span: string) => `in ${span}`, tookLabel: (span: string) => `Took ${span}`,
@@ -41,6 +41,7 @@ export const REQUEST_WORDS = words(
       working: (who: string | null, step: string | null) => (who && step ? `${who} is on: ${step}` : "Being worked on"),
       still: (last: string | null) => (last ? `Nobody is on it. Last: ${last}` : "Nobody is on it"),
       checking: (unverified: boolean) => (unverified ? "Finished, for you to check, not double-checked" : "Finished, for you to check"),
+      reviewing: "Finished, the manager is checking it",
       turn: "Waiting its turn", paused: "Paused",
     },
     addedTo: (added: string, asked: string) => `You added to it ${added} · asked ${asked}`, addedAt: (date: string) => `You added to it ${date}`,
@@ -100,7 +101,7 @@ export const REQUEST_WORDS = words(
       working: "Bekerja", waiting: "Menunggu Anda", done: "Selesai", stuck: "Macet", paused: "Dijeda", next: "Berikutnya",
       received: "Diterima", checking: "Perlu diperiksa", cancelled: "Dihentikan", later: "Ditunda", kept: "Disimpan dulu",
     },
-    checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang",
+    checked: "selesai, sudah diperiksa", unchecked: "selesai, belum diperiksa ulang", beingChecked: "Sedang diperiksa",
     resultLine: (what) => `Hasil: ${what}`,
     span: (n, unit) => `${fmtInt(n)} ${unit === "d" ? "hari" : unit === "h" ? "jam" : "mnt"}`,
     stillFor: (span) => `Diam ${span}`, took: (span) => `dalam ${span}`, tookLabel: (span) => `Selesai dalam ${span}`,
@@ -111,6 +112,7 @@ export const REQUEST_WORDS = words(
       working: (who, step) => (who && step ? `${who} mengerjakan: ${step}` : "Sedang dikerjakan"),
       still: (last) => (last ? `Belum ada yang mengerjakan. Terakhir: ${last}` : "Belum ada yang mengerjakan"),
       checking: (unverified) => (unverified ? "Selesai, tinggal Anda cek, belum diperiksa ulang" : "Selesai, tinggal Anda cek"),
+      reviewing: "Selesai, sedang diperiksa manager",
       turn: "Menunggu giliran", paused: "Dijeda",
     },
     addedTo: (added, asked) => `Anda tambahkan ${added} · diminta ${asked}`, addedAt: (date) => `Anda tambahkan ${date}`,
@@ -175,8 +177,9 @@ export const REQUEST_TONE: Record<RequestState, ToneKey> = {
   paused: "neutral", next: "neutral", received: "neutral", cancelled: "neutral", later: "neutral", kept: "neutral",
 };
 
-export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked">): string => {
+export const stateWord = (r: Pick<RequestRow, "state" | "unverified" | "checked"> & Partial<Pick<RequestRow, "status">>): string => {
   const t = REQUEST_WORDS();
+  if (atManager(r)) return t.beingChecked;
   if (r.state !== "done") return t.state[r.state];
   return r.unverified ? t.unchecked : r.checked ? t.checked : t.state.done;
 };
@@ -255,6 +258,7 @@ export function sentenceText(row: RequestRow, kind: Sentence): string {
     }
     case "still": return say.still(row.last && fresh(row.last.say?.what ?? row.last.text) ? sayText(row.last, true) : null);
     case "checking": return say.checking(row.unverified);
+    case "reviewing": return say.reviewing;
     case "turn": return say.turn;
     case "paused": return say.paused;
     case "later": return by(row.decision?.until ? t.untilWord(dateText(row.decision.until)) : t.state.later);
