@@ -4,6 +4,7 @@ import type { SubagentLog } from "../../managers/subagent.read.ts";
 import { getJsonWithToken } from "./workspace.files.ts";
 import type { ToolCall } from "./managers.model.ts";
 import { botStateOf, type BotState } from "./workspace.team.ts";
+import { useKeyEffect } from "./key.effect.use.ts";
 
 // The worker tree of a chat (manager -> its workers -> their nested workers) and one worker's live log. Pure helpers plus
 // one hook; the log is fetched again only when the caller's `rev` changes (a worker event or a list refetch), never polled.
@@ -88,7 +89,7 @@ export type LogState = { state: "loading" } | { state: "ready"; log: SubagentLog
 /** One worker's log, fetched on open and again whenever `rev` changes; a newer fetch supersedes an older one. */
 export function useWorkerLog(managerId: string, taskId: string | undefined, rev: string, fetchJson: typeof getJsonWithToken = getJsonWithToken, terminal = false): LogState {
   const [s, setS] = useState<LogState>({ state: "loading" });
-  useEffect(() => { setS({ state: "loading" }); }, [managerId, taskId]);
+  useKeyEffect(() => { setS({ state: "loading" }); }, [managerId, taskId]);
   useEffect(() => {
     if (!taskId) return;
     let live = true;

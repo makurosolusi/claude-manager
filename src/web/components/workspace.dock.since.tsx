@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button.tsx";
 import { useTaskHref } from "@/components/work.board.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
+import { onScreen } from "@/components/keep.tsx";
 import { getJson } from "@/lib/api.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, fmtUsd } from "@/lib/format.ts";
@@ -143,12 +144,17 @@ export function SummaryPart({ said, busy, problem, onAsk }: { said: SinceSummary
   );
 }
 
-function Summary({ from, onAsk }: { from: number; onAsk: () => void }) {
+export function Summary({ from, onAsk }: { from: number; onAsk: () => void }) {
   const [said, setSaid] = useState<SinceSummary | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const run = useRef<AbortController | null>(null);
-  useEffect(() => () => run.current?.abort(), []); // the card is gone: nobody reads it, so nothing more is spent
+  const box = useRef<HTMLDivElement>(null);
+  // The card is gone: nobody reads it, so nothing more is spent. A page only held hidden reads it when he is back.
+  useEffect(() => {
+    const el = box.current;
+    return () => { if (!el || onScreen(el)) run.current?.abort(); };
+  }, []);
   const ask = () => {
     onAsk();
     setBusy(true);
@@ -156,7 +162,7 @@ function Summary({ from, onAsk }: { from: number; onAsk: () => void }) {
     const mine = (run.current = new AbortController());
     call<SinceSummary>("POST", `${SINCE_PATH}/summary`, { from }, mine.signal).then(setSaid, (e: unknown) => setProblem(whyOf(e))).finally(() => setBusy(false));
   };
-  return <SummaryPart said={said} busy={busy} problem={problem} onAsk={ask} />;
+  return <div ref={box} className="contents"><SummaryPart said={said} busy={busy} problem={problem} onAsk={ask} /></div>;
 }
 
 /** Calls `onSeen` once the element was on screen for SEEN_AFTER_MS in all, counted from his first sign on this page: a screen nobody looks at has not shown it. */

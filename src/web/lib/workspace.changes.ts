@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeDiff, ChangedFile, ChangeEntry, ChangesList, ReplyTotal, UndoResult } from "../../host/shadow.types.ts";
 import { words } from "../../lang/lang.ts";
+import { useKeyEffect } from "./key.effect.use.ts";
 import { fmtInt } from "./format.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
@@ -173,7 +174,7 @@ export function useChanges(rootId: string | undefined, enabled = true): ChangesS
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
-  useEffect(() => { setList(undefined); setPages({ entries: [], next: null }); setError(null); }, [rootId, enabled]);
+  useKeyEffect(() => { setList(undefined); setPages({ entries: [], next: null }); setError(null); }, [rootId, enabled]);
   // `tick` (reload) refetches in place: the list stays on screen instead of flashing back to "loading".
   useEffect(() => {
     if (!rootId || !enabled) return;

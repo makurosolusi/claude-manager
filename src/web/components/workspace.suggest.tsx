@@ -4,6 +4,7 @@ import { IconButton } from "@/components/workspace.panel.ui.tsx";
 import type { ManagersSocket } from "@/lib/managers.socket.ts";
 import { words } from "../../lang/lang.ts";
 import { useLang } from "@/lib/lang.use.ts";
+import { useKeyEffect } from "@/lib/key.effect.use.ts";
 import type { PreviewInfo, Detect } from "@/lib/workspace.preview.ts";
 import type { ShellHint, ShellInfo } from "@/lib/workspace.shells.ts";
 import { dismissedSuggestions, suggest, type HintEntry, type SuggestAct, type Suggestion } from "@/lib/workspace.suggest.ts";
@@ -18,7 +19,7 @@ const FOCUS = "focus-ring";
 export function useSuggestions(socket: ManagersSocket, root: string, enabled: boolean, inputs: { detect: Detect | null; previews: readonly PreviewInfo[]; shells: readonly ShellInfo[] }) {
   const [hints, setHints] = useState<HintEntry[]>([]);
   const [dismissed, setDismissed] = useState(() => dismissedSuggestions(root).all());
-  useEffect(() => { setHints([]); setDismissed(dismissedSuggestions(root).all()); }, [root]);
+  useKeyEffect(() => { setHints([]); setDismissed(dismissedSuggestions(root).all()); }, [root]);
   useEffect(() => {
     if (!enabled) return;
     return socket.on("sh.hint", (f: { id: string; hint: ShellHint }) => setHints((h) => [...h, { shell: f.id, hint: f.hint }].slice(-HINTS_MAX)));
