@@ -193,7 +193,7 @@ export function TaskOpen({ managers, readOnly }: Props) {
       <div ref={content} data-task-window className="flex min-h-72 flex-col gap-5 px-4 pt-4 text-sm">
         {c.toasts}
         {back != null && (
-          <Button type="button" size="sm" variant="ghost" className="-my-2 max-w-full self-start px-1 max-sm:min-h-11" aria-label={say.back(backName!)} title={backName} onClick={() => setView({ ...view!, trail: view!.trail.slice(0, -1) })}>
+          <Button type="button" size="sm" variant="ghost" className="-my-2 -ml-2.5 max-w-full self-start max-sm:min-h-11" aria-label={say.back(backName!)} title={backName} onClick={() => setView({ ...view!, trail: view!.trail.slice(0, -1) })}>
             <ArrowLeft aria-hidden /><span className="min-w-0 truncate">{backName}</span>
           </Button>
         )}

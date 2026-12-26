@@ -760,6 +760,8 @@ const ALLOWED: Record<string, readonly string[]> = {
   "components/claude.hooks.group.tsx": ["MCP"],
   "components/claude.location.tsx": ["PATH", "command -v claude"],
   "components/claude.mcp.tsx": ["Env", "Headers"],
+  // A CSS selector, never shown.
+  "components/requests.actions.tsx": ["li, [data-keep]"],
   // Env names that are compared, and a menu path (menu names stay English).
   "components/claude.version.card.tsx": ["DISABLE_UPDATES", "CLAUDE_CODE_PACKAGE_MANAGER_AUTO_UPDATE", "Settings › System"],
   // Prefixes of Claude Code's setting keys: matched against keys, never shown.

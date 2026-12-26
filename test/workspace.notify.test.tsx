@@ -72,6 +72,7 @@ test("the project in view and its open chat are both current and filled, each in
   const root = { id: "/p/api", name: "api", path_display: "/p/api" };
   const chat = { id: "c1", cwd: "/p/api", title: "chat c1", status: "waiting", createdAt: "2026-12-06T09:00:00Z" } as ManagerRow;
   const html = renderToStaticMarkup(<WorkspaceRail roots={[root]} root={root} chatId="c1" recents={{ live: [chat], past: [], loaded: true, more: false, loadMore: () => {} }} onNavigate={() => {}} />);
-  expect(html).toMatch(/aria-label="api"[^>]*aria-current="page"[^>]*><div class="[^"]*bg-tone-info-bg"/);
+  // The project's chats stay folded here, so its row is the one highlight in that list.
+  expect(html).toMatch(/aria-label="api[^"]*"[^>]*aria-current="page"[^>]*><div class="[^"]*bg-tone-info-bg"/);
   expect(html).toMatch(/data-chat-row="c1"[^>]*><a [^>]*aria-current="page"[^>]*class="[^"]*bg-tone-info-bg"/);
 });
