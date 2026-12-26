@@ -12,6 +12,7 @@ import { Toast } from "@/components/toaster.tsx";
 import { TAP, TAP_ROW, TAP_SPACE } from "@/components/card.actions.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { notChecked } from "@/components/workspace.team.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { useWriteStatus } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -82,11 +83,11 @@ export const hasComing = (c: Coming): boolean => c.due.length + c.running.length
 
 export const comingCount =(c: Coming) => cardCount(c.due.length + c.running.length, SAY().one, SAY().many);
 
-/** The closed card: "2 due · 1 running", else what comes next. */
-export function comingMeta(c: Coming, now: number): string {
+/** The closed card: "2 due · 1 running", else what comes next. `unread`: the reminders or jobs were never read, so "nothing" cannot be said. */
+export function comingMeta(c: Coming, now: number, unread = false, failed = false): string {
   const t = SAY();
   const parts = [c.due.length ? `${c.due.length} ${t.due}` : "", c.running.length ? `${c.running.length} ${t.running}` : ""].filter(Boolean);
-  return parts.join(" · ") || (c.next ? nextWords(c.next, now) : t.nothing);
+  return parts.join(" · ") || (c.next ? nextWords(c.next, now) : unread ? notChecked(failed) : t.nothing);
 }
 
 const ROW = "flex min-w-0 flex-col gap-0.5 py-1.5";
@@ -161,10 +162,12 @@ export function OverdueLine({ count, open, busy, onToggle, onMoveAll }: { count:
 interface ViewProps {
   c: Coming; now: number; busy: boolean;
   onDone: (r: Reminder) => void; onSnooze: (r: Reminder, at: string, label: string) => void; onMoveAll: (rs: readonly Reminder[]) => void; onRun?: (j: JobView) => void;
+  /** As in `comingMeta`. */
+  unread?: boolean; failed?: boolean;
 }
 
 /** Due reminders (more than three as one line), then running jobs (5 rows a page), then the next 5 things to come. */
-export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }: ViewProps) {
+export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun, unread, failed }: ViewProps) {
   const [open, setOpen] = useState(false);
   const many = c.due.length > OVERDUE_ROWS_MAX;
   const rows = [...(many && !open ? [] : c.due.map((due) => ({ due }))), ...c.running];
@@ -186,7 +189,7 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }:
           {c.upcoming.map((n) => <UpcomingRow key={`${n.href} ${n.at} ${n.text}`} n={n} now={now} />)}
         </ul>
       )}
-      {!hasComing(c) && <NothingNow>{t.empty}</NothingNow>}
+      {!hasComing(c) && <NothingNow>{unread ? notChecked(failed) : t.empty}</NothingNow>}
     </>
   );
 }
@@ -221,6 +224,9 @@ function useComing(on: boolean) {
   const times = [list.okAt, jobs.okAt].filter((t): t is number => t !== undefined);
   return {
     c, now, reload, reminders, jobs, acts,
+    remindersUnread: list.okAt === undefined,
+    unread: times.length < 2,
+    failed: !!error,
     facts: {
       content: hasComing(c), still: c.due.length + c.running.length === 0,
       loading: on && (list.loading || jobs.loading), fail: error ? failOf(error) : null, okAt: times.length === 2 ? Math.min(...times) : null,
@@ -255,9 +261,9 @@ export function useComingCard(on: boolean): CardView & { due: number; reminders:
   const s = useComing(on);
   const count = s.facts.loading || s.facts.fail ? undefined : comingCount(s.c);
   return {
-    due: s.c.due.length, reminders: s.read, facts: s.facts, count, meta: comingMeta(s.c, s.now), toast: s.toast,
+    due: s.c.due.length, reminders: s.read, facts: s.facts, count, meta: comingMeta(s.c, s.now, s.unread, s.failed), toast: s.toast,
     action: remindAction(s.onAdded),
-    body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
+    body: <><Problems s={s} /><ComingView c={s.c} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} onMoveAll={s.onMoveAll} onRun={s.onRun} unread={s.unread} failed={s.failed} />{s.onAdded && <RemindLine onAdded={s.onAdded} />}</>,
   };
 }
 
@@ -277,13 +283,13 @@ export function ComingPanel() {
         <h3 className={PART}>{t.reminders}</h3>
         {s.onAdded && <RemindLine onAdded={s.onAdded} />}
         {due.length > OVERDUE_ROWS_MAX && <Button size="xs" variant="ghost" className={cn("self-start", TAP, TAP_SPACE)} disabled={s.busy} onClick={() => s.onMoveAll(due)}>{t.overdueAll(due.length)}</Button>}
-        {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? t.loading : t.noReminders}</NothingNow>}
+        {due.length + upcoming.length === 0 && <NothingNow>{s.facts.loading ? t.loading : s.remindersUnread ? notChecked(s.failed) : t.noReminders}</NothingNow>}
         <ul className="flex min-w-0 flex-col">{reminders.visible.map((r) => <ReminderRow key={r.id} r={r} now={s.now} busy={s.busy} onDone={s.onDone} onSnooze={s.onSnooze} />)}</ul>
         <ShowMore left={reminders.left} onMore={reminders.more} seeAll={{ href: REMINDERS_HREF, label: t.openReminders }} />
       </section>
       <section aria-label={t.jobs} className="flex min-w-0 flex-col gap-1">
         <h3 className={PART}>{t.jobs}</h3>
-        {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? t.loading : t.noJobs}</NothingNow>}
+        {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? t.loading : s.jobs.okAt === undefined ? notChecked(s.failed) : t.noJobs}</NothingNow>}
         <ul className="flex min-w-0 flex-col gap-1">
           {jobs.visible.map((j) => {
             const run = s.jobs.lastRun(j.id);

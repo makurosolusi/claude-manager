@@ -3,8 +3,16 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
+import type { CentralProject, ManagerRecord } from "../src/host/host.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { CentralProjects } from "../src/web/components/central.projects.tsx";
+import { comingMeta, comingOf } from "../src/web/components/workspace.dock.coming.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
+import { RETRY_WAITS_MS } from "../src/web/lib/read.retry.ts";
+import { FilesError } from "../src/web/lib/workspace.files.ts";
+import { useCentralChat } from "../src/web/pages/central.page.tsx";
 import { MemoryPage } from "../src/web/pages/memory.page.tsx";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -20,7 +28,7 @@ beforeAll(() => {
   real = names.map((n) => [n, Object.getOwnPropertyDescriptor(globalThis, n)] as const);
   restore = installTinyDom();
   put("fetch", refused);
-  put("location", { protocol: "http:", host: "localhost", hostname: "localhost", hash: "" });
+  put("location", { protocol: "http:", host: "localhost", hostname: "localhost", hash: "", replace: () => {} });
   put("localStorage", { getItem: () => null, setItem() {}, removeItem() {} });
 });
 afterEach(() => {
@@ -38,6 +46,33 @@ afterAll(async () => {
     else delete (globalThis as unknown as Record<string, unknown>)[name];
   }
 });
+
+test("Central: held manager rows do not call a project idle, and nothing is planned only after a read", () => {
+  const project = { project: "shop", cwd: "/p/shop", openTasks: 0, manager: { id: "m1", status: "idle" } } as unknown as CentralProject;
+  const rows = [{ id: "m1", status: "waiting" }] as unknown as ManagerRow[];
+  const out = renderToStaticMarkup(<CentralProjects projects={[project]} more={0} rows={rows} needs={[]} now={Date.now()} unchecked onNavigate={() => {}} />);
+  expect(out).toContain("Not checked yet");
+  expect(out).not.toContain(">Idle<");
+  const none = comingOf([], [], () => undefined, Date.now());
+  expect(comingMeta(none, Date.now(), true)).toBe("Not checked yet");
+  expect(comingMeta(none, Date.now())).toBe("Nothing planned");
+});
+
+test("Central: a chat that could not be found or started is asked for again by itself", async () => {
+  let asks = 0;
+  const ensure = async () => {
+    if (++asks === 1) throw new FilesError("POST", "/api/central", 503, "busy");
+    return { id: "c-new" } as ManagerRecord;
+  };
+  function Page() {
+    const { id } = useCentralChat([], undefined, "write", ensure);
+    return <p>chat {id}</p>;
+  }
+  const box = await draw(<Page />);
+  await Bun.sleep(RETRY_WAITS_MS[0]! + 100);
+  expect(asks).toBe(2);
+  expect(box.textContent).toBe("chat c-new");
+}, 10_000);
 
 const draw = async (node: ReactNode) => {
   const box = tinyBox();

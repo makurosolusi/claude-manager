@@ -22,6 +22,7 @@ import { whyOf } from "@/lib/managers.client.ts";
 import { useManagerRows, useManagersFailed, type StoreRows } from "@/lib/managers.list.store.ts";
 import { refreshNeeds, useNeeds } from "@/lib/needs.store.ts";
 import type { PageProps } from "@/lib/page.props.ts";
+import { isPassing, useRetry } from "@/lib/read.retry.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
 import { useNewChatAgent } from "@/lib/workspace.agent.use.ts";
 import { useChanges } from "@/lib/workspace.changes.ts";
@@ -61,15 +62,19 @@ export function useCentralChat(rows: StoreRows, chat: string | undefined, status
   const unheard = useManagersFailed();
   const id = fresh ?? (rows ? centralOf(rows)?.id : undefined) ?? last.current;
   last.current = id;
+  // A passing failure is asked again by itself; what stands on screen stays until that answer.
+  const again = useRetry(() => { asked.current = false; setAttempt((n) => n + 1); });
   useEffect(() => {
-    if (id || (!rows && !unheard) || asked.current || status === "loading" || status === "read-only") return;
+    if (id) return again.done();
+    if ((!rows && !unheard) || asked.current || status === "loading" || status === "read-only") return;
     asked.current = true;
-    ensure().then((m) => follow(m.id), (e: unknown) => setFailure(e));
+    again.busy();
+    ensure().then((m) => { again.done(); follow(m.id); }, (e: unknown) => { setFailure(e); again.failed(isPassing(e)); });
   }, [id, rows, unheard, status, attempt]);
   useEffect(() => {
     if (id && chat !== id) location.replace(withParams(parseHash(location.hash), { chat: id }));
   }, [id, chat]);
-  const retry = () => { asked.current = false; setFailure(null); setAttempt((n) => n + 1); };
+  const retry = () => { again.busy(); asked.current = false; setFailure(null); setAttempt((n) => n + 1); };
   return { id, failure: id ? null : failure, retry, follow };
 }
 
