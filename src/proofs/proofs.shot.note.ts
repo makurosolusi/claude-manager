@@ -45,7 +45,7 @@ export function writeShotNote(shot: string, probed: unknown, size: string, at: n
   const { href, scheme } = JSON.parse(probed) as { href?: unknown; scheme?: unknown };
   const page = typeof href === "string" ? pageKeyOf(href) : null;
   if (!page) return;
-  const note: ShotNote = { v: 1, at, page, size, project: projectHashOf(projectKey),...(scheme === "dark" || scheme === "light" ? { scheme } : {}) };
+  const note: ShotNote = { v: 1, at, page, size, project: projectHashOf(projectKey), ...(scheme === "dark" || scheme === "light" ? { scheme } : {}) };
   writeFileSync(shotNotePath(shot), JSON.stringify(note), { mode: 0o600 });
 }
 

@@ -120,7 +120,7 @@ describe("board cards", () => {
     const id = s.proof(st.id, 200, { before: "/proofs/before.webp", poster: "/proofs/poster.webp" });
     s.proof(stranger.id, 300);
     expect((await s.read()).cards![0]!.proof).toEqual({
-      cmProof: id, task: st.id, kind: "picture", caption: "proof 200", after: { file: "/proofs/200.webp", at: 200 }, before: { file: "/proofs/before.webp", at: 199 }, poster: "/proofs/poster.webp",
+      cmProof: id, task: st.id, kind: "picture", caption: "proof 200", after: { file: "/proofs/200.webp", at: 200 }, before: { file: "/proofs/before.webp", at: 199 }, poster: "/proofs/poster.webp", width: 1, height: 1,
     });
   });
 

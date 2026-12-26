@@ -9,7 +9,7 @@ import type { ProofList } from "../../proofs/proofs.types.ts";
 
 const SAY = words(
   { proof: "Proof", none: "No picture was shared for this work.", step: (title: string) => `From the step: ${title}`, shared: "Shared", newest: (shown: number, total: number) => `The newest ${shown} of ${total} are here.` },
-  { proof: "Bukti", shared: "Dibagikan",none: "Tidak ada gambar yang dibagikan untuk pekerjaan ini.", step: (title) => `Dari langkah: ${title}`, newest: (shown, total) => `Di sini ${shown} terbaru dari ${total}.` },
+  { proof: "Bukti", shared: "Dibagikan", none: "Tidak ada gambar yang dibagikan untuk pekerjaan ini.", step: (title) => `Dari langkah: ${title}`, newest: (shown, total) => `Di sini ${shown} terbaru dari ${total}.` },
 );
 
 /** Proofs on one page: the newest and the one before it, to compare. */

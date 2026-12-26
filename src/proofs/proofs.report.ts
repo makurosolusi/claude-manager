@@ -114,7 +114,7 @@ export function reportProofs(d: ReportProofDeps): { onEvent(e: HostEvent): void;
       // A "before" kept alone is itself the earlier state: an "earlier" picture searched for it would be a wrong pair.
       const alone = labelled(main, BEFORE, AFTER) ? { before: "none" } : {};
       try {
-        await addProof(d, { managerId, task: id, after: main.path, ...(after && before ? { before: before.path } : alone),caption: captionOf(after && before ? { before, after } : { after: main }, heading ?? task.title) });
+        await addProof(d, { managerId, task: id, after: main.path, ...(after && before ? { before: before.path } : alone), caption: captionOf(after && before ? { before, after } : { after: main }, heading ?? task.title) });
       } catch (err) {
         skipped(err);
       }

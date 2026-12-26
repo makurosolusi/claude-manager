@@ -49,7 +49,7 @@ function earlierShot(s: Search, root: Task): ScreenshotFile | null {
   const found = readdirSync(dir).filter((f) => f.endsWith(".png")).flatMap((f) => {
     const path = join(dir, f);
     const n = readShotNote(path);
-    const fits = n && n.project === project && n.page === mine.page &&n.size === s.size && (!mine.scheme || !n.scheme || n.scheme === mine.scheme) && n.at < until && n.at >= from;
+    const fits = n && n.project === project && n.page === mine.page && n.size === s.size && (!mine.scheme || !n.scheme || n.scheme === mine.scheme) && n.at < until && n.at >= from;
     return fits ? [{ path, at: n.at }] : [];
   }).sort((a, b) => b.at - a.at);
   for (const { path, at } of found) {
