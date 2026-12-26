@@ -39,11 +39,22 @@ describe("plainMarkers", () => {
     expect(plainMarkers("Sudah jalan [unverified r-aaaa1111] [unverified r-bbbb2222], [unverified r-cccc3333] dan [unverified r-dddd4444].", "id")).toBe("Sudah jalan (belum dicek ulang).");
     expect(plainMarkers("Done [unverified r-aaaa1111] and [unverified r-bbbb2222].", "en")).toBe("Done (not double-checked yet).");
   });
-  test("a line left with only a label and the note goes", () => {
-    expect(plainMarkers("Selesai.\nDetail teknis: [unverified r-aaaa1111] [unverified r-bbbb2222].\nLanjut.", "id")).toBe("Selesai.\nLanjut.");
-    expect(plainMarkers("Done.\n- **Details:** [unverified r-aaaa1111]", "en")).toBe("Done.\n");
+  test("a label-only line with the only marker loses its label, not the note", () => {
+    expect(plainMarkers("Selesai.\nDetail teknis: [unverified r-aaaa1111] [unverified r-bbbb2222].\nLanjut.", "id")).toBe("Selesai.\n(belum dicek ulang)\nLanjut.");
+    expect(plainMarkers("Done.\n- **Details:** [unverified r-aaaa1111]", "en")).toBe("Done.\n- (not double-checked yet)");
+    expect(plainMarkers("Done.\n**Details**: [unverified r-aaaa1111].", "en")).toBe("Done.\n(not double-checked yet)");
+  });
+  test("a label-only line goes when the note is said elsewhere", () => {
+    expect(plainMarkers("Selesai [unverified r-aaaa1111].\nDetail teknis: [unverified r-bbbb2222].\nLanjut.", "id")).toBe("Selesai (belum dicek ulang).\nLanjut.");
+    expect(plainMarkers("- Details: [unverified r-aaaa1111]\nDone [unverified r-bbbb2222].", "en")).toBe("Done (not double-checked yet).");
+  });
+  test("a message of only label lines says the note once", () => {
+    expect(plainMarkers("Detail teknis: [unverified r-aaaa1111].", "id")).toBe("(belum dicek ulang)");
+    expect(plainMarkers("Details: [unverified r-aaaa1111]", "en")).toBe("(not double-checked yet)");
+    expect(plainMarkers("Tests: [unverified r-aaaa1111]\nBuild: [unverified r-bbbb2222]", "en")).toBe("(not double-checked yet)\n");
+  });
+  test("a label line that says something keeps its label", () => {
     expect(plainMarkers("Status: fine [unverified r-aaaa1111].", "en")).toBe("Status: fine (not double-checked yet).");
-    expect(plainMarkers("Details: [unverified r-aaaa1111]", "en")).toBe("Details: (not double-checked yet)");
   });
   test("the original keeps the literal marker the verify gate reads", () => {
     const original = "ok [unverified r-a14ba54f]";

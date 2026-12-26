@@ -14,9 +14,20 @@ const ONE_MARKER = `\\[unverified ${RID}(?:\\s*(?:,|and|&)\\s*${RID})*\\]`;
  * the gate reads each id with UNVERIFIED_RE; the owner sees one note at the end of the sentence.
  */
 const MARKER_RE = new RegExp(`([.!?]?)[ \\t]*${ONE_MARKER}(?:(?:[ \\t]|,|&|\\band\\b|\\bdan\\b)*${ONE_MARKER})*`, "gi");
-/** A line left with only a label of up to three words and the note ("Detail teknis: (note)."): it tells him nothing. */
-const emptyLineRe = (note: string): RegExp =>
-  new RegExp(`^[ \\t]*(?:[-*+] )?(?:\\*\\*)?[^\\s:.!?]+(?: [^\\s:.!?]+){0,2}(?:\\*\\*)?:(?:\\*\\*)?[ \\t]*${note.replace(/[()]/g, "\\$&")}[.!?]?[ \\t]*(?:\\n|$)`, "gm");
+/** A line left with only a label of up to three words and the note ("Detail teknis: (note)."), as its bullet and its line end. */
+const labelLineRe = (note: string): RegExp =>
+  new RegExp(`^([ \\t]*(?:[-*+] )?)(?:\\*\\*)?[^\\s:.!?]+(?: [^\\s:.!?]+){0,2}(?:\\*\\*)?:(?:\\*\\*)?[ \\t]*${note.replace(/[()]/g, "\\$&")}[.!?]?[ \\t]*(\\n|$)`, "gm");
+
+/** The label says nothing without its words, so it goes; the line goes too when the note is said elsewhere. The fact is never lost. */
+function withoutEmptyLabels(text: string, note: string): string {
+  const line = labelLineRe(note);
+  let said = text.replace(line, "").includes(note);
+  return text.replace(line, (_, bullet: string, end: string) => {
+    if (said) return "";
+    said = true;
+    return `${bullet}${note}${end}`;
+  });
+}
 /** A whole line that is only a verify label ("[verify r-…]" with its details). */
 const VERIFY_LINE_RE = /^[ \t]*\[verify r-[0-9a-z]{4,40}\b[^\]\n]*\][ \t]*(?:\n|$)/gim;
 /** A code span holding only a report id, with the space before it: dropped whole, never left as an empty "``". */
@@ -35,6 +46,5 @@ export function plainMarkers(text: string, lang: PlainLang = plainLang(text)): s
   if (!/r-/i.test(text)) return text;
   const note = (_: string, end: string, at: number) => `${at > 0 && !/\s/.test(text[at - 1] ?? "") ? " " : ""}${NOTE[lang]}${end}`;
   const plain = text.replace(MARKER_RE, note).replace(VERIFY_LINE_RE, "").replace(CODE_ID_RE, "").replace(BARE_ID_RE, "");
-  const said = plain.replace(emptyLineRe(NOTE[lang]), "");
-  return said.trim() ? said : plain; // never an empty message
+  return withoutEmptyLabels(plain, NOTE[lang]);
 }
