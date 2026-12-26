@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from "react";
 import { ChevronRight, CircleStop, ClipboardCheck, Eye, FileText, Flag, NotebookPen, ShieldAlert } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
-import { TOPIC_COLOR, TopicTag, topicAbout } from "@/components/topic.tag.tsx";
+import { TopicTag, topicAbout } from "@/components/topic.tag.tsx";
 import { Stamp } from "@/components/stamp.tsx";
 import { Prose } from "@/components/workspace.message.tsx";
 import type { TopicPart } from "@/lib/answer.topic.ts";
@@ -46,20 +46,20 @@ const NoteLead = ({ at }: { at: string | null | undefined }) => (
   <p className={VOICE_LABEL}><NotebookPen aria-hidden className="size-3.5 shrink-0" />{SAY().note}<Stamp at={at} clockOnly /></p>
 );
 
-/** A note or plain text cut by task: a divider with the name where it changes, then only the bar in the task's colour. */
+/** A note sits on its own quiet ground: apart from prose (none) and from the report (lighter, with a header). */
+const NOTE_GROUND = "rounded-lg bg-foreground/[0.04] px-3 py-2";
+
+/** A note or plain text cut by task: a divider with the task's tag where it changes. */
 function TopicNotes({ voice, parts, hidePaths, reply, at }: { voice: Voice; parts: readonly TopicPart[]; hidePaths: boolean | undefined; reply: ReplyPart | undefined; at: string | null | undefined }) {
   const note = voice !== "plain";
   return parts.map(({ topic, text, named }, i) => (
     <Fragment key={i}>
       {topic && named && <TopicDivider topic={topic} hidePaths={hidePaths} />}
-      <div {...(note && { "data-voice": "note" })} data-note-topic={topic?.id} className={cn("flex min-w-0 gap-2.5", topic && reply && REPLY_ROOM)}>
-        {(topic || note) && <span aria-hidden className={cn("w-0.5 shrink-0 self-stretch rounded-full", topic ? TOPIC_COLOR[topic.hue] : "bg-border")} />}
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
-          {topic && !named && <span className="sr-only select-none">{topicAbout(topic, hidePaths)}</span>}
-          {note && (voice === "lead" && i === 0 ? <NoteLead at={at} /> : <span className="sr-only select-none">{SAY().note}</span>)}
-          <Prose text={text} quiet={note} />
-          {topic && reply?.(topic, text)}
-        </div>
+      <div {...(note && { "data-voice": "note" })} data-note-topic={topic?.id} className={cn("flex min-w-0 flex-col gap-1", note && NOTE_GROUND, topic && reply && REPLY_ROOM)}>
+        {topic && !named && <span className="sr-only select-none">{topicAbout(topic, hidePaths)}</span>}
+        {note && (voice === "lead" && i === 0 ? <NoteLead at={at} /> : <span className="sr-only select-none">{SAY().note}</span>)}
+        <Prose text={text} quiet={note} />
+        {topic && reply?.(topic, text)}
       </div>
     </Fragment>
   ));
@@ -72,11 +72,11 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at 
   if (voice === "plain") return <Prose text={text} />;
   if (voice === "report") {
     return (
-      // `border-input` is the token that passes 3:1 on the page: where the report begins and ends is seen at a glance.
-      <div data-voice="report" className="my-2 min-w-0 rounded-xl border border-input bg-muted/60">
-        <p className="flex items-center gap-2 border-b px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}<Stamp at={at} className="ml-auto min-w-0 truncate pl-2" /></p>
+      // No frame (T-1800): the report is a step off the page, its header one step further.
+      <div data-voice="report" className="my-2 min-w-0 rounded-xl bg-card">
+        <p className="flex items-center gap-2 rounded-t-xl bg-surface-hover px-4 py-2 text-sm font-medium whitespace-nowrap text-foreground select-none"><FileText aria-hidden className="size-4 shrink-0" />{SAY().report}<Stamp at={at} className="ml-auto min-w-0 truncate pl-2" /></p>
         {tasks ? tasks.map(({ topic, text: part }, i) => (
-          <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 border-t px-4 py-3 first-of-type:border-t-0">
+          <section key={i} data-topic={topic?.id} className="flex min-w-0 flex-col gap-2 px-4 py-3">
             {topic && (
               <div className="flex min-w-0 items-center gap-2">
                 <TopicTag topic={topic} hidePaths={hidePaths} className="flex-1 text-sm font-medium" />
@@ -90,7 +90,7 @@ export function VoicedText({ voice = "plain", text, parts, hidePaths, reply, at 
     );
   }
   return (
-    <div data-voice="note" className="flex min-w-0 flex-col gap-1 border-l-2 pl-3">
+    <div data-voice="note" className={cn("flex min-w-0 flex-col gap-1", NOTE_GROUND)}>
       {voice === "lead" ? <NoteLead at={at} /> : <span className="sr-only select-none">{SAY().note}</span>}
       <Prose text={text} quiet />
     </div>

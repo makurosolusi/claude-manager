@@ -6,6 +6,7 @@ import { NAV_ICON } from "@/lib/icon.map.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { stateOfRow } from "@/lib/workspace.sidebar.model.ts";
 import { chatWords, markOf } from "@/lib/workspace.sidebar.words.ts";
+import { CURRENT } from "@/components/workspace.projects.box.ts";
 import { StateWords } from "@/components/workspace.projects.mark.tsx";
 import { cn } from "@/lib/cn.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
@@ -52,15 +53,14 @@ export function CentralRow({ managers, chatId, onNavigate }: Props) {
   const open = () => { location.hash = centralHref(view.central?.id); onNavigate(); };
   const Icon = NAV_ICON.central;
   return (
-    <div className="border-b px-1.5 py-1.5" data-central-row="">
+    <div className="px-1.5 py-1.5" data-central-row="">
       <button type="button" onClick={open} aria-current={view.selected ? "page" : undefined} aria-label={`${view.hint}: ${[SAY().subtitle, view.fact?.words].filter(Boolean).join(", ")}`} title={SAY().subtitle}
-        className={cn("relative flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", view.selected ? "bg-tone-info-bg" : "hover:bg-surface-hover")}>
-        {view.selected && <span aria-hidden className="absolute inset-y-1.5 left-0 w-[3px] rounded-full bg-brand" />}
+        className={cn("relative flex min-h-11 w-full items-center gap-2.5 rounded-md px-2 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring", view.selected ? CURRENT : "hover:bg-surface-hover")}>
         <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-full bg-tone-info-bg text-tone-info-fg">
           <Icon className="size-4" />
         </span>
         <span className="flex min-w-0 flex-1 flex-col">
-          <span className="truncate text-sm font-medium">{SAY().title}</span>
+          <span className={cn("truncate text-sm", view.selected ? "font-semibold" : "font-medium")}>{SAY().title}</span>
           <span className="line-clamp-2 text-xs leading-tight text-muted-foreground">{SAY().subtitle}</span>
           {view.fact && <span data-slot="fact" className="mt-0.5 flex min-w-0 text-xs"><StateWords mark={view.fact.mark} words={view.fact.words} /></span>}
         </span>
