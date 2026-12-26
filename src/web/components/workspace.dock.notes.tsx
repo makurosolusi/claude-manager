@@ -89,12 +89,12 @@ export function NotesView({ items, now, size = NOTES_SHOWN, nameOf = () => undef
   }
   return (
     <div className="flex min-w-0 flex-col gap-1">
-      <ul aria-label={t.list}className="flex min-w-0 flex-col divide-y rounded-md border">
+      <ul aria-label={t.list}className="flex min-w-0 flex-col gap-1">
         {visible.map((n) => {
           const preview = previewOf(n);
           return (
             <li key={n.id} className="min-w-0">
-              <button type="button" onClick={() => onOpen(n.id)} className={cn("flex min-h-8 w-full min-w-0 flex-col items-start gap-0.5 px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
+              <button type="button" onClick={() => onOpen(n.id)} className={cn("flex min-h-8 w-full min-w-0 flex-col items-start gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS)}>
                 <span className="flex w-full min-w-0 items-start gap-1.5">
                   <NoteKindIcon kind={kindOf(n)} className="size-4 rounded-sm [&_svg]:size-3" />
                   {n.pinned && <Pin role="img" aria-label={t.pinned}className="mt-0.5 size-3 shrink-0 fill-current text-muted-foreground" />}

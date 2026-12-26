@@ -99,7 +99,7 @@ export function SessionLine({ chat, session }: { chat?: string; session: Session
         </span>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/session:rotate-90 motion-safe:transition-transform" />
       </summary>
-      <div className="mt-2 flex flex-col gap-3 rounded-lg border bg-card p-3"><SessionBody session={s} /><RulesLine chat={chat} on={open} /></div>
+      <div className="mt-2 flex flex-col gap-3 rounded-lg bg-card p-3"><SessionBody session={s} /><RulesLine chat={chat} on={open} /></div>
     </details>
   );
 }

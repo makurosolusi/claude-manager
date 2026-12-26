@@ -148,7 +148,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 | Selected state | `SELECTED*` (`lib/selected.style.ts`) | One blue tint for segments, chips, cards and toggles |
 | Proof of finished work | `ProofCard` (`proof.card.tsx`) | Before and after side by side, one above the other on a phone, each whole; a tap opens the viewer, which steps between the two and zooms |
 
-**Separating things.** Use a step in background, or space. A border or line is allowed only on a form control (WCAG 1.4.11), for focus, on a floating layer (menu, dialog), for a drop target while dragging, or with a reason written beside it. No coloured or thick side stripes: a selection is a tinted background with stronger text, and a state is a `StateBadge` icon with its words. A quoted block in Markdown keeps its one thin neutral line. `test/web.calm.surfaces.test.ts` guards this.
+**Separating things.** Use a step in background, or space. A border or line is allowed only on a form control (WCAG 1.4.11), for focus, on a floating layer (menu, dialog), for a drop target while dragging, or with a reason written beside it. No coloured or thick side stripes: a selection is a tinted background with stronger text, and a state is a `StateBadge` icon with its words. A quoted block in Markdown keeps its one thin neutral line. A card is a background step (`bg-card` on the page, `bg-foreground/[0.04]` inside a card) and its rows stand apart by space and hover, never `divide-y`; a card that needs him has a tinted background (`bg-tone-warning-bg`) and an icon. `test/web.calm.surfaces.test.ts` guards this.
 
 **Colour meaning** (use tone tokens, not raw colours):
 - Red: deny or danger. Amber: ask or attention. Green: allow or ok. Muted: default or unset.

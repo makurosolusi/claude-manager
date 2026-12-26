@@ -47,7 +47,7 @@ const isoOf = (at: number | string | null | undefined): string | null => {
 
 function Avatar({ msg }: { msg: SysMessage }) {
   if (msg.sender.type === "manager") return <Face role="manager" size={28} />;
-  return <span aria-hidden className="inline-flex size-7 shrink-0 items-center justify-center rounded-full border bg-muted text-muted-foreground"><SquareTerminal className="size-4" /></span>;
+  return <span aria-hidden className="inline-flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-muted-foreground"><SquareTerminal className="size-4" /></span>;
 }
 
 function SenderName({ msg }: { msg: SysMessage }) {
@@ -76,7 +76,7 @@ function MessageCard({ msg, kind }: { msg: SysMessage; kind: CardKind }) {
   const t = SAY();
   const label = t.badge[kind];
   return (
-    <article aria-label={t.from(label, msg.sender.name)} className={`${CARD} flex flex-col gap-1.5 rounded-xl border bg-card px-3.5 py-3 shadow-xs hover:border-foreground/20 motion-safe:transition-colors`}>
+    <article aria-label={t.from(label, msg.sender.name)} className={`${CARD} flex flex-col gap-1.5 rounded-xl bg-card px-3.5 py-3`}>
       <header className="flex flex-wrap items-center gap-2 text-sm">
         <Avatar msg={msg} />
         <SenderName msg={msg} />

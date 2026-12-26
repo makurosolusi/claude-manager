@@ -90,7 +90,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
     // The ring stands whenever Y and N work, however the focus got here.
     <article ref={ref} id={needAnchor(`approval:${approval.id}`)} aria-label={t.label(approval.tool)} tabIndex={keys ? -1 : undefined} {...(keys ? { "aria-keyshortcuts": "Alt+Shift+A" } : {})}
       onKeyDown={keys && !checking ? (e) => { if (pressAnswer(e.nativeEvent, e.target, e.currentTarget)) e.preventDefault(); } : undefined}
-      className={cn("flex min-w-0 flex-col rounded-lg border bg-card", keys && "outline-hidden focus:ring-2 focus:ring-ring focus:ring-inset", compact ? "gap-2 p-3" : "gap-3 p-4")}>
+      className={cn("flex min-w-0 flex-col rounded-lg bg-tone-warning-bg", keys && "outline-hidden focus:ring-2 focus:ring-ring focus:ring-inset", compact ? "gap-2 p-3" : "gap-3 p-4")}>
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone="warning" icon={toolIcon(approval.tool)}>{approval.kind === "question" ? t.question : plan ? t.plan : approval.tool}</ToneBadge>
         <span className="text-sm text-muted-foreground">{words ? t.needs : plan ? t.proposes : t.asks}</span>

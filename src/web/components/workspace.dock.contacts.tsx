@@ -199,7 +199,7 @@ export function splitContacts(contacts: readonly PeerContact[], now: number): { 
   };
 }
 
-const LIST = "flex flex-col divide-y rounded-md border";
+const LIST = "flex flex-col gap-1.5";
 
 /** The rows: who is around in pages, then "6 others" which adds the rest (`panel`: everybody at once, growing). */
 export function ContactRows({ contacts, panel = false, ...row }: Omit<RowProps, "contact"> & { contacts: readonly PeerContact[]; panel?: boolean }) {

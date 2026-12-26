@@ -29,13 +29,13 @@ export function CollapsibleCard(p: { summary: ReactNode; children: ReactNode; de
     }
   };
   return (
-    <div className="rounded-lg border bg-card text-card-foreground">
+    <div className="rounded-lg bg-card text-card-foreground">
       <button type="button" aria-expanded={open} aria-controls={body} onClick={toggle}
         className="flex min-h-11 w-full items-center gap-2 rounded-lg px-3 py-2 text-left outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-10">
         <ChevronRight aria-hidden className={cn("size-4 flex-none text-muted-foreground transition-transform", open && "rotate-90")} />
         <span className="min-w-0 flex-1">{p.summary}</span>
       </button>
-      <div id={body} hidden={!open} className="border-t px-3 py-3">{p.children}</div>
+      <div id={body} hidden={!open} className="px-3 pt-1 pb-3">{p.children}</div>
     </div>
   );
 }

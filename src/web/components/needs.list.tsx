@@ -116,7 +116,7 @@ function NeedRows({ items, chat, readOnly, now, actions, onLeave, fold, label }:
     return m && { who: originOf(m), animal: m.animal };
   };
   return (
-    <ul aria-label={label ?? SAY().needs} className="flex min-w-0 flex-col divide-y">
+    <ul aria-label={label ?? SAY().needs} className="flex min-w-0 flex-col gap-1">
       {items.map((i) => <NeedRowView key={i.key} row={needRow(i, { chats, approvals, requests, taskHref })} {...who(i.managerId)} now={now} readOnly={readOnly} actions={actions} requests={requests} onLeave={onLeave} fold={fold} chats={chats} open={chat} />)}
     </ul>
   );
@@ -138,7 +138,7 @@ export function NeedGroups(p: RowsProps & { chat: string }) {
     <>
       {own.length > 0 && <NeedPages {...p} items={own} />}
       {others.length > 0 && (
-        <div className={`flex min-w-0 flex-col gap-2${own.length ? " mt-1 border-t pt-3" : ""}`}>
+        <div className={`flex min-w-0 flex-col gap-2${own.length ? " mt-1 pt-3" : ""}`}>
           <h3 className="text-sm font-semibold">{t.elsewhere} <span className="text-muted-foreground tabular-nums">{fmtInt(others.length)}</span></h3>
           <NeedPages {...p} items={others} label={t.elsewhere} />
         </div>
@@ -242,7 +242,7 @@ export function NeedsSection({ readOnly, limit, allHref, skipApprovals = false, 
       {note && !bare && <p role="status" className="text-xs text-muted-foreground">{note}</p>}
       {/* "Accept all", the count elsewhere and what was closed are not of the matches. */}
       {!readOnly && !skipApprovals && !searching && <AcceptAllButton all={acceptAll(view)} actions={actions} />}
-      {items.length > 0 && <div className={bare ? "min-w-0 border-b" : "rounded-md border bg-card p-3"}><NeedMore items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} /></div>}
+      {items.length > 0 && <div className={bare ? "min-w-0 pb-2" : "rounded-lg bg-card p-3"}><NeedMore items={limit == null ? items : items.slice(0, limit)} readOnly={readOnly} now={now} actions={actions} /></div>}
       {elsewhere > 0 && !searching && <a href={NEEDS_HREF} className={`${LINE} inline-flex items-center self-start rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11`}>{t.otherProjects(elsewhere)}</a>}
       {!searching && <NeedsFoot needs={needs} actions={actions} readOnly={readOnly} />}
     </section>

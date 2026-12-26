@@ -54,7 +54,7 @@ function Ask({ answers, onClose }: { answers: number; onClose: (remember: boolea
   );
   return (
     <div className={`${CHAT_COLUMN} pb-2`}>
-      <section aria-label={t.ask} className="flex items-start gap-2 rounded-lg border bg-card p-3 text-sm">
+      <section aria-label={t.ask} className="flex items-start gap-2 rounded-lg bg-card p-3 text-sm">
         <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
           {saved ? (
             <>

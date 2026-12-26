@@ -109,5 +109,5 @@ export function useTelegramCard(on: boolean): CardView {
 
 /** The expanded layer: the full conversation, composer included. */
 export function TelegramPanel() {
-  return <div className="flex h-[min(80dvh,48rem)] min-h-0 flex-col overflow-hidden rounded-lg border"><TelegramView /></div>;
+  return <div className="flex h-[min(80dvh,48rem)] min-h-0 flex-col overflow-hidden rounded-lg bg-card"><TelegramView /></div>;
 }
