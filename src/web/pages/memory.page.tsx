@@ -8,7 +8,7 @@ import { MemorySearchHits } from "@/components/memory.search.tsx";
 import { PageHeader } from "@/components/page.header.tsx";
 import { LearningPanel } from "@/components/workspace.dock.learning.tsx";
 import { Button } from "@/components/ui/button.tsx";
-import { Fold } from "@/components/ui/fold.tsx";
+import { QuietFold } from "@/components/quiet.fold.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
 import { memoryApi } from "@/lib/brain.client.ts";
@@ -116,17 +116,17 @@ export function MemoryPage({ dataVersion, selected = null, params = new URLSearc
       <div className={cn("flex flex-col gap-2", selected && "max-md:hidden")}>
         <PageHeader icon={NAV_ICON.memory} title="Memory" description={t.description} />
         {all.length > 0 && (
-          <Fold title={t.what} className="max-w-prose rounded-lg border">
-            <div className="flex flex-col gap-3 p-4 text-sm text-muted-foreground"><MemoryAbout /></div>
-          </Fold>
+          <QuietFold title={t.what} className="max-w-prose text-sm text-muted-foreground"><MemoryAbout /></QuietFold>
         )}
+      </div>
+      <div className={cn(selected && "max-md:hidden")}>
+        <MemoryListControls c={{ q, setQ, sort, setSort, hideEmpty, setHideEmpty }} hidden={hidden} />
       </div>
       {list.error && !list.data && (
         <p role="alert" className="text-sm text-tone-danger-fg">{COULDNT()(t.loadFailed, list.error.message)} <Button size="xs" variant="outline" onClick={() => setTick((n) => n + 1)}>{t.retry}</Button></p>
       )}
       <div className="grid min-w-0 gap-6 md:grid-cols-[minmax(260px,320px)_minmax(0,1fr)]">
         <aside aria-label={t.list} className={cn("flex min-w-0 flex-col gap-3 md:sticky md:top-16 md:max-h-[calc(100dvh-5rem)] md:self-start md:-m-1 md:overflow-y-auto md:p-1", selected && "max-md:hidden")}>
-          <MemoryListControls c={{ q, setQ, sort, setSort, hideEmpty, setHideEmpty }} hidden={hidden} />
           {!list.data && !list.error && <p role="status" className="px-1 text-sm text-muted-foreground">{t.loading}</p>}
           {list.data && <MemoryProjectList rows={rows} selected={shownId}globalCount={global.data?.items.length} />}
           {list.data && q && !rows.length && <p role="status" className="px-1 text-sm text-muted-foreground">{t.noMatch(q)}</p>}

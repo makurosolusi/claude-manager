@@ -20,6 +20,7 @@ import { canUpdateClaude } from "@/components/manager.session.health.tsx";
 import { TAP } from "@/components/claude.ui.tsx";
 import { settingsHref } from "@/lib/settings.routes.ts";
 import { ClaudeLocation } from "@/components/claude.location.tsx";
+import { QuietFold } from "@/components/quiet.fold.tsx";
 
 // Settings › Claude › "Claude Code version": the binary every chat runs (the host's one resolver), its version against the
 // tested-versions table, when it was checked (Re-check), every other install with the one that wins, and the owner's
@@ -132,14 +133,11 @@ export function VersionBody({ view, busy, readOnly, error, onRecheck, auto, onTu
       {updateNote && <p role="status" className="text-xs text-muted-foreground">{updateNote}</p>}
       {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
       {(s.installs.length >= 2 || location) && (
-        <details open={!s.path || undefined} className="min-w-0 text-xs">
-          <summary className="flex min-h-11 cursor-pointer items-center md:min-h-0">{t.where}</summary>
-          <div className="mt-2 flex flex-col gap-3">
-            {s.installs.length >= 2 && s.path && <p className="break-words">{t.chatsRun} <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
-            <Installs s={s} />
-            {location}
-          </div>
-        </details>
+        <QuietFold title={t.where} open={!s.path} className="text-xs">
+          {s.installs.length >= 2 && s.path && <p className="break-words">{t.chatsRun} <code className="font-mono [overflow-wrap:anywhere]">{s.path}</code></p>}
+          <Installs s={s} />
+          {location}
+        </QuietFold>
       )}
       {children}
     </>

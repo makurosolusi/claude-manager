@@ -4,7 +4,7 @@ import type { AgentRow } from "../../server/agents.types.ts";
 import type { TiersResponse } from "../../server/tiers.types.ts";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { MainAgentStart } from "@/components/main.agent.start.tsx";
-import { TierCard } from "@/components/tier.card.tsx";
+import { properName, TierCard } from "@/components/tier.card.tsx";
 import { Truncate } from "@/components/ui/truncate.tsx";
 import { buildHierarchy, TIER_LIST } from "@/lib/agents.hierarchy.ts";
 import { Button } from "@/components/ui/button.tsx";
@@ -40,12 +40,12 @@ interface Props {
 
 /** Bot link: 40 px face and nickname (custom agents keep their own name), 44 px tall on phones. */
 function BotLink({ a }: { a: AgentRow }) {
-  const nick = personaOf(a.name, a.kind).nickname;
+  const nick = properName(a.name, personaOf(a.name, a.kind).nickname);
   return (
     <a href={`#/agents/${encodeURIComponent(a.name)}`} className="inline-flex min-h-11 items-center gap-2 rounded-sm text-sm outline-hidden hover:underline focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
       <AgentAvatar role={a.name} size={40} decorative />
       <Truncate className="min-w-0 font-medium">{nick}</Truncate>
-      {nick !== a.name && <code className="font-mono text-xs text-muted-foreground">{a.name}</code>}
+      {nick.toLowerCase() !== a.name && <code className="font-mono text-xs text-muted-foreground">{a.name}</code>}
     </a>
   );
 }

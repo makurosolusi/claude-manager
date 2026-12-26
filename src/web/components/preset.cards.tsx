@@ -1,5 +1,5 @@
 import { useRef, useState, type KeyboardEvent } from "react";
-import { Check, TriangleAlert } from "lucide-react";
+import { Check, ChevronDown, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { byLines, cardText, noteText } from "@/lib/presets.text.ts";
@@ -36,10 +36,12 @@ function Card({ preset: p, checked, open, tabIndex, locked, onPick }: CardProps)
   return (
     <button type="button" role="radio" aria-checked={checked} aria-disabled={off} tabIndex={tabIndex} data-preset={p.id}
       onClick={() => { if (!off && !checked) onPick(); }}
-      className={cn("flex min-h-11 w-full flex-col gap-1.5 rounded-md border p-3 text-left text-sm", FOCUS, checked ? SELECTED : !off && "cursor-pointer hover:bg-surface-hover")}>
+      className={cn("flex min-h-11 w-full flex-1 flex-col gap-1.5 rounded-md p-3 text-left text-sm", FOCUS, !off && !checked && "cursor-pointer hover:bg-surface-hover")}>
       <span className="flex flex-wrap items-center gap-x-2 font-medium">
-        {isSkip(p) && <TriangleAlert aria-hidden className="size-4 shrink-0 text-tone-danger-fg" />}
-        <span className={cn("min-w-0 break-words", isSkip(p) && "text-tone-danger-fg")}>{p.name}</span>
+        <span className="flex min-w-0 items-center gap-2">
+          {isSkip(p) && <TriangleAlert aria-hidden className="size-4 shrink-0 text-tone-danger-fg" />}
+          <span className={cn("min-w-0 break-words", isSkip(p) && "text-tone-danger-fg")}>{p.name}</span>
+        </span>
         {checked && <span className="inline-flex items-center gap-1 text-xs"><Check aria-hidden className="size-3.5" />{t.active}</span>}
       </span>
       <span className="text-xs text-muted-foreground">{text.bestFor}</span>
@@ -81,10 +83,14 @@ export function PresetCards({ presets, active, writable, canApply, busy, onPick,
   return (
     <div ref={ref} role="radiogroup" aria-label={t.group}aria-busy={busy} onKeyDown={move} className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
       {shown.map((p) => (
-        <div key={p.id} className="flex min-w-0 flex-col gap-1.5">
+        <div key={p.id} className={cn("flex min-w-0 flex-col rounded-md border", p.id === active && SELECTED)}>
           <Card preset={p} checked={p.id === active} open={opened.has(p.id)} tabIndex={p.id === first ? 0 : -1} locked={!writable || !canApply || busy} onPick={() => onPick(p)} />
-          <div className="flex flex-wrap gap-2">
-            {p.id !== active && <Button size="sm" variant="ghost" className={TAP} aria-expanded={opened.has(p.id)} aria-label={t.detailsNamed(p.name)} onClick={() => toggle(p.id)}>{t.details}</Button>}
+          <div className="flex flex-wrap gap-2 px-1 pb-1 empty:hidden">
+            {p.id !== active && (
+              <Button size="sm" variant="ghost" className={TAP} aria-expanded={opened.has(p.id)} aria-label={t.detailsNamed(p.name)} onClick={() => toggle(p.id)}>
+                {t.details}<ChevronDown aria-hidden className={cn("motion-safe:transition-transform", opened.has(p.id) && "rotate-180")} />
+              </Button>
+            )}
             {writable && canApply && (
               <>
                 {!p.ready && <Button size="sm" variant="outline" className={TAP} disabled={busy} aria-label={t.editNamed(p.name)} onClick={() => onEdit(p)}>{t.edit}</Button>}

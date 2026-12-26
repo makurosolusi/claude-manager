@@ -17,12 +17,12 @@ const SAY = words(
   {
     back: "Back to all projects", project: "Project", missing: "Folder missing", mirroredTip: "A copy of this brain sits in Claude Code's auto memory, so Claude sees it outside claude-manager too.", mirrored: "Mirrored to Claude auto-memory",
     open: "Open in Workspace", undo: "Undo", stale: "Changed elsewhere since this page loaded it.", reload: "Reload", loading: "Loading notes…", noBrain: "There is no brain with this key.",
-    loadFailed: (name: string, why: string) => `Couldn't load the notes of ${name}: ${why}`, empty: "No notes here yet. Managers fill this in as they work on the project", emptyAdd: "; press n or Add to write the first one yourself.",
+    loadFailed: (name: string, why: string) => `Couldn't load the notes of ${name}: ${why}`, empty: "No notes here yet. Managers fill this in as they work on the project", emptyAdd: "; press n or Add to write the first one yourself.", add: "Add",
   },
   {
     back: "Kembali ke semua proyek", project: "Proyek", missing: "Folder tidak ada", mirroredTip: "Salinan catatan ini juga dipakai Claude Code, jadi Claude melihatnya di luar claude-manager.", mirrored: "Disalin ke Claude Code",
     open: "Buka di Workspace", undo: "Batalkan", stale: "Sudah diubah di tempat lain sejak halaman ini memuatnya.", reload: "Muat ulang", loading: "Memuat catatan…", noBrain: "Tidak ada ingatan dengan kunci ini.",
-    loadFailed: (name, why) => `Tidak bisa memuat catatan ${name}: ${why}`, empty: "Belum ada catatan. Manager mengisinya sambil mengerjakan proyek", emptyAdd: "; tekan n atau Tambah untuk menulis yang pertama.",
+    loadFailed: (name, why) => `Tidak bisa memuat catatan ${name}: ${why}`, empty: "Belum ada catatan. Manager mengisinya sambil mengerjakan proyek", emptyAdd: "; tekan n atau Tambah untuk menulis yang pertama.", add: "Tambah",
   },
 );
 
@@ -116,7 +116,8 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
           {isEmptyBrain(d.load.view.sections) && (
             <p className="flex items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
               <BookOpen aria-hidden className="mt-0.5 size-4 shrink-0" />
-              <span>{t.empty}{readOnly ? "." : t.emptyAdd}</span>
+              <span className="min-w-0 flex-1">{t.empty}{readOnly ? "." : t.emptyAdd}</span>
+              {!readOnly && !composing && <Button size="sm" variant="outline" className="shrink-0 max-sm:min-h-11" onClick={() => setComposing(BRAIN_SECTIONS.find((x) => x === focusSection) ?? "tasks")}>{t.add}</Button>}
             </p>
           )}
           {row && <MemoryWorktrees row={row} readOnly={readOnly} d={d} onChanged={onListChanged} />}

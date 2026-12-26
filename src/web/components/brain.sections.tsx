@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import type { BrainSectionId, BrainSections } from "../../brain/brain.types.ts";
 import { BrainItemRow, ItemEditor } from "@/components/brain.item.tsx";
+import { EmptySections } from "@/components/empty.sections.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { sectionRows, type BrainEdit, type SectionRow } from "@/lib/brain.model.ts";
 
@@ -82,22 +83,7 @@ export function BrainSectionsList({ sections, readOnly, onEdit, onPin, onMove }:
           )}
         </section>
       ))}
-      {empty.length > 0 && (
-        <p className="flex flex-wrap items-center gap-x-1 text-sm text-muted-foreground">
-          <span>Empty:</span>
-          {empty.map((r, i) => (
-            <span key={r.id} className="inline-flex items-center">
-              {readOnly ? r.title.toLowerCase() : (
-                <button type="button" autoFocus={r.id === cancelled} aria-label={`Add to ${r.title}`} onClick={() => setAdding(r.id)}
-                  className="rounded-sm px-1 text-foreground underline underline-offset-2 outline-hidden hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-ring max-sm:min-h-11 max-sm:min-w-11">
-                  {r.title.toLowerCase()}
-                </button>
-              )}
-              {i < empty.length - 1 && ","}
-            </span>
-          ))}
-        </p>
-      )}
+      <EmptySections items={empty} readOnly={readOnly} focus={cancelled} onAdd={setAdding} />
     </div>
   );
 }
