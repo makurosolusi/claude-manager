@@ -78,7 +78,7 @@ export function AgentsCost({ agents }: Pick<SessionDetailFull, "agents">) {
   return (
     <Section title="Agents" aside={<span className="text-xs text-muted-foreground">{plural(agents.length, "run")}</span>}>
       {rows.length === 0 ? <p className="text-sm text-muted-foreground">No agents. The main session did the work itself.</p> : (
-        <ul className="flex flex-col divide-y text-sm">
+        <ul className="flex flex-col gap-1 text-sm">
           {rows.slice(0, TOP_ROLES).map((r) => (
             <li key={r.role} className="flex items-center justify-between gap-3 py-1.5">
               <span className="flex min-w-0 items-center gap-2"><AgentAvatar role={r.role} size={20} decorative /><span className="truncate">{r.role}</span><span className="text-xs text-muted-foreground tabular-nums">× {fmtInt(r.runs)}</span></span>

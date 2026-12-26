@@ -29,7 +29,7 @@ export function ResumeCommandDialog({ sessionId, open, onClose }: { sessionId: s
     <ConfirmDialog
       open={open}
       title={t.resumeTitle}
-      body={<><p>{t.resumeBody}</p><pre className="mt-2 overflow-x-auto rounded-md border bg-muted px-3 py-2 font-mono text-xs text-foreground select-all">{command}</pre>{copied === "failed" && <p role="alert" className="mt-2 text-tone-danger-fg">{t.copyFailed}</p>}</>}
+      body={<><p>{t.resumeBody}</p><pre className="mt-2 overflow-x-auto rounded-md bg-muted px-3 py-2 font-mono text-xs text-foreground select-all">{command}</pre>{copied === "failed" && <p role="alert" className="mt-2 text-tone-danger-fg">{t.copyFailed}</p>}</>}
       confirmLabel={copied === "yes" ? t.copied : t.copy}
       cancelLabel={t.close}
       onConfirm={() => void copy()}

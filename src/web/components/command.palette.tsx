@@ -62,7 +62,7 @@ export function SearchButton({ onClick }: { onClick: () => void }) {
     <button type="button" aria-label={t.search} aria-keyshortcuts="Control+K Meta+K" onClick={onClick} className={cn("inline-flex h-8 items-center gap-2 rounded-md border px-2 text-xs text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11 max-sm:justify-center max-sm:border-0 max-sm:px-0", FOCUS)}>
       <UI_ICON.search aria-hidden className="size-4 shrink-0" />
       <span className="max-sm:hidden">{t.search}</span>
-      <kbd className="rounded-sm border px-1 font-mono text-[11px] max-sm:hidden">{isMac() ? "⌘K" : "Ctrl K"}</kbd>
+      <kbd className="rounded-sm bg-muted px-1 font-mono text-[11px] max-sm:hidden">{isMac() ? "⌘K" : "Ctrl K"}</kbd>
     </button>
   );
 }

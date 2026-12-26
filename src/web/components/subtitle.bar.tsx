@@ -115,7 +115,7 @@ export function SubtitleBar({ box, managerId }: { box: RefObject<HTMLElement | n
     flash(el, reduced());
   };
   return (
-    <div ref={root} role="region" aria-label={t.region} className="flex items-start gap-2 rounded-lg border bg-card px-3 py-2 shadow-sm max-sm:flex-wrap">
+    <div ref={root} role="region" aria-label={t.region} className="flex items-start gap-2 rounded-lg bg-card px-3 py-2 shadow-sm max-sm:flex-wrap">
       <button type="button" onClick={() => { if (!interruptConversation()) show(); }} disabled={!mine && !speaking}
         title={speaking ? t.stop : mine ? t.show : undefined}
         className="flex min-w-0 flex-1 flex-col gap-0.5 rounded-md text-left outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">

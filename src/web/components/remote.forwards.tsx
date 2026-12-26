@@ -31,7 +31,7 @@ function ForwardRow({ f, notify, onChanged }: { f: ForwardView; notify: Notify; 
   const open = f.stats?.active ?? 0;
   const togglePause = () => run(f.paused ? t.resumeWhat : t.pauseWhat, f.paused ? t.resumed(f.localPort) : t.pausedDone(f.localPort), () => patchForward(f.node, f.localPort, { paused: !f.paused }));
   return (
-    <li className="flex flex-col gap-1 rounded-md border px-2 py-1.5 text-sm">
+    <li className="flex flex-col gap-1 rounded-md bg-foreground/[0.04] px-2 py-1.5 text-sm">
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
         <a href={url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-6 items-center gap-1 font-mono text-primary hover:underline max-sm:min-h-11">{url}<ExternalLink aria-hidden className="size-3" /></a>
         <CopyButton text={url} label={t.copy(url)} />

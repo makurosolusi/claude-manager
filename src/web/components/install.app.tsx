@@ -52,7 +52,7 @@ export function InstallSetting() {
   const kind = useInstallKind();
   if (!kind) return null;
   return (
-    <div className="overflow-hidden rounded-lg border bg-card">
+    <div className="overflow-hidden rounded-lg bg-card">
       <SettingBlock entry={ENTRY} stack={kind !== "prompt"}><InstallHow kind={kind} href={oneAddress(location)} onInstall={() => void askInstall()} /></SettingBlock>
     </div>
   );

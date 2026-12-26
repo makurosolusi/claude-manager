@@ -30,11 +30,11 @@ export function PendingInvites({ invites, links, onCancel }: {
   return (
     <section aria-labelledby="peers-invites-h" className="flex flex-col gap-1">
       <h2 id="peers-invites-h" className="px-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t.pending(friends.length)}</h2>
-      <ul className="flex flex-col divide-y rounded-lg border">
+      <ul className="flex flex-col gap-1">
         {friends.map((i) => {
           const link = links.get(i.expiresAt);
           return (
-            <li key={i.id} className="flex flex-col gap-3 px-3 py-2">
+            <li key={i.id} className="flex flex-col gap-3 rounded-lg bg-foreground/[0.04] px-3 py-2">
               <div className="flex min-h-11 flex-wrap items-center gap-3 text-sm">
                 <span className="flex-1">{t.friendEnds(clock(i.expiresAt))}</span>
                 <ManageButton size="xs" variant="outline" hint={link ? undefined : HINT().qrGone} aria-expanded={shown === i.id}

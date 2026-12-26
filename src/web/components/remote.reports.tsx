@@ -34,7 +34,7 @@ export function ReportRow({ g, now, busy, onAck }: { g: ReportGroup; now: number
   return (
     <>
     {g.day && <li aria-hidden className="px-1 pt-2 text-xs font-medium text-muted-foreground">{g.day}</li>}
-    <li className={cn("rounded-md border", !unread && "opacity-70")}>
+    <li className={cn("rounded-md bg-foreground/[0.04]", !unread && "opacity-70")}>
       <div className="flex flex-wrap items-center gap-x-1 pr-1">
         <button type="button" aria-expanded={open} onClick={() => setOpen((o) => !o)}
           className="flex min-h-11 min-w-0 basis-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-hidden hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:min-h-9 sm:basis-0 sm:flex-1">

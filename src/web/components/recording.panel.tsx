@@ -209,7 +209,7 @@ export function RecordingPlayer({ p }: { p: PlayerState }) {
   const t = SAY();
   const time = t.time(fmtRecTime(p.pos), fmtRecTime(p.total));
   return (
-    <div role="group" aria-label={t.player}className="flex min-w-0 items-center gap-2 rounded-lg border bg-card py-1 pr-1.5 pl-1.5 sm:gap-3">
+    <div role="group" aria-label={t.player}className="flex min-w-0 items-center gap-2 rounded-lg bg-card py-1 pr-1.5 pl-1.5 sm:gap-3">
       <Button className="size-9 flex-none rounded-full p-0 has-[>svg]:px-0 max-sm:size-11" aria-label={p.playing ? t.pause : t.play} title={p.playing ? t.pause : t.play} onClick={p.toggle}>
         {p.loading ? <LoaderCircle aria-hidden className="motion-safe:animate-spin" /> : p.playing ? <Pause aria-hidden className="fill-current" /> : <Play aria-hidden className="fill-current" />}
       </Button>
@@ -331,7 +331,7 @@ export function lengthText(seconds: number): string {
   return min < 60 ? SAY().minutes(min) : SAY().hours(Math.floor(min / 60), min % 60);
 }
 
-const NOTE_LINE = "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-sm";
+const NOTE_LINE = "flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1 rounded-lg bg-foreground/[0.04] px-3 py-2 text-sm";
 /** Above the player: the big recorder while this tab records the note, then how far the text and the summary are, and what went wrong. Nothing when all is done. */
 export function RecordingHead({ rec, id, readOnly, hidden }: { rec: RecordingState; /** The note's id. */ id: string; readOnly: boolean; /** Privacy mode is on: voices and words stay off the screen. */ hidden?: boolean }) {
   const { detail: d, error } = rec;

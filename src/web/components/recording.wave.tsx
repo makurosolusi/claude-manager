@@ -87,7 +87,7 @@ export function RecorderBigView({ phase, ms, warning, hint, wave: picture, onPau
   const on = phase === "recording", saving = phase === "stopping";
   const t = SAY();
   return (
-    <section aria-label={t.region}className="flex min-w-0 flex-col gap-2 rounded-lg border border-tone-danger-border bg-tone-danger-bg/40 p-3">
+    <section aria-label={t.region}className="flex min-w-0 flex-col gap-2 rounded-lg bg-tone-danger-bg/40 p-3">
       <div className="flex items-center gap-2 text-sm font-medium">
         <span aria-hidden className={cn("size-3 flex-none rounded-full", on ? "bg-tone-danger motion-safe:animate-pulse" : "border-2 border-tone-danger")} />
         <span>{saving ? t.saving : on ? t.recording : t.paused}</span>

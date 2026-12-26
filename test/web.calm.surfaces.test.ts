@@ -36,7 +36,22 @@ const BOX_FRAME = (line: string): boolean =>
 
 /** file → why it keeps an outline. It may only shrink: an entry with no frame left fails. */
 const KEPT: Record<string, string> = {
+  "bots/bot.gallery.tsx": "each face is a button (a choice tile)",
+  "components/column.menu.tsx": "the button that opens the column menu",
+  "components/companion.layer.tsx": "the talk button",
+  "components/companion.menu.tsx": "a floating status bubble",
+  "components/conversation.button.tsx": "the listen button",
   "components/division.look.tsx": "a colour swatch: a data mark",
+  "components/drive.layer.tsx": "the driver's name tag, floating over any content",
+  "components/drive.pointer.tsx": "the driver's name tag beside the pointer, floating over any content",
+  "components/files.toolbar.tsx": "segmented controls: their buttons share one outline",
+  "components/gantt.history.tsx": "bars and markers on the time axis: data marks",
+  "components/journey.timeline.view.tsx": "a state mark of the legend, dashed for unknown: a data mark",
+  "components/people.menu.tsx": "a floating menu",
+  "components/screenshot.editor.tsx": "the text input drawn on the picture",
+  "components/session.row.tsx": "the hollow dot of an ended session: a data mark",
+  "components/ui/input.tsx": "the shared text input",
+  "components/view.age.tsx": "a pill floating over the page",
   "components/manager.avatar.tsx": "the manager's identity ring in its own hue: a data mark",
   "components/telegram.wizard.tsx":"the numbered step ring of a progress line: a data mark",
   "components/ui/switch.tsx": "the switch is a control; its outline is its off state (WCAG 1.4.11)",
@@ -50,20 +65,7 @@ const KEPT: Record<string, string> = {
  * floating board dialog and the colour swatch in the project menu.
  */
 const FRAMED = `
-bots/bot.gallery.tsx activity.digest.tsx agentfile.body.tsx
-answers.log.tsx bgshell.drawer.tsx chat.attachments.select.tsx
-column.menu.tsx command.palette.body.tsx command.palette.tsx companion.layer.tsx companion.menu.tsx conversation.button.tsx devices.dialog.tsx devices.pair.tsx
-drive.layer.tsx drive.pointer.tsx feedback.inbox.tsx files.info.panel.tsx
-files.toolbar.tsx gantt.frame.tsx gantt.history.tsx handoff.menu.tsx install.app.tsx journey.timeline.view.tsx
-nodes.thread.principal.tsx nodes.thread.tsx peers.chat.file.tsx peers.invite.list.tsx peers.invite.tsx
-people.menu.tsx pointing.chip.tsx privacy.control.tsx
-readonly.chip.tsx recording.panel.tsx
-recording.wave.tsx remote.add.wizard.tsx
-remote.edit.inline.tsx remote.forwards.tsx remote.reports.tsx remote.skeleton.tsx remotes.empty.tsx screenshot.editor.tsx
-session.archive.bar.tsx session.panels.tsx session.row.tsx session.side.panel.tsx session.side.sections.tsx session.tabs.tsx sessions.summary.strip.tsx
-shortcuts.sheet.tsx subtitle.bar.tsx timeline.view.tsx
-ui/fold.tsx ui/input.tsx
-video.widget.tsx view.age.tsx
+chat.attachments.select.tsx ui/fold.tsx
 workspace.board.picker.tsx workspace.board.tsx
 workspace.projects.menus.tsx workspace.recents.parts.tsx workspace.reopen.tsx
 workspace.tree.create.tsx workspace.worker.relay.tsx

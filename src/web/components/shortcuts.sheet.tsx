@@ -14,7 +14,7 @@ function Rows({ items, mac }: { items: readonly Shortcut[]; mac: boolean }) {
       {items.map((s) => (
         <div key={s.what} className="flex min-h-9 items-center justify-between gap-4 border-b py-1 last:border-b-0">
           <dt className="text-sm">{s.what}</dt>
-          <dd className="flex flex-none items-center gap-1">{keysOf(s, mac).map((k) => <kbd key={k} className="inline-flex min-w-6 items-center justify-center rounded-sm border bg-muted px-1.5 py-0.5 font-sans text-xs">{k}</kbd>)}</dd>
+          <dd className="flex flex-none items-center gap-1">{keysOf(s, mac).map((k) => <kbd key={k} className="inline-flex min-w-6 items-center justify-center rounded-sm bg-muted px-1.5 py-0.5 font-sans text-xs">{k}</kbd>)}</dd>
         </div>
       ))}
     </dl>

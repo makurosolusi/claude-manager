@@ -107,7 +107,7 @@ function Picture({ id, label }: { id: string; label: string }) {
     if (feed && connected) feed.subscribe(id, "stage", liveFps);
   }, [feed, connected, id, liveFps]);
   return (
-    <div ref={box} className="relative aspect-[500/890] w-full overflow-hidden rounded-md border" onPointerDownCapture={() => { feed?.control(id, true); unlockVideoSound(); touch(); }} onWheelCapture={touch} onKeyDownCapture={touch}>
+    <div ref={box} className="relative aspect-[500/890] w-full overflow-hidden rounded-md bg-foreground/[0.04]" onPointerDownCapture={() => { feed?.control(id, true); unlockVideoSound(); touch(); }} onWheelCapture={touch} onKeyDownCapture={touch}>
       <BrowserCanvas feed={feed} id={id} connected={connected} input variant="stage" label={label} placeholder={SAY().waiting} />
       {/* Clicks, wheel and keys pass through to the live picture, which stays underneath as the fallback. */}
       <div aria-hidden className={cn("pointer-events-none absolute overflow-hidden", !laid && "invisible")} style={laid?.box}>

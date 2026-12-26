@@ -25,7 +25,7 @@ interface Props { data: SessionsSummary | undefined; periodLabel: string; openHr
 /** Period strip: sessions, spend and requests with their change, live sessions now, and the biggest session with its share of spend. */
 export function SessionsSummaryStrip({ data, periodLabel, openHref }: Props) {
   const t = SAY();
-  if (!data) return <div role="status" aria-label={t.loading} className="h-24 animate-pulse rounded-lg border bg-muted/40" />;
+  if (!data) return <div role="status" aria-label={t.loading} className="h-24 animate-pulse rounded-lg bg-card" />;
   const { current: c, prev: p, biggest: b } = data;
   const delta = (cur: number, prev: number | undefined, min: number, label: (n: number) => string): KpiDelta | undefined =>
     prev === undefined ? undefined : { ...countDelta(cur, prev, min, label), unit: "pct", periodLabel };

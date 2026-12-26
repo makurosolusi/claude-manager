@@ -30,7 +30,7 @@ function Permissions({ info, root, onChanged }: { info: FileInfo; root: string; 
   if (!info.canChmod) return <p className="mt-1 text-xs text-muted-foreground">Permissions cannot be changed on Windows.</p>;
   if (info.type === "symlink") return <p className="mt-1 text-xs text-muted-foreground">This is a link: change the permissions of what it points to.</p>;
   return (
-    <div className="mt-2 rounded-md border p-2">
+    <div className="mt-2 rounded-md bg-foreground/[0.04] p-2">
       <table className="text-xs">
         <thead><tr><th className="sr-only">Who</th>{WHAT.map((w) => <th key={w} className="px-2 font-normal text-muted-foreground">{w}</th>)}</tr></thead>
         <tbody>

@@ -233,7 +233,7 @@ export function GanttFrame({ label, unit, onUnit, view, at, onAt, onNearStart, n
   const tool = "max-sm:min-h-11 max-sm:min-w-11";
   return (
     // Bounded by the window too: on pages that scroll as a whole nothing above bounds the chart.
-    <section aria-label={label} className={cn("flex max-h-[calc(100dvh-6rem)] min-h-0 min-w-0 flex-col rounded-md border bg-background", className, screenful.full && cn("fixed inset-0 max-h-none rounded-none border-0", Z.nav))}>
+    <section aria-label={label} className={cn("flex max-h-[calc(100dvh-6rem)] min-h-0 min-w-0 flex-col rounded-md bg-card [--background:var(--card)]", className, screenful.full && cn("fixed inset-0 max-h-none rounded-none", Z.nav))}>
       <div className="flex min-w-0 flex-wrap items-center gap-1 border-b p-1">
         <div role="group" aria-label={t.scaleLabel} className="flex gap-1">
           {UNITS.map((u) => (

@@ -36,7 +36,7 @@ export function ThreadItem({ m, now, peer }: { m: ThreadMessage; now: number; pe
   const mine = m.dir === "out";
   const iso = new Date(m.at).toISOString();
   return (
-    <li className={cn("flex flex-col gap-1 rounded-md border px-3 py-2 sm:max-w-[85%]", mine ? "self-end bg-surface-hover" : "self-start")}>
+    <li className={cn("flex flex-col gap-1 rounded-md px-3 py-2 sm:max-w-[85%]", mine ? "self-end bg-surface-hover" : "self-start bg-foreground/[0.04]")}>
       <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
         {mine ? <span>{m.byOwner ? t.you : `${m.from} (${peer ?? t.thisLaptop})`}</span> : (
           <><Badge variant="outline" className={cn("uppercase", TONE_CLASSES[kindTone(m.kind)].badge)}>{m.kind}</Badge><span className="truncate">{t.from(m.from)}</span></>

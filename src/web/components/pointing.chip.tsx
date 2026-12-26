@@ -36,7 +36,7 @@ const SAY = words(
 /** Enough of a message to know it by in a button's name. */
 const NAMED_CHARS = 60;
 
-const CHIP = "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg border bg-background text-xs text-muted-foreground";
+const CHIP = "inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-lg bg-foreground/[0.04] text-xs text-muted-foreground";
 
 /** A request's title can name a path, and these places do not know the privacy setting: its paths stay masked on screen. */
 const shownLabel = (role: string, label: string): string => (role === "task" ? taskText(label, undefined) : label);
