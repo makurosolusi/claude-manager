@@ -12,6 +12,9 @@ let asked: string[] = [];
 let answer: (full: boolean) => Response;
 const fake = async (url: unknown) => {
   const at = new URL(String(url), "http://localhost");
+  if (at.pathname === "/api/files/exists") {
+    return Response.json({ files: Object.fromEntries(at.searchParams.getAll("path").map((p) => [p, { real: p, size: 1, preview: "text", dir: false }])) });
+  }
   if (at.pathname !== "/api/links/card") return Response.json({ token: "t", local: true });
   asked.push(at.searchParams.get("page") === "0" ? "quick" : "full");
   return answer(at.searchParams.get("page") !== "0");
@@ -99,6 +102,20 @@ describe("the hover card", () => {
     expect(card).toContain("Prices rise");
     expect(card).toContain("https://other.test/b");
     expect(card).not.toContain('role="tooltip"');
+  });
+
+  test("a file link gets no card when its message already shows that preview; another file does", async () => {
+    const message = { querySelectorAll: () => [{ getAttribute: () => "/p/shown.md" }] };
+    const link = (path: string) => ({ ...target({ "data-card": "path", "data-card-value": path }), closest: () => message as unknown as null });
+    const card = async (path: string) => {
+      await draw(link(path));
+      await Bun.sleep(60); // the path lookup is batched
+      const html = markupOf(box);
+      flushSync(() => root.render(null));
+      return html;
+    };
+    expect(await card("/p/shown.md")).toBe("");
+    expect(await card("/p/other.md")).toContain("Preview of");
   });
 
   test("a request and a helper are told from what the chat holds; unknown ones get no card", async () => {

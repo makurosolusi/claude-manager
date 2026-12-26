@@ -287,7 +287,7 @@ export function WorkspaceBoard({ tags: liveTags, projects: liveProjects, now, se
   const originIn = (list: readonly ProjectNode[]): number | null => { const i = list.findIndex((p) => p.root.id === drag); return i < 0 ? null : i; };
   const stripAt = aim?.strip ? pinsBefore + aim.index : originIn(board.pinned);
   return createPortal(
-    <div ref={dialog} role="dialog" aria-modal="true" aria-label={t.board} data-tag-overlay="" className={`fixed inset-0 ${Z.overlay} flex items-center justify-center bg-black/60 p-3 backdrop-blur-sm sm:p-8`}
+    <div ref={dialog} role="dialog" aria-modal="true" aria-label={t.board} data-tag-overlay="" className={`fixed inset-0 ${Z.overlay} flex items-start justify-center bg-black/60 p-3 backdrop-blur-sm sm:px-8 sm:pb-8 sm:pt-[8vh]`}
       onDragOver={() => setAim(null)} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setAim(null); }}
       onMouseDown={(e) => { if (e.target === e.currentTarget && !dragId) onClose(); }}>
       <div className="flex max-h-full w-full flex-col gap-4 rounded-2xl border bg-background p-4 text-foreground shadow-2xl sm:p-5" style={{ maxWidth: `${width}rem` }}>
@@ -303,8 +303,8 @@ export function WorkspaceBoard({ tags: liveTags, projects: liveProjects, now, se
         </header>
         {onAct && projects.length > 0 && <BoardBrief brief={brief} asks={firstStopped?.why ?? (brief.first ? askOf(brief.first)?.title : undefined)} offer={firstStopped} known={known} now={now} onOpen={open} onAct={onAct} />}
         {decide.said}
-        {shown === "tag" && (board.pinned.length > 0 || lift !== null || dragId !== null) && (
-          <PinnedStrip active={drag !== null} hot={!!aim?.strip} {...target(null, true)}>
+        {shown === "tag" && (
+          <PinnedStrip empty={board.pinned.length === 0} active={drag !== null} hot={!!aim?.strip} {...target(null, true)}>
             <SlotList cards={board.pinned} render={(n) => tagged(n, true)} lift={lift && { ...lift, size: STRIP_CARD_WIDTH }} at={stripAt} sideways />
           </PinnedStrip>
         )}

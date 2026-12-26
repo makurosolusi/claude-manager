@@ -179,11 +179,14 @@ export function PathPreviews({ infos, words: said }: { infos: readonly FileInfo[
   const pictures = useMemo(() => infos.flatMap((i, n) => { const blob = blobs.get(i.real); return blob ? [{ key: i.real, blob, label: labels[n]!, file: name(i), size: i.size }] : []; }), [files, blobs, labels.join("\n")]);
   if (!infos.length) return null;
   const images = infos.filter((i) => i.preview === "image");
+  // One head height for the whole row: room for an explanation only when a picture has one, else for the time when one shows it.
+  const rowHeads = images.length > 1 ? images.map((i) => headingOf(i, said?.get(i.real))) : [];
+  const headRoom = rowHeads.some((h) => h.explain) ? "[--head-h:3.5625rem]" : rowHeads.some((h) => h.at) && "[--head-h:2.5625rem]";
   const card = (i: FileInfo) => <PathPreview key={i.real} info={i} said={said?.get(i.real)} load={open !== null && i.preview === "image"} onPicture={keep} onOpen={i.preview === "image" ? () => setOpen(i.real) : undefined} />;
   return (
     <div className="mt-2 flex flex-col gap-2">
       {/* All pictures sit where the first one is; the wrapper is there for one too, so a second never remounts it. */}
-      {infos.map((i) => i.preview !== "image" ? card(i) : i === images[0] ? <div key="pictures" className={pictureRoom(images.length)}><div className={cn(pictureRow(images.length), images.length > 1 && "[--head-h:3.5625rem]")}>{images.map(card)}</div></div> : null)}
+      {infos.map((i) => i.preview !== "image" ? card(i) : i === images[0] ? <div key="pictures" className={pictureRoom(images.length)}><div className={cn(pictureRow(images.length), headRoom)}>{images.map(card)}</div></div> : null)}
       {open !== null && <BlobLightbox pictures={pictures} start={open} onClose={() => setOpen(null)} />}
     </div>
   );

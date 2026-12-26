@@ -20,7 +20,7 @@ const AGENT_REFUSED = "Only the owner's page reads link cards; agents use their 
 const TITLE_MAX = 200;
 
 /** `site` may be the name the page claims; `host` is always the real host of the address. */
-export interface LinkCard { url: string; host: string; site: string;title?: string; description?: string; icon?: string; from: "address" | "search" | "page" }
+export interface LinkCard { url: string; host: string; site: string; title?: string; description?: string; icon?: string; from: "address" | "search" | "page" }
 
 const clean = (p: string) => p.replace(/\/+$/, "") || "/";
 

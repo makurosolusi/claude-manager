@@ -106,4 +106,12 @@ describe("SourceList", () => {
     expect(out.match(/<img /g)).toHaveLength(1);
     expect(out).not.toContain("evil.test");
   });
+
+  test("a page's own name for itself never stands without the real host, which comes first", () => {
+    const href = "https://www.evil.test/a";
+    const shown = (site: string) => renderToStaticMarkup(<SourceList sources={[{ label: "1", href }]} cards={new Map([[href, { url: href, site, from: "page" as const }]])} />);
+    expect(shown("bank.com")).toContain(">evil.test · bank.com</span>");
+    expect(shown("Evil.test")).toContain(">evil.test</span>");
+    expect(shown("www.evil.test")).toContain(">evil.test</span>");
+  });
 });

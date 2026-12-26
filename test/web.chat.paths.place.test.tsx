@@ -131,7 +131,7 @@ describe("words on a picture's card", () => {
     expect(second![0]).toBe("Picture 2 of 2");
     expect(first).toHaveLength(2);
     expect(html).toContain('dateTime="');
-    expect(html).toContain("[--head-h:3.5625rem]");
+    expect(html).toContain("[--head-h:2.5625rem]"); // a title and a time, no explanation
     expect(html.match(/aria-label="Preview of Picture 1 of 2 · [^"]+"/g)).toHaveLength(1);
   });
 
