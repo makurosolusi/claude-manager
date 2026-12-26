@@ -24,6 +24,8 @@ export interface Step {
   why?: string;
   /** Parked on the owner and nobody on it: it waits on him, whatever `state` says. */
   parked?: true;
+  /** A finished request that is his to check (requests.host.ts decides; `board` verb only). */
+  yourCheck?: true;
   /** `movedAt`: its last run start or end, status change or decision, at least `createdAt`. Both absent from an older host. */
   createdAt?: number;
   movedAt?: number;

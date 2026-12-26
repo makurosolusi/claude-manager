@@ -7,8 +7,8 @@ import type { ManagerRecord } from "../host/host.types.ts";
 import type { ShellRow } from "../host/workers.shells.ts";
 import type { WorkerView } from "../host/workers.types.ts";
 import { watchOf } from "../supervise/watchdog.tick.ts";
-import { listTasks, openRuns } from "../tasks/tasks.store.ts";
-import { OPEN_STATUSES, type Task } from "../tasks/tasks.types.ts";
+import { getTask, listTasks, openRuns } from "../tasks/tasks.store.ts";
+import { isOwnRequest, OPEN_STATUSES, type Task } from "../tasks/tasks.types.ts";
 import { listRecords } from "../verify/verify.store.ts";
 import { modelFamily } from "../verify/verify.risk.ts";
 import type { ReportRecord } from "../verify/verify.types.ts";
@@ -23,7 +23,7 @@ import { timelineHandlers } from "./timeline.host.ts";
 import { boardTasks } from "./board.tasks.ts";
 import { buildTopics } from "./topics.host.ts";
 import { budgetHolds, chatState, type WorkView } from "./work.state.ts";
-import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type Card, type NowRow, type VerifyFacts } from "./board.types.ts";
+import { BOARD_LINE_MAX, type Board, type BoardGit, type BoardInput, type BoardSummary, type Card, type NowRow, type Step, type VerifyFacts } from "./board.types.ts";
 
 // The Work board inside the host (workboard spec §2): gathers a manager's tasks, workers, shells, verify records, approvals and git
 // debt into a BoardInput, serves the `board` and `board.close` verbs, and gives `list` a memoised one-line summary.
@@ -245,6 +245,23 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     }
   }
 
+  const yourCheck = (request: Task): boolean => !!d.db && reading(d.db, chatOf, now())(request, false).yourCheck;
+
+  /** The board with his finished requests marked; one that cannot be read stays unmarked (one log line). */
+  function withChecks(b: Board): Board {
+    const his = (s: Step): boolean => {
+      if (!d.db || s.state !== "review") return false;
+      try {
+        const task = getTask(d.db, Number(s.id.slice(2)));
+        return !!task && isOwnRequest(task) && yourCheck(task);
+      } catch (err) {
+        d.log(`board: no check owner for ${s.id}: ${msg(err)}`);
+        return false;
+      }
+    };
+    return { ...b, steps: b.steps.map((s) => (his(s) ? { ...s, yourCheck: true as const } : s)) };
+  }
+
   const board = async (rec: ManagerRecord, extraShells: NowRow[] = []): Promise<{ input: BoardInput; board: Board }> => {
     const input = gather(rec, await gitDebt(rec.cwd, d.log), extraShells);
     return { input, board: buildBoard(input) };
@@ -257,7 +274,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       board: async (a) => {
         const rec = recOf(a?.managerId);
         const out = withCarriedDebt((await board(rec)).board);
-        return { ...out, ...requestsOf(rec) };
+        return { ...withChecks(out), ...requestsOf(rec) };
       },
       "board.close": async (a) => {
         const rec = recOf(a?.managerId);
@@ -276,7 +293,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
       },
     },
     state,
-    yourCheck: (request) => !!d.db && reading(d.db, chatOf, now())(request, false).yourCheck,
+    yourCheck,
     /** The one-line summary of manager `id` for `list`: cached git only, reused for SUMMARY_MEMO_MS, its `state` always fresh; undefined (one log line) when it cannot be built. */
     summary(id) {
       const hit = memo.get(id);

@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { deleteImages } from "../src/attachments/attachments.delete.ts";
 import { putBlob, recordRows } from "../src/attachments/attachments.store.ts";
 import { startBoard, type BoardReg } from "../src/board/board.host.ts";
+import type { Board } from "../src/board/board.types.ts";
 import { PAGE_ROWS_MIN, YOUR_CHECK_MS } from "../src/board/requests.host.ts";
 import { mainAction } from "../src/web/lib/requests.smart.ts";
 import { stateWord } from "../src/web/lib/requests.words.ts";
@@ -44,7 +45,7 @@ function setup(now = NOW) {
   const call = <T>(verb: "tasks.requests" | "tasks.request", args: unknown): Promise<T> => board.handlers[verb]!(args as never, {} as never) as Promise<T>;
   const page = (extra: Record<string, unknown> = {}) => call<RequestsPage>("tasks.requests", { project: P, tz: "UTC", ...extra });
   const detail = (id: number) => call<RequestDetail>("tasks.request", { id });
-  return { db, say, ask, call, page, detail };
+  return { db, board, say, ask, call, page, detail };
 }
 
 const keys = (p: RequestsPage) => p.days.flatMap((d) => d.rows.map((r) => r.key));
@@ -393,6 +394,14 @@ describe("whose check a finished request is", () => {
 
   test("case 4: chat gone, moved 1 min ago: his at once", async () => {
     expect(seen(await review(60_000, GONE).row())).toEqual(his);
+  });
+
+  test.each([[HOUR, undefined], [25 * HOUR, true]] as const)("the board's step says the same whose check it is (moved %d ms ago)", async (age, expected) => {
+    const s = review(age);
+    const b = (await s.board.handlers.board!({ managerId: LIVE } as never, {} as never)) as Board;
+    const step = b.steps.find((x) => x.id === `T-${s.id}`)!;
+    expect(step.state).toBe("review");
+    expect(step.yourCheck).toBe(expected);
   });
 
   test("case 5: an open question or a step parked on him makes it waiting, never his check", async () => {
