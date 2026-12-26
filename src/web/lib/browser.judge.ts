@@ -94,6 +94,9 @@ export function idleOwn(sessions: readonly BrowserSession[], cap: number | null)
   return sessions.filter((s) => stageMode(s) === "own").sort((a, b) => a.lastBeat - b.lastBeat)[0];
 }
 
+/** Leftover profiles smaller than this together are not worth advice. */
+export const LEFTOVER_MIN_BYTES = 10 * 1024 * 1024;
+
 /** `bytes` adds up the measured sizes; `bytesKnown` is false while any of them is not measured. */
 export function leftovers(profiles: readonly ProfileView[], now: number): { profiles: ProfileView[]; bytes: number; bytesKnown: boolean } {
   const found = profiles.filter((p) => isLeftover(p, now));
@@ -102,7 +105,7 @@ export function leftovers(profiles: readonly ProfileView[], now: number): { prof
 
 function leftoverAdvice(profiles: readonly ProfileView[], sessions: readonly BrowserSession[], now: number): BrowserAdvice[] {
   const found = leftovers(profiles.filter((p) => !sessions.some((s) => s.profile === p.name)), now);
-  if (!found.profiles.length) return [];
+  if (found.bytes < LEFTOVER_MIN_BYTES) return [];
   const t = BROWSER_SMART_SAY();
   const name = t.leftoverName(found.profiles.length);
   return [{

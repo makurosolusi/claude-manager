@@ -159,6 +159,10 @@ describe("profiles panel", () => {
     expect(html).not.toContain("Move to Trash");
     expect(html).toContain("Show its history");
   });
+  test("one profile takes the full width; two or more get two columns in a wide box", () => {
+    expect(panel([p])).not.toContain("@5xl:grid-cols-2");
+    expect(panel([p, { ...p, name: "shop" }])).toContain("@5xl:grid-cols-2");
+  });
   test("search from nine profiles up, by name and note", () => {
     const nine = Array.from({ length: 9 }, (_, i) => ({ ...p, name: `p${i}`, note: i === 3 ? "Shop admin" : "" }));
     expect(panel(nine)).toContain("Search profiles");

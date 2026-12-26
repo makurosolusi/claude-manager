@@ -117,6 +117,12 @@ describe("worth doing", () => {
     expect(browserAdvice(facts({ profiles: [old("a")], sessions: null }), NONE, NOW)).toEqual([]);
     expect(browserAdvice(facts({ profiles: [old("a")] }), new Set(["leftovers"]), NOW)).toEqual([]);
   });
+  test("leftovers: advice from 10 MB together; below that they only stay in the list", () => {
+    const two = (second: number) => [old("a", { bytes: 4 * MB }), old("b", { bytes: second })];
+    expect(browserAdvice(facts({ profiles: two(6 * MB - 1) }), NONE, NOW)).toEqual([]);
+    expect(browserAdvice(facts({ profiles: two(6 * MB) }), NONE, NOW)).toMatchObject([{ id: "leftovers", names: ["a", "b"] }]);
+    expect(orderProfiles(two(1), [], NOW).leftovers).toHaveLength(2);
+  });
   test("leftovers: says only that no login is recorded", () => {
     const why = () => browserAdvice(facts({ profiles: [old("a")] }), NONE, NOW)[0]!.why;
     expect(why()).toBe("Not used for 3 days, no login recorded");
