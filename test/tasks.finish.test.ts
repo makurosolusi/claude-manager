@@ -123,6 +123,16 @@ describe("a proven request closes by itself", () => {
     expect(r.finish.asks().items).toEqual([]);
   });
 
+  test("a request in review with a step in review does not close by itself", async () => {
+    const r = await setup();
+    const { request } = finished(r.db, T0, "tidy the page", "review");
+    const step = add(r.db, { parentId: request.id, status: "review" }, T0);
+    ran(r.db, step.id, T0);
+    r.wait(FINISH_QUIET_MS);
+    for (let i = 0; i < 4; i++) await r.finish.tick();
+    expect([r.status(request.id), r.status(step.id)]).toEqual(["review", "review"]);
+  });
+
   test("a request without steps closes on its own run, and a cancelled step does not hold it", async () => {
     const r = await setup();
     const alone = add(r.db, { title: "one small thing", source: "owner", kind: "request", status: "review" }, T0);

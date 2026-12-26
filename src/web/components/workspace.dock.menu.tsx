@@ -15,8 +15,6 @@ const SAY = words(
   { actions: (title) => `Aksi untuk ${title}`, expand: (title) => `Perbesar ${title}`, up: "Naikkan", down: "Turunkan", hide: "Sembunyikan" },
 );
 
-export interface ExpandChoice { title: string; open: () => void }
-
 export const CONTROL_BTN = cn("inline-flex size-7 items-center justify-center rounded text-muted-foreground hover:bg-accent hover:text-foreground max-sm:size-11", FOCUS);
 /** Shown while he is on the card, always for a finger, and while a tool in it is on. */
 export const ON_HOVER = "opacity-0 motion-safe:transition-opacity group-hover/slot:opacity-100 group-focus-within/slot:opacity-100 pointer-coarse:opacity-100 has-[[aria-pressed=true]]:opacity-100";
@@ -27,10 +25,10 @@ function run(id: DockCardId, action: CardAction) {
 }
 
 /** `onHide` absent: the card cannot be hidden from here. */
-export function CardMenu({ id, title, expand = [], reorder, action, onHide }: { id: DockCardId; title: string; expand?: readonly ExpandChoice[]; reorder?: CardReorder; action?: CardAction; onHide?: () => void }) {
+export function CardMenu({ id, title, onExpand, reorder, action, onHide }: { id: DockCardId; title: string; onExpand?: () => void; reorder?: CardReorder; action?: CardAction; onHide?: () => void }) {
   const t = SAY();
   const items: MenuAction[] = [
-    ...expand.map((e) => ({ label: t.expand(e.title), icon: Maximize2, onClick: e.open })),
+    ...(onExpand ? [{ label: t.expand(title), icon: Maximize2, onClick: onExpand }] : []),
     ...(reorder ? [{ label: t.up, icon: ArrowUp, onClick: () => reorder.onMove(-1) }, { label: t.down, icon: ArrowDown, onClick: () => reorder.onMove(1) }] : []),
     ...(action ? [{ label: action.label, icon: (() => <>{action.icon}</>) as unknown as LucideIcon, onClick: () => run(id, action) }] : []),
     ...(onHide ? [{ label: t.hide, icon: EyeOff, onClick: onHide }] : []),
@@ -39,7 +37,7 @@ export function CardMenu({ id, title, expand = [], reorder, action, onHide }: { 
   return (
     <Popover label={t.actions(title)} align="end" trigger={(p) => (
       // With Expand in it, the button is where the focus returns when the large layer closes.
-      <button {...p} type="button" id={expand.length ? expandButtonId(id) : undefined} aria-label={t.actions(title)} className={CONTROL_BTN}><Ellipsis aria-hidden className="size-3.5" /></button>
+      <button {...p} type="button" id={onExpand ? expandButtonId(id) : undefined} aria-label={t.actions(title)} className={CONTROL_BTN}><Ellipsis aria-hidden className="size-3.5" /></button>
     )}>
       <MenuRows label={t.actions(title)} items={items} />
     </Popover>

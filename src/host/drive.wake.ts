@@ -36,10 +36,16 @@ export function drivableTasks(db: Database, managerId: string): DriveTask[] {
   const open = select(`status IN ('todo','in_progress') AND NOT ${asked("tasks.id, tasks.parent_id")}
      AND NOT EXISTS (SELECT 1 FROM tasks p WHERE p.id = tasks.parent_id AND (p.status = 'cancelled' OR ${heldSql("p")}))`);
   const family = "SELECT c.id FROM tasks c WHERE c.id = tasks.id OR c.parent_id = tasks.id";
+  // A step in review is the manager's to check too, unless it is parked on the owner.
+  const busy = OPEN_STATUSES.filter((x) => x !== "review").map((x) => `'${x}'`).join(",");
   const finished = select(`status = 'review' AND ${OWNER_REQUEST} AND NOT ${heldSql("tasks")} AND NOT ${asked(family)}
-     AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = tasks.id AND c.status IN (${OPEN_STATUSES.map((x) => `'${x}'`).join(",")}))
+     AND NOT EXISTS (SELECT 1 FROM tasks c WHERE c.parent_id = tasks.id AND (c.status IN (${busy}) OR (c.status = 'review' AND c.assignee_name = '${OWNER_ASSIGNEE}')))
      AND NOT EXISTS (SELECT 1 FROM task_runs r WHERE r.ended_at IS NULL AND r.task_id IN (${family}))`);
-  return [...open, ...finished.map((t): DriveTask => ({ ...t, finished: true }))];
+  const inReview = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE parent_id = ? AND status = 'review' ORDER BY id");
+  return [...open, ...finished.map((t): DriveTask => {
+    const steps = inReview.all(t.id).map((x) => x.id);
+    return { ...t, finished: true, ...(steps.length ? { steps } : {}) };
+  })];
 }
 
 export interface DriveDeps extends WakeDeps {

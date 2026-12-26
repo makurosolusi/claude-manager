@@ -151,9 +151,8 @@ describe("15: an empty Overview card stays as one calm line", () => {
   test("every card he did not hide is on screen, closed, and says so", () => {
     const out = dock();
     const drawn = [...out.matchAll(/<details id="dock-([a-z]+)"( open="")?/g)].filter((m) => m[1] !== "session");
-    // Every widget he did not hide, itself or inside My work, whose second part keeps its id for links.
-    expect(drawn.map((m) => m[1])).toEqual(DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files" && id !== "requests"));
-    expect(out).toMatch(/<details id="dock-work"(?:(?!<\/details>)[\s\S])*<span id="dock-requests"><\/span>/);
+    // Every widget he did not hide.
+    expect(drawn.map((m) => m[1])).toEqual(DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files"));
     expect(drawn.some((m) => m[2])).toBe(false);
   });
 });

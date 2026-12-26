@@ -92,28 +92,28 @@ describe("activity panel card order", () => {
 
   test("default order without a saved one", () => withStorage(() => { expect(readOrder()).toEqual([...DOCK_CARD_IDS]); }));
   test("persists a moved order, then reset restores the default and drops the key", () => withStorage(() => {
-    const next = moveCard([...DOCK_CARD_IDS], "now", { before: "work" });
+    const next = moveCard([...DOCK_CARD_IDS], "now", { before: "requests" });
     writeOrder(next);
-    expect(store.get(DOCK_ORDER_KEY)).toBe("video,needs,since,now,work,requests,coming,people,browser,files,notes,telegram,learning");
+    expect(store.get(DOCK_ORDER_KEY)).toBe("video,needs,since,now,requests,work,coming,people,browser,files,notes,telegram,learning");
     expect(readOrder()).toEqual(next);
     writeOrder([...DOCK_CARD_IDS]); // Reset order
     expect(store.has(DOCK_ORDER_KEY)).toBe(false);
     expect(readOrder()).toEqual([...DOCK_CARD_IDS]);
   }));
   test("unknown ids are dropped and a card the saved order lacks appends at the end, what waits on him at the top", () => {
-    expect(orderCards(["files", "ghost", "now", "files"])).toEqual(["video", "needs", "since", "files", "now", "work", "requests", "coming","people", "browser", "notes", "telegram", "learning"]);
-    expect(orderCards(["work", "needs"]).slice(1, 5)).toEqual(["work", "requests", "needs", "since"]); // he moved needs: since follows it
-    expect(orderCards(["work", "since"]).slice(1, 5)).toEqual(["needs", "work", "requests", "since"]); // he placed since: it stays there
+    expect(orderCards(["files", "ghost", "now", "files"])).toEqual(["video", "needs", "since", "files", "now", "requests", "work", "coming","people", "browser", "notes", "telegram", "learning"]);
+    expect(orderCards(["work", "needs"]).slice(1, 5)).toEqual(["requests", "work", "needs", "since"]); // he moved needs: since follows it
+    expect(orderCards(["work", "since"]).slice(1, 5)).toEqual(["needs", "requests", "work", "since"]); // he placed since: it stays there
     expect(orderCards(["notes", "now"], ["files", "now", "notes", "work"])).toEqual(["notes", "now", "files", "work"]);
     expect(orderCards(["files", "now"], ["now", "files", "extra"] as never)).toEqual(["files", "now", "extra"] as never);
   });
   test("moveCard steps and drops before/after, clamped at the ends", () => {
     const o = DOCK_CARD_IDS.filter((id) => id !== "video"); // the steps among the cards that are always there
-    expect(moveCard(o, "work", -1).slice(0, 3)).toEqual(["needs", "work", "since"]);
+    expect(moveCard(o, "work", -1).slice(0, 4)).toEqual(["needs", "since", "work", "requests"]);
     expect(moveCard(o, "since", -1)[0]).toBe("since");
     expect(moveCard(o, "needs", -1)).toEqual(o);
     expect(moveCard(o, "learning", 1)).toEqual(o);
-    expect(moveCard(o, "now", { after: "files" })).toEqual(["needs", "since", "work", "requests", "coming", "people", "browser", "files", "now","notes", "telegram", "learning"]);
+    expect(moveCard(o, "now", { after: "files" })).toEqual(["needs", "since", "requests", "work", "coming", "people", "browser", "files", "now","notes", "telegram", "learning"]);
     expect(isDefaultOrder(moveCard(o, "now", 1))).toBe(false);
   });
 });

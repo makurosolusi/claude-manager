@@ -26,14 +26,12 @@ export interface TileProps {
   open: boolean; wide: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** The "⋯" menu, and the card's own tool once it is open. */
   controls?: ReactNode;
-  /** A second card drawn inside this one keeps its DOM id. */
-  anchor?: DockCardId;
   /** Nothing was read yet: the tile is held as tall as it was, so nothing below it jumps. */
   pending?: boolean;
   children: ReactNode;
 }
 
-export function DockTile({ id, title, head, fact, count, warn, open, wide, onToggle, controls, anchor, pending, children }: TileProps) {
+export function DockTile({ id, title, head, fact, count, warn, open, wide, onToggle, controls, pending, children }: TileProps) {
   const slot = useRef<HTMLDivElement>(null);
   const height = useHeld<number>(heldName("ui:card.height", id));
   const keepHeight = height.hold;
@@ -70,7 +68,7 @@ export function DockTile({ id, title, head, fact, count, warn, open, wide, onTog
             </>
           )}
         </summary>
-        <div className={WIDGET_BODY}>{anchor && <span id={dockCardDomId(anchor)} />}{children}</div>
+        <div className={WIDGET_BODY}>{children}</div>
       </details>
       {controls}
     </div>

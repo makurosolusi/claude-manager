@@ -207,19 +207,19 @@ describe("no ids for the owner", () => {
 
 describe("widget order and titles", () => {
   test("what waits on the owner first, what happened while he was away, then the queue, what runs, what comes next, people, and the rest", () => {
-    expect([...DOCK_CARD_IDS]).toEqual(["video", "needs","since", "work", "requests", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
-    expect(orderCards(["now", "work", "coming"]).slice(2, 7)).toEqual(["since", "now", "work", "requests", "coming"]);
+    expect([...DOCK_CARD_IDS]).toEqual(["video", "needs","since", "requests", "work", "now", "coming", "people", "browser", "files", "notes", "telegram", "learning"]);
+    expect(orderCards(["now", "work", "coming"]).slice(2, 7)).toEqual(["since", "now", "requests", "work", "coming"]);
     expect(DOCK_CARD_TITLES.session).toBe("This chat");
     expect(DOCK_CARD_TITLES.files).toBe("Results"); // pictures, and the pages and documents a turn made
   });
-  test("the dock renders Work above Working now, with the titles from the registry", () => {
+  test("the dock renders Tasks above Working now, with the titles from the registry", () => {
     const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
     const out = dock(true, { run, board: board([{ id: "T-1", text: "Pay", state: "review" }]) });
     expect(out.indexOf('id="dock-work"')).toBeGreaterThan(-1);
     expect(out.indexOf('id="dock-work"')).toBeLessThan(out.indexOf('id="dock-now"'));
     expect(out).toContain(">Working now<");
   });
-  test("a task in progress makes My work a block, also while the chat runs", () => {
+  test("a task in progress makes Tasks a block, also while the chat runs", () => {
     const doing = board([{ id: "T-1", text: "Pay", state: "doing" }]);
     const run = { speaker, live: true, mood: "planning" as const, label: "Planning…", bots: [], shells: [], shellInfos: [] };
     for (const out of [dock(true, { run, board: doing }), dock(true, { board: doing })]) {

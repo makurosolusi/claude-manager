@@ -12,6 +12,8 @@ export const DRIVE_MAX_PER_DAY = 12;
 export const DRIVE_MAX_NO_PROGRESS = 3;
 /** How many open tasks the wake text lists. */
 export const DRIVE_TEXT_TASKS = 5;
+/** How many steps in review it names per finished request. */
+const DRIVE_TEXT_STEPS = 3;
 /** The task owner name that parks a task as "waits on the owner". */
 export const OWNER_ASSIGNEE = "owner";
 /** One line a Drive wake carries right after a message turn: the message is no order and starts nothing (T-954). */
@@ -29,8 +31,10 @@ export interface DriveTask {
   priority: number;
   updatedAt: number;
   assignee: string | null;
-  /** An owner request in review with nothing left open: the manager checks and closes it. */
+  /** An owner request in review with nothing left open but steps in review: the manager checks and closes it. */
   finished?: true;
+  /** Its steps still in review. */
+  steps?: number[];
 }
 
 /** What the host knows about one manager, flattened so the rules stay pure. */
@@ -74,7 +78,7 @@ export const drivable = (tasks: readonly DriveTask[]): DriveTask[] =>
   tasks.filter((t) => (t.status === "todo" || t.status === "in_progress" || t.finished) && t.assignee !== OWNER_ASSIGNEE);
 
 /** A string that changes when a drivable task is added, removed, moves status or is touched. */
-export const taskSig = (tasks: readonly DriveTask[]): string => tasks.map((t) => `${t.id}:${t.status}:${t.updatedAt}`).join("|");
+export const taskSig = (tasks: readonly DriveTask[]): string => tasks.map((t) => `${t.id}:${t.status}:${t.updatedAt}:${t.steps?.join(",") ?? ""}`).join("|");
 
 /** The wait before the next wake after one that followed `noProgress` fruitless wakes: 20, 40, 80 minutes. */
 export const nextGapMs = (noProgress: number): number => DRIVE_GAP_MIN * MIN_MS * 2 ** Math.max(0, noProgress);
@@ -109,6 +113,13 @@ const line = (t: DriveTask) => `T-${t.id}${t.extId ? ` (#${t.extId})` : ""} ${t.
 const listed = (tasks: readonly DriveTask[], one: (t: DriveTask) => string): string =>
   tasks.slice(0, DRIVE_TEXT_TASKS).map(one).join("; ") + (tasks.length > DRIVE_TEXT_TASKS ? ` (+${tasks.length - DRIVE_TEXT_TASKS} more)` : "");
 
+const closing = (t: DriveTask): string => {
+  const head = `T-${t.id} ${t.title.replace(/\s+/g, " ").trim()}`;
+  if (!t.steps?.length) return head;
+  const more = t.steps.length - DRIVE_TEXT_STEPS;
+  return `${head} (steps in review: ${t.steps.slice(0, DRIVE_TEXT_STEPS).map((id) => `T-${id}`).join(", ")}${more > 0 ? ` +${more}` : ""})`;
+};
+
 /** The app turn: marked as the app's reminder, never an owner order. Lists the first DRIVE_TEXT_TASKS open tasks and finished requests, plus the message line after a message turn. */
 export function driveWakeText(tasks: readonly DriveTask[], afterMessage = false): string {
   const open = tasks.filter((t) => !t.finished);
@@ -118,7 +129,8 @@ export function driveWakeText(tasks: readonly DriveTask[], afterMessage = false)
       + `(a task TaskUpdate doesn't know: owner_question with task T-n) and go on. If all do, end with one line saying so.`
     : "";
   const close = finished.length
-    ? ` Finished but not closed: ${listed(finished, (t) => `T-${t.id} ${t.title.replace(/\s+/g, " ").trim()}`)}. Check the result yourself, then close it with tasks_close (evidence and one-sentence result). `
+    ? ` Finished but not closed: ${listed(finished, closing)}. ${finished.slice(0, DRIVE_TEXT_TASKS).some((t) => t.steps?.length) ? "Close its steps in review first. " : ""}`
+      + `Check the result yourself, then close it with tasks_close (evidence and one-sentence result). `
       + `Only if nobody but the owner can judge it: owner_question with ${finished.length === 1 ? `task ${finished[0]!.id}` : "that task's number"}.`
     : "";
   return `[claude-manager] Drive (app reminder, not an owner order): your turn ended with open tasks and nothing running.${afterMessage ? ` ${MESSAGE_TURN_LINE}` : ""}${next}${close}`;

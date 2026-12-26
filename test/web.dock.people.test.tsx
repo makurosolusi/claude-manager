@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { splitContacts } from "../src/web/components/workspace.dock.contacts.tsx";
-import { friendsOnline, openTalks, peopleMeta, TalkRows } from "../src/web/components/workspace.dock.people.tsx";
+import { ContactRows, splitContacts } from "../src/web/components/workspace.dock.contacts.tsx";
+import { friendsOnline, openTalks, peopleMeta, PeoplePanel, TalkParts, TalkRows } from "../src/web/components/workspace.dock.people.tsx";
 import type { Conversation } from "../src/web/lib/inbox.conversations.ts";
 import type { PeerContact } from "../src/web/lib/peers.client.ts";
+import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 
 // test-only fixtures
 const NOW = 1_800_000_000_000;
@@ -59,6 +60,35 @@ describe("People", () => {
     ], NOW);
     expect(near.map((c) => c.name)).toEqual(["Sari", "Mac", "Budi", "Andi"]);
     expect(others.map((c) => c.name)).toEqual(["Eko", "Dewi"]);
+  });
+  describe("where one part ends and the next begins (T-1908)", () => {
+    const rowsOfContacts = (list: PeerContact[]) => list.length > 0 && createElement(ContactRows, { contacts: list, now: NOW, busy: false, onAct: () => {} });
+    const parts = (talks: Conversation[], others: PeerContact[], asking: PeerContact[] = []) =>
+      renderToStaticMarkup(createElement(TalkParts, { talks, now: NOW, others: rowsOfContacts(others), asking: rowsOfContacts(asking) }));
+    const strip = /<p class="[^"]*bg-muted\/60[^"]*"><span title="Contacts"[^>]*>Contacts<\/span><\/p>/;
+    const chat = talk("Stock talk", { group: "friend", people: [] });
+    const online = contact("Budi", { online: true });
+    test("contacts under chats get their strip; alone, or with no contacts, there is none", () => {
+      const both = parts([chat], [online]);
+      expect(both).toMatch(strip);
+      expect(both.indexOf("Stock talk")).toBeLessThan(both.search(strip));
+      expect(both.search(strip)).toBeLessThan(both.indexOf("Budi"));
+      expect(parts([], [online])).not.toMatch(strip);
+      expect(parts([chat], [])).not.toMatch(strip);
+    });
+    test("who asks to join stays first in the part, without a strip", () => {
+      const out = parts([chat], [], [contact("Sari", { state: "pending" })]);
+      expect(out).not.toMatch(strip);
+      expect(out).toMatch(/<\/h3><div|<\/h3><ul aria-label="Contacts"/);
+      expect(out.indexOf("Sari")).toBeLessThan(out.indexOf("Stock talk"));
+    });
+    test("parts are sibling sections, and every one after the first starts with a line", () => {
+      const out = parts([chat, talk("Between", { group: "mine" })], []);
+      expect(out).toMatch(/^<section .*<\/section><section .*<\/section>$/);
+      const panel = renderToStaticMarkup(createElement(PeoplePanel));
+      closeManagersSocket(); // a static render opens it and nothing else would close it
+      expect(panel).toContain('class="flex min-w-0 flex-col gap-4 [&amp;&gt;section+section]:border-t [&amp;&gt;section+section]:pt-4"');
+    });
   });
   test("a friend online is worth one line; the owner's own devices are no news", () => {
     expect(friendsOnline([contact("Mac", { trust: "mine", online: true })])).toBe("");

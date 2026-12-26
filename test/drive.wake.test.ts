@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { drivableTasks, DriveWake } from "../src/host/drive.wake.ts";
 import { addQuestion, answerQuestion, closeQuestion } from "../src/tasks/questions.store.ts";
 import { upsertRun } from "../src/tasks/tasks.store.ts";
-import { DRIVE_GAP_MIN, DRIVE_IDLE_MIN, DRIVE_MAX_NO_PROGRESS } from "../src/host/drive.rules.ts";
+import { DRIVE_GAP_MIN, DRIVE_IDLE_MIN, DRIVE_MAX_NO_PROGRESS, taskSig } from "../src/host/drive.rules.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 import type { ManagerRegistry } from "../src/host/manager.registry.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -125,6 +125,32 @@ describe("DriveWake", () => {
     request("cancelled");
     // The open step of one of them is work of its own; the request is not counted.
     expect(ids().filter(([, finished]) => finished)).toEqual([]);
+  });
+
+  test("a request whose open steps are all in review is finished: the wake names them and says to close them first", async () => {
+    const id = request("review", { title: "Tidy the page" });
+    const sub = step(id, "review");
+    expect(drivableTasks(db, "a")).toMatchObject([{ id, finished: true, steps: [sub] }]);
+    const s = setup([rec("a")]);
+    await s.drive.tick();
+    expect(s.sent[0]!.text).toContain(`T-${id} Tidy the page (steps in review: T-${sub}). Close its steps in review first. Check the result`);
+  });
+
+  test("a step in review beside one still to do, or parked on the owner, leaves the request out", () => {
+    const mixed = request("review");
+    step(mixed, "review");
+    step(mixed, "todo", "owner");
+    step(request("review"), "review", "owner");
+    expect(ids().filter(([, finished]) => finished)).toEqual([]);
+  });
+
+  test("a step in review closing between two wakes is progress", () => {
+    const id = request("review");
+    const first = step(id, "review");
+    step(id, "review");
+    const before = taskSig(drivableTasks(db, "a"));
+    db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [first]);
+    expect(taskSig(drivableTasks(db, "a"))).not.toBe(before);
   });
 
   test("a step in review is not a request and is not counted", () => {

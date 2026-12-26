@@ -9,14 +9,14 @@ const today = (id: string): string => DOCK_CARD_IDS.find((c) => DOCK_MERGED[c]?.
 /**
  * The saved order first (known, unique ids only), then every other card in its default place: a card added later appends at the end.
  * A merged card stands where the first of its parts stood. What waits on the owner is on top until he moves it himself; what happened
- * while he was away follows it. His requests, new to a saved order, follow the work queue.
+ * while he was away follows it. His requests, new to a saved order, stand above the work queue.
  */
 export function orderCards(saved: readonly string[], all: readonly DockCardId[] = DOCK_CARD_IDS): DockCardId[] {
   const known = new Set<string>(all);
   const first = [...new Set(saved.map(today))].filter((id): id is DockCardId => known.has(id));
   const rest = all.filter((id) => !first.includes(id));
   // The video starts above even that: he just asked for it, and it is there only while one is open.
-  const placed = [...rest.filter((id) => id === "video"), ...rest.filter((id) => id === "needs"), ...first].flatMap((id): DockCardId[] => (id === "needs" && rest.includes("since") ? [id, "since"] : id === "work" && rest.includes("requests") ? [id, "requests"] : [id]));
+  const placed = [...rest.filter((id) => id === "video"), ...rest.filter((id) => id === "needs"), ...first].flatMap((id): DockCardId[] => (id === "needs" && rest.includes("since") ? [id, "since"] : id === "work" && rest.includes("requests") ? ["requests", id] : [id]));
   return [...placed, ...rest.filter((id) => !placed.includes(id))];
 }
 
@@ -29,27 +29,6 @@ export function moveCard(order: readonly DockCardId[], id: DockCardId, to: -1 | 
   const at = typeof to === "number" ? Math.max(0, Math.min(rest.length, from + to)) : ref < 0 ? -1 : "before" in to ? ref : ref + 1;
   if (at < 0) return [...order];
   return [...rest.slice(0, at), id, ...rest.slice(at)];
-}
-
-/** Tasks and My requests are drawn as one card, "My work": they stay side by side, at the place of the one that comes first. */
-export const DOCK_PAIR: readonly DockCardId[] = ["work", "requests"];
-
-/** `order` with the second of the pair right after the first. */
-export function pairUp(order: readonly DockCardId[]): DockCardId[] {
-  const [first, second] = order.filter((id) => DOCK_PAIR.includes(id));
-  if (!first || !second) return [...order];
-  const rest = order.filter((id) => id !== second);
-  rest.splice(rest.indexOf(first) + 1, 0, second);
-  return rest;
-}
-
-/** `moveCard` where either of the pair moves both. */
-export function moveBlock(order: readonly DockCardId[], id: DockCardId, to: Parameters<typeof moveCard>[2]): DockCardId[] {
-  const [first, second] = order.filter((x) => DOCK_PAIR.includes(x));
-  if (!first || !second || !DOCK_PAIR.includes(id)) return pairUp(moveCard(order, id, to));
-  const moved = moveCard(order.filter((x) => x !== second), first, to);
-  moved.splice(moved.indexOf(first) + 1, 0, second);
-  return moved;
 }
 
 export const isDefaultOrder = (order: readonly DockCardId[]) => order.every((id, i) => id === DOCK_CARD_IDS[i]);

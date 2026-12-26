@@ -34,14 +34,13 @@ const ids = (list: readonly string[]) => list.join(",");
 describe("the rule: a card with nothing to say is one closed tile, none ever vanishes", () => {
   /** The ids of the cards that are open. */
   const open = (html: string) => cards([...html.matchAll(/<details id="dock-[a-z]+" open=""/g)].map((m) => m[0]).join(""));
-  // Needs you at zero is told by the headline, Results needs a chat's files, Video an open video; My requests shares the Tasks card.
-  const LINES = layout.DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files" && id !== "requests");
+  // Needs you at zero is told by the headline, Results needs a chat's files, Video an open video.
+  const LINES = layout.DOCK_CARD_IDS.filter((id) => id !== "video" && id !== "needs" && id !== "files");
   test("nothing going on: every card as a tile", () => {
     expect(cards(dock())).toEqual(LINES);
-    expect(dock()).toContain('<span id="dock-requests">');
     expect(open(dock())).toEqual([]);
   });
-  test("a task waits: only Work is open", () => {
+  test("a task waits: only Tasks is open", () => {
     const out = dock({ board: board([{ id: "T-1", text: "Pay", state: "review" }]) });
     expect(open(out)).toEqual(["work"]);
     expect(cards(out)).toEqual(["work", ...LINES.filter((id) => id !== "work")]); // blocks first, then tiles
@@ -61,13 +60,13 @@ describe("the rule: a card with nothing to say is one closed tile, none ever van
 
 describe("what the owner stored keeps its meaning", () => {
   test("a merged card stands where the first of its parts stood", () => {
-    expect(ids(order.orderCards(["contacts", "work", "jobs", "running", "reminders", "threads", "team"])).startsWith("video,needs,since,people,work,requests,coming,now,")).toBe(true);
+    expect(ids(order.orderCards(["contacts", "work", "jobs", "running", "reminders", "threads", "team"])).startsWith("video,needs,since,people,requests,work,coming,now,")).toBe(true);
     seeded({ [order.DOCK_ORDER_KEY]: ids(["team", ...OLD.filter((x) => x !== "team")]) });
-    expect(ids(order.readOrder())).toBe("video,needs,since,now,work,requests,coming,browser,files,notes,learning,people,telegram");
+    expect(ids(order.readOrder())).toBe("video,needs,since,now,requests,work,coming,browser,files,notes,learning,people,telegram");
   });
   test("what waits on him is on top of an order that does not know it, and stays where he puts it", () => {
     expect(order.orderCards(["people", "nextup"]).slice(0, 2)).toEqual(["video", "needs"]); // Next up is gone: its place says nothing
-    expect(ids(order.orderCards(["work", "needs", "people"])).startsWith("video,work,requests,needs,since,people,")).toBe(true);
+    expect(ids(order.orderCards(["work", "needs", "people"])).startsWith("video,requests,work,needs,since,people,")).toBe(true);
   });
   test("a merged card is hidden only when all its parts were hidden", () => {
     seeded({ [order.DOCK_HIDDEN_KEY]: "running,reminders,jobs,contacts,session" });

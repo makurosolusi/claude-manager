@@ -108,10 +108,10 @@ describe("the headline", () => {
     goToNeeds(undefined, "reminders");
     expect(location.hash).toBe("#/reminders");
   });
-  test("stuck work leads to My work, also drawn inside Your requests; hidden, to the stuck tasks", () => {
+  test("stuck work leads to the Tasks card, opened; hidden, to the stuck tasks", () => {
     const card = { open: false, scrollIntoView: () => {}, querySelector: () => null };
     const location = { hash: "" };
-    Object.assign(globalThis, { document: { getElementById: (id: string) => (id === "dock-work" ? { closest: () => card } : null) }, matchMedia: () => ({ matches: true }), window: { location } });
+    Object.assign(globalThis, { document: { getElementById: (id: string) => (id === "dock-work" ? card : null) },matchMedia: () => ({ matches: true }), window: { location } });
     goToNeeds(undefined, "work");
     expect([card.open, location.hash]).toEqual([true, ""]);
     Object.assign(globalThis, { document: { getElementById: () => null } });
