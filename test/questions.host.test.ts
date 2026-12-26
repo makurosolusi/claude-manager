@@ -7,6 +7,7 @@ import { alertsPending, drainAlerts } from "../src/alerts/alerts.queue.ts";
 import { appDir } from "../src/app.paths.ts";
 import { CliError } from "../src/cli.error.ts";
 import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../src/needs/needs.types.ts";
+import { isTall } from "../src/needs/pick.types.ts";
 import { APP_MARK } from "../src/policy/policy.orders.delivered.ts";
 import { detectOrder } from "../src/policy/policy.orders.detect.ts";
 import { proofsDir } from "../src/proofs/proofs.store.ts";
@@ -690,6 +691,16 @@ describe("a choice with pictures", () => {
     expect((await new Bun.Image(readFileSync(question.pictures[0]!)).metadata()).format).toBe("webp");
     expect(h.call("questions.list", { managerId: MID }).items[0]!.pictures).toEqual(question.pictures);
     expect(asked).toEqual([question]);
+  });
+
+  test("a set of phone screens is named so; one wide or square picture keeps the plain name", async () => {
+    const shot = (width: number, height: number) => new Bun.Image(PNG).resize(width, height, { fit: "fill" }).png().bytes();
+    for (const [f, width, height] of [["tall.png", 3, 6], ["tall2.png", 4, 5], ["square.png", 4, 4]] as const) writeFileSync(join(proj, f), await shot(width, height));
+    const names = async (question: string, pictures: string[]) => (await choose(question, pictures)).question.pictures.map((p) => isTall(p));
+    expect(await names("Which phone screen?", ["tall.png", "tall2.png"])).toEqual([true, true]);
+    expect(await names("Which colour of the logo?", ["tall.png", "a.png"])).toEqual([false, false]);
+    expect(await names("Which footer for the shop?", ["square.png", "tall2.png"])).toEqual([false, false]);
+    expect(stored().filter((f) => f.startsWith("pick-tall-"))).toHaveLength(2);
   });
 
   test("a count that does not match is refused", async () => {

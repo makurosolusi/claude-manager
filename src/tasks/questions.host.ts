@@ -6,6 +6,7 @@ import { stoppedExit } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import type { ManagerRecord } from "../host/host.types.ts";
 import { ASK_REASONS, type NeedsVerbs, type OwnerQuestion } from "../needs/needs.types.ts";
+import { PICK_TALL } from "../needs/pick.types.ts";
 import { chatSafe, cleanLine } from "../nodes/nodes.text.ts";
 import { APP_MARK } from "../policy/policy.orders.delivered.ts";
 import { redactSecrets } from "../policy/secret.redact.ts";
@@ -252,8 +253,10 @@ export function startQuestions(d: QuestionsDeps): Questions {
       // Looked up again after the last await, so two asks at once file one and keep the limit.
       existing = standing();
       if (existing) return { question: existing, existing: true };
+      // The name carries the shape to the card (phone screens get tall frames); a mixed set or an unknown size does not.
+      const tall = ready.every((r) => r.width !== null && r.height !== null && r.height > r.width);
       try {
-        question = storeFiles("pick", ready, add);
+        question = storeFiles(tall ? PICK_TALL : "pick", ready, add);
       } catch (err) {
         throw new CliError(`Not filed: the pictures could not be saved (${msg(err)})`);
       }

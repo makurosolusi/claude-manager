@@ -7,6 +7,10 @@ export const PICK_MARK = "cmPick";
 
 export interface PickOption { label: string; file: string }
 
+/** File name prefix of a set whose pictures are all taller than wide: the page knows the shape before any picture loads. */
+export const PICK_TALL = "pick-tall";
+export const isTall = (file: string): boolean => file.slice(Math.max(file.lastIndexOf("/"), file.lastIndexOf("\\")) + 1).startsWith(`${PICK_TALL}-`);
+
 export interface PickLine {
   cmPick: number;
   question: string;
