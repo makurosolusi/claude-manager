@@ -112,7 +112,7 @@ test("the cards open before a reload are open on the first draw after it, with e
   const at = Date.now();
   const row = { key: "T:1", id: 1, project: "p", managerId: "m1", title: "Reconcile the invoices", state: "working", status: "doing", movedAt: at, askedAt: at, saidAt: at, updatedAt: at, closedAt: null, done: 0, total: 0, waiting: 0 };
   ANSWERS["/api/tasks/requests"] = { days: [{ day: dayOf(at), rows: [row], talks: [] }], openEarlier: [], next: null };
-  // The chat's own plan is empty: only the requests keep "My work" open.
+  // The chat's own plan is empty: only the requests keep My requests open.
   const draw = () => {
     const box = tinyBox();
     const root = createRoot(box);
@@ -126,7 +126,7 @@ test("the cards open before a reload are open on the first draw after it, with e
     const before = draw();
     await Bun.sleep(150);
     const was = before.open();
-    expect(was).toContain("dock-work");
+    expect(was).toContain("dock-requests");
     before.leave();
     AGAIN.reload();
     resetRequests();

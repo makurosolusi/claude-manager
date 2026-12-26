@@ -1,7 +1,7 @@
 // What the Overview keeps of a chat over a reload and a visit elsewhere, so it is drawn as he left it while the reads are out (T-1774).
 import { useEffect } from "react";
 import type { Board } from "../../board/board.types.ts";
-import { progressOf } from "@/components/workspace.dock.mine.tsx";
+import { progressOf } from "@/components/workspace.dock.progress.tsx";
 import { useHeld } from "@/lib/held.use.ts";
 import { heldName } from "@/lib/workspace.dock.read.ts";
 import type { DockFacts } from "@/lib/workspace.dock.rule.ts";

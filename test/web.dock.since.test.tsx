@@ -44,9 +44,9 @@ describe("Since you left", () => {
   });
   test("a saved order from before the card gets it right after Needs you, wherever he put that", () => {
     // The video card stands above them all: it is there only while a video is open.
-    expect(orderCards(["now", "work"]).slice(0, 5)).toEqual(["video", "needs", "since", "now", "work"]);
-    expect(orderCards(["now", "needs", "work"]).slice(0, 5)).toEqual(["video", "now", "needs", "since", "work"]);
-    expect(orderCards(["needs", "now", "work"]).slice(0, 5)).toEqual(["video", "needs", "since", "now", "work"]);
+    expect(orderCards(["now", "work"]).slice(0, 6)).toEqual(["video", "needs", "since", "now", "requests", "work"]);
+    expect(orderCards(["now", "needs", "work"]).slice(0, 6)).toEqual(["video", "now", "needs", "since", "requests", "work"]);
+    expect(orderCards(["needs", "now", "work"]).slice(0, 6)).toEqual(["video", "needs", "since", "now", "requests", "work"]);
     expect(orderCards(["now", "since", "needs"]).slice(0, 4)).toEqual(["video", "now", "since", "needs"]);
   });
 });

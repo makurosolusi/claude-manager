@@ -23,9 +23,7 @@ const stuckTasksHref = () => {
  * page. `onLeave`: the drawer steps aside.
  */
 export function goToNeeds(onLeave?: () => void, to?: Verdict["to"]): void {
-  const found = document.getElementById(dockCardDomId(CARD_OF[to ?? "needs"]));
-  // My work drawn inside Your requests has only a marker in that card.
-  const card = (found?.closest?.("details") ?? found) as HTMLDetailsElement | null;
+  const card = document.getElementById(dockCardDomId(CARD_OF[to ?? "needs"])) as HTMLDetailsElement | null;
   if (!card) {
     onLeave?.();
     window.location.hash = to === "work" ? stuckTasksHref() : to ? hashHref("/reminders") : NEEDS_HREF;

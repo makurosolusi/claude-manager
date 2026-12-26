@@ -4,8 +4,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Board, Step } from "../src/board/board.types.ts";
 import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
 import { ChatDock, type DockData } from "../src/web/components/workspace.dock.tsx";
+import type { Journey } from "../src/board/journey.types.ts";
 import { DOCK_CARDS_KEY } from "../src/web/lib/workspace.layout.ts";
-import { moveBlock, pairUp } from "../src/web/lib/workspace.dock.order.ts";
+import { DOCK_HIDDEN_KEY, DOCK_ORDER_KEY, moveCard, orderCards } from "../src/web/lib/workspace.dock.order.ts";
+import { resetRequests, takePage } from "../src/web/lib/requests.store.ts";
 import { spans, weightOf } from "../src/web/lib/workspace.dock.rule.ts";
 import type { Speaker } from "../src/web/lib/bot.persona.ts";
 
@@ -61,10 +63,62 @@ describe("blocks and tiles", () => {
     expect(tiles("")).toEqual(["browser"]);
     expect(tiles("people")).toEqual(["coming", "people", "browser"]);
   });
-  test("Tasks and My requests stay side by side and move together", () => {
-    expect(pairUp(["work", "now", "requests"])).toEqual(["work", "requests", "now"]);
-    expect(moveBlock(["work", "requests", "now"], "requests", { after: "now" })).toEqual(["now", "work", "requests"]);
-    expect(moveBlock(["now", "work", "requests"], "now", { after: "work" })).toEqual(["work", "requests", "now"]);
+});
+
+describe("My requests and Tasks, two cards", () => {
+  const journey = { requestId: 1, title: "Make the login page work for every one of the team", state: "working", done: 3, total: 6 } as Journey;
+  const planned = board([{ id: "T-2", text: "Pay", state: "review" }]);
+  planned.journeys = [journey];
+  /** The markup of one widget, its header controls included. */
+  const widget = (out: string, id: string) => out.split("data-widget=").find((part) => part.startsWith(`"${id}"`)) ?? "";
+  const at = (out: string, id: string) => out.indexOf(`data-widget="${id}"`);
+
+  test("each has its own title and menu, Tasks its own count, My requests above", () => {
+    const out = dock(true, { board: planned });
+    const quiet = dock(true); //both tiles: a card with something to say stands above the tiles
+    expect(at(quiet, "requests")).toBeGreaterThan(-1);
+    expect(at(quiet, "requests")).toBeLessThan(at(quiet, "work"));
+    for (const [id, title] of [["requests", "My requests"], ["work", "Tasks"]] as const) {
+      expect(widget(out, id)).toContain(`>${title}</span>`);
+      expect(widget(out, id)).toContain(`aria-label="Actions for ${title}"`);
+    }
+    expect(widget(out, "work")).toContain(", 1 task");
+    expect(widget(out, "requests")).not.toContain(", 1 task");
+    expect(out).not.toContain("My work");
+    expect(out).not.toContain('role="tablist"');
+  });
+  test("the progress line is on My requests only, under the name its row has", () => {
+    const out = dock(true, { board: planned });
+    expect(widget(out, "requests")).toContain('role="progressbar"');
+    expect(widget(out, "requests")).toContain("3 of 6");
+    expect(widget(out, "work")).not.toContain('role="progressbar"');
+    takePage("/p/dock", { days: [], next: null, openEarlier: [{ key: "T:1", id: 1, title: journey.title, label: "Login page", state: "working", askedAt: 1, updatedAt: 1, closedAt: null, done: 3, total: 6, waiting: 0 } as never] });
+    try {
+      expect(widget(dock(true, { board: planned, root: "/p/dock" }), "requests")).toContain('aria-label="Progress of Login page"');
+    } finally {
+      resetRequests();
+    }
+  });
+  test("a saved order wins as it is; one without requests gets it directly above Tasks", () => {
+    expect(orderCards(["work", "now", "requests"]).filter((id) => ["work", "now", "requests"].includes(id))).toEqual(["work", "now", "requests"]);
+    const added = orderCards(["now", "work", "coming"]);
+    expect(added.indexOf("requests")).toBe(added.indexOf("work") - 1);
+  });
+  test("moving one leaves the other where it is", () => {
+    expect(moveCard(["requests", "work", "now"], "work", { after: "now" })).toEqual(["requests", "now", "work"]);
+    g.localStorage = fake;
+    store.set(DOCK_ORDER_KEY, "work,now,requests");
+    const out = dock(true, { board: planned });
+    expect(at(out, "work")).toBeLessThan(at(out, "now"));
+    expect(at(out, "now")).toBeLessThan(at(out, "requests"));
+  });
+  test("hiding one leaves the other", () => {
+    g.localStorage = fake;
+    for (const [hidden, left] of [["work", "requests"], ["requests", "work"]] as const) {
+      store.set(DOCK_HIDDEN_KEY, hidden);
+      const out = dock(true, { board: planned });
+      expect([at(out, hidden), at(out, left) > -1]).toEqual([-1, true]);
+    }
   });
 });
 
