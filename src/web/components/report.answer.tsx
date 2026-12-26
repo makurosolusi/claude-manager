@@ -9,6 +9,7 @@ import { cn } from "@/lib/cn.ts";
 import { useNow } from "@/lib/now.ts";
 import { sameRead, type RequestStates } from "@/lib/request.state.ts";
 import { readDetail, useRequestsState } from "@/lib/requests.store.ts";
+import { mainAction } from "@/lib/requests.smart.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 
 interface Props {
@@ -16,9 +17,11 @@ interface Props {
   name: string;
   row: RequestRow;
   states: RequestStates & { project: string };
+  /** The classes of the foot's band; drawn here, so there is none when there is nothing to show. */
+  frame: string;
 }
 
-export function ReportAnswer({ id, name, row, states: { project, unreadSince, said, say } }: Props) {
+export function ReportAnswer({ id, name, row, frame, states: { project, unreadSince, said, say } }: Props) {
   const now = useNow();
   const [asking, setAsking] = useState(false);
   const busy = useRequestsState(project).acting.includes(row.key);
@@ -44,23 +47,31 @@ export function ReportAnswer({ id, name, row, states: { project, unreadSince, sa
     run();
   };
 
+  // A form he opened stays, however the request moves meanwhile.
+  const form = asking && !note?.undo;
+  const buttons = !form && !note?.undo && mainAction(row, now) === "accept";
+  if (!note && !form && !buttons) return null;
+
   return (
-    <fieldset disabled={busy || unreadSince !== undefined} data-keep tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-hidden">
-      {note && (
-        <div role={note.tone === "danger" ? "alert" : "status"} className={cn("flex min-w-0 flex-wrap items-center justify-end gap-2 text-sm", note.tone === "danger" && "text-tone-danger-fg", TAP_ROW)}>
-          <span className="min-w-0 break-words">{note.text}</span>
-          {note.undo && <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => undo(note.undo!)}>{REQUEST_WORDS().undo}</Button>}
-        </div>
-      )}
-      {row.status !== "review" || note?.undo ? null : asking ? (
-        <div onKeyDown={(e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); setAsking(false); }}>
-          <WhyForm project={project} row={row} tell={tell} focus onDone={() => setAsking(false)} onBack={() => setAsking(false)} />
-        </div>
-      ) : (
-        <div className="min-w-0 [&>div]:justify-end">
-          <RequestActions name={name} project={project} row={row} now={now} tell={tell} onReopen={() => setAsking(true)} />
-        </div>
-      )}
-    </fieldset>
+    <div className={frame}>
+      <fieldset disabled={busy || unreadSince !== undefined} data-keep tabIndex={-1} className="flex min-w-0 flex-col gap-2 outline-hidden">
+        {note && (
+          <div role={note.tone === "danger" ? "alert" : "status"} className={cn("flex min-w-0 flex-wrap items-center justify-end gap-2 text-sm", note.tone === "danger" && "text-tone-danger-fg", TAP_ROW)}>
+            <span className="min-w-0 break-words">{note.text}</span>
+            {note.undo && <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => undo(note.undo!)}>{REQUEST_WORDS().undo}</Button>}
+          </div>
+        )}
+        {form && (
+          <div onKeyDown={(e) => { if (e.key !== "Escape") return; e.preventDefault(); e.stopPropagation(); setAsking(false); }}>
+            <WhyForm project={project} row={row} tell={tell} focus onDone={() => setAsking(false)} onBack={() => setAsking(false)} />
+          </div>
+        )}
+        {buttons && (
+          <div className="min-w-0 [&>div]:justify-end">
+            <RequestActions name={name} project={project} row={row} now={now} tell={tell} onReopen={() => setAsking(true)} />
+          </div>
+        )}
+      </fieldset>
+    </div>
   );
 }

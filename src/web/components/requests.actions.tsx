@@ -148,8 +148,8 @@ export function RequestActions({ name, now, start, onReopen, fold, ...run }: Run
       ]
     : [];
   const notDone = fold && step ? [item(step.not, () => setNotYet(kept))] : [];
-  // "Not yet" and "Not right yet" read the same in Indonesian: the step's own takes the place.
-  const rest = valid.filter((a) => a !== "later" && a !== kind && !(a === "reopen" && notDone.length));
+  // "Not yet" and "Not right yet" read the same in Indonesian: the step's own takes the place. Off a row it has its own button.
+  const rest = valid.filter((a) => a !== "later" && a !== kind && !(a === "reopen" && (notDone.length || (!fold && kind === "accept"))));
   const more = [...notDone, ...rest.map((a) => item(t.act[a], () => (a === "reopen" ? onReopen() : go(a)))), ...later];
   const button = (label: string, click: () => void, variant: "outline" | "ghost", className?: string) => (
     <Button type="button" size="xs" variant={variant} className={cn("shrink-0", TAP, className)} aria-label={t.actOn(label, name)} onClick={(e) => once(e, () => { keepFocus(e); click(); })}>{label}</Button>
@@ -169,8 +169,8 @@ export function RequestActions({ name, now, start, onReopen, fold, ...run }: Run
         <>
           {button(main.label, main.click, "outline")}
           {step && button(step.not, () => setNotYet(kept), "ghost", fold ? ROW_SECOND : undefined)}
-          {/* "Not right yet" stands beside "Done" only where the row is wide enough for both. */}
-          {kind === "accept" && button(t.act.reopen, onReopen,"ghost", fold ? ROW_SECOND : "hidden @[20rem]:inline-flex @[54rem]:hidden @[60rem]:inline-flex")}
+          {/* "Not right yet" stands beside "Done"; on a row only where it is wide enough for both. */}
+          {kind === "accept" && button(t.act.reopen, onReopen, "ghost", fold ? ROW_SECOND : undefined)}
         </>
       )}
       ask={onAsk && <AskButton label={t.askAbout(name)} title={t.ask} onClick={point} />}

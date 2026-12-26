@@ -11,6 +11,7 @@ import { useNow } from "@/lib/now.ts";
 import { lazyPage } from "@/lib/lazy.page.tsx";
 import { cardLines } from "@/lib/request.card.ts";
 import { shownRow, useRequestStates } from "@/lib/request.state.ts";
+import { mainAction } from "@/lib/requests.smart.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
 // A report cut into one block per request (T-1850). Blocks, their heads and the panel differ by tone only.
@@ -42,22 +43,18 @@ function RequestState({ id, hidePaths }: { id: number; hidePaths: boolean | unde
 const ANSWER = "@container min-w-0 rounded-b-lg bg-report-head px-3 py-2";
 const ReportAnswer = lazyPage("ReportAnswer", () => import("@/components/report.answer.tsx").then((m) => m.ReportAnswer), {
   quiet: true,
-  // The room of one line of buttons, so the block does not jump when the code arrives.
-  fallback: (_, problem) => problem ?? <div className="max-sm:py-2.5 pointer-coarse:py-2.5"><div className="h-6" /></div>,
+  // The room of one line of buttons where they will come, so the block does not jump when the code arrives.
+  fallback: ({ row, frame }, problem) => (mainAction(row, Date.now()) !== "accept" ? <></> : <div className={frame}>{problem ?? <div className="max-sm:py-2.5 pointer-coarse:py-2.5"><div className="h-6" /></div>}</div>),
 });
 
-/** His answer to a result that waits for him. */
+/** His answer to a result that waits for him. Mounted while there is a row, so an open form outlives a change of its state. */
 function Answer({ topic, hidePaths }: { topic: Topic; hidePaths: boolean | undefined }) {
   const states = useRequestStates();
   if (!states?.project) return null;
   const said = states.said?.get(topic.id);
   const row = shownRow(states.cards.find((c) => c.row.key === `T:${topic.id}`), said) ?? said?.over;
-  if (!row || (!said && row.status !== "review")) return null;
-  return (
-    <div className={ANSWER}>
-      <ReportAnswer id={topic.id} name={taskText(topic.name, hidePaths)} row={row} states={{ ...states, project: states.project }} />
-    </div>
-  );
+  if (!row) return null;
+  return <ReportAnswer id={topic.id} name={taskText(topic.name, hidePaths)} row={row} frame={ANSWER} states={{ ...states, project: states.project }} />;
 }
 
 /**

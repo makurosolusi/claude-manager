@@ -59,7 +59,7 @@ export const ENTRY_TEXT_ID: Readonly<Record<string, EntryText>> = {
   service: { label: "Layanan latar belakang", help: "Jalankan claude-manager saat login dan jaga tetap berjalan." },
   devices: { label: "Perangkat lain", help: "Komputer dan ponsel yang boleh membuka dashboard ini, lewat Tailscale atau jaringan Anda sendiri." },
   autoUpdate: { label: "Perbarui otomatis", help: "Pasang rilis baru sendiri setelah berumur sehari dan tidak ada yang berjalan; Anda diberi tahu setelah selesai." },
-  linkPreviews: { label: "Pratinjau tautan", help: "Tampilkan judul dan kutipan singkat saat Anda menunjuk tautan yang sudah dibuka di chat ini." },
+  linkPreviews: { label: "Preview link", help: "Tampilkan judul dan kutipan singkat saat Anda menunjuk link yang sudah dibuka di chat ini." },
   dashboardHost: { label: "Alamat dashboard", help: "Alamat yang dipakai dashboard; 0.0.0.0 menjangkau semua interface." },
   dashboardPort: { label: "Port dashboard", help: "Port untuk dashboard." },
   allowedHosts: { label: "Nama host yang diizinkan", help: "Nama Host tambahan yang dilayani dashboard, misalnya nama proxy." },
