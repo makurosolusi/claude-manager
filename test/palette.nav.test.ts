@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { setCurrentLang, type Lang } from "../src/lang/lang.ts";
+import { NAV_ICON } from "../src/web/lib/icon.map.ts";
 import { mergeItems } from "../src/web/lib/palette.sources.ts";
 import { NAV_GROUPS, SETTINGS_NAV } from "../src/web/lib/shell.routes.ts";
 
@@ -11,6 +12,11 @@ test("every section and every tab is found by its own name", () => {
     expect(pages(i.label).some((p) => p.label === i.label && p.href === `#${i.path}`)).toBe(true);
     for (const t of i.tabs ?? []) expect(pages(t.label).some((p) => p.label === t.label && p.href === `#${t.path}`)).toBe(true);
   }
+});
+
+test("every page entry has its own icon, never the search fallback", () => {
+  expect(pages("").filter((p) => !p.icon).map((p) => p.label)).toEqual([]);
+  expect(top("what's new")?.icon).toBe(NAV_ICON.whatsnew);
 });
 
 test("every sidebar page is found by its English and its Indonesian name, in both languages", () => {

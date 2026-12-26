@@ -110,9 +110,9 @@ export const NAV_PAGES: { path: string; label: string }[] = NAV_GROUPS.flatMap((
 export const SETTINGS_NAV: NavItem = { path: "/settings", get label() { return SAY().settings; }, icon: NAV_ICON.settings };
 
 /** Routed pages kept out of the sidebar groups on purpose (reached from elsewhere and the palette); they keep their title. `hint` and `keywords` are for the palette. */
-export const OFF_NAV_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
-  { path: "/faces", get label() { return SAY().faces; }, get hint() { return SAY().agents; }, keywords: "bot faces" },
-  { path: "/whatsnew", get label() { return SAY().whatsnew; }, keywords: "what's new changelog release notes updates" },
+export const OFF_NAV_PAGES: { path: string; label: string; icon: LucideIcon; hint?: string; keywords?: string }[] = [
+  { path: "/faces", icon: NAV_ICON.faces,get label() { return SAY().faces; }, get hint() { return SAY().agents; }, keywords: "bot faces" },
+  { path: "/whatsnew", icon: NAV_ICON.whatsnew,get label() { return SAY().whatsnew; }, keywords: "what's new changelog release notes updates" },
 ];
 
 const under = (path: string, base: string) => path === base || path.startsWith(`${base}/`);

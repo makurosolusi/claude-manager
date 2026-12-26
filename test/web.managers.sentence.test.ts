@@ -24,7 +24,7 @@ const row = (over: Partial<ManagerRow> = {}): UnifiedRow => {
 };
 const ended = (reason: NonNullable<ManagerRow["exit"]>["reason"]) => ({ code: null, signal: null, reason, at: LAST });
 const HELPER = { name: "coder", role: "coder", task: "Fix checkout", startedAt: SINCE };
-const both =(r: () => UnifiedRow) => (["en", "id"] as const).map((lang) => {
+const both = (r: () => UnifiedRow) => (["en", "id"] as const).map((lang) => {
   setCurrentLang(lang);
   return managerSentence(r(), NOW);
 });

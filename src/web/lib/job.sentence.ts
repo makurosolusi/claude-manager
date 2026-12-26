@@ -95,7 +95,7 @@ export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number
   const t = SAY();
   const count = (more ? t.shown : t.count)(jobs.length);
   const upcoming = jobs.filter((j) => j.status === "active" && !running(j) && j.nextDueAt).sort((a, b) => due(a) - due(b))[0];
-  const next = upcoming ? t.vNext(jobTitle(upcoming),due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now)) : "";
+  const next = upcoming ? t.vNext(jobTitle(upcoming), due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now)) : "";
   const failed = jobs.filter(jobFailed).length;
   const waiting = jobs.filter((j) => j.waitingForOk).length;
   const busy = jobs.filter(running).length;

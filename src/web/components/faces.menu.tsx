@@ -20,7 +20,7 @@ export const newAgentHref = (face: string): string => `#${AGENTS_PATH}?new=1&ico
 
 const shownName = (a: Pick<AgentRow, "name" | "kind">): string => properName(a.name, botName(a.name, a.kind === "external" ? undefined : a.kind));
 
-const patchFace =(agent: string, body: { icon: string } | { reset: ["icon"] }, etag: string) =>
+const patchFace = (agent: string, body: { icon: string } | { reset: ["icon"] }, etag: string) =>
   sendJson<AgentWriteResult>("PATCH", `/api/agents/${encodeURIComponent(agent)}`, body, etag);
 
 /** Gives `agent` the face; `undo` puts back exactly what it had before: its own face, or none. */

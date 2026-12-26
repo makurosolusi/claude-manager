@@ -32,9 +32,9 @@ const SAY = words(
       other: "Something went wrong",
     } satisfies Record<AiWhy, string>,
     notice: { ask: "you were asked", deny: "it was blocked", toManager: "it went to its manager", block: "it was sent back to work", error: "it failed" },
-    question: { yes: "asked you a question; you answered", no: "wanted to ask you a question; it was refused", quiet: "wanted to ask you a question; nobody answered" },
-    plan: { yes: "asked to go ahead with its plan; you allowed it", no: "wanted to go ahead with its plan; it was refused", quiet: "wanted to go ahead with its plan; nobody answered" },
-    asked: (what: string, end: string) => `asked to ${what}; ${end}`, refused: "it was refused", nobody: "nobody answered",
+    question: { yes: "asked you a question; you answered", no: "wanted to ask you a question; it was refused", quiet: "wanted to ask you a question; nobody answered", stopped: "wanted to ask you a question; it was closed because the chat stopped" },
+    plan: { yes: "asked to go ahead with its plan; you allowed it", no: "wanted to go ahead with its plan; it was refused", quiet: "wanted to go ahead with its plan; nobody answered", stopped: "wanted to go ahead with its plan; it was closed because the chat stopped" },
+    asked: (what: string, end: string) => `asked to ${what}; ${end}`, refused: "it was refused", nobody: "nobody answered", stopped: "it was closed because the chat stopped",
     byManager: {
       question: { yes: "asked a question; a manager answered", no: "wanted to ask a question; a manager refused it" },
       plan: { yes: "asked to go ahead with its plan; a manager allowed it", no: "wanted to go ahead with its plan; a manager refused it" },
@@ -65,9 +65,9 @@ const SAY = words(
       other: "Ada yang tidak beres",
     },
     notice: { ask: "Anda ditanya", deny: "diblokir", toManager: "diteruskan ke managernya", block: "disuruh lanjut", error: "gagal" },
-    question: { yes: "bertanya kepada Anda; Anda menjawab", no: "ingin bertanya kepada Anda; ditolak", quiet: "ingin bertanya kepada Anda; tidak ada yang menjawab" },
-    plan: { yes: "meminta lanjut dengan rencananya; Anda izinkan", no: "ingin lanjut dengan rencananya; ditolak", quiet: "ingin lanjut dengan rencananya; tidak ada yang menjawab" },
-    asked: (what, end) => `meminta izin untuk ${what}; ${end}`, refused: "ditolak", nobody: "tidak ada yang menjawab",
+    question: { yes: "bertanya kepada Anda; Anda menjawab", no: "ingin bertanya kepada Anda; ditolak", quiet: "ingin bertanya kepada Anda; tidak ada yang menjawab", stopped: "ingin bertanya kepada Anda; ditutup karena chat berhenti" },
+    plan: { yes: "meminta lanjut dengan rencananya; Anda izinkan", no: "ingin lanjut dengan rencananya; ditolak", quiet: "ingin lanjut dengan rencananya; tidak ada yang menjawab", stopped: "ingin lanjut dengan rencananya; ditutup karena chat berhenti" },
+    asked: (what, end) => `meminta izin untuk ${what}; ${end}`, refused: "ditolak", nobody: "tidak ada yang menjawab", stopped: "ditutup karena chat berhenti",
     byManager: {
       question: { yes: "mengajukan pertanyaan; seorang manager menjawab", no: "ingin mengajukan pertanyaan; seorang manager menolak" },
       plan: { yes: "meminta lanjut dengan rencananya; seorang manager mengizinkan", no: "ingin lanjut dengan rencananya; seorang manager menolak" },
@@ -142,9 +142,9 @@ function answerText(a: AnswerRow, manager: ManagerLabel): RowText {
   const name = a.who.face === "main" && a.managerId ? startCap(manager(a.managerId)) : a.who.name;
   // An answer a manager gave is never told as the owner's.
   const byManager = a.decidedBy && end !== "quiet" ? end : null;
-  if (has("AskUserQuestion")) return { name, what: byManager ? t.byManager.question[byManager] : t.question[end], meta };
-  if (has("ExitPlanMode")) return { name, what: byManager ? t.byManager.plan[byManager] : t.plan[end], meta };
-  const outcome = byManager ? t.byManager.end[byManager] : end === "yes" ? lowerFirst(a.answer) : end === "no" ? t.refused : t.nobody;
+  if (has("AskUserQuestion")) return { name, what: byManager ? t.byManager.question[byManager] : t.question[a.stopped ? "stopped" : end], meta };
+  if (has("ExitPlanMode")) return { name, what: byManager ? t.byManager.plan[byManager] : t.plan[a.stopped ? "stopped" : end], meta };
+  const outcome = a.stopped ? t.stopped : byManager ? t.byManager.end[byManager] : end === "yes" ? lowerFirst(a.answer) : end === "no" ? t.refused : t.nobody;
   return { name, what: t.asked(lowerFirst(a.what), outcome), meta };
 }
 

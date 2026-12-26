@@ -48,7 +48,7 @@ export function whoLabel(by: string, manager: ManagerLabel = managerName): strin
 }
 /** Who made a change, said to the owner: "by you", not "by Owner". */
 export const byLine = (by: string, manager: ManagerLabel = managerName): string => (by === "owner" ? SAY().byYou : SAY().by(whoLabel(by, manager)));
-export const scopeLabel =(r: Pick<Reminder, "scope" | "project">) => (r.scope === "global" ? SAY().global : fmtProject(r.project));
+export const scopeLabel = (r: Pick<Reminder, "scope" | "project">) => (r.scope === "global" ? SAY().global : fmtProject(r.project));
 
 /** One history line in words: a title and the changed fields as "before → after" (only "after" for an add). */
 export function describeChange(h: HistoryLine): { title: string; changes: string[] } {

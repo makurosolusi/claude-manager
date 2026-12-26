@@ -4,6 +4,7 @@ import type { DivisionsResponse } from "../../server/divisions.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { LucideIcon } from "lucide-react";
 import { getJson } from "./api.client.ts";
+import { NAV_ICON } from "./icon.map.ts";
 import { managerPersona, personaFor } from "./bot.persona.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { listManagers } from "./managers.client.ts";
@@ -54,12 +55,12 @@ export const baseName = (p: string): string => p.split(/[\\/]/).filter(Boolean).
 const base = baseName;
 
 /** Pages with no sidebar row of their own; `hint` is the row they open under. */
-const HIDDEN_PAGES: { path: string; label: string; hint?: string; keywords?: string }[] = [
-  { path: "/roles", label: "Roles", hint: "Team" }, ...OFF_NAV_PAGES,
-  { path: "/market", label: "Hire agents", hint: "Team", keywords: "market marketplace hire" },
+const HIDDEN_PAGES: { path: string; label: string; icon: LucideIcon; hint?: string; keywords?: string }[] = [
+  { path: "/roles", label: "Roles", icon: NAV_ICON.roles, hint: "Team" }, ...OFF_NAV_PAGES,
+  { path: "/market", label: "Hire agents", icon: NAV_ICON.market, hint: "Team", keywords: "market marketplace hire" },
   // Settings, and the two pages that were sidebar rows before they moved into it.
-  SETTINGS_NAV, { path: `${SETTINGS_NAV.path}/protection`, label: "Protection", hint: "Settings" },
-  { path: `${SETTINGS_NAV.path}/claude-code`, label: "Claude Code", hint: "Settings" },
+  SETTINGS_NAV, { path: `${SETTINGS_NAV.path}/protection`, label: "Protection", icon: NAV_ICON.policy, hint: "Settings" },
+  { path: `${SETTINGS_NAV.path}/claude-code`, label: "Claude Code", icon: NAV_ICON.claude, hint: "Settings" },
 ];
 /** Old sidebar names and other words for a page, still found by typing them (by path: Workspace was Home, Activity was Logs, Overview was Analytics). */
 const OLD_NAMES: Record<string, string> = { "/workspace": "home", "/remotes": "nodes", "/inbox": "conversations chats people messages contacts telegram", "/logs": "logs", "/analytics": "analytics", "/jobs": "schedule" };
@@ -72,7 +73,7 @@ const pageItems = (): PaletteItem[] => [
   // The parts of the Inbox keep the names of the pages they were; Feedback stays out, since most computers have no reader for it.
   ...Object.entries(INBOX_PARTS).filter(([path]) => path !== "/feedback")
     .map(([path, p]): PaletteItem => ({ id: `p:${path}`, group: "Pages", label: p.label, hint: "Inbox", href: inboxPartHref(path), icon: NAV_GROUPS.flatMap((g) => g.items).find((i) => i.path === INBOX_PATH)!.icon, keywords: p.keywords, words: PAGE_WORDS[path] })),
-  ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, keywords: [bothNames(p.label), p.keywords].filter(Boolean).join(" "), words: PAGE_WORDS[p.path] })),
+  ...HIDDEN_PAGES.map((p): PaletteItem => ({ id: `p:${p.path}`, group: "Pages", label: p.label, hint: p.hint, href: `#${p.path}`, icon: p.icon, keywords: [bothNames(p.label), p.keywords].filter(Boolean).join(" "), words: PAGE_WORDS[p.path] })),
 ];
 /** A manager by its call name ("parrot · shop-web"), or the name the owner gave it; the hint says which team and project, never a path. */
 const managerItems = (ms: ManagerRow[]): PaletteItem[] =>

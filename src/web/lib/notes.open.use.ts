@@ -123,7 +123,7 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
   useEffect(() => {
     idRef.current = id;
     auto.current = null;
-    setNote(null); setLoadError(null); setLoadGone(false);setSave("saved"); setSaveError(null);
+    setNote(null); setLoadError(null); setLoadGone(false); setSave("saved"); setSaveError(null);
     if (!id && draftProject !== undefined) {
       let alive = true, at = DRAFT_KEY, version = ANY_VERSION;
       const mine = createAutosave(ANY_VERSION, {
@@ -185,5 +185,5 @@ export function useOpenNote(id: string | null, draft?: NoteDraft): OpenNote {
     setNote((cur) => (cur?.id === at ? withSpoken(cur, { at: Date.now(), text }) : cur));
   }, [flush, draftProject]);
 
-  return { note, body, title, loading, loadError, loadGone, retry, save,saveError, rev, edit, flush, adopt, reload, keepMine, keepSpoken };
+  return { note, body, title, loading, loadError, loadGone, retry, save, saveError, rev, edit, flush, adopt, reload, keepMine, keepSpoken };
 }

@@ -34,12 +34,12 @@ interface Props {
 const SAY = words(
   {
     today: "Today", yesterday: "Yesterday", tags: "Tags", remove: (tag: string) => `Remove #${tag}`, tag: "Tag", placeholder: "work, ideas", addTags: "Add tags",
-    notRead: (why: string) => `Could not read the note again: ${why}`, loading: "Loading the note", tryAgain: "Try again",copied: "Link copied.", notCopied: (why: string) => `Could not copy the link: ${why}`,
+    notRead: (why: string) => `Could not read the note again: ${why}`, loading: "Loading the note", tryAgain: "Try again", copied: "Link copied.", notCopied: (why: string) => `Could not copy the link: ${why}`,
     note: (title: string) => `Note: ${title}`, all: "All notes",
   },
   {
     today: "Hari ini", yesterday: "Kemarin", tags: "Tag", remove: (tag) => `Buang #${tag}`, tag: "Tag", placeholder: "kerja, ide", addTags: "Tambah tag",
-    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", tryAgain: "Coba lagi",copied: "Link disalin.", notCopied: (why) => `Link tidak bisa disalin: ${why}`,
+    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", tryAgain: "Coba lagi", copied: "Link disalin.", notCopied: (why) => `Link tidak bisa disalin: ${why}`,
     note: (title) => `Catatan: ${title}`, all: "Semua catatan",
   },
 );
