@@ -7,7 +7,7 @@ import { DockTile } from "../src/web/components/workspace.dock.tile.tsx";
 
 // The Overview stays readable at 240 and 340 px (T-1662). test-only fixtures
 const tile = (over: Partial<ComponentProps<typeof DockTile>>) => renderToStaticMarkup(createElement(DockTile, {
-  id: "coming", title: "Reminders", fact: "1 due", open: false, wide: false, onToggle: () => {}, controls: null, children: null, ...over,
+  id: "coming", title: "Reminders", fact: "1 due", open: false, wide: false, onToggle: () => {}, children: null, ...over,
 }));
 
 describe("a narrow Overview stays readable", () => {
