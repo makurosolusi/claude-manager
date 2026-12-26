@@ -37,6 +37,9 @@ const noRunningJob = still((r) => (r.status === "running" && "jobId" in r ? unde
 const noOpenRun = still((r) => ("wstatus" in r && !r.endedAt ? undefined : r));
 const noWorkingRequest = still((r) => (r.state === "working" ? { ...r, state: "next" } : r));
 
+/** A request's card held over a reload names no run, and no request as working. */
+const stillCard = still((r) => ("runs" in r ? { ...r, runs: [], running: 0 } : r.state === "working" ? { ...r, state: "next" } : r));
+
 const ENDED: readonly string[] = ["suspended", "exited"];
 
 /** A chat row that claims nothing about now; a message of his that still waits comes back with the read. */
@@ -155,7 +158,7 @@ const RULES: Readonly<Record<string, TabRule>> = {
   // The cards beside the chat, by the name they give useDockRead and useHeld.
   "card:since": "keep", "card:notes": "keep", "card:saver": "keep", "card:suggestion": "keep", "card:rules": "keep", "card:images": "keep",
   "card:checked": "keep", "card:changes": "keep", "card:archived": "keep", "card:timeline.projects": "keep",
-  "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest, "card:browsers": keptBrowsers, "card:pictures": keptPictures,
+  "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest, "card:browsers": keptBrowsers, "card:request.cards": stillCard, "card:pictures": keptPictures,
   // Held between pages only: private, running now, or his messages with a helper's steps.
   "card:people": "never", "card:telegram": "never", "card:managers": "never", "card:now.hints": "never",
   "card:request.detail": "never", "card:task.messages": "never",

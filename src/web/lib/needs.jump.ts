@@ -17,6 +17,10 @@ const plain = (s: string) => s.replace(/[*_`]/g, "").replace(/\s+/g, " ").trim()
 
 type Jumpable = Pick<NeedItem, "keys" | "title" | "managerId">;
 
+/** A row's words without those of a request card: it repeats the question, but is not where it is answered. */
+const rowText = (li: HTMLElement): string =>
+  [...li.querySelectorAll("[data-request-card]")].reduce((text, card) => text.replace(card.textContent ?? "", " "), li.textContent ?? "");
+
 /** The card of an approval, or the last message that holds the question's words. */
 function find(item: Jumpable): HTMLElement | null {
   for (const key of item.keys) {
@@ -24,7 +28,7 @@ function find(item: Jumpable): HTMLElement | null {
     if (card) return card;
   }
   const words = plain(item.title).slice(0, MATCH_CHARS);
-  return [...document.querySelectorAll<HTMLElement>(ROWS)].findLast((li) => plain(li.textContent ?? "").includes(words)) ?? null;
+  return [...document.querySelectorAll<HTMLElement>(ROWS)].findLast((li) => plain(rowText(li)).includes(words)) ?? null;
 }
 
 /** True when the page shows this chat now, not a view over it. */
