@@ -122,7 +122,7 @@ describe("H9: on the home screen", () => {
     const res = get("/manifest.webmanifest");
     expect(res?.headers.get("content-type")).toBe("application/manifest+json");
     const m = await res!.json() as { start_url: string; display: string; theme_color: string; icons: { src: string; sizes: string; type: string; purpose: string }[] };
-    expect([m.start_url, m.display, m.theme_color]).toEqual(["/", "standalone", "#fcfcfc"]);
+    expect([m.start_url, m.display, m.theme_color]).toEqual(["/", "standalone", "#f7f7f7"]);
     expect(m.icons.filter((i) => i.purpose === "any").map((i) => `${i.type} ${i.sizes}`)).toEqual(["image/png 192x192", "image/png 512x512", "image/svg+xml any"]);
     for (const i of m.icons) {
       const res = get(i.src);

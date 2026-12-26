@@ -7,7 +7,7 @@ export const GALLERY_SIZES = [40, 96, 160] as const;
 type Size = (typeof GALLERY_SIZES)[number];
 export type Theme = "page" | "light" | "dark";
 /** Fixed page colours of the forced light/dark preview (the apps' own light and dark backgrounds). */
-const PREVIEW = { light: { background: "#fcfcfc", color: "#0a0a0a" }, dark: { background: "#0a0a0a", color: "#fafafa" } } as const;
+const PREVIEW = { light: { background: "#f7f7f7", color: "#0a0a0a" }, dark: { background: "#0a0a0a", color: "#fafafa" } } as const;
 
 /** Copies `text`; false when the browser refuses (no clipboard API, insecure context, denied). */
 async function copy(text: string): Promise<boolean> {

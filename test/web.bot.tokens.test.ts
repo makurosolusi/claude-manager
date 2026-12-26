@@ -19,7 +19,7 @@ const LIGHT = ":root {", OS_DARK = ':root:not([data-theme="light"]) {', DARK = '
 test("bot tokens: eye 7:1 on the screen; head 3:1 on the page and outline ink 2.5:1 on the head, light and dark", () => {
   const fixed = block(LIGHT);
   expect(ratio(hex(fixed, "bot-eye"), hex(fixed, "bot-screen"))).toBeGreaterThanOrEqual(7);
-  for (const [marker, page] of [[LIGHT, "#fcfcfc"], [DARK, "#0a0a0a"]] as const) {
+  for (const [marker, page] of [[LIGHT, "#f7f7f7"],[DARK, "#0a0a0a"]] as const) {
     for (const n of BOTS) {
       const head = hex(block(marker), `bot-${n}`);
       expect(ratio(head, page)).toBeGreaterThanOrEqual(3);
@@ -57,7 +57,7 @@ const kitBlock = (marker: string) => { const s = kitCss.indexOf(marker); return 
 
 test("bot kit palette: every colour in all three theme places, head 3:1 on the page and ink 2.5:1 on the head", () => {
   const ink = hex(block(LIGHT), "bot-ink");
-  const places = [[":root,", "#fcfcfc"], [OS_DARK, "#0a0a0a"], [':root[data-theme="dark"],', "#0a0a0a"]] as const;
+  const places = [[":root,", "#f7f7f7"],[OS_DARK, "#0a0a0a"], [':root[data-theme="dark"],', "#0a0a0a"]] as const;
   for (const [marker, page] of places)
     for (const c of PALETTE) {
       const head = hex(kitBlock(marker), `bot-${c}`);

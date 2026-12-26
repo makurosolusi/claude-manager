@@ -101,7 +101,7 @@ function Tile({ s }: { s: StatItem }) {
     <>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">{s.icon && <s.icon aria-hidden className="size-3.5 shrink-0" />}<Truncate className="max-sm:whitespace-normal">{s.label}</Truncate></span>
-        {s.value !== undefined && <span className={cn("truncate text-xl leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone ? TONE_CLASSES[s.tone].text : "text-card-foreground")}>{typeof s.value === "string" ? <Truncate>{s.value}</Truncate> : s.value}</span>}
+        {s.value !== undefined && <span className={cn("truncate text-figure leading-none font-semibold tracking-[-0.02em] tabular-nums", s.tone ? TONE_CLASSES[s.tone].text : "text-card-foreground")}>{typeof s.value === "string" ? <Truncate>{s.value}</Truncate> : s.value}</span>}
         {s.delta && <DeltaLine {...s.delta} />}
         {s.hint && (typeof s.hint === "string" ? <Truncate className="text-xs text-fg-subtle">{s.hint}</Truncate> : <span className="truncate text-xs text-fg-subtle">{s.hint}</span>)}
         {s.meter !== undefined && (
@@ -121,12 +121,12 @@ function Tile({ s }: { s: StatItem }) {
  * Phones show 2 per row; a strip with period changes is one swipeable row instead, so the list under it stays on the first screen.
  */
 export function StatStrip({ items, label, empty }: StatStripProps) {
-  if (empty) return <section aria-label={label}><p className="rounded-lg border bg-card p-3 text-sm text-muted-foreground">{empty}</p></section>;
+  if (empty) return <section aria-label={label}><p className="rounded-lg border bg-card p-3 text-sm text-muted-foreground shadow-raised">{empty}</p></section>;
   const swipe = items.some((s) => s.delta);
   const wide = swipe || items.some((s) => s.extra);
   return (
     // `relative` (strip and tile) keeps the change's absolute sr-only text inside the swiping row; without it the whole page scrolls sideways.
-    <section aria-label={label} className={cn("relative grid grid-cols-2 overflow-hidden rounded-lg border bg-card",
+    <section aria-label={label} className={cn("relative grid grid-cols-2 overflow-hidden rounded-lg border bg-card shadow-raised",
       wide ? "sm:max-lg:grid-cols-2 lg:grid-flow-col lg:auto-cols-fr lg:grid-cols-none" : "sm:grid-flow-col sm:auto-cols-fr sm:grid-cols-none",
       swipe && "max-sm:flex max-sm:snap-x max-sm:overflow-x-auto")}>
       {items.map((s) => {
