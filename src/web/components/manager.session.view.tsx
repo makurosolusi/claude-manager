@@ -29,7 +29,10 @@ import type { SessionSmart } from "@/lib/smart.client.ts";
 import { Z } from "@/lib/layers.ts";
 
 export { CHAT_COLUMN } from "@/components/manager.session.chat.tsx";
-const SAY = words({ unread: "Could not read what is new:", retry: "Try again" }, { unread: "Yang baru belum bisa dibaca:", retry: "Coba lagi" });
+const SAY = words(
+  { unread: "Could not read what is new. What you see may be out of date.", retry: "Try again" },
+  { unread: "Yang baru belum bisa dibaca. Yang Anda lihat mungkin sudah lama.", retry: "Coba lagi" },
+);
 /**
  * Full screen below 1024px (dvh, so the phone keyboard and browser bars are accounted for). Above, a panel sized so shell header (3rem),
  * main padding (3rem) and footer (~3.5rem) still fit: the page itself never scrolls, so the session header can't slide under the shell's.
@@ -122,7 +125,7 @@ export function ManagerSessionView(p: SessionViewProps) {
           {/* Strips live in this column: one arriving mid-click never moves the tabs or the panel beside it (backlog d). */}
           {p.reconnecting && <ReconnectingBanner />}
           {p.note && <p role="status" className="border-b px-4 py-1.5 text-xs break-words text-muted-foreground">{p.note}</p>}
-          {p.failed && <div className="p-2"><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={p.failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}>{SAY().unread} {p.failed.why}</Strip></div>}
+          {p.failed && <div className="p-2"><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={p.failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}><span title={p.failed.why}>{SAY().unread}</span></Strip></div>}
           <HealthStrip health={p.health.filter(closed.shows)} readOnly={p.readOnly} busy={p.busy === "recover" || p.busy === "checkpoint"} handlers={a} onClose={closed.close} />
           {p.error && <p role="alert" className="border-b px-4 py-1.5 text-xs break-words text-tone-danger-fg">{p.error}</p>}
           {p.switchBlock && !p.readOnly && <SwitchAnyway block={p.switchBlock} busy={p.busy === "mode"} onForce={(mode) => a.mode(mode, true)} />}

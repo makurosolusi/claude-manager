@@ -5,6 +5,7 @@ import type { SidebarDoc } from "../../server/workspace.sidebar.types.ts";
 import type { ProjectsResponse } from "../../server/dashboard.types.ts";
 import { getJson } from "./api.client.ts";
 import { awaitRead, type Entry } from "./api.store.ts";
+import { startVisiblePoll } from "./poll.visible.ts";
 import { apiJson, whyFailed } from "./workspace.files.ts";
 import { emptySidebar, type Edit } from "./workspace.sidebar.ops.ts";
 import { createSidebarSync, type SidebarSync } from "./workspace.sidebar.sync.ts";
@@ -26,6 +27,9 @@ const PROJECTS_PAGE = 200;
 const DAY_MS = 86_400_000;
 /** Least time between two focus refreshes of the project facts. */
 export const FOCUS_REFRESH_MS = 15_000;
+
+/** Waits between tries of a failed document read; the last one repeats. */
+const RETRY_MS = [2_000, 5_000, 15_000, 30_000];
 
 /** The copies of the document on this page (the projects pane's, the header menu's): a save by one shows in the others. */
 const copies = new Set<SidebarSync>();
@@ -55,14 +59,30 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
   const [first] = useState(() => {
     let open = () => {};
     const answered = new Promise<void>((resolve) => { open = resolve; });
-    return { answered, open, waiting: lastDoc !== undefined, read: false };
+    return { answered, open, waiting: lastDoc !== undefined, held: lastDoc !== undefined, read: false };
   });
   const [loaded, setLoaded] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [readError, setReadError] = useState<string | null>(null);
+  const [failing, setFailing] = useState(false);
+  /** Failed reads in a row, and whether he closed the note about them. */
+  const outage = useRef({ misses: 0, closed: false });
+  const onRead = useCallback((failure: string | null) => {
+    setFailing(failure !== null);
+    if (failure === null) {
+      outage.current = { misses: 0, closed: false };
+      first.read = true;
+      setReadError(null);
+      return;
+    }
+    // Rows from an earlier read are still on screen: a single miss is not worth a note.
+    const quiet = ++outage.current.misses === 1 && (first.held || first.read);
+    if (!quiet && !outage.current.closed) setReadError(failure);
+  }, [first]);
   const changed = useRef(onRemovedChange);
   changed.current = onRemovedChange;
   const [sync] = useState(() => {
-    const own = createSidebarSync({ onDoc: setDoc, onError: setError, onRemovedChange: () => changed.current?.(), onSaved: (v) => { for (const c of copies) if (c !== own) c.adopt(v); } });
+    const own = createSidebarSync({ onDoc: setDoc, onError: setSaveError, onRead, onRemovedChange: () => changed.current?.(), onSaved: (v) => { for (const c of copies) if (c !== own) c.adopt(v); } }, lastDoc);
     return own;
   });
   useEffect(() => { copies.add(sync); return () => void copies.delete(sync); }, [sync]);
@@ -70,11 +90,30 @@ export function useSidebarDoc(onRemovedChange?: () => void): { doc: SidebarDoc; 
     // Held by the effect, not by a state initializer: StrictMode runs those twice and one hold would never be released.
     const release = restoredDoc ? awaitRead() : undefined;
     const answer = () => { first.waiting = false; first.open(); release?.(); setLoaded(true); restoredDoc = false; };
-    sync.load().then(() => { first.read = true; answer(); }, (e: unknown) => { answer(); setError(SAY().noLoad(whyFailed(e))); });
+    // StrictMode runs this twice: only the run that stays counts its result, so one failure is not two.
+    let alive = true;
+    sync.load().then(
+      () => { if (alive) onRead(null); answer(); },
+      (e: unknown) => { if (alive) onRead(SAY().noLoad(whyFailed(e))); answer(); },
+    );
+    return () => { alive = false; };
   }, [sync]);
+  // A failed read is tried again by itself: later each time while the page is visible, and at once when he is back or online.
+  useEffect(() => {
+    if (!failing) return;
+    const retry = () => sync.reload();
+    const stop = startVisiblePoll(retry, () => RETRY_MS[Math.min(outage.current.misses, RETRY_MS.length) - 1]!);
+    window.addEventListener("focus", retry);
+    window.addEventListener("online", retry);
+    return () => { stop(); window.removeEventListener("focus", retry); window.removeEventListener("online", retry); };
+  }, [failing, sync]);
   useEffect(() => { if (first.read) lastDoc = doc; }, [doc, loaded]);
   const apply = useCallback((edit: Edit) => { if (first.waiting) void first.answered.then(() => sync.apply(edit)); else sync.apply(edit); }, [sync]);
-  return { doc, loaded, error, apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError: useCallback(() => setError(null), []) };
+  const clearError = useCallback(() => {
+    setSaveError(null);
+    setReadError((shown) => { if (shown) outage.current.closed = true; return null; });
+  }, []);
+  return { doc, loaded, error: saveError ?? readError, apply, reload: useCallback(() => { void sync.reload(); }, [sync]), clearError };
 }
 
 /** Per-project facts, read on mount and whenever the page regains focus (never on a timer per row). */

@@ -38,8 +38,8 @@ import { headTitle } from "@/lib/workspace.title.ts";
 import { withAnchors } from "@/lib/workspace.turn.ts";
 
 const SAY = words(
-  { dismiss: "Dismiss", overview: "Overview", back: "Back to where you were", catching: "Catching up…", unread: "Could not read what is new:", retry: "Try again" },
-  { dismiss: "Tutup", overview: "Overview", back: "Kembali ke tempat tadi", catching: "Mengejar yang baru…", unread: "Yang baru belum bisa dibaca:", retry: "Coba lagi" },
+  { dismiss: "Dismiss", overview: "Overview", back: "Back to where you were", catching: "Catching up…", unread: "Could not read what is new. What you see may be out of date.", retry: "Try again" },
+  { dismiss: "Tutup", overview: "Overview", back: "Kembali ke tempat tadi", catching: "Mengejar yang baru…", unread: "Yang baru belum bisa dibaca. Yang Anda lihat mungkin sudah lama.", retry: "Coba lagi" },
 );
 const NOTE_BTN = "rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11";
 
@@ -79,13 +79,14 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   const place = dock.docked ? "side" as const : "sheet" as const;
   /** Leaves the drawer before something else on the page is shown. */
   const leave = () => { if (dock.drawerOpen) dock.close(); };
+  const readFailed = s.problem !== null;
   const dockData = {
-    team: team ? { team, bots: botsOf(team, pool, workerViews, data.teamData.spend), managerId: id, workers: workerViews, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: showWorker, onJump: jumpToDelegation } : undefined,
+    team: team ? { team, bots: botsOf(team, pool, workerViews, data.teamData.spend), managerId: id, workers: workerViews, readFailed, readOnly, onWorkers: s.setWorkers, hidePaths, onOpenWorker: showWorker, onJump: jumpToDelegation } : undefined,
     root: m.cwd, // the chat's own folder: a link without `root` leaves the page on another project
     hidePaths,
     // The drawer is modal: it closes before the message box can take the focus.
     onAsk: () => { if (dock.drawerOpen) flushSync(dock.close); data.fold.write(); },
-    run: { topics: board.board?.topics, speaker, live,waiting: waiting > 0, unread: workerViews === null, mood: facts.runMood, label: facts.runLabel, shells: facts.shells, shellInfos, ended: facts.endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
+    run: { topics: board.board?.topics, speaker, live,waiting: waiting > 0, unread: workerViews === null, readFailed, mood: facts.runMood, label: facts.runLabel, shells: facts.shells, shellInfos, ended: facts.endedShells, managerId: id, readOnly, onOpenShell: setOpenShell, onOpenWorker: showWorker, bots: withAnchors(activity.bots, earlierCalls(act.earlier.items, workerViews)).map((b) => (b.task ? { ...b, task: taskText(b.task, hidePaths) } : b)) },
     session: { model: crew.model, requested: meta.model ?? m.model ?? undefined, usedPct: chat.contextPct, costUsd: chat.costUsd, today: smart.today },
     board: board.board, onOpenBoard: dock.openBoard, onLeave: leave,
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { leave(); locator.locate(t); },
@@ -110,7 +111,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <div ref={scroll.aboveRef}>
           <Appear>{m.lastError && !errorPassed(m) && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
           <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
-          <Appear>{failed && <div className={`${CHAT_COLUMN} pt-2`}><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}>{SAY().unread} {failed.why}</Strip></div>}</Appear>
+          <Appear>{failed && <div className={`${CHAT_COLUMN} pt-2`}><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}><span title={failed.why}>{SAY().unread}</span></Strip></div>}</Appear>
           <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
             {locator.note && <span>{locator.note}</span>}
             {locator.back && <button type="button" onClick={locator.back} className={NOTE_BTN}>{SAY().back}</button>}
