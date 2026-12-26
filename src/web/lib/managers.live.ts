@@ -3,13 +3,13 @@ import type { Severity } from "../../host/health.ts";
 import type { HealthItem, ManagersList } from "../../server/managers.types.ts";
 import { keepRef } from "./api.client.ts";
 import { listManagers } from "./managers.client.ts";
+import { LIST_POLL_MS, rememberedManagers } from "./managers.list.shared.ts";
 import { withManager } from "./managers.list.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
 import { applyEvent, applySnapshot, emptyChat, type ChatState, type WireEvent } from "./managers.model.ts";
 import type { ManagersSocket } from "./managers.socket.ts";
 
-/** Fallback refresh of the list (other sessions have no socket frames). */
-export const LIST_POLL_MS = 10_000;
+export { LIST_POLL_MS };
 const WORKER_TOOLS = ["Agent", "Task"];
 
 /** What a row shows besides the host record: cost of the last turn end and workers still running. */
@@ -57,7 +57,7 @@ export const worstOf = <T extends { severity: Severity }>(items: readonly T[]): 
 
 /** The managers list kept live: fetch + poll, `status` frames patch rows, one socket subscription per manager feeds cost and workers. */
 export function useManagersLive(socket: ManagersSocket): ManagersLive {
-  const [data, setData] = useState<ManagersList>();
+  const [data, setData] = useState(rememberedManagers); // the list held from before, until it is read again
   const [error, setError] = useState<Error>();
   const [connected, setConnected] = useState(true);
   const [summaries, setSummaries] = useState<Record<string, RowSummary>>({});

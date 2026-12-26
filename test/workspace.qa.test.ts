@@ -61,7 +61,7 @@ describe("QA-3 signed-out / startup failure in a chat that already has messages"
     const manager = { id: SESSION, agent: "claude", status: "exited", exit: { reason: "startup-failed", problem: "signed-out" }, transcriptPath: null };
     const data = {
       s: { view: { chat: { messages: [], streaming: {}, turn: "running" }, workerViews: [], workers: [], shells: [], footers: [] }, approvals: [], manager },
-      act: { earlier: { items: [], loading: false } }, out: { pending: [] }, teamData: {}, meta: {}, board: {}, shellInfos: [], requests: [],
+      act: { earlier: { items: [], loading: false } }, out: { pending: [] }, teamData: {}, meta: {}, board: {}, shellInfos: [], requests: [], catching: { checking: undefined },
     };
     const facts = chatFacts(data as never, manager as never, { entries: [] } as never, { onOpenChanges: () => {} });
     expect(facts).toMatchObject({ crashed: true, turnRuns: false, working: false });
