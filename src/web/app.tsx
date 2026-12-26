@@ -48,7 +48,7 @@ import { TOAST_MS, useVoiceClips } from "@/lib/voice.browser.ts";
 import { Toast } from "@/components/toaster.tsx";
 import { useSyncMeta, withPollError } from "@/lib/sync.meta.ts";
 import { renderPage } from "./app.routes.tsx";
-import { isRequestsTimeline } from "@/components/requests.screen.tsx";
+import { isRequestsTimeline } from "@/lib/tasks.route.ts";
 import { cn } from "@/lib/cn.ts";
 import { filtersOf } from "@/lib/tasks.view.ts";
 import { Z } from "@/lib/layers.ts";

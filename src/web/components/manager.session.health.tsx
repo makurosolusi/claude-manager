@@ -9,7 +9,7 @@ import { ManagersApiError, updateClaudeCode } from "@/lib/managers.client.ts";
 import { CLAUDE_NEWEST_UNDO_VERB, CLAUDE_RECHECK_VERB, checkedText, recheckClaude, undoNewestClaude } from "@/lib/claude.version.client.ts";
 import { sayWarning } from "@/lib/host.say.ts";
 import { isClosable } from "@/lib/health.closed.ts";
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
+import { isLoopbackHost } from "@/lib/loopback.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(

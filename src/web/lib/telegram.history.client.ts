@@ -4,6 +4,10 @@ import { currentLang, words } from "../../lang/lang.ts";
 import { FilesError, apiJson, whyFailed } from "./workspace.files.ts";
 import { withQuery } from "./api.client.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
+import { settingsHref } from "./settings.routes.ts";
+
+/** Telegram's own place in Settings (the Telegram entry of the Notifications section). */
+export const TELEGRAM_SETTINGS_HREF = settingsHref("notifications", { focus: "telegram" });
 
 // The Telegram page's calls and pure helpers (server: telegram.history.api.ts; plan docs/plans/telegram-page-t565.md §4).
 // Message text came from Telegram and is untrusted: show it through chat.bubble.tsx (markdown without HTML, images or links), never as HTML.

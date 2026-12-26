@@ -45,7 +45,6 @@ import { settle, workspaceHref } from "@/components/workspace.rail.tsx";
 import { CHAT_COLUMN } from "@/lib/workspace.layout.ts";
 import { RefreshBanner } from "@/components/workspace.refresh.tsx";
 import { chatActionsShown, closeHref, tasksPlace } from "@/lib/tasks.route.ts";
-import { RequestsScreen } from "@/components/requests.screen.tsx";
 import { REQUESTS_NAME, requestsShown } from "@/components/requests.toggle.tsx";
 import { PhoneFirst } from "@/components/workspace.phone.tsx";
 import { usePhoneFirst } from "@/lib/phone.first.ts";
@@ -55,6 +54,7 @@ import { words } from "../../lang/lang.ts";
 // Not on screen at first paint: downloaded right after it (lazy.page.tsx).
 const WorkspacePanel = lazyPage("WorkspacePanel", () => import("@/components/workspace.panel.tsx").then((m) => m.WorkspacePanel), { quiet: true });
 const TasksView = lazyPage("TasksView", () => import("@/components/tasks.view.tsx").then((m) => m.TasksView));
+const RequestsScreen = lazyPage("RequestsScreen", () => import("@/components/requests.screen.tsx").then((m) => m.RequestsScreen));
 const OpenFolderDialog = lazyPage("OpenFolderDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.OpenFolderDialog), { quiet: true });
 const NewProjectDialog = lazyPage("NewProjectDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.NewProjectDialog), { quiet: true });
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";

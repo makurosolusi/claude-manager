@@ -17,7 +17,7 @@ import { usePrivacy } from "@/lib/privacy.ts";
 import { ALL_PROJECTS, readPageOne, searchKey, useRequestsState } from "@/lib/requests.store.ts";
 import { REQUEST_WORDS } from "@/lib/requests.words.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
-import { rangeOf, rangeParams } from "@/lib/tasks.route.ts";
+import { isRequestsTimeline, rangeOf, rangeParams } from "@/lib/tasks.route.ts";
 import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
 import type { ProjectPlace } from "../../tasks/requests.types.ts";
 import type { TimelineRow } from "../../tasks/timeline.types.ts";
@@ -48,9 +48,6 @@ interface Props {
   /** Where a project's own timeline is, from the all-projects one; undefined: no link. */
   projectHref?: (place: ProjectPlace, range: JourneyRange) => string | undefined;
 }
-
-/** Whether the page's params ask for "My requests" as a timeline; the shell lays the window out by the same rule. */
-export const isRequestsTimeline = (params: URLSearchParams): boolean => params.get("mode") === "timeline";
 
 /** "My requests" on a full page: the heading with List or Timeline, a failed read with Retry, and the list or the timeline. */
 export function RequestsScreen({ project, readOnly, askHref, backHref, params, viewHref, projectHref }: Props) {

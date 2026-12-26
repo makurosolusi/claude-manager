@@ -1,5 +1,5 @@
 import type { HealthItem } from "../../server/managers.types.ts";
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
+import { isLoopbackHost } from "@/lib/loopback.ts";
 import { doingTheWork, selfWorkBadge, selfWorkTip, type SelfWork } from "./selfwork.ts";
 import type { RowStatus } from "./managers.status.ts";
 import { sayWarning } from "./host.say.ts";

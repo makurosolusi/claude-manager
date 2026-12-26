@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { ChevronDown,ChevronUp, Eye, EyeOff, Volume2, VolumeX, X } from "lucide-react";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
-import { isLoopbackHost } from "@/components/devices.pair.tsx";
+import { isLoopbackHost } from "@/lib/loopback.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton } from "@/components/ui/skeleton.tsx";
 import { rememberBreak, SITES, type BreakSite } from "@/lib/break.site.ts";

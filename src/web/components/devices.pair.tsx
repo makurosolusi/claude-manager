@@ -21,11 +21,6 @@ const SAY = words(
   },
 );
 
-const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
-
-/** True when this page was opened on the computer that runs claude-manager. */
-export const isLoopbackHost = (hostname: string): boolean => LOOPBACK.has(hostname);
-
 const clock = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 
 /** The code, the address to open and both as a QR code. With several addresses the owner picks the network the other device is on. */
