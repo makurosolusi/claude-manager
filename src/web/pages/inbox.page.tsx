@@ -3,7 +3,7 @@ import { Check, MessagesSquare, PenSquare, Users } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { InboxFeedback } from "@/components/inbox.feedback.tsx";
 import { ConversationFace, InboxChips, InboxList, listHref, rowLine } from "@/components/inbox.list.tsx";
-import { InboxNew } from "@/components/inbox.new.tsx";
+import { InboxNew, newTargets } from "@/components/inbox.new.tsx";
 import { InboxPeople } from "@/components/inbox.people.tsx";
 import { InboxThread } from "@/components/inbox.thread.tsx";
 import { PeopleList } from "@/components/people.list.tsx";
@@ -81,6 +81,17 @@ const OVERLAY = "dialog:modal, [popover='']:popover-open, [popover=auto]:popover
 export const isFirstRun = (data: InboxLoad, peers: PeersOverview | null): boolean =>
   peers !== null && !peers.contacts.some((c) => c.trust !== "mine") && !data.conversations.some((c) => c.group === "friend" || c.group === "telegram");
 
+/** Where "New message" leads: to the connect step while New message would have nothing at all to show. */
+export function newMessageHref(peers: PeersOverview | null, show: InboxFilter): string {
+  if (!peers) return composeHref(show);
+  const { groups, unavailable } = newTargets(peers);
+  return groups.length || unavailable.length ? composeHref(show) : INVITE_HREF;
+}
+
+/** The header's button steps back while the first-run card carries the page's one main action. */
+export const headerIsSecondary = (data: InboxLoad | null, peers: PeersOverview | null): boolean =>
+  !!data && isFirstRun(data, peers) && !data.conversations.some(needsYou);
+
 /** Conversations named beside "2 need you". */
 const NEED_SHOWN = 3;
 
@@ -112,7 +123,7 @@ export function NothingChosen({ data, peers, show }: { data: InboxLoad; peers: P
     return <EmptyState title={PAGE_SAY().noPeople} size="compact" icon={Users} line={PAGE_SAY().noPeopleLine}
       action={{ label: PAGE_SAY().connect, href: INVITE_HREF }} secondary={{ label: PAGE_SAY().haveCode, href: CODE_HREF }} />;
   }
-  return <EmptyState title={PAGE_SAY().allClear} size="compact" icon={Check} line={PAGE_SAY().allClearLine} action={{ label: PAGE_SAY().newMessage, href: composeHref(show) }} />;
+  return <EmptyState title={PAGE_SAY().allClear} size="compact" icon={Check} line={PAGE_SAY().allClearLine} action={{ label: PAGE_SAY().newMessage, href: newMessageHref(peers, show) }} />;
 }
 
 const PANE = "flex min-h-0 min-w-0 flex-col";
@@ -144,10 +155,19 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
   useEffect(() => { void load(); }, [load, dataVersion]);
   useEffect(() => startVisiblePoll(load, INBOX_POLL_MS), [load]);
   useEffect(() => { if (data) publishNeeds(needsCount(data.conversations)); }, [data]);
-  // Only the first-run text needs the contacts; New message and People read their own.
-  useEffect(() => {
-    fetchPeers().then(setPeers, (e: unknown) => console.warn(`inbox: contacts not loaded: ${e instanceof Error ? e.message : String(e)}`));
-  }, [dataVersion, at.people]);
+  // Only the first-run text and where New message leads need the contacts; the dialogs read their own.
+  const loadPeers = useCallback(async () => {
+    try {
+      setPeers(await fetchPeers());
+    } catch (e) {
+      console.warn(`inbox: contacts not loaded: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }, []);
+  useEffect(() => { void loadPeers(); }, [loadPeers, dataVersion, at.people]);
+  const newHref = newMessageHref(peers, at.show);
+  // With nobody to write to, keep looking, so the page changes by itself when someone joins.
+  const alone = newHref === INVITE_HREF;
+  useEffect(() => (alone ? startVisiblePoll(loadPeers, INBOX_POLL_MS) : undefined), [alone, loadPeers]);
 
   const go = (hash: string) => { location.hash = hash; };
   const home = listHref(at.show);
@@ -157,7 +177,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
       const hit = inboxKey(e, isTyping(e.target));
       if (!hit || e.defaultPrevented || document.querySelector(OVERLAY)) return;
       if (hit === "down" || hit === "up") moveRow(root.current, hit === "down" ? 1 : -1);
-      else if (hit === "new") go(composeHref(at.show));
+      else if (hit === "new") go(newHref);
       else if (hit === "search") searchRef.current?.focus();
       else if (at.c || at.compose) go(home);
       else return;
@@ -165,7 +185,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
     };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [at.show, at.c, at.compose, home]);
+  }, [at.show, at.c, at.compose, home, newHref]);
   // The panel is removed, not closed, so its focus is handed back to the button that opens it.
   const wasPeople = useRef(at.people);
   useEffect(() => {
@@ -199,7 +219,7 @@ export function InboxPage({ dataVersion, params }: { dataVersion: number; params
       <header className={cn("flex shrink-0 items-center gap-2 border-b px-3 py-2", (at.c || at.compose) && "max-md:hidden")}>
         <h1 className="min-w-0 flex-1 truncate text-title font-semibold">Inbox</h1>
         <Button ref={peopleRef} type="button" variant="outline" size="sm" className="max-md:min-h-11" aria-haspopup="dialog" onClick={() => go(peopleHref(at.show, at.c ?? undefined))}><Users aria-hidden />{PAGE_SAY().people}</Button>
-        <Button type="button" size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label={PAGE_SAY().newMessage} title={PAGE_SAY().newMessageKey} onClick={() => go(composeHref(at.show))}>
+        <Button type="button" variant={headerIsSecondary(data, peers) ? "outline" : "default"} size="sm" className="max-md:min-h-11 max-md:min-w-11" aria-label={PAGE_SAY().newMessage} title={PAGE_SAY().newMessageKey} onClick={() => go(newHref)}>
           <PenSquare aria-hidden /><span className="max-sm:sr-only">{PAGE_SAY().newMessage}</span>
         </Button>
       </header>

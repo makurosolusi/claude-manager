@@ -7,7 +7,7 @@ import { Choices, newestWith, newTargets, searchTargets } from "../src/web/compo
 import type { InboxRow } from "../src/web/lib/feedback.client.ts";
 import type { Conversation } from "../src/web/lib/inbox.conversations.ts";
 import type { PeerContact, PeerPerson, PeersOverview } from "../src/web/lib/peers.client.ts";
-import { CODE_HREF, composeHref, inboxAddress, inboxKey, INVITE_HREF, isFirstRun, nextRow, NothingChosen } from "../src/web/pages/inbox.page.tsx";
+import { CODE_HREF, composeHref, headerIsSecondary, inboxAddress, inboxKey, INVITE_HREF, isFirstRun, newMessageHref, nextRow, NothingChosen } from "../src/web/pages/inbox.page.tsx";
 
 // Invented data only.
 const NOW = Date.UTC(2026, 11, 22, 12, 0);
@@ -156,6 +156,27 @@ describe("nothing chosen", () => {
     expect(inboxAddress(new URLSearchParams(CODE_HREF.split("?")[1]))).toMatchObject({ people: true, join: "" });
     expect(isFirstRun(load([conv("tg", { group: "telegram" })]), overview([]))).toBe(false);
     expect(isFirstRun(load([]), null)).toBe(false);
+  });
+});
+
+describe("nobody connected", () => {
+  const empty = (): PeersOverview => ({ ...overview([]), me: { ...overview([]).me, projects: [] } });
+
+  test("New message leads to the connect step only while it would have nothing to show", () => {
+    expect(newMessageHref(empty(), "all")).toBe(INVITE_HREF);
+    expect(newMessageHref(null, "all")).toBe("#/inbox?new=1");
+    expect(newMessageHref(overview([]), "all")).toBe("#/inbox?new=1"); // an own manager can be written to
+    expect(newMessageHref(overview([contact("Nabila")]), "friends")).toBe("#/inbox?show=friends&new=1");
+    expect(newMessageHref({ ...empty(), contacts: [contact("Nabila", { state: "pending" })] }, "all")).toBe("#/inbox?new=1"); // it says why
+    const pane = html(createElement(NothingChosen, { data: load([conv("a", { group: "local" })]), peers: { ...empty(), contacts: [contact("Nabila")] }, show: "all" }));
+    expect(pane).toContain('href="#/inbox?new=1"');
+  });
+
+  test("one main button: the header steps back while the first-run card is shown", () => {
+    expect(headerIsSecondary(load([]), empty())).toBe(true);
+    expect(headerIsSecondary(load([]), overview([contact("Nabila")]))).toBe(false);
+    expect(headerIsSecondary(load([conv("w", { group: "local", waiting: 1 })]), empty())).toBe(false);
+    expect(headerIsSecondary(null, empty())).toBe(false);
   });
 });
 
