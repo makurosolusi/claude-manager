@@ -1,14 +1,19 @@
-import { BellRing, CircleCheck, Folder, Hammer, MoreHorizontal, Pin, TriangleAlert, type LucideIcon } from "lucide-react";
+import { BellRing, CircleCheck, Folder, Hammer, MoreHorizontal, Pause, Pin, TriangleAlert, type LucideIcon } from "lucide-react";
+import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
+import { BTN } from "@/components/approval.parts.tsx";
+import { backAt } from "@/components/needs.act.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { StateBadge, type StateMotion } from "@/components/state.badge.tsx";
 import { Button } from "@/components/ui/button.tsx";
+import type { BoardAsk } from "@/components/workspace.board.ask.ts";
 import { DotLine, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
-import { fmtDuration, fmtInt, plural } from "@/lib/format.ts";
+import { fmtDuration, fmtInt, fmtRelative, plural } from "@/lib/format.ts";
 import { sayOf } from "@/lib/host.say.ts";
 import { callNameOf } from "@/lib/manager.callname.ts";
+import type { NeedButton } from "@/lib/overview.suggest.ts";
 import type { BoardAct, BoardStatus, CardFacts } from "@/lib/workspace.board.status.ts";
 import type { SidebarGroup } from "@/lib/workspace.sidebar.ops.ts";
 import { chatWords } from "@/lib/workspace.sidebar.words.ts";
@@ -17,20 +22,22 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     pinned: "Pinned", menu: (name: string) => `${name} actions`, tag: (name: string, tag: string) => `${name}: tag ${tag}`,
-    working: "Working", waiting: "Waiting", failed: "Stopped by an error", finished: "Finished", quiet: "Quiet", waitsFor: "Waiting for you", toCheck: "Finished, ready for your check.",
+    working: "Working", active: "active", waiting: "Waiting", failed: "Stopped by an error", finished: "Finished", quiet: "Quiet", waitsFor: "Waiting for you", toCheck: "Ready for your check.",
+    restarts: (why: string, at: string) => `${why}, starts again ${at}`, restartsOnly: (at: string) => `Paused: starts again ${at}`,
     helpers: (n: number) => plural(n, "helper"), tasks: (n: number) => plural(n, "open task"), more: (n: number) => `${n} to check`,
-    act: { answer: "Answer", allow: "Allow or deny", check: "Check", open: "Open" },
+    act: { answer: "Answer", allow: "See and decide", check: "Check", open: "Open" },
   },
   {
     pinned: "Disematkan", menu: (name) => `Menu ${name}`, tag: (name, tag) => `${name}: tag ${tag}`,
-    working: "Bekerja", waiting: "Menunggu", failed: "Berhenti karena error", finished: "Selesai", quiet: "Tenang", waitsFor: "Menunggu Anda", toCheck: "Selesai, siap Anda cek.",
+    working: "Bekerja", active: "aktif", waiting: "Menunggu", failed: "Berhenti karena error", finished: "Selesai", quiet: "Tenang", waitsFor: "Menunggu Anda", toCheck: "Siap Anda cek.",
+    restarts: (why, at) => `${why}, lanjut ${at}`, restartsOnly: (at) => `Dijeda: lanjut ${at}`,
     helpers: (n) => `${fmtInt(n)} helper`, tasks: (n) => `${fmtInt(n)} tugas terbuka`, more: (n) => `${fmtInt(n)} perlu dicek`,
-    act: { answer: "Jawab", allow: "Izinkan atau tolak", check: "Cek", open: "Buka" },
+    act: { answer: "Jawab", allow: "Lihat dan putuskan", check: "Cek", open: "Buka" },
   },
 );
 
-// One project on the Workspace board. A card with something going on says who does what and since when and carries one
-// button; a quiet one is two short lines. The name is stretched over the card; the chip, "⋯" and the button stand above it.
+// One project on the Workspace board. A card with something going on says who does what and since when and carries its
+// buttons; a quiet one is a few short lines. The name is stretched over the card; the chip, "⋯" and the buttons stand above it.
 
 export const STATUS_LOOK: Record<BoardStatus, { tone: ToneKey; Icon: LucideIcon; motion?: StateMotion }> = {
   needs: { tone: "warning", Icon: BellRing, motion: "nudge" },
@@ -44,20 +51,28 @@ export interface BoardCardProps {
   /** The tag shown as a chip (the Status view; in the Tag view the column says it). */ tag?: SidebarGroup;
   onOpen: (project: string) => void; onDragStart?: (project: string) => void; onDragEnd?: () => void;
   onMenu?: (at: { x: number; y: number }, node: CardFacts["node"]) => void; onAct?: (act: BoardAct) => void;
+  /** A tool approval answered right on the card, with the buttons of the "Needs you" list. */
+  ask?: BoardAsk | null; busy?: boolean; onDecide?: (button: NeedButton) => void;
 }
 
 const RAISED = "relative z-10";
 
-export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen, onDragStart, onDragEnd, onMenu, onAct }: BoardCardProps) {
+export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen, onDragStart, onDragEnd, onMenu, onAct, ask, busy, onDecide }: BoardCardProps) {
   const t = SAY();
-  const { node, status, lead, act } = facts;
+  const { node, status, lead, act, paused } = facts;
   const id = node.root.id;
   const rich = status !== "quiet" && !compact;
-  const look = facts.failed ? { tone: "danger" as const, Icon: TriangleAlert, motion: "nudge" as const } : STATUS_LOOK[status];
+  const look = facts.failed ? { tone: "danger" as const, Icon: TriangleAlert, motion: "nudge" as const } : paused ? { tone: "warning" as const, Icon: Pause } : STATUS_LOOK[status];
   const who = lead && (lead.call || lead.agent) ? { animal: lead.animal, name: callNameOf({ callName: lead.call, agent: lead.agent ?? "manager" }), role: lead.agent } : null;
   const state = lead ? chatWords(lead.state) : "";
-  const headline = status === "working" ? t.working : status === "ready" ? t.finished : status === "needs" ? (facts.failed ? t.failed : t.waiting) : "";
-  const doing = status === "working" ? facts.now ?? t.working : status === "needs" ? (act?.need ? sayOf(act.need).title : state || t.waitsFor) : act?.need ? sayOf(act.need).title : t.toCheck;
+  const need = act?.need ? sayOf(act.need).title : "";
+  const doing = status === "working" ? facts.now ?? t.working : status === "needs" ? ask?.title ?? (need || state || t.waitsFor) : need || lead?.title || t.toCheck;
+  const finishedAt = act?.need ? new Date(act.need.at).toISOString() : lead?.at;
+  const headline = status === "working" ? t.working : status === "ready" ? (finishedAt ? `${t.finished} ${fmtRelative(finishedAt, now)}` : t.finished) : status === "needs" ? (facts.failed ? t.failed : t.waiting) : "";
+  // A chat's own turn names no start, so its last sign of life stands in, and says that is what it is.
+  const age = facts.since !== null ? fmtDuration(Math.max(0, now - facts.since)) : status === "working" && lead?.at ? `${t.active} ${fmtRelative(lead.at, now)}` : "";
+  const held = paused && (paused.until === null ? state : lead?.state.reason === "resuming" ? t.restartsOnly(backAt(paused.until, now)) : t.restarts(state, backAt(paused.until, now)));
+  const about = [!paused && state, lead?.title].filter(Boolean).join(" · ");
   const toCheck = facts.ready > (status === "ready" ? 1 : 0) && t.more(facts.ready);
   const menu = onMenu && ((e: { currentTarget: HTMLElement }) => { const r = e.currentTarget.getBoundingClientRect(); onMenu({ x: r.left, y: r.bottom + 4 }, node); });
   const chip = tag && (
@@ -77,13 +92,13 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       className={cn("group relative flex min-w-0 flex-col rounded-lg bg-surface-hover text-sm hover:bg-[color-mix(in_oklab,var(--surface-hover)_94%,var(--foreground))] has-[[data-board-open]:focus-visible]:outline-2 has-[[data-board-open]:focus-visible]:outline-ring motion-safe:transition-colors",
         rich ? "gap-3 p-4" : "gap-1.5 px-3.5 py-2.5", selected && "outline-1 outline-foreground/30", compact && "w-60 flex-none")}>
       <div className="flex min-w-0 items-start gap-2.5">
-        {rich && <StateBadge tone={look.tone} Icon={look.Icon} motion={look.motion} />}
+        {(rich || paused) && <StateBadge tone={look.tone} Icon={look.Icon} motion={"motion" in look ? look.motion : undefined} size={rich ? "md" : "sm"} />}
         <div className="flex min-w-0 flex-1 flex-col">
           <button type="button" data-board-open="" onClick={() => onOpen(id)}
             className={cn("min-w-0 cursor-pointer text-left font-semibold outline-none after:absolute after:inset-0 after:rounded-lg", rich ? "line-clamp-2 text-base leading-6 [overflow-wrap:anywhere]" : "truncate")}>{node.root.name}</button>
           {rich && (
             <span data-slot="headline" className="text-xs text-muted-foreground">
-              {headline}{facts.since !== null && <span className="tabular-nums"> · {fmtDuration(Math.max(0, now - facts.since))}</span>}
+              {headline}{age && status !== "ready" && <span className="tabular-nums"> · {age}</span>}
             </span>
           )}
         </div>
@@ -100,6 +115,13 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
         <div className="flex min-w-0 flex-col gap-1.5">
           {who && <span className="flex min-w-0 text-xs"><WhoMark who={who} /></span>}
           {doing !== headline && <p data-slot="doing" className="line-clamp-3 break-words leading-5">{doing}</p>}
+          {ask && (
+            <div className={cn(RAISED, "flex min-w-0 flex-col gap-1.5")}>
+              {/* What he would allow is never cut: a long one wraps and scrolls. */}
+              <pre data-slot="command" tabIndex={0} className="max-h-32 overflow-auto rounded-md bg-background/60 px-2 py-1.5 font-mono text-xs whitespace-pre-wrap [overflow-wrap:anywhere]">{ask.command}</pre>
+              <RequestDetails warning={ask.warning} details={ask.details} shown={ask.shown} />
+            </div>
+          )}
           <DotLine slot="facts" parts={[
             facts.helpers > 0 && <span key="helpers">{t.helpers(facts.helpers)}</span>,
             facts.open > 0 && <span key="tasks">{t.tasks(facts.open)}</span>,
@@ -107,17 +129,22 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
           ]} />
         </div>
       )}
-      {!rich && (who || state || chip) && (
+      {!rich && (who || about || chip) && (
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
           {who && <WhoMark who={who} />}
-          {state && <span className="min-w-0 truncate">{state}</span>}
+          {about && <span data-slot="about" className="min-w-0 truncate">{about}</span>}
           {chip && <span className="ml-auto flex max-w-[50%] flex-none">{chip}</span>}
         </div>
       )}
-      {rich && (chip || (act && onAct)) && (
+      {held && <p data-slot="paused" className="break-words text-xs text-tone-warning-fg">{held}</p>}
+      {rich && (chip || (act && onAct) || (ask && onDecide)) && (
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           {chip}
-          {act && onAct && <Button type="button" size="sm" onClick={() => onAct(act)} className={cn(RAISED, "ml-auto")}>{t.act[act.kind]}</Button>}
+          {ask && onDecide ? (
+            <span className="ml-auto flex min-w-0 flex-wrap justify-end gap-2 max-sm:w-full">
+              {ask.buttons.map((b, n) => <PressButton key={b.label} label={b.label} twice={!!b.twice} variant={n === 0 && !b.twice ? "default" : "outline"} disabled={busy} className={cn(RAISED, BTN)} onPress={() => onDecide(b)} />)}
+            </span>
+          ) : act && onAct && <Button type="button" size="sm" onClick={() => onAct(act)} className={cn(RAISED, "ml-auto")}>{t.act[act.kind]}</Button>}
         </div>
       )}
     </div>

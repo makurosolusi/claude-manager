@@ -1,7 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { Search, X } from "lucide-react";
+import { useWriteMode } from "@/lib/agent.write.ts";
 import { takeEscape } from "@/lib/escape.ts";
+import { touchScreen } from "@/lib/first.field.ts";
+import { useInbox } from "@/lib/use.managers.ts";
+import { useNeedsActions } from "@/components/needs.act.tsx";
+import { boardAsk } from "@/components/workspace.board.ask.ts";
 import { Z } from "@/lib/layers.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
@@ -89,6 +94,9 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
   const lang = useLang(); // the board names its Untagged column
   const t = SAY();
   const needs = useNeeds().view;
+  const inbox = useInbox(); // the pending approvals behind a card's Allow and Deny
+  const decide = useNeedsActions();
+  const readOnly = useWriteMode() === false;
   const known = feed.fresh && needs?.partial.length === 0;
   const cards = projects.map((n) => cardFacts(n, feed, needs?.items ?? []));
   const factsOf = new Map(cards.map((c) => [c.node.root.id, c]));
@@ -106,10 +114,16 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
   if (typeof document === "undefined") return null;
   const dropped = (fn: (project: string) => void) => () => { if (drag) fn(drag); setOwn(null); };
   const open = (id: string) => { if (onOpen) { onOpen(id); onClose(); } };
-  const card = (facts: CardFacts, extra?: { compact?: boolean; tag?: SidebarGroup; draggable?: boolean }) => (
-    <BoardCard key={facts.node.root.id} facts={facts} now={now} selected={facts.node.root.id === selected} editable={editable} compact={extra?.compact} tag={extra?.tag}
-      onOpen={open} onMenu={onMenu} onAct={onAct} {...(extra?.draggable && { onDragStart: setOwn, onDragEnd: () => setOwn(null) })} />
-  );
+  const askOf = (facts: CardFacts) => (!readOnly && facts.act?.kind === "allow" && facts.act.need ? boardAsk(facts.act.need, inbox) : null);
+  const card = (facts: CardFacts, extra?: { compact?: boolean; tag?: SidebarGroup; draggable?: boolean }) => {
+    const need = facts.act?.need;
+    return (
+      <BoardCard key={facts.node.root.id} facts={facts} now={now} selected={facts.node.root.id === selected} editable={editable} compact={extra?.compact} tag={extra?.tag}
+        onOpen={open} onMenu={onMenu} onAct={onAct} ask={askOf(facts)} busy={need?.keys.some((k) => decide.busy.has(k))} onDecide={need && ((b) => decide.act(need, b.act, inbox.requests))}
+        {...(extra?.draggable && { onDragStart: setOwn, onDragEnd: () => setOwn(null) })} />
+    );
+  };
+  const brief = boardBrief(cards);
   const tagged = (n: ProjectNode, compact?: boolean) => card(factsOf.get(n.root.id)!, { compact, draggable: true });
   const searchKeys = (e: ReactKeyboardEvent) => {
     if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "ArrowDown")) return;
@@ -137,12 +151,13 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
           {onView && !dragId && <div className="max-sm:order-1"><Tabs items={views} value={view} onChange={onView} label={t.view} idBase="board" variant="segment" /></div>}
           <label className="relative ml-auto flex w-full min-w-0 max-w-72 flex-1 items-center max-sm:order-2 max-sm:max-w-none max-sm:basis-0">
             <Search aria-hidden className="pointer-events-none absolute left-2.5 size-3.5 text-muted-foreground" />
-            <input ref={search} type="search" autoFocus={!dragId} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={searchKeys} placeholder={t.search} aria-label={t.search}
+            <input ref={search} type="search" autoFocus={!dragId && !touchScreen()} value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={searchKeys} placeholder={t.search} aria-label={t.search}
               className="h-9 w-full rounded-lg border bg-background pl-8 pr-2 text-sm max-sm:h-11" />
           </label>
           <button type="button" onClick={onClose} aria-label={t.close} className="flex size-8 flex-none items-center justify-center rounded-md hover:bg-surface-hover max-sm:ml-auto max-sm:size-11"><X aria-hidden className="size-4" /></button>
         </header>
-        {onAct && projects.length > 0 && <BoardBrief brief={boardBrief(cards)} known={known} now={now} onOpen={open} onAct={onAct} />}
+        {onAct && projects.length > 0 && <BoardBrief brief={brief} asks={brief.first ? askOf(brief.first)?.title : undefined} known={known} now={now} onOpen={open} onAct={onAct} />}
+        {decide.said}
         {shown === "tag" && (board.pinned.length > 0 || drag !== null) && (
           <PinnedStrip active={drag !== null} onDrop={dropped(onPin)}>{board.pinned.map((n) => tagged(n, true))}</PinnedStrip>
         )}

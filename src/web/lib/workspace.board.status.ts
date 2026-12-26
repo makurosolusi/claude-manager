@@ -20,12 +20,15 @@ export interface CardFacts {
   /** Since when it waits, or since when its oldest running helper works. */ since: number | null;
   helpers: number; open: number; ready: number; act: BoardAct | null;
   /** The last activity in the project or its worktrees. */ at: string | null;
+  /** A quiet project with a chat held by a limit, the connection or a restart still to come; `until` = that restart, when named. */ paused: { until: number | null } | null;
 }
 
 const TASK_ID = /^T-\d+\s*/;
 const running = (w: WorkerView) => w.status === "running" || w.status === "stopping";
 const least = (times: readonly number[]): number | null => (times.length ? Math.min(...times) : null);
-const askKind = (need: NeedItem): BoardAct["kind"] => (need.kind === "approval" || need.kind === "browser" ? "allow" : need.kind === "question" ? "answer" : "open");
+/** Pauses that end by themselves or with his help; a stopped or sleeping chat is no news. */
+const HELD: ReadonlySet<string> = new Set(["budget", "connection", "resuming"]);
+const askKind =(need: NeedItem): BoardAct["kind"] => (need.kind === "approval" || need.kind === "browser" ? "allow" : need.kind === "question" ? "answer" : "open");
 
 export function cardFacts(node: ProjectNode, feed: BoardFeed, needs: readonly NeedItem[]): CardFacts {
   const chats = familyOf(node).flatMap((n) => n.chats).filter((c) => !isCentralRow({ agent: c.agent }));
@@ -38,11 +41,13 @@ export function cardFacts(node: ProjectNode, feed: BoardFeed, needs: readonly Ne
   const ready = [...new Set([...finished.map((n) => n.managerId!), ...chats.filter((c) => c.unread && c.state.state !== "working").map((c) => c.id)])];
   const status: BoardStatus = asks.length || stuck.length ? "needs" : working.length ? "working" : ready.length ? "ready" : "quiet";
 
-  const helpersOf = (c: ChatLine) => (feed.workers[c.id] ?? []).filter(running);
+  const held = status === "quiet" ? chats.find((c) => c.state.state === "paused" && HELD.has(c.state.reason)) : undefined;
+
+  const helpersOf =(c: ChatLine) => (feed.workers[c.id] ?? []).filter(running);
   const lead = status === "needs" ? (asks[0] ? byId.get(asks[0].managerId!)! : stuck[0]!)
     : status === "working" ? (working.find((c) => helpersOf(c).length) ?? working[0]!)
     : status === "ready" ? byId.get(ready[0]!)!
-    : [...chats].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0] ?? null;
+    : held ?? [...chats].sort((a, b) => (b.at ?? "").localeCompare(a.at ?? ""))[0] ?? null;
 
   const rows = feed.live.filter((m) => byId.has(m.id));
   const helpers = working.flatMap(helpersOf);
@@ -61,8 +66,10 @@ export function cardFacts(node: ProjectNode, feed: BoardFeed, needs: readonly Ne
     act = { kind: "check", chat: lead!.id, ...(need && { need }) };
   }
 
+  const restart = Date.parse(rows.find((m) => m.id === held?.id)?.resumeAt ?? "");
+
   return {
-    node, status, lead, since, act, ready: ready.length,
+    node, status, lead, since, act, ready: ready.length, paused: held ? { until: Number.isFinite(restart) ? restart : null } : null,
     failed: stuck.some((c) => c.state.state === "failed") || asks.some((n) => n.kind === "crash"),
     now: status === "working" ? step || helpers[0]?.description || null : null,
     helpers: feed.fresh ? chats.reduce((sum, c) => sum + c.state.workers, 0) : 0,
@@ -83,11 +90,11 @@ export function statusColumns(cards: readonly CardFacts[], query: string): { id:
 }
 
 /** The numbers of the sentence on top and the card it offers: what waits, else what is ready or working, else the last used. */
-export function boardBrief(cards: readonly CardFacts[]): { working: number; needs: number; ready: number; first: CardFacts | null } {
+export function boardBrief(cards: readonly CardFacts[]): { working: number; needs: number; ready: number; paused: number; first: CardFacts | null } {
   const columns = statusColumns(cards, "");
   const of = (id: BoardStatus) => columns.find((c) => c.id === id)?.cards ?? [];
   const last = of("quiet").filter((c) => c.at).sort(newest)[0];
-  return { working: of("working").length, needs: of("needs").length, ready: of("ready").length, first: of("needs")[0] ?? of("ready")[0] ?? of("working")[0] ?? last ?? null };
+  return { working: of("working").length, needs: of("needs").length, ready: of("ready").length, paused: of("quiet").filter((c) => c.paused).length, first: of("needs")[0] ?? of("ready")[0] ?? of("working")[0] ?? last ?? null };
 }
 
 /** The card an arrow key moves to from `id`: up and down within a column, left and right to the next one; null at an edge. */

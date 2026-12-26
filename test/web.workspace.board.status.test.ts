@@ -49,6 +49,17 @@ describe("cardFacts", () => {
     expect(facts(n, feed({ workers })).now).toBe("Fix the login");
     expect(facts(n).now).toBeNull();
   });
+  test("a paused chat leads its quiet card with the restart time; a stopped one is not paused", () => {
+    const held = chat("p", "paused", { at: "2026-05-01T00:00:00Z" });
+    held.state.reason = "resuming";
+    const rows = [{ id: "p", resumeAt: "2026-06-01T01:00:00Z" } as ManagerRow];
+    const f = facts(node("x", [chat("n", "idle"), held]), feed({ live: rows }));
+    expect([f.status, f.lead?.id, f.paused]).toEqual(["quiet", "p", { until: Date.parse("2026-06-01T01:00:00Z") }]);
+    expect(boardBrief([f]).paused).toBe(1);
+    expect(facts(node("x", [held])).paused).toEqual({ until: null });
+    held.state.reason = "stopped";
+    expect(facts(node("x", [held])).paused).toBeNull();
+  });
   test("worktree chats count, Central's do not", () => {
     const tree = node("x", [], { worktrees: [node("x-wt", [chat("w", "working")])] });
     expect(facts(tree).status).toBe("working");
