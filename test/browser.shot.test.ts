@@ -64,8 +64,10 @@ describe("browser shot", () => {
     await t.run(["open", t.page()]);
     const run = t.rig.deps.run;
     t.rig.deps.run = async (argv, o) => {
-      if (argv.includes("eval")) throw new Error("no answer");
-      return run(argv, o);
+      const r = await run(argv, o);
+      if (!argv.includes("batch") || !o?.includes("screenshot")) return r;
+      const [shot] = JSON.parse(r.out) as unknown[]; // the picture is taken, the page probe gives no answer
+      return { ...r, code: 1, out: JSON.stringify([shot, { success: false, error: "no answer", result: null }]) };
     };
     t.said.length = 0;
     expect(await t.run(["shot"])).toBe(0);

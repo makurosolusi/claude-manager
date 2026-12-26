@@ -1,5 +1,5 @@
 // Central's own page (#490): how it finds or starts its one chat, what stands there meanwhile, and the frame around it.
-import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { afterAll,afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
 import { createElement, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
@@ -58,6 +58,13 @@ const draw = async (node: ReactNode) => {
 };
 let box = tinyBox();
 beforeEach(() => { box = tinyBox(); });
+
+/** One good read of the shared list: a file that ran earlier may have left it saying its last read failed. */
+beforeEach(async () => {
+  const off = subscribeManagerRows({ on: () => () => {} } as never, () => {}, { fetchRows: async () => [], doc: { visibilityState: "visible", addEventListener() {}, removeEventListener() {} }, timers: { set: () => 0, clear() {} } });
+  await settle();
+  off();
+});
 
 const central = (id: string) => ({ id, central: true }) as unknown as ManagerRow;
 const other = { id: "m1" } as unknown as ManagerRow;

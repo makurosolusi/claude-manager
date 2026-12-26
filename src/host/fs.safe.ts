@@ -180,6 +180,8 @@ function call<T>(op: FsOp, path: string): Promise<FsResult<T>> {
 export const safeLstat = (path: string) => call<FsInfo>("lstat", path);
 /** stat of `path` (symlinks followed). */
 export const safeStat = (path: string) => call<FsInfo>("stat", path);
+/** Device and inode of `path` (symlinks followed): the same for every spelling of one folder. */
+export const safeIdentity = (path: string) => call<string>("identity", path);
 /** The target of the symlink `path`. */
 export const safeReadlink = (path: string) => call<string>("readlink", path);
 /** The entries of the folder `path`, unsorted. */
