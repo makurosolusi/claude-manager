@@ -23,7 +23,7 @@ import { words } from "../../lang/lang.ts";
 import { acceptDevice, contactLine, deviceLine, groupContacts, managerName, projectPatch, setBlocked, setPerms, sharesProject, unlinkDevice, type PeerContact, type PeerManager, type PeerProject } from "@/lib/peers.client.ts";
 import { inboxPartHref, INBOX_PATH } from "@/lib/shell.routes.ts";
 
-const SAY = words(
+export const SAY = words(
   {
     managers: "Managers", message: (name: string) => `Message ${name}`, messageIn: (name: string, project: string, ended: boolean) => `Message ${name}, ${project}${ended ? ", ended" : ""}`,
     ended: "ended", mention: "Mention in chat", mentionOf: (name: string) => `Mention ${name} in chat`, more: (n: number) => `${n} more`, online: "Online", offline: "Offline",

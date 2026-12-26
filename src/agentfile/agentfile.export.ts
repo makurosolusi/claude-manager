@@ -48,7 +48,7 @@ function localParts(config: Config, name: string, who?: MachineNames): Pick<Agen
   const role = allRoles(config).find((r) => r.name === name)!;
   const { disabled: _disabled, ...plain } = role;
   // The receiver runs it on its own tier: the alias, never a model id pinned here.
-  const agentMd = renderRole({ ...plain, model: undefined, icon: undefined }, []);
+  const agentMd = renderRole({ ...plain, model: undefined, icon: undefined }, [], { care: false });
   const files = bundlesOwnSkill(role.extra?.skills, name) ? collectSkillFiles(name, name) : [];
   const findings = [...scrubText(agentMd, "agent.md", who), ...files.flatMap((f) => scrubCode(f.content, f.path, who))];
   if (refuses(findings)) throw new CliError(`cannot export "${name}": it holds something that must not leave this machine: ${describeRefusals(findings)}`, 1, "invalid", "export-scrub");

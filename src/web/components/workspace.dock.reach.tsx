@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Laptop } from "lucide-react";
 import { Face } from "@/components/inbox.list.tsx";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { Input } from "@/components/ui/input.tsx";
@@ -41,12 +42,23 @@ interface Props {
 
 const keyOf = (r: Reach) => r.choice.handle;
 
+/** The strip over one group of a part: a computer (with `device`), or the contacts. `note` stands at the right end. */
+export function GroupHead({ name, device = false, note }: { name: string; device?: boolean; note?: string }) {
+  return (
+    <p className="flex min-h-7 min-w-0 items-center gap-1.5 rounded-md bg-muted/60 px-2 text-xs font-medium">
+      {device && <Laptop aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />}
+      <span title={name} className="min-w-0 truncate">{name}</span>
+      {note && <span className="ml-auto flex-none font-normal text-muted-foreground">{note}</span>}
+    </p>
+  );
+}
+
 /** One manager; a click opens its chat (this computer), names it in the open message box, or without one starts a message. */
 function ReachRow({ r, canMention, conversations }: { r: Reach } & Pick<Props, "canMention" | "conversations">) {
   const { choice: c, manager } = r;
   const t = SAY();
   const where = [c.project, r.chat ? r.chat.title : c.device, r.words].filter(Boolean).join(", ");
-  const look = cn("flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-sm px-1 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
+  const look = cn("flex min-h-8 w-full min-w-0 items-center gap-1.5 rounded-sm px-2 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
   const body = (
     <>
       <Face animal={c.animal} name={c.name} size={20} />
@@ -68,21 +80,20 @@ function ReachPage({ rows, ...how }: { rows: readonly Reach[] } & Pick<Props, "c
   const of = new Map(visible.map((r) => [keyOf(r), r]));
   return (
     <>
-      {sections(visible.map((r) => r.choice), REACH_PAGE).map((d) => (
-        <div key={d.key} role="group" aria-label={d.device} className="flex min-w-0 flex-col">
-          <p className="flex min-w-0 items-baseline gap-1.5 text-xs">
-            <span title={d.device} className="min-w-0 truncate font-medium">{d.device}</span>
-            {!d.online && <span className="flex-none text-muted-foreground">{SAY().offline(d.presence ?? "")}</span>}
-          </p>
-          {d.waiting && <p className="text-xs text-muted-foreground">{d.waiting}</p>}
-          {d.projects.map((p) => (
-            <div key={p.project} className="flex min-w-0 flex-col">
-              {p.project && <p title={p.project} className="truncate pt-0.5 text-[11px] text-muted-foreground">{p.project}</p>}
-              <ul aria-label={p.project || d.device} className="-mx-1 flex min-w-0 flex-col">
-                {p.items.map((c) => <li key={c.handle} className="min-w-0"><ReachRow r={of.get(c.handle)!} {...how} /></li>)}
-              </ul>
-            </div>
-          ))}
+      {sections(visible.map((r) => r.choice), REACH_PAGE).map((d, i) => (
+        <div key={d.key} role="group" aria-label={d.device} className={cn("flex min-w-0 flex-col gap-1", i > 0 && "mt-2")}>
+          <GroupHead device name={d.device} note={d.online ? undefined : SAY().offline(d.presence ?? "")} />
+          <div className="flex min-w-0 flex-col">
+            {d.waiting && <p className="px-2 text-xs text-muted-foreground">{d.waiting}</p>}
+            {d.projects.map((p) => (
+              <div key={p.project} className="flex min-w-0 flex-col">
+                {p.project && <p title={p.project} className="truncate px-2 pt-0.5 text-[11px] text-muted-foreground">{p.project}</p>}
+                <ul aria-label={p.project || d.device} className="flex min-w-0 flex-col">
+                  {p.items.map((c) => <li key={c.handle} className="min-w-0"><ReachRow r={of.get(c.handle)!} {...how} /></li>)}
+                </ul>
+              </div>
+            ))}
+          </div>
         </div>
       ))}
       <Pager {...pager} label={SAY().managers} />

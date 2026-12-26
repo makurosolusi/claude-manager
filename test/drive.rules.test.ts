@@ -102,6 +102,11 @@ describe("driveWakeText", () => {
     expect(text).toContain("Finished but not closed: T-2 ");
     expect(text).toContain("owner_question with that task's number");
   });
+  test("names at most 3 steps in review and counts the rest", () => {
+    const text = driveWakeText([task(12, { title: "Title", status: "review", finished: true, steps: [13, 14, 15, 16, 17] })]);
+    expect(text).toContain("T-12 Title (steps in review: T-13, T-14, T-15 +2). Close its steps in review first.");
+    expect(driveWakeText([task(12, { status: "review", finished: true })])).not.toContain("steps in review");
+  });
   test("lists at most 5 tasks and counts the rest", () => {
     const text = driveWakeText([1, 2, 3, 4, 5, 6, 7].map((i) => task(i)));
     expect(text).toContain("T-5 ");

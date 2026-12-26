@@ -193,14 +193,18 @@ describe("prompt size", () => {
       // the reviewer also judges shared tools (T-1434, +58); the screen lines (T-1522): reviewer +20, tester +22, coder +3 over the 900
       // the critic's prompt is the owner-approved text used as is (T-1749): 1138
       // rough sample data (T-1804): critic +67, tester +22, coder +16
-      const most = ({ reviewer: 980, tester: 944, coder: 919, critic: 1205 } as Record<string, number>)[r.name] ?? 900;
+      // the "Check yourself" section per model (T-1901): coder was 919 (+305), reviewer 980 (+113), tester 944 (+296);
+      // writer, steward, releaser, debugger, seo and toolsmith were under 900 (+101, +136, +29, +282, +293, +234)
+      // one rule for small open choices in the coder's stop line: coder +18
+      const most = ({ reviewer: 1093, tester: 1240, coder: 1242, critic: 1205, writer: 1001, steward: 1036, releaser: 929, debugger: 1182, seo: 1193, toolsmith: 1134 } as Record<string, number>)[r.name] ?? 900;
       expect([r.name, n >= 300 && n <= most]).toEqual([r.name, true]);
     }
-    expect(words(role("manager").prompt)).toBeLessThanOrEqual(2251); // was 2231 before the picture-title line (T-1863, +20); was 2210 before rough sample data (T-1804, +21); was 2189 before the screen line (T-1522, +21); was 2180 before the toolsmith line (T-1434, +9); was 2167 before the reply-about-a-task words (T-1421, +13); was 2155 before the message-mark line (T-1381, +12); was 2138 before the reply-quote line (T-1368, +17); was 2008 before talking by moment and the neutral form of address (T-1212, +130); was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
+    expect(words(role("manager").prompt)).toBeLessThanOrEqual(2431); // was 2251 before briefs that fit the model (T-1901, +180); was 2231 before the picture-title line (T-1863, +20); was 2210 before rough sample data (T-1804, +21); was 2189 before the screen line (T-1522, +21); was 2180 before the toolsmith line (T-1434, +9); was 2167 before the reply-about-a-task words (T-1421, +13); was 2155 before the message-mark line (T-1381, +12); was 2138 before the reply-quote line (T-1368, +17); was 2008 before talking by moment and the neutral form of address (T-1212, +130); was 1980 before the task-marker line (T-1202, +32); was 1960 before the other-device-words line (#294); was 1900 before the re-check-live-state, measured-estimates and catat lines (+169, then tightened by 113 to 1956); was 1845 before the file-every-request line (+55); was 1820 before the owner-waits-task line for Drive (+25); was 1791 before the targeted-tests rule (+29); was 1781 before the machines pointer (+10); was 1764 before the check.changes merge step (+17); was 1754 before the lessons line (+10); was 1675; the Tasks lines (TaskCreate before delegating, Task: brief line, owner task notes) add 79 words
     expect(words(WORKER_RULES)).toBeLessThan(550); // was 520 before the targeted-tests rule; was 500 before the worktree rule (+17 words)
   });
 
   test("the manager is told to mark its notes by request (T-1202)", () => {
+    expect(role("manager").prompt).toContain("claude-manager says the owner is asleep");
     expect(role("manager").prompt).toContain("Several requests at once: start a note with `[T-n]` (its request) when the topic changes; the app hides it.");
     expect(role("manager").prompt).toContain("Final report: one `## [T-n] <short name>` per request: done, not yet, next.");
   });
@@ -227,7 +231,10 @@ describe("prompt size", () => {
     // rough sample data (T-1804): manager +127, critic +372, coder +87, tester +90
     // manager was 18267 before the picture-title line (T-1863, +106)
     expect(role("manager").prompt).toContain("Every picture path sits on its own line after its title and what to look at: `Title - explanation: path`.");
-    const caps: Record<string, number> = { manager: 18373, critic: 7154, toolsmith: 5301, architect: 5696, researcher: 4634, coder: 5841, reviewer: 6334, writer: 4808, steward: 4844, releaser: 5214, tester: 6086, debugger: 5718, seo: 5900, central: 4265 };
+    // "Check yourself" per model and briefs that fit the model (T-1901): manager was 18373 (+1027), researcher 4634 (+554), coder 5841 (+1669),
+    // reviewer 6334 (+617), writer 4808 (+1356), steward 4844 (+1507), releaser 5214 (+502), tester 6086 (+1622), debugger 5718 (+1527), seo 5900 (+1588), toolsmith 5301 (+1622)
+    // the follow-up's place in the read-only section (researcher +44) and the coder's small-choice rule (+90)
+    const caps: Record<string, number> = { manager: 19400, critic: 7154, toolsmith: 6923, architect: 5696, researcher: 5232, coder: 7600, reviewer: 6951, writer: 6164, steward: 6351, releaser: 5716, tester: 7708, debugger: 7245, seo: 7488, central: 4265 };
     for (const r of PRESET_ROLES) expect([r.name, renderRole(r, PRESET_ROLES).length <= caps[r.name]!]).toEqual([r.name, true]);
   });
 

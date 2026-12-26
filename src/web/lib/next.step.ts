@@ -79,7 +79,8 @@ function needStep(f: StepFacts): NextStep | null {
 
 function workStep(f: StepFacts): NextStep | null {
   if (f.live || !f.board) return null;
-  const of = (state: Step["state"]) => f.board!.steps.filter((s) => s.state === state && !s.parked && !LEAVES.test(s.text));
+  // Finished work is offered only when it is his to check; the rest its manager checks.
+  const of = (state: Step["state"]) => f.board!.steps.filter((s) => s.state === state && (state !== "review" || s.yourCheck) && !s.parked && !LEAVES.test(s.text));
   const step = (list: readonly Step[], head: string, label: string, words: (ids: string) => string): NextStep | null => {
     const [first] = list;
     if (!first) return null;

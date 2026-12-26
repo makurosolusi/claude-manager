@@ -42,7 +42,8 @@ export function renderDivisionManager(d: Division, roles: Role[]): DivisionFile 
   const tools = base.tools.flatMap((t) => (!isAgentTool(t) ? [t] : roster.length ? [`Agent(${roster.map((r) => r.name).join(", ")})`] : []));
   const name = divisionAgentName(d.id);
   const role: Role = { ...base, name, description: `Manager of the ${d.name} division. ${d.purpose}`.trim(), tools, prompt: `${base.prompt}\n\n${divisionSection(d, roster)}` };
-  return { name, content: renderRole(role, roster) };
+  // A manager leads: an own base prompt with an empty roster shows no sign of it to careBlock.
+  return { name, content: renderRole(role, roster, { care: false }) };
 }
 
 /** Division manager files for every explicit division; none without a `divisions` key (the Default stays `manager.md`). */

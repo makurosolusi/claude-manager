@@ -1,0 +1,1 @@
+**Helpers get instructions that fit their model.** Agents on smaller models now start from a fixed check list and check every result before they report, in every project; change an agent's model and its instructions follow. [Open Agents](#/agents)

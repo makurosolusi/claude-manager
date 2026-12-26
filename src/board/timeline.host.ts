@@ -144,7 +144,8 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
     const mine = under.get(t.id) ?? [];
     const request = t.owner === 1;
     // The word of the request's card; no reader says since when.
-    const card = !request ? undefined : isOpen(t.status) ? read(getTask(db, t.id)!, true).state : stateOf(t, []);
+    const seen = request && isOpen(t.status) ? read(getTask(db, t.id)!, true) : undefined;
+    const card = !request ? undefined : seen?.state ?? stateOf(t, []);
     const built = buildTimeline({
       ...input(t), request, steps: mine.map(input), firstMessageAt: first.get(t.id) ?? null, now,
       ...(card ? { current: { state: card, since: null } } : {}),
@@ -153,6 +154,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number, page: StoredRow[], pr
     return {
       ...barOf(t, card ?? stateOf(t, built.pieces), first.get(t.id) ?? t.createdAt, built, [t, ...mine].some(verified), roleOf([t, ...mine], runs)),
       ...(progress ? { progress } : {}),
+      ...(seen && t.status === "review" ? { yourCheck: seen.yourCheck } : {}),
       ...waits(t),
       managerId: t.managerId,
       ...(t.managerId && chat(t.managerId) !== null ? { chatOpen: true as const } : {}),
