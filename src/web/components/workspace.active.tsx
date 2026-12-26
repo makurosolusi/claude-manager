@@ -1,3 +1,4 @@
+import { CircleAlert, LoaderCircle } from "lucide-react";
 import { flushSync } from "react-dom";
 import { words } from "../../lang/lang.ts";
 import { slimLabel } from "@/components/activity.team.compact.tsx";
@@ -19,7 +20,8 @@ import { Appear } from "@/components/workspace.journey.presence.tsx";
 import { JourneyCard } from "@/components/workspace.journey.tsx";
 import { LeftToast } from "@/components/workspace.next.chat.tsx";
 import type { SignInGate } from "@/components/workspace.signin.tsx";
-import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip } from "@/components/workspace.states.tsx";
+import { ConnectingSkeleton, Gone, HostDownCard, LiveAnnouncer, ProblemCard, ReconnectingStrip, Strip } from "@/components/workspace.states.tsx";
+import { Button } from "@/components/ui/button.tsx";
 import { WorkerPanel } from "@/components/workspace.worker.panel.tsx";
 import { stoppedByBudget } from "@/lib/budget.stop.ts";
 import { CHAT_KEYS_ATTR } from "@/lib/chat.keys.ts";
@@ -34,7 +36,10 @@ import { botsOf, earlierCalls, taskText, workingNow } from "@/lib/workspace.team
 import { headTitle } from "@/lib/workspace.title.ts";
 import { withAnchors } from "@/lib/workspace.turn.ts";
 
-const SAY = words({ dismiss: "Dismiss", overview: "Overview", back: "Back to where you were" }, { dismiss: "Tutup", overview: "Overview", back: "Kembali ke tempat tadi" });
+const SAY = words(
+  { dismiss: "Dismiss", overview: "Overview", back: "Back to where you were", catching: "Catching up…", unread: "Could not read what is new:", retry: "Try again" },
+  { dismiss: "Tutup", overview: "Overview", back: "Kembali ke tempat tadi", catching: "Mengejar yang baru…", unread: "Yang baru belum bisa dibaca:", retry: "Coba lagi" },
+);
 const NOTE_BTN = "rounded-sm underline underline-offset-2 hover:text-foreground focus-ring max-sm:min-h-11 max-sm:min-w-11";
 
 interface Props {
@@ -78,6 +83,12 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
     files: { managerId: id, refresh: `${chat.messages.length}:${Object.values(chat.tools).filter((t) => t.images).length}`, onLocate: (t: LocateTarget) => { leave(); locator.locate(t); },
       made: madeFiles(changes.entries, id), onOpenFile: (path: string) => { leave(); onOpenFile?.(path); } },
   };
+  // The chat stays on the page; a read that failed is said above it. A host that is down has its own bar over the message box.
+  const { catching, host } = data;
+  const failed = s.problem?.state === "error" ? { why: s.problem.message, retry: s.reload }
+    : s.problem?.state === "host-down" && host === "up" ? { why: s.problem.cause, retry: s.reload }
+      : catching.error ? { why: catching.error, retry: catching.retry } : null;
+  const catchingUp = catching.slow && !failed && !s.problem && !s.reconnecting && host === "up";
   const sideView = panelWorker
     ? <WorkerPanel place={place} {...data.logFor(panelWorker)} worker={panelWorker} workers={workerViews} groups={s.view.workers} pool={pool} hidePaths={hidePaths} readOnly={readOnly} onClose={() => setOpenWorker(null)} onOpenWorker={setOpenWorker} onWorkers={s.setWorkers} relayVia={speakerName(speaker)} />
     : dock.board && <WorkBoard place={place} board={board.board} loading={board.loading} error={board.error} onClose={() => dock.setBoard(false)} shells={shellInfos} onOpenShell={setOpenShell} onAsk={readOnly ? undefined : dockData.onAsk} />;
@@ -91,6 +102,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
         <div ref={scroll.aboveRef}>
           <Appear>{m.lastError && !errorPassed(m) && !(stoppedByBudget(m) && m.lastError.class === "interrupted") && !(m.continuedIn && m.lastError.class === "context") && <div className={`${CHAT_COLUMN} pt-2`}><TurnErrorLine error={m.lastError} conn={m.conn?.name} onNext={readOnly ? undefined : onNext} /></div>}</Appear>
           <Appear>{s.reconnecting && <div className={`${CHAT_COLUMN} pt-2`}><ReconnectingStrip /></div>}</Appear>
+          <Appear>{failed && <div className={`${CHAT_COLUMN} pt-2`}><Strip tone="warning" icon={CircleAlert} role="alert" action={<Button size="sm" variant="outline" onClick={failed.retry} className="max-sm:min-h-11">{SAY().retry}</Button>}>{SAY().unread} {failed.why}</Strip></div>}</Appear>
           <Appear>{(locator.note || locator.back) && <div className={`${CHAT_COLUMN} pt-2`}><p role="status" className="flex flex-wrap items-center gap-x-3 text-sm text-muted-foreground">
             {locator.note && <span>{locator.note}</span>}
             {locator.back && <button type="button" onClick={locator.back} className={NOTE_BTN}>{SAY().back}</button>}
@@ -99,6 +111,10 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
           {/* The board is read after the chat is drawn: what it first says was already so, and does not move in. */}
           <Appear ready={board.board !== null}>{!facts.empty && !facts.startup && orderJourneys(board.board?.journeys).length > 0 && <div className={`${CHAT_COLUMN} pt-2 pb-1`}><JourneyCard key={id} chatId={id} journeys={board.board!.journeys} topics={board.board!.topics} hidePaths={hidePaths} onAnswer={data.fold.write} onAsk={data.fold.write} onShown={data.setCardShown}
             team={facts.joined ? { word: slimLabel(workingNow(workerViews).length, live), node: <ActivityStrip {...strip!} /> } : undefined} /></div>}</Appear>
+        </div>
+        {/* No height of its own: it lies over the chat, so no row moves when it comes or goes. */}
+        <div className="relative z-10 h-0">
+          {catchingUp && <p role="status" className="absolute top-1 left-1/2 flex -translate-x-1/2 items-center gap-1.5 whitespace-nowrap rounded-full border bg-background px-3 py-1 text-xs text-muted-foreground shadow-sm"><LoaderCircle aria-hidden className="size-3 motion-safe:animate-spin" />{SAY().catching}</p>}
         </div>
         <ActiveBody manager={m} data={data} facts={facts} onSignIn={onSignIn} over={place === "sheet" && sideView} />
         {!readOnly && <AddressCard key={id} answers={chat.messages.filter((x) => x.role === "assistant").length} />}

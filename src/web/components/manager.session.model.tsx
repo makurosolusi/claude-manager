@@ -37,6 +37,14 @@ export interface ChatView {
   workerViews: WorkerView[] | null;
   /** Background commands running now (from the `task` events), so the chat can say what keeps it busy. */
   shells: readonly ShellRun[];
+  /** A snapshot shared no message with what was held: turns are missing between them until the transcript is read. */
+  gap?: Gap;
+}
+
+/** `stale`: the ids held before that snapshot, to drop once read again; `anchor`: the oldest of them the transcript can name. */
+export interface Gap {
+  stale: readonly string[];
+  anchor?: string;
 }
 
 export const emptyView = (): ChatView => ({ chat: emptyChat(), footers: [], workers: [], workerViews: null, shells: [] });
@@ -126,6 +134,31 @@ export function mergeSnapshot(v: ChatView, events: readonly unknown[]): ChatView
   const snap = evs.reduce<WorkerGroup[]>((g, e) => (e.type === "worker" ? addWorker(g, e) : g), []);
   if (snap.length === 0) return next;
   return { ...next, workers: [...v.workers.filter((w) => !snap.some((s) => s.parentToolUseId === w.parentToolUseId)), ...snap] };
+}
+
+const messageIds = (events: readonly unknown[]): string[] =>
+  events.filter(isWire).flatMap((e) => (e.type === "user" ? [e.uuid, ...(e.again ?? [])] : e.type === "message" || e.type === "delta" ? [e.msgId] : []));
+
+/** True when the snapshot (the host's current turn only) names none of the messages held, so turns between them may be missing. */
+export function hasGap(v: ChatView, events: readonly unknown[]): boolean {
+  const ids = new Set(messageIds(events));
+  return !v.chat.messages.some((m) => ids.has(m.id)) && !Object.keys(v.chat.streaming).some((id) => ids.has(id));
+}
+
+/** `mergeSnapshot` for a chat that was away: the rows held stay, and `gap` notes which of them to read again. */
+export function takeSnapshot(v: ChatView, events: readonly unknown[]): ChatView {
+  const next = mergeSnapshot(v, events);
+  if (!hasGap(v, events)) return next;
+  const anchor = v.gap?.anchor ?? v.chat.messages.find((m) => m.role !== "notice")?.id;
+  return { ...next, gap: { stale: [...new Set([...(v.gap?.stale ?? []), ...v.chat.messages.map((m) => m.id)])], anchor } };
+}
+
+/** Drops the rows of `done`, now that the transcript read covers them. A gap found since then stays, without those. */
+export function rebase(v: ChatView, done: Gap): ChatView {
+  const drop = new Set(done.stale);
+  const rest = v.gap && v.gap !== done ? v.gap.stale.filter((id) => !drop.has(id)) : [];
+  const gap = v.gap && v.gap !== done ? { stale: rest, anchor: rest.includes(v.gap.anchor ?? "") ? v.gap.anchor : undefined } : undefined;
+  return { ...v, chat: { ...v.chat, messages: v.chat.messages.filter((m) => !drop.has(m.id)) }, gap };
 }
 
 /** Transcript items older than the live chat: everything before the first live message the transcript also has, less the compactions the live chat already shows. */

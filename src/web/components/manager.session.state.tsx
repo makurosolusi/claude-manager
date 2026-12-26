@@ -4,7 +4,7 @@ import type { ManagerRecord } from "../../host/host.types.ts";
 import type { WorkerView } from "../../host/workers.types.ts";
 import { createWorkerSync } from "@/components/manager.session.worker.sync.ts";
 import type { HealthItem } from "../../server/managers.types.ts";
-import { emptyView, isWire, mergeSnapshot, reduceView, resolveApproval, setWorkerViews, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView } from "@/components/manager.session.model.tsx";
+import { emptyView, isWire, mergeSnapshot, rebase, reduceView, resolveApproval, setWorkerViews, takeSnapshot, touchesWorkers, upsertApproval, withStatus, withWorkerViews, type ChatView, type Gap } from "@/components/manager.session.model.tsx";
 import { fetchTranscript, getManager, ManagersApiError } from "@/lib/managers.client.ts";
 import { createBatch } from "@/lib/draw.batch.ts";
 import type { WireEvent } from "@/lib/managers.model.ts";
@@ -33,8 +33,14 @@ export interface SessionData {
   view: ChatView;
   /** True after the socket dropped, until it is back. */
   reconnecting: boolean;
+  /** False until the chat was read since it was last shown or linked: nothing running and no open approval is current then. */
+  fresh: boolean;
+  /** Why the last read of a chat already on the page failed (its rows stay). */
+  problem: Load | null;
   /** Replaces the worker list in `view`. */
   setWorkers: (list: WorkerView[]) => void;
+  /** Drops the rows a gap left stale, once the transcript read covers them. */
+  rebase: (gap: Gap) => void;
   reload: () => void;
 }
 
@@ -53,25 +59,57 @@ export function useManagerSession(id: string): SessionData {
   // Pieces of a streamed answer come many to a frame and are drawn once; everything else is applied as it comes, after the held pieces.
   const [events] = useState(() => createBatch<WireEvent>((evs) => setView((v) => evs.reduce(reduceView, v))));
 
-  useEffect(() => {
-    let alive = true;
+  const [fresh, setFresh] = useState(false);
+  const [problem, setProblem] = useState<Load | null>(null);
+  const held = useRef(false);
+  held.current ||= manager !== null;
+  /** The page was away (hidden, or the link down): what comes next may not join up with what it holds. */
+  const away = useRef(false);
+  /** The last read of a chat on the page failed: the next snapshot tries again. */
+  const failed = useRef(false);
+  /** The number of the newest read, and the approval frames that came while it was out (its answer is older than they are). */
+  const reading = useRef<{ n: number; since: ((list: Approval[]) => Approval[])[] }>({ n: 0, since: [] });
+  const read = useCallback(() => {
+    const n = ++reading.current.n;
+    reading.current.since = [];
     getManager(id).then(
       (d) => {
-        if (!alive) return;
+        if (n !== reading.current.n) return;
         events.flush();
+        const since = reading.current.since;
+        const check = away.current;
+        // An idle chat whose host remembers nothing of a turn (a restart) has no turn open, whatever was last seen.
+        const status = d.events.length === 0 && d.manager.status === "waiting" ? { pid: null } : d.manager;
         setManager(d.manager);
         setHealth(d.health);
-        setApprovals((list) => (d.approvals as Approval[]).reduce(upsertApproval, list));
-        setView((v) => withWorkerViews(mergeSnapshot(v, d.events), d));
+        setApprovals(since.reduce((list, change) => change(list), d.approvals as Approval[]));
+        setView((v) => withWorkerViews(withStatus((check ? takeSnapshot : mergeSnapshot)(v, d.events), status), d));
         setLoad({ state: "ready" });
+        failed.current = false;
+        setProblem(null);
+        setFresh(true);
       },
       async (err: unknown) => {
         const next = await classify(id, err);
-        if (alive) setLoad(next);
+        if (n !== reading.current.n) return;
+        // A failed read never takes away a chat already on the page; only an answer that it is gone does.
+        if (held.current && (next.state === "host-down" || next.state === "error")) {
+          failed.current = true;
+          setFresh(false);
+          setProblem(next);
+        } else setLoad(next);
       },
     );
-    return () => { alive = false; };
-  }, [id, tick]);
+  }, [id, events]);
+
+  useEffect(() => {
+    read();
+    return () => {
+      reading.current.n++;
+      away.current = true;
+      setFresh(false);
+    };
+  }, [read, tick]);
 
   const setWorkers = useCallback((list: WorkerView[]) => setView((v) => setWorkerViews(v, list)), []);
   // The ev handler is bound once per id; it reads the newest tools and connection state through refs.
@@ -91,38 +129,54 @@ export function useManagerSession(id: string): SessionData {
       events.flush(ev);
       if (!down.current && touchesWorkers(ev, tools.current)) sync.poke();
     };
-    let alive = true;
     let joined = false;
     const onSnapshot = (f: Frame) => {
       if (!mine(f)) return;
       events.flush();
-      setView((v) => withWorkerViews(mergeSnapshot(v, f.events), f));
+      const check = joined || away.current;
+      setView((v) => withWorkerViews((check ? takeSnapshot : mergeSnapshot)(v, f.events), f));
       // A later one means the link to the host was lost: the status frames of that time never came (a host that stopped in the
       // middle of a turn), and a snapshot carries no helpers.
-      if (joined) {
-        getManager(id).then(
-          (d) => { if (alive) { events.flush(); setManager(d.manager); setHealth(d.health); setView((v) => withWorkerViews(withStatus(v, d.manager), d)); } },
-          (err: unknown) => console.warn(`chat ${id}: reading it again after a lost link failed: ${(err as Error).message}`),
-        );
-      }
+      if (joined || failed.current) read();
       joined = true;
     };
+    const approval = (change: (list: Approval[]) => Approval[]) => {
+      reading.current.since.push(change);
+      setApprovals(change);
+    };
     const offs = [
-      () => { alive = false; events.flush(); sync.cancel(); },
+      () => { events.flush(); sync.cancel(); },
       socket.on("snapshot", onSnapshot),
       socket.on("ev", onEv),
       socket.on("status", (f: Frame) => { if (mine(f)) { events.flush(); setManager(f.manager); setView((v) => withStatus(v, f.manager)); } }),
       socket.on("health", (f: Frame) => mine(f) && setHealth(f.health)),
-      socket.on("approval", (f: Frame) => mine(f) && setApprovals((a) => upsertApproval(a, f.approval))),
-      socket.on("resolved", (f: Frame) => mine(f) && f.kind !== "policy" && setApprovals((a) => resolveApproval(a, f as never, new Date().toISOString()))),
-      socket.on("connection", (f: { up: boolean }) => setReconnecting(!f.up)),
+      socket.on("approval", (f: Frame) => mine(f) && approval((a) => upsertApproval(a, f.approval))),
+      socket.on("resolved", (f: Frame) => mine(f) && f.kind !== "policy" && approval((a) => resolveApproval(a, f as never, new Date().toISOString()))),
+      socket.on("connection", (f: { up: boolean }) => {
+        setReconnecting(!f.up);
+        if (f.up) return;
+        away.current = true;
+        // A first read still out is kept: nothing else would ask for the chat again.
+        if (!held.current) return;
+        joined = true;
+        reading.current.n++;
+        setFresh(false);
+      }),
     ];
     socket.subscribe(id);
     return () => {
       offs.forEach((off) => off());
       socket.unsubscribe(id);
     };
-  }, [socket, id, setWorkers, events]);
+  }, [socket, id, setWorkers, events, read]);
 
-  return { load, manager, health, approvals, view, reconnecting, setWorkers, reload: () => { setLoad({ state: "loading" }); setTick((n) => n + 1); } };
+  const rebaseView = useCallback((gap: Gap) => setView((v) => rebase(v, gap)), []);
+  const reload = () => {
+    if (!held.current) setLoad({ state: "loading" });
+    setProblem(null);
+    setTick((n) => n + 1);
+  };
+  // A card he may have answered elsewhere is not offered before the chat is read again; answered ones stay.
+  const shown = fresh ? approvals : approvals.filter((a) => a.status !== "pending");
+  return { load, manager, health, approvals: shown, view, reconnecting, fresh, problem, setWorkers, rebase: rebaseView, reload };
 }
