@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BrowserProfiles, searchProfiles } from "../src/web/components/browser.profiles.tsx";
 import { BrowserStage } from "../src/web/components/browser.stage.tsx";
-import { BrowserGrid, BrowserTile, livePageSummary } from "../src/web/components/browser.tile.tsx";
+import { BrowserGrid, BrowserTile } from "../src/web/components/browser.tile.tsx";
 import { ShowMore, showMoreSlice, SHOW_MORE_PANEL } from "../src/web/components/show.more.tsx";
 import { renderPage } from "../src/web/app.routes.tsx";
 import { showsBanner } from "../src/web/pages/browser.page.tsx";
@@ -59,7 +59,7 @@ describe("grid", () => {
     const html = renderToStaticMarkup(<BrowserGrid sessions={[session(), session({ id: "b-2" })]} loading={false} feed={null} stageId={null} onOpen={noop} onNew={noop} />);
     expect(html.match(/<article/g)).toHaveLength(2);
   });
-  test("browsers started outside claude-manager get a watch-only tile, and the header counts them", () => {
+  test("browsers started outside claude-manager get a watch-only tile", () => {
     const outside = { id: "b-seen-3", kind: "chrome-debug-port" as const, starter: null, firstSeen: 0 };
     const pipe = { ...outside, id: "b-seen-4", kind: "firefox-juggler" as const, starter: { agentType: "claude", cwd: "/work/site" } };
     const html = renderToStaticMarkup(<BrowserGrid sessions={[session()]} seen={[outside, pipe]} loading={false} feed={null} stageId={null} onOpen={noop} onNew={noop} now={61_000} />);
@@ -67,12 +67,11 @@ describe("grid", () => {
     expect(html.match(/<article/g)).toHaveLength(3);
     expect(html).toContain("Started outside claude-manager");
     expect(html).toContain("Started by claude · site");
-    expect(html.match(/Watch only\./g)).toHaveLength(2);
+    expect(html.match(/>Watch only</g)).toHaveLength(2);
+    expect(html.match(/Close it where it was opened\./g)).toHaveLength(2);
+    expect(html.match(/role="tooltip"[^>]*>Not started here/g)).toHaveLength(2);
     expect(html).toContain("This browser runs without a way to watch it");
     expect(html).toContain("line-clamp-3 min-w-0 break-words text-sm"); // a long starter line cannot overflow the tile
-    expect(livePageSummary([session()], 2, 1)).toBe("3 live · 2 started outside · 1 profile");
-    expect(livePageSummary([], 1, 0)).toBe("1 live · 1 started outside · no profiles");
-    expect(livePageSummary([], 0, 0)).toBe("none live · no profiles");
   });
 });
 

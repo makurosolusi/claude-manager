@@ -24,6 +24,8 @@ export interface BrowserFacts {
   managers: readonly ManagerFields[];
   /** Most browsers at once on this machine; null when not read. */
   cap: number | null;
+  /** Watch-only browsers shown beside ours (started outside claude-manager). */
+  seen?: number;
 }
 export interface BrowserVerdict { level: "good" | "warn" | "unknown"; title: string; line: string; takeOver?: string }
 export type BrowserAdvice = { tone: ToneKey; name: string; why: string; action: string } & (
@@ -66,12 +68,16 @@ export function browserVerdict(f: BrowserFacts, now: number): BrowserVerdict {
   const lineOf = (first: string | null) => capital([first, room].filter(Boolean).join(" · "));
   const who = (s: BrowserSession) => liveCallName(s, f.managers) ?? t.you;
 
-  const waiting = open.find((s) => needsYouReason(s));
-  if (waiting) return { level: "warn", title: capital(t.needs(who(waiting))), line: lineOf(needsYouReason(waiting)), takeOver: waiting.id };
+  const waiting = open.find((s) => needsYouReason(s) || s.ask);
+  // A permission ask is answered on the stage, not by taking the browser over.
+  if (waiting) return { level: "warn", title: capital(t.needs(who(waiting))), line: lineOf(needsYouReason(waiting)), takeOver: needsYouReason(waiting) ? waiting.id : undefined };
+  const seen = f.seen ?? 0;
   if (open.length) {
     const agents = [...new Set(open.filter((s) => s.control !== "owner").flatMap((s) => liveCallName(s, f.managers) ?? []))];
-    return { level: "good", title: t.open(open.length), line: lineOf(agents.length ? t.working(agents) : t.yours(open.length)) };
+    const ours = agents.length ? t.working(agents) : t.yours(open.length);
+    return { level: "good", title: t.open(open.length + seen), line: lineOf([ours, seen ? t.watched(seen) : null].filter(Boolean).join(" · ")) };
   }
+  if (seen) return { level: "good", title: t.openWatched(seen), line: lineOf(null) };
   if (f.recent === "failed") return { level: "good", title: t.none, line: lineOf(t.historyUnread) };
   const last = [...listOf(f.recent)].sort((a, b) => b.at - a.at)[0];
   const ago = last ? agoOf(last.at, now) : null;

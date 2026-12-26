@@ -1,10 +1,12 @@
 import { useState } from "react";
-import { Globe } from "lucide-react";
+import { TriangleAlert } from "lucide-react";
 import { thumbUrl } from "@/components/browser.history.timeline.tsx";
 import { Panel } from "@/components/panel.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { SkeletonBar } from "@/components/ui/skeleton.tsx";
 import type { RecentCard } from "@/lib/browser.judge.ts";
+import { cn } from "@/lib/cn.ts";
+import { fnv1a32, ROLE_CLASSES, TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -23,16 +25,51 @@ export interface RecentCardsProps {
   onRetry: () => void;
 }
 
-function Picture({ card }: { card: RecentCard }) {
-  const [broken, setBroken] = useState(false);
+/** The site's first letter on a colour that stays the same for that site, for a page with no saved picture. */
+function Letter({ name }: { name: string }) {
+  const hue = ROLE_CLASSES[fnv1a32(name) % ROLE_CLASSES.length]!;
+  return <span aria-hidden className={cn("flex size-10 shrink-0 items-center justify-center rounded-md border text-base font-semibold", hue.badge)}>{(name.match(/[\p{L}\p{N}]/u)?.[0] ?? "?").toUpperCase()}</span>;
+}
+
+/** "You · 3h ago", and the result only when it did not simply complete. */
+function Facts({ card }: { card: RecentCard }) {
   return (
-    <span className="flex aspect-[16/10] w-full items-center justify-center overflow-hidden rounded-md border bg-muted text-muted-foreground">
-      {broken ? <Globe aria-hidden className="size-6" /> : <img src={thumbUrl(card.session, card.thumb)} alt="" loading="lazy" onError={() => setBroken(true)} className="size-full object-cover object-top" />}
+    <span className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground">
+      <span className="min-w-0 truncate">{[card.who, card.when].filter(Boolean).join(" · ")}</span>
+      {card.outcome === "failed" ? (
+        <span className={cn("inline-flex items-center gap-1 font-medium", TONE_CLASSES.warning.text)}><TriangleAlert aria-hidden className="size-3" />{card.outcomeText}</span>
+      ) : card.outcome !== "done" && <span>{card.outcomeText}</span>}
     </span>
   );
 }
 
-/** Picture cards of the newest places: the card opens its steps, "Open again" opens the page. Gone without history. */
+/**
+ * One place. With a saved picture: a picture card, a small row when narrow. Without one (never saved, or it does not load):
+ * a compact row with the site's letter and "Open again" always shown.
+ */
+function Place({ card, readOnly, busy, onOpen }: { card: RecentCard } & Pick<RecentCardsProps, "readOnly" | "busy" | "onOpen">) {
+  const [broken, setBroken] = useState(false);
+  const pictured = !!card.thumb && !broken;
+  return (
+    <li className={cn("relative flex min-w-0 items-center gap-2", pictured ? "@sm:flex-col @sm:items-stretch @sm:gap-1" : "col-span-full")}>
+      <a href={card.history} aria-label={SAY().steps(card.name)} className={cn("focus-ring flex min-h-11 min-w-0 flex-1 items-center gap-2 rounded-md", pictured && "@sm:flex-col @sm:items-stretch @sm:gap-1")}>
+        {pictured ? (
+          <img src={thumbUrl(card.session, card.thumb)} alt="" loading="lazy" onError={() => setBroken(true)} className="aspect-[16/10] w-18 shrink-0 rounded-md border bg-muted object-cover object-top @sm:w-full" />
+        ) : <Letter name={card.name} />}
+        <span className="flex min-w-0 flex-col">
+          <span title={card.name} className="truncate text-sm font-medium">{card.name}</span>
+          <Facts card={card} />
+        </span>
+      </a>
+      {!readOnly && card.url && (
+        <Button type="button" size="xs" variant={pictured ? "secondary" : "outline"} disabled={busy} onClick={() => onOpen({ profile: card.profile, url: card.url! })}
+          className={cn("shrink-0 max-sm:min-h-11 pointer-coarse:min-h-11", pictured && "@sm:absolute @sm:top-1.5 @sm:right-1.5 @sm:pointer-fine:[li:not(:hover,:focus-within)>&]:opacity-0")}>{SAY().again}</Button>
+      )}
+    </li>
+  );
+}
+
+/** The newest places: each links to its steps, "Open again" opens the page. Gone without history. */
 export function RecentCards({ cards, readOnly, busy, onOpen, onRetry }: RecentCardsProps) {
   const [all, setAll] = useState(false);
   const t = SAY();
@@ -46,24 +83,12 @@ export function RecentCards({ cards, readOnly, busy, onOpen, onRetry }: RecentCa
         ) : cards === null ? (
           <div role="status" aria-busy className="grid grid-cols-1 gap-3 @sm:grid-cols-2">
             <span className="sr-only">{t.loading}</span>
-            {Array.from({ length: FIRST_CARDS }, (_, i) => <SkeletonBar key={i} className="aspect-[16/10] h-auto w-full" />)}
+            {Array.from({ length: FIRST_CARDS }, (_, i) => <SkeletonBar key={i} className="h-11 w-full @sm:aspect-[16/10] @sm:h-auto" />)}
           </div>
         ) : (
           <>
             <ul className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
-              {cards.slice(0, all ? MAX_CARDS : FIRST_CARDS).map((c) => (
-                <li key={c.session} className="group relative flex min-w-0 flex-col gap-1">
-                  <a href={c.history} aria-label={t.steps(c.name)} className="focus-ring flex min-w-0 flex-col gap-1 rounded-md">
-                    <Picture card={c} />
-                    <span title={c.name} className="truncate text-sm font-medium">{c.name}</span>
-                    <span className="truncate text-xs text-muted-foreground">{[c.who, c.when, c.outcomeText].filter(Boolean).join(" · ")}</span>
-                  </a>
-                  {!readOnly && c.url && (
-                    <Button type="button" size="xs" variant="secondary" disabled={busy} onClick={() => onOpen({ profile: c.profile, url: c.url! })}
-                      className="absolute top-1.5 right-1.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100 max-sm:min-h-11 max-sm:opacity-100 pointer-coarse:min-h-11 pointer-coarse:opacity-100">{t.again}</Button>
-                  )}
-                </li>
-              ))}
+              {cards.slice(0, all ? MAX_CARDS : FIRST_CARDS).map((c) => <Place key={c.session} card={c} readOnly={readOnly} busy={busy} onOpen={onOpen} />)}
             </ul>
             {!all && cards.length > FIRST_CARDS && <Button type="button" size="sm" variant="ghost" className="self-start max-sm:min-h-11" onClick={() => setAll(true)}>{t.more}</Button>}
           </>

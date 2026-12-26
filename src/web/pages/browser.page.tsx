@@ -178,7 +178,7 @@ export function BrowserPage() {
   const goTab = (next: BrowserTab) => { location.hash = hashHref("/browser", next === "history" ? { tab: next } : {}); };
   return (
     <div className="@container flex flex-col gap-4">
-      <PageHeader title={t.title} icon={Globe} description={<VerdictLine verdict={browserVerdict(facts, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
+      <PageHeader title={t.title} icon={Globe} description={<VerdictLine verdict={browserVerdict({ ...facts, seen: seen.length }, now)} onTakeOver={readOnly ? undefined : (id) => { openStage(id); feed?.control(id, true); }} />}
         tabs={<Tabs items={BROWSER_TABS} value={tab} onChange={goTab} label={t.views} idBase="browser" />} />
       {notice && <Toast tone={notice.tone} onClose={closeNotice} action={notice.action}>{notice.text}</Toast>}
       {!connected && pushed !== null && <p role="status" className="text-xs text-muted-foreground">{t.reconnecting}</p>}

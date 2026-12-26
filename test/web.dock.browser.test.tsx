@@ -214,7 +214,7 @@ describe("Browser widget", () => {
     for (const out of [row, tile]) {
       expect(out).toContain(">Chrome<");
       expect(out).toContain("Opened by a test copy of claude-manager (cm)");
-      expect(out).toContain("It can only be closed where it was opened.");
+      expect(out).toContain(out === row ? "It can only be closed where it was opened." : "Close it where it was opened.");
       expect(out).not.toContain('aria-label="Stop ');
     }
     expect(seenMeta(b, 61_000)).toBe("Opened by a test copy of claude-manager (cm) · seen 1:00");

@@ -5,7 +5,9 @@ import { LoadError, VerdictLine } from "../src/web/components/browser.head.tsx";
 import { BrowserHistory } from "../src/web/components/browser.history.tsx";
 import { RecentCards } from "../src/web/components/browser.recent.cards.tsx";
 import { StartBar, typingIn } from "../src/web/components/browser.start.tsx";
-import type { BrowserAdvice, RecentCard } from "../src/web/lib/browser.judge.ts";
+import { BrowserGrid } from "../src/web/components/browser.tile.tsx";
+import { browserVerdict, type BrowserAdvice, type BrowserFacts, type RecentCard } from "../src/web/lib/browser.judge.ts";
+import type { BrowserSession } from "../src/web/lib/browser.view.ts";
 import { trashProfiles } from "../src/web/lib/browser.page.data.ts";
 
 const noop = () => {};
@@ -18,7 +20,32 @@ const advice: BrowserAdvice[] = [
   { kind: "failed", id: "failed:b-9", session: "b-9", tone: "warning", name: "Parrot's last browser stopped on an error", why: "Timed out", action: "See what happened" },
 ];
 
+describe("what is shown is counted", () => {
+  const facts: BrowserFacts = { sessions: [], profiles: [], recent: [], history: [], managers: [], cap: 3 };
+  test("a watch-only browser is not \"No browser is open\"", () => {
+    expect(browserVerdict({ ...facts, seen: 1 }, 0)).toMatchObject({ level: "good", title: "1 browser is open, watch only" });
+    expect(browserVerdict({ ...facts, seen: 2 }, 0).title).toBe("2 browsers are open, watch only");
+  });
+  test("ours and watch-only are added up; a pending permission ask takes the green check away", () => {
+    const mine = { id: "b-1", profile: "default", control: "owner", startedBy: "owner", owner: { agent: "owner" } } as BrowserSession;
+    expect(browserVerdict({ ...facts, sessions: [mine], seen: 1 }, 0)).toMatchObject({ title: "2 browsers open", line: "You are using it · 1 watch only · room for 2 more" });
+    expect(browserVerdict({ ...facts, sessions: [{ ...mine, ask: { origin: "https://example.com", wants: ["camera"] } } as BrowserSession] }, 0).level).toBe("warn");
+  });
+  test("a lone card lies sideways; two keep the grid", () => {
+    const outside = { id: "b-seen-1", kind: "chrome-debug-port" as const, starter: null, firstSeen: 0 };
+    const grid = (seen: (typeof outside)[]) => renderToStaticMarkup(<BrowserGrid sessions={[]} seen={seen} loading={false} feed={null} stageId={null} onOpen={noop} onNew={noop} />);
+    expect(grid([outside])).toContain("@2xl:grid-cols-[360px_minmax(0,1fr)]");
+    const two = grid([outside, { ...outside, id: "b-seen-2" }]);
+    expect(two).not.toContain("@2xl:grid-cols-[360px");
+    expect(two).toContain("xl:grid-cols-3");
+  });
+});
+
 describe("header line", () => {
+  test("each separator stays with the piece before it", () => {
+    const html = renderToStaticMarkup(<VerdictLine verdict={{ level: "good", title: "No browser is open", line: "You used one · room for 3" }} />);
+    expect(html).toContain("No browser is open</span> · You used one · room for 3");
+  });
   test("Take over only when an agent waits", () => {
     expect(renderToStaticMarkup(<VerdictLine verdict={{ level: "warn", title: "Parrot needs you", line: "CAPTCHA", takeOver: "b-1" }} onTakeOver={noop} />)).toContain(">Take over<");
     expect(renderToStaticMarkup(<VerdictLine verdict={{ level: "good", title: "No browser is open", line: "" }} onTakeOver={noop} />)).not.toContain("Take over");
@@ -82,6 +109,18 @@ describe("recent cards", () => {
     expect(html([card])).toContain('href="#/browser?tab=history&amp;open=b-1"');
     expect(html([{ ...card, url: null }])).not.toContain("Open again");
     expect(html([card], true)).not.toContain("Open again");
+  });
+  test("no saved picture: a compact row with the site's letter and a shown Open again", () => {
+    const row = html([{ ...card, thumb: "" }]);
+    expect(row).not.toContain("<img");
+    expect(row).toMatch(/aria-hidden="true" class="[^"]*size-10[^"]*bg-role-\d+-bg[^"]*">E</);
+    expect(row).toContain(">Open again<");
+    expect(row).not.toContain("opacity-0");
+    expect(html([card])).toContain("w-18");
+  });
+  test("Failed is a warning with an icon; Completed says nothing", () => {
+    expect(html([card])).not.toContain("Completed");
+    expect(html([{ ...card, outcome: "failed", outcomeText: "Failed" }])).toMatch(/text-tone-warning-fg"><svg[^]*?<\/svg>Failed</);
   });
   test("hidden without history; a failed read offers Retry", () => {
     expect(html([])).toBe("");

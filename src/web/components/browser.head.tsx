@@ -27,9 +27,14 @@ export function VerdictLine({ verdict, onTakeOver }: { verdict: BrowserVerdict; 
   const id = verdict.takeOver;
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <Icon aria-hidden className={cn("size-3.5 shrink-0", verdict.level === "warn" && "text-tone-warning-fg", verdict.level === "good" && "text-tone-success-fg")} />
-      <span className={cn("min-w-0 break-words", verdict.level === "warn" && "font-medium text-tone-warning-fg")}>{verdict.title}</span>
-      {verdict.line && <span className="min-w-0 break-words">· {verdict.line}</span>}
+      <span className="flex min-w-0 items-start gap-2">
+        <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", verdict.level === "warn" && "text-tone-warning-fg", verdict.level === "good" && "text-tone-success-fg")} />
+        <span className="min-w-0 break-words">
+          <span className={cn(verdict.level === "warn" && "font-medium text-tone-warning-fg")}>{verdict.title}</span>
+          {/* A no-break space ties each dot to the piece before it, so no line starts with one. */}
+          {verdict.line && verdict.line.split(" · ").map((piece) => ` · ${piece}`).join("")}
+        </span>
+      </span>
       {id && onTakeOver && <Button type="button" size="xs" variant="outline" className={TAP} onClick={() => onTakeOver(id)}>{SAY().takeOver}</Button>}
     </span>
   );

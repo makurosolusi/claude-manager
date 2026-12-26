@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { BrowserCanvas } from "@/components/browser.canvas.tsx";
 import { BrowserZoom, useZoom, ZoomTrigger, type Zoom } from "@/components/browser.zoom.tsx";
+import { Badge } from "@/components/ui/badge.tsx";
+import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { elapsedText } from "@/lib/browser.card.ts";
 import { placeLabel } from "@/lib/browser.labels.ts";
+import { cn } from "@/lib/cn.ts";
 import type { BrowserFeed } from "@/lib/use.browser.feed.ts";
 import { useOnScreen } from "@/lib/use.browser.feed.hooks.ts";
 import { words } from "../../lang/lang.ts";
@@ -20,7 +23,7 @@ const SAY = words(
     closeThere: "It can only be closed where it was opened.",
     live: (place: string) => `Live view of ${place}`, page: "the page", waiting: "Waiting for a picture…", browser: "Browser",
     tile: (title: string) => `Browser started outside claude-manager: ${title}`,
-    watchOnly: "Watch only. Not started here, so it is never closed automatically.", seenFor: (age: string) => `Seen for ${age}`,
+    watchOnly: "Watch only", whyWatchOnly: "Not started here, so it is never closed automatically.", closeIt: "Close it where it was opened.", seenFor: (age: string) => `Seen for ${age}`,
   },
   {
     noPort: "Browser ini berjalan tanpa jalur untuk ditonton, jadi hanya keterangannya yang bisa ditampilkan.",
@@ -30,7 +33,7 @@ const SAY = words(
     closeThere: "Hanya bisa ditutup di tempat ia dibuka.",
     live: (place) => `Tampilan langsung ${place}`, page: "halaman", waiting: "Menunggu gambar…", browser: "Browser",
     tile: (title) => `Browser yang dimulai di luar claude-manager: ${title}`,
-    watchOnly: "Hanya bisa ditonton. Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.", seenFor: (age) => `Terlihat selama ${age}`,
+    watchOnly: "Hanya ditonton", whyWatchOnly: "Tidak dimulai dari sini, jadi tidak pernah ditutup otomatis.", closeIt: "Tutup di tempat ia dibuka.", seenFor: (age) => `Terlihat selama ${age}`,
   },
 );
 
@@ -164,24 +167,31 @@ export function SeenPicture({ seen: b, feed, connected, page, zoom, className }:
   );
 }
 
+/** A live card's frame: stacked in the grid; `wide` (the only card) puts the picture left of the facts when there is room. */
+export const cardFrame = (wide: boolean): string => cn("flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3", wide && "@2xl:grid @2xl:grid-cols-[360px_minmax(0,1fr)] @2xl:items-start @2xl:gap-3");
+
 /** One detected browser in the Live tab: its live picture, page title and place, who started it, and how long it has been seen. Watch only. */
-export function SeenTile({ seen: b, feed, connected, now }: { seen: SeenView; feed: BrowserFeed | null; connected: boolean; now: number }) {
+export function SeenTile({ seen: b, feed, connected, now, wide = false }: { seen: SeenView; feed: BrowserFeed | null; connected: boolean; now: number; wide?: boolean }) {
   const ref = useRef<HTMLElement>(null);
   const zoom = useZoom();
   const page = useSeenWatch(feed, b, ref, zoom.open);
   const t = SAY();
   const title = page.title || b.program || t.browser;
   return (
-    <article ref={ref} aria-label={t.tile(title)} className="flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3">
-      <SeenPicture seen={b} feed={feed} connected={connected} page={page} zoom={zoom} />
-      <div className="flex min-w-0 flex-col">
-        <p className="truncate text-sm font-semibold text-foreground" title={page.title || undefined}>{title}</p>
-        {page.url && <p className="truncate text-xs text-muted-foreground" title={page.url}>{cardPlace(page.url) || page.url}</p>}
+    <article ref={ref} aria-label={t.tile(title)} className={cardFrame(wide)}>
+      <div className="flex min-w-0 flex-col gap-2"><SeenPicture seen={b} feed={feed} connected={connected} page={page} zoom={zoom} /></div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <div className="flex min-w-0 flex-col">
+          <p className="truncate text-sm font-semibold text-foreground" title={page.title || undefined}>{title}</p>
+          {page.url && <p className="truncate text-xs text-muted-foreground" title={page.url}>{cardPlace(page.url) || page.url}</p>}
+        </div>
+        <p className="line-clamp-3 min-w-0 break-words text-sm" title={seenStartedText(b)}>{seenStartedText(b)}</p>
+        <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs text-muted-foreground">
+          <Tooltip content={t.whyWatchOnly} focusable><Badge variant="outline">{t.watchOnly}</Badge></Tooltip>
+          <span className="min-w-0 break-words">{t.closeIt}</span>
+        </div>
+        <p className="text-xs text-muted-foreground tabular-nums">{t.seenFor(elapsedText(now - b.firstSeen))}</p>
       </div>
-      <p className="line-clamp-3 min-w-0 break-words text-sm" title={seenStartedText(b)}>{seenStartedText(b)}</p>
-      <p className="min-w-0 break-words text-xs text-muted-foreground">{t.watchOnly}</p>
-      <CloseThere seen={b} />
-      <p className="text-xs text-muted-foreground tabular-nums">{t.seenFor(elapsedText(now - b.firstSeen))}</p>
     </article>
   );
 }
