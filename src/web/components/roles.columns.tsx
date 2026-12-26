@@ -6,16 +6,14 @@ import type { Column } from "@/components/data.table.tsx";
 import { ModelBadge } from "@/components/model.badge.tsx";
 import { ReroutedCount, RerouteMark } from "@/components/reroute.badge.tsx";
 import { BotIdentity } from "@/components/bot.identity.tsx";
-import { RoleBadge } from "@/components/role.badge.tsx";
 import { ShareBar } from "@/components/share.bar.tsx";
 import { TokenCell } from "@/components/token.cell.tsx";
 import { Tooltip } from "@/components/ui/tooltip.tsx";
-import { botName } from "@/lib/bot.persona.ts";
 import type { RoleMeta } from "@/lib/color.tokens.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { cacheHitLabel, configuredTierMismatch, type TieredRow } from "@/lib/roles.aggregate.ts";
 import { agentHref, type RolesView } from "@/lib/roles.view.ts";
-import { SAY } from "@/lib/roles.words.ts";
+import { roleName, SAY } from "@/lib/roles.words.ts";
 
 /** Requests, Tokens, Cache hit, Rerouted, Cost (est.) and Share; below sm only Requests and Cost stay. */
 export function usageColumns<T extends Usage & { rerouted: number }>(share: (r: T) => number): Column<T>[] {
@@ -55,14 +53,13 @@ export function AgentLink({ role }: { role: string }) {
   );
 }
 
-/** A role as its bot: face, persona nickname and the role in muted mono ("Cody coder"); roles without a persona (main, subagent, custom) keep the badge. */
-export function RoleCell({ role, roles }: { role: string; roles?: readonly RoleMeta[] }) {
-  const nick = botName(role, "preset");
-  if (nick === role) return <RoleBadge role={role} roles={roles} />;
+/** A role as its bot: face, a readable name and the raw role in muted mono ("Cody coder", "Fork of the chat fork"). */
+export function RoleCell({ role }: { role: string }) {
+  const name = roleName(role);
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5">
-      <BotIdentity name={role} from="preset" manager={role === "manager"} size="sm" />
-      <code className="truncate font-mono text-xs text-muted-foreground">{role}</code>
+      <BotIdentity name={role} from="preset" manager={role === "manager"} size="sm" label={name} />
+      {name !== role && <code className="truncate font-mono text-xs text-muted-foreground">{role}</code>}
     </span>
   );
 }
@@ -75,7 +72,7 @@ export function nameColumns(view: RolesView, roles?: readonly RoleMeta[]): Colum
       {
         id: "role", header: SAY().role,sortKey: "role", width: "w-56", cell: (r) => (
           <span className="flex min-w-0 flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-2">
-            <span className={wrap}><RoleCell role={r.role} roles={roles} /><TierHint role={r.role} tier={r.tier} roles={roles} /><NameReroute count={r.rerouted} total={r.requests} /></span>
+            <span className={wrap}><RoleCell role={r.role} /><TierHint role={r.role} tier={r.tier} roles={roles} /><NameReroute count={r.rerouted} total={r.requests} /></span>
             <span className="sm:hidden"><ModelBadge model={r.model} /></span>
           </span>
         ),
@@ -88,7 +85,7 @@ export function nameColumns(view: RolesView, roles?: readonly RoleMeta[]): Colum
     {
       id: "name", header: byRole ? SAY().roleModel : SAY().modelRole, sortKey: byRole ? "model" : "role", fill: true, cell: (r) => (
         <span className={`${wrap} pl-6`}>
-          {byRole ? <ModelBadge model={r.model} /> : <RoleCell role={r.role} roles={roles} />}
+          {byRole ? <ModelBadge model={r.model} /> : <RoleCell role={r.role} />}
           <TierHint role={r.role} tier={r.tier} roles={roles} />
           <NameReroute count={r.rerouted} total={r.requests} />
         </span>

@@ -1,4 +1,11 @@
 import { words } from "../../lang/lang.ts";
+import { botName } from "./bot.persona.ts";
+
+/** Readable name of a role: Claude Code's own helpers in plain words, everything else by its persona (or the raw name). */
+export function roleName(role: string): string {
+  const builtins: Readonly<Record<string, string>> = SAY().builtins;
+  return Object.hasOwn(builtins, role) ? builtins[role]! : botName(role, "preset");
+}
 
 /** Texts of the Roles page and its table. */
 export const SAY = words({
@@ -17,6 +24,7 @@ export const SAY = words({
   role: "Role", roleModel: "Role / model", modelRole: "Model / role",
   billed: (hint: string, tier: string) => `Configured for ${hint}, billed as ${tier}`,
   openAgent: (role: string) => `Open ${role} on the Agents page`,
+  builtins: { main: "Your own chat", fork: "Fork of the chat", "general-purpose": "General helper", Explore: "Code search helper", Plan: "Planning helper", claude: "Claude helper", "statusline-setup": "Status line setup" },
 }, {
   ranges: { "24h": "24 jam terakhir", "7d": "7 hari terakhir", "30d": "30 hari terakhir", "90d": "90 hari terakhir", all: "Sepanjang waktu" },
   externalHint: "Agent bawaan Claude Code, plugin, atau ~/.claude/agents. Tidak dikelola claude-manager",
@@ -33,4 +41,5 @@ export const SAY = words({
   role: "Role", roleModel: "Role / model", modelRole: "Model / role",
   billed: (hint: string, tier: string) => `Diatur untuk ${hint}, ditagih sebagai ${tier}`,
   openAgent: (role: string) => `Buka ${role} di halaman Agents`,
+  builtins: { main: "Chat Anda sendiri", fork: "Fork dari chat", "general-purpose": "Helper umum", Explore: "Helper pencari kode", Plan: "Helper perencana", claude: "Helper Claude", "statusline-setup": "Penata status line" },
 });

@@ -111,9 +111,14 @@ describe("agents surfaces", () => {
     expect(out).toContain('aria-label="Frontend team: Cody and Tess"');
     expect(out).toContain('href="#/divisions/frontend"');
   });
-  test("the usage table names roles by persona; roles without one keep the badge", () => {
+  test("every role in the usage table has a face, a readable name and its raw name", () => {
     expect(html(<RoleCell role="coder" />)).toContain(">Cody<");
-    expect(html(<RoleCell role="main" />)).not.toContain('data-bot="main"');
+    for (const [role, name] of [["main", "Your own chat"], ["fork", "Fork of the chat"], ["general-purpose", "General helper"]] as const) {
+      const out = html(<RoleCell role={role} />);
+      expect(out).toContain(`data-bot="${role}"`);
+      expect(out).toContain(`>${name}<`);
+      expect(out).toContain(`>${role}</code>`);
+    }
   });
   test("an untitled session reads as words, not an id", () => {
     expect(untitled({ project_cwd: "/w/shop-web", last_ts: "2026-11-25T10:00:00Z" })).toBe("Untitled · w/shop-web · Nov 25");
