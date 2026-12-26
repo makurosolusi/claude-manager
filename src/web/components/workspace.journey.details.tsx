@@ -11,6 +11,7 @@ import { requestCostText } from "@/lib/message.fate.ts";
 import { agoText, isOwnStep, journeyWord, rowName, stepWord, timeText } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import { words } from "../../lang/lang.ts";
+import { withoutMarks } from "../../attachments/picture.marks.ts";
 
 const SAY = words(
   {
@@ -75,7 +76,7 @@ export function JourneyDetails({ j, name, hidePaths, now, ask, onAnswer, allEven
       {/* How many steps are done is not said here: the row, or the window's head, says it. */}
       {eta && <p className="text-xs text-muted-foreground">{eta}</p>}
       {j.cost && <p className="text-xs text-muted-foreground tabular-nums" title={tx.cost}>{requestCostText(j.cost)}</p>}
-      {j.asked && plain(j.asked) !== plain(j.title) && <p className="text-xs break-words text-muted-foreground">{tx.asked} <span className="text-foreground">{mask(j.asked)}</span></p>}
+      {j.asked && plain(withoutMarks(j.asked)) !== plain(j.title) && <p className="text-xs break-words text-muted-foreground">{tx.asked} <span className="text-foreground">{mask(withoutMarks(j.asked))}</span></p>}
       {j.askedAt > 0 && <p className="text-xs text-muted-foreground">{tx.askedWhen(agoText(j.askedAt, now))}</p>}
       {j.waiting.length > 0 && (
         <ul aria-label={tx.waiting} className="flex flex-col gap-1.5">
