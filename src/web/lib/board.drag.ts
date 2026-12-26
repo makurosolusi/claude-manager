@@ -7,8 +7,8 @@ export interface CardBox { start: number; size: number }
 export const CARD_GAP = 8;
 /** A card's height when the page cannot say yet. */
 export const CARD_HEIGHT = 52;
-/** A pinned card's width (Tailwind `w-56`). */
-export const STRIP_CARD_WIDTH = 224;
+/** A pinned card's width (Tailwind `w-60`). */
+export const STRIP_CARD_WIDTH = 240;
 
 /**
  * The index the dragged card takes among `boxes` for a pointer at `pos` (same axis and origin as the boxes). `span` is the

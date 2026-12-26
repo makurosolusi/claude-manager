@@ -1,3 +1,4 @@
+import type { DragEvent, KeyboardEvent } from "react";
 import { BellRing, CircleCheck, Folder, Hammer, MoreHorizontal, Pause, Pin, TriangleAlert, type LucideIcon } from "lucide-react";
 import { PressButton, RequestDetails } from "@/components/approval.actions.tsx";
 import { BTN } from "@/components/approval.parts.tsx";
@@ -54,11 +55,29 @@ export interface BoardCardProps {
   /** A tool approval answered right on the card, with the buttons of the "Needs you" list. */
   ask?: BoardAsk | null; busy?: boolean; onDecide?: (button: NeedButton) => void;
   /** A stopped card: why, and its one button. */ failure?: { why: string; label: string; press: () => void };
+  /** Just placed: a short soft highlight. */ settled?: boolean;
+  /** Alt+arrows on the card: the move without a mouse. */ onKeyMove?: (project: string, e: KeyboardEvent) => void;
 }
 
 const RAISED = "relative z-10";
 
-export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen, onDragStart, onDragEnd, onMenu, onAct, ask, busy, onDecide, failure }: BoardCardProps) {
+/** The pointer carries a lifted, slightly tilted copy of the card; the copy only has to live until the browser took its picture. */
+function liftImage(e: DragEvent): void {
+  const card = e.currentTarget as HTMLElement;
+  if (!e.dataTransfer.setDragImage || !card.cloneNode) return;
+  const box = card.getBoundingClientRect();
+  const holder = document.createElement("div");
+  holder.className = "pointer-events-none fixed -left-[9999px] top-0 p-4";
+  const copy = card.cloneNode(true) as HTMLElement;
+  copy.style.width = `${box.width}px`;
+  copy.classList.add("shadow-lg", "motion-safe:rotate-2");
+  holder.appendChild(copy);
+  document.body.appendChild(holder);
+  e.dataTransfer.setDragImage(holder, e.clientX - box.left + 16, e.clientY - box.top + 16);
+  setTimeout(() => holder.remove(), 0);
+}
+
+export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen, onDragStart, onDragEnd, onMenu, onAct, ask, busy, onDecide, failure, settled, onKeyMove }: BoardCardProps) {
   const t = SAY();
   const { node, status, lead, act, paused } = facts;
   const id = node.root.id;
@@ -88,10 +107,11 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
   );
   return (
     <div data-board-card={id} data-status={status} draggable={editable && !!onDragStart} title={node.root.path_display}
-      onDragStart={(e) => { e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; onDragStart?.(id); }} onDragEnd={onDragEnd}
+      onDragStart={(e) => { e.dataTransfer.setData("text/plain", id); e.dataTransfer.effectAllowed = "move"; liftImage(e); onDragStart?.(id); }} onDragEnd={onDragEnd}
+      onKeyDown={onKeyMove && ((e) => { if (e.altKey && /^Arrow/.test(e.key)) onKeyMove(id, e); })}
       onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }, node); })}
       className={cn("group relative flex min-w-0 flex-col rounded-lg bg-surface-hover text-sm hover:bg-[color-mix(in_oklab,var(--surface-hover)_94%,var(--foreground))] has-[[data-board-open]:focus-visible]:outline-2 has-[[data-board-open]:focus-visible]:outline-ring motion-safe:transition-colors",
-        rich ? "gap-3 p-4" : "gap-1.5 px-3.5 py-2.5", selected && "outline-1 outline-foreground/30", compact && "w-60 flex-none")}>
+        rich ? "gap-3 p-4" : "gap-1.5 px-3.5 py-2.5", selected && "outline-1 outline-foreground/30", compact && "w-60 flex-none", settled && "bg-[color-mix(in_oklab,var(--surface-hover)_88%,var(--foreground))] motion-safe:duration-500")}>
       <div className={cn("flex min-w-0 gap-2.5", rich ? "items-start" : "items-center")}>
         {(rich || paused) && <StateBadge tone={look.tone} Icon={look.Icon} motion={"motion" in look ? look.motion : undefined} size={rich ? "md" : "sm"} />}
         <div className="flex min-w-0 flex-1 flex-col">

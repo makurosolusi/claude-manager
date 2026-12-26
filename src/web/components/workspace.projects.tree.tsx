@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type KeyboardEvent } from "react";
-import { dropOnPinned, dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import { dropOnTag } from "@/components/workspace.projects.tagdrop.tsx";
+import type { BoardMove } from "@/lib/workspace.board.ts";
 import { WorkspaceBoard } from "@/components/workspace.board.tsx";
 import type { BoardFeed } from "@/lib/workspace.board.status.ts";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
@@ -49,12 +50,14 @@ interface Props {
   tags?: readonly SidebarGroup[];
   /** What the board's cards say while a project is dragged. */
   feed?: BoardFeed;
+  /** A card placed on that board; absent: stored without an Undo. */
+  onMove?: (move: BoardMove) => void;
 }
 
 const FOLDED_TEMP = { open: false, onToggle: () => {} };
 const shownOf = (m: SidebarModel) => m.groups.map((g) => ({ key: groupKey(g), projects: g.projects.map((p) => p.root.id) }));
 
-export function ProjectsTree({ model, selected, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, othersOpen = () => true, onOthers, tags, feed }: Props) {
+export function ProjectsTree({ model, selected, now, editable, folded, onFold, renaming, setRenaming, onNamed, apply, onReorder, onGroupMenu, handlers, temp = FOLDED_TEMP, othersOpen = () => true, onOthers, tags, feed, onMove }: Props) {
   const tree = useRef<HTMLUListElement>(null);
   const scroller = useRef<HTMLElement | null>(null);
   const [focusId, setFocusId] = useState<string | null>(null);
@@ -184,7 +187,7 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
       {model.temp.length > 0 && <TempGroup items={model.temp} boxed={!single} open={temp.open} onToggle={temp.onToggle} selected={selected} now={now} h={h} />}
       {editable && tags && drag?.kind === "project" && (
         <WorkspaceBoard tags={tags} projects={model.flat} now={now} editable={editable} feed={feed} dragId={drag.id} onClose={end}
-          onTag={(project, group) => { dropOnTag(apply, project, group); end(); }} onPin={(project) => { dropOnPinned(apply, project); end(); }} />
+          onTag={(project, group) => { dropOnTag(apply, project, group); end(); }} onMove={onMove ?? ((m) => { apply(m.edit); onReorder(); })} />
       )}
     </ul>
   );

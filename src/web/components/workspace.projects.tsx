@@ -5,6 +5,7 @@ import { FIND_ID, ProjectsFind } from "@/components/workspace.projects.find.tsx"
 import { ProjectsNotice } from "@/components/workspace.projects.notice.tsx";
 import { RenameProjectDialog } from "@/components/workspace.projects.dialogs.tsx";
 import { ProjectsBoard } from "@/components/workspace.projects.board.tsx";
+import type { BoardMove } from "@/lib/workspace.board.ts";
 import { ProjectsHeader } from "@/components/workspace.projects.header.tsx";
 import { SidebarMenus, type MenuState } from "@/components/workspace.projects.menus.tsx";
 import { RAIL_COLLAPSED_ATTR } from "@/components/workspace.rail.resize.tsx";
@@ -235,6 +236,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
     else lastFocus.current?.closest<HTMLElement>("[role=treeitem]")?.focus();
   };
   const feed = { live, workers: liveWorkers, fresh: listed };
+  /** A card placed on the board: stored, shown in the owner's own order, and undoable. */
+  const moved = (m: BoardMove) => { apply(m.edit); pa.toManual(); setUndo({ text: m.text, edit: m.undo }); };
   const notice = (error || undo) && <ProjectsNotice error={error} text={undo?.text} onUndo={undo?.edit ? () => { if (undo.edit) apply(undo.edit); undo.then?.(); setUndo(null); } : undefined} onDismiss={() => { clearError(); setUndo(null); }} />;
 
   if (collapsed) {
@@ -270,7 +273,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
               onReorder={pa.toManual} tags={doc.groups}
               onGroupMenu={(at, g) => setMenu({ kind: "group", at, g })}
               handlers={{ onOpen: openProject, onMenu: openMenu, chatId, chatsOpen: pa.chatsOpen, onChats: pa.onChats }}
-              temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} feed={feed} />
+              temp={{ open: pa.tempOpen, onToggle: pa.toggleTemp }} feed={feed} onMove={moved} />
           )}
           {offering && <TidyOffer count={spare.length} onHide={tidy} onLater={answered} />}
           {model.groups.length === 0 && model.temp.length === 0 && (
@@ -280,7 +283,7 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
         </div>
       </section>
       {board && <ProjectsBoard input={input} feed={feed} apply={apply} selected={root?.id} editable={editable} view={prefs.boardView} onView={(boardView) => setPrefs((p) => ({ ...p, boardView }))}
-        onClose={() => setBoard(false)} onNavigate={onNavigate} onOpen={(id) => openProject(id)} onUndoable={(text, edit) => setUndo({ text, edit })} notice={notice}
+        onClose={() => setBoard(false)} onNavigate={onNavigate} onOpen={(id) => openProject(id)} onUndoable={(text, edit) => setUndo({ text, edit })} onMove={moved} notice={notice}
         onMenu={(at, node) => { remember(); openMenu(at, node); }} onAddProject={onFolder ? () => { setBoard(false); onNavigate(); onFolder("open"); } : undefined} />}
       {chats?.open && wide && <ChatsDivider tree={tree} panel={chats} />}
       <div id={CHATS_PANEL_ID} {...hold} className={`flex min-h-0 flex-col ${chats && !chats.open ? "flex-none" : "flex-1"}`}>{children(view)}</div>

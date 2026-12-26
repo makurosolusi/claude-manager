@@ -1,12 +1,14 @@
-import { useState, type DragEvent, type ReactNode } from "react";
+import type { DragEvent, ReactNode } from "react";
 import { Pin, Plus } from "lucide-react";
 import { Pager, usePager } from "@/components/pager.tsx";
 import { StateBadge } from "@/components/state.badge.tsx";
 import { STATUS_LOOK } from "@/components/workspace.board.card.tsx";
 import { SWATCH } from "@/components/workspace.projects.row.tsx";
+import { CARD_GAP, slideOffset } from "@/lib/board.drag.ts";
 import { cn } from "@/lib/cn.ts";
 import type { BoardColumn } from "@/lib/workspace.board.ts";
 import type { BoardStatus, CardFacts } from "@/lib/workspace.board.status.ts";
+import type { ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -20,26 +22,16 @@ const SAY = words(
   },
 );
 
-// The columns of the Workspace board: a status column (nothing to drop on), a tag column and the pinned strip, both drop
-// targets while a project is dragged; the board owns what a drop does.
+// The columns of the Workspace board: a status column (nothing to drop on), a tag column and the pinned strip, and the list
+// that slides its cards apart around the slot where a dragged card would land. The board owns where that is and what a drop does.
 
 /** Ready and Quiet cards on a page; Needs you and Working are never cut. */
 export const BOARD_PAGE = 8;
 
-export interface DropProps { active: boolean; onDrop: () => void }
+export interface DropProps { /** The card would land here. */ hot: boolean; onDragOver: (e: DragEvent) => void; onDrop: (e: DragEvent) => void }
 
-/** Wires a box as a drop target: accepts only while a project is dragged and reports whether it is under the pointer. */
-function useDropTarget({ active, onDrop }: DropProps) {
-  const [hot, setHot] = useState(false);
-  return {
-    hot,
-    props: {
-      onDragOver: (e: DragEvent) => { if (!active) return; e.preventDefault(); e.dataTransfer.dropEffect = "move"; setHot(true); },
-      onDragLeave: (e: DragEvent) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setHot(false); },
-      onDrop: (e: DragEvent) => { if (!active) return; e.preventDefault(); setHot(false); onDrop(); },
-    },
-  };
-}
+/** The dragged card as a list draws it: which one, its size along the list, and whether the others may slide yet. */
+export interface Lift { id: string; size: number; moving: boolean }
 
 const COLUMN = "flex min-w-0 flex-col gap-2 rounded-xl bg-card p-2";
 const HEADING = "sticky top-0 z-20 flex h-9 flex-none items-center gap-2 bg-card px-1 max-sm:min-h-11";
@@ -63,38 +55,69 @@ export function StatusColumn({ id, cards, render }: { id: BoardStatus; cards: re
   );
 }
 
-/** The strip across the top of the Tag view: a drop here pins the project and leaves its tag alone. */
-export function PinnedStrip({ children, ...drop }: DropProps & { children: ReactNode }) {
-  const { hot, props } = useDropTarget(drop);
+/**
+ * The cards of one list. While one is dragged it leaves the flow (it stays mounted, or the browser never ends the drag), a
+ * slot opens before the card at `at` and the cards from there on slide by the dragged card's size.
+ */
+export function SlotList({ cards, render, lift, at, sideways }: { cards: readonly ProjectNode[]; render: (n: ProjectNode) => ReactNode; lift: Lift | null; at: number | null; sideways?: boolean }) {
+  const span = lift ? lift.size + CARD_GAP : 0;
+  const size = lift ? (sideways ? { width: lift.size } : { height: lift.size }) : {};
+  const slot = <div aria-hidden data-board-slot="" className={cn("pointer-events-none absolute left-0 top-0 rounded-lg bg-foreground/10", sideways ? "h-full" : "w-full")} style={size} />;
+  const others = cards.filter((n) => n.root.id !== lift?.id).length;
+  let index = 0;
   return (
-    <section aria-label={SAY().pinned} data-board-pinned="" data-board-column="pinned" {...props}
-      className={cn("flex flex-none flex-col gap-2 rounded-xl bg-card px-3 py-2.5 outline-2 outline-transparent motion-safe:transition-colors", drop.active && "outline-dashed outline-primary/60", hot && "bg-primary/10 outline-primary")}>
+    <>
+      {cards.map((n) => {
+        const id = n.root.id;
+        if (id === lift?.id) return <div key={id} className="pointer-events-none absolute flex flex-col opacity-0">{render(n)}</div>;
+        const k = index++;
+        const slide = slideOffset(k, lift ? at : null, span);
+        return (
+          <div key={id} data-board-item={id} className={cn("relative flex flex-col", sideways && "flex-none")}>
+            {lift && at === k && slot}
+            <div className={cn("relative flex flex-col", lift?.moving && "motion-safe:transition-transform motion-safe:duration-(--motion-enter)")}
+              style={slide ? { transform: sideways ? `translateX(${slide}px)` : `translateY(${slide}px)` } : undefined}>{render(n)}</div>
+          </div>
+        );
+      })}
+      {lift && at !== null && <div className="relative flex-none" style={size}>{at === others && slot}</div>}
+    </>
+  );
+}
+
+/** A lighter tone over whatever background a box has. */
+const HOT = "shadow-[inset_0_0_0_100vmax_color-mix(in_srgb,var(--foreground)_5%,transparent)]";
+
+/** The strip across the top of the Tag view: a drop here pins the project and leaves its tag alone. */
+export function PinnedStrip({ children, active, hot, onDragOver, onDrop }: DropProps & { children: ReactNode; /** A card is held: say what a drop here does. */ active: boolean }) {
+  return (
+    <section aria-label={SAY().pinned} data-board-pinned="" data-board-column="pinned" onDragOver={onDragOver} onDrop={onDrop}
+      className={cn("flex flex-none flex-col gap-2 rounded-xl bg-card px-3 py-2.5", hot && HOT)}>
       <p className="flex flex-wrap items-center gap-x-2 text-xs font-medium text-muted-foreground">
-        <Pin aria-hidden className="size-3.5" />{SAY().pinned}{drop.active && <span className="font-normal">{SAY().dropToPin}</span>}
+        <Pin aria-hidden className="size-3.5" />{SAY().pinned}{active && <span className="font-normal">{SAY().dropToPin}</span>}
       </p>
-      <div className="flex gap-2 overflow-x-auto pb-0.5">{children}</div>
+      <div data-board-list="" className="relative flex gap-2 overflow-x-auto pb-0.5">{children}</div>
     </section>
   );
 }
 
 /** One tag (or Untagged): its colour as a dot, a header with the count, and its cards. */
-export function BoardColumnView({ column, children, onAdd, adding, ...drop }: DropProps & { column: BoardColumn; children: ReactNode; /** The header "+"; absent: no button. */ onAdd?: () => void; /** The picker open under the header. */ adding?: ReactNode }) {
-  const { hot, props } = useDropTarget(drop);
+export function BoardColumnView({ column, count, children, onAdd, adding, hot, onDragOver, onDrop }: DropProps & { column: BoardColumn; /** Cards after the drop, while one is dragged. */ count: number; children: ReactNode; /** The header "+"; absent: no button. */ onAdd?: () => void; /** The picker open under the header. */ adding?: ReactNode }) {
   const tag = column.tag;
   return (
-    <section aria-label={column.name} data-tag-drop={column.id ?? ""} data-board-column={column.id ?? ""} {...props}
-      className={cn(COLUMN, "self-stretch outline-2 outline-transparent motion-safe:transition-[outline-color]", drop.active && "outline-dashed outline-border", hot && "bg-primary/10 outline-primary")}>
+    <section aria-label={column.name} data-tag-drop={column.id ?? ""} data-board-column={column.id ?? ""} onDragOver={onDragOver} onDrop={onDrop}
+      className={cn(COLUMN, "self-stretch", hot && HOT)}>
       <header className={HEADING}>
         <span aria-hidden className={cn("size-2.5 flex-none rounded-full", tag ? SWATCH[tag.color] : "bg-muted-foreground/40")} />
         <h3 className="min-w-0 truncate text-sm font-semibold">{column.name}</h3>
-        {column.projects.length > 0 && <span className={COUNT}>{column.projects.length}</span>}
+        {count > 0 && <span className={COUNT}>{count}</span>}
         {onAdd && (
           <button type="button" onClick={onAdd} aria-label={SAY().addTo(column.name)} aria-expanded={adding ? true : undefined} title={SAY().add}
             className="ml-auto flex size-7 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-surface-hover hover:text-foreground max-sm:size-11"><Plus aria-hidden className="size-4" /></button>
         )}
       </header>
       {adding}
-      {children}
+      <div data-board-list="" className="relative flex flex-1 flex-col gap-2">{children}</div>
     </section>
   );
 }

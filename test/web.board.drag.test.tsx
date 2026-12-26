@@ -9,7 +9,7 @@ import type { ProjectNode } from "../src/web/lib/workspace.sidebar.model.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 const node = (name: string, group: string | null = "a", pinned = false): ProjectNode =>
-  ({ root: { id: `/p/${name}`, name, path_display: `~/p/${name}` }, group, pinned, chats: [], at: null }) as unknown as ProjectNode;
+  ({ root: { id: `/p/${name}`, name, path_display: `~/p/${name}` }, group, pinned, chats: [], worktrees: [], hiddenNodes: [], at: null }) as unknown as ProjectNode;
 const tags: SidebarGroup[] = [{ id: "a", name: "Alpha", color: "blue" }, { id: "b", name: "Beta", color: "red" }];
 const three = () => [node("x"), node("y"), node("z")];
 const docOf = (projects: readonly ProjectNode[]): SidebarDoc => ({
