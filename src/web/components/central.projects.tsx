@@ -2,7 +2,7 @@ import { Pager, usePager } from "@/components/pager.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { StatusPill } from "@/components/status.pill.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { PROJECT_STATES,projectState, type ProjectState } from "@/lib/central.overview.ts";
+import { PROJECT_STATES, projectState, type ProjectState } from "@/lib/central.overview.ts";
 import { fmtInt } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import type { RowStatus } from "@/lib/managers.status.ts";

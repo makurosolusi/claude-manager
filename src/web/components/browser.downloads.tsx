@@ -10,11 +10,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     unreachable: (why: string) => `Could not reach the server (${why}).`, failed: (status: number) => `The download failed (${status}).`,
-    kb: (n: string) => `${n} KB`, mb: (n: string) => `${n} MB`,    list: "Downloaded files", button: (count: number) => `Downloads (${count})`,
+    kb: (n: string) => `${n} KB`, mb: (n: string) => `${n} MB`, list: "Downloaded files", button: (count: number) => `Downloads (${count})`,
   },
   {
     unreachable: (why) => `Server tidak bisa dihubungi (${why}).`, failed: (status) => `Download gagal (${status}).`,
-    kb: (n) => `${n.replace(".", ",")} KB`, mb: (n) => `${n.replace(".", ",")} MB`,    list: "File yang di-download", button: (count) => `Download (${count})`,
+    kb: (n) => `${n.replace(".", ",")} KB`, mb: (n) => `${n.replace(".", ",")} MB`, list: "File yang di-download", button: (count) => `Download (${count})`,
   },
 );
 

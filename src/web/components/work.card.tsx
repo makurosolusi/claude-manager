@@ -2,7 +2,7 @@ import { CircleAlert, CircleCheck, CircleDashed } from "lucide-react";
 import { CARD_NEXT_MAX, type Card } from "../../board/board.types.ts";
 import { FoldLine } from "@/components/answer.parts.tsx";
 import { Stamp } from "@/components/stamp.tsx";
-import { DebtBlock,humanLine, OpenParts, waitingForTeam } from "@/components/work.card.debt.tsx";
+import { DebtBlock, humanLine, OpenParts, waitingForTeam } from "@/components/work.card.debt.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { cn } from "@/lib/cn.ts";
@@ -78,7 +78,7 @@ export function WorkCard({ card, className, summary, onAsk, fold }: Props) {
   );
   if (fold) {
     return (
-      <FoldLine label={t.card}line={<><Icon aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES[tone].text)} />{title}<Stamp at={card.at} /></>}>
+      <FoldLine label={t.card} line={<><Icon aria-hidden className={cn("size-3.5 shrink-0", TONE_CLASSES[tone].text)} />{title}<Stamp at={card.at} /></>}>
         <div data-state={card.state} className={cn("flex flex-col gap-2 rounded-md border px-3 py-2 text-sm",TONE_CLASSES[tone].badge, className)}>{body}</div>
       </FoldLine>
     );

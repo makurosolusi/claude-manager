@@ -81,7 +81,7 @@ function MessageCard({ msg, kind }: { msg: SysMessage; kind: CardKind }) {
         {msg.sender.remote && <ToneBadge tone="info" icon={Monitor}>{t.elsewhere}</ToneBadge>}
         <ToneBadge tone={TONES[kind]}>{label}</ToneBadge>
         <span className="ml-auto flex items-center gap-1 text-xs text-muted-foreground tabular-nums">
-          <RelativeTime iso={msg.time} />
+          <RelativeTime iso={msg.time} clock />
           <CopyText text={msg.body} label={t.copy} />
         </span>
       </header>
