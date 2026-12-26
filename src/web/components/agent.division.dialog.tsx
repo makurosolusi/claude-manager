@@ -73,7 +73,7 @@ export function AgentDivisionDialog({ names, onCancel, onSave }: Props) {
   const open = names.length > 0;
   const ref = useRef<HTMLDialogElement>(null);
   const id = useId();
-  const { data, error } = useApi<DivisionsResponse>(open ? "/api/divisions" : null);
+  const { data, error, restored } = useApi<DivisionsResponse>(open ? "/api/divisions" : null);
   const [want, setWant] = useState<Map<string, boolean>>(new Map());
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -99,7 +99,7 @@ export function AgentDivisionDialog({ names, onCancel, onSave }: Props) {
       </div>
       <div className="mt-5 flex justify-end gap-2">
         <Button type="button" variant="outline" autoFocus disabled={busy} onClick={onCancel} className="max-sm:min-h-11">{t.cancel}</Button>
-        <Button type="button" disabled={busy || !plan.length} onClick={() => void save()} className="max-sm:min-h-11">{busy ? t.saving : t.save}</Button>
+        <Button type="button" disabled={busy || !plan.length || !!restored} onClick={() => void save()} className="max-sm:min-h-11">{busy ? t.saving : t.save}</Button>
       </div>
     </dialog>
   );

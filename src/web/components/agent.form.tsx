@@ -143,7 +143,7 @@ export function AgentForm({ agent, tiers, knownTools, etag: liveEtag, onReload, 
       <div className="sticky bottom-0 z-10 -mx-1 flex items-center justify-end gap-2 border-t bg-background px-1 py-3">
         {base && customized.length > 0 && <Button type="button" variant="ghost" onClick={() => set(resetFields(cur, base))} className="mr-auto max-sm:min-h-11"><RotateCcw aria-hidden />{t.resetAll}</Button>}
         <Button type="button" variant="outline" onClick={() => guard(back)} className="max-sm:min-h-11">{t.cancel}</Button>
-        <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty)} className="max-sm:min-h-11">
+        <Button type="submit" disabled={saving || invalid || (!isCreate && !dirty) || !!teams.restored} className="max-sm:min-h-11">
           {saving ? <LoaderCircle aria-hidden className="animate-spin" /> : <Save aria-hidden />}{saving ? t.saving : isCreate ? installLabel(picked) : t.save}
         </Button>
       </div>

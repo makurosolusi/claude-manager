@@ -82,7 +82,7 @@ export function MainAgentStart({ write }: { write: boolean }) {
       {write && (
         <div className="flex flex-wrap items-center gap-3">
           {target && etag !== null && (
-            <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left max-sm:min-h-11" disabled={busy} onClick={() => void send(target, { add: target.project }, etag)}>
+            <Button type="button" size="sm" variant="outline" className="h-auto min-h-8 max-w-full whitespace-normal py-1 text-left max-sm:min-h-11" disabled={busy || !!divisions.restored} onClick={() => void send(target, { add: target.project }, etag)}>
               {busy ? t.starting : t.start(target.name, name)}
             </Button>
           )}

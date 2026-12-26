@@ -3,6 +3,7 @@ import { buildKey } from "../../whatsnew/whatsnew.types.ts";
 import { loadDraft, type DraftStore } from "./chat.draft.ts";
 import { isConversationOn, isPlainMicBusy } from "./conversation.lock.ts";
 import { startVisiblePoll } from "./poll.visible.ts";
+import { saveScroll } from "./scroll.keep.ts";
 import { WHATSNEW_IO } from "./whatsnew.client.ts";
 
 // Keeps an open tab on the dashboard's running build. The page remembers the build it loaded with (version + build time
@@ -20,12 +21,9 @@ export const TYPING_MS = 2 * 60_000;
 export const SAFE_CHECK_MS = 5_000;
 /** sessionStorage: the build this tab already reloaded for by itself. */
 export const RELOADED_KEY = "cm.build.reloadedFor";
-/** sessionStorage: the hash route and scroll position to come back to after the reload. */
-export const SCROLL_KEY = "cm.build.scroll";
 /** sessionStorage: the server's build this tab already reloaded on because a page's code did not load. */
 export const MISSING_KEY = "cm.build.missingFor";
 const PROBE_KEY = "cm.build.probe";
-const SCROLL_RETRIES_MS = [0, 300, 1000];
 const ACTIVITY = ["keydown", "pointerdown", "input", "wheel", "touchstart"] as const;
 
 /** What the watcher touches; tests pass fakes. */
@@ -150,7 +148,7 @@ export class BuildWatch {
     try {
       if (this.state.next) this.env.storage?.setItem(RELOADED_KEY, this.state.next);
       if (this.missingFor) this.env.storage?.setItem(MISSING_KEY, this.missingFor);
-      this.env.storage?.setItem(SCROLL_KEY, JSON.stringify({ hash: this.env.hash(), y: this.env.scrollY() }));
+      saveScroll(this.env.storage, { hash: this.env.hash(), y: this.env.scrollY() });
     } catch (err) {
       console.warn(`build: remembering the reload failed: ${(err as Error).message}`); // storage full or blocked: reload anyway
     }
@@ -159,19 +157,6 @@ export class BuildWatch {
 
   /** Hides the banner; the reload still happens at the next safe moment. */
   dismiss(): void { this.set({ banner: false }); }
-}
-
-/** The scroll position saved before a reload for this same hash route, consumed once; null when there is none. */
-export function takeScroll(storage: BuildEnv["storage"], hash: string): number | null {
-  try {
-    const raw = storage?.getItem(SCROLL_KEY);
-    if (!raw) return null;
-    storage?.removeItem(SCROLL_KEY);
-    const saved = JSON.parse(raw) as { hash?: unknown; y?: unknown };
-    return saved.hash === hash && typeof saved.y === "number" ? saved.y : null;
-  } catch {
-    return null; // a damaged entry or blocked storage: the scroll position is simply dropped
-  }
 }
 
 function isEditing(el: Element | null): boolean {
@@ -236,8 +221,6 @@ export const tabSafe = (): boolean => watch?.safe() ?? true;
 /** Starts the shared watcher (once per page) and wires polling, focus, hiding and activity; returns the stop function. */
 function start(w: BuildWatch): () => void {
   const env = w.env;
-  const y = takeScroll(env.storage, env.hash());
-  if (y !== null) for (const ms of SCROLL_RETRIES_MS) setTimeout(() => window.scrollTo(0, y), ms); // the page fills in after its data loads
   void w.check();
   const stopPoll = startVisiblePoll(() => w.check(), BUILD_POLL_MS);
   const onFocus = () => void w.check();

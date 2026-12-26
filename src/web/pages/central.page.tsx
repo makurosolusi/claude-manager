@@ -19,7 +19,7 @@ import { managerHash } from "@/lib/continue.session.ts";
 import { hashHref, parseHash, withParams } from "@/lib/hash.route.ts";
 import { IdeasRoot } from "@/lib/ideas.use.ts";
 import { whyOf } from "@/lib/managers.client.ts";
-import { useManagerRows, type StoreRows } from "@/lib/managers.list.store.ts";
+import { useManagerRows, useManagersFailed, type StoreRows } from "@/lib/managers.list.store.ts";
 import { refreshNeeds, useNeeds } from "@/lib/needs.store.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { refreshInbox } from "@/lib/use.managers.ts";
@@ -58,14 +58,14 @@ export function useCentralChat(rows: StoreRows, chat: string | undefined, status
   const asked = useRef(false);
   const last = useRef<string>(undefined);
   const fresh = given && !rows?.some((m) => m.id === given) ? given : undefined;
-  // A failed list read shows as no rows: the chat on screen stays.
+  const unheard = useManagersFailed();
   const id = fresh ?? (rows ? centralOf(rows)?.id : undefined) ?? last.current;
   last.current = id;
   useEffect(() => {
-    if (id || !rows || asked.current || status === "loading" || status === "read-only") return;
+    if (id || (!rows && !unheard) || asked.current || status === "loading" || status === "read-only") return;
     asked.current = true;
     ensure().then((m) => follow(m.id), (e: unknown) => setFailure(e));
-  }, [id, rows, status, attempt]);
+  }, [id, rows, unheard, status, attempt]);
   useEffect(() => {
     if (id && chat !== id) location.replace(withParams(parseHash(location.hash), { chat: id }));
   }, [id, chat]);

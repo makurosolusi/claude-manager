@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useState } from "react";
 import { AgentFileHost } from "@/components/agentfile.dialog.tsx";
 import { CommandPalette } from "@/components/command.palette.tsx";
 import { costNote } from "@/components/cost.cell.tsx";
@@ -17,12 +17,13 @@ import { SectionTabs } from "@/components/shell.section.tabs.tsx";
 import { navTick, Sidebar } from "@/components/shell.sidebar.tsx";
 import { Topbar } from "@/components/shell.topbar.tsx";
 import { SelectionToolbar } from "@/components/selection.toolbar.tsx";
+import { ViewAge } from "@/components/view.age.tsx";
 import { WhatsnewToast } from "@/components/whatsnew.toast.tsx";
 import { bindNote } from "@/lib/app.bind.ts";
 import { useApi } from "@/lib/api.client.ts";
-import { whenFresh } from "@/lib/api.store.ts";
+import { restoreScroll } from "@/lib/scroll.keep.ts";
 import { useManagersSocket } from "@/lib/use.managers.ts";
-import { clearView, viewWasRestored } from "@/lib/view.store.ts";
+import { clearView } from "@/lib/view.store.ts";
 import { setDivisionOrder } from "@/lib/division.persona.ts";
 import type { DivisionsResponse } from "../server/divisions.types.ts";
 import { isChatPath, useHashRoute } from "@/lib/hash.route.ts";
@@ -30,9 +31,6 @@ import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../lang/lang.ts";
 
 const SKIP_SAY = words({ skip: "Skip to content" }, { skip: "Lompat ke isi" });
-const VIEW_SAY = words({ updating: "Updating…" }, { updating: "Memperbarui…" });
-/** The longest the mark for a view shown from memory stays; a read that fails ends it earlier, with its own error. */
-const UPDATING_MAX_MS = 60_000;
 import { DOCK_VAR } from "@/lib/notes.float.use.ts";
 import { parseRange, sinceFor } from "@/lib/range.ts";
 import { PALETTE_INIT, paletteReducer } from "@/lib/palette.sources.ts";
@@ -126,15 +124,11 @@ export function App() {
   // A removed device keeps nothing.
   const socket = useManagersSocket();
   useEffect(() => socket.on("revoked", () => void clearView()), [socket]);
-  // Declared after every read of this page and its parts, so they are all listening when it asks which are still from memory.
-  const [updating, setUpdating] = useState(viewWasRestored);
-  useEffect(() => {
-    if (updating) void whenFresh(UPDATING_MAX_MS).then(() => setUpdating(false));
-  }, []);
+  useLayoutEffect(restoreScroll, []); // after a reload, before the first paint
 
   return (
     <div className="flex min-h-dvh">
-      {updating && <p role="status" className={`fixed bottom-2 left-1/2 ${Z.overlay} -translate-x-1/2 rounded-md border bg-background px-2 py-1 text-xs text-muted-foreground`}>{VIEW_SAY().updating}</p>}
+      <ViewAge error={error} />
       <a href="#main" className={`sr-only ${Z.overlay} rounded-md bg-background px-3 py-2 text-sm focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:outline-2 focus:outline-solid focus:outline-ring`}>{SKIP_SAY().skip}</a>
       <Sidebar path={path} range={range} rail={sidebar.rail || full} canToggle={canToggle} onToggle={sidebar.toggle} meta={shownMeta} onSearch={openPalette} />
       <Drawer open={menu} onClose={closeMenu} path={path} range={range} meta={shownMeta} onSearch={openPalette} />

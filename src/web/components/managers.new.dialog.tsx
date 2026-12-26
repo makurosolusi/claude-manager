@@ -79,7 +79,7 @@ function Body({ onClose, managers, since, range, onStarted }: Props) {
         : fail && <FailurePanel fail={fail} busy={busy} onSuspend={(id) => void run(id)} />}
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={onClose} className="min-h-11 sm:min-h-0">{t.cancel}</Button>
-        <Button type="submit" disabled={busy || cwd === ""} className="min-h-11 sm:min-h-0">
+        <Button type="submit" disabled={busy || cwd === "" || !!div.restored} className="min-h-11 sm:min-h-0">
           {busy ? t.working : pinned && !separate ? t.continuePinned : t.start}
         </Button>
       </div>

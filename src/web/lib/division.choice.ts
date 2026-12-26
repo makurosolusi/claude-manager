@@ -41,12 +41,12 @@ export function startTarget(agent: string, division: string | undefined): { agen
 
 /**
  * Division choices for a folder and the picked value. `value` is undefined while no explicit division exists (nothing to choose, so
- * a start sends no division and behaves as before).
+ * a start sends no division and behaves as before). `restored`: the choices are from before a reload, so no start goes out on them yet.
  */
 export function useDivision(cwd: string) {
-  const { data } = useApi<DivisionChoices>("/api/managers/divisions", cwd ? { cwd } : {});
+  const { data, restored } = useApi<DivisionChoices>("/api/managers/divisions", cwd ? { cwd } : {});
   const [picked, setPicked] = useState<{ cwd: string; id: string } | null>(null);
   const has = !!data && data.divisions.length > 0;
   const value = !has ? undefined : picked && picked.cwd === cwd ? picked.id : initialDivision(data, cwd);
-  return { choices: data, value, set: (id: string) => setPicked({ cwd, id }) };
+  return { choices: data, value, restored, set:(id: string) => setPicked({ cwd, id }) };
 }

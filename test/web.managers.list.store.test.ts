@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ManagerRow } from "../src/server/managers.types.ts";
-import { getManagerRows, subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
+import { getManagerRows, managersFailed, subscribeManagerRows } from "../src/web/lib/managers.list.store.ts";
 
 const row = (id: string, status = "working") => ({ id, status }) as unknown as ManagerRow;
 
@@ -58,6 +58,24 @@ test("a response in flight when the last subscriber leaves does not publish stal
   release([row("stale")]);
   await settle();
   expect(getManagerRows()?.map((r) => r.id)).not.toContain("stale");
+});
+
+test("a failed read keeps the rows but none at work, says so once, and a good read ends it", async () => {
+  const t = setup([row("a"), row("b", "exited")]);
+  let told = 0;
+  const off = subscribeManagerRows(t.socket, () => { told++; }, t.deps);
+  await settle();
+  const good = t.deps.fetchRows;
+  t.deps.fetchRows = async () => { throw new Error("host down"); };
+  told = 0;
+  for (let i = 0; i < 2; i++) { t.handlers.get("connection")!({ up: true }); await settle(); }
+  expect(getManagerRows()?.map((r) => [r.id, r.status])).toEqual([["a", "waiting"], ["b", "exited"]]);
+  expect([managersFailed(), told]).toEqual([true, 1]);
+  t.deps.fetchRows = good;
+  t.handlers.get("connection")!({ up: true });
+  await settle();
+  expect([managersFailed(), getManagerRows()?.[0]?.status]).toEqual([false, "working"]);
+  off();
 });
 
 test("an older response does not overwrite a newer status patch; a connection-up frame refetches", async () => {
