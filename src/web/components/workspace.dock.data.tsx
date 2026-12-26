@@ -1,6 +1,7 @@
 // What the Overview reads: every widget's card, and what the headline counts.
 import type { Board } from "../../board/board.types.ts";
-import type { CardView } from "@/components/workspace.dock.cards.tsx";
+import { StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
+import { useKeptBoard } from "@/components/workspace.dock.kept.ts";
 import { nowCard, nowFacts, waitingBots, type RunData } from "@/components/workspace.dock.now.tsx";
 import { useElsewhere } from "@/components/workspace.dock.elsewhere.tsx";
 import { VideoBody } from "@/components/video.widget.tsx";
@@ -8,6 +9,7 @@ import { SITES } from "@/lib/break.site.ts";
 import { useVideo } from "@/lib/video.widget.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { taskNumber } from "@/lib/tasks.smart.ts";
+import { TASK_WORDS } from "@/lib/tasks.smart.words.ts";
 import { WorkBody, workCount, workMeta, workSummary } from "@/components/workspace.dock.work.tsx";
 import { browserCard, HerePicture, useBrowserList } from "@/components/workspace.dock.browser.tsx";
 import { useManagerNames } from "@/components/notes.author.tsx";
@@ -47,6 +49,10 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const { team, run, board, onOpenBoard, files } = data;
   const prefs = useFilesPrefs();
   const work = board && workSummary(board);
+  // Until the board is read, this chat's last one is shown: to look at only, nothing starts from it.
+  const { board: plan, keptAt } = useKeptBoard(run.managerId, board);
+  const planned = plan && workSummary(plan);
+  const lookOnly = run.readOnly || !board;
   const needs = useNeedsCard({ chat: run.managerId, onLeave: data.onLeave });
   const coming = useComingCard(!off("coming"));
   const video = useVideo();
@@ -55,11 +61,21 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   // One list and one live socket for the Browser tile and Working now's picture.
   const browsers = useBrowserList(!off("browser"));
   const others = useElsewhere(!off("now"), run.managerId);
+  const requests = useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch);
   const cards: Record<DockCardId, CardView> = {
     video: { facts: { content: !!video.site, still: true }, meta: video.site ? SITES[video.site].name : "", body: <VideoBody video={video} /> },
     // Work in progress is news also while the chat runs: Working now says who, this says which tasks.
-    work: { facts: { content: !!work && work.waiting + work.doing.length > 0 }, count: workCount(board), meta: workMeta(board), tool: board?.steps.length ? workSearch.button : undefined, body: <WorkBody search={workSearch} board={board} onOpenBoard={onOpenBoard} onAsk={run.readOnly ? undefined : data.onAsk} readOnly={run.readOnly} /> },
-    requests: useRequestsCard(!off("requests"), board?.journeys, { project: data.root, hidePaths: data.hidePaths, readOnly: run.readOnly === true, onAsk: data.onAsk }, requestsSearch),
+    work: {
+      facts: { content: !!planned && planned.waiting + planned.doing.length > 0, unread: !board }, count: workCount(plan), meta: workMeta(plan), tool: plan?.steps.length ? workSearch.button : undefined,
+      body: (
+        <>
+          {/* The chat page does not say why the board is missing: the read beside it, of the same server, does. */}
+          {keptAt !== null && <StaleNote what={TASK_WORDS().list} facts={{ fail: requests.facts.fail, okAt: keptAt }} onRetry={() => requests.retry?.()} />}
+          <WorkBody search={workSearch} board={plan} onOpenBoard={onOpenBoard} onAsk={lookOnly ? undefined : data.onAsk} readOnly={lookOnly} />
+        </>
+      ),
+    },
+    requests,
     needs,
     since: useSinceCard(!off("since"), run.readOnly === true),
     now: nowCard({ ...run, hints: useNowHints(!off("now") && run.bots.length > 0, run.managerId) }, team, others, picture && !off("browser") ? <HerePicture list={browsers} chat={run.managerId} /> : undefined),
@@ -76,7 +92,7 @@ export function useCards(data: DockData, off: (id: DockCardId) => boolean, docke
   const asked = new Set(useNeeds().view?.items.map((i) => i.taskId));
   const stuck = work?.stuck.filter((s) => !asked.has(taskNumber(s.id) ?? -1)).length ?? 0;
   return {
-    cards, prefs, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck,
+    cards, prefs, journeys: plan?.journeys, brief: needs.brief, due: coming.due, reminders: coming.reminders, stuck,
     working: nowFacts(run, waits).working,
     /** How many wait for him as Working now sees it, here and in other chats. */
     waiting: nowFacts(run, waits).waiting + others.filter((r) => r.waits).length,

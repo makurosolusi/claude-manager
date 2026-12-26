@@ -1,4 +1,4 @@
-import type { DragEvent, ReactNode } from "react";
+import { useRef, type DragEvent, type ReactNode } from "react";
 import { ChevronRight, GripVertical } from "lucide-react";
 import { CardControls, ON_HOVER } from "@/components/workspace.dock.menu.tsx";
 import { TAP, TAP_ROW } from "@/components/card.actions.tsx";
@@ -6,6 +6,7 @@ import { Stamp } from "@/components/stamp.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
+import { useKeptHeight } from "@/lib/workspace.dock.height.ts";
 import type { DockFacts } from "@/lib/workspace.dock.rule.ts";
 import type { DockCardId } from "@/lib/workspace.layout.ts";
 import { words } from "../../lang/lang.ts";
@@ -67,6 +68,8 @@ export interface CardView {
   /** A control of the body that sits in the header, such as its search button; pressing it opens the card. */
   tool?: ReactNode;
   body: ReactNode;
+  /** Reads the card again. */
+  retry?: () => void;
   /** Shown whether the card is on screen or not: the toast of its last action. */
   toast?: ReactNode;
 }
@@ -122,18 +125,21 @@ export const TitleRow = ({ title, className, children }: { title: string; classN
 );
 
 /** A block of the Overview: a full-width `<details>` with news in it; its open state is the owner's, remembered. */
-export function DockCard({ id, title, count, meta, head, tool, menu, anchor, collapsed, onToggle, reorder, children }: {
+export function DockCard({ id, title, count, meta, head, tool, menu, anchor, collapsed, onToggle, reorder, chat, unread, children }: {
   id: DockCardId; title: string; count?: CardCount; meta?: string; /** Beside the title, open or closed. */ head?: ReactNode; tool?: ReactNode; collapsed: boolean; onToggle: (id: DockCardId, open: boolean) => void;
   /** Reorder by drag (the handle) or keyboard (↑/↓ on the handle); absent: no handle. */ reorder?: CardReorder;
   /** The "⋯" menu. */ menu?: ReactNode;
   /** A second card drawn inside this one keeps its DOM id. */ anchor?: DockCardId;
+  /** Whose column it is in, and whether the card was not read yet: until then it is as tall as it was. */ chat?: string; unread?: boolean;
   children: ReactNode;
 }) {
+  const card = useRef<HTMLDetailsElement>(null);
+  const minHeight = useKeptHeight(card, id, { chat, open: !collapsed, unread });
   return (
     // The header controls sit beside the details, not in it: a button inside the summary would also toggle the card, and a closed
     // details hides everything but its summary. The summary keeps room for them.
     <div data-widget={id} className={cn("group/slot relative col-span-full min-w-0 motion-safe:transition-opacity motion-safe:starting:opacity-0", reorder?.over && "rounded-lg ring-2 ring-primary/60")} onDragOver={reorder?.onDragOver} onDrop={reorder?.onDrop}>
-    <details id={dockCardDomId(id)} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg bg-card">
+    <details ref={card} id={dockCardDomId(id)} style={{ minHeight }} open={!collapsed} onToggle={(e) => { if (e.currentTarget.open === collapsed) onToggle(id, e.currentTarget.open); }} className="group/card rounded-lg bg-card">
       <summary className={cn("flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-lg pl-3 hover:bg-accent/50 motion-safe:transition-colors max-sm:min-h-11 [&::-webkit-details-marker]:hidden", HEADER_ROOM[[tool, reorder, menu].filter(Boolean).length], FOCUS)}>
         <ChevronRight aria-hidden className="size-3.5 shrink-0 text-muted-foreground group-open/card:rotate-90 motion-safe:transition-transform" />
         <TitleRow title={title} className="text-sm font-semibold"><CountMark count={count} />{head}</TitleRow>

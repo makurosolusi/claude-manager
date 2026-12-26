@@ -296,7 +296,7 @@ describe("the page", () => {
   });
 
   test("tabs: the providers in one fixed order with a short state; the one that needs a look opens first", () => {
-    const tabs = [...page(VIEW).matchAll(/role="tab" aria-selected="(true|false)"[^>]*>.*?font-medium[^>]*>([^<]+)</g)].map((m) => [m[2], m[1]]);
+    const tabs = [...page(VIEW).matchAll(/role="tab" aria-selected="(true|false)"[^>]*>.*?font-(?:medium|semibold)[^>]*>([^<]+)</g)].map((m) => [m[2], m[1]]);
     expect(tabs).toEqual([["OpenRouter", "true"], ["OpenAI", "false"], ["Custom", "false"]]);
     expect(firstTab(patched("openai", { status: "refused" }))).toBe("openai");
     expect(tabWords(VIEW.providers[1]!, 0, false)).toEqual({ tone: "neutral", text: "No key" });

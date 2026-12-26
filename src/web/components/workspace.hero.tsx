@@ -7,6 +7,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { closeMenu, FOCUS } from "@/components/workspace.header.tsx";
 import { Face, notChecked } from "@/components/workspace.team.tsx";
 import { TeamFace, TeamSwitcher } from "@/components/workspace.team.switcher.tsx";
+import { CHIP_FILL } from "@/lib/chip.style.ts";
 import { dismissedMark } from "@/lib/dismissed.ts";
 import { fmtInt, fmtModel, fmtUsd, plural } from "@/lib/format.ts";
 import type { AgentKey } from "@/lib/workspace.model.ts";
@@ -33,7 +34,7 @@ const SAY = words(
   },
 );
 
-const PILL = `inline-flex h-8 flex-none items-center gap-1.5 rounded-full border bg-background px-3 text-[13px] font-medium hover:bg-accent aria-expanded:bg-accent max-sm:h-11 ${FOCUS}`;
+const PILL = `inline-flex h-8 flex-none items-center gap-1.5 rounded-full px-3 text-[13px] font-medium max-sm:h-11 ${CHIP_FILL} ${FOCUS}`;
 /** The "How it works" strip was dismissed: "1". */
 const howDismissed = dismissedMark("browser", "cm-workspace-how-dismissed");
 

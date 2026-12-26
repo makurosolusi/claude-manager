@@ -172,15 +172,16 @@ export function useRequestsCard(on: boolean, journeys: readonly Journey[] | unde
   const keepQuiet = last.hold;
   const known = !!read.data && !read.restored;
   useEffect(() => { if (known) keepQuiet(quiet); }, [known, quiet, keepQuiet]);
-  const facts = { content: s.days.length > 0, still: read.restored ? last.data ?? quiet : quiet, loading: reading && !s.loaded && !read.fail, fail: read.fail, okAt: read.okAt };
+  const facts = { content: s.days.length > 0, still: read.restored ? last.data ?? quiet : quiet, loading: reading && !s.loaded && !read.fail, unread: reading && !known, fail: read.fail, okAt: read.okAt };
+  const retry = () => void read.reload();
   const open = new Set([...s.days.flatMap((d) => d.rows), ...s.openEarlier].filter((r) => r.state !== "done" && r.state !== "cancelled").map((r) => r.key)).size;
   return {
-    facts,
+    facts, retry,
     meta: open > 0 ? t.open(open) : "",
     tool: project ? search?.button : undefined,
     body: (
       <>
-        <StaleNote what={t.list} facts={facts} onRetry={() => void read.reload()} />
+        <StaleNote what={t.list} facts={facts} onRetry={retry} />
         <RequestsView {...props} journeys={journeys} scroll search={search} />
       </>
     ),

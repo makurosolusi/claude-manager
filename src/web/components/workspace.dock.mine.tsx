@@ -80,6 +80,7 @@ export function mineCard(work?: CardView, requests?: RequestsPart): CardView {
       content: parts.some((p) => p.facts.content),
       still: parts.every((p) => !p.facts.content || p.facts.still),
       loading: parts.some((p) => p.facts.loading),
+      unread: parts.some((p) => p.facts.unread),
       fail: failed?.facts.fail ?? null,
       okAt: failed ? failed.facts.okAt : read.length ? Math.min(...read) : null,
     },

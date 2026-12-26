@@ -170,6 +170,14 @@ describe("plugins", () => {
     expect(NO_PLUGINS).toContain("Browse marketplaces");
   });
 
+  test("a failed plugin list is a load error with an icon and Retry", () => {
+    const out = panel({ view: { ...pv({ cli: "failed",installed: [], available: [] }), message: "boom" }, onRetry: noop });
+    expect(out).toContain('role="alert"');
+    expect(out).toContain("lucide-triangle-alert");
+    expect(out).toContain("boom");
+    expect(out).toContain(">Retry</button>");
+  });
+
   test("a project row of another project is read-only with a hint under All projects", () => {
     const out = panel({ view: pv({ installed: [row("a@mkt", "1.0.0", { scope: "project", projectPath: "/work/other" })] }) });
     expect(out).toContain("open that project to change it");

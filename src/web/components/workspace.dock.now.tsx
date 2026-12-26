@@ -122,7 +122,8 @@ export function NowBody({ run: r, team, panel = false }: { run: RunData; team?: 
             : <li key={v.ended.taskId}><EndedShellRow info={v.ended} managerId={r.managerId!} readOnly={r.readOnly === true} onOpen={r.onOpenShell} /></li>))}
         </ul>
       )}
-      {rows.length === 0 && !managerRow(r) && <NothingNow>{r.unread || team?.workers === null ? notChecked() : t.nobodyNow}</NothingNow>}
+      {/* In the card the team's line below says "Not checked yet" itself. */}
+      {rows.length === 0 && !managerRow(r) && (panel || !team?.bots.length || team.workers !== null) && <NothingNow>{r.unread || team?.workers === null ? notChecked() : t.nobodyNow}</NothingNow>}
       {!panel && <Pager {...paged.pager} label={t.list} />}
       <ShowMore left={panel ? grown.left : 0} onMore={grown.more} />
     </>
@@ -154,7 +155,7 @@ export function nowCard(run: RunData, team: TeamProps | undefined, others: reado
   const busy = facts.content || waitsThere > 0;
   const free = freeMeta(team);
   return {
-    facts: { content: busy || !!free, still: !busy },
+    facts: { content: busy || !!free, still: !busy, unread: run.unread },
     count,
     warn: n.waiting > 0,
     meta: [busy || !free ? nowMeta(n, run.unread) : "", free].filter(Boolean).join(" · "),
