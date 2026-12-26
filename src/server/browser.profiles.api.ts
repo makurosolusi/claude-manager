@@ -26,7 +26,7 @@ export interface ProfileView extends ProfileInfo {
   lastBy: { by: string | null; agent: string } | null;
   /** The app's own profile (the Workspace video panel): never a leftover, and not moved by the trash route. */
   own: boolean;
-  /** The owner drove it, or we cannot know (older than history holds, or unreadable): it may hold a login. */
+  /** The owner drove it, or we cannot know (untracked and older than history holds, or unreadable): it may hold a login. */
   ownerUsed: boolean;
 }
 
@@ -73,7 +73,7 @@ export async function profilesResponse(): Promise<Response> {
   const used = await usageByProfile();
   const views = profiles.map((p): ProfileView => {
     const u = used?.get(p.name) ?? UNUSED;
-    const ownerUsed = !used || u.ownerUsed || !!p.ownerUsedAt || !historyReaches(p.createdAt);
+    const ownerUsed = u.ownerUsed || !!p.ownerUsedAt || (!p.ownerTracked && (!used || !historyReaches(p.createdAt)));
     return { ...view(p), ...u, ownerUsed, own: p.name === VIDEO_PROFILE };
   });
   return Response.json({ profiles: views });

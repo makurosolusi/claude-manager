@@ -43,7 +43,7 @@ export async function trashProfiles(names: readonly string[], { own = false, now
         continue;
       }
       mkdirSync(dir, { recursive: true }); // a profile noted but never used still has something to move and restore
-      if (meta) writeFileSync(join(dir, META_FILE), `${JSON.stringify({ note: meta.note, createdAt: meta.createdAt, lastLoginAt: meta.lastLoginAt, lastUsedAt: meta.lastUsedAt, ownerUsedAt: meta.ownerUsedAt })}\n`, { mode: 0o600 });
+      if (meta) writeFileSync(join(dir, META_FILE), `${JSON.stringify({ note: meta.note, createdAt: meta.createdAt, lastLoginAt: meta.lastLoginAt, lastUsedAt: meta.lastUsedAt, ownerUsedAt: meta.ownerUsedAt, ownerTracked: meta.ownerTracked })}\n`, { mode: 0o600 });
       entries.push({ name, root: "cm", rel: relative(appDir(), dir), abs: dir, bytes: sizes.get(name)! });
     }
     if (!entries.length) return { batch: "", moved: [], bytes: 0, skipped };

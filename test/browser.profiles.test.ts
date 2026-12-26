@@ -92,7 +92,7 @@ describe("metadata", () => {
     await noteProfile("work", { note: "shop account", lastLoginAt: "2026-01-01T00:00:00.000Z" });
     const p = listProfiles().find((x) => x.name === "work")!;
     expect(p).toMatchObject({ note: "shop account", lastLoginAt: "2026-01-01T00:00:00.000Z", lastUsedAt: null, heldBy: null });
-    expect(Object.keys(JSON.parse(readFileSync(profilesFile(), "utf8")).profiles.work).sort()).toEqual(["createdAt", "heldBy", "lastLoginAt", "lastUsedAt", "note", "ownerUsedAt"]);
+    expect(Object.keys(JSON.parse(readFileSync(profilesFile(), "utf8")).profiles.work).sort()).toEqual(["createdAt", "heldBy", "lastLoginAt", "lastUsedAt", "note", "ownerTracked", "ownerUsedAt"]);
     expect(readdirSync(join(home, "browser")).filter((f) => f.endsWith(".tmp"))).toEqual([]);
   });
 });

@@ -7,6 +7,7 @@ import { acquireProfile, listProfiles, markOwnerUsed, META_FILE, noteProfile, se
 import { measureStale, profileSizes, SIZE_MAX_AGE_MS, sizesSettled } from "../src/browser/browser.profiles.size.ts";
 import { PANEL_PROFILE, PROFILE_IN_USE, restoreProfiles, trashProfiles } from "../src/browser/browser.profiles.trash.ts";
 import { listHistory, recentPages } from "../src/browser/browser.history.ts";
+import { noteOwnerUse } from "../src/browser/browser.owner.ts";
 import { VIDEO_PROFILE } from "../src/browser/browser.types.ts";
 import { runProfiles } from "../src/commands/browser.command.profiles.ts";
 import { CLEANUP_IDS, isCleanupId, listEntries } from "../src/machine/cleanup.catalog.ts";
@@ -214,6 +215,41 @@ test("an old profiles.json works: young is unused, older than history holds is u
   expect(await ownerUsed("work")).toBe(false);
   oldStore("work", daysAgo(31));
   expect(await ownerUsed("work")).toBe(true);
+});
+
+/** A profile born under this version (no folder before its entry), made `days` old. */
+async function tracked(name: string, days: number) {
+  await (await acquireProfile(name, "s1")).release();
+  const store = JSON.parse(readFileSync(profilesFile(), "utf8"));
+  store.profiles[name].createdAt = daysAgo(days);
+  writeFileSync(profilesFile(), JSON.stringify(store));
+}
+
+test("a tracked profile is not the owner's by age alone, until he takes it over; the flag survives the trash", async () => {
+  await tracked("qa", 60);
+  expect(await ownerUsed("qa")).toBe(false);
+  const { batch } = await trashProfiles(["qa"]);
+  await restoreProfiles(batch);
+  expect(byName("qa")?.ownerTracked).toBe(true);
+  expect(await ownerUsed("qa")).toBe(false);
+  noteOwnerUse({ id: "b-aaaa-1", profile: "qa", clone: null });
+  expect(await ownerUsed("qa")).toBe(true);
+});
+
+test("a folder found without an entry is not tracked", async () => {
+  seed("work");
+  await noteProfile("work", { note: "n" });
+  expect(byName("work")?.ownerTracked).toBeUndefined();
+});
+
+test("a mark that fails once is written by the retry", async () => {
+  await tracked("qa", 1);
+  const store = readFileSync(profilesFile(), "utf8");
+  writeFileSync(profilesFile(), "{");
+  noteOwnerUse({ id: "b-aaaa-1", profile: "qa", clone: null }); // the first try fails before this returns
+  writeFileSync(profilesFile(), store);
+  await Bun.sleep(0);
+  expect(byName("qa")?.ownerUsedAt).toBeString();
 });
 
 test("a changed ledger is seen on the next call", async () => {

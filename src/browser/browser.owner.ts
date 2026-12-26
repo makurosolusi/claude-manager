@@ -54,7 +54,8 @@ export async function openAsOwner(o: OwnerOpen, caller: Caller, deps: BrowserDep
  */
 export function noteOwnerUse(rec: Pick<StoredSession, "id" | "profile" | "clone">): void {
   if (rec.clone) return;
-  markOwnerUsed(rec.profile).catch((err: Error) => console.warn(`browser: owner use of profile ${rec.profile} (session ${rec.id}) not recorded: ${err.message}`));
+  // One retry: a tracked profile with a lost mark would read as never used by him.
+  markOwnerUsed(rec.profile).catch(() => markOwnerUsed(rec.profile)).catch((err: Error) => console.warn(`browser: owner use of profile ${rec.profile} (session ${rec.id}) not recorded: ${err.message}`));
 }
 
 /** True when the session was started by the owner (files from before v2 have no startedBy: an agent's). */

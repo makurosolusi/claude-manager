@@ -12,6 +12,8 @@ export interface ProfileInfo {
   lastUsedAt: string | null;
   /** When the owner last opened or took over a browser on the profile itself; never cleared. */
   ownerUsedAt?: string | null;
+  /** Born after owner use started being recorded, so no ownerUsedAt means he never drove it. */
+  ownerTracked?: boolean;
   /** Owner id of the live session holding the profile exclusively, else null. */
   heldBy: string | null;
   /** Size on disk at the last background measurement; null when not measured yet. */
@@ -26,7 +28,7 @@ export interface AcquiredProfile {
   release(): Promise<void>;
 }
 
-interface StoredProfile { note: string; createdAt: string; lastLoginAt: string | null; lastUsedAt: string | null; heldBy: string | null; ownerUsedAt: string | null }
+interface StoredProfile { note: string; createdAt: string; lastLoginAt: string | null; lastUsedAt: string | null; heldBy: string | null; ownerUsedAt: string | null; ownerTracked?: boolean }
 interface StoredClone { profile: string; ownerId: string; at: number; reserved?: boolean }
 interface Store { profiles: Record<string, StoredProfile>; clones: Record<string, StoredClone> }
 
@@ -107,18 +109,18 @@ export function writeStore(s: Store): void {
 }
 
 const now = () => new Date().toISOString();
-/** A folder without an entry is as old as the folder, not as new as this call. */
-const born = (name: string): string => {
+/** A folder without an entry is as old as the folder; only a profile with no folder yet is born now, and tracked. */
+const fresh = (name: string): StoredProfile => {
   const dir = join(profilesDir(), name);
-  return existsSync(dir) ? statSync(dir).birthtime.toISOString() : now();
+  const found = existsSync(dir);
+  return { note: "", createdAt: found ? statSync(dir).birthtime.toISOString() : now(), lastLoginAt: null, lastUsedAt: null, heldBy: null, ownerUsedAt: null, ...(!found && { ownerTracked: true }) };
 };
-const fresh = (name: string): StoredProfile => ({ note: "", createdAt: born(name), lastLoginAt: null, lastUsedAt: null, heldBy: null, ownerUsedAt: null });
 /** Held by someone else who is live; the acquirer's own id means the earlier session with that id is gone, so free. */
 const isHeld = (p: StoredProfile | undefined, me?: string): boolean => !!p?.heldBy && p.heldBy !== me && holderLive(p.heldBy);
 const liveClonesOf = (s: Store, name: string) => Object.values(s.clones).filter((c) => c.profile === name && (c.reserved || holderLive(c.ownerId)));
 /** A live session holds the profile or one of its copies. */
 export const inUse = (s: Store, name: string): boolean => isHeld(s.profiles[name]) || liveClonesOf(s, name).length > 0;
-const info = (name: string, p: StoredProfile, sizes = profileSizes()): ProfileInfo => ({ name, note: p.note, createdAt: p.createdAt, lastLoginAt: p.lastLoginAt, lastUsedAt: p.lastUsedAt, heldBy: p.heldBy, ownerUsedAt: p.ownerUsedAt ?? null, bytes: sizes.get(name) ?? null });
+const info = (name: string, p: StoredProfile, sizes = profileSizes()): ProfileInfo => ({ name, note: p.note, createdAt: p.createdAt, lastLoginAt: p.lastLoginAt, lastUsedAt: p.lastUsedAt, heldBy: p.heldBy, ownerUsedAt: p.ownerUsedAt ?? null, ownerTracked: p.ownerTracked, bytes: sizes.get(name) ?? null });
 
 /** A trashed profile carries its metadata in this file (Chrome ignores it), so a restore from anywhere brings it back. */
 export const META_FILE = ".cm-profile.json";
@@ -130,7 +132,7 @@ function travelled(name: string): StoredProfile | null {
   try {
     const m = JSON.parse(readFileSync(file, "utf8")) as Partial<StoredProfile>;
     const at = (v: unknown) => (typeof v === "string" ? v : null);
-    return { note: typeof m.note === "string" ? m.note : "", createdAt: at(m.createdAt) ?? born(name), lastLoginAt: at(m.lastLoginAt), lastUsedAt: at(m.lastUsedAt), heldBy: null, ownerUsedAt: at(m.ownerUsedAt) };
+    return { note: typeof m.note === "string" ? m.note : "", createdAt: at(m.createdAt) ?? fresh(name).createdAt, lastLoginAt: at(m.lastLoginAt), lastUsedAt: at(m.lastUsedAt), heldBy: null, ownerUsedAt: at(m.ownerUsedAt), ...(m.ownerTracked === true && { ownerTracked: true }) };
   } catch (e) {
     if ((e as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`browser: ${file} is not readable, its note and times are lost: ${(e as Error).message}`);
     return null;
