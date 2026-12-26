@@ -136,7 +136,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
           <Button type="button" size="xs" variant="outline" className="max-sm:h-11" onClick={() => void read.reload()}>{t.retry}</Button>
         </div>
       )}
-      {!timeline && (s.days.length > 0 || !s.failed) && <RequestsList project={listKey} hidePaths={hidePaths} readOnly={readOnly || read.restored} askFor={askFor} onClear={() => { setQ(""); search.current?.focus(); }} />}
+      {!timeline && (s.days.length > 0 || !s.failed) && <RequestsList project={listKey} hidePaths={hidePaths} readOnly={readOnly} askFor={askFor} onClear={() => { setQ(""); search.current?.focus(); }} />}
     </section>
   );
 }

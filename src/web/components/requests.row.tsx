@@ -35,6 +35,8 @@ export interface RowContext {
   open: (opened: Opened) => void;
   /** The board's requests, for the time still left; absent where the board is not read. */
   journeys?: readonly Journey[];
+  /** The rows are from before a reload: their buttons stay where they are and wait for the read. */
+  stale?: boolean;
 }
 
 /** The keys of the rows that have a window: a message not filed yet has none. */
@@ -108,6 +110,7 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
         // A row with nothing to press keeps the same room, so the time columns line up.
         actions={ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} /> : <span />)}
         lone={filed && !!ctx.tell && !onAsk && !start && (main === null || main === "answer")}
+        stale={ctx.stale}
       />
     </li>
   );

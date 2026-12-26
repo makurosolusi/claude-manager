@@ -74,7 +74,12 @@ const isWaiting = (n: Node): boolean => {
   return (/animate-pulse/.test(classes) && /\bbg-muted\b/.test(classes)) || (!n.childNodes.length && WAITING.test(n.textContent)) || n.childNodes.some(isWaiting);
 };
 
-const labels = (n: Node): string[] => [n.getAttribute?.("aria-label") ?? "", ...n.childNodes.flatMap(labels)].filter(Boolean);
+/** The labelled parts of the page; `off`: it, or a part around it, is disabled. */
+const labels = (n: Node, off = false): { label: string; off: boolean }[] => {
+  const dead = off || (n.getAttribute?.("disabled") ?? null) !== null || (n as Node & { disabled?: boolean }).disabled === true;
+  const label = n.getAttribute?.("aria-label");
+  return [...(label ? [{ label, off: dead }] : []), ...n.childNodes.flatMap((c) => labels(c, dead))];
+};
 
 const AGAIN: Record<Again, () => void> = {
   return: () => { server.mode = "holds"; },
@@ -149,21 +154,26 @@ for (const { name, page, says } of PAGES) {
   }, 15_000);
 }
 
-test("requests: no action on a row from before a reload until it is read again", async () => {
+test("requests: the buttons of a row from before a reload stay in place, disabled, until it is read again", async () => {
   const more = REQUEST_WORDS().moreFor(request.title);
   resetStore();
   resetRequests();
   readTab({ viewer: "a", privacy: false });
   server.mode = "answers";
   const before = await look(<RequestsPage />);
-  expect(before.settled.labels).toContain(more);
+  expect(before.settled.labels).toContainEqual({ label: more, off: false });
   await before.leave();
 
   AGAIN.reload();
   const again = await look(<RequestsPage />);
   expect(again.settled.text).toContain(request.title);
-  expect(again.settled.labels).not.toContain(more);
+  for (const shot of [again.first, again.settled]) expect(shot.labels).toContainEqual({ label: more, off: true });
   await again.leave();
+
+  server.mode = "answers";
+  const read = await look(<RequestsPage />);
+  expect(read.settled.labels).toContainEqual({ label: more, off: false });
+  await read.leave();
 });
 
 test("every path these pages read has a decision in view.tab.allow.ts", () => {
