@@ -10,9 +10,6 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     loginWindow: "Login window", loggingIn: "Logging in", yours: "Yours", needsYou: "Needs you", paused: "Paused", working: "Working",
-    live: (n: number) => (n ? `${n} live` : "none live"),
-    waits: (n: number) => `${n} ${n === 1 ? "needs" : "need"} you`,
-    profiles: (n: number) => (n ? `${n} ${n === 1 ? "profile" : "profiles"}` : "no profiles"),
     you: "You", yourBrowser: "Your browser", whose: (name: string) => `${name}'s browser`,
     startedByYou: "Started by you", startedBy: (name: string) => `Started by ${name}`, attached: (name: string) => `${name} attached`,
     copyOf: (profile: string) => `${profile} (copy)`,
@@ -22,9 +19,6 @@ const SAY = words(
   },
   {
     loginWindow: "Jendela login", loggingIn: "Sedang login", yours: "Milik Anda", needsYou: "Menunggu Anda", paused: "Dijeda", working: "Bekerja",
-    live: (n) => (n ? `${n} terbuka` : "tidak ada yang terbuka"),
-    waits: (n) => `${n} menunggu Anda`,
-    profiles: (n) => (n ? `${n} profil` : "belum ada profil"),
     you: "Anda", yourBrowser: "Browser Anda", whose: (name) => `Browser ${name}`,
     startedByYou: "Dimulai oleh Anda", startedBy: (name) => `Dimulai oleh ${name}`, attached: (name) => `dipakai ${name}`,
     copyOf: (profile) => `${profile} (salinan)`,
@@ -135,13 +129,6 @@ export function statusOf(s: Pick<BrowserSession, "headed" | "control" | "attenti
   if (s.control === "owner") return { key: "paused", label: t.paused, tone: "neutral" };
   const status: RowStatus = now === undefined ? { key: "working", label: t.working, tone: "success" } : activityStatus(s, now);
   return status.key === "working" ? { ...status, act: "web" } : status;
-}
-
-/** The page's summary line: "2 live · 1 needs you · 3 profiles" ("none live" and "no profiles" when empty; the needs-you part only when one does). */
-export function browserSummary(sessions: readonly Parameters<typeof statusOf>[0][], profiles: number): string {
-  const needs = sessions.filter((s) => statusOf(s).key === "needs_you").length;
-  const t = SAY();
-  return [t.live(sessions.length), needs > 0 && t.waits(needs), t.profiles(profiles)].filter(Boolean).join(" · ");
 }
 
 /** How the stage drives a session: `login` (the owner logs in, then Done), `own` (the owner started it and no agent is attached: Close only), `shared` (Take over / Hand back). */

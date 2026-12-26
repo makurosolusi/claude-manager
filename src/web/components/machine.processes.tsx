@@ -14,6 +14,7 @@ import { callNameOf } from "@/lib/manager.callname.ts";
 import { privacyHidden }from "@/lib/privacy.ts";
 import { fmtDuration, fmtFixed } from "@/lib/format.ts";
 import { UI_ICON } from "@/lib/icon.map.ts";
+import { offered } from "@/lib/machine.judge.ts";
 import { fmtMb, groupProcs, stopAllLabel } from "@/lib/machine.ts";
 import { MACHINE_SAY } from "@/lib/machine.words.ts";
 import { baseName } from "@/lib/palette.sources.ts";
@@ -158,6 +159,7 @@ export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy
   if (hidden) return <Frame title={t.processes}><p className="text-sm text-muted-foreground">{privacyHidden()}</p></Frame>;
   if (!supported) return <Frame title={t.processes}><EmptyState size="compact" icon={MonitorX} title={t.winTitle} line={t.winLine} /></Frame>;
   const g = groupProcs(procs);
+  const all = offered(g.leftovers);
   const Lock = UI_ICON.lock;
   return (
     <Frame title={t.processes} count={procs.length}>
@@ -178,7 +180,7 @@ export function ProcessesPanel({ procs, hidden, supported = true, readOnly, busy
             onStop={readOnly ? undefined : onStopProcess} stopLabel={t.stopProcess} />
           <Group
             title={t.leftovers} rows={g.leftovers} busy={busy} sort={sort} onStop={readOnly ? undefined : onStop}
-            action={!readOnly && g.leftovers.length > 0 ? <Button size="xs" variant="outline" disabled={busy} onClick={() => onStopAll(g.leftovers)} className={TAP}>{stopAllLabel(g.leftovers)}</Button> : undefined}
+            action={!readOnly && all.length > 0 ? <Button size="xs" variant="outline" disabled={busy} onClick={() => onStopAll(all)} className={TAP}>{stopAllLabel(all)}</Button> : undefined}
           />
           <Group title={t.zombies} hint={t.zombiesHint} rows={g.zombies} busy={busy} sort={sort} />
         </table>

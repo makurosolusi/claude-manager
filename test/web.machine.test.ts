@@ -112,6 +112,16 @@ describe("machine processes", () => {
     expect(out).toContain("Zombies");
   });
 
+  test("Stop all leaves out a leftover dashboard, which may be open elsewhere; its own Stop stays", () => {
+    const dash = proc({ pid: 9, cls: "dashboard-leftover", label: "claude-manager dashboard", rssMb: 500 });
+    const both = panel([proc(), dash]);
+    expect(both).toContain("Stop all leftovers (1 · 40 MB)");
+    expect(count(both, ">Stop<")).toBe(2);
+    const only = panel([dash]);
+    expect(only).not.toContain("Stop all");
+    expect(count(only, ">Stop<")).toBe(1);
+  });
+
   test("read-only mode hides every Stop button; the sort headers stay", () => {
     const out = panel(mixed, true);
     expect(out).not.toContain(">Stop");

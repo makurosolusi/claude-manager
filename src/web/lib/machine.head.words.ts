@@ -35,7 +35,7 @@ export const HEAD_SAY = words(
     tidied: (when, size) => `Dirapikan otomatis ${when}: ${size} file sisa dipindah ke Trash`,
     today: (time) => `hari ini ${time}`, yesterday: (time) => `kemarin ${time}`,
     worth: "Layak dikerjakan", moreFor: (name) => `Lainnya untuk ${name}`, notNow: "Nanti saja", seeThem: "Lihat", showIt: "Tampilkan",
-    whatGoes: "Apa saja yang dibuang", hideWhat: "Sembunyikan daftarnya", working: "Memproses…",
+    whatGoes: "Apa saja yang dibuang", hideWhat: "Tutup list", working: "Memproses…",
     moved: (size) => `${size} dipindah ke Trash.`,
     freeLater: (days) => `Ruang disk kembali ${days} hari lagi, atau sekarang lewat Kosongkan Trash.`,
     leftOut: (names) => `Dilewati: ${names}.`, nothingTidied: "Tidak ada yang dirapikan.", undo: "Batalkan",

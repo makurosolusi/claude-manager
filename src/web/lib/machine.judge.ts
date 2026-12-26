@@ -137,8 +137,8 @@ export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
 
 type Found = Omit<Advice, "tone" | "gainText"> & { gainText?: string; remedies: Gauge["id"][] };
 
-/** A dashboard without a parent may be the one open in another window or home: it is only stopped by hand, from All processes. */
-const offered = (leftovers: readonly ProcRow[]) => leftovers.filter((p) => p.cls !== "dashboard-leftover");
+/** A dashboard without a parent may be the one open in another window or home: it is only stopped by its own Stop in All processes. */
+export const offered = (leftovers: readonly ProcRow[]) => leftovers.filter((p) => p.cls !== "dashboard-leftover");
 
 function leftoverAdvice(procs: ProcRow[] | null): Found[] {
   const rows = offered(groupProcs(procs ?? []).leftovers);
