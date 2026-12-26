@@ -1,0 +1,51 @@
+import { plural } from "./format.ts";
+import { words } from "../../lang/lang.ts";
+
+/** The words of the Disk section and the picture strip of the Machine page. */
+export const DISK_SAY = words(
+  {
+    disk: "Disk", checked: (when: string) => `Checked ${when}`, checking: "Checking now…", check: "Check again", checkNow: "Check now", loading: "Loading the disk…",
+    failed: (why: string) => `Could not check the disk: ${why}. The numbers below are from the last check.`, failedFirst: (why: string) => `Could not check the disk: ${why}.`,
+    retry: "Try again", partial: "Some folders were too big to read fully, so a few sizes may be low.", nothing: "Nothing measured yet.",
+    mainDisk: "Main disk", freeOf: (free: string, total: string) => `${free} free of ${total}`, barLabel: (volume: string) => `What fills ${volume}`,
+    small: (n: number, size: string) => `${plural(n, "small part")} · ${size}`, more: (name: string) => `More for ${name}`,
+    cleanUp: (size: string) => `Clean up… ${size}`, copyPath: "Copy path", jump: "See the pictures", files: (n: string) => `${n} files`, partialPart: "Size may be low",
+    projects: "By project", sessions: (n: number) => plural(n, "session"), allProjects: (n: number) => `Show all ${n} projects`,
+    trash: "Trash", gone: (days: number) => (days <= 0 ? "gone today" : `gone in ${plural(days, "day")}`), restore: "Restore", empty: "Empty Trash", emptyBatch: "Empty this batch",
+    showBatches: (n: number) => `Show ${n} batches`, hideBatches: "Hide batches", batch: (name: string, size: string) => `${name} · ${size}`, attention: "Needs a look",
+    trashMore: "More for the Trash",
+    // pictures
+    pictures: "Biggest pictures", picturesMore: "More for pictures", noPictures: "No pictures yet. Pictures you and Claude share in chats show here.",
+    loadingPictures: "Loading pictures…", listFailed: (why: string) => `Could not read the pictures: ${why}.`, showMore: "Show more",
+    open: "Open in chat", openName: (chat: string, size: string) => `Open in chat: ${chat}, ${size}`, unshown: "No chat shows it",
+    unshownName: (size: string) => `No chat shows this picture, ${size}`, gonePicture: "Picture can't be shown", image: "Picture",
+    older: "Delete older than…", emptyDeleted: "Empty deleted pictures", byProject: "By project",
+    live: (n: number, size: string) => `${plural(n, "picture")} in chats, ${size} on disk`,
+    deleted: (n: number, size: string, days: number) => `${n} deleted (${size}), kept ${days} days`,
+    held: (n: number, size: string) => `${n} held by deleted chats (${size})`,
+    loose: (n: number, size: string, days: number) => `${n} no chat shows (${size}), removed after ${days} days`,
+    oneByOne: "To delete one picture, open its chat and use Files.",
+  },
+  {
+    disk: "Disk", checked: (when) => `Diperiksa ${when}`, checking: "Sedang memeriksa…", check: "Periksa lagi", checkNow: "Periksa sekarang", loading: "Memuat disk…",
+    failed: (why) => `Disk tidak bisa diperiksa: ${why}. Angka di bawah berasal dari pemeriksaan terakhir.`, failedFirst: (why) => `Disk tidak bisa diperiksa: ${why}.`,
+    retry: "Coba lagi", partial: "Sebagian folder terlalu besar untuk dibaca penuh, jadi beberapa ukuran bisa lebih kecil dari aslinya.", nothing: "Belum ada yang diukur.",
+    mainDisk: "Disk utama", freeOf: (free, total) => `${free} kosong dari ${total}`, barLabel: (volume) => `Isi ${volume}`,
+    small: (n, size) => `${n} bagian kecil · ${size}`, more: (name) => `Lainnya untuk ${name}`,
+    cleanUp: (size) => `Bersihkan… ${size}`, copyPath: "Salin path", jump: "Lihat gambarnya", files: (n) => `${n} file`, partialPart: "Ukuran bisa lebih kecil",
+    projects: "Per proyek", sessions: (n) => `${n} session`, allProjects: (n) => `Tampilkan semua ${n} proyek`,
+    trash: "Trash", gone: (days) => (days <= 0 ? "hilang hari ini" : `hilang ${days} hari lagi`), restore: "Pulihkan", empty: "Kosongkan Trash", emptyBatch: "Kosongkan kelompok ini",
+    showBatches: (n) => `Tampilkan ${n} kelompok`, hideBatches: "Sembunyikan kelompok", batch: (name, size) => `${name} · ${size}`, attention: "Perlu Anda periksa",
+    trashMore: "Lainnya untuk Trash",
+    pictures: "Gambar terbesar", picturesMore: "Lainnya untuk gambar", noPictures: "Belum ada gambar. Gambar yang Anda dan Claude bagikan di chat muncul di sini.",
+    loadingPictures: "Memuat gambar…", listFailed: (why) => `Gambar tidak bisa dibaca: ${why}.`, showMore: "Tampilkan lagi",
+    open: "Buka di chat", openName: (chat, size) => `Buka di chat: ${chat}, ${size}`, unshown: "Tidak tampil di chat mana pun",
+    unshownName: (size) => `Gambar ini tidak tampil di chat mana pun, ${size}`, gonePicture: "Gambar tidak bisa ditampilkan", image: "Gambar",
+    older: "Hapus yang lebih lama dari…", emptyDeleted: "Kosongkan gambar yang dihapus", byProject: "Per proyek",
+    live: (n, size) => `${n} gambar di chat, ${size} di disk`,
+    deleted: (n, size, days) => `${n} dihapus (${size}), disimpan ${days} hari`,
+    held: (n, size) => `${n} masih disimpan chat yang dihapus (${size})`,
+    loose: (n, size, days) => `${n} tidak tampil di chat mana pun (${size}), dihapus setelah ${days} hari`,
+    oneByOne: "Untuk menghapus satu gambar, buka chat-nya lalu pakai Files.",
+  },
+);

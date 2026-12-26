@@ -33,17 +33,22 @@ export function usePaged<T>(load: (cursor: string | null) => Promise<Page<T>>, t
   // `load` is rebuilt every render; the list reads again only when `tick` moves.
   const loader = useRef(load);
   loader.current = load;
+  const [retries, setRetries] = useState(0);
   useEffect(() => {
     let live = true;
     loader.current(null).then((p) => live && setS({ items: p.items, next: p.next, error: null, loading: false }), (e: unknown) => live && setS((x) => ({ ...x, error: machineError(e), loading: false })));
     return () => { live = false; };
-  }, [tick]);
+  }, [tick, retries]);
+  const reload = () => {
+    setS((x) => ({ ...x, error: null, loading: true }));
+    setRetries((n) => n + 1);
+  };
   const more = () => {
     if (s.next === null) return;
     setS((x) => ({ ...x, loading: true }));
     load(s.next).then((p) => setS((x) => ({ items: [...x.items, ...p.items], next: p.next, error: null, loading: false })), (e: unknown) => setS((x) => ({ ...x, error: machineError(e), loading: false })));
   };
-  return { ...s, more };
+  return { ...s, more, reload };
 }
 
 function Paged<T>({ list, empty, children }: { list: ReturnType<typeof usePaged<T>>; empty: string; children: (items: T[]) => ReactNode }) {
