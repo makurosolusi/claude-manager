@@ -202,12 +202,15 @@ describe("the chat page while it catches up", () => {
     chat("visible");
     await settle();
     expect(text()).toContain("turn 3");
-    expect(text()).toContain("Could not read what is new:");
+    expect(text()).toContain("Could not read what is new. What you see may be out of date.");
+    // The technical reason is only the tooltip.
+    expect(text()).not.toContain("/api/managers");
+    expect(markupOf(box)).toContain('title="');
     server.down = false;
     flushSync(() => press(box, "Try again"));
     await settle();
     expect(text()).toContain("turn 3");
-    expect(text()).not.toContain("Could not read what is new:");
+    expect(text()).not.toContain("Could not read what is new.");
   });
 
   test("keeps Stop for a second, then drops it and says Catching up until the chat is read", async () => {
