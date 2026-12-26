@@ -2,9 +2,9 @@ import { words } from "../../lang/lang.ts";
 import { botName } from "./bot.persona.ts";
 
 /** Readable name of a role: Claude Code's own helpers in plain words, everything else by its persona (or the raw name). */
-export function roleName(role: string): string {
+export function roleName(role: string, from: Parameters<typeof botName>[1] = "preset"): string {
   const builtins: Readonly<Record<string, string>> = SAY().builtins;
-  return Object.hasOwn(builtins, role) ? builtins[role]! : botName(role, "preset");
+  return Object.hasOwn(builtins, role) ? builtins[role]! : botName(role, from);
 }
 
 /** Texts of the Roles page and its table. */

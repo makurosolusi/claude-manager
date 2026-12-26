@@ -3,7 +3,6 @@ import { ACT_TONE, actWords, type Act } from "@/lib/act.ts";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { SECOND_TICK_MS, useNow } from "@/lib/now.ts";
-import { andList } from "@/lib/workspace.persona.ts";
 import { fmtSpan } from "@/lib/workspace.turn.ts";
 
 /** The time shows once an activity has lasted this long. */
@@ -53,22 +52,21 @@ export function ActFace({ act, size, className, children }: { act?: Act; size: n
 }
 
 /** Only this ticks each second, not the conversation around it. */
-function Since({ at }: { at: number }) {
+export function Since({ at }: { at: number }) {
   const ms = useNow(SECOND_TICK_MS) - at;
   return ms >= SHOW_TIME_MS ? <span aria-hidden className="shrink-0 text-muted-foreground tabular-nums">{fmtSpan(ms)}</span> : null;
 }
 
 /** What is being done right now, on one line: the detail is cut, never the time. Without `since` it counts from when the page first saw it. */
-export function NowLine({ act, detail, since, count, names }: { act: Act; detail?: string; since?: number; count?: number; names?: readonly string[] }) {
+export function NowLine({ act, detail, since, count }: { act: Act; detail?: string; since?: number; count?: number }) {
   const key = `${act} ${detail ?? ""}`;
   const seen = useRef({ key, at: Date.now() });
   if (seen.current.key !== key) seen.current = { key, at: Date.now() };
-  const more = detail ?? (names?.length ? andList([...names]) : "");
   return (
     <p className="flex min-w-0 items-center gap-2 text-sm">
       <span className={cn("flex size-6 shrink-0 items-center justify-center rounded-[7px]", TONE_CLASSES[ACT_TONE[act]].badge)}><ActMark act={act} size={15} /></span>
       <span className="shrink-0 font-semibold">{actWords(act, count)}</span>
-      {more && <span className="min-w-0 truncate text-muted-foreground">{more}</span>}
+      {detail && <span className="min-w-0 truncate text-muted-foreground">{detail}</span>}
       <Since at={since ?? seen.current.at} />
     </p>
   );

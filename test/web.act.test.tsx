@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import type { Approval } from "../src/host/approvals.ts";
 import type { WorkerView } from "../src/host/workers.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import { NowRow } from "../src/web/components/act.helpers.tsx";
 import { ActFace, ActMark, NowLine } from "../src/web/components/act.mark.tsx";
 import { ToolRow } from "../src/web/components/manager.chat.tool.tsx";
 import { actOfBotState, actOfMark, actOfMood, actOfPresence, actOfTool, actWords, nowOf, type TurnFacts } from "../src/web/lib/act.ts";
@@ -31,7 +32,7 @@ describe("which act", () => {
     expect([actOfPresence("working"), actOfPresence("waiting"), actOfPresence("idle"), actOfPresence("offline")]).toEqual(["think", "you", "asleep", "asleep"]);
   });
   test("in both languages", () => {
-    expect([actWords("think"), actWords("helpers", 1), actWords("helpers", 2), actWords("you")]).toEqual(["Thinking", "Waiting for 1 helper", "Waiting for 2 helpers", "Waiting for you"]);
+    expect([actWords("think"), actWords("helpers", 1), actWords("helpers", 2), actWords("you")]).toEqual(["Thinking", "Waiting on 1 helper", "Waiting on 2 helpers", "Waiting for you"]);
     setCurrentLang("id");
     expect([actWords("think"), actWords("helpers", 2), actWords("you")]).toEqual(["Berpikir", "Menunggu 2 helper", "Menunggu Anda"]);
   });
@@ -43,7 +44,7 @@ describe("the now line", () => {
     expect(nowOf(all)).toMatchObject({ act: "you", detail: "permission: running a command" });
     expect(nowOf({ ...all, approvals: [{ ...approval, status: "allowed" } as Approval] })).toEqual({ act: "run", since: 1000 });
     expect(nowOf({ ...all, approvals: [], calls: [call("ExitPlanMode")] })).toEqual({ act: "you", detail: "your OK on its plan", since: 1000 });
-    expect(nowOf({ ...all, approvals: [], calls: [call("Agent", { subagent_type: "coder" })] })).toMatchObject({ act: "helpers", count: 1, names: ["Cody"] });
+    expect(nowOf({ ...all, approvals: [], calls: [call("Agent", { subagent_type: "coder" })] })).toMatchObject({ act: "helpers", count: 1, helpers: [{ name: "Cody", task: "X" }] });
     expect(nowOf({ ...all, approvals: [], calls: [], workers: [] })).toEqual({ act: "think" });
     expect(nowOf({ ...all, approvals: [], calls: [call("Read", {}, "done")], workers: null })).toEqual({ act: "think", detail: "preparing the next step" });
   });
@@ -56,7 +57,50 @@ describe("the now line", () => {
     expect(h).toContain("Run the tests");
     expect(h).toContain(">12s<");
     expect(renderToStaticMarkup(<NowLine act="think" />)).not.toMatch(/\ds</);
-    expect(renderToStaticMarkup(<NowLine act="helpers" count={2} names={["Cody", "Tess"]} />)).toContain("Cody and Tess");
+    expect(renderToStaticMarkup(<NowRow act="helpers" since={1000} />)).toContain("Waiting for helpers");
+  });
+});
+
+describe("the helpers waited for", () => {
+  const worker = (taskId: string, type: string, seconds: number, description: string, lastTool = "Edit") =>
+    ({ taskId, type, description, lastTool, status: "running", startedAt: new Date(Date.now() - seconds * 1000).toISOString() }) as WorkerView;
+  const of = (workers: WorkerView[], more: Partial<TurnFacts> = {}) => nowOf({ writing: false, calls: [], workers, ...more })!;
+  const two = [worker("w2", "general-purpose", 45, "Search /Users/someone/app/src/list.tsx", "Grep"), worker("w1", "coder", 359, "T-12 fix the save button")];
+
+  test("the longest running first, with plain names, titles and steps", () => {
+    expect(of(two).helpers).toMatchObject([
+      { taskId: "w1", name: "Cody", task: "Fix the save button", step: "Editing files" },
+      { taskId: "w2", name: "General helper", task: "Search …/list.tsx", step: "Searching the project" },
+    ]);
+    const live = [{ parentToolUseId: "tu", lastTool: "Bash" }];
+    expect(of([{ ...two[1]!, toolUseId: "tu" }], { groups: live }).helpers![0]!.step).toBe("Running commands");
+  });
+  test("one helper is one line", () => {
+    const h = renderToStaticMarkup(<NowRow {...of([two[1]!])} />);
+    expect(h).toContain("Waiting on Cody");
+    expect(h).toContain("Fix the save button");
+    expect(h).toContain("Editing files");
+    expect(h).toContain(">5m 59s<");
+    expect(h).not.toContain("<button");
+    expect(h).not.toContain("<ul");
+  });
+  test("several get a heading and a row each, a button where the live view opens; times are not announced", () => {
+    const h = renderToStaticMarkup(<NowRow {...of(two)} onOpenWorker={() => {}} />);
+    expect(h).toContain(">Waiting on 2 helpers<");
+    expect(h).toContain('aria-label="Cody, Fix the save button, Editing files. Open its live view"');
+    expect(h).not.toContain("general-purpose\"");
+    expect(h).not.toContain("T-12");
+    expect(h).not.toMatch(/aria-label="[^"]*\d+s/);
+    expect(h).toContain('<span aria-hidden="true" class="shrink-0 text-muted-foreground tabular-nums">45s</span>');
+  });
+  test("more than four fold into '+2 more', in Indonesian too", () => {
+    setCurrentLang("id");
+    const many = [1, 2, 3, 4, 5, 6].map((n) => worker(`w${n}`, "coder", 100 - n, ""));
+    const h = renderToStaticMarkup(<NowRow {...of(many)} />);
+    expect(h).toContain("Menunggu 6 helper");
+    expect(h.match(/<li /g)).toHaveLength(4);
+    expect(h).toContain("+2 lagi");
+    expect(h).toContain('aria-label="Cody, Mengubah file"');
   });
 });
 

@@ -16,6 +16,7 @@ const SRC = join(import.meta.dir, "..", "src");
  * (docs/plans/indonesian-interface.md), and the two names the dashboard gives it ("Save", "Leave the editor") sit in those menus.
  */
 const DONE: readonly string[] = [
+  "components/act.helpers.tsx",
   "components/act.mark.tsx",
   "components/activity.all.tsx",
   "components/activity.chips.tsx",
