@@ -22,7 +22,7 @@ export function AdviceRow({ name, gain, why, tone, Icon, main, more, moreLabel, 
   return (
     // On a phone the reason and the gain wrap instead of being cut.
     <li className="min-w-0 py-1 max-sm:[&_.line-clamp-2]:line-clamp-none max-sm:[&_.truncate]:whitespace-normal">
-      <SmartRow name={name} sub={gain} sentence={{ text: why, tone, Icon }} actions={<CardActions main={main} more={more} moreLabel={moreLabel} />} />
+      <SmartRow name={name} sub={gain} sentence={{ text: why, tone, Icon, quiet: true }} actions={<CardActions main={main} more={more} moreLabel={moreLabel} />} />
       {children}
     </li>
   );

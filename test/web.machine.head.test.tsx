@@ -92,6 +92,13 @@ describe("head", () => {
     expect(out).not.toContain('role="slider"');
   });
 
+  test("a processor load past 100% is shown as 100%", () => {
+    const points = Array.from({ length: 13 }, (_, i) => ({ at: NOW - (12 - i) * 300_000, memUsedPct: 50, loadPct: i === 6 ? 118 : 40, diskFreeBytes: null }));
+    const out = head({ history: { ...history, points } });
+    expect(out).toContain("100%");
+    expect(out).not.toContain("118%");
+  });
+
   test("other platforms have no processor gauge", () => {
     expect(head({ facts: { ...facts, sys: { ...sys, platform: "other" } } })).not.toContain('data-gauge="cpu"');
   });

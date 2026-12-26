@@ -44,6 +44,8 @@ const OWNER_AGENT = "owner";
 const MAX_PLACES = 5;
 const LOCAL_HOST_RE = /^(localhost|0\.0\.0\.0|\[::1\]|127(\.\d+){3})$/;
 
+/** A place as the recent rows and chips name it: without the "www." every site may carry. */
+const siteName = (target: string): string => placeLabel(target).replace(/^www\./, "");
 const listOf = <T>(read: Read<T[]>): T[] => (Array.isArray(read) ? read : []);
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 /** Epoch ms of an ISO date; null when missing or broken. */
@@ -189,7 +191,7 @@ export function startPlaces(recentUrls: readonly string[], places: readonly { ta
   for (const raw of [...recentUrls, ...often]) {
     const url = raw ? recentForm(raw) : null;
     if (!url || found.has(placeKey(url))) continue;
-    found.set(placeKey(url), { url, label: placeLabel(url) });
+    found.set(placeKey(url), { url, label: siteName(url) });
   }
   return [...found.values()].slice(0, MAX_PLACES);
 }
@@ -205,7 +207,7 @@ export function profileChoices(profiles: readonly ProfileView[], sessions: reado
 export function recentCards(recent: readonly RecentPage[], managers: readonly ManagerFields[], now: number): RecentCard[] {
   return recent.map((r) => ({
     session: r.session, profile: r.profile, thumb: r.thumb,
-    name: placeLabel(r.target), who: capital(whoDrove(r.by, r.agent, managers)), when: agoOf(r.at, now) ?? "",
+    name: siteName(r.target), who: capital(whoDrove(r.by, r.agent, managers)), when: agoOf(r.at, now) ?? "",
     outcome: r.outcome, outcomeText: outcomeLabel(r.outcome),
     url: urlOfTarget(r.target),
     history: `#/browser?tab=history&open=${encodeURIComponent(r.session)}`,

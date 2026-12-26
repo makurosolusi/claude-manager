@@ -44,12 +44,13 @@ function lineProps(id: Gauge["id"], line: Line, diskTotal: number) {
       text: (when: string, free: number) => t.at(when, t.free(fmtBytes(free))),
     };
   }
-  const top = Math.max(100, line.fullest.value);
+  // Processor load can pass 100% (work waiting for a core); a lay reader reads that as a mistake.
+  const share = (pct: number) => Math.min(100, Math.round(pct));
   const say = id === "memory" ? t.fullest : t.busiest;
   return {
-    level: (pct: number) => pct / top,
-    summary: say(clockText(line.fullest.at), `${Math.round(line.fullest.value)}%`),
-    text: (when: string, pct: number) => t.at(when, `${Math.round(pct)}%`),
+    level: (pct: number) => Math.min(100, pct) / 100,
+    summary: say(clockText(line.fullest.at), `${share(line.fullest.value)}%`),
+    text: (when: string, pct: number) => t.at(when, `${share(pct)}%`),
   };
 }
 

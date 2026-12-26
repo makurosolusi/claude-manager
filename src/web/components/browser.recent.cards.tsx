@@ -90,7 +90,7 @@ export function RecentCards({ cards, readOnly, busy, onOpen, onRetry }: RecentCa
             <ul className="grid grid-cols-1 gap-3 @sm:grid-cols-2 @3xl:grid-cols-4">
               {cards.slice(0, all ? MAX_CARDS : FIRST_CARDS).map((c) => <Place key={c.session} card={c} readOnly={readOnly} busy={busy} onOpen={onOpen} />)}
             </ul>
-            {!all && cards.length > FIRST_CARDS && <Button type="button" size="sm" variant="ghost" className="self-start max-sm:min-h-11" onClick={() => setAll(true)}>{t.more}</Button>}
+            {!all && cards.length > FIRST_CARDS && <Button type="button" size="sm" variant="ghost" className="-ml-3 self-start max-sm:min-h-11" onClick={() => setAll(true)}>{t.more}</Button>}
           </>
         )}
       </Panel>

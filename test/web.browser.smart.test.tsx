@@ -6,7 +6,7 @@ import { BrowserHistory } from "../src/web/components/browser.history.tsx";
 import { RecentCards } from "../src/web/components/browser.recent.cards.tsx";
 import { StartBar, typingIn } from "../src/web/components/browser.start.tsx";
 import { BrowserGrid } from "../src/web/components/browser.tile.tsx";
-import { browserVerdict, type BrowserAdvice, type BrowserFacts, type RecentCard } from "../src/web/lib/browser.judge.ts";
+import { browserVerdict, startPlaces, type BrowserAdvice, type BrowserFacts, type RecentCard } from "../src/web/lib/browser.judge.ts";
 import type { BrowserSession } from "../src/web/lib/browser.view.ts";
 import { trashProfiles } from "../src/web/lib/browser.page.data.ts";
 
@@ -38,6 +38,17 @@ describe("what is shown is counted", () => {
     const two = grid([outside, { ...outside, id: "b-seen-2" }]);
     expect(two).not.toContain("@2xl:grid-cols-[360px");
     expect(two).toContain("xl:grid-cols-3");
+  });
+});
+
+describe("small finishes", () => {
+  test("chips drop \"www.\"", () => {
+    expect(startPlaces(["https://www.bbc.com"], [])[0]!.label).toBe("bbc.com");
+  });
+  test("an advice reason is muted; only its icon keeps the tone", () => {
+    const html = renderToStaticMarkup(<BrowserAdviceList advice={advice} profiles={[]} readOnly={false} busy={false} onTrash={noop} onDismiss={noop} />);
+    expect(html).not.toMatch(/<span title="Not used for 3 days" class="[^"]*text-tone-/);
+    expect(html).toMatch(/<svg[^>]*text-tone-info-fg/);
   });
 });
 

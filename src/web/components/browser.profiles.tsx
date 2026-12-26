@@ -114,7 +114,7 @@ export function BrowserProfiles(props: BrowserProfilesProps) {
             <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">{t.noMatch}<Button type="button" size="xs" variant="outline" className="max-sm:min-h-11" onClick={() => setQuery("")}>{t.clear}</Button></p>
           ) : list(found)}
         {!searching && order.leftovers.length > 0 && (
-          <Fold title={[t.leftovers(order.leftovers.length), size.bytesKnown ? fmtBytes(size.bytes) : null].filter(Boolean).join(" · ")}>{list(order.leftovers)}</Fold>
+          <Fold className="[&>summary]:px-0" title={[t.leftovers(order.leftovers.length), size.bytesKnown ? fmtBytes(size.bytes) : null].filter(Boolean).join(" · ")}>{list(order.leftovers)}</Fold>
         )}
       </Panel>
       <ConfirmDialog open={sites !== null} title={`${t.sites}: ${sites ?? ""}`} body={sites !== null ? <SitePermissions profile={sites} /> : null} confirmLabel={t.done} onConfirm={() => setSites(null)} onCancel={() => setSites(null)} />
