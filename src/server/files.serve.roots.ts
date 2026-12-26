@@ -5,11 +5,12 @@ import { downloadsRoot } from "../browser/browser.downloads.ts";
 import { shotsDir } from "../browser/browser.paths.ts";
 import { knownFolders } from "../claude/claude.projects.ts";
 import { safeLstat, safeRealpath, safeStat } from "../host/fs.safe.ts";
+import { proofsDir } from "../proofs/proofs.store.ts";
 import { isProtectedPath } from "../storage/path.real.ts";
 import { inside, rootProblemSafe } from "./workspace.path.ts";
 
-// Where the serve and reveal routes may reach: the registered project folders, the browser's shots and downloads, and the
-// owner's claude-screenshots folder. Every path is resolved through fs.safe (never blocks the server) and must end up
+// Where the serve and reveal routes may reach: the registered project folders, the browser's shots and downloads, the shared
+// proofs, and the owner's claude-screenshots folder. Every path is resolved through fs.safe (never blocks the server) and must end up
 // inside one of these real folders, so `..`, a symlink out, or a sibling that only shares the name prefix is refused.
 
 const SCREENSHOTS = ["Pictures", "claude-screenshots"];
@@ -37,11 +38,13 @@ const refuse = (status: number, error: string): Resolved => ({ ok: false, status
 export async function allowedRoots(db: Database): Promise<Root[]> {
   const projects: string[] = [];
   for (const dir of knownFolders(db)) if ((await rootProblemSafe(dir)) === null) projects.push(dir);
-  const fixed = [shotsDir(), downloadsRoot(), join(homeDir(), ...SCREENSHOTS)];
+  const fixed = [shotsDir(), downloadsRoot(), proofsDir(), join(homeDir(), ...SCREENSHOTS)];
   const roots: Root[] = [];
   for (const raw of [...projects, ...fixed]) {
     const real = await safeRealpath(raw);
     if (real.ok) roots.push({ raw, real: real.value, project: projects.includes(raw) });
+    // A deleted proofs folder still answers "missing" for its files, so the card can say they are gone.
+    else if (real.reason === "missing" && raw === proofsDir()) roots.push({ raw, real: raw, project: false });
   }
   return roots;
 }
