@@ -15,6 +15,7 @@ import { resetStore } from "../src/web/lib/api.store.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { HomeSeen } from "../src/web/lib/home.workers.ts";
 import { seedManagers } from "../src/web/lib/managers.list.shared.ts";
+import { useManagerRows } from "../src/web/lib/managers.list.store.ts";
 import { unifiedRows } from "../src/web/lib/managers.unified.ts";
 import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { BudgetPage } from "../src/web/pages/budget.page.tsx";
@@ -144,6 +145,7 @@ test("Central: the projects are there at once, and what they do is not said unti
   expect(text()).not.toMatch(/Working|Loading your projects|Nothing needs you/);
   await tick();
   expect(asked.filter((p) => p === "/api/central")).toHaveLength(1);
+  expect(asked.filter((p) => p === "/api/managers")).toHaveLength(1); // the last visit's poll is gone, so this one reads at once
   await land();
   expect(text()).toContain("Working");
   expect(text()).not.toContain("Not checked yet");
@@ -268,6 +270,29 @@ test("Home: the managers are there at once, nobody is said to work, and rows can
   expect(text()).not.toContain("Not checked yet");
   expect(faces()).toBeGreaterThan(0);
   expect(named("More actions").some(off)).toBe(false);
+}));
+
+/** As the app's shell: the list is being read on every page, so a page that opens starts no read of that shared one. */
+function Shell() {
+  useManagerRows();
+  return null;
+}
+
+test("Home: a manager the page itself read is there on the return, before the shell's next poll", () => withManager(async () => {
+  const some = ANSWERS["/api/managers"];
+  ANSWERS["/api/managers"] = { managers: [], others: [] };
+  const shell = createRoot(tinyBox());
+  try {
+    flushSync(() => shell.render(<Shell />));
+    await tick();
+    ANSWERS["/api/managers"] = some; // started a moment ago
+    await visitAgain(home, "holds");
+    expect(text()).toContain(LONG);
+    expect(text()).not.toContain("No managers yet");
+  } finally {
+    flushSync(() => shell.unmount());
+    await tick();
+  }
 }));
 
 test("Home: the peek panel does not say who works before the read", () => {

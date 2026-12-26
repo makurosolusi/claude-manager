@@ -17,6 +17,8 @@ let rows: StoreRows = null;
 let failed = false;
 const listeners = new Set<() => void>();
 let stop: (() => void) | null = null;
+/** Those the poll runs for: `listeners` also holds some that only watch. */
+let readers = 0;
 /** Bumped by every patch and by the last unsubscribe: a response that started before it is stale and dropped. */
 let gen = 0;
 
@@ -36,6 +38,7 @@ const patch = (list: readonly ManagerRow[], m: ManagerRow): ManagerRow[] =>
 /** Starts the one fetch + visible-only poll for the first subscriber and stops them with the last; `status` frames patch rows and a waiting one refetches at once. The rows stay after the last one, so the next page shows them while it reads. */
 export function subscribeManagerRows(socket: ManagersSocket, listener: () => void, deps: StoreDeps = {}): () => void {
   listeners.add(listener);
+  readers++;
   if (!stop) {
     // A failed fetch (host down) says nothing about which managers there are: the rows stay, but none is shown at work.
     const load = (read: typeof readManagers = readManagers) => {
@@ -54,8 +57,8 @@ export function subscribeManagerRows(socket: ManagersSocket, listener: () => voi
     stop = () => { stopPoll(); off(); offConnection(); };
   }
   return () => {
-    listeners.delete(listener);
-    if (listeners.size === 0) { stop?.(); stop = null; gen++; }
+    if (!listeners.delete(listener)) return;
+    if (--readers === 0) { stop?.(); stop = null; gen++; }
   };
 }
 
@@ -79,5 +82,5 @@ export function useManagerRows(): StoreRows {
   const socket = useManagersSocket();
   const sub = useCallback((fn: () => void) => subscribeManagerRows(socket, fn), [socket]);
   // A server render has no page before it: held rows only while somebody is reading them.
-  return useSyncExternalStore(sub, getManagerRows, () => (listeners.size ? getManagerRows() : null));
+  return useSyncExternalStore(sub, getManagerRows, () => (stop ? getManagerRows() : null));
 }
