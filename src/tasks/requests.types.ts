@@ -6,6 +6,8 @@ import type { TaskPriority, TaskStatus } from "./tasks.types.ts";
 export type RequestState = JourneyState | "received" | "checking" | "cancelled" | "later" | "kept";
 export type DecisionAct = "later" | "keep" | "continue" | "drop" | "reopen" | "accept";
 export interface RequestDecision { act: DecisionAct; by: "owner"|"manager"|"host"; at: number; until?: number; why?: string }
+/** How many of the requests he wrote about last stand first in the list; the host sends them however old they are. */
+export const NEWEST_ROWS = 3;
 export interface ProjectPlace { root: string; name: string } // root is masked by send()
 export interface RequestRow {
   key: string; // "T:12", or "M:34" when unfiled
@@ -14,6 +16,7 @@ export interface RequestRow {
   title: string;label: string|null; state: RequestState; status: TaskStatus|null;
   askedAt: number; updatedAt: number; closedAt: number|null;
   movedAt?: number; // at least askedAt: his message, a run, a status change or a decision; absent from an older host
+  saidAt?: number; // his latest message on it, at least askedAt; absent from an older host
   priority?: TaskPriority; // filed only
   done: number; total: number; waiting: number; unverified: boolean;
   checked: boolean; // done, not unverified, and a run of it or of a step ended 'verified'

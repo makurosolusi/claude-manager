@@ -6,10 +6,10 @@ import { RequestActions, type NobodyAct, type Notice } from "@/components/reques
 import { RequestDetails } from "@/components/requests.details.tsx";
 import { SmartRow } from "@/components/smart.row.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
-import { mainAction, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
+import { mainAction, saidOf, sentenceOf, stillOf, type Sentence } from "@/lib/requests.smart.ts";
 import { taskVerdict } from "@/lib/tasks.verdict.ts";
 import type { Task } from "../../tasks/tasks.types.ts";
-import { askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
+import { addedText, askedText, fullDate,REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
 import { etaText, rowName } from "@/lib/workspace.journey.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 
@@ -63,8 +63,10 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
   const startFor = useContext(StartManager);
   const start = nobody ? startFor?.(row) : undefined;
   const main = mainAction(row, ctx.now);
+  const said = saidOf(row);
+  const added = said > row.askedAt;
   // A still-time that only repeats the age in "Asked … ago" stays in the label and title.
-  const twice = still?.kind === "still" && spanText(still.ms) === spanText(ctx.now - row.askedAt);
+  const twice = !added && still?.kind === "still" && spanText(still.ms) === spanText(ctx.now - row.askedAt);
   return (
     <li className="flex min-w-0 flex-col border-t first:border-t-0">
       <SmartRow
@@ -78,7 +80,9 @@ export function Row({ row, list, ctx }: { row: RequestRow; list: string; ctx: Ro
             : { text: twice ? "" : spanText(still.ms), label: t.stillFor(spanText(still.ms)), tone: still.tone }),
         }}
         progress={row.total > 1 ? { done: row.done, total: row.total, text: left ? `${t.stepsOf(row.done, row.total)} · ${left}` : t.stepsOf(row.done, row.total) } : undefined}
-        asked={{ at: row.askedAt, text: askedText(row.askedAt, ctx.now), full: fullDate(row.askedAt) }}
+        asked={added
+          ? { at: said, text: addedText(row.askedAt, said, ctx.now), full: `${t.addedAt(fullDate(said))} · ${t.askedAt(fullDate(row.askedAt))}`, wraps: true }
+          : { at: row.askedAt, text: askedText(row.askedAt, ctx.now), full: fullDate(row.askedAt) }}
         toggle={filed ? { expanded: opened, controls: detailsId, onClick: () => ctx.onOpenRow(opened ? null : at) } : undefined}
         // A row with nothing to press keeps the same room, so the time columns line up.
         actions={ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} start={start} /> : <span />)}
