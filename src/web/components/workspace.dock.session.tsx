@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { ChevronRight } from "lucide-react";
+import { WIDGET_INSET } from "@/components/workspace.dock.cards.tsx";
 import { RulesLine } from "@/components/workspace.dock.rules.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { leftTone } from "@/components/workspace.team.tsx";
@@ -99,7 +100,7 @@ export function SessionLine({ chat, session }: { chat?: string; session: Session
         </span>
         <ChevronRight aria-hidden className="size-3 shrink-0 group-open/session:rotate-90 motion-safe:transition-transform" />
       </summary>
-      <div className="mt-2 flex flex-col gap-3 rounded-lg bg-card p-3"><SessionBody session={s} /><RulesLine chat={chat} on={open} /></div>
+      <div className={cn("mt-2 flex flex-col gap-3 rounded-lg bg-widget p-3 [--accent:var(--widget-inset-hover)]", WIDGET_INSET)}><SessionBody session={s} /><RulesLine chat={chat} on={open} /></div>
     </details>
   );
 }
