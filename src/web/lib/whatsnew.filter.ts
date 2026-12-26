@@ -1,5 +1,5 @@
 import { words } from "../../lang/lang.ts";
-import type { NoteCategory, NoteItem, Release } from "../../whatsnew/whatsnew.types.ts";
+import { unlink, type NoteCategory, type NoteItem, type Release } from "../../whatsnew/whatsnew.types.ts";
 
 // Pure rules of the What's new page: search, the category filter, grouping, pinned highlights and jump links.
 
@@ -24,7 +24,7 @@ export const isFiltering = (q: string, cats: ReadonlySet<NoteCategory>): boolean
 export function itemMatches(item: NoteItem, q: string, cats: ReadonlySet<NoteCategory>): boolean {
   if (cats.size > 0 && !cats.has(item.category)) return false;
   const needle = q.trim().toLowerCase();
-  return needle === "" || item.title.toLowerCase().includes(needle) || item.body.toLowerCase().includes(needle);
+  return needle === "" || unlink(item.title).toLowerCase().includes(needle) || unlink(item.body).toLowerCase().includes(needle);
 }
 
 /** The releases with only matching items; while filtering, releases left empty are dropped. */

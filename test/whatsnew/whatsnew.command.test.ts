@@ -45,7 +45,7 @@ describe("claude-manager whatsnew", () => {
       { id: "a", category: "fixed", title: "Fix", body: "It works.", highlight: false, links: [] },
       { id: "b", category: "new", title: "Tasks", body: "", highlight: true, links: [{ label: "Open Tasks", href: "#/tasks" }] },
     ] });
-    expect(text).toBe("== 1.0.0 (2026-01-01) ==\nHighlights:\n  * Tasks. [Open Tasks: #/tasks]\nFixed:\n  * Fix. It works.");
+    expect(text).toBe("== 1.0.0 (2026-01-01) ==\nHighlights:\n  * Tasks. (#/tasks)\nFixed:\n  * Fix. It works.");
   });
 });
 
