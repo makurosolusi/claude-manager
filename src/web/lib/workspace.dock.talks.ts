@@ -1,6 +1,8 @@
 import type { Conversation } from "./inbox.conversations.ts";
 import { LIST_SAY, TALK_SAY } from "./inbox.words.ts";
 import { filterRows, needsYou, rowName, sortRows } from "./inbox.view.ts";
+import type { PeerPerson, PeersOverview } from "./peers.client.ts";
+import { reachRows, type Reach } from "./workspace.dock.reach.ts";
 
 // The People card's two parts, and how a talk between managers reads there: pure, so the card only draws them.
 
@@ -40,9 +42,29 @@ function stateOf(c: Conversation): string | null {
   return c.desk === "running" || c.desk === "manager-running" || c.why === "busy" ? t.going : null;
 }
 
-/** `names`: for the second line; null when the title already holds them. */
-export function betweenRow(c: Conversation): { title: string; names: string | null; state: string | null } {
-  const names = c.people.map((p) => p.name);
+/** A name as the card shows it. */
+export type PlaceName = (person: PeerPerson) => string;
+
+/** What follows the name of a manager the Managers part does not have. */
+export const goneMark = () => ` (${TALK_SAY().gone})`;
+
+/** Names as the Managers part writes them; `own`: this computer's rows, all read. The owner and a terminal are no managers. */
+export function placeNames(peers: PeersOverview, own: readonly Reach[], now: number): PlaceName {
+  const others = reachRows(peers, now);
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  return (p) => {
+    if (p.name === "You" || p.name === p.device) return p.name;
+    const rows = same(p.device, peers.me.name) ? own : others.filter((r) => same(r.choice.head.device, p.device));
+    const found = p.project === null ? undefined : rows.find((r) => same(r.choice.name, p.name));
+    if (found) return found.choice.name;
+    // A device whose managers have not arrived yet: nothing can be said about them.
+    return rows.some((r) => r.choice.waiting) ? p.name : `${p.name}${goneMark()}`;
+  };
+}
+
+/** `names`: for the second line; null when the title already holds them. `place`: absent while the managers are not read. */
+export function betweenRow(c: Conversation, place: PlaceName = (p) => p.name): { title: string; names: string | null; state: string | null } {
+  const names = c.people.map(place);
   const subject = subjectOf(c);
   const joined = names.length ? LIST_SAY().names(names) : null;
   return { title: subject ?? (joined ? TALK_SAY().between(names.length, joined) : rowName(c)), names: subject ? joined : null, state: stateOf(c) };
