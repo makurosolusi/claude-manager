@@ -23,6 +23,9 @@ export const ROLE_MODELS: Record<string, readonly string[]> = {
 /** Roles whose subagents sometimes run long on a ~1M context, so totals reach billions of tokens. */
 export const HEAVY_ROLES = ["coder", "architect", "manager", "general-purpose", "fork"];
 
+/** A project name of 40+ characters; the rough requests (seed.requests.ts) are filed on it. */
+export const LONG_PROJECT_CWD = "~/work/acme/customer-onboarding-portal-and-billing-migration";
+
 // Two projects share the basename "web" on purpose: the UI must not rely on basename alone.
 // `~` expands to the temp HOME and `$TMP` to the OS temp dir, so every project kind shows on the Projects page:
 // real projects under three parent folders, an agent worktree of ~/work/acme/web, a temp-dir run and a run from home itself.
@@ -39,6 +42,7 @@ export const PROJECTS = [
   { cwd: "~/work/acme/web/.claude/worktrees/task-ag-a6ef89935c86980d7c79", branch: ["worktree-task-ag-a6ef89935c86980d7c79"], weight: 1 },
   { cwd: "$TMP/cm-demo-scratch", branch: ["main"], weight: 1 },
   { cwd: "~", branch: ["main"], weight: 1 },
+  { cwd: LONG_PROJECT_CWD, branch: ["main"], weight: 1 },
 ];
 
 export const TITLES = [
