@@ -78,7 +78,7 @@ export function MainAgentStart({ write }: { write: boolean }) {
   };
 
   return (
-    <div className="flex max-w-xl flex-col items-start gap-2 rounded-lg border border-dashed border-border px-3 py-2 text-sm text-muted-foreground">
+    <div className="flex max-w-xl flex-col items-start gap-2 rounded-lg bg-foreground/[0.04] px-3 py-2 text-sm text-muted-foreground">
       <p>{covered.length ? t.covered(andList(covered)) : t.none}</p>
       {write && (
         <div className="flex flex-wrap items-center gap-3">

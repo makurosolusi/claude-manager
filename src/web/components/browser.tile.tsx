@@ -106,7 +106,7 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
       {s.startedBy !== "owner" && <p className="line-clamp-2 text-sm text-foreground"><span className="sr-only">{t.task}</span>{s.owner.task ? `“${s.owner.task}”` : t.noTask}</p>}
       {s.lastAction && <p className="truncate text-xs text-fg-subtle" title={lastStepText(s, now)}>{t.last(lastStepText(s, now))}</p>}
       {(needs || s.ask) && (
-        <div role="alert" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg px-2 py-1.5">
+        <div role="alert" className="flex items-center gap-2 rounded-md bg-tone-warning-bg px-2 py-1.5">
           <p className="min-w-0 flex-1 text-xs font-medium text-tone-warning-fg">{t.needs(needs ?? askSay(s.ask!.origin, s.ask!.wants))}</p>
           {s.ask
             ? <Button size="xs" onClick={() => onOpen(s.id)}>{t.answer}</Button>
@@ -115,9 +115,9 @@ export function BrowserTile({ session: s, feed, staged, onOpen, connected, now =
             : <Button size="xs" onClick={takeOver}>{t.takeOver}</Button>}
         </div>
       )}
-      <div className="mt-auto flex flex-wrap items-center gap-2 border-t pt-2">
+      <div className="mt-auto flex flex-wrap items-center gap-2 pt-2">
         <Tooltip content={s.clone ? copyHint() : t.profile(s.profile)}>
-          <span className={cn("rounded-md border px-1.5 py-0.5 text-xs text-muted-foreground", s.clone && "border-dashed")}>{profileLabel(s)}</span>
+          <span className="rounded-md bg-foreground/[0.04] px-1.5 py-0.5 text-xs text-muted-foreground">{profileLabel(s)}</span>
         </Tooltip>
         <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{startedByText(s, driver?.call)}</span>
         {!needs && stageMode(s) === "shared" && s.control !== "owner" && <Button size="xs" variant="secondary" onClick={takeOver} aria-label={t.takeOverOf(name)}>{t.takeOver}</Button>}
@@ -164,7 +164,7 @@ export function BrowserGrid({ sessions, seen = [], loading, feed, connected, sta
       <div role="status" aria-busy className={GRID}>
         <span className="sr-only">{SAY().loading}</span>
         {Array.from({ length: SKELETON_CARDS }, (_, i) => (
-          <div key={i} className="flex flex-col gap-2 rounded-lg border p-3"><SkeletonBar className="aspect-video w-full" /><SkeletonBar className="h-4 w-2/3" /><SkeletonBar className="h-3 w-1/2" /></div>
+          <div key={i} className="flex flex-col gap-2 rounded-lg bg-card p-3"><SkeletonBar className="aspect-video w-full" /><SkeletonBar className="h-4 w-2/3" /><SkeletonBar className="h-3 w-1/2" /></div>
         ))}
       </div>
     );

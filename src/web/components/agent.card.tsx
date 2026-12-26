@@ -143,7 +143,7 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
   const act = live && live.presence !== "offline" ? actOfPresence(live.presence) : undefined;
   return (
     <article aria-label={persona.nickname} data-off={off ? "" : undefined} data-selected={selected ? "" : undefined} data-live={live?.presence}
-      className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl border bg-card p-4 transition-colors hover:border-ring/50 focus-within:border-ring/60", selected && "border-ring ring-2 ring-ring/30")}>
+      className={cn("group relative flex min-w-0 flex-col gap-3 rounded-xl bg-card p-4 transition-colors hover:bg-surface-hover/40 focus-within:ring-2 focus-within:ring-ring/60", selected && "bg-accent ring-2 ring-ring/30")}>
       <header className="relative flex items-start gap-3">
         <span className={cn("relative flex shrink-0 rounded-full bg-muted p-1", off && "opacity-70 grayscale")}>
           <ActFace act={act} size={64}>
@@ -158,7 +158,7 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
           </h3>
           <p className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-muted-foreground">
             {row.kind === "preset" && said.title && <span>{said.title}</span>}
-            <span className={cn("max-w-full truncate rounded-sm border px-1 text-[11px]", hired && "border-tone-info-border text-tone-info-fg")}>{sourceBadge(row)}</span>
+            <span className={cn("max-w-full truncate rounded-sm bg-foreground/[0.06] px-1 text-[11px]", hired && "bg-tone-info-bg text-tone-info-fg")}>{sourceBadge(row)}</span>
           </p>
           <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{row.kind === "preset" ? said.tagline : purposeText(row)}</p>
         </div>
@@ -188,7 +188,7 @@ export function AgentCard({ row, write, ops, market, compare, divisions, selecte
           )}
         </ul>
       )}
-      <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted-foreground">
+      <footer className="mt-auto flex flex-wrap items-center gap-x-3 gap-y-1 pt-3 text-xs text-muted-foreground">
         <span>{u.requests ? <>{t.requests(u.requests)} · {t.est} <CostCell usd={u.cost_usd} unpriced={u.unpriced} /> {t.inMonth}</> : saidUnused ? null : t.unusedMonth}</span>
         <span className="ml-auto flex items-center gap-1">
           {action && <span className="relative z-10">{action}</span>}

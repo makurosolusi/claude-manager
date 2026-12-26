@@ -49,7 +49,7 @@ export function DivisionProjects({ division: d, editable, busy, onWrite }: Props
         ) : (
           <ul className="flex flex-col">
             {d.projects.map((p) => (
-              <li key={p} className="flex min-h-11 items-center gap-3 border-b py-1.5 last:border-b-0">
+              <li key={p} className="flex min-h-11 items-center gap-3 py-1.5">
                 <FolderGit2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />
                 <span className="flex min-w-0 flex-1 flex-col">
                   <span className="truncate text-sm font-medium">{fmtProject(p)}</span>
@@ -84,7 +84,7 @@ function AddProject({ division: d, busy, onWrite, onDone }: Omit<Props, "editabl
   const error = path && !path.startsWith("/") ? say.fullPath : d.projects.includes(path.replace(/\/+$/, "")) ? say.already(d.name) : null;
   const add = async () => { if (await addProject(onWrite, d, path)) onDone(); };
   return (
-    <form className="flex flex-col gap-2 rounded-lg border bg-card p-4" onSubmit={(e) => { e.preventDefault(); if (!error) void add(); }}>
+    <form className="flex flex-col gap-2 rounded-lg bg-card p-4" onSubmit={(e) => { e.preventDefault(); if (!error) void add(); }}>
       <label htmlFor={field} className="text-sm font-medium">{say.projectFolder}</label>
       <div className="flex flex-wrap items-start gap-2">
         <Input id={field} list={list} value={folder} required autoFocus spellCheck={false} placeholder={say.projectPlaceholder}aria-invalid={!!error} aria-describedby={`${field}-hint`}

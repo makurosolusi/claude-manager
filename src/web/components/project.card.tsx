@@ -94,13 +94,13 @@ export const ProjectCard = memo(function ProjectCard({ card, insight, now, total
   const share = totalCost > 0 ? t.cost_usd / totalCost : 0;
   const name = projectName(r);
   return (
-    <article aria-label={name} className="group/card relative flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4 transition-colors hover:border-ring/60 hover:bg-surface-hover/40 focus-within:border-ring/60">
+    <article aria-label={name} className="group/card relative flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4 transition-colors hover:bg-surface-hover/40 focus-within:ring-2 focus-within:ring-ring/60">
       <header className="flex min-w-0 items-start gap-2">
         <div className="flex min-w-0 flex-1 flex-col">
           <span className="flex min-w-0 items-center gap-2">
             {/* Stretched link: the whole card opens the panel; controls above it stay clickable. */}
             <a href={href} className={cn("min-w-0 truncate text-[15px] font-semibold after:absolute after:inset-0 after:rounded-lg after:content-['']", FOCUS)}>{name}</a>
-            {r.synthetic && <span className="relative z-10 shrink-0 rounded border border-dashed px-1 text-[10px] text-muted-foreground" title={SAY().notOpenedTip}>{SAY().notOpened}</span>}
+            {r.synthetic && <span className="relative z-10 shrink-0 rounded bg-foreground/[0.06] px-1 text-[10px] text-muted-foreground" title={SAY().notOpenedTip}>{SAY().notOpened}</span>}
             {r.kind !== "project" && <span className="relative z-10 shrink-0"><KindBadge kind={r.kind} repo={r.repo} /></span>}
           </span>
           <span className="truncate font-mono text-[11px] text-muted-foreground" title={r.path_display}>{r.parent}</span>
@@ -132,7 +132,7 @@ export const ProjectCard = memo(function ProjectCard({ card, insight, now, total
 /** Placeholder card while projects load. */
 export function ProjectCardSkeleton() {
   return (
-    <div aria-hidden className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+    <div aria-hidden className="flex flex-col gap-3 rounded-lg bg-card p-4">
       <div className="h-4 w-2/5 animate-pulse rounded-sm bg-muted" />
       <div className="h-3 w-3/5 animate-pulse rounded-sm bg-muted" />
       <div className="h-9 w-full animate-pulse rounded-sm bg-muted/70" />

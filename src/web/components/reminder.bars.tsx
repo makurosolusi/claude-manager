@@ -26,7 +26,7 @@ export function DueBanner({ count, canWrite, busy, onSnooze, onDone }: { count: 
   if (!count) return null;
   const t = SAY();
   return (
-    <section aria-label={t.due} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-2", TONE_CLASSES.warning.badge)}>
+    <section aria-label={t.due} className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg px-3 py-2", TONE_CLASSES.warning.badge)}>
       <BellRing aria-hidden className="size-4 shrink-0" />
       <p className="min-w-0 flex-1 text-sm font-medium">{t.dueCount(count)}</p>
       {canWrite && (

@@ -33,7 +33,7 @@ function GettingStarted() {
   const t = SAY();
   const steps = [t.project, t.ask, t.appears];
   return (
-    <section aria-labelledby="getting-started" className="rounded-lg border bg-card p-6 sm:p-8">
+    <section aria-labelledby="getting-started" className="rounded-lg bg-card p-6 sm:p-8">
       <h2 id="getting-started" className="text-base font-semibold">{t.start}</h2>
       <p className="mt-1 text-[13px] text-muted-foreground">{t.none}</p>
       <ol className="mt-4 flex flex-col gap-3 text-sm">

@@ -38,7 +38,7 @@ export function Field({ id, label, hint, error, counter, children }: { id: strin
 /** Fieldset with a legend, optional action (e.g. a Reset mark), hint and an error line (ids derive from `id`). */
 export function Group({ id, legend, hint, error, action, children }: { id: string; legend: string; hint?: ReactNode; error?: string; action?: ReactNode; children: ReactNode }) {
   return (
-    <fieldset aria-describedby={describe(id, error)} className="flex min-w-0 flex-col gap-3 rounded-lg border p-4">
+    <fieldset aria-describedby={describe(id, error)} className="flex min-w-0 flex-col gap-3 rounded-lg bg-foreground/[0.04] p-4">
       <legend className="px-1 text-sm font-medium">{legend}</legend>
       {action && <div className="-mt-2 flex justify-end">{action}</div>}
       {hint && <Hint id={id}>{hint}</Hint>}

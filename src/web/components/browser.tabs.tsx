@@ -32,7 +32,7 @@ export function TabStripView({ tabs, enabled, onSwitch, onClose, onNew, onDark }
   return (
     <div role="tablist" aria-label={say.tabs}className="flex items-center gap-1 overflow-x-auto">
       {tabs.map((t) => (
-        <div key={t.id} className={cn("flex min-w-0 max-w-56 items-center rounded-md border", tone.edge, t.active && tone.active)}>
+        <div key={t.id} className={cn("flex min-w-0 max-w-56 items-center rounded-md", t.active && tone.active)}>
           <button
             type="button"
             role="tab"

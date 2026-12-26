@@ -84,7 +84,7 @@ export function NotesEditor({ markdown, editable, project, onChange, onProblem, 
   return (
     <div className="flex min-h-0 flex-col gap-3">
       {failure && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md bg-tone-danger-bg px-3 py-2 text-sm text-tone-danger-fg">
           <span className="min-w-0 flex-1">{failure}</span>
           <Button size="sm" variant="outline" onClick={() => setAttempt((n) => n + 1)}>{SAY().retry}</Button>
         </div>

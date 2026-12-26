@@ -186,7 +186,7 @@ export function NotesList({ items, total, loading, error, hostDown = false, relo
       <NoteFilterBar filter={filter} onFilter={onFilter} facets={facets} tags={tagCounts(items)} authors={authors} roots={roots} nameOf={nameOf} by={by} onGroupBy={grouping.setBy} surface={surface} />
       {error && (hostDown
         ? <HostDownNotice said={error} onStarted={() => reload?.()} />
-        : <p role="alert" className="rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-meta text-tone-warning-fg">{error}</p>)}
+        : <p role="alert" className="rounded-md bg-tone-warning-bg px-3 py-2 text-meta text-tone-warning-fg">{error}</p>)}
       <p role="status" className="sr-only">{loading ? "" : t.count(total)}</p>
       {loading && items.length === 0 && (
         <div className="flex flex-col gap-1">

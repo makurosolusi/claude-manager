@@ -108,7 +108,7 @@ export function useHiddenFlow({ projects, home, tick, onWritten }: { projects: r
     />
   );
   const cleanup = invalid.length > 0 && (
-    <div role="status" className="flex flex-wrap items-center gap-2 rounded-md border px-3 py-2 text-sm text-muted-foreground">
+    <div role="status" className="flex flex-wrap items-center gap-2 rounded-md bg-card px-3 py-2 text-sm text-muted-foreground">
       {SAY().ignored(invalid.length, `${invalid.slice(0, 3).join(", ")}${invalid.length > 3 ? ", …" : ""}`)}
       <Button size="xs" variant="outline" disabled={busy || !etag} onClick={() => write("remove", invalid, 0, SAY().cleaned(invalid.length))}>{SAY().cleanUp}</Button>
     </div>

@@ -98,7 +98,7 @@ export function PreviewBody({ p }: { p: CleanPreview }) {
     <>
       <p>{previewText(p)}</p>
       {p.items.length > 0 && (
-        <ul className="max-h-48 overflow-auto rounded-md border bg-muted/40 p-2 text-xs">
+        <ul className="max-h-48 overflow-auto rounded-md bg-muted/40 p-2 text-xs">
           {p.items.map((it) => <li key={it.sha}>{it.title ?? t.image} · {fmtBytes(it.bytes)} · {REASON_TEXT()[it.reason]}</li>)}
           {p.more && <li className="text-muted-foreground">{t.more(fmtInt(p.count - p.items.length))}</li>}
         </ul>

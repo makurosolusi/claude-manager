@@ -83,7 +83,7 @@ export function ReminderAddForm({ onAdd, busy, linked, initial, repeatable, kept
   };
   const say = SAY();
   return (
-    <form onSubmit={(e) => void submit(e)} aria-label={say.form} className="flex flex-col gap-2 rounded-lg border bg-card p-2">
+    <form onSubmit={(e) => void submit(e)} aria-label={say.form} className="flex flex-col gap-2 rounded-lg bg-card p-2">
       <input value={text} onChange={(e) => setText(e.target.value)} placeholder={say.placeholder} aria-label={say.text} maxLength={REMINDER_TEXT_MAX + 1} autoComplete="off" autoFocus={!!initial} className={FIELD} />
       <div className="flex items-center gap-2">
         <input value={when} onChange={(e) => { setWhen(e.target.value); setError(null); }} placeholder={say.whenHint} aria-label={say.when} aria-describedby="reminder-when-preview" aria-invalid={!!error || undefined} autoComplete="off" className={FIELD} />

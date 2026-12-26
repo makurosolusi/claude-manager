@@ -16,7 +16,7 @@ export function NotesTrash({ items, now, busy, onRestore }: { items: readonly No
   return (
     <ul aria-label={t.list}className="flex flex-col gap-1">
       {items.map((n) => (
-        <li key={n.id} className="flex items-center justify-between gap-2 rounded-lg border bg-card px-3 py-2">
+        <li key={n.id} className="flex items-center justify-between gap-2 rounded-lg bg-card px-3 py-2">
           <span className="flex min-w-0 flex-col">
             <span className="truncate text-ui font-medium">{titleOf(n)}</span>
             <time dateTime={n.updated} title={stamp(n.updated)} className="text-meta text-muted-foreground">{t.changed(ago(n.updated, now))}</time>

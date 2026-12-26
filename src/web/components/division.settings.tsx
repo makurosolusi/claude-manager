@@ -61,7 +61,7 @@ export function DivisionSettings({ division: d, otherNames, busy, onWrite, onDel
       </Panel>
       {security && (
         <Panel title={say.scope}>
-          <p role="note" className="flex items-start gap-1.5 rounded-md border border-tone-warning-border bg-tone-warning-bg p-2 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{say.scopeWarning}</p>
+          <p role="note" className="flex items-start gap-1.5 rounded-md bg-tone-warning-bg p-2 text-xs text-tone-warning-fg"><TriangleAlert aria-hidden className="mt-0.5 size-3.5 shrink-0" />{say.scopeWarning}</p>
           <Field id="ds-scope" label={say.scope}counter={<Counter n={v.scope.length} max={SCOPE_MAX} />}>
             <textarea id="ds-scope" rows={4} maxLength={SCOPE_MAX} className={CONTROL} placeholder={say.scopePlaceholder}value={v.scope} onChange={(e) => set({ scope: e.target.value })} />
           </Field>

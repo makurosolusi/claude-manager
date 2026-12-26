@@ -157,7 +157,7 @@ export function SeenPicture({ seen: b, feed, connected, page, zoom, className }:
   return (
     <>
       <NoPicture seen={b} page={page} />
-      <div className={page.outside ? "hidden" : (className ?? "relative aspect-video w-full overflow-hidden rounded-md border bg-muted")}>
+      <div className={page.outside ? "hidden" : (className ?? "relative aspect-video w-full overflow-hidden rounded-md bg-muted")}>
         <ZoomTrigger zoom={zoom} site={place.split("/")[0] || page.title}>
           <BrowserCanvas feed={feed} id={b.id} connected={connected} input={false} variant="thumb" label={label} placeholder={t.waiting} />
         </ZoomTrigger>
@@ -168,7 +168,7 @@ export function SeenPicture({ seen: b, feed, connected, page, zoom, className }:
 }
 
 /** A live card's frame: stacked in the grid; `wide` (the only card) puts the picture left of the facts when there is room. */
-export const cardFrame = (wide: boolean): string => cn("flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3", wide && "@2xl:grid @2xl:grid-cols-[360px_minmax(0,1fr)] @2xl:items-start @2xl:gap-3");
+export const cardFrame = (wide: boolean): string => cn("flex min-w-0 flex-col gap-2 rounded-lg bg-card p-3", wide && "@2xl:grid @2xl:grid-cols-[360px_minmax(0,1fr)] @2xl:items-start @2xl:gap-3");
 
 /** One detected browser in the Live tab: its live picture, page title and place, who started it, and how long it has been seen. Watch only. */
 export function SeenTile({ seen: b, feed, connected, now, wide = false }: { seen: SeenView; feed: BrowserFeed | null; connected: boolean; now: number; wide?: boolean }) {

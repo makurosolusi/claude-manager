@@ -108,7 +108,7 @@ export function InboxRequest(p: InboxRequestProps) {
   const title = t.asks(p.from, revealHidden(p.review.ask!).text);
   const choices = p.choices.filter((c) => c.handle !== p.manager?.handle);
   return (
-    <section aria-label={title} data-companion-row="never" className="flex min-w-0 flex-col gap-2 rounded-xl border border-tone-warning-border bg-card p-3 text-sm text-card-foreground">
+    <section aria-label={title} data-companion-row="never" className="flex min-w-0 flex-col gap-2 rounded-xl bg-card p-3 text-sm text-card-foreground">
       <p className="font-medium [overflow-wrap:anywhere]">{title}</p>
       <RequestAnswer from={p.from} text={p.text} file={p.file} able={p.manager !== null} opened={opened} unread={!opened && p.text !== null && mustRead(p.text, p.file, "chat")}
         busy={p.busy} onRead={() => setOpened(true)} onDecide={act}>

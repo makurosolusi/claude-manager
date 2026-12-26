@@ -41,7 +41,7 @@ export function BrowserLightbox({ stills, at, onStep, onClose }: { stills: reado
         <IconButton label={t.close}onClick={onClose}><X aria-hidden /></IconButton>
       </div>
       <div className="flex min-h-0 flex-1 items-center justify-center overflow-auto">
-        {src ? <img src={src} alt={t.alt(row.target, row.verb)} className="max-h-full max-w-full rounded border object-contain" /> : <p className="text-sm text-muted-foreground">{t.loading}</p>}
+        {src ? <img src={src} alt={t.alt(row.target, row.verb)} className="max-h-full max-w-full rounded object-contain" /> : <p className="text-sm text-muted-foreground">{t.loading}</p>}
       </div>
     </div>
   );

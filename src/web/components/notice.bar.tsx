@@ -73,7 +73,7 @@ export function NoticeBar({ tone, children, onClose, autoDismissMs, action }: Pr
       onMouseLeave={() => hold("hover", false)}
       onFocus={() => hold("focus", true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) hold("focus", false); }}
-      className={`flex items-start gap-3 rounded-md border px-3 py-2 text-sm ${TONE_CLASSES[tone].badge}`}
+      className={`flex items-start gap-3 rounded-md px-3 py-2 text-sm ${TONE_CLASSES[tone].badge}`}
     >
       <div className="min-w-0 flex-1">{children}</div>
       {action && (action.href

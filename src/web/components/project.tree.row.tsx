@@ -58,7 +58,7 @@ export const TreeRow = memo(function TreeRow({ r, i, focused, ctx, onFocusRow }:
       tabIndex={focused ? 0 : -1}
       onClick={onClick}
       className={cn(
-        "group/row cursor-pointer border-b outline-hidden -outline-offset-2 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
+        "group/row cursor-pointer outline-hidden -outline-offset-2 hover:bg-surface-hover focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring",
         ctx.rowH, state !== "none" && "bg-accent/50", node.bucket && "bg-muted/40",
       )}
     >

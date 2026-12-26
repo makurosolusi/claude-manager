@@ -37,7 +37,7 @@ function ListSkeleton() {
       <span className="sr-only">{SAY().loading}</span>
       <SkeletonBar className="h-3 w-16" />
       {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-        <div key={i} className="flex flex-col gap-2 rounded-lg border p-3"><SkeletonBar className="h-4 w-1/2" /><SkeletonBar className="h-3.5 w-3/4" /><SkeletonBar className="h-3 w-1/3" /></div>
+        <div key={i} className="flex flex-col gap-2 rounded-lg bg-card p-3"><SkeletonBar className="h-4 w-1/2" /><SkeletonBar className="h-3.5 w-3/4" /><SkeletonBar className="h-3 w-1/3" /></div>
       ))}
     </div>
   );
@@ -102,7 +102,7 @@ export function BrowserHistory({ managers = [], now = Date.now(), linked = null,
               )}
             </div>
             {open ? <HistoryDetail session={open} managers={managers} onBack={() => setOpenId(null)} />
-              : <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-8 text-center text-sm text-muted-foreground max-lg:hidden"><MousePointerClick aria-hidden className="size-5" />{t.pick}</div>}
+              : <div className="flex flex-col items-center gap-2 rounded-lg bg-card p-8 text-center text-sm text-muted-foreground max-lg:hidden"><MousePointerClick aria-hidden className="size-5" />{t.pick}</div>}
           </div>
         )}
     </div>

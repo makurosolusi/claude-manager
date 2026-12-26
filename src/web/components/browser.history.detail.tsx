@@ -41,7 +41,7 @@ export function FailureCallout({ step }: { step: FailedStep }) {
   const place = placeLabel(step.to || step.target);
   const t = SAY();
   return (
-    <div role="note" aria-label={t.why} className="flex gap-2.5 rounded-lg border border-tone-danger-border bg-tone-danger-bg px-3 py-2.5">
+    <div role="note" aria-label={t.why} className="flex gap-2.5 rounded-lg bg-tone-danger-bg px-3 py-2.5">
       <CircleAlert aria-hidden className="mt-0.5 size-4 flex-none text-tone-danger-fg" />
       <div className="flex min-w-0 flex-col gap-0.5">
         <p className="text-sm font-semibold text-tone-danger-fg">{t.failed(failureText(step))}</p>
@@ -89,7 +89,7 @@ export function HistoryDetail({ session: s, managers, onBack }: DetailProps) {
   const sheet = useSheet(onBack);
   const t = SAY();
   return (
-    <section ref={sheet.ref} aria-label={t.detail} {...sheet.props} className={cn("flex min-w-0 flex-col gap-3", "max-lg:fixed max-lg:inset-0 max-lg:overflow-y-auto max-lg:bg-background max-lg:p-4", "max-lg:z-(--z-overlay)", "lg:rounded-lg lg:border lg:bg-card lg:p-4")}>
+    <section ref={sheet.ref} aria-label={t.detail} {...sheet.props} className={cn("flex min-w-0 flex-col gap-3", "max-lg:fixed max-lg:inset-0 max-lg:overflow-y-auto max-lg:bg-background max-lg:p-4", "max-lg:z-(--z-overlay)", "lg:rounded-lg lg:bg-card lg:p-4")}>
       <Button size="sm" variant="outline" onClick={onBack} className="min-h-11 w-fit lg:hidden"><ArrowLeft aria-hidden />{t.back}</Button>
       <header className="flex flex-col gap-1.5">
         <div className="flex flex-wrap items-center gap-2 text-sm"><DriverName driver={driverOf(s.by, managers, s.agent)} /><OutcomePill outcome={s.outcome} /></div>

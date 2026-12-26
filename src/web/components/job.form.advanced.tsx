@@ -83,7 +83,7 @@ export function AdvancedSection({ f, set, errors, open, onToggle, editing }: Pro
                 <span className="text-sm text-muted-foreground">{t.min}</span>
               </span>
             </Field>
-            <p className="flex items-start gap-2 rounded-md border bg-muted/40 p-3 text-sm"><Repeat aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+            <p className="flex items-start gap-2 rounded-md bg-muted/40 p-3 text-sm"><Repeat aria-hidden className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
               {editing ? t.eachStarts : t.firstStarts} {t.after(f.gap || "?")}{f.checkCmd.trim() ? <>{t.until} <code className="font-mono">{f.checkCmd.trim()}</code> {t.passes}</> : ""}.</p>
           </>
         )}

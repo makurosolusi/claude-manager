@@ -87,7 +87,7 @@ export function QuickAdd({ initial = "", project, onAdded, onMore }: Props) {
         <input ref={ref} value={value} onChange={(e) => { setValue(e.target.value); setError(null); }} placeholder={t.placeholder} aria-label={t.label}
           aria-describedby="quick-add-preview" aria-invalid={!!error || undefined} maxLength={REMINDER_TEXT_MAX + 60} enterKeyHint="done" autoComplete="off"
           className="h-11 min-w-0 flex-1 bg-transparent text-base outline-hidden placeholder:text-muted-foreground sm:h-9 sm:text-sm" />
-        <kbd aria-hidden className="hidden rounded border px-1.5 text-[11px] text-muted-foreground sm:inline">/</kbd>
+        <kbd aria-hidden className="hidden rounded bg-foreground/[0.04] px-1.5 text-[11px] text-muted-foreground sm:inline">/</kbd>
         <Button type="button" size="icon-sm" variant="ghost" aria-label={t.options} title={t.options} className="max-sm:size-11" onClick={() => onMore(value)}><SlidersHorizontal aria-hidden /></Button>
       </div>
       {value.trim() && (

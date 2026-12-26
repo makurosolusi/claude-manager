@@ -37,7 +37,7 @@ interface Props {
 export function ProjectGrid({ cards, insights, now, totalCost, managers, hrefOf, menuOf, stale, error, onRetry, empty }: Props) {
   if (error) {
     return (
-      <div role="alert" className="flex flex-col items-center gap-3 rounded-lg border border-dashed p-10 text-center text-sm">
+      <div role="alert" className="flex flex-col items-center gap-3 rounded-lg bg-card p-10 text-center text-sm">
         <TriangleAlert aria-hidden className="size-5 text-destructive" />
         <span>{error.message}</span>
         <Button size="sm" variant="outline" onClick={onRetry} className="max-sm:min-h-11">{SAY().retry}</Button>
@@ -46,7 +46,7 @@ export function ProjectGrid({ cards, insights, now, totalCost, managers, hrefOf,
   }
   const grid = "grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3";
   if (!cards) return <div role="status" aria-label={SAY().loading}className={grid}>{Array.from({ length: SKELETON_CARDS }, (_, i) => <ProjectCardSkeleton key={i} />)}</div>;
-  if (!cards.length) return <div className="flex flex-col items-center gap-2 rounded-lg border border-dashed p-10 text-center text-sm text-muted-foreground">{empty}</div>;
+  if (!cards.length) return <div className="flex flex-col items-center gap-2 rounded-lg bg-card p-10 text-center text-sm text-muted-foreground">{empty}</div>;
   return (
     <ul aria-label={SAY().list} aria-busy={stale || undefined} className={cn(grid, "transition-opacity", stale && "opacity-60")}>
       <PaginatedList items={cards} pageSize={CARDS_PAGE} noun={SAY().noun}inList render={(c) => (
