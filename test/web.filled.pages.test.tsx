@@ -4,6 +4,8 @@ import { afterAll, beforeAll, expect, setSystemTime, spyOn, test } from "bun:tes
 import type { ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
+import { WorkOverviewPage } from "../src/web/components/work.overview.page.tsx";
+import { WORK_SAY } from "../src/web/components/work.overview.page.words.ts";
 import { resetStore, seed } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { dayOf, resetRequests } from "../src/web/lib/requests.store.ts";
@@ -34,6 +36,8 @@ const PAGE_ANSWERS: Record<string, unknown> = {
 };
 const request = { key: "T:1", id: 1, project: "p", managerId: "m1", title: "Send the quarterly report", state: "working", status: "doing", movedAt: at, askedAt: at, saidAt: at, updatedAt: at, closedAt: null, done: 0, total: 0, waiting: 0 };
 PAGE_ANSWERS["/api/tasks/requests"] = { days: [{ day: dayOf(at), rows: [request], talks: [] }], openEarlier: [], next: null };
+const working = { id: "m1", cwd: "/p", title: "Shop", name: "Ledger keeper", status: "waiting", pid: null, agent: "claude", createdAt: new Date(at).toISOString(), restarts: [], transcriptPath: null, board: { line: "", step: "T-1", done: 1, total: 2, stalled: true, debt: 0, card: null } };
+PAGE_ANSWERS["/api/managers"] = { managers: [working], others: [], max: 5 };
 const asked = Object.fromEntries(Object.keys(PAGE_ANSWERS).map((k) => [k, ANSWERS[k]]));
 
 let restore = () => {};
@@ -92,7 +96,35 @@ async function look(page: ReactNode) {
 const PAGES: { name: string; page: () => ReactNode; says: string }[] = [
   { name: "tasks", page: () => <TasksPage params={new URLSearchParams("mode=list")} />, says: task.title },
   { name: "requests", page: () => <RequestsPage />, says: request.title },
+  { name: "work overview", page: () => <WorkOverviewPage />, says: working.name },
 ];
+
+test("work overview: a reload does not say whether a manager is stalled until it is read again", async () => {
+  const { stalledBadge, unchecked } = WORK_SAY();
+  resetStore();
+  readTab({ viewer: "a", privacy: false });
+  server.mode = "answers";
+  const before = await look(<WorkOverviewPage />);
+  expect(before.settled.text).toContain(stalledBadge);
+  await before.leave();
+
+  AGAIN.return();
+  const back = await look(<WorkOverviewPage />);
+  expect(back.first.text).toContain(stalledBadge);
+  await back.leave();
+
+  AGAIN.reload();
+  const again = await look(<WorkOverviewPage />);
+  expect(again.first.text).toContain(unchecked);
+  expect(again.first.text).not.toContain(stalledBadge);
+  await again.leave();
+
+  server.mode = "answers";
+  const read = await look(<WorkOverviewPage />);
+  expect(read.settled.text).toContain(stalledBadge);
+  expect(read.settled.text).not.toContain(unchecked);
+  await read.leave();
+});
 
 for (const { name, page, says } of PAGES) {
   test(`${name}: filled on the first draw of a return, a reload and with the host down`, async () => {

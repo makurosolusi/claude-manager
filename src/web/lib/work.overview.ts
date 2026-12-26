@@ -47,5 +47,7 @@ export function mergeOverview(local: readonly ManagerRow[], remotes: readonly Re
     if (!r.managers) { rows.push({ key: `remote:${r.name}`, machine, remote: true, managerId: null, name: NO_BOARD, project: "", board: null, href: null }); continue; }
     for (const m of r.managers) rows.push({ key: `remote:${r.name}:${m.id}`, machine, remote: true, managerId: m.id, name: m.name || unnamedManager(), project: "", board: m.board ?? null, href: base && `${base}${chatHash(m.id)}` });
   }
-  return [...rows.filter((r) => r.board?.stalled), ...rows.filter((r) => !r.board?.stalled)];
+  return stalledFirst(rows);
 }
+
+export const stalledFirst = (rows: readonly OverviewRow[]): OverviewRow[] => [...rows.filter((r) => r.board?.stalled), ...rows.filter((r) => !r.board?.stalled)];
