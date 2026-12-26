@@ -1,144 +1,131 @@
-# Chat keeps (T-1774)
+# Filled stays filled (T-1774)
 
-**Goal:** the chat is there at once after a page change, a chat switch or a reload, and only catches up. **Limits:** no new dependency, no service worker, nothing for the owner to do. T-1770/T-1772 windows are not redesigned.
-
-## Findings
-
-- `renderPage` mounts one page (`src/web/app.tsx:143`), so leaving destroys the chat. On return, `useManagerSession` starts at `loading` with an empty view (`src/web/components/manager.session.state.tsx:46-50`), and `src/web/components/workspace.active.tsx:58` draws the skeleton.
-- `<ActiveChat key={chat}>` (`src/web/pages/workspace.page.tsx:229`) loses everything on A→B→A. `view=tasks` and `view=requests` also replace it (:223-225).
-- The host ring holds only the current turn (`src/host/chat.ring.ts:16,30`). After several missed turns, `mergeSnapshot` leaves a silent hole. A lost link has the same bug today.
-- Approvals are only added, never replaced (`manager.session.state.tsx:64`), and the host sends only pending ones (`src/host/manager.registry.ts:442`). A kept page would still show one answered elsewhere.
-- `<Activity>` keeps state and DOM, and stops effects while hidden ([docs](https://react.dev/reference/react/Activity)). The installed React runs layout cleanups before it hides, and hides portals too (`react-dom-client.development.js:16225-16239`, `:15362`).
-- Already survives a reload: draft and images, reading place (`src/web/lib/chat.place.ts`), dock open/closed (`src/web/lib/workspace.layout.ts`).
+**Goal:** what was filled never turns empty again (page change, reload, reconnect, host restart). Only the part whose data changed is redrawn.
+**Constraints:** no new dependency, no service worker, nothing for the owner to do, approvals and "running" never shown as current when they are not.
 
 ## Recommendation
+Keep one rule in one place, the existing shared store (`src/web/lib/api.store.ts`).
+- **Page change:** every reader keeps its last answer in the store. The chat page also stays alive, hidden, in React's own [`<Activity>`](https://react.dev/reference/react/Activity).
+- **Reload:** the store is written to `sessionStorage` when the page is left, and read back **before the first React draw**. `sessionStorage` is synchronous, belongs to one tab and survives an app update.
+- IndexedDB (`cm-view`) stays as it is, for new tabs.
 
-Hide the chat page instead of removing it, and let the existing REST read and socket snapshot catch it up. Add one repair for missed turns. For a reload, paint a small tail from `sessionStorage`, then replace it with the host's answer.
+Rejected:
+- **Host puts the data into the HTML:** the page is named in the `#` part of the address, which the server never receives.
+- **IndexedDB only:** it is async. `main.tsx:14` waits up to 100 ms, then draws empty.
 
-| Question | Choice | Rejected |
-|---|---|---|
-| 1. Page change | One hidden chat page. Pollers, shortcuts and subscriptions stop | Chat store outside React: a large rewrite that still loses dock, cards and scroll |
-| 2. Chat switch | 3 warm chats, least recently used goes | Unlimited: memory. Each chat holds up to 500 live messages plus loaded pages |
-| 3. Reload | Tail in `sessionStorage`, read before first paint | IndexedDB: asynchronous, outlives the tab. Host cursor: a protocol change to save one local read |
-| 4. State | Page and chat change: all of it. Reload: what survives today, plus step 4 | Saving every `useState` |
-| 5. Honesty | "Catching up…" after 1 s. Approvals, Stop and "working" wait for a fresh answer | Showing old ones greyed out |
-| 6. Security | This computer only, 24 h, gone with the tab | Paired devices keeping text |
-| 7. Budgets | Count requests and skeletons | Wall-clock tests: flaky |
+## The rule
+1. A skeleton or "Loading…" may show only when the store holds nothing for that resource.
+2. A failed read, a lost link or a restarting host never removes content.
+3. The same answer means no redraw (`keepRef`, `api.client.ts:135`).
+4. A quiet "as of 14:02" shows only when offline, or when the shown data is over 60 s old and its read has not landed after 3 s. The "Updating…" pill after every reload goes (`app.tsx:126-133`).
+5. Never kept across a reload: the `NEVER_OLD` list (`api.store.ts:22`), `/api/config`, private people messages, unfinished answers, tool output, image bytes. These are the only allowed skeletons.
+6. "Running", "working" and Stop come only from an answer read on this page load.
 
-## Step 1: page change (ship 1A and 1B together)
+## Inventory: what still empties, and why it slips through
+fast-dashboard covered only `useApi` readers, and 12 paths across a reload.
 
-### 1A. Keep the page
+| Hole | Where | Page change | Reload |
+|---|---|---|---|
+| Chat rebuilt, "loading" state | `manager.session.state.tsx:46,127`, `workspace.active.tsx:58` | empty | empty |
+| `useDockRead` keeps data in the component | `workspace.dock.read.ts:28` | empty | empty |
+| – cards: since, requests, notes, people, telegram, images, saver, rules, suggestion, elsewhere, now hints | `workspace.dock.since.tsx:213`, `.requests.tsx:147`, `.notes.tsx:80`, `.people.tsx:120`, `.telegram.tsx:92`, `.images.tsx:89`, `.saver.tsx:75`, `.rules.tsx:39`, `.suggestion.tsx:78`, `.elsewhere.tsx:62`, `workspace.now.hints.ts:18` | empty | empty |
+| – outside the dock: Central today, timeline, request list and details, answer evidence | `central.today.tsx:69`, `journey.timeline.projects.tsx:36`, `journey.timeline.client.ts:84`, `requests.screen.tsx:62`, `requests.details.tsx:72`, `answer.evidence.ts:60` | empty | empty |
+| Requests card says loading although its rows are held | `workspace.dock.requests.tsx:150` | "loading" | empty |
+| Coming and Learning cards, sidebar history (path not in the kept list) | `workspace.dock.coming.tsx:201`, `.learning.tsx:128`, `workspace.use.ts:66` | ok | empty |
+| Own `useState` readers: Tasks | `tasks.client.ts:70,116` | empty | empty |
+| – Inbox, thread, contacts | `inbox.page.tsx:134-135`, `inbox.thread.tsx:288`, `inbox.people.tsx:203` | empty | empty |
+| – Remotes, Work, Central overview | `remotes.page.tsx:38`, `work.overview.page.tsx:41`, `central.overview.ts:38` | empty | empty |
+| – Notes, Telegram, Budget, global memory | `notes.list.use.ts:39`, `notes.open.use.ts:97`, `telegram.history.client.ts:156`, `smart.client.ts:45`, `brain.global.use.ts:29` | empty | empty |
+| – Changes panel, archived chats, team picture, home workers | `workspace.changes.ts:171`, `workspace.recents.ts:70`, `workspace.hero.use.ts:48`, `home.workers.ts:37` | empty | empty |
+| Anything unused for 10 minutes is dropped | `api.store.ts:19,53` | empty | – |
+| `useApi` pages whose path is not kept: Sessions, Session, Agent, Divisions, Jobs, Reminders, Live, Machine, Market, Memory, Logs, Tools, Analytics (part), Browser history | for example `sessions.page.tsx:119`, `divisions.page.tsx:40`, `jobs.page.tsx:54`, `machine.page.tsx:68`, `tools.page.tsx:53` | ok | empty |
+| Every page but Workspace downloads its code after the first draw: "Loading…" | `app.routes.tsx:16-50`, `lazy.page.tsx:53`, `workspace.page.tsx:55-57` | first visit | empty |
+| An app update drops the kept view | `view.store.ts:120` | – | empty |
+| **Host restart empties the managers list** | `managers.list.store.ts:38` publishes `[]` on a failed read | empty | empty |
 
-1. **New `src/web/components/keep.tsx`:** `Keep({ id, max, children })`.
-   - It holds the last `max` children by `id`, each in `<Activity>` around `<div className="contents">`. The visible one comes first, then the rest by recency, so `getElementById` finds the visible chat and React never moves the one being shown.
-   - `id: null` hides all. A hidden child keeps its last element. Derive the list from state, not from a ref changed in render.
-   - Record scroll positions with `onScrollCapture`. On show, restore only boxes that stand at 0.
-   - In the layout cleanup, close `dialog[open]` and `:popover-open`, and pause `video, audio`. Otherwise a hidden modal can block the page.
-   - On show, if `location.hash` changed since hiding, dispatch `hashchange` from a passive effect. `?locate=` (`src/web/lib/chat.locate.ts:175`) and `?board=1` (`workspace.layout.ts:125`) listen for it.
-2. **`src/web/app.tsx:143`:** `<Keep id={full ? path : null} max={1}>{full ? page : null}</Keep>{!full && page}`. Keep comes first because `tallClasses` styles the last child. `renderPage` stays unchanged.
-3. **Effects that break when they run a second time:**
-   - `src/web/lib/stick.bottom.use.ts:149`: also set `watched.current = null`, or the view stops following new text.
-   - `src/web/components/workspace.composer.tsx:229`: remember the last applied `fill.n` in a ref, or an old fill overwrites his draft.
-   - `src/web/lib/workspace.attach.ts:176`: previews are revoked on hide. On show, replace dead `blob:` previews with `thumb`.
-4. **Lookups that would find the hidden composer:** treat an element without size as absent. Reuse `shownRect` (`src/web/lib/move.ts:154`) where a rectangle is needed.
-   - `src/web/components/selection.toolbar.tsx:35,92`
-   - `src/web/components/companion.layer.tsx`, `src/web/components/companion.balloon.tsx`
-   - `src/web/components/toaster.tsx:31`
-   - `src/web/lib/notes.float.use.ts:13`
+Allowed by the rule: Needs you, approvals, live browsers (`workspace.dock.browser.tsx:270`), shells, sign-in state.
 
-### 1B. Catch up truthfully
+## Step 1: page change, chat page
+Sized to your 1 h. Two coders side by side, released together.
 
-1. **`manager.session.state.tsx`**
-   - Add `fresh: boolean`: false from the effect's cleanup until `getManager` answers. While false, return `approvals: []`.
-   - The REST answer replaces the approvals. Then re-apply `approval` and `resolved` frames that came after the request started.
-   - Add `gap: number`, raised when a later snapshot arrives, the held view has messages, and no snapshot message id is among them. An empty snapshot counts.
-   - Add `rebase()`, which applies `sinceSnapshot`.
-2. **`src/web/components/manager.session.model.tsx`:** pure `hasGap(view, events)` and `sinceSnapshot(view, events)`. The second drops messages before the snapshot's first one, or all if it has none.
-3. **`src/web/components/manager.session.actions.tsx`:** `catchUp(until)` reads transcript pages from the newest, 50 rows each, until `until(ids)` is true, at most 10 pages. It then replaces `earlier` and its cursor. `olderThanLive` already removes repeats.
-4. **`src/web/components/workspace.active.data.tsx`**
-   - On `gap`, call `catchUp` until a page has a held id and, if he is scrolled up, the row he is reading. Then set `earlier` and call `rebase()` in one commit.
-   - If he is scrolled up, take `placeOf` before the swap and `scroll.hold(placeTop(...))` after it.
-   - If the read fails, keep the old rows and show the reason with Retry.
-   - Guard :174, or approvals going to 0 on hide steals the focus.
-5. **`workspace.active.tsx`, `src/web/components/workspace.active.foot.tsx`:** hide Stop and the working line while `!fresh`. Show "Catching up…" / "Mengejar yang baru…" after 1 s. While the link is down, the existing reconnecting strip shows instead.
+**1A Keep alive.** Owns: `components/keep.tsx` (new), `app.tsx`, `lib/stick.bottom.use.ts`, `workspace.composer.tsx`, `lib/workspace.attach.ts`, `lib/move.ts`, `selection.toolbar.tsx`, `companion.layer.tsx`, `companion.balloon.tsx`, `toaster.tsx`, `lib/notes.float.use.ts`.
+1. `Keep({ id: string | null, max, children })` holds the last children in `<Activity>`; `id: null` hides them.
+   - The element is frozen while hidden.
+   - It records scroll positions (`onScrollCapture`) and restores boxes that stand at 0.
+   - On hide it closes open dialogs and popovers and pauses media.
+   - On show, if the address changed, it sends `hashchange`, so `?locate=` and `?board=1` still work.
+2. `app.tsx:143`: chat pages go through `<Keep max={1}>`, all others render as today.
+3. Effects now run again on return, so fix the three that assume they run once:
+   - `stick.bottom.use.ts:149`: clear `watched.current`.
+   - `workspace.composer.tsx:229`: remember the last `fill.n`.
+   - `workspace.attach.ts:176`: use `thumb` when a blob preview was revoked.
+4. Lookups of the message box treat a box without size as absent (`shownRect`, `move.ts:154`).
 
-This also covers sleep and wake, `/clear`, compaction and a host restart: the host's transcript replaces the old rows.
+**1B Catch up quietly.** Owns: `manager.session.{state,model,actions}.tsx`, `workspace.active.tsx`, `workspace.active.data.tsx`, `workspace.active.foot.tsx`.
+1. `useManagerSession` returns `fresh` as well. `reload()` (`:127`) sets loading only when no manager is held.
+2. While not fresh, approvals are `[]` and Stop and "working" are hidden. The REST answer **replaces** approvals; today it only adds (`:64`).
+3. The host replays only the current turn. The pure function `hasGap(view, snapshot)` finds missed messages, and `catchUp()` reads transcript pages (50 each, at most 10). It then swaps once, holding the reading place.
+4. If the host is down, the chat stays with a strip above it. The card at `workspace.active.tsx:58-61` shows only when nothing is held.
 
-**Tests**
-- New `test/web.keep.test.tsx`, with the fixture style of `test/web.chat.details.test.tsx:347`:
-  - Chat → Tasks → Back: 0 skeletons, content in the first render before any request is answered, same composer node.
-  - While hidden: no polls and no subscription.
-  - An open dialog is closed on hide, a fill is not applied twice, and a changed `?locate=` runs.
-- New `test/web.chat.catchup.test.ts`:
-  - Overlap: no transcript read. Three missed turns: no hole and no repeat.
-  - An approval answered elsewhere is gone, and Stop is absent until fresh.
-- `bun test test/web.keep.test.tsx test/web.chat.catchup.test.ts test/web.chat.details.test.tsx`, then `bunx tsc --noEmit`
+Tests: `test/web.keep.test.tsx`, `test/web.chat.catchup.test.ts` (gap, no gap, more than 10 pages, approval resolved while away).
 
-## Step 2: chat switch and Tasks/Requests views (about 1 h, after T-1770/T-1772 merge)
+## Step 2: reload for the chat and the Workspace cards
 
-1. **`workspace.page.tsx:211-247`:** draw `ActiveChat` through `<Keep id={activeChatId} max={3}>`. Give null when Tasks, Requests, a terminal chat or a new chat shows, and draw those after it.
-2. **`workspace.page.tsx`, `src/web/lib/chat.page.use.ts:11`:** store the chat id with each `insert`, and pass it only to that chat. Otherwise a quote made in B is inserted into A on return.
-3. **`chat.place.ts:11,88`:** look for rows inside `scroll.ref.current`, not the whole document.
-4. **`app.tsx`:** `max={2}`, so Workspace and Central both stay.
+**2A Store and first draw (goes first).** Owns: `lib/api.store.ts`, `lib/held.use.ts` (new), `lib/view.tab.ts` (new), `lib/view.tab.allow.ts` (new), `lib/view.store.ts`, `main.tsx`, `app.tsx`, `app.routes.tsx`, `lib/build.watch.ts`, `lib/managers.list.{shared,store}.ts`, `src/server/gate.pages.ts`.
+1. `api.store.ts`: remove the 10-minute expiry (the 200-entry and 24 MB limits stay). Add `hold(name, data)` for answers not read through `useApi`, stored under `cm:<name>` with the same `keepRef` check.
+2. `useHeld<T>(name)` returns `{ data, okAt, restored, hold }`.
+3. `view.tab.ts`: `writeTab()` on `pagehide` and when the tab is hidden. It takes entries on screen first, then the most recent, up to 2 MB, 300 KB each. `readTab(boot)` is synchronous. It drops everything for another viewer, another `TAB_VERSION`, privacy mode, or over 24 h. The app version is **not** checked, so an update reload stays filled. A full store loses only the oldest entries.
+4. `view.tab.allow.ts` is an explicit list: each path is `keep`, `still(data)` or `never`. `still` maps running states to neutral ones (managers, live, jobs, tasks, requests). An unlisted path is not kept. On a paired device only today's names-and-numbers rules apply (`view.allow.ts`).
+5. `main.tsx`: read the tab copy and seed the store, then load the code of the page in the address (`pageAt`, `app.routes.tsx:121`, plus the Workspace's Tasks and Requests views). Wait at most 1.5 s, then draw. IndexedDB is waited for only when the tab copy is empty. The first thing drawn is the full page; before it there is only the plain background, no grey blocks.
+6. Scroll: save it on every `pagehide`, not only on automatic reloads (`build.watch.ts:153`). Restore it in a layout effect before the first paint. The same content gives the same heights, so nothing jumps.
+7. `managers.list.store.ts:38`: a failed read keeps the rows and marks them not current, never `[]`.
+8. `clearView()` also clears the tab copy in every tab; so do the pair and removed-device pages (`gate.pages.ts:54`).
+9. Forms that start work from a division list disable Start while that list is `restored`. An old list may be shown but not used.
 
-**Tests:** new `test/web.keep.chats.test.tsx`: A→B→A has 0 skeletons and at most one status read before catch-up; a fourth chat evicts the oldest; a quote made in B stays out of A; `view=tasks` and back keeps the node.
+**2B Cards (after 2A).** Owns: `lib/workspace.dock.read.ts`, `workspace.dock*.tsx`, `lib/workspace.now.hints.ts`, `lib/workspace.recents.ts`, `lib/workspace.changes.ts`, `lib/workspace.hero.use.ts`, and the other `useDockRead` callers except the requests files.
+1. `useDockRead(read, { on, ms, key, name })`: `name` is required and the state comes from `useHeld(name + key)`. This one change fixes every card in the second and third table rows.
+2. `loading` means "nothing held". Fix `.requests.tsx:150`, after T-1770/T-1772 merge.
+3. Open cards, chosen tabs and filters go through `useHeld("ui:…")` (`workspace.dock.tsx:74`, `.work.tsx:102`, `.mine.tsx:41`).
 
-## Step 3: reload (about 2 h)
+**2C Chat (parallel with 2B).** Owns: `manager.session.*.tsx`, `workspace.active*.tsx`, `chat.tool.group.tsx`, `lib/chat.place.ts`.
+1. On leaving, hold `chat:<id>`: the last 40 finished rows without the parts rule 5 excludes. `useManagerSession` starts from it with `fresh: false`; 1B then catches up.
+2. The reading place is already in `localStorage` (`chat.place.ts:27`); apply it to the held rows before paint.
+3. Switching between chats uses the same held rows. A second kept-alive chat is not needed.
 
-1. **New `src/web/lib/chat.tail.ts`:** `readTail(id)`, `saveTail(id, tail)`, `clearTails()`.
-   - Keys are `cm-tail:<chatId>`. Limits: last 40 rows, 300 KB per chat, 3 chats, 24 h.
-   - It checks the viewer key and its own `TAIL_VERSION`, not the app version, so a reload after an update still paints.
-   - Stored: message rows, the tool lines they name, the chat's title and folder.
-   - Never stored: approvals, streaming text, turn state, workers, errors, tool output, image bytes.
-2. **`src/web/lib/view.store.ts`:** export `tailOwner()`, null in privacy mode, on a paired device or after a clear. `forget()` (:184) also calls `clearTails()`, so revoke and the other tabs are covered.
-3. **`manager.session.state.tsx`, `manager.session.actions.tsx`, `workspace.active.data.tsx`:** start from the tail as `ready`, `fresh: false`, idle. Save one second after a turn ends and on `pagehide`. A restored tail always runs `catchUp` and `rebase()` once.
-4. **`src/server/gate.pages.ts:54`:** the pair page also removes the `cm-tail:` keys.
-5. **`docs/plans/fast-dashboard.md`:** note the change to D2 and D6.
+Tests: `test/view.tab.test.ts` (limits, viewer, version, privacy, nothing running, nothing on the never list), `test/web.chat.reload.test.tsx`, `test/web.held.test.tsx`.
 
-**What changes in the safety rules.** D2 keeps no chat text, because an ssh tunnel looks like this computer (`src/web/lib/view.allow.ts:16`). That still holds for IndexedDB. The tail is weaker storage by design: one tab, gone when it closes, though a browser may restore it with a reopened tab, hence the 24 h limit. Paired devices keep nothing and load as today. A turned-on privacy mode clears at the next load, as now.
+## Step 3: the rest of the inventory
+After 2A. In every group, replace the reader's `useState` with `useHeld` and add its paths to the list. Skeleton looks stay as they are.
+- **3A:** `lib/tasks.client.ts`, `requests.screen.tsx`, `requests.details.tsx` (after T-1770/T-1772). Filters are part of the name.
+- **3B:** `pages/inbox.page.tsx`, `inbox.thread.tsx`, `inbox.people.tsx`, `lib/telegram.history.client.ts`, `lib/notes.*.use.ts`.
+- **3C:** `pages/remotes.page.tsx`, `work.overview.page.tsx`, `lib/central.overview.ts`, `lib/home.workers.ts`, `lib/smart.client.ts`, `lib/brain.global.use.ts`, `pages/central.page.tsx`.
+- **3D:** `lib/view.tab.allow.ts` and the guard. It alone edits the list; the other groups hand it their paths.
 
-**Tests:** new `test/chat.tail.test.ts` (caps, age, viewer, version, privacy, paired, clear) and `test/web.chat.reload.test.tsx` (rows in the first render before any answer; no approval or Stop; swap without repeats; a corrupt tail is ignored). Also run `bun test test/view.store.test.ts test/web.budget.test.ts` after `bun run build`.
+## The guard
+`test/web.filled.test.tsx` with `test/web.filled.fixtures.ts` (both new; 2A creates them for the cards, 3D widens them to all pages):
+1. Draw every page of `renderPage` and every card of `DOCK_CARD_IDS` (`workspace.layout.ts:40`) with answered reads.
+2. **Return:** unmount, move the clock 30 minutes, draw again with every read held open. **Reload:** the same through `writeTab` → `resetStore` → `readTab`. **Host down:** every read fails.
+3. Fail if the page shows a waiting sign that was not there when filled: grey pulsing blocks (`animate-pulse` with `bg-muted`), `aria-busy`, or loading words in either language.
+4. Fail if an unchanged answer redraws a card, counted with React's `Profiler`.
+5. Fail if a path read during the test is missing from `view.tab.allow.ts`, so each new endpoint needs a decision.
+6. A source check fails if a page or card is missing from the test, or if a new file starts its own `startVisiblePoll` with `useState` data. Known offenders sit in a list that may only shrink; it is empty after step 3 except for rule 5.
 
-## Step 4: small open/closed state on reload (about 1 h)
+The current guard missed this because `test/web.replay.test.tsx:48` tests a made-up part, not real pages.
 
-New `src/web/lib/tab.state.ts`: `useTabState(key, initial)` on `sessionStorage`, storing ids and flags only, keyed by chat. Use it in:
-- `src/web/components/workspace.dock.tsx:74` (expanded card)
-- `src/web/components/workspace.dock.work.tsx:102` (filter)
-- `src/web/components/workspace.dock.mine.tsx:41` (tab)
-- `src/web/components/chat.tool.group.tsx:27` (open steps; key by the group's first tool id)
-
-**Tests:** new `test/tab.state.test.tsx`: value back after a remount, junk ignored, blocked storage works.
-
-## Parallel split
-
-| Group | Owns | When |
-|---|---|---|
-| 1A | `keep.tsx`, `app.tsx`, `stick.bottom.use.ts`, `workspace.composer.tsx`, `workspace.attach.ts`, the five lookup files, `test/web.keep.test.tsx` | now |
-| 1B | three `manager.session.*` files, `workspace.active{,.data,.foot}.tsx`, `test/web.chat.catchup.test.ts` | now |
-| 2 | `workspace.page.tsx`, `chat.page.use.ts`, `chat.place.ts`, `app.tsx`, its test | after 1 |
-| 3 | `chat.tail.ts`, `view.store.ts`, `gate.pages.ts`, session state and actions, `workspace.active.data.tsx`, the doc, its tests | after 1, beside 2 |
-| 4 | `tab.state.ts`, the four card files, its test | after 1, beside 2 and 3 |
-
-No server API, config or database change.
-
-## Budgets
-
-- Back to the chat: 0 skeletons and 0 requests before content (target under 100 ms).
-- Reload: rows in the first chat render (target under 500 ms).
-- Tests check the counts. Milliseconds need one real-browser measurement, along with scroll, a playing video and an open dialog.
+## Commands
+Per step: `bun test <the files above>`, `claude-manager test --changed`, `bunx tsc --noEmit`. After steps 1 and 2 also `bun run build && bun test test/web.budget.test.ts`. The tiny test DOM has no layout, so "no jump" needs one look by a person on the real app.
 
 ## Risks and rollback
-
-- **An effect that acts once per mount now runs on every show.** Known cases are in 1A.3. Coders check each `useEffect` in the files they own.
-- **Recording, a side question or a voice talk** ends on leaving, as today.
-- **Memory:** compare the heap with three long chats. If it is too high, lower `max` to 2.
-- **The extra `hashchange`** repeats the same address, so page routing does not change.
-- **Rollback:** `max={0}` must mean "keep nothing", which gives today's behaviour. Removing the `readTail` call turns off step 3. Nothing needs migration.
+- **Chat text in the browser's storage.** `sessionStorage` ends with the tab, but a browser may write it to disk to restore tabs. An SSH tunnel on the same port looks like this computer; the viewer key separates machines, and the text was already on that screen.
+- **An old answer taken for new:** rules 4 to 6, `still()` and the guard.
+- **Hidden chat keeps using memory:** one page only, with its effects and socket subscription stopped.
+- **Rollback:** each step is its own merge. Step 1: remove `<Keep>` in `app.tsx`. Step 2: make `readTab` return `[]`; an old copy ends with its tab. No server data or schema changes.
 
 ## Stays out
+Offline writing, new skeleton designs, redesign of the request and task windows, a full copy of long chats.
 
-Service worker, query library, host cursor, chat text on paired devices, warm terminal chats, the `/managers/:id` page, request and task windows, and keeping Tasks or other pages mounted.
+## Docs to update
+`docs/plans/fast-dashboard.md:19` and `:200` (the chat is now kept, per tab); save this plan as `docs/plans/chat-keeps.md`.
 
-## Questions for the owner
-
-None that change the plan.
+## Question for the owner
+May a paired phone keep the last chat text in its own open tab? The 25 Dec decision says names and numbers only, so the plan keeps that: after a reload the phone's chat and text cards load once more. A yes changes one condition in `view.tab.allow.ts` and makes the rule hold on phones too.
