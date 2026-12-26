@@ -22,7 +22,7 @@ const SAY = words(
       research: "Creates docs/research/<name>.md in this project; the manager fills in the findings.",
       plan: "Creates docs/plans/<name>.md in this project; each step you add becomes a task.",
     },
-    kind: "Kind", question: "Question", name: "Title", details: "Details", priority: "Priority", parent: "Parent task", none: "None", manager: "Manager", noManager: "No manager is running", cancel: "Cancel",
+    project: "Project", kind: "Kind", question: "Question", name: "Title", details: "Details", priority: "Priority", parent: "Parent task", none: "None", manager: "Manager", noManager: "No manager is running", cancel: "Cancel",
   },
   {
     title: { task: "Tugas baru", research: "Riset baru", plan: "Rencana baru" }, create: { task: "Buat tugas", research: "Buat riset", plan: "Buat rencana" },
@@ -32,7 +32,7 @@ const SAY = words(
       research: "Membuat docs/research/<name>.md di proyek ini; manager mengisi temuannya.",
       plan: "Membuat docs/plans/<name>.md di proyek ini; setiap langkah yang Anda tambahkan menjadi tugas.",
     },
-    kind: "Jenis", question: "Pertanyaan", name: "Judul", details: "Rincian", priority: "Prioritas", parent: "Tugas induk", none: "Tidak ada", manager: "Manager", noManager: "Tidak ada manager yang berjalan", cancel: "Tidak jadi",
+    project: "Proyek", kind: "Jenis", question: "Pertanyaan", name: "Judul", details: "Rincian", priority: "Prioritas", parent: "Tugas induk", none: "Tidak ada", manager: "Manager", noManager: "Tidak ada manager yang berjalan", cancel: "Tidak jadi",
   },
 );
 
@@ -41,6 +41,9 @@ interface Props {
   onClose: () => void;
   /** The open project's id (its folder): the task belongs to it. */
   cwd: string;
+  /** The all-projects page: the folders to choose from; `cwd` is the chosen one. */
+  projects?: { id: string; name: string }[];
+  onProject?: (id: string) => void;
   managers: ManagerChoice[];
   /** The manager that gets the note: the current chat, else the newest one. */
   defaultManager: string;
@@ -50,7 +53,7 @@ interface Props {
 }
 
 /** New task form: title, body, priority, parent and the manager who plans it. */
-export function CreateTask({ open, onClose, cwd, managers, defaultManager, parents, onCreated }: Props) {
+export function CreateTask({ open, onClose, cwd, projects, onProject, managers, defaultManager, parents, onCreated }: Props) {
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [priority, setPriority] = useState<TaskPriority>(DEFAULT_PRIORITY);
@@ -61,7 +64,7 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
   const [error, setError] = useState<string | null>(null);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!title.trim() || !cwd) return;
     setBusy(true);
     setError(null);
     try {
@@ -80,6 +83,12 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
   return (
     <SidePanel open={open} title={t.title[kind]} description={t.help[kind]} onClose={onClose}>
       <form onSubmit={submit} className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto px-4 py-4 text-sm sm:px-6">
+        {projects && <label className="flex flex-col gap-1">{t.project}
+          {/* A parent task and a manager of the project left behind would be the wrong ones. */}
+          <Select label={t.project} value={cwd} onChange={(e) => { setParent(""); setManager(""); onProject?.(e.target.value); }}>
+            {projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+          </Select>
+        </label>}
         <label className="flex flex-col gap-1">{t.kind}
           <Select label={t.kind} value={kind} onChange={(e) => setKind(e.target.value as CreateKind)}>
             {KINDS.map((k) => <option key={k} value={k}>{t.option[k]}</option>)}
@@ -111,7 +120,7 @@ export function CreateTask({ open, onClose, cwd, managers, defaultManager, paren
         </label>
         </>}
         {error && <p role="alert" className="text-xs text-tone-danger-fg">{error}</p>}
-        <div className="mt-auto flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>{t.cancel}</Button><Button type="submit" disabled={busy || !title.trim()}>{t.create[kind]}</Button></div>
+        <div className="mt-auto flex justify-end gap-2"><Button type="button" variant="outline" onClick={onClose}>{t.cancel}</Button><Button type="submit" disabled={busy || !title.trim() || !cwd}>{t.create[kind]}</Button></div>
       </form>
     </SidePanel>
   );

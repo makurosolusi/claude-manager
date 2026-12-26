@@ -70,10 +70,12 @@ interface Props {
   global?: boolean;
   /** The known project folders: the all-projects timeline links to them. */
   roots?: readonly WorkspaceRoot[];
+  /** The New task form's open state, when the page's own header opens it. */
+  create?: { open: boolean; set: (open: boolean) => void };
 }
 
 /** The Workspace Tasks tab: view tabs, what needs the owner, what the team has to look at, Board, List or Timeline, Insights (activity and analytics), the New task form and the task drawer. */
-export function TasksView({ params, root, recents, readOnly, global = false, roots }: Props) {
+export function TasksView({ params, root, recents, readOnly, global = false, roots, create }: Props) {
   const f: TaskFilters = global ? { ...filtersOf(params), thisProject: false, visibleOnly: true } : filtersOf(params);
   const timeline = f.mode === "timeline";
   const range = rangeOf(params);
@@ -99,8 +101,9 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
     const h = setTimeout(() => { location.replace(hrefOf(paramsOf({ ...f, q }, taskId == null ? null : taskRef(taskId)))); }, SEARCH_DEBOUNCE_MS);
     return () => clearTimeout(h);
   }, [q]);
-  const [creating, setCreating] = useState(false);
-  const canCreate = !readOnly && !!root;
+  const own = useState(false);
+  const [creating, setCreating] = create ? [create.open, create.set] : own;
+  const canCreate = !readOnly && (global || !!root);
   const search = useRef<HTMLInputElement>(null);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -115,11 +118,17 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
     return () => document.removeEventListener("keydown", onKey);
   }, [canCreate, taskId, creating]);
   const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m) }));
+  // A new task needs a folder: the open project, or on the all-projects page the one picked (first that has a chat).
+  const inside = (cwd: string, folder: string) => cwd === folder || cwd.startsWith(`${folder}/`);
+  const folders = global ? (roots ?? []).filter((r) => r.kind !== "temp" && r.kind !== "missing") : [];
+  const [picked, setPicked] = useState("");
+  const target = global ? folders.find((r) => r.id === picked) ?? folders.find((r) => recents.live.some((m) => inside(m.cwd, r.id))) ?? folders[0] : root;
   const activity = useLastActivity(managers, t.items.length);
   const managerWords = useManagerLabel();
   const labelOf = (id: string) => managers.find((m) => m.id === id)?.label ?? managerWords(id);
-  const newest = [...recents.live].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
-  const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
+  const here = target ? recents.live.filter((m) => inside(m.cwd, target.id)) : [];
+  const newest = [...here].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
+  const defaultManager = here.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
   const managerIds = useMemo(() => distinct([...t.items.map((i) => i.managerId), f.manager]), [t.items, f.manager]);
   const agents = useMemo(() => distinct([...t.items.map((i) => i.assigneeName), f.agent]), [t.items, f.agent]);
   const taskIds = useMemo(() => new Set(t.items.map((i) => i.id)), [t.items]);
@@ -154,7 +163,7 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   return (
     <div className={cn("flex w-full flex-1 flex-col gap-3 overflow-y-auto px-3 py-3 sm:px-4", f.mode === "list" && "mx-auto max-w-[1200px]")}>
       <TasksToolbar f={f} go={go} q={q} setQ={setQ} searchRef={search} needs={count || null} projectName={root ? root.name : say.thisProject} allProjects={global}
-        managerIds={managerIds} labelOf={labelOf} agents={agents} machines={local !== false} onNew={canCreate ? () => setCreating(true) : undefined} />
+        managerIds={managerIds} labelOf={labelOf} agents={agents} machines={local !== false} onNew={canCreate && !global ? () => setCreating(true) : undefined} />
       {f.mode === "list" && !needs && (
         <ScrollFade className="-mx-1 shrink-0 px-1 py-0.5">
           <div role="group" aria-label={say.status}className="flex w-max gap-1.5">
@@ -194,8 +203,9 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
       <RemoteTasks rows={remote} now={now} />
       <TaskDrawer taskId={taskId} onClose={() => go(f, null)} readOnly={readOnly} taskHref={taskHref} chatHref={chatHref} onChanged={reload} now={now} managers={chats}
         life={opened && opened.id === taskId ? <StateHistory bar={opened} now={now} /> : undefined} />
-      {root && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={root.id} managers={managers} defaultManager={defaultManager}
-        parents={openTasks} onCreated={t.reload} />}
+      {(global || root) && <CreateTask open={creating} onClose={() => setCreating(false)} cwd={target?.id ?? ""} projects={global ? folders : undefined} onProject={setPicked}
+        managers={here.map((m) => ({ id: m.id, label: chatTitle(m) }))} defaultManager={defaultManager}
+        parents={global ? openTasks.filter((p) => t.items.some((i) => i.id === p.id && !!target && inside(i.cwd, target.id))) : openTasks} onCreated={t.reload} />}
     </div>
   );
 }

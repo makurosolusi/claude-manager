@@ -11,6 +11,8 @@ import * as analytics from "../src/web/components/tasks.analytics.tsx";
 import * as toolbar from "../src/web/components/tasks.toolbar.tsx";
 import type { TimelineRow } from "../src/tasks/timeline.types.ts";
 import { TasksView } from "../src/web/components/tasks.view.tsx";
+import * as create from "../src/web/components/tasks.create.tsx";
+import { TasksPage } from "../src/web/pages/tasks.page.tsx";
 import * as client from "../src/web/lib/tasks.client.ts";
 import { queryOf, type TaskFilters } from "../src/web/lib/tasks.view.ts";
 import { emptyCounts, type TaskListItem } from "../src/tasks/tasks.types.ts";
@@ -61,6 +63,19 @@ test("no This project switch", () => {
   const { html } = page("", true);
   expect(html).not.toContain("All projects");
   expect(html).not.toContain("This project");
+});
+
+test("New task is in the page header, and on all projects the form asks which project", () => {
+  spy = spyOn(client, "useTasks").mockImplementation(() => ({ items, counts: emptyCounts(), next: null, columnNext: {}, remotes: [], loading: false, error: null, reload() {}, loadMore() {}, loadMoreColumn() {} }));
+  const header = renderToStaticMarkup(createElement(TasksPage, { params: new URLSearchParams() }));
+  expect(header.match(/New task/g)).toHaveLength(1);
+  const form = spyOn(create, "CreateTask").mockImplementation(({ projects, cwd }) => createElement("p", null, `${projects?.map((p) => p.name).join()} in ${cwd}`));
+  try {
+    const html = renderToStaticMarkup(createElement(TasksView, { params: new URLSearchParams(), root: undefined, recents, readOnly: false, global: true, roots: [root] }));
+    expect(html).toContain("<p>shop in /work/shop</p>");
+  } finally {
+    form.mockRestore();
+  }
 });
 
 test("a failed read shows the error with Retry, not an empty list", () => {
