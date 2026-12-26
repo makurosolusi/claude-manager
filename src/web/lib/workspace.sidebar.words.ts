@@ -6,20 +6,22 @@ import type { ChatLine } from "./workspace.sidebar.model.ts";
 // What the sidebar says about a state (board/work.state.ts decides it): a few plain words where they matter, and a mark for the
 // three states that mean something at a glance. An idle or sleeping chat says nothing.
 
-export type Mark = "working" | "waiting" | "failed";
-/** The most urgent first. */
-export const MARKS: readonly Mark[] = ["waiting", "failed", "working"];
-export const markOf = (v: WorkView): Mark | null => MARKS.find((m) => m === v.state) ?? null;
+export type Mark = "working" | "waiting" | "failed" | "paused";
+/** The states a chat is busy with, the most urgent first. A pause is not one. */
+export const MARKS: readonly Exclude<Mark, "paused">[] = ["waiting", "failed", "working"];
+/** Pauses the sidebar shows. A chat he stopped himself, or one asleep, is not one. */
+const PAUSES: ReadonlySet<WorkReason> = new Set<WorkReason>(["budget", "connection", "resuming"]);
+export const markOf = (v: WorkView): Mark | null => MARKS.find((m) => m === v.state) ?? (v.state === "paused" && PAUSES.has(v.reason) ? "paused" : null);
 
 /** The words of the states, in the language in use; the sidebar's header and marks use the same ones. */
 export const STATE_SAY = words(
   {
-    working: "Working", waiting: "Waiting on you", failed: "Stopped by an error", asking: "Working, has a question", stopped: "Stopped by you",
+    working: "Working", waiting: "Waiting on you", failed: "Stopped by an error", asking: "Working, has a question", stopped: "Stopped by you", pausedMark: "Paused",
     paused: { budget: "Paused: spending limit", connection: "Paused: no connection", resuming: "Paused: starts again soon" },
     atIt: (names: string) => `${names} working`, busy: (n: number) => `${n} working`, waitingN: (n: number) => `${n} waiting on you`, failedN: (n: number) => `${n} stopped by an error`,
   },
   {
-    working: "Bekerja", waiting: "Menunggu Anda", failed: "Berhenti karena error", asking: "Bekerja, ada pertanyaan", stopped: "Anda hentikan",
+    working: "Bekerja", waiting: "Menunggu Anda", failed: "Berhenti karena error", asking: "Bekerja, ada pertanyaan", stopped: "Anda hentikan", pausedMark: "Dijeda",
     paused: { budget: "Dijeda: batas biaya", connection: "Dijeda: tanpa koneksi", resuming: "Dijeda: segera lanjut" },
     atIt: (names) => `${names} bekerja`, busy: (n) => `${n} bekerja`, waitingN: (n) => `${n} menunggu Anda`, failedN: (n) => `${n} berhenti karena error`,
   },

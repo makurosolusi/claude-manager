@@ -2,7 +2,7 @@ import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, t
 import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
-import { DotLine, ReadyDot, RowMeta, StateMark, StateWords, UnreadDot, WhoMark } from "@/components/workspace.projects.mark.tsx";
+import { DotLine, ReadyDot, RowMeta, StateMark, StateWords, UnreadCount, UnreadDot, unreadIn, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { projectState } from "../../board/work.state.ts";
 import { cn } from "@/lib/cn.ts";
@@ -12,7 +12,7 @@ import type { GroupColor } from "@/lib/workspace.sidebar.ops.ts";
 import { familyOf, splitWorktrees, statesOf, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { isCentralRow } from "@/lib/central.ts";
 import { busyManagers, lastManager, managersOf, MANAGERS_SHOWN, whoOf } from "@/lib/workspace.sidebar.managers.ts";
-import { chatWords, markOf, projectWords } from "@/lib/workspace.sidebar.words.ts";
+import { chatWords, markOf, MARKS, projectWords } from "@/lib/workspace.sidebar.words.ts";
 import { useStill } from "@/lib/workspace.still.ts";
 
 // One project of the sidebar tree: its name with its state badge, then on one line its branch, uncommitted changes, today's cost,
@@ -151,7 +151,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   // While its chats show below, the row repeats neither their manager nor their words: only chats not on screen speak through it.
   const onScreen = new Set(chatsOpen ? [...shown.map((m) => m.chat), ...shownChats].map((c) => c.id) : []);
   const states = chatsOpen ? familyOf(node).flatMap((n) => n.chats).filter((c) => !onScreen.has(c.id)).map((c) => c.state) : statesOf(node);
-  const said = solo && states.filter(markOf).length === 1 ? chatWords(solo.chat.state) : projectWords(states);
+  const said = solo && states.filter((s) => MARKS.some((m) => m === s.state)).length === 1 ? chatWords(solo.chat.state) : projectWords(states);
   const last = chatsOpen ? undefined : solo ?? (busy.length ? undefined : lastManager(everyone));
   const speaks = !!last || !!said;
   // The line about the folder, with the age: a long branch is cut, and what no longer fits beside it wraps (never a branch squeezed to nothing).
@@ -160,7 +160,9 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     worktree && git?.merged && <span key="merged" className="flex-none">{t.merged}</span>, node.costToday > 0 && <span key="cost" title={t.spent(fmtUsd(node.costToday))} className="flex-none tabular-nums">{fmtUsd(node.costToday)}</span>,
   ].filter(Boolean);
   const who = last && { animal: last.chat.animal, name: last.name };
-  const mark = said ? markOf(projectState(states)) : null;
+  // A pause behind a quiet chat still shows: the words speak of it.
+  const paused = (list: typeof states) => list.some((s) => markOf(s) === "paused");
+  const mark = said ? markOf(projectState(states)) ?? (paused(states) ? "paused" as const : null) : null;
   const count = chats.length > 0 && <span key="chats" className="flex-none tabular-nums">{t.chats(chats.length)}</span>;
   const age = node.at && <span key="at" className="flex-none"><RelativeTime iso={node.at} /></span>;
   const hasKids = shown.length > 0 || more > 0 || node.worktrees.length > 0 || chatsOpen;
@@ -211,8 +213,8 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
       <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
         <span className={cn("flex min-w-0 items-center gap-1.5", !node.synthetic && MENU_ROOM)}>
           <span className={cn("min-w-0 truncate text-foreground", worktree ? "font-medium" : "font-semibold")}>{name}</span>
-          {node.live && !mark && <ReadyDot />}
-          {unread && <UnreadDot />}
+          {node.live && !mark && !paused(statesOf(node)) && <ReadyDot />}
+          {unread && <UnreadCount n={unreadIn([node])} />}
           <span className="flex-1" />
           {mark && <StateMark mark={mark} />}
           {chats.length > 0 && (
