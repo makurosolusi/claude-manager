@@ -62,7 +62,7 @@ export interface JourneyInput {
 export const isParked = (t: { assigneeName?: string | null }): boolean => t.assigneeName === OWNER_ASSIGNEE;
 const isLive = (r: TaskRun): boolean => r.endedAt === null;
 
-const helper = (role: string | null | undefined): string => (/review|verif|test|check|qa/i.test(role ?? "") ? "Checker" : /code|build|writ/i.test(role ?? "") ? "Builder" : "Helper");
+export const helper = (role: string | null | undefined): string => (/review|verif|test|check|qa/i.test(role ?? "") ? "Checker" : /code|build|writ/i.test(role ?? "") ? "Builder" : "Helper");
 
 /** `working`: something is on it although no run is (the chat's own turn). */
 function stepOf(t: Task, runs: TaskRun[], working: boolean): JourneyStep {

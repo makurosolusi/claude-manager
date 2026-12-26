@@ -7,7 +7,7 @@ import { readPage } from "../src/managers/transcript.read.ts";
 import { decide, nodePolicyFs } from "../src/policy/policy.eval.ts";
 import { addProof } from "../src/proofs/proofs.host.ts";
 import { proofTools } from "../src/proofs/proofs.mcp.ts";
-import { proofsDir } from "../src/proofs/proofs.store.ts";
+import { newestProof, proofsDir } from "../src/proofs/proofs.store.ts";
 import { parseProof, PROOF_TOOL, type ProofShareArgs } from "../src/proofs/proofs.types.ts";
 import { allowedRoots, resolveAllowed } from "../src/server/files.serve.roots.ts";
 import { openTasksDb } from "../src/tasks/tasks.db.ts";
@@ -46,11 +46,13 @@ function rig() {
 
 describe("tasks.proof.add", () => {
   test("copies both pictures; the card's files stay when the originals go, and are served", async () => {
-    const { proj, share, rows, mine } = rig();
+    const { proj, share, rows, mine, db } = rig();
     const proof = await share({ before: join(proj, "before.png") });
     expect(proof).toMatchObject({ task: mine, kind: "picture", caption: "The page" });
     expect(parseProof(JSON.stringify(proof))).toEqual(proof);
     expect(rows()).toBe(1);
+    expect(newestProof(db, [mine])).toEqual(proof);
+    expect(newestProof(db, [])).toBeNull();
     rmSync(join(proj, "after.png"));
     rmSync(join(proj, "before.png"));
     const roots = await allowedRoots(openDb(join(ctx.app, "sessions.db")));

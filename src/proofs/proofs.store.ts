@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
+import type { Proof } from "./proofs.types.ts";
 
 // The `task_proofs` table (tasks.db) and the folder its files live in. Proofs are never pruned: the chat card and, later,
 // the task keep showing them, unlike browser shots and chat attachments.
@@ -36,6 +37,20 @@ export function findProof(db: Database, r: Pick<ProofRow, "taskId" | "caption" |
     `SELECT id, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms FROM task_proofs
      WHERE task_id = ? AND caption = ? AND source = ? AND at > ? ORDER BY id DESC LIMIT 1`,
   ).get(r.taskId, r.caption, r.source, after);
+}
+
+/** The newest proof shared on any of these tasks, as the chat shows it. */
+export function newestProof(db: Database, taskIds: number[]): Proof | null {
+  const r = db.query<StoredProof & Pick<ProofRow, "taskId" | "kind" | "caption">, [string]>(
+    `SELECT id, task_id AS taskId, kind, caption, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms FROM task_proofs
+     WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY at DESC, id DESC LIMIT 1`,
+  ).get(JSON.stringify(taskIds));
+  if (!r) return null;
+  return {
+    cmProof: r.id, task: r.taskId, kind: r.kind, caption: r.caption, after: { file: r.afterFile, at: r.afterAt },
+    ...(r.beforeFile !== null && r.beforeAt !== null ? { before: { file: r.beforeFile, at: r.beforeAt } } : {}),
+    ...(r.posterFile !== null ? { poster: r.posterFile } : {}), ...(r.ms !== null ? { ms: r.ms } : {}),
+  };
 }
 
 export function addProofsTable(db: Database): void {

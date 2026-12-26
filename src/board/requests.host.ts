@@ -164,7 +164,7 @@ function parkedStep(db: Database, id: number): ParkedStep | undefined {
     .all(id, OWNER_ASSIGNEE).find((t) => isOpen(t.status) && t.status !== "review");
 }
 
-function rowsOf(db: Database, chatOf: ChatOf, now: number) {
+export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
   const read = reading(db, chatOf, now);
   return (e: Entry): RequestRow => {
     if (e.kind === "open") {
