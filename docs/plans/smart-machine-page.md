@@ -26,7 +26,7 @@ Follows `smart-request-cards.md` (same words, same answer: judge, say one thing,
 wide (container ≥ 64rem)
 ┌───────────────────────────────────────────────────────────────┐
 │ ✓ Plenty of room                              [ Tidy up · 340 MB ] │
-│   4 more helpers fit. Nothing needs you.                       │
+│   Room for 4 helpers at once. Nothing needs you.               │
 │ ┌ Memory ───────┐ ┌ Processor ────┐ ┌ Disk ─────────┐          │
 │ │ Plenty        │ │ Quiet         │ │ Plenty        │          │
 │ │ 2.8 of 8 GB free│ │ 32 % busy     │ │ 77 of 228 GB  │          │
@@ -56,15 +56,15 @@ The worst of the three gauges decides the tone. One line says the state, the nex
 
 | State | When | Line 1 / Line 2 |
 |---|---|---|
-| good | no gauge warns | Plenty of room / N more helpers fit. Nothing needs you. |
-| good, with advice | as above, advice exists | Plenty of room / N more helpers fit. N things are worth doing. |
+| good | no gauge warns | Plenty of room / Room for N helpers at once. Nothing needs you. |
+| good, with advice | as above, advice exists | Plenty of room / Room for N helpers at once. N things are worth doing. |
 | memory tight | pressure warning, or available < 15 % | Memory is getting tight / *top advice*, else "New helpers wait until there is room." |
 | memory full | pressure critical, or available < 7 % | Memory is almost full / the same |
 | busy | 5-minute load per core ≥ 1.0 (warning), ≥ 2.0 (danger) | The processor is very busy / *Who* uses most of it. |
 | disk | used ≥ 85 % / 95 % | The disk is filling up / almost full: X GB left |
 | unknown | a reading is missing | "Could not read the memory", never a made-up number |
 
-`N` = `AppsView.cap`; when apps can't be read (Linux, Windows), the helper sentence is left out. Main button only when there is something to do: the tidy-up below, else the first suggestion's action.
+`N` = `AppsView.cap`, the total number of helpers this computer can run at once (not how many more fit); when apps can't be read (Linux, Windows), the helper sentence is left out. Main button only when there is something to do: the tidy-up below, else the first suggestion's action.
 
 **Gauges.** Each is a button: word in its tone with icon, the figure, a meter, a small line of the last 24 h with its fullest moment ("Fullest 03:10, 91 %"). Pointing at or arrowing along the line reads out time and value. Pressing it scrolls to its section; Processor opens "Working hardest now" (top three processes, in plain names) under the tiles. Disk says how much changed in 24 h when that is 1 GB or more ("−3.2 GB since yesterday"). With less than an hour of samples the line is left out, not faked.
 

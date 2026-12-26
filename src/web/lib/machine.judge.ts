@@ -168,7 +168,7 @@ function diskAdvice(f: MachineFacts, diskWarns: boolean): Found[] {
   const junk = (f.usage?.rows ?? []).filter((r) => r.cleanup && TIDY_ITEMS.includes(r.cleanup) && (r.reclaimBytes ?? 0) > 0);
   const junkBytes = sum(junk, (r) => r.reclaimBytes!);
   if (junkBytes >= TIDY_MIN_BYTES || (diskWarns && junkBytes >= TIDY_MIN_WARN_BYTES))
-    found.push({ id: "tidy", name: t.tidyName, why: t.tidyWhy, gainBytes: junkBytes, action: t.tidy, items: junk.map((r) => r.cleanup!), remedies: ["disk"] });
+    found.push({ id: "tidy", name: t.tidyName, why: t.tidyWhy, gainBytes: junkBytes, gainText: t.toTrash(fmtBytes(junkBytes)), action: t.tidy, items: junk.map((r) => r.cleanup!), remedies: ["disk"] });
   const deleted = f.pictures ? deletedTotals(f.pictures).bytes : 0;
   if (deleted >= PICTURES_MIN_BYTES || (diskWarns && deleted > 0))
     found.push({ id: "deleted-pictures", name: t.picturesName, why: t.picturesWhy, gainBytes: deleted, action: t.deleteForGood, remedies: ["disk"] });
@@ -241,14 +241,16 @@ export function diskParts(u: UsageView, pictures: StorageSummary | null): { big:
 
 const ROOT_OF: Record<UsageRow["group"], SystemView["disks"][number]["roots"][number]> = { claude: "claude", "claude-manager": "claude-manager", temp: "temp" };
 
-/** Per volume: what Claude and claude-manager take, everything else, and free. Null until the volumes and a scan are read. */
-export function diskShares(sys: SystemView | null, usage: UsageView | null): DiskVolume[] | null {
+/** Per volume: what Claude and claude-manager take (chat pictures too), everything else, and free. Null until the volumes and a scan are read. */
+export function diskShares(sys: SystemView | null, usage: UsageView | null, pictures: StorageSummary | null): DiskVolume[] | null {
   if (!sys || !usage || usage.scannedAt === null || !sys.disks.length) return null;
   const t = SMART_SAY();
   return sys.disks.filter((d) => d.totalBytes > 0).map((d) => {
     const free = clamp(d.freeBytes, d.totalBytes);
     const used = d.totalBytes - free;
-    const ours = clamp(sum(usage.rows.filter((r) => d.roots.includes(ROOT_OF[r.group])), (r) => r.bytes), used);
+    // Chat pictures are stored under the claude-manager root; no usage row measures them.
+    const shown = d.roots.includes("claude-manager") ? (pictures?.disk.bytes ?? 0) : 0;
+    const ours = clamp(sum(usage.rows.filter((r) => d.roots.includes(ROOT_OF[r.group])), (r) => r.bytes) + shown, used);
     const share = (id: DiskShare["id"], label: string, bytes: number): DiskShare => ({ id, label, bytes, pct: (bytes / d.totalBytes) * PCT });
     return { mount: d.mount, totalBytes: d.totalBytes, shares: [share("ours", t.ours, ours), share("rest", t.rest, used - ours), share("free", t.share.free, free)] };
   });

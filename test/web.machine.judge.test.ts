@@ -59,8 +59,9 @@ describe("gauges", () => {
 
 describe("verdict", () => {
   test("good, with and without advice", () => {
-    expect(judge(facts())).toEqual({ level: "good", title: "Plenty of room", line: "4 more helpers fit. Nothing needs you." });
-    expect(judge(facts({ procs: [proc()] })).line).toBe("4 more helpers fit. 1 thing is worth doing.");
+    expect(judge(facts())).toEqual({ level: "good", title: "Plenty of room", line: "Room for 4 helpers at once. Nothing needs you." });
+    expect(judge(facts({ procs: [proc()] })).line).toBe("Room for 4 helpers at once. 1 thing is worth doing.");
+    expect(judge(facts({ apps: apps([], { cap: 1 }) })).line).toBe("Room for one helper at a time. Nothing needs you.");
   });
   test("the helper sentence is left out when apps can't be read", () => {
     for (const a of [null, apps([], { supported: false }), apps([], { privacy: true, cap: 1 }), apps([], { error: "no" })])
@@ -106,6 +107,14 @@ describe("advice", () => {
   test("tidy: 20 MB, or 1 MB when the disk warns", () => {
     const at = (bytes: number, used = 50) => ids(facts({ sys: sys({ used }), usage: usage([junk(bytes)]) }));
     expect([at(20 * MB - 1), at(20 * MB), at(MB - 1, 90), at(MB, 90)]).toEqual([[], ["tidy"], [], ["tidy"]]);
+  });
+  test("tidy says the files go to the Trash and when the space is free", () => {
+    const tidy = () => adviceOf(facts({ usage: usage([junk(30 * MB)]) }), NONE)[0]!;
+    expect(tidy().gainText).toBe("30.0 MB to the Trash");
+    expect(tidy().why).toEndWith("You can undo it. The space is free in 7 days, or as soon as you empty the Trash.");
+    setCurrentLang("id");
+    expect(tidy().gainText).toBe("30,0 MB ke Trash");
+    expect(tidy().why).toContain("Bisa Anda batalkan. Ruang disk kembali 7 hari lagi");
   });
   test("tidy never takes chat history, file history or plans", () => {
     for (const never of ["transcripts", "file-history", "plans"] as const) expect(TIDY_ITEMS).not.toContain(never);
@@ -176,11 +185,19 @@ describe("disk", () => {
   });
   test("shares per volume add up and never exceed what is used", () => {
     const two: SystemView = { ...sys(), disks: [{ mount: "~", totalBytes: 100 * GB, freeBytes: 50 * GB, roots: ["claude"] }, { mount: "/tmp", totalBytes: GB, freeBytes: GB - MB, roots: ["temp"] }] };
-    const v = diskShares(two, usage([row("plugins", { bytes: GB }), row("claude-temp", { group: "temp", bytes: 5 * MB })]))!;
+    const v = diskShares(two, usage([row("plugins", { bytes: GB }), row("claude-temp", { group: "temp", bytes: 5 * MB })]), pictures(3 * MB))!;
     expect(v.map((d) => d.shares.map((s) => s.bytes))).toEqual([[GB, 49 * GB, 50 * GB], [MB, 0, GB - MB]]);
-    expect(diskShares(null, usage())).toBeNull();
-    expect(diskShares(sys(), null)).toBeNull();
-    expect(diskShares(sys(), { ...usage(), scannedAt: null })).toBeNull();
+    expect(diskShares(null, usage(), null)).toBeNull();
+    expect(diskShares(sys(), null, null)).toBeNull();
+    expect(diskShares(sys(), { ...usage(), scannedAt: null }, null)).toBeNull();
+  });
+  test("chat pictures count as ours, so the parts add up to that share", () => {
+    const u = usage([row("plugins", { bytes: 9 * MB }), row("cm-db", { group: "claude-manager", bytes: MB / 2 })]);
+    const shown = pictures(3 * MB);
+    const d = diskParts(u, shown);
+    const ours = diskShares(sys(), u, shown)![0]!.shares[0]!.bytes;
+    expect(ours).toBe(13.5 * MB);
+    expect(d.big.reduce((s, p) => s + p.bytes, 0) + d.smallBytes).toBe(ours);
   });
 });
 
@@ -207,7 +224,7 @@ test("Indonesian", () => {
   const f = facts({ sys: sys({ avail: 10 }), procs: [proc()], apps: apps([app()]) });
   expect(judge(f).title).toBe("RAM mulai menipis");
   expect(adviceOf(f, NONE).map((a) => a.name)).toEqual(["Chrome, tidak dipakai selama 3 jam", "1 sisa pekerjaan yang sudah selesai"]);
-  expect(judge(facts()).line).toBe("Masih muat 4 helper lagi. Anda tidak perlu melakukan apa pun.");
+  expect(judge(facts()).line).toBe("Cukup untuk 4 helper sekaligus. Anda tidak perlu melakukan apa pun.");
   expect(memoryShares(facts())!.shares.map((s) => s.label)).toEqual(["macOS dan program lain", "Kosong"]);
   expect(diskParts(usage([row("plugins")]), null).big[0]!.name).toBe("Plugin");
 });
