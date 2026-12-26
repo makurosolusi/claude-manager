@@ -105,7 +105,7 @@ describe("board cards", () => {
     s.db.run("UPDATE task_runs SET ended_at = ? WHERE task_id = ?", [NOW, t.id]);
     const card = (await s.read()).cards![0]!;
     expect(card.running).toBe(4);
-    expect(card.runs).toEqual([4, 3, 2].map((n) => ({ who: "coder", step: steps[n - 1]!.title, since: NOW - 100 * n })));
+    expect(card.runs).toEqual([4, 3, 2].map((n) => ({ who: "Builder", step: steps[n - 1]!.title, since: NOW - 100 * n })));
     s.db.run("UPDATE tasks SET status = 'done' WHERE id = ?", [t.id]);
     expect((await s.read()).cards![0]).toMatchObject({ runs: [], running: 0 });
   });
