@@ -148,7 +148,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   const asking = useNeedAsk({ item, title, detail: row.what ?? said.detail, chats, open, readOnly, onLeave });
   const long = !!fold && (title.length > FOLD_TITLE || (detail?.length ?? 0) > FOLD_DETAIL);
   const cut = long && !whole && "line-clamp-3";
-  const close = row.buttons.find((b) => b.act.kind === "close");
+  const close = row.buttons.find((b) => b.act.kind === "close" || b.act.kind === "did");
   const swipe: SwipeActs = busy ? {} : {
     ...(PUT_OFF[item.kind].later && { later: () => actions.later(item, new Date(now).getHours() < TONIGHT_HOUR ? "tonight" : "tomorrow") }),
     ...(close && { done: () => actions.act(item, close.act, requests) }),
@@ -157,10 +157,11 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
     ...row.buttons.map((b) => b.twice ? (
       <PressButton key={b.label} label={b.label} twice size="xs" variant="outline" className={WRAP} disabled={busy} onPress={() => actions.act(item, b.act, requests)} />
     ) : (
-      <Button key={b.label} type="button" size="xs" variant={b.best ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
+      <Button key={b.label} type="button" size="xs" variant={b.best || b.main ? "default" : "outline"} className={cn(WRAP, b.act.kind === "resume" && "max-sm:min-h-11 pointer-coarse:min-h-11")}disabled={busy} onClick={() => actions.act(item, b.act, requests)}>
         {b.label}{b.best && <span className="font-normal opacity-80">{t.recommended}</span>}
       </Button>
     )),
+    ...(row.notYet ? [<Button key="not-yet" type="button" size="xs" variant="outline" className={WRAP} disabled={busy || back !== null} onClick={() => setBack(kept)}>{REQUEST_WORDS().step.not}</Button>] : []),
     ...(namedMain ? [<a key="link" href={named.href} onClick={leave} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)} aria-label={t.about(named.label, title)}>{named.label}</a>] : []),
   ];
   const more: CardMenuItem[] = [
@@ -189,8 +190,9 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {!readOnly && row.ask && (link && open && item.managerId === open ? <ChatQuestion ask={row.ask} href={link.href} onGo={leave} /> : <BlockingQuestion ask={row.ask} />)}
         {!row.buttons.length && own}
         {!readOnly && <div className={ACTIONS_COLUMN}><CardActions main={main.length > 0 && main} ask={asking.button} more={more} moreLabel={t.moreOf(title)} moreRef={moreButton} /></div>}
-        {!readOnly && row.back !== undefined && back !== null && (
-          <SendBackForm size="xs" note={back} onNote={setBack} busy={busy} onSend={(note) => actions.act(item, { kind: "back", task: row.back!, note })}
+        {!readOnly && (row.back !== undefined || row.notYet) && back !== null && (
+          <SendBackForm size="xs" note={back} onNote={setBack} busy={busy} optional={!!row.notYet}
+            onSend={(note) => actions.act(item, row.notYet ? { kind: "notyet", ...row.notYet, note } : { kind: "back", task: row.back!, note })}
             onEsc={(note) => { setKept(note); refocus.current = true; setBack(null); }} onCancel={() => { setKept(""); refocus.current = true; setBack(null); }} />
         )}
         {row.buttons.length > 0 && own}

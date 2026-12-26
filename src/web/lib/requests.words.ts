@@ -62,6 +62,8 @@ export const REQUEST_WORDS = words(
     },
     who: { Checker: "Checker", Builder: "Builder", Helper: "Helper" },
     act: { first: "Do first", later: "Put off", keep: "Keep", continue: "Continue", drop: "Drop", reopen: "Not right yet", accept: "Done" },
+    /** The two answers to a step that waits for him to try or check something. */
+    step: { done: "It's done", not: "Not yet", saidDone: "Marked done.", saidNot: "The team has it again." },
     actOn: (label: string, name: string) => `${label}: ${name}`, more: "More", moreFor: (name: string) => `More actions: ${name}`,
     tomorrow: "Tomorrow", nextWeek: "Next week", pickDate: "Pick a date", back: "Back", undo: "Undo",
     said: {
@@ -129,6 +131,7 @@ export const REQUEST_WORDS = words(
     },
     who: { Checker: "Pemeriksa", Builder: "Pembangun", Helper: "Helper" },
     act: { first: "Dahulukan", later: "Tunda", keep: "Simpan dulu", continue: "Lanjutkan", drop: "Hentikan", reopen: "Belum beres", accept: "Beres" },
+    step: { done: "Sudah beres", not: "Belum beres", saidDone: "Ditandai sudah beres.", saidNot: "Tim mengerjakannya lagi." },
     actOn: (label, name) => `${label}: ${name}`, more: "Lainnya", moreFor: (name) => `Tindakan lain: ${name}`,
     tomorrow: "Besok", nextWeek: "Minggu depan", pickDate: "Pilih tanggal", back: "Kembali", undo: "Batalkan",
     said: {

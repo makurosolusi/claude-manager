@@ -46,13 +46,23 @@ export const assignTask = (id: number, managerId: string | null, from: string | 
 export const addComment = (id: number, text: string) => acted(write<{ history: TaskHistory }>(`${TASKS_PATH}/${id}/comments`, { text }));
 /** Either may take the task off "Needs you" (tasks.parked.ts), so that list is read again at once. */
 const acted = <T>(done: Promise<T>): Promise<T> => done.finally(() => void refreshNeeds());
-/** A finished task goes to the team again, with what should change. The move first: only that one is taken back by moving it again. */
-export async function sendBack(id: number, note: string): Promise<void> {
-  await setStatus(id, "in_progress", "review");
+/** Where a task sent back from `from` goes. A move to the status it has is no move, and would leave it parked on him. */
+export const backTo = (from: TaskStatus): TaskStatus => (from === "in_progress" ? "todo" : "in_progress");
+
+/** The task moved to the team, but his words did not reach it. */
+export class NoteLost extends Error {}
+
+/**
+ * A task that waits on him goes to the team again, with what should change when he wrote it. The move first: only that one is
+ * taken back by moving it again.
+ */
+export async function sendBack(id: number, note: string, from: TaskStatus = "review"): Promise<void> {
+  await setStatus(id, backTo(from), from);
+  if (!note) return;
   try {
     await addComment(id, note);
   } catch (e) {
-    throw new Error(SAY().noteLost(whyOf(e)), { cause: e });
+    throw new NoteLost(SAY().noteLost(whyOf(e)), { cause: e });
   }
 }
 

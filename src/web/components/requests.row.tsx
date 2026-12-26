@@ -107,7 +107,7 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
         onOpen={filed ? () => ctx.open({ key: row.key, keys }) : undefined}
         // A row with nothing to press keeps the same room, so the time columns line up.
         actions={ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} /> : <span />)}
-        lone={filed && !!ctx.tell && !onAsk && !start && (main === null || main === "answer")}
+        lone={filed && !!ctx.tell && !onAsk && !start && !row.step && (main === null || main === "answer")}
       />
     </li>
   );

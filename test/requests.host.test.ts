@@ -47,6 +47,18 @@ const keys = (p: RequestsPage) => p.days.flatMap((d) => d.rows.map((r) => r.key)
 describe("tasks.requests", () => {
   afterEach(() => setPrivacy(false));
 
+  test("a request that waits on a step of his names it; one in review has its own buttons", async () => {
+    const s = setup();
+    const parent = s.ask("video sound goes wrong", NOW);
+    const { task: step } = upsertTask(s.db, { project: P, cwd: "/p", managerId: LIVE, scope: P, title: "Play a video loud", body: "", source: "manager", status: "todo", parentId: parent.id }, "manager:test", NOW);
+    const row = async () => (await s.page()).days[0]!.rows[0]!;
+    expect((await row()).step).toBeUndefined();
+    s.db.run("UPDATE tasks SET assignee_name = 'owner' WHERE id = ?", [step.id]);
+    expect((await row()).step).toEqual({ id: step.id, status: "todo" });
+    s.db.run("UPDATE tasks SET status = 'review' WHERE id = ?", [step.id]);
+    expect((await row()).step).toBeUndefined();
+  });
+
   test("days follow the browser's time zone, also across a clock change", async () => {
     const s = setup();
     s.ask("late on the first day", at("2026-11-30T15:59:00Z"));

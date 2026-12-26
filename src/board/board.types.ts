@@ -1,9 +1,17 @@
 // The Work board's shapes (workboard-spec §1, re-based on tasks by tasks-plan §12). Types and constants only, no node imports.
 
+import type { TaskStatus } from "../tasks/tasks.types.ts";
 import type { Journey, MessageFate } from "./journey.types.ts";
 import type { WorkView } from "./work.state.ts";
 
 export type StepState = "done" | "doing" | "review" | "next" | "blocked";
+
+/** The task parked on him that a request waits on, for "It's done" and "Not yet" on its row (requests.types.ts). */
+export interface ParkedStep { id: number; status: TaskStatus }
+declare module "../tasks/requests.types.ts" {
+  /** Absent when it needs him for another reason, and from a host older than the page. */
+  interface RequestRow { step?: ParkedStep }
+}
 
 /** Where a task comes from: the owner's request itself, a piece of one, a plan or research file, the project notes, or the manager. */
 export type StepFrom =

@@ -3,6 +3,7 @@ import { storedImages } from "../attachments/attachments.resolve.ts";
 import { withoutMarks } from "../attachments/picture.marks.ts";
 import { CliError } from "../cli.error.ts";
 import { loadConfigSync } from "../config/config.store.ts";
+import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
@@ -10,6 +11,7 @@ import { NEWEST_ROWS, type RequestDay, type RequestDetail, type RequestRow, type
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, movedTimes } from "../tasks/tasks.store.ts";
 import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
+import type { ParkedStep } from "./board.types.ts";
 import { buildJourney, fateOf, plain, viewOf } from "./journey.build.ts";
 import { requestReader, type JourneyChat } from "./journey.host.ts";
 import { ASKED_MAX, type Journey } from "./journey.types.ts";
@@ -157,6 +159,12 @@ export function nextOf(r: {
 /** What a closed request came to; one closed before results were kept reads as its code. */
 const resultOf = (t: Task): { result?: string } => (isOpen(t.status) ? {} : { result: t.result ?? (t.status === "done" ? "finished" : "dropped") });
 
+/** The step of a request (else the request itself) that "Needs you" offers him "It's done" and "Not yet" on; one in review has its own buttons. */
+function parkedStep(db: Database, id: number): ParkedStep | undefined {
+  return db.query<ParkedStep, [number, string]>("SELECT id, status FROM tasks WHERE (id = ?1 OR parent_id = ?1) AND assignee_name = ?2 ORDER BY parent_id IS NULL, id")
+    .all(id, OWNER_ASSIGNEE).find((t) => isOpen(t.status) && t.status !== "review");
+}
+
 function rowsOf(db: Database, chatOf: ChatOf, now: number) {
   const read = reading(db, chatOf, now);
   return (e: Entry): RequestRow => {
@@ -172,7 +180,9 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
     const label = db.query<{ label: string | null }, [number]>("SELECT label FROM tasks WHERE id = ?").get(e.id)?.label ?? null;
     const family = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1").all(task.id).map((r) => r.id);
     const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
+    const step = journey.work?.reason === "parked" ? parkedStep(db, task.id) : undefined;
     return {
+      ...(step ? { step } : {}),
       key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       priority: task.priority, movedAt, askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),

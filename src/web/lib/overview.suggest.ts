@@ -3,6 +3,7 @@ import type { NeedItem, NeedKind, NeedsView } from "../../needs/needs.types.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 import { acceptAnswer, typedAnswer } from "../../tasks/questions.detect.ts";
+import type { TaskStatus } from "../../tasks/tasks.types.ts";
 import { words } from "../../lang/lang.ts";
 import { KEEP_PLANNING } from "./approval.codes.ts";
 import { actionWords, groupLabels,requestDetails, warningOf } from "./approval.sentence.ts";
@@ -52,8 +53,11 @@ export type NeedAct =
   | { kind: "resume"; chat: string }
   | { kind: "close"; ids: number[] }
   | { kind: "accept"; task: number }
-  | { kind: "back"; task: number; note: string };
-export interface NeedButton { label: string; act: NeedAct; /** The manager recommends this answer. */ best?: boolean; /** It cannot be undone: it takes two presses. */ twice?: boolean }
+  | { kind: "back"; task: number; note: string }
+  /** A step he was asked to try: done, or with the team again. `from`: its status as listed. */
+  | { kind: "did"; task: number; from: TaskStatus }
+  | { kind: "notyet"; task: number; from: TaskStatus; note: string };
+export interface NeedButton { label: string; act: NeedAct; /** The manager recommends this answer. */ best?: boolean; /** The main button, with no recommendation. */ main?: boolean; /** It cannot be undone: it takes two presses. */ twice?: boolean }
 export interface NeedRow {
   item: NeedItem;
   /** What an approval does, in a sentence, in place of the host's own title. */
@@ -73,6 +77,8 @@ export interface NeedRow {
   link?: { label: string; href: string; jump?: boolean };
   /** The finished task that Send back, with his words, returns to the team. */
   back?: number;
+  /** The step that "Not yet", with or without words, returns to the team. */
+  notYet?: { task: number; from: TaskStatus };
   /** The finished requests behind a grouped card, for Show. */
   tasks?: { id: number; title: string }[];
   /** Requests the host's card counts but does not name. */
@@ -146,7 +152,10 @@ export function needRow(item: NeedItem, x: RowInputs): NeedRow {
       const [id] = idsOf(item, "question").map(Number);
       if (!id) { // a task parked on him, with no question filed
         const link = { label: t.open, href: x.taskHref(`T-${item.taskId}`) };
-        return item.review && item.taskId ? { item, buttons: [{ label: REQUEST_WORDS().act.accept, best: false, act: { kind: "accept", task: item.taskId } }], back: item.taskId, link } : { item, buttons: [], link };
+        const { taskId: task, status: from } = item;
+        if (item.review && task) return { item, buttons: [{ label: REQUEST_WORDS().act.accept, best: false, act: { kind: "accept", task } }], back: task, link };
+        // A host older than the page sends no status: nothing to act from.
+        return task && from ? { item, buttons: [{ label: REQUEST_WORDS().step.done, main: true, act: { kind: "did", task, from } }], notYet: { task, from }, link } : { item, buttons: [], link };
       }
       const answers = answersOf(item);
       return { item, buttons: answers.map((a) => ({ label: a.label, best: a.best, act: { kind: "answer", id, answer: a.answer } })), field: { id, open: answers.length < 2 }, link: inChat };

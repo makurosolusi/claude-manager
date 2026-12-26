@@ -132,7 +132,7 @@ function browserEntry(b: NeedsSources["browsers"][number]): Entry {
 /** A task parked on him, with no question filed; a finished one waits for his check. */
 function parkedEntry(t: NeedsSources["parked"][number]): Entry {
   return entry("question", {
-    key: `task:${t.id}`, at: t.at, managerId: t.managerId, taskId: t.id, title: line(t.title, TITLE_MAX),
+    key: `task:${t.id}`, at: t.at, managerId: t.managerId, taskId: t.id, title: line(t.title, TITLE_MAX), status: t.status,
     ...(t.why ? { detail: line(t.why) } : t.status === "review" ? { detail: TO_CHECK, ...say("task-to-check") } : {}), ...(t.status === "review" ? { review: true as const } : {}),
   });
 }
