@@ -1,14 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { CleanupPreview, ProcRow, SystemView, TrashView, UsageView } from "../src/server/machine.types.ts";
+import type { CleanupPreview, ProcRow } from "../src/server/machine.types.ts";
 import { CleanupDialog, keepNote } from "../src/web/components/machine.cleanup.dialog.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { MACHINE_SAY } from "../src/web/lib/machine.words.ts";
 import { byManager, ProcessesPanel, sortProcs } from "../src/web/components/machine.processes.tsx";
-import { SystemPanel } from "../src/web/components/machine.system.tsx";
-import { TrashPanel, trashConfirm } from "../src/web/components/machine.trash.tsx";
-import { UsagePanel } from "../src/web/components/machine.usage.tsx";
 import { ApiWriteError } from "../src/web/lib/api.write.ts";
 import { runPlan } from "../src/web/lib/machine.flow.ts";
 import { cleanupSummary, daysLeft, fmtBytes, groupProcs, killSummary, pctOf, previewBody, restoreSummary, stopAllLabel, stopAllText, stopText } from "../src/web/lib/machine.ts";
@@ -21,21 +18,6 @@ const count = (s: string, needle: string) => s.split(needle).length - 1;
 const noop = () => {};
 const NOW = Date.parse("2026-11-29T12:00:00Z");
 const proc = (over: Partial<ProcRow> = {}): ProcRow => ({ pid: 100, ppid: 1, cls: "mcp-orphan", label: "claude-manager mcp", rssMb: 40, cpu: 1.5, ageSec: 7200, startedAt: "2026-11-29T10:00:00Z", managerId: null, tty: false, killable: true, why: "", ...over });
-
-const sys = (): SystemView => ({
-  platform: "darwin", cpus: 8, load: [1.5, 1.2, 1], sampledAt: "x", errors: [],
-  mem: { totalBytes: 16 * 1024 ** 3, availableBytes: 4 * 1024 ** 3, pressure: "warning", swapUsedBytes: 1024 ** 3, swapTotalBytes: 2 * 1024 ** 3 },
-  disks: [{ mount: "~", totalBytes: 500 * 1024 ** 3, freeBytes: 20 * 1024 ** 3, roots: ["home", "claude"] }],
-});
-const usage = (over: Partial<UsageView> = {}): UsageView => ({
-  status: "idle", scannedAt: "2026-11-29T11:00:00Z", tookMs: 5, totalBytes: 2048, error: null, partialReason: null,
-  rows: [
-    { id: "projects", group: "claude", label: "Transcripts", path_display: "~/.claude/projects", bytes: 2048, files: 3, partial: false, cleanup: "transcripts", note: null, reclaimBytes: null, reclaimCount: null },
-    { id: "history", group: "claude", label: "History", path_display: "~/.claude/history.jsonl", bytes: 10, files: 1, partial: false, cleanup: null, note: null, reclaimBytes: null, reclaimCount: null },
-  ],
-  projects: [{ slug: "a", path_display: "~/work/a", bytes: 1024, sessions: 2, oldestAt: null, newestAt: "2026-11-28T00:00:00Z" }],
-  ...over,
-});
 const plan = (over: Partial<CleanupPreview> = {}): CleanupPreview => ({ planId: "p1", item: "transcripts", olderThanDays: 30, retentionDays: 30, count: 4, bytes: 4096, protectedSkipped: 2, sample: ["~/.claude/projects/a/x.jsonl"], blocked: null, expiresAt: "x", partialReason: null, ...over });
 const dlg = (over: Record<string, unknown> = {}) =>
   html(createElement(CleanupDialog, { item: "transcripts", older: "r", preview: plan(), loading: false, busy: false, now: NOW, onOlder: noop, onConfirm: noop, onCancel: noop, ...over } as never));
@@ -115,28 +97,6 @@ describe("machine formatters", () => {
   });
 });
 
-describe("machine system", () => {
-  test("RAM, pressure badge, swap, load against cores and a bar per volume", () => {
-    const out = html(createElement(SystemPanel, { sys: sys() }));
-    expect(out).toContain("Memory pressure: Warning");
-    expect(out).toContain("4.0 GB available of 16.0 GB");
-    expect(out).toContain("1.0 GB of 2.0 GB");
-    expect(out).toContain("8 cores");
-    expect(out).toContain("1.50 / 1.20 / 1.00");
-    expect(out).toContain("20.0 GB free of 500.0 GB");
-    expect(out).toContain("home, Claude");
-  });
-
-  test("unreadable memory shows a dash: no '0 B available' and no RAM bar", () => {
-    const s = sys();
-    const out = html(createElement(SystemPanel, { sys: { ...s, mem: { ...s.mem, availableBytes: null } } }));
-    expect(out).toContain("— available of 16.0 GB");
-    expect(out).not.toContain("0 B");
-    expect(out).not.toContain('aria-label="RAM used"');
-    expect(out).toContain("20.0 GB free of 500.0 GB"); // the rest of the card still renders
-  });
-});
-
 describe("machine processes", () => {
   const panel = (procs: ProcRow[], readOnly = false) => html(createElement(ProcessesPanel, { procs, readOnly, busy: false, onStop: noop, onStopAll: noop }));
   const mixed = [proc(), proc({ pid: 2, cls: "interactive", label: "claude (terminal)", killable: false }), proc({ pid: 3, cls: "manager", label: "manager m1", managerId: "m1", killable: false }), proc({ pid: 4, cls: "zombie", killable: false })];
@@ -186,39 +146,8 @@ describe("machine in Indonesian", () => {
       expect(out).not.toContain("Protected");
       expect(stopText(proc())).toStartWith("Hentikan claude-manager mcp (pid 100, 40 MB, jalan 2 jam)?");
       expect(killSummary([{ pid: 1, outcome: "stopped", message: "" }]).text).toBe("1 process dihentikan.");
-      expect(trashConfirm(4096)).toContain("tidak bisa dibatalkan");
+      expect(MACHINE_SAY().trashConfirm(fmtBytes(4096))).toContain("tidak bisa dibatalkan");
     } finally { setCurrentLang("en"); }
-  });
-});
-
-describe("machine disk use", () => {
-  const panel = (view: UsageView, readOnly = false, busy = false) => html(createElement(UsagePanel, { view, readOnly, busy, now: NOW, onScan: noop, onClean: noop }));
-
-  test("Clean up only where the catalogue allows it; By project table and cache hint show", () => {
-    const out = panel(usage());
-    expect(count(out, ">Clean up<")).toBe(1);
-    expect(out).toContain("Scanned 1h ago");
-    expect(out).toContain("By project (1)");
-    const hinted = panel(usage({ rows: [{ id: "hint-caches", group: "temp", label: "Other caches", path_display: "", bytes: 0, files: 0, partial: false, cleanup: null, note: "bun pm cache rm", reclaimBytes: null, reclaimCount: null }] }));
-    expect(hinted).toContain("bun pm cache rm");
-    expect(hinted).not.toContain("0 B");
-    expect(out).toContain(">Rescan<");
-  });
-
-  test("scanning shows a spinner and disables Rescan; read-only hides every control", () => {
-    const out = panel(usage({ status: "scanning", rows: [], projects: [] }));
-    expect(out).toContain("Scanning…");
-    expect(out).toMatch(/<button[^>]*disabled[^>]*>Rescan/);
-    const ro = panel(usage(), true);
-    expect(ro).not.toContain(">Clean up<");
-    expect(ro).not.toContain(">Rescan<");
-  });
-
-  test("Clean up and Rescan are disabled while a write is busy", () => {
-    const busy = panel(usage(), false, true);
-    expect(busy).toMatch(/<button[^>]*disabled[^>]*>Clean up/);
-    expect(busy).toMatch(/<button[^>]*disabled[^>]*>Rescan/);
-    expect(panel(usage())).not.toMatch(/<button[^>]*disabled=""[^>]*>Clean up/);
   });
 });
 
@@ -265,41 +194,5 @@ describe("machine cleanup dialog", () => {
     expect(keepNote(plan({ olderThanDays: 7 }), NOW)).toContain("Claude Code would keep these until");
     expect(keepNote(plan(), NOW)).toBeNull();
     expect(keepNote(plan({ retentionDays: null, olderThanDays: 7 }), NOW)).toBeNull();
-  });
-});
-
-describe("machine trash", () => {
-  const view = (): TrashView => ({ retentionDays: 7, totalBytes: 4096, batches: [{ id: "b1", item: "transcripts", createdAt: "2026-11-28T12:00:00Z", expiresAt: "2026-12-05T12:00:00Z", count: 3, bytes: 4096, restorable: true }] });
-  const panel = (v: TrashView, readOnly = false) => html(createElement(TrashPanel, { view: v, readOnly, busy: false, now: NOW, onRestore: noop, onEmpty: noop }));
-
-  test("batch row shows size, age, days left, Restore and Empty; the confirm says it can't be undone", () => {
-    const out = panel(view());
-    expect(out).toContain("deleted in 6 days");
-    expect(out).toContain(">Restore<");
-    expect(out).toContain(">Empty<");
-    expect(out).toContain(">Empty trash<");
-    expect(trashConfirm(4096)).toContain("can't be undone");
-  });
-
-  test("rows show the item label, not the raw id", () => {
-    const out = panel({ ...view(), batches: [{ ...view().batches[0]!, item: "cm-leftovers" }] });
-    expect(out).toContain("Crashed writes and corrupt state · 3 items");
-    expect(out).not.toContain(">cm-leftovers");
-  });
-
-  test("a batch without a manifest says why it needs attention, has no counts, and still offers Restore (by walking it)", () => {
-    const why = "Needs attention: no readable manifest. Restore puts back what is under files/; it is never purged automatically.";
-    const out = panel({ ...view(), batches: [{ ...view().batches[0]!, restorable: false, count: 0, bytes: 0, attention: why }] });
-    expect(out).toContain("needs you");
-    expect(out).toContain(why);
-    expect(out).not.toContain("deleted in");
-    expect(out).toContain(">Restore<");
-    expect(out).not.toContain(" items ·");
-    expect(out).toContain(">Empty<");
-  });
-
-  test("empty and read-only states", () => {
-    expect(panel({ ...view(), batches: [] })).toContain("Trash is empty.");
-    expect(panel(view(), true)).not.toContain("<button");
   });
 });

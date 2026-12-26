@@ -63,6 +63,11 @@ describe("Disk section", () => {
     expect(two).toContain("Show 2 batches");
     expect(two).not.toContain("Debug logs · 170.0 MB");
   });
+  test("Clean up and Check again are disabled while a write runs", () => {
+    const html = renderToStaticMarkup(<DiskSection facts={facts()} readOnly={false} busy now={NOW} scanning={false} onScan={noop} onClean={noop} onRestore={noop} onEmpty={noop} onJumpToPictures={noop} />);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*>Clean up…/);
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*aria-label="Check again"/);
+  });
   test("a batch that needs attention stays visible with its sentence", () => {
     const html = renderToStaticMarkup(<TrashLine view={trash([batch("a"), batch("b", { restorable: false, attention: "A file is in the way" })])} readOnly={false} busy={false} now={NOW} onRestore={noop} onEmpty={noop} />);
     expect(html).toContain("A file is in the way");
