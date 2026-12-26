@@ -1,4 +1,5 @@
 import { CLAUDE_TESTED_FLOOR, CLAUDE_VERSION_TABLE } from "../../claude/claude.versions.ts";
+import { jobSentence, type JobNoticeFacts } from "../../commands/job.format.ts";
 import type { Warning } from "../../host/health.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import type { NeedItem, SayFacts } from "../../needs/needs.types.ts";
@@ -131,6 +132,7 @@ export const WARNING_SAY = words(
     "state-corrupt": (f: { file: string }) => lines(`State file was corrupt; saved as ${f.file}`, "Dismiss"),
     "orphans-stopped": (f: { count: number }) => lines(`Stopped ${f.count} claude process${f.count === 1 ? "" : "es"} left running by the previous host.`, "Dismiss"),
     "friend-auto-replies": lines("Messages from friends and your other computers now reach your managers. A manager can only answer them; work needs your yes. Stop all messages in Settings › Messages, or mute or block one friend in Inbox › People.", "Dismiss"),
+    job: (f: JobNoticeFacts) => lines(jobSentence(f), "Open job"),
   },
   {
     "session-missing": lines("Transkrip sesi ini hilang, tetapi ada backup-nya.", "Pulihkan dari backup dan lanjutkan"),
@@ -173,13 +175,15 @@ export const WARNING_SAY = words(
     "state-corrupt": (f) => lines(`File status host rusak. Salinannya disimpan sebagai ${f.file}`, "Tutup"),
     "orphans-stopped": (f) => lines(`${fmtInt(f.count)} proses claude yang tertinggal dari host sebelumnya sudah dihentikan.`, "Tutup"),
     "friend-auto-replies": lines("Pesan dari teman dan komputer Anda yang lain sekarang sampai ke manager Anda. Manager hanya bisa membalasnya; pekerjaan perlu persetujuan Anda. Hentikan semua pesan di Settings › Messages, atau senyapkan atau blokir seorang teman di Inbox › People.", "Tutup"),
+    job: (f) => lines(jobSentence(f), "Buka tugas"),
   },
 );
 
 /** The words of `code` in the page's language; null when the text is to be shown as it was sent. */
 function said<T>(table: object, code: string, facts: SayFacts | undefined): T | null {
-  if (currentLang() === "en" || !Object.hasOwn(table, code)) return null;
-  const entry = (table as Record<string, unknown>)[code];
+  const key = code.split(":")[0]!; // a code may name its subject after ":" ("job:j1:created")
+  if (currentLang() === "en" || !Object.hasOwn(table, key)) return null;
+  const entry = (table as Record<string, unknown>)[key];
   if (typeof entry !== "function") return entry as T;
   return facts ? (entry(facts) as T) : null;
 }

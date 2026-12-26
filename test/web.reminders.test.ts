@@ -247,5 +247,5 @@ test("history lines say who, what and before to after; an add lists its fields; 
   expect(d.changes[0]).toBe('Text: "Renew the TLS cert" → "Renew the cert"');
   expect(d.changes[1]).toMatch(/^Time: .+ → .+/);
   expect(describeChange({ at: edit.at, by: "owner", op: "rm", id: "r1", before, after: rem({ status: "deleted" }) })).toEqual({ title: "Deleted", changes: ["Status: open → deleted"] });
-  expect([whoLabel("owner"), whoLabel("manager:1a2b3c4d9999"), whoLabel("system")]).toEqual(["Owner", "Manager 1a2b3c4d", "System"]);
+  expect([whoLabel("owner"), whoLabel("manager:1a2b3c4d9999"), whoLabel("system")]).toEqual(["Owner", "a manager that is gone", "System"]);
 });

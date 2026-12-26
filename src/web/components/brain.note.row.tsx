@@ -2,6 +2,7 @@ import { useState } from "react";
 import { ArrowDownToLine, Pin, PinOff, X } from "lucide-react";
 import type { MemoryItem } from "../../brain/brain.memory.types.ts";
 import { ItemEditor } from "@/components/brain.item.tsx";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { sourceText } from "@/lib/brain.global.model.ts";
@@ -22,6 +23,7 @@ export interface NoteRowProps {
 /** One global note: pin, text (tap to edit), who wrote it and when, move to this project, remove. */
 export function NoteRow({ item, readOnly, onSave, onRemove, onPin, onMove }: NoteRowProps) {
   const [editing, setEditing] = useState(false);
+  const manager = useManagerLabel();
   return (
     <li className="flex min-w-0 items-start gap-2 py-1.5">
       {readOnly ? (
@@ -43,7 +45,7 @@ export function NoteRow({ item, readOnly, onSave, onRemove, onPin, onMove }: Not
             </button>
           )}
           <span className="mt-1.5 flex shrink-0 flex-col items-end gap-0.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
-            <span className="rounded-sm border px-1.5">{sourceText(item)}</span>
+            <span className="rounded-sm border px-1.5">{sourceText(item, manager)}</span>
             <RelativeTime iso={item.createdAt} />
           </span>
           {!readOnly && onMove && (

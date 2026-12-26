@@ -46,7 +46,7 @@ export function BudgetLimits({ budget, managers, readOnly, busy, saved, onSave }
   const [draft, setDraft] = useState<LimitsDraft>(() => draftOf(budget));
   const [error, setError] = useState<string | null>(null);
   const t = SAY();
-  const rows: LimitRow[] = [...managers, ...Object.keys(budget.perManager).filter((id) => !managers.some((m) => m.id === id)).map((id) => ({ id, label: t.gone, detail: id.slice(0, 8) }))];
+  const rows: LimitRow[] = [...managers, ...Object.keys(budget.perManager).filter((id) => !managers.some((m) => m.id === id)).map((id) => ({ id, label: t.gone }))];
   const off = readOnly || busy;
   const edit = (id: string, key: "dailyUsd" | "weeklyUsd", v: string) =>
     setDraft((d) => ({ ...d, perManager: { ...d.perManager, [id]: { dailyUsd: "", weeklyUsd: "", ...d.perManager[id], [key]: v } } }));

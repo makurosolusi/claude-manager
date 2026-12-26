@@ -1,4 +1,5 @@
 import type { Approval } from "../../host/approvals.ts";
+import { managerName } from "./plain.names.ts";
 import type { RequestView } from "../../server/policy.requests.api.ts";
 
 /** One waiting item; `gone` marks one that left the pending list while the page was open (it stays as a collapsed line). */
@@ -61,8 +62,5 @@ export function slotsOf(items: readonly Pending[]): Slot[] {
   return out;
 }
 
-/** "project (abc12345)" from a manager's cwd and id; the id alone when the manager is unknown. */
-export const managerLabel = (id: string, cwd?: string): string => {
-  const base = cwd?.split("/").filter(Boolean).at(-1);
-  return base ? `${base} · ${id.slice(0, 8)}` : id.slice(0, 8);
-};
+/** A manager without a name of its own: its project's folder, else words for one that is gone. */
+export const managerLabel = (id: string, cwd?: string): string => cwd?.split("/").filter(Boolean).at(-1) ?? managerName(id);

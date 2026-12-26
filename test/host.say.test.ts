@@ -122,7 +122,7 @@ describe("every code the host can send", () => {
     expect(inSource.length).toBeGreaterThan(20);
     expect(inSource.filter((c) => !sent.has(c))).toEqual([]);
     for (const w of WARNINGS) expect<object>({ code: w.code, ...inEnglish(WARNING_SAY, w.code, w.facts) }).toEqual({ code: w.code, text: w.message, action: w.primaryAction.label });
-    expect(Object.keys(WARNING_SAY("en")).filter((c) => !sent.has(c))).toEqual(["friend-auto-replies"]); // a notice, below
+    expect(Object.keys(WARNING_SAY("en")).filter((c) => !sent.has(c))).toEqual(["friend-auto-replies", "job"]); // notices: one below, one in job.tick.test.ts
   });
 
   test("notices of other parts of the host: words, or on the list of those that stay English for now", async () => {
@@ -130,10 +130,11 @@ describe("every code the host can send", () => {
     for await (const f of new Bun.Glob("{host,browser,needs}/**/*.ts").scan(SRC)) all += await read(f);
     const called = codes(all, /\bnotice(?:\?\.)?\(([^,()]+(?:\([^()]*\))?),/g);
     // Shown on the Managers page only (wave 4). Their facts are known in files of other parts of the host, which send none yet:
-    // the daily guide (host.budget.ts), the voice (host.voice.ts), a job's alert (host.timers.ts), a browser (browser.attention.ts), the models (connection.wiring.ts).
-    const english = ["OVER_GUIDE", "VOICE_NOTICE_CODE", "`job:${title}`", "noticeCode(session)", "code"];
+    // the daily guide (host.budget.ts), the voice (host.voice.ts), a browser (browser.attention.ts), the models (connection.wiring.ts).
+    const english = ["OVER_GUIDE", "VOICE_NOTICE_CODE", "noticeCode(session)", "code"];
     // The quota warnings (connection.quota.watch.ts) are not among them: the host writes them in the owner's language itself.
-    const translated = ["code(e.id)", "centralCode(route)"];
+    // The second "code" is a job's notice (host.timers.ts).
+    const translated = ["code(e.id)", "centralCode(route)", "code"];
     expect(called.sort()).toEqual([...english, ...translated, '"friend-auto-replies"'].sort());
     expect(await read("host/host.wiring.ts")).toContain(JSON.stringify(inEnglish<{ text: string }>(WARNING_SAY, "friend-auto-replies", undefined)!.text));
   });

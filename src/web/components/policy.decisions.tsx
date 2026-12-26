@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Folder, Gavel, ShieldAlert } from "lucide-react";
 import { AgentAvatar } from "@/components/agent.avatar.tsx";
 import { NoMatchState } from "@/components/client.table.tsx";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { type Column, DataTable } from "@/components/data.table.tsx";
 import type { FacetDef } from "@/components/facet.filter.tsx";
 import { Panel } from "@/components/panel.tsx";
@@ -46,6 +47,11 @@ const SAY = words(
 export const noDecisions = (): string => SAY().none;
 const BTN = "min-h-11 sm:min-h-0";
 
+/** Who decided, by name. */
+function Decider({ r }: { r: DecisionRecord }) {
+  return <>{managerLabel(r, useManagerLabel())}</>;
+}
+
 export const DECISION_COLUMNS: Column<DecisionRecord>[] = [
   { id: "what", get header() { return SAY().what; }, primary: true, fill: true, hideable: false, cell: (r) => (
     <span className="block whitespace-normal">
@@ -55,7 +61,7 @@ export const DECISION_COLUMNS: Column<DecisionRecord>[] = [
   ) },
   { id: "when", get header() { return SAY().when; }, width: "w-28", cell: (r) => <RelativeTime iso={r.at} /> },
   { id: "who", get header() { return SAY().who; }, hideBelow: "sm", cell: (r) => (
-    <span className="block whitespace-nowrap"><span className="flex items-center gap-1.5"><AgentAvatar role={r.worker} size={20} decorative />{r.worker}</span><span className="block text-xs text-muted-foreground">{managerLabel(r)}</span></span>
+    <span className="block whitespace-nowrap"><span className="flex items-center gap-1.5"><AgentAvatar role={r.worker} size={20} decorative />{r.worker}</span><span className="block text-xs text-muted-foreground"><Decider r={r} /></span></span>
   ) },
   { id: "project", get header() { return SAY().project; }, hideBelow: "md", cell: (r) => <span title={r.project} className="block max-w-40 truncate">{fmtProject(r.project)}</span> },
   { id: "outcome", get header() { return SAY().outcome; }, cell: (r) => {
@@ -101,7 +107,8 @@ export function PolicyDecisions({ tick, params, path, extra }: { tick: number; p
   const extraPage = more.key === key ? more : { key, items: [] as DecisionRecord[], next: undefined };
   const loaded = [...(data?.items ?? []), ...extraPage.items];
   const next = extraPage.items.length ? extraPage.next : data?.next;
-  const rows = data ? loaded.filter((r) => matchesQuery(r, state.q)) : undefined;
+  const manager = useManagerLabel();
+  const rows = data ? loaded.filter((r) => matchesQuery(r, state.q, manager)) : undefined;
   const filtered = !!state.q || !!filters.project || !!filters.decision;
   const reset = () => go({ q: "", filters: {} });
 

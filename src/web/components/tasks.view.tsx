@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { FileText, List } from "lucide-react";
+import { useManagerLabel } from "@/components/notes.author.tsx";
 import { CreateTask, type ManagerChoice } from "@/components/tasks.create.tsx";
 import { HostDownNotice } from "@/components/host.down.notice.tsx";
 import { isHostDownText } from "@/lib/host.down.ts";
@@ -43,12 +44,12 @@ const STRIP_MAX = 3;
 
 const SAY = words(
   {
-    newTask: "New task", clear: "Clear filters", manager: (id: string) => `Manager ${id} (removed)`, thisProject: "This project", status: "Status", insights: "Activity and numbers",
+    newTask: "New task", clear: "Clear filters", thisProject: "This project", status: "Status", insights: "Activity and numbers",
     failed: (why: string) => `Could not read the tasks: ${why}`, retry: "Retry", loading: "Loading tasks", noDocs: "No documents here", docsLine: "Research and plan documents of the project show up here.",
     noTasks: "No tasks here", filtered: "No task matches these filters.", tasksLine: "The manager's tasks and the ones you create show up here.",
   },
   {
-    newTask: "Tugas baru", clear: "Kosongkan filter", manager: (id) => `Manager ${id} (sudah dihapus)`, thisProject: "Proyek ini", status: "Status", insights: "Aktivitas dan angka",
+    newTask: "Tugas baru", clear: "Kosongkan filter", thisProject: "Proyek ini", status: "Status", insights: "Aktivitas dan angka",
     failed: (why) => `Tugas tidak bisa dibaca: ${why}`, retry: "Coba lagi", loading: "Memuat tugas", noDocs: "Tidak ada dokumen di sini", docsLine: "Dokumen riset dan rencana proyek tampil di sini.",
     noTasks: "Tidak ada tugas di sini", filtered: "Tidak ada tugas yang cocok dengan filter ini.", tasksLine: "Tugas dari manager dan yang Anda buat tampil di sini.",
   },
@@ -115,7 +116,8 @@ export function TasksView({ params, root, recents, readOnly, global = false, roo
   }, [canCreate, taskId, creating]);
   const managers: ManagerChoice[] = recents.live.map((m) => ({ id: m.id, label: chatTitle(m) }));
   const activity = useLastActivity(managers, t.items.length);
-  const labelOf =(id: string) => managers.find((m) => m.id === id)?.label ?? SAY().manager(id.slice(0, 8));
+  const managerWords = useManagerLabel();
+  const labelOf = (id: string) => managers.find((m) => m.id === id)?.label ?? managerWords(id);
   const newest = [...recents.live].sort((a, b) => (b.createdAt ?? "").localeCompare(a.createdAt ?? ""))[0]?.id ?? "";
   const defaultManager = params.get("chat") && managers.some((m) => m.id === params.get("chat")) ? params.get("chat")! : newest;
   const managerIds = useMemo(() => distinct([...t.items.map((i) => i.managerId), f.manager]), [t.items, f.manager]);

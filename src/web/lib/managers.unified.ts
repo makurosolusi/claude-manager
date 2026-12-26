@@ -1,6 +1,7 @@
 import type { BudgetState } from "../../host/host.types.ts";
 import { words } from "../../lang/lang.ts";
 import { fmtInt } from "./format.ts";
+import { chatName } from "./plain.names.ts";
 import type { ManagerRow } from "../../server/managers.types.ts";
 import type { OtherRow } from "./managers.attention.ts";
 import { terminalManagers } from "./managers.attention.ts";
@@ -93,7 +94,7 @@ function hostRow(m: ManagerRow, x: UnifiedInput): UnifiedRow {
 }
 
 function terminalRow(o: OtherRow, x: UnifiedInput): UnifiedRow {
-  const p = o.cwd ? projectLabel(o.cwd, x.home) : { name: o.title ?? o.sessionId.slice(0, 8), path: "" };
+  const p = o.cwd ? projectLabel(o.cwd, x.home) : { name: chatName(o.title, o.lastTs), path: "" };
   const agent = o.mainAgent ?? DEFAULT_AGENT;
   const status = terminalRowStatus(o);
   return {

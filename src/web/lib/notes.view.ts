@@ -172,10 +172,12 @@ export const kindLabel = (k: NoteKind): string => SAY().kind[k];
 
 /** A folder or a key as the key without the home folder, so `/Users/me/Projects/x`, `~/Projects/x` and `-Users-me-Projects-x` are the same project. */
 export const projectSlug = (idOrKey: string): string => idOrKey.replace(/^~\//, "").replace(/[^a-zA-Z0-9]/g, "-").replace(/^-(Users|home)-[^-]+-/, "");
-/** Names a note's project after its folder; a folder the page doesn't know is named by its key, without the home folder. */
+/** The usual places projects are kept, at the start of a key. */
+const CONTAINER_RE = /^(Projects|Documents|Developer|Desktop|code|dev|src|repos|work)-/i;
+/** Names a note's project after its folder; a folder the page doesn't know is named by its key, without the home and container folders. */
 export function projectNamer(roots: readonly Pick<WorkspaceRoot, "id" | "name">[]): (project: string) => string {
   const names = new Map(roots.map((r) => [projectSlug(r.id), r.name]));
-  return (project) => (project === GLOBAL_PROJECT ? SAY().global :names.get(projectSlug(project)) ?? projectSlug(project));
+  return (project) => (project === GLOBAL_PROJECT ? SAY().global :names.get(projectSlug(project)) ?? projectSlug(project).replace(CONTAINER_RE, ""));
 }
 
 export interface ProjectOption { id: string; name: string; count?: number }

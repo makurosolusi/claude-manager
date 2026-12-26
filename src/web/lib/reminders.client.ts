@@ -3,6 +3,7 @@ import { getJson, useApi } from "./api.client.ts";
 import { sendJson } from "./api.write.ts";
 import { fmtProject, fmtTime } from "./format.ts";
 import { words } from "../../lang/lang.ts";
+import { managerName, type ManagerLabel } from "./plain.names.ts";
 
 export const REMINDERS_PATH = "/api/reminders";
 export const REMINDER_HISTORY_PATH = "/api/reminders/history";
@@ -26,12 +27,12 @@ export const isDueNow = (r: Reminder, now: number) => isLive(r) && r.due !== NEX
 
 const SAY = words(
   {
-    atNext: "At the start of your next session", owner: "Owner", manager: (id: string) => `Manager ${id}`, system: "System", global: "Global",
+    atNext: "At the start of your next session", owner: "Owner", system: "System", global: "Global",
     op: { add: "Added", edit: "Edited", snooze: "Snoozed", done: "Marked done", rm: "Deleted", due: "Came due" } satisfies Record<HistoryLine["op"], string>,
     text: "Text", time: "Time", scope: "Scope", status: "Status",
   },
   {
-    atNext: "Saat sesi Anda berikutnya dimulai", owner: "Pemilik", manager: (id) => `Manager ${id}`, system: "Sistem", global: "Global",
+    atNext: "Saat sesi Anda berikutnya dimulai", owner: "Pemilik", system: "Sistem", global: "Global",
     op: { add: "Ditambahkan", edit: "Diubah", snooze: "Ditunda", done: "Ditandai selesai", rm: "Dihapus", due: "Jatuh tempo" },
     text: "Teks", time: "Waktu", scope: "Cakupan", status: "Status",
   },
@@ -40,10 +41,10 @@ const SAY = words(
 /** The exact time for a tooltip. */
 export const fmtDueExact = (due: string) => (due === NEXT_SESSION ? SAY().atNext : fmtTime(due));
 
-/** "Owner", "Manager 1a2b3c4d" or "System" for a history line. */
-export function whoLabel(by: string): string {
+/** "Owner", the manager's name or "System" for a history line. */
+export function whoLabel(by: string, manager: ManagerLabel = managerName): string {
   if (by === "owner") return SAY().owner;
-  return by.startsWith("manager:") ? SAY().manager(by.slice("manager:".length, "manager:".length + 8)) : SAY().system;
+  return by.startsWith("manager:") ? manager(by.slice("manager:".length)) : SAY().system;
 }
 export const scopeLabel = (r: Pick<Reminder, "scope" | "project">) => (r.scope === "global" ? SAY().global : fmtProject(r.project));
 

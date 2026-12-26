@@ -4,6 +4,7 @@ import { unarchiveSessions } from "./sessions.archive.ts";
 import { call } from "./managers.client.ts";
 import type { HistoryItem } from "./workspace.client.ts";
 import { apiJson } from "./workspace.files.ts";
+import { chatName } from "./plain.names.ts";
 
 /** Most ids one archive call takes (the server caps a call at 500). */
 const ARCHIVE_CHUNK = 500;
@@ -18,10 +19,10 @@ export const NAMES_KEY = "cm-workspace-past-names";
 export interface ChatPick { id: string; live: boolean; sessionId: string; title?: string; /** It works or waits for the owner: archiving ends that. */ busy?: boolean; /** The name the owner gave an open chat: the host drops it when the chat closes. */ name?: string }
 
 const SAY = words(
-  { unnamed: (id: string) => `chat ${id}`, stopFailed: (why: string) => `stopping a chat failed: ${why}`, changeFailed: (why: string) => `the change failed: ${why}` },
-  { unnamed: (id) => `chat ${id}`, stopFailed: (why) => `gagal menghentikan chat: ${why}`, changeFailed: (why) => `perubahan gagal: ${why}` },
+  { stopFailed: (why: string) => `stopping a chat failed: ${why}`, changeFailed: (why: string) => `the change failed: ${why}` },
+  { stopFailed: (why) => `gagal menghentikan chat: ${why}`, changeFailed: (why) => `perubahan gagal: ${why}` },
 );
-export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : SAY().unnamed(p.id.slice(0, 8)));
+export const nameOf = (p: Pick<ChatPick, "id" | "title">) => (p.title ? `"${p.title}"` : chatName(null));
 const whyText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** A failed stop-then-act: `stage` says which step failed, `stopped` names the chats already stopped by then. The page words it, never the raw API text. */

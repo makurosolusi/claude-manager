@@ -43,7 +43,7 @@ describe("sleep helpers", () => {
     expect(sleepStarter(undefined)).toBe("");
     expect(sleepStarter("dashboard")).toBe("you");
     expect(sleepStarter("cli")).toBe("the command line");
-    expect(sleepStarter("manager:abc")).toBe("manager abc");
+    expect(sleepStarter("manager:abc")).toBe("a manager that is gone");
   });
 
   test("sleepChoices: 8 h first, the morning one says Today before 07:00, an open end last", () => {
@@ -132,7 +132,7 @@ describe("sleep panel states", () => {
   test("asleep: the panel shows the end, starter, reason, Wake now and +2 h; the strip appears", async () => {
     await refreshSleep(async () => state(view({ by: "manager:m1", reason: "owner went to bed" })));
     const toggle = panel();
-    expect(toggle).toContain("Started by manager m1");
+    expect(toggle).toContain("Started by Manager");
     expect(toggle).toContain("Why: owner went to bed");
     expect(toggle).toContain("Wake now");
     expect(toggle).toContain("+2 h");

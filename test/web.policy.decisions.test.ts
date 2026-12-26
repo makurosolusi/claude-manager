@@ -30,7 +30,7 @@ test("columns are When, Who, Project, What, Outcome; the row shows who, what, wh
     expect(html).toContain(TONE_CLASSES[b.tone].badge.split(" ")[0]!);
   }
   expect(html).toContain("acme/app");
-  expect(html).toContain("Manager 1a2b3c4d");
+  expect(html).not.toContain("1a2b3c4d");
   expect(html).toContain("Main session");
   expect(html).toContain("bun run migrate");
   expect(html).toContain("the brief asks for the migration");

@@ -1,4 +1,4 @@
-import { TriangleAlert } from "lucide-react";
+import { NoticeBar } from "@/components/notice.bar.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { fmtMb } from "@/lib/machine.ts";
@@ -23,10 +23,6 @@ export function ProcessesCard({ tick }: { tick: number }) {
   const line = leftoverLine(data);
   if (!line) return null;
   return (
-    <p role="status" className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-md border border-tone-warning-border bg-tone-warning-bg px-3 py-2 text-sm text-tone-warning-fg">
-      <TriangleAlert aria-hidden className="size-4 shrink-0" />
-      <span className="flex-1">{line}</span>
-      <a href="#/machine" className="inline-flex items-center rounded-sm font-medium underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring max-sm:min-h-11">{SAY().review}</a>
-    </p>
+    <NoticeBar tone="warning" action={{ label: SAY().review, href: "#/machine" }}>{line}</NoticeBar>
   );
 }
