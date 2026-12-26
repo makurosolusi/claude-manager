@@ -95,6 +95,9 @@ test.each([[2, "@sm:grid-cols-2"], [3, "@xl:grid-cols-3"], [4, "@sm:grid-cols-2"
   const chips = all("SPAN").filter((s) => s.textContent === "Choose");
   expect(chips).toHaveLength(count);
   for (const chip of chips) expect(chip.getAttribute!("aria-hidden")).toBe("true");
+  // Drawn as the small outline button; a full-width bar of normal height on a phone.
+  for (const chip of chips) expect(chip.getAttribute!("class")!.split(" ")).toEqual(expect.arrayContaining(["border", "group-hover:bg-accent", "max-sm:w-full", "max-sm:min-h-9"]));
+  expect(chips[0]!.getAttribute!("class")).not.toContain("max-sm:min-h-11");
   // The arrow of the chat keeps off an open choice (scroll.pane.tsx).
   expect(all("FIGURE")[0]!.getAttribute!("data-pick-open")).toBe("true");
   expect(box.textContent).not.toContain("One · Recommended");

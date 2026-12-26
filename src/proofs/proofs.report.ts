@@ -80,9 +80,12 @@ export function reportProofs(d: ReportProofDeps): { onEvent(e: HostEvent): void;
   const turns = new Map<string, Said[]>();
   let queue = Promise.resolve();
 
-  /** Hashes of the files handed in for the task's proofs (`task_proofs.source`), by this or by `proof_share`. */
+  /** What `task_proofs.source` says was handed in, by this or by `proof_share`: each file's hash, and "after:before" for a pair. */
   const keptOn = (task: number): Set<string> =>
-    new Set(d.db.query<{ source: string | null }, [number]>("SELECT source FROM task_proofs WHERE task_id = ?").all(task).flatMap((r) => r.source?.split(":").filter(Boolean) ?? []));
+    new Set(d.db.query<{ source: string | null }, [number]>("SELECT source FROM task_proofs WHERE task_id = ?").all(task).flatMap((r) => {
+      const [after, before] = r.source?.split(":") ?? [];
+      return [after, before, after && before ? `${after}:${before}` : ""].filter((k): k is string => !!k);
+    }));
 
   async function keep(managerId: string, id: number, block: string): Promise<void> {
     const shots = picturesIn(block);
@@ -104,17 +107,17 @@ export function reportProofs(d: ReportProofDeps): { onEvent(e: HostEvent): void;
     const kept = keptOn(id);
     // The limit is taken before the kept ones drop out, so the same report read again adds nothing.
     for (const plan of pairUp(shots.filter((s) => hashes.has(s))).slice(0, BLOCK_PROOFS_MAX)) {
-      const [before, after] = [plan.before, plan.after].map((s) => {
-        if (!s || kept.has(hashes.get(s)!)) return undefined;
-        kept.add(hashes.get(s)!);
-        return s;
-      });
-      const main = after ?? before;
-      if (!main) continue;
+      const after = hashes.get(plan.after)!;
+      // Two names for the same bytes are one picture, not a pair.
+      const before = plan.before && hashes.get(plan.before) !== after ? plan.before : undefined;
+      // A pair is a repeat only as that same pair: its "before" may well be an earlier proof's picture.
+      const key = before ? `${after}:${hashes.get(before)!}` : after;
+      if (kept.has(key)) continue;
+      for (const k of [key, after, ...(before ? [hashes.get(before)!] : [])]) kept.add(k);
       // A "before" kept alone is itself the earlier state: an "earlier" picture searched for it would be a wrong pair.
-      const alone = labelled(main, BEFORE, AFTER) ? { before: "none" } : {};
+      const alone = labelled(plan.after, BEFORE, AFTER) ? { before: "none" } : {};
       try {
-        await addProof(d, { managerId, task: id, after: main.path, ...(after && before ? { before: before.path } : alone), caption: captionOf(after && before ? { before, after } : { after: main }, heading ?? task.title) });
+        await addProof(d, { managerId, task: id, after: plan.after.path, ...(before ? { before: before.path } : alone), caption: captionOf({ before, after: plan.after }, heading ?? task.title) });
       } catch (err) {
         skipped(err);
       }
