@@ -2,7 +2,7 @@ import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, t
 import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
 import { CURRENT, CURRENT_PARENT } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
-import { DotLine, ReadyDot, RowMeta, StateWords, UnreadDot, WhoMark } from "@/components/workspace.projects.mark.tsx";
+import { DotLine, ReadyDot, RowMeta, StateMark, StateWords, UnreadDot, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { projectState } from "../../board/work.state.ts";
 import { cn } from "@/lib/cn.ts";
@@ -15,8 +15,8 @@ import { busyManagers, lastManager, managersOf, MANAGERS_SHOWN, whoOf } from "@/
 import { chatWords, markOf, projectWords } from "@/lib/workspace.sidebar.words.ts";
 import { useStill } from "@/lib/workspace.still.ts";
 
-// One project of the sidebar tree: its name with its chat count, then on one line its branch, uncommitted changes, today's cost and
-// how long ago. Under it, on one guide line and one indent step in: who works, waits or stopped there by face and name, its chats and
+// One project of the sidebar tree: its name with its state badge, then on one line its branch, uncommitted changes, today's cost,
+// chat count and how long ago. Under it, on one guide line and one indent step in: who works, waits or stopped there by face and name, its chats and
 // its worktrees. While its chats are folded it also names its last manager and what happens there.
 
 const SAY = words(
@@ -160,6 +160,8 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     worktree && git?.merged && <span key="merged" className="flex-none">{t.merged}</span>, node.costToday > 0 && <span key="cost" title={t.spent(fmtUsd(node.costToday))} className="flex-none tabular-nums">{fmtUsd(node.costToday)}</span>,
   ].filter(Boolean);
   const who = last && { animal: last.chat.animal, name: last.name };
+  const mark = said ? markOf(projectState(states)) : null;
+  const count = chats.length > 0 && <span key="chats" className="flex-none tabular-nums">{t.chats(chats.length)}</span>;
   const age = node.at && <span key="at" className="flex-none"><RelativeTime iso={node.at} /></span>;
   const hasKids = shown.length > 0 || more > 0 || node.worktrees.length > 0 || chatsOpen;
   const kids = hasKids ? (
@@ -209,26 +211,27 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
       <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
         <span className={cn("flex min-w-0 items-center gap-1.5", !node.synthetic && MENU_ROOM)}>
           <span className={cn("min-w-0 truncate text-foreground", worktree ? "font-medium" : "font-semibold")}>{name}</span>
-          {node.live && !said && <ReadyDot />}
+          {node.live && !mark && <ReadyDot />}
           {unread && <UnreadDot />}
           <span className="flex-1" />
+          {mark && <StateMark mark={mark} />}
           {chats.length > 0 && (
             <button type="button" tabIndex={-1} aria-label={t.chatsGroup(chats.length, name, chatsOpen)} aria-expanded={chatsOpen}
               // The row takes the focus: a clicked button would leave the tab stop on a chat row that folds away.
               onClick={(e) => { e.stopPropagation(); h.onFocusItem(id); h.onChats?.(id, !chatsOpen); }}
-              className="-my-1 inline-flex h-6 flex-none items-center gap-0.5 rounded px-1 text-xs text-muted-foreground tabular-nums hover:bg-background hover:text-foreground max-sm:-my-3 max-sm:h-11 max-sm:px-2">
-              {t.chats(chats.length)}<FoldArrow open={chatsOpen} />
+              className="-my-1 inline-flex size-6 flex-none items-center justify-center rounded text-muted-foreground hover:bg-background hover:text-foreground max-sm:-my-3 max-sm:size-11">
+              <FoldArrow open={chatsOpen} />
             </button>
           )}
         </span>
         {said ? (
           <>
-            <RowMeta who={who} mark={markOf(projectState(states))} words={said} facts={where.length ? [] : facts} at={where.length ? null : node.at} />
-            {where.length > 0 && <DotLine slot="folder" parts={[...where, age]} />}
+            <RowMeta who={who} mark={mark} bare words={said} facts={where.length ? [] : facts} tail={!where.length && count} at={where.length ? null : node.at} />
+            {where.length > 0 && <DotLine slot="folder" parts={[...where, count, age]} />}
           </>
         ) : (
           // Nothing to say about what goes on: who was last stands on the folder's line, which saves one.
-          <DotLine slot={where.length ? "folder" : "meta"} parts={[who && <WhoMark key="who" who={who} />, ...where, ...facts.map((f) => f && <span key={f} className="flex-none">{f}</span>), age]} />
+          <DotLine slot={where.length ? "folder" : "meta"} parts={[who && <WhoMark key="who" who={who} />, ...where, ...facts.map((f) => f && <span key={f} className="flex-none">{f}</span>), count, age]} />
         )}
       </span>
       {!node.synthetic && <button type="button" tabIndex={-1} aria-label={t.more(root.name)} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={PROJECT_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>}

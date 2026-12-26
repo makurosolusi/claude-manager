@@ -16,10 +16,11 @@ const run: RunData = { speaker, live: true, mood: "planning", label: "planning",
 const helper = { taskId: "w1", type: "coder", status: "running", startedAt: "2026-01-01T00:00:00Z", description: "x", lastTool: "Edit" } as WorkerView;
 
 describe("activity pictures in the workspace", () => {
-  test("a waiting chat row is `you`, a working one `think`, with no spinner or pulse", () => {
-    for (const [mark, act] of [["waiting", "you"], ["working", "think"], ["failed", "failed"]] as const) {
+  test("a chat row's state is the shared badge: waiting nudges, working turns, failed stands still; no spinner or pulse", () => {
+    for (const [mark, motion] of [["waiting", "nudge"], ["working", "work"], ["failed", undefined]] as const) {
       const html = renderToStaticMarkup(<RowMeta mark={mark} words="x" at={null} />);
-      expect(acts(html)).toEqual([act]);
+      expect(html.match(/class="state-badge/g)).toHaveLength(1);
+      expect(/data-motion="(\w+)"/.exec(html)?.[1]).toBe(motion);
       expect(html).not.toMatch(SPINNING);
     }
   });
