@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { MessageSquare } from "lucide-react";
 import { PanelSection } from "@/components/panel.section.tsx";
+import { ProofSection } from "@/components/proof.section.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { giveTask, useTaskNotice } from "@/components/tasks.attention.tsx";
 import { SendBackForm } from "@/components/tasks.sendback.tsx";
@@ -219,6 +220,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
   const say = SAY();
   const d = c.d!;
   const t: Task = d.task;
+  const hidePaths = usePrivacy();
   const parent = t.parentId != null && t.parentId !== backTo;
   const status = STATUS_LABEL();
   const minutes = d.runs.reduce((n, r) => n + Math.round(((r.endedAt ?? now) - r.startedAt) / 60_000), 0);
@@ -310,6 +312,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
           {t.kind && !quoteIsBody(t, c.history) && <OwnerQuote t={t} history={c.history} />}
           {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
         </>}
+      <ProofSection key={t.id} proofs={d.proofs} finished={t.status === "done" || t.status === "review"} hidePaths={hidePaths} />
       {folded ? (
         <>
           {subtasks}

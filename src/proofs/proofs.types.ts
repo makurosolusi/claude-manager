@@ -27,6 +27,20 @@ export interface Proof {
   note?: string;
 }
 
+/** A proof as a task's or request's details list it. */
+export interface SharedProof extends Proof {
+  /** When it was shared, in ms since the epoch. */
+  at: number;
+  /** The title of the step it was shared on; absent when it is of the work itself. */
+  step?: string;
+}
+
+/** The newest proofs of a piece of work; `total` counts the ones left out too. */
+export interface ProofList {
+  items: SharedProof[];
+  total: number;
+}
+
 export interface ProofShareArgs {
   managerId: string;
   task: number;

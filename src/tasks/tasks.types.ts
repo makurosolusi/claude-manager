@@ -1,5 +1,6 @@
 // The task system's shapes, shared by the host, the server and the web. Types and constants only, no node imports.
 import type { StepFrom } from "../board/board.types.ts";
+import type { ProofList } from "../proofs/proofs.types.ts";
 import type { ChannelOrigin } from "../telegram/telegram.types.ts";
 import type { ReportStatus, ResolveHow } from "../verify/verify.types.ts";
 
@@ -181,6 +182,8 @@ export interface TaskDetail {
   evidence: TaskEvidence[];
   /** Times it was sent back (all of its history, as analytics counts them), not only the history page shown. */
   bounces: number;
+  /** Pictures shared of it and its subtasks; absent from an older host, or when they could not be read. */
+  proofs?: ProofList;
 }
 
 /** Time and tokens of one task (§13). Minutes are whole. */

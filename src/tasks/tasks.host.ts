@@ -1,6 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { markTick } from "../host/host.lag.ts";
 import { addProof } from "../proofs/proofs.host.ts";
+import { detailProofs } from "../proofs/proofs.store.ts";
 import type { ProofShareArgs } from "../proofs/proofs.types.ts";
 import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
@@ -242,8 +243,10 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
       const task = taskOf(a?.id);
       const h = listHistory(db, task.id, typeof a.historyBefore === "number" ? a.historyBefore : undefined);
       const runs = runsOf(db, task.id);
-      return { task, subtasks: subtasksOf(db, task.id), history: h.items, historyNext: h.next, runs,
-        evidence: runs.flatMap((r) => (r.rid && r.evidence ? [{ rid: r.rid, ...r.evidence }] : [])), bounces: taskBounces(db, task.id) };
+      const subtasks = subtasksOf(db, task.id);
+      return { task, subtasks, history: h.items, historyNext: h.next, runs,
+        evidence: runs.flatMap((r) => (r.rid && r.evidence ? [{ rid: r.rid, ...r.evidence }] : [])), bounces: taskBounces(db, task.id),
+        ...detailProofs(db, [task, ...subtasks], log) };
     },
     "tasks.analytics": (a) => {
       if (typeof a?.since !== "number" || !Number.isFinite(a.since)) throw new CliError("since must be epoch milliseconds");

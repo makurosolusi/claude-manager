@@ -1,10 +1,10 @@
 import type { Database } from "bun:sqlite";
 import { join } from "node:path";
 import { appDir } from "../app.paths.ts";
-import type { Proof } from "./proofs.types.ts";
+import type { Proof, ProofList } from "./proofs.types.ts";
 
-// The `task_proofs` table (tasks.db) and the folder its files live in. Proofs are never pruned: the chat card and, later,
-// the task keep showing them, unlike browser shots and chat attachments.
+// The `task_proofs` table (tasks.db) and the folder its files live in. Proofs are never pruned: the chat card and the
+// task's details keep showing them, unlike browser shots and chat attachments.
 
 export const proofsDir = () => join(appDir(), "proofs");
 
@@ -39,18 +39,48 @@ export function findProof(db: Database, r: Pick<ProofRow, "taskId" | "caption" |
   ).get(r.taskId, r.caption, r.source, after);
 }
 
+type SharedRow = StoredProof & Pick<ProofRow, "taskId" | "kind" | "caption" | "at">;
+
+const SHARED = `SELECT id, task_id AS taskId, kind, caption, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms, at FROM task_proofs
+     WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY at DESC, id DESC LIMIT ?`;
+
+const proofOf = (r: SharedRow): Proof => ({
+  cmProof: r.id, task: r.taskId, kind: r.kind, caption: r.caption, after: { file: r.afterFile, at: r.afterAt },
+  ...(r.beforeFile !== null && r.beforeAt !== null ? { before: { file: r.beforeFile, at: r.beforeAt } } : {}),
+  ...(r.posterFile !== null ? { poster: r.posterFile } : {}), ...(r.ms !== null ? { ms: r.ms } : {}),
+});
+
 /** The newest proof shared on any of these tasks, as the chat shows it. */
 export function newestProof(db: Database, taskIds: number[]): Proof | null {
-  const r = db.query<StoredProof & Pick<ProofRow, "taskId" | "kind" | "caption">, [string]>(
-    `SELECT id, task_id AS taskId, kind, caption, before_file AS beforeFile, before_at AS beforeAt, after_file AS afterFile, after_at AS afterAt, poster_file AS posterFile, ms FROM task_proofs
-     WHERE task_id IN (SELECT value FROM json_each(?)) ORDER BY at DESC, id DESC LIMIT 1`,
-  ).get(JSON.stringify(taskIds));
-  if (!r) return null;
-  return {
-    cmProof: r.id, task: r.taskId, kind: r.kind, caption: r.caption, after: { file: r.afterFile, at: r.afterAt },
-    ...(r.beforeFile !== null && r.beforeAt !== null ? { before: { file: r.beforeFile, at: r.beforeAt } } : {}),
-    ...(r.posterFile !== null ? { poster: r.posterFile } : {}), ...(r.ms !== null ? { ms: r.ms } : {}),
-  };
+  const r = db.query<SharedRow, [string, number]>(SHARED).get(JSON.stringify(taskIds), 1);
+  return r ? proofOf(r) : null;
+}
+
+/** The newest `limit` proofs shared on any of these tasks, and how many there are in all. */
+export function proofsOf(db: Database, taskIds: number[], limit: number): ProofList {
+  const ids = JSON.stringify(taskIds);
+  const items = db.query<SharedRow, [string, number]>(SHARED).all(ids, limit).map((r) => ({ ...proofOf(r), at: r.at }));
+  const total = db.query<{ n: number }, [string]>("SELECT COUNT(*) AS n FROM task_proofs WHERE task_id IN (SELECT value FROM json_each(?))").get(ids)!.n;
+  return { items, total };
+}
+
+/** Proofs one detail carries; a page or a phone never needs a longer history at once. */
+export const DETAIL_PROOFS_MAX = 20;
+
+/**
+ * What a task's or request's details carry. `family` is the task itself first, then its steps, whose title says which step a
+ * proof is of. A failed read is logged and left out: the pictures must never take the details down with them.
+ */
+export function detailProofs(db: Database, family: readonly { id: number; title: string }[], log: (line: string) => void = console.warn): { proofs?: ProofList } {
+  const [own, ...steps] = family;
+  try {
+    const titles = new Map(steps.map((s) => [s.id, s.title]));
+    const { items, total } = proofsOf(db, family.map((t) => t.id), DETAIL_PROOFS_MAX);
+    return { proofs: { items: items.map((p) => (titles.has(p.task) ? { ...p, step: titles.get(p.task)! } : p)), total } };
+  } catch (err) {
+    log(`proofs: reading those of T-${own?.id} failed, its details go without them: ${(err as Error).message}`);
+    return {};
+  }
 }
 
 export function addProofsTable(db: Database): void {
