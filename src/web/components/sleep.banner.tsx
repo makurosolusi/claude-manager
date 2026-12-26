@@ -23,7 +23,7 @@ export function SleepBannerBar({ policy, readOnly, onChanged }: { policy: Policy
   };
   const Icon = b.tone === "success" ? Sunrise : Moon;
   return (
-    <div role="status" className={`flex flex-col gap-3 rounded-md border px-3 py-2.5 text-sm sm:flex-row sm:items-center ${TONE_CLASSES[b.tone].badge}`}>
+    <div role="status" className={`flex flex-col gap-3 rounded-md px-3 py-2.5 text-sm sm:flex-row sm:items-center ${TONE_CLASSES[b.tone].badge}`}>
       <Icon aria-hidden className="hidden size-4 shrink-0 sm:block" />
       <div className="min-w-0 flex-1">
         <p>{b.text}</p>

@@ -61,7 +61,7 @@ function AgentChip({ a, team, total }: { a: TeamSpend["agents"][number]; team: T
   return (
     <li>
       <a href={href} title={`${name}: ${fmtUsdExact(a.cost_usd)} · ${SAY().ofAll(fmtPct(clampShare(a.cost_usd / total)))}`}
-        className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full border bg-background py-0.5 pr-2.5 pl-0.5 text-xs hover:bg-surface-hover max-sm:min-h-11", FOCUS)}>
+        className={cn("inline-flex min-h-9 items-center gap-1.5 rounded-full bg-foreground/[0.05] py-0.5 pr-2.5 pl-0.5 text-xs hover:bg-surface-hover max-sm:min-h-11", FOCUS)}>
         <AgentAvatar role={a.name} manager={a.manager} icon={lead?.icon} size={24} decorative />
         <span className="font-medium">{name}</span>
         {a.manager && <span className="text-muted-foreground">{SAY().manager}</span>}
@@ -123,7 +123,7 @@ export function TeamSpendPanel({ data, loading, error, range }: { data?: TeamSpe
       {items.length > 0 && (
         <>
           <ShareStrip items={items} fills={fills} total={total} />
-          <ul aria-label={say.title}className="flex flex-col divide-y">
+          <ul aria-label={say.title}className="flex flex-col gap-1">
             {items.map((t, i) => <TeamRow key={t.id ?? "outside"} t={t} fill={fills[i]!} total={total} range={range} />)}
           </ul>
           {data?.truncated && <p className="text-xs text-muted-foreground">{say.truncated}</p>}
