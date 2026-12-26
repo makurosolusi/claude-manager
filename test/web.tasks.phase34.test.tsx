@@ -56,6 +56,9 @@ test("the Done column shows its group headings; other columns do not", () => {
   expect(html).toContain(">Today<");
   expect(html).toContain(">Older<");
   expect(html).not.toContain(">This week<");
+  // A long time beside the number is cut; the number itself never wraps.
+  expect(html).toContain('class="shrink-0 font-mono whitespace-nowrap">T-3<');
+  expect(html).toContain('class="ml-auto min-w-0 truncate"><time');
 });
 
 const cost = (id: number, bounces: number): TaskCost => ({ id, title: `T${id}`, status: "done", estMin: null, runs: 1, workMin: 10, wallMin: 10, tokens: 100, bounces });

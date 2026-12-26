@@ -91,7 +91,7 @@ export function TelegramRemotes({ status, disabled, onChange }: Props) {
       {rows.length === 0
         ? <p className="text-sm text-muted-foreground">{t.none}</p>
         : (
-          <ul aria-label={t.links} className="flex flex-col divide-y">
+          <ul aria-label={t.links} className="flex flex-col gap-1">
             {rows.map((r) => (
               <li key={r.node} className="flex flex-col gap-1 py-2 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex min-w-0 flex-col">

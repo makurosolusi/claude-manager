@@ -70,9 +70,9 @@ export function ActivityDigest({ rows, since, tick = 0, card = false }: { rows: 
   return (
     <>
       {days.map((day) => (
-        <section key={day[0]!.day} aria-label={day[0]!.dayLabel} className={card ? "rounded-lg border bg-card px-3 py-2 sm:px-4" : undefined}>
+        <section key={day[0]!.day} aria-label={day[0]!.dayLabel} className={card ? "rounded-lg bg-card px-3 py-2 sm:px-4" : undefined}>
           <h3 className="text-sm font-semibold">{day[0]!.dayLabel}</h3>
-          <ul className="flex flex-col divide-y">
+          <ul className="flex flex-col gap-1">
             {day.map((row) => {
               const first = row.items[0]!;
               return (

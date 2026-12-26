@@ -26,7 +26,7 @@ function Lead({ item }: { item: PaletteItem }) {
   );
 }
 
-const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm border bg-muted px-1 font-mono text-[11px]">{children}</kbd>;
+const Kbd = ({ children }: { children: string }) => <kbd className="rounded-sm bg-muted px-1 font-mono text-[11px]">{children}</kbd>;
 
 /** The way to the shortcuts for who does not know `?` yet. */
 const shortcutsRow = (): PaletteItem => ({ id: "act:shortcuts", group: "Actions", label: SAY().showShortcuts, href: "", keywords: "show shortcuts keyboard keys help", words: "tampilkan pintasan bantuan papan ketik", shortcut: "?", icon: Keyboard, run: openShortcuts });
@@ -104,7 +104,7 @@ export function PaletteBody({ state, dispatch, notify }: { state: PaletteState; 
                   <span className={cn("flex min-w-0 shrink-0 items-center gap-2", item.said && "self-start pt-0.5")}>
                     {item.hint && <span className="max-w-32 min-w-0 truncate text-xs text-muted-foreground sm:max-w-48">{item.hint}</span>}
                     {item.at && <span className="text-xs text-muted-foreground"><RelativeTime iso={item.at} /></span>}
-                    {item.shortcut && <kbd aria-hidden className="shrink-0 rounded-sm border bg-muted px-1 font-mono text-[11px] text-muted-foreground max-sm:hidden">{item.shortcut}</kbd>}
+                    {item.shortcut && <kbd aria-hidden className="shrink-0 rounded-sm bg-muted px-1 font-mono text-[11px] text-muted-foreground max-sm:hidden">{item.shortcut}</kbd>}
                   </span>
                 </div>
               ))}

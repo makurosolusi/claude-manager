@@ -123,7 +123,7 @@ export function ManagersView(p: ManagersViewState) {
                 <RunningSection {...list} rows={running} onNew={p.onNew} />
                 <SavedSection {...list} rows={saved.slice(0, SAVED_FIRST)} />
                 {saved.length > SAVED_FIRST && (
-                  <details className="rounded-lg border bg-card/50">
+                  <details className="rounded-lg bg-card">
                     <summary className="flex min-h-11 cursor-pointer items-center gap-2 px-3 py-2 text-sm font-semibold outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
                       {t.older}<span className="font-normal text-muted-foreground tabular-nums">{saved.length - SAVED_FIRST}</span>
                     </summary>

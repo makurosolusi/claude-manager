@@ -48,7 +48,7 @@ export function fixOf(row: FeedbackRow): { label: string; note: string } | null 
 export function DetailView({ detail }: { detail: InboxDetail }) {
   const t = FEEDBACK_INBOX_SAY();
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-md border border-border bg-muted/30 p-3 text-sm">
+    <div className="flex min-w-0 flex-col gap-2 rounded-md bg-foreground/[0.04] p-3 text-sm">
       <p className="whitespace-pre-wrap break-words">{detail.body}</p>
       {detail.note && <p className="break-words text-xs text-muted-foreground">{t.resolveNote} {detail.note}</p>}
       {detail.occurrences.length > 1 && (

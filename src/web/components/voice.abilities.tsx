@@ -35,8 +35,8 @@ export function AbilityRows({ abilities, updates, disabled, shared = null }: {
   return (
     <section aria-labelledby="voice-abilities-title" className="flex flex-col gap-2">
       <h2 id="voice-abilities-title" className="px-1 text-[13px] font-medium text-muted-foreground">What voice can do</h2>
-      <div className="flex flex-col overflow-hidden rounded-lg border bg-card">
-        <ul className="flex flex-col divide-y">
+      <div className="flex flex-col overflow-hidden rounded-lg bg-card">
+        <ul className="flex flex-col gap-1">
           {abilities.map((a) => {
             const Icon = ICON[a.id];
             const BadgeIcon = a.badge ? BADGE_ICON[a.badge.tone] : null;

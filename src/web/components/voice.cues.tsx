@@ -26,7 +26,7 @@ export async function previewCue(name: CueName, choice: CueChoice): Promise<void
 
 function Segments<T extends CueOverride>({ label, value, options, disabled, onPick }: { label: string; value: T; options: readonly T[]; disabled: boolean; onPick: (v: T) => void }) {
   return (
-    <div role="group" aria-label={label} className="inline-flex shrink-0 rounded-md border p-0.5">
+    <div role="group" aria-label={label} className="inline-flex shrink-0 rounded-md bg-foreground/[0.04] p-0.5">
       {options.map((o) => (
         <button key={o} type="button" aria-pressed={o === value} disabled={disabled} onClick={() => o !== value && onPick(o)}
           className={cn("min-h-11 rounded-sm px-2.5 text-xs font-medium outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring sm:h-7 sm:min-h-0",

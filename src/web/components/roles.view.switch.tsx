@@ -16,7 +16,7 @@ export function ViewSwitch({ value, onChange }: { value: RolesView; onChange: (v
     refs.current[next]?.focus();
   };
   return (
-    <div role="tablist" aria-label={SAY().groupBy}onKeyDown={onKeyDown} className="inline-flex max-w-full rounded-md border bg-muted/40 p-0.5">
+    <div role="tablist" aria-label={SAY().groupBy}onKeyDown={onKeyDown} className="inline-flex max-w-full rounded-md bg-foreground/[0.04] p-0.5">
       {ROLES_VIEWS.map((v) => {
         const on = v === value;
         return (

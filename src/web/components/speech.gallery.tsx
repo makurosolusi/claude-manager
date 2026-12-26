@@ -40,8 +40,8 @@ function Chips<T extends string>({ label, value, options, onPick }: { label: str
       <span id={name} className="w-20 shrink-0 text-xs font-medium text-muted-foreground">{label}</span>
       <div role="radiogroup" aria-labelledby={name} className="flex min-w-0 flex-wrap gap-1.5 py-0.5">
         {options.map((o) => (
-          <label key={o.value} className={cn("inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full border bg-background px-3 text-sm text-muted-foreground transition-colors sm:min-h-8",
-            "hover:border-foreground/25 hover:text-foreground has-[:checked]:border-tone-info-border has-[:checked]:bg-tone-info-bg has-[:checked]:font-medium has-[:checked]:text-tone-info-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring")}>
+          <label key={o.value} className={cn("inline-flex min-h-11 shrink-0 cursor-pointer items-center gap-1.5 rounded-full bg-foreground/[0.06] px-3 text-sm text-muted-foreground transition-colors sm:min-h-8",
+            "hover:bg-foreground/10 hover:text-foreground has-[:checked]:bg-tone-info-bg has-[:checked]:font-medium has-[:checked]:text-tone-info-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring")}>
             <input type="radio" className="sr-only" name={name} checked={value === o.value} onChange={() => onPick(o.value)} />{o.label}
           </label>
         ))}
@@ -122,7 +122,7 @@ export function VoiceGallery(props: VoiceGalleryProps) {
         </p>
       </div>
       {shown.length > 0 && (
-        <div className="flex flex-col divide-y border-t">
+        <div className="flex flex-col gap-1">
           {shown.map((g) => {
             const k = groupKey(g);
             const open = opened[k] ?? g.open;

@@ -26,11 +26,11 @@ export function CodeWarning() {
 export function CodeFiles({ code }: { code: CodePreview }) {
   return (
     <div className="flex flex-col gap-1">
-      <ul aria-label={SAY().codeFiles} className="max-h-40 divide-y overflow-auto rounded-md border text-xs">
+      <ul aria-label={SAY().codeFiles} className="flex max-h-40 flex-col gap-1 overflow-auto rounded-md bg-foreground/[0.04] text-xs">
         {code.files.map((f) => (
           <li key={f.path} className="flex items-center gap-2 px-2 py-1">
             <code className="min-w-0 flex-1 break-all font-mono text-foreground">{f.path}</code>
-            {f.mode === "0755" ? <span className="rounded-sm border px-1 text-tone-danger-fg">{SAY().executable}</span> : null}
+            {f.mode === "0755" ? <span className="rounded-sm bg-tone-danger-bg px-1 text-tone-danger-fg">{SAY().executable}</span> : null}
             <span className="tabular-nums">{fmtBytes(f.size)}</span>
           </li>
         ))}
@@ -48,7 +48,7 @@ const Tick = ({ checked, onChange, label }: ConsentProps) => (
 /** Hire: warning, file list, link to the listing and the unchecked consent box. */
 export function HireCodeConsent({ code, market, id, accepted, onAccept }: { code: CodePreview; market: string; id: string; accepted: boolean; onAccept: (v: boolean) => void }) {
   return (
-    <section aria-label={SAY().consent} className="flex flex-col gap-2 rounded-md border p-3">
+    <section aria-label={SAY().consent} className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
       <CodeWarning />
       <CodeFiles code={code} />
       <a className="w-fit text-xs underline" href={listingHref(market, id)} target="_blank" rel="noreferrer noopener">{SAY().viewListing}</a>
@@ -62,7 +62,7 @@ const CHANGE_KINDS = ["added", "removed", "changed"] as const;
 /** Update: which code files were added, removed or changed, with the warning and the consent box. */
 export function UpdateCodeConsent({ changed, accepted, onAccept }: { changed: CodeChange; accepted: boolean; onAccept: (v: boolean) => void }) {
   return (
-    <section aria-label={SAY().consent} className="flex flex-col gap-2 rounded-md border p-3">
+    <section aria-label={SAY().consent} className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
       <CodeWarning />
       {CHANGE_KINDS.filter((k) => changed[k].length > 0).map((k) => (
         <div key={k}><p className="text-xs font-medium">{SAY().changes[k]} ({changed[k].length})</p>

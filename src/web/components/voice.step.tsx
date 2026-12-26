@@ -12,13 +12,13 @@ export function Step({ n, title, hint, children }: { n: number; title: string; h
   return (
     <section aria-labelledby={id} className="flex flex-col gap-3">
       <div className="flex items-start gap-3 px-1">
-        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full border bg-card text-sm font-semibold tabular-nums text-foreground">{n}</span>
+        <span aria-hidden className="flex size-7 shrink-0 items-center justify-center rounded-full bg-card text-sm font-semibold tabular-nums text-foreground">{n}</span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 id={id} className="text-base font-semibold text-foreground"><span className="sr-only">Step {n}: </span>{title}</h2>
           <p className="text-sm text-muted-foreground">{hint}</p>
         </div>
       </div>
-      <div className="flex flex-col divide-y overflow-clip rounded-lg border bg-card">{children}</div>
+      <div className="flex flex-col gap-1 overflow-clip rounded-lg bg-card">{children}</div>
     </section>
   );
 }
@@ -40,7 +40,7 @@ export function UseRow({ title, line, warn, spot, children }: {
         <span className="text-sm text-muted-foreground max-sm:sr-only group-open/use:hidden">Change</span>
         <ChevronDown aria-hidden className="size-4 shrink-0 text-muted-foreground motion-safe:transition-transform group-open/use:rotate-180" />
       </summary>
-      <div className="flex flex-col divide-y border-t bg-muted/20" data-spot={spot}>{children}</div>
+      <div className="flex flex-col gap-1 bg-foreground/[0.04]" data-spot={spot}>{children}</div>
     </details>
   );
 }

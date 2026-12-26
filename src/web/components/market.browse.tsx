@@ -18,7 +18,7 @@ export const SEARCH_DEBOUNCE_MS = 300;
 
 /** Banner for a market that did not answer: the grid below is the last copy we have. */
 export const StaleBanner = () => (
-  <p role="status" className="flex items-center gap-2 rounded-md border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
+  <p role="status" className="flex items-center gap-2 rounded-md bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
     <WifiOff aria-hidden className="size-4 shrink-0" />{SAY().stale}
   </p>
 );

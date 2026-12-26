@@ -48,9 +48,9 @@ export function ClaudeList({ items, label, heading = "h3", empty }: { items: Cla
   if (!items.length) return <p className="py-4 text-sm text-muted-foreground">{empty ?? PAGE_SAY().empty}</p>;
   const H = heading;
   return (
-    <ul aria-label={label} className="flex flex-col gap-2 md:gap-0 md:divide-y">
+    <ul aria-label={label} className="flex flex-col gap-2 md:gap-1">
       {items.map((it) => (
-        <li key={it.id} className={cn("flex min-w-0 flex-col gap-2 rounded-md border p-3 md:rounded-none md:border-0 md:px-2 md:py-2.5", GRID)}>
+        <li key={it.id} className={cn("flex min-w-0 flex-col gap-2 rounded-md bg-foreground/[0.04] p-3 md:bg-transparent md:px-2 md:py-2.5 md:hover:bg-foreground/[0.04]", GRID)}>
           <div className="flex min-w-0 flex-col gap-0.5">
             <div className="flex min-w-0 items-center gap-1.5">
               <H className="min-w-0 text-sm font-medium">

@@ -31,9 +31,9 @@ export const flagsText = (flags: string[]): string => flags.map((f) => FLAG_LABE
 /** Files in load order; imports indent by depth. Edit appears only on rows the server marked editable. Hook-free. */
 export function MemoryList({ entries, readOnly, selected, onOpen }: { entries: MdEntry[]; readOnly: boolean; selected: string | null; onOpen: (e: MdEntry) => void }) {
   return (
-    <ol className="divide-y rounded-md border">
+    <ol className="flex flex-col gap-1 rounded-md bg-foreground/[0.04]">
       {entries.map((e) => (
-        <li key={e.id} aria-current={selected === e.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 ${indentOf(e.depth)}`}>
+        <li key={e.id} aria-current={selected === e.id} className={`flex flex-wrap items-center gap-2 px-3 py-2 hover:bg-foreground/[0.04] aria-[current=true]:bg-tone-info-bg ${indentOf(e.depth)}`}>
           <div className="flex min-w-32 flex-1 basis-40 flex-col gap-0.5">
             <span className="truncate text-sm font-medium" title={e.name}>{e.name}</span>
             <code className="truncate text-xs text-muted-foreground" title={e.path_display}>{e.path_display}</code>

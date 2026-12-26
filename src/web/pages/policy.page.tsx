@@ -104,7 +104,7 @@ export function PolicyPage(props: PageProps & { /** Extra rows for the Advanced 
       )}
       <a className={`inline-flex min-h-11 items-center self-start text-sm underline underline-offset-4 lg:min-h-0 ${FOCUS}`} href={LOGS_HREF}>{t.logs}</a>
       {data && (
-        <details id="advanced" key={String(advanced)} open={advanced} className="scroll-mt-16 rounded-lg border bg-card">
+        <details id="advanced" key={String(advanced)} open={advanced} className="scroll-mt-16 rounded-lg bg-card">
           <summary className={`min-h-11 cursor-pointer px-4 py-3 text-[13px] font-medium text-muted-foreground ${FOCUS}`}>{t.advanced}</summary>
           <div className="flex flex-col gap-4 px-4 pb-4">
             <Panel title={t.byHand}><ProtectionCells policy={data} writable={writable} busy={busy} onSave={cells} /></Panel>

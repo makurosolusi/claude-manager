@@ -36,7 +36,7 @@ export function TemporaryList({ overlays, readOnly, busy = false, now, onRevoke,
   if (!overlays.length) return <p className="text-sm text-muted-foreground">{t.none}</p>;
   return (
     <div className="flex min-w-0 flex-col gap-2">
-      <ul className="flex flex-col divide-y">
+      <ul className="flex flex-col gap-1">
         {overlays.map((o) => (
           <li key={o.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
             <span className="min-w-0 break-words">

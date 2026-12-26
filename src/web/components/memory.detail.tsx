@@ -26,7 +26,7 @@ const SAY = words(
   },
 );
 
-const BADGE ="inline-flex items-center gap-1 rounded-sm border px-1.5 py-0.5 text-xs";
+const BADGE ="inline-flex items-center gap-1 rounded-sm bg-foreground/[0.06] px-1.5 py-0.5 text-xs";
 const BACK = "inline-flex size-11 shrink-0 items-center justify-center rounded-md text-muted-foreground outline-hidden hover:bg-surface-hover hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring md:hidden";
 
 /** The back arrow that turns the stacked phone layout back into the list. */
@@ -101,7 +101,7 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
         </Toast>
       )}
       {d.stale && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg border border-tone-warning-border bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
+        <div role="alert" className="flex flex-wrap items-center gap-2 rounded-lg bg-tone-warning-bg p-3 text-sm text-tone-warning-fg">
           <span className="min-w-0 flex-1">{t.stale}</span>
           <Button size="sm" variant="outline" onClick={d.reload}>{t.reload}</Button>
         </div>
@@ -109,12 +109,12 @@ export function MemoryDetail({ brainKey, row, readOnly, params, refresh, onListC
       {d.error && <p role="alert" className="text-sm break-words text-tone-danger-fg">{d.error}</p>}
       {d.load.state === "loading" && <p role="status" className="text-sm text-muted-foreground">{t.loading}</p>}
       {d.load.state === "host-down" && <HostDown cause={d.load.message} stoppedByOwner={d.load.stoppedByOwner} canStart={!readOnly} onStarted={d.reload} />}
-      {d.load.state === "none" && <p className="rounded-lg border border-dashed p-4 text-sm text-muted-foreground">{t.noBrain}</p>}
+      {d.load.state === "none" && <p className="rounded-lg bg-card p-4 text-sm text-muted-foreground">{t.noBrain}</p>}
       {d.load.state === "error" && <p role="alert" className="text-sm break-words text-tone-danger-fg">{t.loadFailed(name, d.load.message)}</p>}
       {d.load.state === "ready" && (
         <>
           {isEmptyBrain(d.load.view.sections) && (
-            <p className="flex items-start gap-2 rounded-lg border border-dashed p-4 text-sm text-muted-foreground">
+            <p className="flex items-start gap-2 rounded-lg bg-card p-4 text-sm text-muted-foreground">
               <BookOpen aria-hidden className="mt-0.5 size-4 shrink-0" />
               <span className="min-w-0 flex-1">{t.empty}{readOnly ? "." : t.emptyAdd}</span>
               {!readOnly && !composing && <Button size="sm" variant="outline" className="shrink-0 max-sm:min-h-11" onClick={() => setComposing(BRAIN_SECTIONS.find((x) => x === focusSection) ?? "tasks")}>{t.add}</Button>}

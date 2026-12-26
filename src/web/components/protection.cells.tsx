@@ -39,7 +39,7 @@ export function ProtectionCells({ policy, writable, busy, onSave }: Props) {
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">{t.intro}</p>
       {!cells.length ? <p className="text-sm">{t.none}</p> : (
-        <ul className="flex flex-col divide-y">
+        <ul className="flex flex-col gap-1">
           {cells.map((c) => (
             <li key={`${c.row}.${c.cap}`} className="flex flex-wrap items-center justify-between gap-2 py-1 text-sm">
               <span className="min-w-0 break-words">{agentLabel(c.row)} · {CAP_PLAIN[c.cap]}: <strong className="font-medium">{DECISION_LABEL[c.decision]}</strong></span>

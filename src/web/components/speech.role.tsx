@@ -96,7 +96,7 @@ export function ProviderPick({ role, view, lang, disabled, onPick }: { role: Spe
   return (
     <div className="flex flex-col gap-2">
       <span id={label} className="text-sm font-medium text-foreground">Provider</span>
-      <div role="radiogroup" aria-labelledby={label} className="grid grid-cols-2 gap-0.5 rounded-md border bg-muted p-0.5 sm:flex sm:self-start">
+      <div role="radiogroup" aria-labelledby={label} className="grid grid-cols-2 gap-0.5 rounded-md bg-muted p-0.5 sm:flex sm:self-start">
         {options.map((o) => (
           <label key={o.name} className={cn("flex min-h-11 cursor-pointer items-center justify-center rounded-sm px-3 text-center text-sm font-medium text-muted-foreground transition-colors sm:min-h-8",
             "hover:text-foreground has-[:checked]:bg-tone-info-bg has-[:checked]:text-tone-info-fg has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60")}>
@@ -177,9 +177,9 @@ function ModelGroup({ g, a, view, now, write, rec, auto, suggested, onUse, onRef
         </form>
       )}
       {shown.length > 0 && (
-        <ul role="radiogroup" aria-label={`${p.name} listening model`} className="-mx-4 flex flex-col divide-y border-y">
+        <ul role="radiogroup" aria-label={`${p.name} listening model`} className="-mx-4 flex flex-col gap-1">
           {shown.map((m) => (
-            <li key={m.id} className="flex flex-col gap-1 px-4 py-1.5 has-[:checked]:bg-tone-info-bg/40 sm:flex-row sm:items-center sm:gap-3">
+            <li key={m.id} className="flex flex-col gap-1 px-4 py-1.5 hover:bg-foreground/[0.04] has-[:checked]:bg-tone-info-bg/40 sm:flex-row sm:items-center sm:gap-3">
               <label className="flex min-h-11 min-w-0 flex-1 cursor-pointer items-center gap-3">
                 <input type="radio" name={name} className="size-4 shrink-0" checked={auto ? is(a.using ?? rec, m) : chosen === m.id} disabled={!write || !g.usable} onChange={() => onUse(p.id, m.id)} />
                 <span className="flex min-w-0 flex-col">
@@ -252,7 +252,7 @@ export function ListenView({ view, write, now, onChoice, models, onRefresh }: Ro
         {error && <p role="alert" className="break-words text-sm text-tone-danger-fg">Couldn't save it: {error}</p>}
         {models.error && !a && <Button type="button" variant="outline" size="sm" className={cn(TAP, "self-start")} onClick={onRefresh}>Try again</Button>}
       </div>
-      <div className="flex flex-col divide-y">
+      <div className="flex flex-col gap-1">
         <h3 className="px-4 py-3 text-sm font-medium text-foreground" data-spot="speech-model-listen">Models and prices</h3>
         {a ? groups.map((g) => (
           <ModelGroup key={g.p.id} g={g} a={a} view={view} now={now} write={write} rec={rec} auto={!primary} suggested={suggested} onUse={(id, model) => choose(useModelBody(id, model, primary, a.using?.id), true)} onRefresh={onRefresh} />

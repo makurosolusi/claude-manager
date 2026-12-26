@@ -10,7 +10,7 @@ export function RemotesEmpty({ onAdd, hasHosts = false }: { onAdd: () => void; h
   return (
     <div className="flex flex-col gap-3">
       <EmptyState icon={Server} title={t.emptyTitle} line={t.emptyLine} action={{ label: t.emptyAdd, onClick: onAdd }} />
-      {hasHosts ? <Fold title={t.needs} className="rounded-lg border bg-card">{steps}</Fold> : steps}
+      {hasHosts ? <Fold title={t.needs} className="rounded-lg bg-card">{steps}</Fold> : steps}
     </div>
   );
 }

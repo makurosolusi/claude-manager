@@ -59,7 +59,7 @@ export function StatusLine({ view, error, disabled, onRetry }: { view: SpeechVie
   const hero = heroLine(view);
   const fix = view && heroFix(view);
   return (
-    <section aria-labelledby="voice-status-line" data-spot="voice-status" className="flex flex-col divide-y overflow-hidden rounded-lg border bg-card">
+    <section aria-labelledby="voice-status-line" data-spot="voice-status" className="flex flex-col gap-1 overflow-hidden rounded-lg bg-card">
       <div className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-6">
         <div className="flex min-w-0 flex-col gap-1">
           <p id="voice-status-line" role={failed ? "alert" : "status"} className="flex min-w-0 items-start gap-2.5 text-base font-medium text-foreground">

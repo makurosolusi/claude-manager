@@ -14,7 +14,7 @@ import { toolIcon } from "@/lib/icon.map.ts";
 
 /** List height of every summary panel before it scrolls; keeps the summary row under ~18rem. */
 const SUMMARY_MAX_HEIGHT = "max-h-52";
-const LIST = cn("flex flex-col divide-y overflow-y-auto text-sm", SUMMARY_MAX_HEIGHT);
+const LIST = cn("flex flex-col gap-1 overflow-y-auto text-sm", SUMMARY_MAX_HEIGHT);
 
 const Empty = ({ children }: { children: ReactNode }) => <p className="text-sm text-muted-foreground">{children}</p>;
 

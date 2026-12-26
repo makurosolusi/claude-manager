@@ -44,7 +44,7 @@ export function StatusDot({ lastTs, now }: { lastTs: string | null; now: number 
 
 /** Project as a quiet mono chip (`acme/web`). */
 export const ProjectTag = ({ cwd }: { cwd: string }) => (
-  <span title={cwd} className="inline-flex max-w-[18ch] shrink-0 items-center truncate rounded-sm border bg-muted/40 px-1.5 font-mono text-[11px] leading-5 text-muted-foreground">
+  <span title={cwd} className="inline-flex max-w-[18ch] shrink-0 items-center truncate rounded-sm bg-foreground/[0.04] px-1.5 font-mono text-[11px] leading-5 text-muted-foreground">
     {fmtProject(cwd)}
   </span>
 );
@@ -92,7 +92,7 @@ export function ModelChip({ r }: { r: SessionListRow }) {
   if (!r.model) return <span className="text-fg-subtle">—</span>;
   const note = mixNote(r.mix, r.requests, r.rerouted);
   const chip = (
-    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full border px-2 py-0.5 text-xs">
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-foreground/[0.04] px-2 py-0.5 text-xs">
       <ModelDot model={r.model} />
       <span className="truncate font-mono">{fmtModel(r.model)}</span>
       {r.models > 1 && <span className="text-muted-foreground">+{r.models - 1}</span>}

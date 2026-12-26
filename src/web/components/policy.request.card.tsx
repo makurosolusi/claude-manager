@@ -112,7 +112,7 @@ export function PolicyRequestCard({ request, onAnswered, readOnly, gone = false 
   const risk = worstRisk(request.changes);
   const blocked = [request.blocked?.worker, request.blocked?.tool].filter(Boolean).join(" · ");
   return (
-    <article id={needAnchor(`policy:${request.id}`)} aria-label={t.region}className="flex min-w-0 flex-col gap-3 rounded-lg border bg-card p-4">
+    <article id={needAnchor(`policy:${request.id}`)} aria-label={t.region}className="flex min-w-0 flex-col gap-3 rounded-lg bg-card p-4">
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone={RISK_TONE[risk]} icon={ShieldAlert}>{t.risk[risk]}</ToneBadge>
         <h3 className="text-sm font-medium text-foreground">{t.change}</h3>

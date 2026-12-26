@@ -60,7 +60,7 @@ export function StatusLineBody({ view, readOnly, busy, onPick }: { view: StatusL
         {MODES.map((m) => <Choice key={m} name="statusline" checked={view.mode === m} disabled={off} onChange={() => onPick(m)} title={t.choice[m].title} text={t.choice[m].text} />)}
       </fieldset>
       {view.mode !== "off" && (
-        <pre aria-label={t.preview}className="rounded-md border bg-muted/40 px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap">{view.preview[view.mode].join("\n")}</pre>
+        <pre aria-label={t.preview}className="rounded-md bg-foreground/[0.04] px-3 py-2 font-mono text-xs break-words whitespace-pre-wrap">{view.preview[view.mode].join("\n")}</pre>
       )}
       {view.state === "yours" && (
         <p className="flex flex-wrap items-center gap-x-2 text-sm">

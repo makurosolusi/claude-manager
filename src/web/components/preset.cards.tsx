@@ -83,7 +83,7 @@ export function PresetCards({ presets, active, writable, canApply, busy, onPick,
   return (
     <div ref={ref} role="radiogroup" aria-label={t.group}aria-busy={busy} onKeyDown={move} className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
       {shown.map((p) => (
-        <div key={p.id} className={cn("flex min-w-0 flex-col rounded-md border", p.id === active && SELECTED)}>
+        <div key={p.id} className={cn("flex min-w-0 flex-col rounded-md bg-foreground/[0.04]", p.id === active && SELECTED)}>
           <Card preset={p} checked={p.id === active} open={opened.has(p.id)} tabIndex={p.id === first ? 0 : -1} locked={!writable || !canApply || busy} onPick={() => onPick(p)} />
           <div className="flex flex-wrap gap-2 px-1 pb-1 empty:hidden">
             {p.id !== active && (

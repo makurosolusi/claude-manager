@@ -49,7 +49,7 @@ export function OrderMode({ view, disabled, onAuto, onOrder }: { view: SpeechVie
     <div className="flex flex-col gap-2 px-4 py-3" data-spot="speech-auto">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span id={labelId} className="text-sm font-medium text-foreground">Order</span>
-        <div role="radiogroup" aria-labelledby={labelId} className="grid grid-cols-2 gap-0.5 rounded-md border bg-muted p-0.5 max-sm:w-full">
+        <div role="radiogroup" aria-labelledby={labelId} className="grid grid-cols-2 gap-0.5 rounded-md bg-muted p-0.5 max-sm:w-full">
           {option(true, "Automatic", 0)}
           {option(false, "My order", 1)}
         </div>
@@ -87,7 +87,7 @@ export function OrderEditor({ view, disabled, onOrder }: { view: SpeechView; dis
         return (
           <div key={role} className="flex min-w-0 flex-col gap-1">
             <span className="text-xs font-medium text-muted-foreground uppercase">{ROLE_TITLE[role]}</span>
-            <ol className="flex flex-col divide-y rounded-md border">
+            <ol className="flex flex-col gap-1 rounded-md bg-foreground/[0.04]">
               {[...on, ...off].map((id) => {
                 const place = on.indexOf(id);
                 const used = place >= 0;

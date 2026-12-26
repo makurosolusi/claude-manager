@@ -17,10 +17,10 @@ export const REACH_LOOK: Record<Reach, { icon: LucideIcon; tone: keyof typeof TO
 
 export function GroupIcon({ group, className }: { group: ToolSection["id"]; className?: string }) {
   const Icon = GROUP_ICON[group];
-  return <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg border bg-muted text-muted-foreground", className)}><Icon className="size-4" /></span>;
+  return <span aria-hidden className={cn("flex size-9 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground", className)}><Icon className="size-4" /></span>;
 }
 
-const CHIP = "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-medium whitespace-nowrap";
+const CHIP = "inline-flex items-center gap-1 rounded-full bg-foreground/[0.06] px-2 py-0.5 text-xs font-medium whitespace-nowrap";
 
 /** What a tool can touch, each chip with an icon and a word, so colour is never the only sign. */
 export function ReachChips({ reach, className }: { reach: Reach[] | null; className?: string }) {

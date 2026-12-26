@@ -38,7 +38,7 @@ export function TimelineList({ items }: { items: readonly TimelineItem[] }) {
       {byDay(items, now).map((d) => (
         <section key={d.key} aria-label={d.label}>
           <h3 className="text-xs font-semibold text-muted-foreground">{d.label}</h3>
-          <ol className="flex flex-col divide-y">
+          <ol className="flex flex-col gap-1">
             {d.items.map((i) => {
               const Icon = ICON[i.kind];
               const kind = SAY().kind[i.kind];

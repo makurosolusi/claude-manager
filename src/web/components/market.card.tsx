@@ -39,7 +39,7 @@ export function RiskBadge({ tools }: { tools: readonly string[] }) {
  */
 export function MarketCard({ card, market, onHire, hiring }: { card: AgentCard; market: string; onHire?: (card: AgentCard) => void; hiring?: boolean }) {
   return (
-    <article className="group relative flex h-full flex-col gap-3 rounded-xl border bg-card p-4 text-card-foreground transition-shadow focus-within:ring-2 focus-within:ring-ring hover:shadow-md">
+    <article className="group relative flex h-full flex-col gap-3 rounded-xl bg-card p-4 text-card-foreground transition-shadow focus-within:ring-2 focus-within:ring-ring hover:shadow-md">
       <div className="flex items-start gap-3">
         <MarketIcon id={card.id} icon={card.icon} market={market} size={52} />
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -72,7 +72,7 @@ export function MarketCard({ card, market, onHire, hiring }: { card: AgentCard; 
 
 /** Placeholder card while the catalogue loads. */
 export const CardSkeleton = () => (
-  <div aria-hidden className="flex h-48 flex-col gap-3 rounded-xl border bg-card p-4">
+  <div aria-hidden className="flex h-48 flex-col gap-3 rounded-xl bg-card p-4">
     <div className="flex gap-3"><div className="size-13 animate-pulse rounded-lg bg-muted" /><div className="flex flex-1 flex-col gap-2 pt-1"><div className="h-4 w-2/3 animate-pulse rounded bg-muted" /><div className="h-3 w-1/3 animate-pulse rounded bg-muted" /></div></div>
     <div className="h-3 w-full animate-pulse rounded bg-muted" /><div className="h-3 w-4/5 animate-pulse rounded bg-muted" />
     <div className="mt-auto h-3 w-1/2 animate-pulse rounded bg-muted" />

@@ -18,7 +18,7 @@ export function TrustLine({ plan }: { plan: PlanView }) {
   if (plan.signed) return <p className="text-foreground">Signed by <strong className="font-semibold">{plan.signed.market}</strong>, checked.</p>;
   if (carriesCode(plan)) {
     return (
-      <p role="alert" className="flex items-start gap-2 rounded-md border border-tone-danger-border bg-tone-danger-bg p-2 font-semibold text-tone-danger-fg">
+      <p role="alert" className="flex items-start gap-2 rounded-md bg-tone-danger-bg p-2 font-semibold text-tone-danger-fg">
         <ShieldAlert aria-hidden className="mt-0.5 size-4 shrink-0" />{UNVERIFIED_CODE}
       </p>
     );
@@ -49,7 +49,7 @@ export function AgentFileBody({ plan, choices: c, onChoices, divisions }: Props)
       {isHire(plan) && carriesCode(plan) && (plan.kind === "market-hire"
         ? <HireCodeConsent code={hirePreview(plan).code!} market={plan.signed?.market ?? ""} id={plan.signed?.id ?? plan.name} accepted={c.codeOk} onAccept={(v) => set({ codeOk: v })} />
         : (
-          <section aria-label="Code consent" className="flex flex-col gap-2 rounded-md border p-3">
+          <section aria-label="Code consent" className="flex flex-col gap-2 rounded-md bg-foreground/[0.04] p-3">
             <CodeFiles code={hirePreview(plan).code!} />
             <Tick checked={c.codeOk} onChange={(v) => set({ codeOk: v })} label="I've reviewed the code and want to install it" />
           </section>

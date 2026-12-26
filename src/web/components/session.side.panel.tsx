@@ -30,7 +30,7 @@ interface Props {
 }
 
 const Stat = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <div className="flex flex-col gap-0.5 rounded-md border bg-card px-3 py-2">
+  <div className="flex flex-col gap-0.5 rounded-md bg-foreground/[0.04] px-3 py-2">
     <span className="text-[11px] text-muted-foreground">{label}</span>
     <span className="text-sm font-semibold tabular-nums">{children}</span>
   </div>
@@ -49,7 +49,7 @@ export function SessionSidePanel({ id, row, tick, canWrite, actions, onArchive, 
   return (
     <Sheet open={!!id} title={title} onClose={onClose}>
       {detail.error && !detail.data ? (
-        <div role="alert" className="m-4 flex items-center gap-2 rounded-md border border-destructive/50 p-3 text-sm sm:m-6">
+        <div role="alert" className="m-4 flex items-center gap-2 rounded-md bg-tone-danger-bg p-3 text-sm sm:m-6">
           <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
           <span className="min-w-0 flex-1 break-words">{isNotFound(detail.error) ? "This session no longer exists." : `Couldn't load this chat. ${detail.error.message}`}</span>
           {!isNotFound(detail.error) && <Button size="xs" variant="outline" onClick={() => setRetry((n) => n + 1)}>Retry</Button>}
