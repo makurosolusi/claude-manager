@@ -15,7 +15,7 @@ import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { pickTask } from "@/lib/companion.focus.ts";
 import { patchRequests, requestsState } from "@/lib/requests.store.ts";
-import { askedText, fullDate, REQUEST_WORDS, spanText } from "@/lib/requests.words.ts";
+import { askedText, fullDate, REQUEST_WORDS, sentenceText, spanText } from "@/lib/requests.words.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -105,6 +105,8 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
   const at = keys.indexOf(row.key);
   const facts = rowFacts(row, ctx.now, ctx.hidePaths, ctx.journeys);
   const { sentence, still } = facts;
+  // A finished row's sentence is its result, which stands first in the body: up here only the state is said.
+  const stands = row.state === "done" ? sentenceText({ ...row, result: null }, "done") : sentence.text;
   const note = said[row.key];
   const draft = requestsState(ctx.project).drafts[row.key];
   const asking = !!ctx.tell && (ask ?? !!draft);
@@ -129,7 +131,7 @@ export function RequestWindow({ opened, onOpened, rows, ctx, opener }: Props) {
         <div className="flex min-w-0 flex-col gap-0.5 text-xs">
           <span className={cn("flex min-w-0 items-start gap-1", sentence.tone === "neutral" ? "text-muted-foreground" : TONE_CLASSES[sentence.tone].text)}>
             <sentence.Icon aria-hidden className="mt-0.5 size-3 shrink-0" />
-            <span className="min-w-0 break-words">{sentence.text}</span>
+            <span className="min-w-0 break-words">{stands}</span>
           </span>
           <time className="text-muted-foreground" dateTime={new Date(row.askedAt).toISOString()} title={fullDate(row.askedAt)}>{about.join(" · ")}</time>
         </div>

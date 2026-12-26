@@ -65,8 +65,16 @@ export function DetailWindow({ open, onClose, title, state, children, footer, wa
       (back.current?.() ?? before.current)?.focus();
     }
   }, [open]);
-  // Another item starts at its top.
-  useEffect(() => { if (body.current) body.current.scrollTop = 0; }, [walk?.at]);
+  const nav = useRef<HTMLElement>(null);
+  // Another item starts at its top. The focus stays inside when what had it went with the last item or became disabled at an end.
+  useEffect(() => {
+    if (body.current) body.current.scrollTop = 0;
+    const d = ref.current;
+    if (!d?.open) return;
+    const had = document.activeElement as (HTMLElement & { disabled?: boolean }) | null;
+    if (had && d.contains(had) && !had.disabled) return;
+    (nav.current?.querySelector?.<HTMLElement>("button:not(:disabled)") ?? d).focus();
+  }, [walk?.at]);
   const step = (by: -1 | 1) => { if (walk && walk.at + by >= 0 && walk.at + by < walk.of) walk.onStep(by); };
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return;
@@ -92,10 +100,11 @@ export function DetailWindow({ open, onClose, title, state, children, footer, wa
           </header>
           <div ref={body} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-3">{children}</div>
           {(footer || walk) && (
-            <footer className={cn("flex shrink-0 flex-wrap items-center justify-between gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]")}>
-              <div className="min-w-0 flex-1 basis-60">{footer}</div>
+            // Walk stays by the bottom line when the buttons grow into a form or a line is said above them.
+            <footer className="flex shrink-0 flex-wrap items-end justify-between gap-2 border-t px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+              <div className="flex min-h-8 min-w-0 flex-1 basis-60 flex-col justify-center">{footer}</div>
               {walk && walk.of > 1 && (
-                <nav className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
+                <nav ref={nav} className="ml-auto flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground tabular-nums">
                   <Button type="button" size="sm" variant="ghost" className="max-sm:size-11" aria-label={t.previous} title={t.previous} disabled={walk.at <= 0} onClick={() => step(-1)}><ChevronLeft aria-hidden /></Button>
                   <span aria-live="polite">{t.at(walk.at + 1, walk.of)}</span>
                   <Button type="button" size="sm" variant={walk.nextMain ? "default" : "ghost"} className="max-sm:h-11 max-sm:min-w-11" aria-label={t.next} title={t.next} disabled={walk.at >= walk.of - 1} onClick={() => step(1)}>{walk.nextMain && t.next}<ChevronRight aria-hidden /></Button>
