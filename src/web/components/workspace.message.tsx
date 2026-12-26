@@ -27,7 +27,7 @@ export const Prose = memo(({ text, caret = false, quiet = false, noPreviews = fa
   useLang();
   return (
     <div className={`flex min-w-0 flex-col break-words ${quiet ? "gap-2 text-sm leading-6 text-muted-foreground" : "gap-3 text-[15px] leading-[1.7]"} [&_code]:text-[0.9em] [&_h1]:mt-2 [&_h2]:mt-2 [&_h3]:mt-1 [&_li]:my-0.5 [&_ol]:my-0 [&_pre]:max-w-full [&_ul]:my-0`}>
-      <PathsProvider text={text} caret={caret} noPreviews={noPreviews}><Markdown text={plainMarkers(text)} /></PathsProvider>
+      <PathsProvider text={text} caret={caret} noPreviews={noPreviews}><Markdown text={plainMarkers(text)} sources={!caret} /></PathsProvider>
       {caret && <p className="-mt-3"><StreamCaret /></p>}
     </div>
   );
