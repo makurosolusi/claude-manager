@@ -13,7 +13,8 @@ import { allChips, chipCapacity, CHIP_COLUMNS_GUESS, CHIP_GAP_PX, CHIP_MIN_PX, g
 import { CompactTeamStrip } from "@/components/activity.team.compact.tsx";
 import { watchWidth } from "@/lib/workspace.layout.ts";
 import type { Speaker } from "@/lib/workspace.persona.ts";
-import { personaFor, speakerName } from "@/lib/workspace.persona.ts";
+import { speakerName } from "@/lib/workspace.persona.ts";
+import { roleName } from "@/lib/roles.words.ts";
 import { taskText } from "@/lib/workspace.team.ts";
 import type { Mood, Outcome } from "@/lib/workspace.turn.ts";
 import type { PoolAgent } from "../../server/divisions.types.ts";
@@ -57,7 +58,7 @@ function FullTeamStrip(p: TeamStripProps) {
   const [columns, setColumns] = useState(CHIP_COLUMNS_GUESS);
   useEffect(() => (grid ? watchWidth(grid, (px) => setColumns(gridColumns(px))) : undefined), [grid]);
   const now = useNow(SECOND_TICK_MS);
-  const nickOf = (type: string) => personaFor(type, p.pool).nickname;
+  const nickOf = (type: string) => roleName(type, p.pool);
   const chips = allChips(p.workers, nickOf).map((c) => ({ ...c, title: taskText(c.title, p.hidePaths) }));
   const working = chips.filter((c) => c.state === "running" || c.state === "blocked").length;
   const inline = inlineChips(chips, now);

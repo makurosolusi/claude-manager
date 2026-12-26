@@ -6,6 +6,8 @@ import { setCurrentLang } from "../src/lang/lang.ts";
 import { NowRow } from "../src/web/components/act.helpers.tsx";
 import { ActFace, ActMark, NowLine } from "../src/web/components/act.mark.tsx";
 import { ToolRow } from "../src/web/components/manager.chat.tool.tsx";
+import { ActivityStrip } from "../src/web/components/workspace.activity.tsx";
+import { CLAUDE_SPEAKER } from "../src/web/lib/workspace.persona.ts";
 import { actOfBotState, actOfMark, actOfMood, actOfPresence, actOfTool, actWords, nowOf, type TurnFacts } from "../src/web/lib/act.ts";
 import type { ToolCall } from "../src/web/lib/managers.model.ts";
 
@@ -58,6 +60,19 @@ describe("the now line", () => {
     expect(h).toContain(">12s<");
     expect(renderToStaticMarkup(<NowLine act="think" />)).not.toMatch(/\ds</);
     expect(renderToStaticMarkup(<NowRow act="helpers" since={1000} />)).toContain("Waiting for helpers");
+  });
+});
+
+describe("the strip under a listing chat", () => {
+  const bot = { taskId: "w1", name: "general-purpose", nickname: "General helper", step: "Reading files", since: "2026-01-01T00:00:00Z" };
+  const strip = (listed?: boolean) => renderToStaticMarkup(<ActivityStrip speaker={CLAUDE_SPEAKER} live mood="waiting" label="Waiting on 1 helper" bots={[bot]} listed={listed} />);
+  test("keeps the header and a toggle, and leaves the chips and the repeated words out", () => {
+    expect(strip(true)).toContain('aria-expanded="false"');
+    expect(strip(true)).toContain("1 working");
+    expect(strip(true)).not.toContain("Waiting on 1 helper");
+    expect(strip(true)).not.toContain("Reading files");
+    expect(strip()).toContain("Reading files");
+    expect(strip()).toContain("Waiting on 1 helper");
   });
 });
 

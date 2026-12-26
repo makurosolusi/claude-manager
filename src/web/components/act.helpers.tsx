@@ -82,7 +82,7 @@ function Helpers({ helpers, since, onOpen }: { helpers: readonly NowHelper[]; si
         {(all ? helpers : helpers.slice(0, MAX_ROWS)).map((h) => <li key={h.taskId} className="min-w-0"><Row helper={h} onOpen={onOpen} /></li>)}
       </ul>
       {rest > 0 && (
-        <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className={cn("flex min-h-7 @xl:ml-8items-center self-start rounded-md px-1 text-xs text-muted-foreground max-sm:min-h-11", CHIP_CLICKABLE)}>
+        <button type="button" aria-expanded={all} onClick={() => setAll((x) => !x)} className={cn("flex min-h-7 @xl:ml-8 items-center self-start rounded-md px-1 text-xs text-muted-foreground max-sm:min-h-11", CHIP_CLICKABLE)}>
           {all ? SAY().less : SAY().more(rest)}
         </button>
       )}

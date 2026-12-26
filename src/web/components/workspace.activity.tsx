@@ -1,4 +1,7 @@
+import { useState } from "react";
+import { ChevronDown } from "lucide-react";
 import type { Topic } from "../../board/board.types.ts";
+import { toggleLabel } from "@/lib/activity.strip.ts";
 import { CHIP_CLICKABLE } from "@/components/shell.chip.tsx";
 import { TopicTag, topicAbout } from "@/components/topic.tag.tsx";
 import { ENDED } from "@/components/activity.outcome.tsx";
@@ -97,6 +100,8 @@ interface Props {
   onOpenWorker?: (taskId: string) => void;
   /** The manager chat's strip: worker chips, a Team toggle and the turn's outcome (see `TeamStrip`); replaces the plain strip. */
   team?: Pick<TeamStripProps, "workers" | "pool" | "entries" | "lastUserId" | "hidePaths" | "onOpenChanges" | "compact">;
+  /** The chat right above lists these bots already: the chips wait behind a toggle. */
+  listed?: boolean;
 }
 
 /** The working bots as chips; they wrap onto more lines rather than hide. */
@@ -112,7 +117,11 @@ function StripChips({ bots, onOpenWorker }: { bots: ActiveBot[]; onOpenWorker?: 
  * Above the composer: while the team works, the manager's state and each working bot (face, step, time; a click jumps to its
  * card); after, the turn in one line and how it ended. On phones the bots fold into their faces. The page's one announcer speaks for it.
  */
-export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, outcome, onOpenWorker, team }: Props) {
+export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, outcome, onOpenWorker, team, listed }: Props) {
+  /** What he chose with the toggle; until then the chips follow `listed`. */
+  const [chosen, setChosen] = useState<boolean>();
+  const folds = !!listed && bots.length > 0;
+  const open = chosen ?? !folds;
   if (team) return <TeamStrip {...team} speaker={speaker} live={live} mood={mood} label={label} summary={summary} outcome={outcome} onOpenWorker={onOpenWorker} />;
   if (!live && (!summary || !outcome)) return null;
   const end = ENDED[outcome ?? "done"];
@@ -121,8 +130,15 @@ export function ActivityStrip({ speaker, live, mood, label, bots = [], summary, 
       {live ? (
         <>
           <SpeakerFace speaker={speaker} size={22} mood={mood} />
-          <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speakerName(speaker)}<span className="font-normal text-muted-foreground"> · {label}</span></span>
-          <StripChips bots={bots} onOpenWorker={onOpenWorker} />
+          <span className="shrink-0 font-medium max-sm:max-w-[40%] max-sm:shrink max-sm:truncate">{speakerName(speaker)}{!folds && <span className="font-normal text-muted-foreground"> · {label}</span>}</span>
+          {open && <StripChips bots={bots} onOpenWorker={onOpenWorker} />}
+          {folds && (
+            <button type="button" aria-expanded={open} onClick={() => setChosen(!open)}
+              className={`ml-auto inline-flex min-h-8 shrink-0 items-center gap-1 rounded-full px-2.5 font-medium text-muted-foreground hover:text-foreground max-sm:min-h-11 ${CHIP_CLICKABLE}`}>
+              {toggleLabel(bots.length, open)}
+              <ChevronDown aria-hidden className={`size-3.5 motion-safe:transition-transform ${open ? "rotate-180" : ""}`} />
+            </button>
+          )}
         </>
       ) : (
         <span className="flex min-w-0 items-center gap-1.5 text-muted-foreground tabular-nums">

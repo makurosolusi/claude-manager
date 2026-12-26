@@ -5,6 +5,7 @@ import { words } from "../../lang/lang.ts";
 import { fmtInt, fmtUsd, plural } from "./format.ts";
 import { messagesById, type ChatState, type ToolCall } from "./managers.model.ts";
 import { stripTaskId } from "./task.title.ts";
+import { roleName } from "./roles.words.ts";
 import { andList, botLabel, personaFor, speakerName, type Speaker } from "./workspace.persona.ts";
 import { botStateOf, delegationOf, workingNow } from "./workspace.team.ts";
 
@@ -108,7 +109,7 @@ export function activityOf(running: boolean, workers: readonly WorkerView[] | nu
   const now = workingNow(workers);
   // The live step comes from the worker's own events when the page saw them; the host's list is as of its last refetch.
   const tool = (w: WorkerView) => groups.find((g) => g.parentToolUseId === w.toolUseId)?.lastTool ?? w.lastTool;
-  const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: personaFor(w.type, pool).nickname, step: stepWords(tool(w)), tool: tool(w), since: w.startedAt,toolUseId: w.toolUseId, ...(w.description ? { task: w.description } : {}) }));
+  const bots = now.map((w) => ({ taskId: w.taskId, name: w.type, nickname: roleName(w.type, pool), step: stepWords(tool(w)), tool: tool(w), since: w.startedAt,toolUseId: w.toolUseId, ...(w.description ? { task: w.description } : {}) }));
   const t = SAY();
   if (now.length) return { mood: "waiting", label: t.waiting(now.length), bots };
   if (!running) return { mood: "done", label: t.done, bots };
