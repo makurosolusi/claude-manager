@@ -47,6 +47,12 @@ type Managers = readonly ManagerRow[];
 /** Who does a task, as a name. */
 export const ownerName = (owner?: string | null): string | undefined => (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
 
+/** An owner request, as requests.host.ts reads one (OWNER_REQUEST): in review it is his to check, whoever did the work. */
+export const isOwnRequest = (t: Pick<Task, "source" | "parentId" | "kind">): boolean => t.source === "owner" && t.parentId === null && (!t.kind || t.kind === "request");
+
+/** What a row and its details say of work the owner checks. */
+export const yourCheckText = (): string => SAY().review;
+
 /** Finished work that is not the owner's to check, in the words its row and its details both use. */
 export function checkingText(owner: string | undefined, why: string | null | undefined): string {
   const t = TASK_WORDS();
@@ -108,9 +114,7 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
     // The same decision as on a request, so the same words.
     const { act } = REQUEST_WORDS();
     const buttons: VerdictButton[] = [{ act: "accept", label: act.accept }, { act: "sendBack", label: act.reopen }];
-    // An owner request, as requests.host.ts reads one (OWNER_REQUEST).
-    const request = t.source === "owner" && t.parentId === null && (!t.kind || t.kind === "request");
-    return his || request ? of("warn", say.review, ...buttons) : { ...of("info", checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), ...buttons), quiet: true };
+    return his || isOwnRequest(t) ? of("warn", yourCheckText(), ...buttons) :{ ...of("info", checkingText(t.assigneeName ?? t.assigneeRole ?? undefined, t.why), ...buttons), quiet: true };
   }
   // Before the manager rules: a backlog card without a manager is normal, not a warning.
   if (t.status === "backlog") return of("unknown", say.backlog, { act: "move", label: say.move });

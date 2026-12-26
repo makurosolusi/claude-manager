@@ -158,7 +158,7 @@ test("the For the team strip gives each card a reason and one main action, and n
   const html = strip(signals);
   expect(html).toContain("For the team");
   expect(html).not.toContain("Needs you");
-  for (const text of ["Waits to be checked", ">Done<", ">Not right yet<", "Looks like T-12 Add login page", "Merge into T-12", "Drop", "Nudge manager", "Nobody was told", "Open"]) expect(html).toContain(text);
+  for (const text of ["The manager checks it", ">Done<", ">Not right yet<", "Looks like T-12 Add login page", "Merge into T-12", "Drop", "Nudge manager", "Nobody was told", "Open"]) expect(html).toContain(text);
   expect(strip(signals, { readOnly: true })).not.toContain(">Done<");
   const capped = strip(signals, { limit: 1, allHref: "#/needs" });
   expect(capped).toContain("See all 4");
@@ -173,7 +173,7 @@ test("the full strip shows 20 cards, then Show more with how many are left", () 
   const signals = attention(Array.from({ length: 25 }, (_, i) => item(i + 1, { status: "review" })), [], NOW);
   expect(signals).toHaveLength(25);
   const html = strip(signals);
-  expect(html.match(/Waits to be checked/g)).toHaveLength(20);
+  expect(html.match(/The manager checks it/g)).toHaveLength(20);
   expect(html).toContain("Show more (5 left)");
   expect(strip(signals, { limit: 3, allHref: "#/needs" })).not.toContain("Show more");
 });
