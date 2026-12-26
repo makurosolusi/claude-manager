@@ -4,12 +4,13 @@ import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { ManagerRow } from "../src/server/managers.types.ts";
+import { GROUP_BOX, SELECTED, SELECTED_PARENT } from "../src/web/components/workspace.projects.box.ts";
 import { chatsKey, ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { buildSidebar, NO_FILTERS, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
-// T-1741: a group is one box, a project one section, and only what he is in is filled.
+// T-1741: a group is one box, a project one section, and only what he is in is filled. T-1800: by background, never by lines.
 
 // test-only fixtures
 const NOW = Date.now();
@@ -33,19 +34,21 @@ describe("one highlight", () => {
   const open = { chatsOpen: () => true };
   const at = (handlers: object, chatId?: string) => tree({}, { selected: "/p/api" }, { chatId, ...handlers });
 
-  test("the open chat is on screen: only its row is filled, its project keeps the bar", () => {
+  const full = (html: string) => count(html, ` ${SELECTED.split(" ")[0]} `);
+  const quiet = (html: string) => count(html, SELECTED_PARENT.split(" ")[0]!);
+
+  test("the open chat is on screen: its row is filled, its project quieter, no bar", () => {
     const html = at(open, "c-koala");
     expect(item(html, "chat:c-koala")).toContain('aria-current="page"');
     expect(item(html, "/p/api")).toContain('aria-selected="false"');
-    expect(count(html, "bg-tone-info-bg")).toBe(1);
-    expect(count(html, "data-accent")).toBe(2);
+    expect([full(html), quiet(html)]).toEqual([1, 1]);
+    expect(html).not.toContain("w-[3px]");
   });
 
   test("chats folded, or no chat open: the project row is filled", () => {
     for (const html of [at({}, "c-koala"), at(open)]) {
       expect(item(html, "/p/api")).toContain('aria-current="page"');
-      expect(count(html, "bg-tone-info-bg")).toBe(1);
-      expect(count(html, "data-accent")).toBe(1);
+      expect([full(html), quiet(html)]).toEqual([1, 0]);
     }
   });
 });
@@ -84,8 +87,9 @@ describe("boxes", () => {
     const html = tree({ doc });
     const groups = items(html).filter((li) => li.includes('data-tree-id="group:'));
     expect(groups).toHaveLength(2);
-    for (const li of groups) expect(li).toContain("rounded-lg border ");
-    expect(tree()).not.toContain("rounded-lg border ");
+    for (const li of groups) expect(li).toContain(GROUP_BOX);
+    expect(GROUP_BOX).not.toMatch(/\bborder/);
+    expect(tree()).not.toContain(GROUP_BOX);
     expect(tree()).not.toContain('data-tree-id="group:');
   });
 
