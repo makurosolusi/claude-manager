@@ -5,7 +5,7 @@ import { loadConfigSync } from "../config/config.store.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
-import type { RequestDay, RequestDetail, RequestRow, RequestsPage, TalkRow } from "../tasks/requests.types.ts";
+import { NEWEST_ROWS, type RequestDay, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, movedTimes } from "../tasks/tasks.store.ts";
 import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
@@ -29,6 +29,9 @@ export const OWNER_REQUEST = "source = 'owner' AND parent_id IS NULL AND (kind =
 
 /** One thing that happened on a day: a task, an unfiled message or a question. */
 interface Entry { kind: "task" | "open" | "question"; id: number; at: number; project: string; said?: number }
+
+/** When he last wrote about it. */
+const saidIn = (e: Entry): number => Math.max(e.at, e.said ?? 0);
 
 /** Matches the stored project keys, bound as one JSON array. */
 const IN_PROJECTS = "project IN (SELECT value FROM json_each(?))";
@@ -160,7 +163,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
       const m = db.query<{ managerId: string; text: string }, [number]>("SELECT manager_id AS managerId, text FROM task_inbox WHERE id = ?").get(e.id)!;
       return {
         key: `M:${e.id}`, id: null, managerId: m.managerId, chatOpen: chatOf(m.managerId) !== null, title: words(m.text), label: null, state: "received", status: null,
-        askedAt: e.at, movedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
+        askedAt: e.at, saidAt: e.at, movedAt: e.at, updatedAt: e.at, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
       };
     }
     const task = getTask(db, e.id)!;
@@ -170,7 +173,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
     const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
     return {
       key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
-      priority: task.priority, movedAt, askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
+      priority: task.priority, movedAt, askedAt: e.at, saidAt: saidIn(e), updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
       ...resultOf(task), ...(next ? { next } : {}),
     };
@@ -234,7 +237,9 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
   const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`).all(projects)
     .filter((t) => found?.has(t.id) ?? true);
   const openIds = new Set(statuses.filter((t) => isOpen(t.status)).map((t) => t.id));
-  const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && openIds.has(e.id))).map(row);
+  // What he wrote about last stands first in the list, closed since and asked long ago too.
+  const newest = new Set(all.filter((e) => e.kind !== "question").sort((a, b) => saidIn(b) - saidIn(a)).slice(0, NEWEST_ROWS));
+  const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && (openIds.has(e.id) || newest.has(e)))).map(row);
   const closed = { done: statuses.filter((t) => t.status === "done").length, cancelled: statuses.filter((t) => t.status === "cancelled").length };
   return { days, next, closed, ...matched, ...(openEarlier.length ? { openEarlier } : {}) };
 }

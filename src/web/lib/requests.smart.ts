@@ -1,6 +1,6 @@
 // The rules of "My requests" (docs/plans/smart-request-cards.md): where a row stands, in what order, how long it has lain, what it
 // says and the one obvious move. Pure; the words and the drawing are elsewhere.
-import type { RequestRow } from "../../tasks/requests.types.ts";
+import { NEWEST_ROWS, type RequestRow } from "../../tasks/requests.types.ts";
 
 export const DAY_MS = 86_400_000;
 /** From these ages an open row nobody works on is shown as a warning, then as a danger. */
@@ -12,6 +12,12 @@ export type Section = (typeof SECTIONS)[number];
 export type StillTone = "neutral" | "warning" | "danger";
 export type Sentence = "waiting" | "stuck" | "working" | "still" | "checking" | "turn" | "paused" | "later" | "kept" | "done" | "cancelled";
 export type MainAction = "answer" | "continue" | "accept";
+
+/** When he last wrote about it; a host that sends no `saidAt` knows only when he asked. */
+export const saidOf = (r: Pick<RequestRow, "askedAt" | "saidAt">): number => Math.max(r.askedAt, r.saidAt ?? 0);
+
+/** The requests he wrote about last, whatever their state, newest first: they stand above the sections. */
+export const newestRows = (rows: readonly RequestRow[]): RequestRow[] => [...rows].sort((a, b) => saidOf(b) - saidOf(a)).slice(0, NEWEST_ROWS);
 
 /** A host that sends no `movedAt` counts a row as moved when it was last written. */
 export const movedOf = (r: Pick<RequestRow, "movedAt" | "updatedAt">): number => r.movedAt ?? r.updatedAt;

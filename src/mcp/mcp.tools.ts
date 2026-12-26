@@ -10,6 +10,7 @@ import { guideTool } from "./mcp.guide.ts";
 import { nodeTools } from "../nodes/nodes.mcp.ts";
 import { peerTools } from "../peers/peers.mcp.ts";
 import { requestTools } from "../tasks/tasks.mcp.ts";
+import { proofTools } from "../proofs/proofs.mcp.ts";
 import { feedbackTools } from "../feedback/feedback.mcp.ts";
 import { telegramTools } from "../telegram/telegram.mcp.ts";
 import { statusTool } from "./mcp.status.ts";
@@ -256,6 +257,6 @@ function listGrantsTool(d: ToolDeps): McpTool {
  */
 export function buildTools(d: ToolDeps, approve = APPROVE_TOOL_ENABLED, role: CentralRole = centralRole(d.managerId)): McpTool[] {
   const dashboard = role === "member" ? [] : [showTool(d), driveTool(d)];
-  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...saidTools(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), ...dashboard, ...centralTools(d, role), ...voiceTools(d), browserPageTool(d)];
+  const tools = [requestTool(d), listWorkersTool(d), grantTool(d), decisionTool(d), revokeTool(d), listGrantsTool(d), statusTool(d), ...saidTools(d), ...brainTools(d), ...recallTools(d), ...reminderTools(d), ...jobTools(d), ...appTools(d), switchTool(d), guideTool(d), ...nodeTools(d), ...peerTools(d), ...requestTools(d), ...proofTools(d), ...feedbackTools(d), ...telegramTools(d), ...terminalTools(d), sleepTool(d), ...dashboard, ...centralTools(d, role), ...voiceTools(d), browserPageTool(d)];
   return approve ? [approveTool(d), ...tools] : tools;
 }

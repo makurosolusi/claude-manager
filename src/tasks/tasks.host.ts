@@ -1,5 +1,7 @@
 import type { Database } from "bun:sqlite";
 import { markTick } from "../host/host.lag.ts";
+import { addProof } from "../proofs/proofs.host.ts";
+import type { ProofShareArgs } from "../proofs/proofs.types.ts";
 import { CliError } from "../cli.error.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { readTrace, workTokens, type TraceEvent } from "../supervise/worker.trace.ts";
@@ -169,7 +171,7 @@ const listArgs = (a: TasksListArgs): TasksListArgs => {
 };
 
 const TASK_VERBS = ["tasks.list", "tasks.get", "tasks.create", "tasks.priority", "tasks.status", "tasks.assign", "tasks.comment", "tasks.analytics", "tasks.digest",
-  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide", "tasks.rename"] as const satisfies readonly (keyof TasksVerbs)[];
+  "tasks.capture", "tasks.inbox", "tasks.byMessage", "tasks.usual", "tasks.file", "tasks.doc.new", "tasks.doc.promote", "tasks.doc.close", "tasks.close", "tasks.decide", "tasks.rename", "tasks.proof.add"] as const satisfies readonly (keyof TasksVerbs)[];
 /** What the needs list reads while the database is closed: nothing, and it says so. */
 const NO_FINISH: Pick<Finish, "asks" | "closed"> = { asks: () => ({ items: [], complete: false }), closed: () => [] };
 /** Exit code the host socket passes through as the HTTP status: the task system is down, the host is not. */
@@ -225,7 +227,9 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     if (!t) throw new CliError(`no task ${typeof id === "number" ? taskRef(id) : String(id).slice(0, 20)}`, 1, "not_found");
     return t;
   };
-  const verbs: { [V in keyof TasksVerbs]: (a: TasksVerbs[V]["args"]) => TasksVerbs[V]["result"] } = {
+  /** Outside `verbs`: it answers later (the picture is re-encoded first) and changes no task. */
+  const shareProof = (a: ProofShareArgs) => addProof({ db, host: d.reg, now, log }, a);
+  const verbs: { [V in Exclude<keyof TasksVerbs, "tasks.proof.add">]:(a: TasksVerbs[V]["args"]) => TasksVerbs[V]["result"] } = {
     "tasks.list": (a) => {
       try {
         return listTasks(db, listArgs(a ?? {}));
@@ -280,10 +284,10 @@ export function startTasks(d: TasksDeps): { handlers: HostHandlers; dispose(): v
     "tasks.decide": holds.decide,
     ...ownerHandlers({ db, host: d.reg, log: d.log, now, budgetPaused: d.budgetPaused }),
   };
-  const handlers = Object.fromEntries(Object.entries({ ...verbs, "tasks.finish": finish.handle }).map(([verb, run]) => [verb, (a: never) => {
+  const handlers = { ...Object.fromEntries(Object.entries({ ...verbs, "tasks.finish": finish.handle }).map(([verb, run]) => [verb, (a: never) => {
     const res = run(a);
     tellChanged();
     return res;
-  }])) as HostHandlers;
+  }])), "tasks.proof.add": shareProof } as HostHandlers;
   return { handlers, dispose: () => clearInterval(timer), db, tick, finish, turnEnded: (id) => guarded(`noting the end of a turn of manager ${id}`, () => turnEnded(db, id, now())) };
 }

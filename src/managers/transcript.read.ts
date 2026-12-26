@@ -6,6 +6,7 @@ import { claudeDir } from "../app.paths.ts";
 import { loadConfigSync } from "../config/config.store.ts";
 import { COMPACT_TEXT, commandLine, LOCAL_OUTPUT_RE, SUMMARY_RE, summaryPreview } from "../host/chat.events.tasks.ts";
 import type { RowLink } from "../host/turn.links.ts";
+import { parseProof, PROOF_MARK, PROOF_TOOL } from "../proofs/proofs.types.ts";
 import { explicitRef } from "../tasks/tasks.link.ts";
 import { parentOf } from "../tasks/tasks.mirror.ts";
 import { peerText } from "./peer.message.ts";
@@ -63,7 +64,7 @@ export interface UiMessage {
 export const isSaid = (m: UiMessage): m is UiMessage & { role: "user" | "assistant" } => m.role !== "notice";
 
 /** One non-Agent tool call as a reloaded chat lists it. */
-export interface TranscriptStep { id: string; name: string; input: Record<string, string>; /** The task the call names (`taskOf`). */ task?: number; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[] }
+export interface TranscriptStep { id: string; name: string; input: Record<string, string>; /** The task the call names (`taskOf`). */ task?: number; /** Images its result returned (a screenshot); absent when none. */ images?: AttachmentRef[]; /** The result line of a `proof_share` call, which its card is drawn from. */ preview?: string }
 /** Input fields a step line may show, first match wins (never a file's content or a prompt). */
 const STEP_KEYS = ["command", "file_path", "notebook_path", "pattern", "description", "url", "query"] as const;
 const STEP_INPUT_MAX = 300;
@@ -193,10 +194,27 @@ function agentInput(input: unknown): TranscriptAgentCall["input"] {
   return out;
 }
 
-/** `m` with the images its steps' results returned (from `toolImages`). */
-function withStepImages(m: UiMessage | null, toolImages: Map<string, AttachmentRef[]>): UiMessage | null {
-  if (!m?.steps || !toolImages.size) return m;
-  return { ...m, steps: m.steps.map((s) => (toolImages.has(s.id) ? { ...s, images: toolImages.get(s.id)! } : s)) };
+/** `[call id, result line]` for each result of the entry that is a shared proof. */
+function proofResultsOf(e: Json): [string, string][] {
+  const blocks: Json[] = Array.isArray(e.message?.content) ? e.message.content : [];
+  return blocks.flatMap((b): [string, string][] => {
+    if (b?.type !== "tool_result" || !str(b.tool_use_id)) return [];
+    const text = Array.isArray(b.content) ? b.content.map((c: Json) => (c?.type === "text" ? String(c.text) : "")).join("") : String(b.content ?? "");
+    return parseProof(text) ? [[b.tool_use_id as string, text]] : [];
+  });
+}
+
+/** `m` with what its steps' results returned: images (from `toolImages`) and a shared proof's line (from `proofs`). */
+function withStepResults(m: UiMessage | null, toolImages: Map<string, AttachmentRef[]>, proofs: Map<string, string>): UiMessage | null {
+  if (!m?.steps || !(toolImages.size || proofs.size)) return m;
+  return {
+    ...m,
+    steps: m.steps.map((s) => {
+      const images = toolImages.get(s.id);
+      const preview = s.name === PROOF_TOOL ? proofs.get(s.id) : undefined;
+      return images || preview ? { ...s, ...(images ? { images } : {}), ...(preview ? { preview } : {}) } : s;
+    }),
+  };
 }
 
 function readAt(fd: number, start: number, length: number): Buffer {
@@ -233,6 +251,7 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
     const sessionId = basename(path, ".jsonl");
     // Tool results come after their call in the file, so reading backwards meets them first; their images wait here for the step.
     const toolImages = new Map<string, AttachmentRef[]>();
+    const proofs = new Map<string, string>(); // and their proof lines, the one result text a reload keeps
     let skipped = 0;
     const userIds = new Set<string>(); // a message that waited and also has a user line shows once
     let cursor: number | null = end;
@@ -242,9 +261,12 @@ export function readPage(path: string, opts: PageOptions = {}): TranscriptPage {
       if (!line.length) return false;
       let msg: UiMessage | null = null;
       try {
-        // A tool result never becomes a message (userText) and is often huge: skip it before parsing, unless it holds an image.
-        if (!line.includes(TOOL_RESULT_KEY)) msg = withStepImages(toMessage(JSON.parse(line.toString("utf8")), offset, showUserText, sessionId), toolImages);
-        else if (line.includes(IMAGE_MARK)) for (const [id, refs] of toolImagesOf(JSON.parse(line.toString("utf8")), sessionId, offset)) toolImages.set(id, refs);
+        // A tool result never becomes a message (userText) and is often huge: skip it before parsing, unless it holds an image or a proof.
+        if (!line.includes(TOOL_RESULT_KEY)) msg = withStepResults(toMessage(JSON.parse(line.toString("utf8")), offset, showUserText, sessionId), toolImages, proofs);
+        else {
+          if (line.includes(IMAGE_MARK)) for (const [id, refs] of toolImagesOf(JSON.parse(line.toString("utf8")), sessionId, offset)) toolImages.set(id, refs);
+          if (line.includes(PROOF_MARK)) for (const [id, text] of proofResultsOf(JSON.parse(line.toString("utf8")))) proofs.set(id, text);
+        }
       } catch {
         msg = null; // a bad line is counted in `skipped`, not fatal
       }
