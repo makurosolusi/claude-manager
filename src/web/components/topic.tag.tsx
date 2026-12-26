@@ -54,7 +54,7 @@ export function TopicOpen({ topic, hidePaths, className, walk, wrap = false }: {
   return (
     // The wrapper takes the room `className` asks for; the button is only as wide as its words.
     <span className={cn("flex min-w-0", className)}>
-      <button {...button} title={name} className={cn("group/open flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm focus-ring", TAP)}>
+      <button {...button} title={name} data-card="topic" data-card-value={topic.id} className={cn("group/open flex max-w-full min-w-0 cursor-pointer items-center gap-1.5 rounded-sm focus-ring", TAP)}>
         <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TOPIC_COLOR[topic.hue])} />
         <span className={cn(wrap ? WRAPPED : "min-w-0 truncate", "group-hover/open:underline")}>{name}</span>
       </button>

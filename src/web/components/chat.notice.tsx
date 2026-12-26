@@ -63,9 +63,10 @@ function Helper({ helper, ctx, inline }: { helper: NoticeHelper; ctx?: NoticeCtx
   const known = helper.id ? ctx?.workers?.find((w) => w.taskId === helper.id || w.agentId?.startsWith(helper.id!)) : undefined;
   const inner = <><Face role={known?.type ?? helper.role} size={18} /><span className="min-w-0 truncate">{helper.role}</span></>;
   const place = inline ? " -my-[3px] align-middle" : "";
-  if (!known || !ctx?.onOpenWorker) return <span className={`${CHIP}${place}`}>{inner}</span>;
+  const card = known && { "data-card": "helper", "data-card-value": known.taskId };
+  if (!known || !ctx?.onOpenWorker) return <span {...card} className={`${CHIP}${place}`}>{inner}</span>;
   const name = SAY().open(helper.role);
-  return <button type="button" onClick={() => ctx.onOpenWorker!(known.taskId)} {...(inline ? { title: name } : { "aria-label": name })} className={`${CHIP_BUTTON}${place}`}>{inner}</button>;
+  return <button type="button" onClick={() => ctx.onOpenWorker!(known.taskId)} {...card} {...(inline ? { title: name } : { "aria-label": name })} className={`${CHIP_BUTTON}${place}`}>{inner}</button>;
 }
 
 function FileChip({ path, hidePaths }: { path: string; hidePaths?: boolean }) {

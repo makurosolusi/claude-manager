@@ -148,7 +148,7 @@ function PictureName({ info, label }: { info: FileInfo; label: string }) {
   };
   return (
     <>
-      <button type="button" onClick={show} title={info.real} aria-label={enlargeLabel(label)} className={NAME}>{label}</button>
+      <button type="button" onClick={show} title={info.real} data-card="path" data-card-value={info.real} aria-label={enlargeLabel(label)} className={NAME}>{label}</button>
       {failed && <span role="alert" className="ml-1 text-xs text-destructive">{SAY().failed(failed)}</span>}
       {shown && <BlobLightbox pictures={shown} start={info.real} onClose={() => setShown(null)} />}
     </>
@@ -160,7 +160,7 @@ export function ChatPath({ info, label, line }: { info: FileInfo; label: string;
   if (info.preview === "image" && !tooBig(info)) return <PictureName info={info} label={label} />;
   return (
     <Popover label={SAY().openName(label)}trigger={({ popoverTarget, "aria-expanded": expanded }) => (
-      <button type="button" popoverTarget={popoverTarget} aria-haspopup={info.preview ? "dialog" : "menu"} aria-expanded={expanded} title={info.real} className={NAME}>{label}</button>
+      <button type="button" popoverTarget={popoverTarget} aria-haspopup={info.preview ? "dialog" : "menu"} aria-expanded={expanded} title={info.real} data-card="path" data-card-value={info.real} className={NAME}>{label}</button>
     )}>
       {info.preview && <div className="w-[min(36rem,calc(100vw-1rem))] p-1 font-sans"><PathPreview info={info} plainName /></div>}
       <PathMenu info={info} label={label} line={line} />
