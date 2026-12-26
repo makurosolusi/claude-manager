@@ -68,7 +68,7 @@ function RemotesBoard({ dataVersion }: { dataVersion: number }) {
   return (
     <div className="flex flex-col gap-4">
       {header(nodes ? remotesLine(summary) : undefined)}
-      {nodes && <RemotesSummaryStrip summary={summary} />}
+      {nodes && <RemotesSummaryStrip summary={summary} filter={filter} onFilter={setFilter} searching={query !== ""} onClear={() => { setQuery(""); setFilter("all"); }} />}
       {/* With no remotes there is nothing to search or filter, and the empty page has the one add button. */}
       {nodes?.length !== 0 && <RemotesFilterBar query={query} onQuery={setQuery} filter={filter} onFilter={setFilter} onAdd={() => setAdding(true)} shown={shown.length} total={nodes?.length ?? 0} online={summary.online} attention={attention} />}
       {adding && <RemoteAddWizard hosts={hosts} notify={notify} onAdded={() => void load()} onClose={() => setAdding(false)} />}

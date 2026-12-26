@@ -11,7 +11,7 @@ import { RemoteSkeleton } from "../src/web/components/remote.skeleton.tsx";
 import { RemotesEmpty } from "../src/web/components/remotes.empty.tsx";
 import { RemotesFilterBar, RemotesSummaryStrip } from "../src/web/components/remotes.summary.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
-import { remotesLine } from "../src/web/lib/remotes.view.ts";
+import { remotesLine, visibleRemotes } from "../src/web/lib/remotes.view.ts";
 import { buildForwardPatch } from "../src/web/components/remote.forward.stats.tsx";
 import { fmtBytes } from "../src/web/lib/machine.ts";
 import { addForward, checkPort, fmtAgo, patchForward, mergeForwards, forwardState, forwardUrl, parsePortText, removeForward } from "../src/web/lib/remotes.forwards.ts";
@@ -212,7 +212,7 @@ describe("reports, wizard, summary and the rest", () => {
     expect(renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="all" onFilter={notify} onAdd={notify} shown={0} total={0} online={0} attention={0} />)).not.toContain("aria-pressed");
   });
   test("the summary strip and the sticky bar show the counts, filters and search", () => {
-    const strip = renderToStaticMarkup(<RemotesSummaryStrip summary={{ remotes: 3, online: 2, unread: 5, blockers: 1 }} />);
+    const strip = renderToStaticMarkup(<RemotesSummaryStrip summary={{ remotes: 3, online: 2, unread: 5, blockers: 1 }} filter="all" onFilter={notify} searching={false} onClear={notify} />);
     for (const s of ["Remotes", "Online", "Unread reports", "Blockers"]) expect(strip).toContain(s);
     const bar = renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="online" onFilter={notify} onAdd={notify} shown={1} total={3} online={2} attention={1} />);
     expect(bar).toContain("sticky");
@@ -222,8 +222,26 @@ describe("reports, wizard, summary and the rest", () => {
   });
   test("without any remote there are no zero counters and no summary line", () => {
     const none = { remotes: 0, online: 0, unread: 0, blockers: 0 };
-    expect(renderToStaticMarkup(<RemotesSummaryStrip summary={none} />)).toBe("");
+    expect(renderToStaticMarkup(<RemotesSummaryStrip summary={none} filter="all" onFilter={notify} searching={false} onClear={notify} />)).toBe("");
     expect(remotesLine(none)).toBeUndefined();
+  });
+  test("tiles filter the list: pressed while on, zero trouble left out, nothing to filter is plain text", () => {
+    const strip = (summary: Parameters<typeof RemotesSummaryStrip>[0]["summary"], filter: "all" | "blocked" = "all", searching = false) =>
+      renderToStaticMarkup(<RemotesSummaryStrip summary={summary} filter={filter} onFilter={notify} searching={searching} onClear={notify} />);
+    const quiet = strip({ remotes: 2, online: 0, unread: 0, blockers: 0 });
+    expect(quiet).not.toContain("<button");
+    expect(quiet).not.toContain("Unread reports");
+    expect(quiet).not.toContain("Blockers");
+    const busy = strip({ remotes: 2, online: 1, unread: 3, blockers: 1 }, "blocked");
+    expect(busy.match(/<button/g)).toHaveLength(4);
+    expect(busy.match(/aria-pressed="true"/g)).toHaveLength(1);
+    expect(busy.match(/aria-pressed="false"/g)).toHaveLength(2);
+    expect(strip({ remotes: 2, online: 0, unread: 0, blockers: 0 }, "all", true).match(/<button/g)).toHaveLength(1);
+    expect(strip({ remotes: 2, online: 1, unread: 0, blockers: 0 }, "blocked")).toContain("Blockers"); // on: stays so it can be cleared
+    const nodes = [node({ name: "a", unacked: 1 }), node({ name: "b", blockers: 2 })];
+    expect(visibleRemotes(nodes, new Map(), "", "unread").map((n) => n.name)).toEqual(["a"]);
+    expect(visibleRemotes(nodes, new Map(), "", "blocked").map((n) => n.name)).toEqual(["b"]);
+    expect(renderToStaticMarkup(<RemotesFilterBar query="" onQuery={notify} filter="unread" onFilter={notify} onAdd={notify} shown={1} total={2} online={2} attention={1} />)).toContain("Unread reports");
   });
   test("the empty state lists three steps; the skeleton is hidden from screen readers", () => {
     expect(renderToStaticMarkup(<RemotesEmpty onAdd={notify} />).match(/<li>/g)).toHaveLength(3);

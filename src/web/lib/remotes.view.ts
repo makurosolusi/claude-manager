@@ -2,8 +2,8 @@ import type { ToneKey } from "./color.tokens.ts";
 import { REMOTES_SAY } from "./remotes.words.ts";
 import type { NodeSummary, TunnelView } from "../../nodes/nodes.view.types.ts";
 
-/** The filter chips of the Remotes page. */
-export type RemoteFilter = "all" | "online" | "attention";
+/** What the Remotes list is narrowed to: by a chip, or by a summary tile. */
+export type RemoteFilter = "all" | "online" | "attention" | "unread" | "blocked";
 
 /** The four numbers of the summary strip. */
 export interface RemotesSummary { remotes: number; online: number; unread: number; blockers: number }
@@ -41,7 +41,10 @@ const rank = (n: NodeSummary, t?: Pick<TunnelView, "state">): number => (n.block
 export function visibleRemotes(nodes: readonly NodeSummary[], tunnels: ReadonlyMap<string, Pick<TunnelView, "state">>, query: string, filter: RemoteFilter): NodeSummary[] {
   const q = query.trim().toLowerCase();
   const hit = (n: NodeSummary) => !q || [n.name, n.alias, n.version ? `v${n.version}` : ""].some((s) => s.toLowerCase().includes(q));
-  const pass = (n: NodeSummary) => filter === "all" || (filter === "online" ? n.online : needsAttention(n, tunnels.get(n.name)));
+  const passes: Record<RemoteFilter, (n: NodeSummary) => boolean> = {
+    all: () => true, online: (n) => n.online, attention: (n) => needsAttention(n, tunnels.get(n.name)), unread: (n) => n.unacked > 0, blocked: (n) => n.blockers > 0,
+  };
+  const pass = passes[filter];
   return nodes.filter((n) => hit(n) && pass(n)).sort((a, b) => rank(a, tunnels.get(a.name)) - rank(b, tunnels.get(b.name)) || a.name.localeCompare(b.name));
 }
 
