@@ -1,5 +1,6 @@
 // The read side of "Your requests" (docs/plans/your-requests-build.md). Plain data, shared by the host and the page.
 
+import type { AttachmentRef } from "../attachments/attachments.types.ts";
 import type { Journey, JourneyEvent, JourneyState } from "../board/journey.types.ts";
 import type { TaskPriority, TaskStatus } from "./tasks.types.ts";
 
@@ -28,4 +29,6 @@ export interface RequestRow {
 export interface TalkRow { id: number; managerId: string; at: number; text: string } // max 160 chars
 export interface RequestDay { day: string; rows: RequestRow[]; talks: TalkRow[] } // YYYY-MM-DD in tz
 export interface RequestsPage { days: RequestDay[]; next: string|null; openEarlier?: RequestRow[]; closed?: { done: number; cancelled: number }; /** With `q` only: the matches from `before` on. Absent from a host that ignored `q`. */ matched?: number } // openEarlier, closed: first page only
-export interface RequestDetail { journey: Journey; messages: { managerId: string; at: number; text: string }[]; decisions?: RequestDecision[]; result?: string|null }
+/** One message of his on a request. `uuid` and `images` (as the chat shows them) are absent from an older host, `images` also without a picture. */
+export interface RequestMessage { managerId: string; at: number; text: string; uuid?: string; images?: AttachmentRef[] }
+export interface RequestDetail { journey: Journey; messages: RequestMessage[];decisions?: RequestDecision[]; result?: string|null }

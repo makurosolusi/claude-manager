@@ -126,11 +126,13 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
     return true;
   };
   useEffect(() => {
-    if (embedded) return;
+    if (embedded || inside) return;
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
   });
-  // Embedded: the key stops here, so the layer around it (it closes on Esc) never sees the Esc that closed the viewer.
+  // Opened from a modal window: only what is inside that dialog is above it and takes clicks, so the viewer goes in there.
+  const [inside] = useState(() => (embedded || typeof document === "undefined" ? null : document.activeElement?.closest?.("dialog[open]") ?? null));
+  // Embedded or in a window: the key stops here, so the layer around it (it closes on Esc, walks on arrows) never sees it.
   const onLayerKey = (e: ReactKeyboardEvent) => { if (handleKey(e)) e.stopPropagation(); };
 
   // A native listener: React's wheel listener is passive, so it cannot stop the browser from zooming the whole page on a trackpad pinch.
@@ -175,7 +177,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
   const many = images.length > 1;
 
   const layer = (
-    <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: "flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white" } : { role: "dialog", "aria-modal": true, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white` })} aria-label={t.viewer(image.label)}>
+    <div {...FULL_PICTURE} {...(embedded ? { role: "region", onKeyDown: onLayerKey, className: "flex min-h-0 flex-1 flex-col rounded-lg bg-black/90 text-white" } : { role: "dialog", "aria-modal": true, onKeyDown: inside ? onLayerKey : undefined, className: `fixed inset-0 ${Z.toast} flex flex-col bg-black/90 text-white` })} aria-label={t.viewer(image.label)}>
       <div className="flex flex-wrap items-center gap-1 p-2">
         {/* On a phone the name goes under the buttons, so all of them, Close last, fit one row; a worded button may stand beside it there. */}
         <p className="min-w-0 flex-1 truncate px-2 text-sm max-sm:order-last max-sm:basis-1/2" aria-live="polite">{image.label}{image.size !== undefined && ` · ${fmtBytes(image.size)}`}{many && t.of(index + 1, images.length)}</p>
@@ -202,7 +204,7 @@ export function Lightbox({ images, start, onClose, actions, embedded = false }: 
       {note && <p role="status" className="pb-3 text-center text-sm">{note}</p>}
     </div>
   );
-  return embedded ? layer : createPortal(layer, document.body);
+  return embedded ? layer : createPortal(layer, inside ?? document.body);
 }
 
 /** A picture already in memory. */
