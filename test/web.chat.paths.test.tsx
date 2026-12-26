@@ -200,4 +200,29 @@ describe("previews", () => {
     expect(html).not.toContain("<audio");
     expect(renderToStaticMarkup(<PathPreviews infos={[]} />)).toBe("");
   });
+
+  const picture = (n: string) => info({ real: `/m/${n}`, preview: "image" });
+  const draw = (...infos: FileInfo[]) => renderToStaticMarkup(<PathPreviews infos={infos} />);
+
+  test("two pictures: one above the other on a phone, two equal columns with a lower box from there up, in the message's order", () => {
+    const html = draw(picture("before.png"), picture("after.png"));
+    expect(html).toContain("grid-cols-1 gap-2 [--picture-h:13rem] sm:grid-cols-2 sm:[--picture-h:7.5rem]");
+    expect(html).not.toContain("grid-cols-3");
+    expect(html.indexOf("Preview of before.png")).toBeLessThan(html.indexOf("Preview of after.png"));
+  });
+
+  test("three pictures: two columns, three where the row (not the window) has room", () => {
+    const html = draw(picture("a.png"), picture("b.png"), picture("c.png"));
+    expect(html).toContain("@container w-xl max-w-full");
+    expect(html).toContain("sm:@md:[--picture-h:11rem] sm:@md:grid-cols-3");
+  });
+
+  test("one picture stays a full card, and other files keep their own row outside the pictures'", () => {
+    expect(draw(picture("a.png"))).not.toContain("grid-cols");
+    const html = draw(info({ real: "/m/doc.pdf", preview: "pdf" }), picture("a.png"), picture("b.png"), info({ real: "/m/n.txt", preview: "text" }));
+    const row = html.indexOf("grid-cols-2");
+    expect(html.indexOf("Preview of doc.pdf")).toBeLessThan(row);
+    expect(html).toContain("Preview of b.png");
+    expect(html).toMatch(/b\.png.*<\/figure><\/div><\/div><figure[^>]*Preview of n\.txt/);
+  });
 });
