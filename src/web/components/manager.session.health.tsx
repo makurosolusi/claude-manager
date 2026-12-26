@@ -132,8 +132,9 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose, inStack
       {health.map((h) => {
         const s = SEVERITY[h.severity];
         const { text, action } = sayWarning(h);
+        const closable = onClose && isClosable(h);
         return (
-          <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge)}>
+          <li key={h.code} className={cn("flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border px-3 py-1.5 text-sm", TONE_CLASSES[s.tone].badge, closable && "max-sm:relative max-sm:pr-12")}>
             <s.icon aria-hidden className="size-4 shrink-0" />
             <span className={MESSAGE}>{text}</span>
             {h.primaryAction.verb === CLAUDE_RECHECK_VERB && !readOnly
@@ -141,8 +142,8 @@ export function HealthStrip({ health, readOnly, busy, handlers, onClose, inStack
               : h.primaryAction.verb === CLAUDE_NEWEST_UNDO_VERB && !readOnly
               ? <Button size="sm" variant="outline" disabled={recheck} onClick={onUndoNewest} className="max-sm:min-h-11">{action}</Button>
               : <PrimaryAction item={h} readOnly={readOnly} busy={busy} handlers={handlers} update={update} onUpdate={onUpdate} />}
-            {onClose && isClosable(h) && (
-              <Button size="sm" variant="ghost" aria-label={t.dismiss} title={t.dismiss} onClick={() => onClose(h.code)} className="size-8 p-0 max-sm:size-11">
+            {closable && (
+              <Button size="sm" variant="ghost" aria-label={t.dismiss} title={t.dismiss} onClick={() => onClose(h.code)} className="size-8 p-0 max-sm:absolute max-sm:top-0 max-sm:right-0 max-sm:size-11">
                 <X aria-hidden />
               </Button>
             )}

@@ -2,7 +2,6 @@ import { useState } from "react";
 import { words } from "../../lang/lang.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Input } from "@/components/ui/input.tsx";
-import { BTN } from "@/components/approval.parts.tsx";
 import type { AskQuestion } from "@/lib/approval.summary.ts";
 
 const SAY = words(
@@ -32,9 +31,10 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
   if (!questions.length) return <p className="text-sm text-muted-foreground">{t.unshown}</p>;
   return (
     <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); if (complete && !busy) submit(); }}>
-      {questions.map((q) => (
+      {questions.map((q, i) => (
         <fieldset key={q.question} className="flex min-w-0 flex-col gap-2">
-          <legend className={q.question === titled ? "sr-only" : "text-sm font-medium text-foreground"}>{q.header && <span className="mr-2 rounded-sm border px-1.5 text-xs font-normal text-muted-foreground">{q.header}</span>}{q.question}</legend>
+          {/* A legend takes no part in the fieldset's flex gap. */}
+          <legend className={q.question === titled ? "sr-only" : "mb-2 text-sm font-medium text-foreground"}>{q.header && <span className="mr-2 rounded-sm border px-1.5 text-xs font-normal text-muted-foreground">{q.header}</span>}{q.question}</legend>
           <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap">
             {q.options.map((o) => (
               <Button key={o.label} type="button" variant={(picks[q.question] ?? []).includes(o.label) && !other[q.question] ? "default" : "outline"} disabled={busy} title={o.description}
@@ -44,13 +44,16 @@ export function QuestionForm({ questions, busy, onSubmit, titled }: Props) {
               </Button>
             ))}
           </div>
-          <label className="flex flex-col gap-1 text-xs text-muted-foreground">{t.other}
-            <Input value={other[q.question] ?? ""} maxLength={500} placeholder={t.own} disabled={busy} className="max-sm:min-h-11"
-              onChange={(e) => { setOther((o) => ({ ...o, [q.question]: e.target.value })); setPicks((p) => ({ ...p, [q.question]: [] })); }} />
-          </label>
+          {/* Send ends the form, beside the last free-text field (under it on phones). */}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
+            <label className="flex min-w-0 flex-1 flex-col gap-1 text-xs text-muted-foreground">{t.other}
+              <Input value={other[q.question] ?? ""} maxLength={500} placeholder={t.own} disabled={busy} className="max-sm:min-h-11"
+                onChange={(e) => { setOther((o) => ({ ...o, [q.question]: e.target.value })); setPicks((p) => ({ ...p, [q.question]: [] })); }} />
+            </label>
+            {i === questions.length - 1 && <Button type="submit" disabled={busy || !complete} className="max-sm:min-h-11">{t.send}</Button>}
+          </div>
         </fieldset>
       ))}
-      <Button type="submit" disabled={busy || !complete} className={BTN}>{t.send}</Button>
     </form>
   );
 }
