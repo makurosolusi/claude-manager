@@ -10,7 +10,8 @@ import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
 import { ruleOf } from "../src/web/lib/view.tab.allow.ts";
 import { dropTab, readTab, writeTab } from "../src/web/lib/view.tab.ts";
 import { DOCK_CARD_IDS } from "../src/web/lib/workspace.layout.ts";
-import { dockData, fakeFetch, GIVEN, SAYS, server, STILL_EMPTY, type Again } from "./web.filled.fixtures.ts";
+import { dayOf, resetRequests } from "../src/web/lib/requests.store.ts";
+import { ANSWERS, dockData, fakeFetch, GIVEN, SAYS, server, STILL_EMPTY, type Again } from "./web.filled.fixtures.ts";
 import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
 
 const names = ["fetch", "WebSocket", "IntersectionObserver", "sessionStorage", "localStorage"] as const;
@@ -102,6 +103,45 @@ test("a card that was filled is filled on its first draw again", async () => {
   }
   expect(empty).toEqual(STILL_EMPTY as never); // a card you fixed leaves the list; none may join it
 }, 15_000);
+
+/** The cards that are open on screen, by DOM id. */
+const openCards = (n: Node): string[] => [...((n as Node & { open?: boolean }).open || (n.getAttribute?.("open") ?? null) !== null ? [n.getAttribute!("id")!] : []), ...n.childNodes.flatMap(openCards)];
+
+test("the cards open before a reload are open on the first draw after it, with every read still out", async () => {
+  const asked = ANSWERS["/api/tasks/requests"];
+  const at = Date.now();
+  const row = { key: "T:1", id: 1, project: "p", managerId: "m1", title: "Reconcile the invoices", state: "working", status: "doing", movedAt: at, askedAt: at, saidAt: at, updatedAt: at, closedAt: null, done: 0, total: 0, waiting: 0 };
+  ANSWERS["/api/tasks/requests"] = { days: [{ day: dayOf(at), rows: [row], talks: [] }], openEarlier: [], next: null };
+  // The chat's own plan is empty: only the requests keep "My work" open.
+  const draw = () => {
+    const box = tinyBox();
+    const root = createRoot(box);
+    flushSync(() => root.render(<ChatDock docked {...dockData()} board={null} />));
+    return { open: () => openCards(box as unknown as Node), leave: () => flushSync(() => root.unmount()) };
+  };
+  try {
+    resetStore();
+    resetRequests();
+    server.mode = "answers";
+    const before = draw();
+    await Bun.sleep(150);
+    const was = before.open();
+    expect(was).toContain("dock-work");
+    before.leave();
+    AGAIN.reload();
+    resetRequests();
+    const after = draw();
+    // Needs you is never kept (STILL_EMPTY).
+    const kept = was.filter((id) => id !== "dock-needs");
+    expect(after.open()).toEqual(kept);
+    await Bun.sleep(150);
+    expect(after.open()).toEqual(kept);
+    after.leave();
+  } finally {
+    ANSWERS["/api/tasks/requests"] = asked;
+    resetRequests();
+  }
+});
 
 test("what a page read is drawn from the tab's copy at once after a reload", () => {
   readTab({ viewer: "a", privacy: false });
