@@ -57,14 +57,30 @@ export const SECTIONS_SAY = words(
   },
 );
 
+/** The words of one row's sentence (`managerSentence`). */
+export const SENTENCE_SAY = words(
+  {
+    answer: "Waits for your answer", approval: (tool?: string) => (tool ? `Waits for your approval (${tool})` : "Waits for your approval"), since: (what: string, at: string) => `${what} since ${at}`,
+    stuck: "Stuck, no progress", stuckFor: (min: number) => `Stuck, no progress for ${min} min`, working: "Working", progress: (done: number, total: number) => `${done} of ${total} done`,
+    helpers: (n: number) => `${n} helper${n === 1 ? "" : "s"}`, idle: "Idle", next: (step: string) => `Idle; next is "${step}"`, finished: "Finished",
+    debt: (n: number) => `${n} ${n === 1 ? "thing" : "things"} left to settle`, ready: "Ready", cardOpen: "Last card: still open", cardDone: "Last card: done", answerButton: "Answer",
+  },
+  {
+    answer: "Menunggu jawaban Anda", approval: (tool) => (tool ? `Menunggu persetujuan Anda (${tool})` : "Menunggu persetujuan Anda"), since: (what, at) => `${what} sejak ${at}`,
+    stuck: "Macet, tidak ada kemajuan", stuckFor: (min) => `Macet, tidak ada kemajuan ${min} mnt`, working: "Bekerja", progress: (done, total) => `${done} dari ${total} selesai`,
+    helpers: (n) => `${n} helper`, idle: "Menganggur", next: (step) => `Menganggur; berikutnya "${step}"`, finished: "Selesai",
+    debt: (n) => `${n} hal belum dibereskan`, ready: "Siap", cardOpen: "Kartu terakhir: masih terbuka", cardDone: "Kartu terakhir: selesai", answerButton: "Jawab",
+  },
+);
+
 export const LIST_SAY = words(
   {
     workingFor: (name: string) => `Working for ${name}`, openChatWith: (name: string) => `Open chat with ${name}`, openChat: "Open chat", peekAt: (name: string) => `Peek at ${name}`, peek: "Peek",
-    manager: "Manager", division: "Division", status: "Status", helpers: "Helpers", cost: "Cost", lastActivity: "Last activity", source: "Source", actions: "Actions",
+    manager: "Manager", division: "Division", status: "What is happening", helpers: "Helpers", cost: "Cost", lastActivity: "Last activity", source: "Source", actions: "Actions",
   },
   {
     workingFor: (name) => `Bekerja untuk ${name}`, openChatWith: (name) => `Buka chat dengan ${name}`, openChat: "Buka chat", peekAt: (name) => `Intip ${name}`, peek: "Intip",
-    manager: "Manager", division: "Division", status: "Status", helpers: "Helper", cost: "Biaya", lastActivity: "Aktivitas terakhir", source: "Sumber", actions: "Tindakan",
+    manager: "Manager", division: "Division", status: "Yang terjadi", helpers: "Helper", cost: "Biaya", lastActivity: "Aktivitas terakhir", source: "Sumber", actions: "Tindakan",
   },
 );
 

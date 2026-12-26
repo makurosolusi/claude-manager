@@ -61,6 +61,22 @@ describe("managers list rows", () => {
     expect(h).toContain(">—<");
   });
 
+  test("each row says what happens; the status label only names the dot", () => {
+    const h = html();
+    expect(h).toContain(">What is happening<");
+    expect(h).toContain('aria-label="Working"');
+    expect(h).not.toContain(">Idle<");
+    expect(h).toContain("Ready since ");
+  });
+
+  test("Answer shows only for a manager that waits, and not read-only", () => {
+    expect(html()).not.toContain(">Answer</a>");
+    const waits = { rows: rows([rec("shop", { status: "needs_you" })]) };
+    expect(html(waits).match(/href="#\/managers\/shop"[^>]*>Answer<\/a>/g)).toHaveLength(2); // table + phone card
+    expect(html({ ...waits, canWrite: false })).not.toContain(">Answer</a>");
+    expect(html({ ...waits, canWrite: false })).toContain("Waits for your answer");
+  });
+
   test("with a peek handler every row offers Peek", () => {
     expect(html({ onPeek: noop }).match(/aria-label="Peek at /g)?.length).toBe(4); // table + phone card, two rows
     expect(html()).not.toContain("Peek at");

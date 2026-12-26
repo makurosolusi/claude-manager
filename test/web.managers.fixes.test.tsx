@@ -112,6 +112,15 @@ describe("saved managers table", () => {
     expect(table).toContain('title="Frontend"');
     expect(table).toContain("[&amp;_.truncate]:whitespace-normal");
     expect(table).not.toContain("max-w-[20rem]");
+    // The health line keeps its button under the sentence.
+    expect(table).toContain("Crashed · Transcript missing");
+    expect(table).toContain('data-variant="link"');
+  });
+
+  test("leaves the Division column out when no row has a division", () => {
+    const [row] = unifiedRows({ managers: [rec], others: [], now: Date.parse("2026-11-28T10:06:00Z"), home: "/Users/dev" }).saved;
+    const html = renderToStaticMarkup(<ManagerList rows={[{ ...row!, division: null }]} caption="Saved" canWrite ctl={{ busyId: null, pending: {}, health: noop } as unknown as RowCtl} ask={noop as never} health={{}} selfWork={{}} busyId={null} onContinue={noop} />);
+    expect(html.slice(0, html.indexOf("</table>")).match(/<th /g)).toHaveLength(7);
   });
 });
 
