@@ -63,7 +63,7 @@ Sized to your 1 h. Two coders side by side, released together.
 
 **1B Catch up quietly.** Owns: `manager.session.{state,model,actions}.tsx`, `workspace.active.tsx`, `workspace.active.data.tsx`, `workspace.active.foot.tsx`.
 1. `useManagerSession` returns `fresh` as well. `reload()` (`:127`) sets loading only when no manager is held.
-2. While not fresh, approvals are `[]` and Stop and "working" are hidden. The REST answer **replaces** approvals; today it only adds (`:64`).
+2. Coming back must not blink. While not fresh, what stood there stays in place: open approval cards and Stop are drawn but cannot be pressed, the working line and team strip stay. Only when the read has not landed after 1 s do they stop reading as current (working line and strip go, cards stay unpressable and say they are being checked). A reload (step 2) starts without them. The REST answer **replaces** approvals; today it only adds (`:64`).
 3. The host replays only the current turn. The pure function `hasGap(view, snapshot)` finds missed messages, and `catchUp()` reads transcript pages (50 each, at most 10). It then swaps once, holding the reading place.
 4. If the host is down, the chat stays with a strip above it. The card at `workspace.active.tsx:58-61` shows only when nothing is held.
 
@@ -75,7 +75,7 @@ Tests: `test/web.keep.test.tsx`, `test/web.chat.catchup.test.ts` (gap, no gap, m
 1. `api.store.ts`: remove the 10-minute expiry (the 200-entry and 24 MB limits stay). Add `hold(name, data)` for answers not read through `useApi`, stored under `cm:<name>` with the same `keepRef` check.
 2. `useHeld<T>(name)` returns `{ data, okAt, restored, hold }`.
 3. `view.tab.ts`: `writeTab()` on `pagehide` and when the tab is hidden. It takes entries on screen first, then the most recent, up to 2 MB, 300 KB each. `readTab(boot)` is synchronous. It drops everything for another viewer, another `TAB_VERSION`, privacy mode, or over 24 h. The app version is **not** checked, so an update reload stays filled. A full store loses only the oldest entries.
-4. `view.tab.allow.ts` is an explicit list: each path is `keep`, `still(data)` or `never`. `still` maps running states to neutral ones (managers, live, jobs, tasks, requests). An unlisted path is not kept. On a paired device only today's names-and-numbers rules apply (`view.allow.ts`).
+4. `view.tab.allow.ts` is an explicit list: each path is `keep`, `still(data)` or `never`. `still` maps running states to neutral ones (managers, live, jobs, tasks, requests). An unlisted path is not kept. A paired device follows the same list (owner's yes, 26 Dec): its copy lives only in the open tab, at most 24 h, and is wiped when the device is unpaired or removed. The IndexedDB copy keeps today's names-and-numbers rules (`view.allow.ts`).
 5. `main.tsx`: read the tab copy and seed the store, then load the code of the page in the address (`pageAt`, `app.routes.tsx:121`, plus the Workspace's Tasks and Requests views). Wait at most 1.5 s, then draw. IndexedDB is waited for only when the tab copy is empty. The first thing drawn is the full page; before it there is only the plain background, no grey blocks.
 6. Scroll: save it on every `pagehide`, not only on automatic reloads (`build.watch.ts:153`). Restore it in a layout effect before the first paint. The same content gives the same heights, so nothing jumps.
 7. `managers.list.store.ts:38`: a failed read keeps the rows and marks them not current, never `[]`.
@@ -127,5 +127,5 @@ Offline writing, new skeleton designs, redesign of the request and task windows,
 ## Docs to update
 `docs/plans/fast-dashboard.md:19` and `:200` (the chat is now kept, per tab); save this plan as `docs/plans/chat-keeps.md`.
 
-## Question for the owner
-May a paired phone keep the last chat text in its own open tab? The 25 Dec decision says names and numbers only, so the plan keeps that: after a reload the phone's chat and text cards load once more. A yes changes one condition in `view.tab.allow.ts` and makes the rule hold on phones too.
+## Decided by the owner
+26 Dec 2026: a paired phone may keep the last chat text in its own open tab (gone when the tab closes, at most 24 h, wiped when the phone is unpaired). This replaces the 25 Dec "names and numbers only" rule for the tab copy only. Tests in 2A cover it: a paired viewer gets its rows back after a reload, and nothing after unpairing or 24 h.

@@ -94,6 +94,27 @@ export function press(box: HTMLElement, text: string): void {
   go();
 }
 
+/** Presses the button that opens a window and whose text holds `name`. */
+export function pressOpener(box: HTMLElement, name: string): void {
+  const find = (n: TinyNode): boolean => {
+    if (n instanceof TinyElement && n.getAttribute("aria-haspopup") === "dialog" && n.textContent.includes(name)) {
+      const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as { onClick: () => void };
+      props.onClick();
+      return true;
+    }
+    return n.childNodes.some(find);
+  };
+  if (!find(box as unknown as TinyNode)) throw new Error(`nothing opens a window for "${name}"`);
+}
+
+/** Gives the tiny page's `<dialog>` its two methods; returns what takes them away again. */
+export function stubDialog(): () => void {
+  const proto = Object.getPrototypeOf(tinyBox()) as { showModal?: () => void; close?: () => void };
+  proto.showModal = function (this: { open?: boolean }) { this.open = true; };
+  proto.close = function (this: { open?: boolean }) { this.open = false; };
+  return () => { delete proto.showModal; delete proto.close; };
+}
+
 /** What stands in the box, as text to compare; the numbers React gives its own ids are left out. */
 export function markupOf(box: HTMLElement): string {
   const write = (n: TinyNode): string => {

@@ -1,5 +1,5 @@
 // What "Your requests" has read, one copy per project for the card, the drawer and the expanded view. A refresh reads page one
-// only: it never drops older days, moves the open row or folds anything.
+// only: it never drops older days, drops what he typed or folds anything.
 import { useSyncExternalStore } from "react";
 import type { RequestDay, RequestDetail, RequestRow, RequestsPage } from "../../tasks/requests.types.ts";
 import { matchesSearch, searchWords } from "../../tasks/search.match.ts";
@@ -50,8 +50,8 @@ export interface RequestsState {
   older: boolean;
   /** Which days are open, decided when a day first shows and then only by him. */
   opened: Readonly<Record<string, boolean>>;
-  /** The one row whose details are open, as `list:key`. */
-  openRow: string | null;
+  /** What he typed as "not right yet" and has not sent, by row key. */
+  drafts: Readonly<Record<string, string>>;
   earlierOpen: boolean;
   /** Rows (by key) with a decision on its way. */
   acting: readonly string[];
@@ -71,7 +71,7 @@ export interface RequestsState {
   matched?: number;
 }
 
-const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, openRow: null, earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all", heldOpen: false };
+const EMPTY: RequestsState = { days: [], openEarlier: [], firstFrom: "", next: null, older: false, opened: {}, drafts: {},earlierOpen: false, acting: [], busy: false, moreFail: false, loaded: false, failed: false, filter: "all", heldOpen: false };
 /** A search shows every match, so nothing starts folded. */
 const FOUND: RequestsState = { ...EMPTY, heldOpen: true, earlierOpen: true };
 const states = new Map<string, RequestsState>();

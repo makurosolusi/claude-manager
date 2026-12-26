@@ -130,7 +130,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
   useEffect(() => { if (back === null && refocus.current) { refocus.current = false; moreButton.current?.focus(); } }, [back]);
   const busy = item.keys.some((k) => actions.busy.has(k));
   const batch = useCardPager(tasks ?? []);
-  const meta = [who, now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
+  const meta = [who, clockAt(item.at), now - item.at < 60_000 ? t.justNow : t.waits(now - item.at), item.expiresAt ? t.until(clockAt(item.expiresAt)) : ""].filter(Boolean).join(" · ");
   const leave = (e: MouseEvent) => {
     if (link?.jump) {
       if (chatIsOpen(location.hash, item.managerId)) e.preventDefault();
@@ -195,7 +195,7 @@ export function NeedRowView({ row, who, animal, now, readOnly, actions, requests
         {row.buttons.length > 0 && own}
         {asking.box}
         {tasks && tasks.length > 1 && (showing || readOnly) && (
-          <ul aria-label={t.finished} className="flex min-w-0 flex-col">
+          <ul aria-label={t.finished} data-task-walk={tasks.map((x) => x.id).join(" ")} className="flex min-w-0 flex-col">
             {batch.visible.map((x) => <li key={x.id} className="min-w-0"><a href={taskHref(`T-${x.id}`)} onClick={onLeave} className="block py-1 text-xs [overflow-wrap:anywhere] hover:underline focus-ring max-sm:min-h-11">{x.title}</a></li>)}
             {!!row.unnamed && <li><a href={tasksLink({ status: "todo,in_progress,review" })} onClick={onLeave} className="block py-1 text-xs text-muted-foreground hover:underline focus-ring max-sm:min-h-11">{t.more(row.unnamed)}</a></li>}
           </ul>

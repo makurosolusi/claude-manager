@@ -7,7 +7,7 @@ import { TAP } from "@/components/card.actions.tsx";
 import { CardPageSize, Pager, usePager, useReadingPager } from "@/components/pager.tsx";
 import { acceptAll } from "@/components/requests.actions.tsx";
 import { dayName, Talks } from "@/components/requests.day.tsx";
-import { Row, type RowContext } from "@/components/requests.row.tsx";
+import { keysOf, Row, type RowContext }from "@/components/requests.row.tsx";
 import { SHOW_MORE_WIDGET } from "@/components/show.more.tsx";
 import { SmartHeading } from "@/components/smart.sections.tsx";
 import { Button } from "@/components/ui/button.tsx";
@@ -113,7 +113,9 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
   const size = card ? SHOW_MORE_WIDGET : SMART_PAGE_ROWS;
   const { visible, pager } = usePager(unfolded, size);
   const go = useReadingPager(pager, smartHasMore(s), (want) => (requestsState(project).busy ? undefined : readOn(project, want)));
-  const countOf = (list: string) => ordered.filter((e) => e.list === list && e.row).length;
+  // Filtered, the list is one walk; else each section is its own.
+  const walk = (section: SmartEntry["section"]) => keysOf(ordered.filter((e) => s.filter !== "all" || e.section === section).map((e) => e.row));
+  const countOf = (list: string) =>ordered.filter((e) => e.list === list && e.row).length;
   const titleOf = (e: SmartEntry) => (e.section === "finished" ? `${t.sections.finished} · ${dayName(e.list.slice("finished:".length), ctx.now)}` : t.sections[e.section]);
   const tell = ctx.tell;
   const toAccept = ordered.flatMap((e) => (e.section === "check" && e.row?.status === "review" && e.row.id !== null && !s.acting.includes(e.row.key) ? [e.row] : []));
@@ -149,7 +151,7 @@ export function SmartList({ project, s, ctx, paged, card }: { project: string; s
                   {e.section === "held" && foldable ? heldHeading : <SmartHeading title={titleOf(e)} count={countOf(e.list)} action={action(e.section)} />}
                 </li>
               ),
-              e.row && <Row key={e.row.key} row={e.row} list="smart" ctx={ctx} />,
+              e.row && <Row key={e.row.key} row={e.row} keys={walk(e.section)} ctx={ctx} />,
               e.talks && <li key={`talks:${e.list}`} className="min-w-0"><Talks talks={e.talks} ctx={ctx} size={card ? SHOW_MORE_WIDGET : undefined} /></li>,
             ];
           })}

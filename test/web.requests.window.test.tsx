@@ -1,0 +1,94 @@
+import { afterAll, afterEach, beforeAll, beforeEach, expect, test } from "bun:test";
+import { flushSync } from "react-dom";
+import { createRoot, type Root } from "react-dom/client";
+import type { RequestRow } from "../src/tasks/requests.types.ts";
+import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { dayOf, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
+import { installTinyDom, press, pressOpener, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
+
+// T-1770: a request opens in a window.
+
+const NOW = Date.now();
+const today = dayOf(NOW);
+const row = (n: number): RequestRow => ({
+  key: `T:${n}`, id: n, managerId: "m1", chatOpen: true, title: `request number ${n}`, label: null, state: "checking", status: "review",
+  askedAt: NOW, updatedAt: NOW, closedAt: null, done: 0, total: 0, waiting: 0, unverified: false, checked: false, last: null,
+});
+
+const realFetch = globalThis.fetch;
+let restore = () => {};
+let unstub = () => {};
+let root: Root | null = null;
+let box: HTMLElement;
+const sent: unknown[] = [];
+beforeAll(() => { restore = installTinyDom(); unstub = stubDialog(); });
+afterAll(async () => { await Bun.sleep(20); unstub(); restore(); });
+beforeEach(async () => {
+  setRequestsMode("date");
+  sent.length = 0;
+  globalThis.fetch = (async (url: string, init?: RequestInit) => {
+    if (url.startsWith("/api/session")) return Response.json({ token: "tok", write: true }); // test-only token
+    if (url.endsWith("/decide")) {
+      sent.push(JSON.parse(String(init!.body)));
+      return Response.json({ task: { id: 1, status: "todo" }, decision: null, finishing: 0 });
+    }
+    return Response.json({ messages: [], journey: { steps: [], events: [], waiting: [] }, days: [{ day: today, rows: [row(1), row(2)], talks: [] }], next: null });
+  }) as unknown as typeof fetch;
+  takePage("/p", { days: [{ day: today, rows: [row(1), row(2)], talks: [] }], next: null }, today);
+  box = tinyBox();
+  root = createRoot(box);
+  flushSync(() => root!.render(<RequestsView project="/p" hidePaths readOnly={false} />));
+  await settle(); // the buttons come once the session says he may write
+});
+afterEach(() => {
+  flushSync(() => root?.unmount());
+  root = null;
+  resetRequests(); resetSession(); globalThis.fetch = realFetch;
+});
+
+const settle = async () => { await Bun.sleep(20); flushSync(() => {}); };
+type Node = { nodeName: string; textContent: string; childNodes: Node[] };
+const all = (n: Node, name: string): Node[] => [...(n.nodeName === name ? [n] : []), ...n.childNodes.flatMap((c) => all(c, name))];
+const find = (name: string) => all(box as unknown as Node, name);
+const props = <T,>(n: Node) => Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))![1] as T;
+const inWindow = () => find("DIALOG")[0]!.textContent;
+const type = (text: string) => flushSync(() => props<{ onChange: (e: object) => void }>(find("TEXTAREA")[0]!).onChange({ target: { value: text } }));
+const submit = () => props<{ onSubmit: (e: object) => void }>(find("FORM")[0]!).onSubmit({ preventDefault() {}, currentTarget: {} });
+
+test("a click opens the window and the list stays as it was; Previous and Next walk it", async () => {
+  const list = () => find("UL").map((u) => u.textContent).join("|");
+  const before = list();
+  flushSync(() => pressOpener(box, "request number 1"));
+  await settle();
+  expect(list()).toBe(before);
+  expect(inWindow()).toContain("request number 1");
+  expect(inWindow()).toContain("1 of 2");
+  flushSync(() => press(box, "Next"));
+  await settle();
+  expect(inWindow()).toContain("request number 2");
+  expect(inWindow()).toContain("2 of 2");
+});
+
+test("Not right yet asks what is wrong, keeps it over a close, sends it and says so with Undo", async () => {
+  flushSync(() => pressOpener(box, "request number 1"));
+  await settle();
+  // A decision takes only a first click, so the event says which click it is.
+  const button = all(find("DIALOG")[0]!, "BUTTON").find((b) => b.textContent === "Not right yet")!;
+  flushSync(() => props<{ onClick: (e: object) => void }>(button).onClick({ detail: 1, currentTarget: {} }));
+  expect(sent).toEqual([]);
+  submit();
+  expect(sent).toEqual([]); // nothing goes without a reason
+  type("the footer is missing");
+  flushSync(() => press(box, "Close"));
+  expect(requestsState("/p").drafts).toEqual({ "T:1": "the footer is missing" });
+  flushSync(() => pressOpener(box, "request number 1"));
+  await settle();
+  submit();
+  await settle();
+  expect(sent).toEqual([{ act: "reopen", from: "review", why: "the footer is missing" }]);
+  expect(requestsState("/p").drafts).toEqual({});
+  expect(inWindow()).toContain("Opened again.");
+  expect(inWindow()).toContain("Undo");
+  expect(inWindow()).toContain("1 of 2"); // no jump to the next one
+});

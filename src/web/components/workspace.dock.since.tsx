@@ -95,7 +95,7 @@ function Tasks({ list, label }: { list: SinceList; label: string }) {
     <Paged items={list.items} label={label}
       row={(t: SinceItem) => (
         <li key={t.taskId} className="min-w-0">
-          <a href={href(`T-${t.taskId}`)} title={t.title} className={cn(ROW, "hover:underline", FOCUS)}>
+          <a href={href(`T-${t.taskId}`)} data-task-walk={list.items.map((i) => i.taskId).join(" ")} title={t.title} className={cn(ROW, "hover:underline", FOCUS)}>
             <span className="min-w-0 flex-1 truncate">{t.title}</span>
             <span className="max-w-[40%] shrink-0 truncate text-xs text-muted-foreground">{t.project}</span>
           </a>
