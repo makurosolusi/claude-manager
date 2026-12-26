@@ -60,6 +60,11 @@ describe("a card says each state as Your requests does", () => {
     expect(l.body).toBe("Finished, for you to check");
     expect(l.go).toBe("Go to it");
   });
+  test("not in review its manager is checking it: info look, no link", () => {
+    const l = lines(card({ state: "checking", status: "in_progress" }));
+    expect(l).toMatchObject({ state: "Being checked", body: "Finished, the manager is checking it", tone: "info" });
+    expect(l.go).toBeUndefined();
+  });
   test("done: result, checked or not, time taken, cost and a small picture", () => {
     const proof = { cmProof: 1, task: 1, kind: "picture" as const, caption: "The switch", after: { file: "/tmp/a.png", at: NOW } };
     const c = card({ ...closed, checked: true, result: "The switch is in the header" }, { proof });

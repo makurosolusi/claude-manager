@@ -68,7 +68,7 @@ export function cardLines(card: RequestCard, { now, unreadSince, cost, hidePaths
 
   const opened = !closed && !stale && row.decision?.act === "reopen" ? say.opened(whenText(row.decision.at, now)) : undefined;
   const go = stale || (kind !== "waiting" && kind !== "checking") ? undefined : row.step && kind === "waiting" ? say.goNeeds : say.go;
-  const proof: Proof | undefined = card.proof && (kind === "done" || kind === "checking") && !stale
+  const proof: Proof | undefined = card.proof && (kind === "done" || kind === "checking" || kind === "reviewing") && !stale
     ? { ...card.proof, caption: taskText(card.proof.caption, hidePaths) }
     : undefined;
 
