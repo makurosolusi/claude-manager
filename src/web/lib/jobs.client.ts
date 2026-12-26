@@ -1,4 +1,5 @@
-import type { JobRun, JobType } from "../../jobs/job.types.ts";
+import { jobSubject, type JobRun, type JobType } from "../../jobs/job.types.ts";
+import { startCap } from "./plain.names.ts";
 import type { JobListResponse, JobRunsResponse, JobView, JobWriteResponse } from "../../server/jobs.types.ts";
 import { whenLabel } from "../../commands/job.format.ts";
 import { currentLang, words } from "../../lang/lang.ts";
@@ -9,7 +10,9 @@ import type { ToneKey } from "./color.tokens.ts";
 
 export const JOBS_PATH = "/api/jobs";
 export type { JobRun, JobView };
-export { jobSubject } from "../../jobs/job.types.ts";
+export { jobSubject };
+/** A job's name on screen: its role starts with a capital; a telegram job's text stays as the owner typed it. */
+export const jobTitle = (j: Pick<JobView, "type" | "agent" | "brief">): string => (j.type === "telegram" ? jobSubject(j) : startCap(jobSubject(j)));
 
 const SAY = words(
   {
@@ -19,9 +22,9 @@ const SAY = words(
     due: "due", in: (span: string) => `in ${span}`, spend: (spent: string, cap: number) => `$${spent} of $${cap}`, running: "running", underMinute: "<1m", mins: (n: number) => `${n}m`,
     ok: "OK", failed: "failed", timeout: "timed out", skipped: "skipped", workingNow: "Working now", lastRun: (word: string, when: string) => `Last run: ${word} · ${when}`,
     sentTg: "Sent to Telegram", working: "Running…", stillGoing: "Skipped: the last run was still going", noSummary: "No summary",
-    sendNow: "Send now", runNow: "Run now", soon: (id: string, tg: boolean) => `Job ${id} ${tg ? "sends within a minute" : "runs within a minute"}.`, noted: (id: string, note: string) => `Job ${id} ${note}.`,
-    could: (id: string, tg: boolean, why: string) => `Job ${id} could not ${tg ? "send" : "start"}: ${why}`, sentJob: (id: string) => `Sent to Telegram (job ${id}).`,
-    started: (id: string) => `Job ${id} started; its result shows in History.`, sending: "Sending…", starting: "Starting…",
+    sendNow: "Send now", runNow: "Run now", soon: (name: string, tg: boolean) => `${name} ${tg ? "sends within a minute" : "runs within a minute"}.`, noted: (name: string, note: string) => `${name} ${note}.`,
+    could: (name: string, tg: boolean, why: string) => `${name} could not ${tg ? "send" : "start"}: ${why}`, sentJob: (name: string) => `Sent to Telegram: ${name}.`,
+    started: (name: string) => `${name} started; its result shows in History.`, sending: "Sending…", starting: "Starting…",
   },
   {
     more: (n) => `Tampilkan lagi (${fmtInt(n)} tersisa)`, schedule: "Jadwal", loop: "Loop", telegram: "Telegram",
@@ -30,9 +33,9 @@ const SAY = words(
     due: "waktunya", in: (span) => `${span} lagi`, spend: (spent, cap) => `$${spent.replace(".", ",")} dari $${fmtInt(cap)}`, running: "berjalan", underMinute: "<1 mnt", mins: (n) => `${fmtInt(n)} mnt`,
     ok: "berhasil", failed: "gagal", timeout: "kehabisan waktu", skipped: "dilewati", workingNow: "Sedang berjalan", lastRun: (word, when) => `Terakhir: ${word} · ${when}`,
     sentTg: "Terkirim ke Telegram", working: "Berjalan…", stillGoing: "Dilewati: yang sebelumnya masih berjalan", noSummary: "Tidak ada ringkasan",
-    sendNow: "Kirim sekarang", runNow: "Jalankan sekarang", soon: (id, tg) => `Jadwal ${id} ${tg ? "dikirim" : "dijalankan"} dalam semenit.`, noted: (id, note) => `Jadwal ${id} ${note}.`,
-    could: (id, tg, why) => `Jadwal ${id} tidak bisa ${tg ? "dikirim" : "dimulai"}: ${why}`, sentJob: (id) => `Terkirim ke Telegram (jadwal ${id}).`,
-    started: (id) => `Jadwal ${id} dimulai; hasilnya muncul di Riwayat.`, sending: "Mengirim…", starting: "Memulai…",
+    sendNow: "Kirim sekarang", runNow: "Jalankan sekarang", soon: (name, tg) => `${name} ${tg ? "dikirim" : "dijalankan"} dalam semenit.`, noted: (name, note) => `${name} ${note}.`,
+    could: (name, tg, why) => `${name} tidak bisa ${tg ? "dikirim" : "dimulai"}: ${why}`, sentJob: (name) => `Terkirim ke Telegram: ${name}.`,
+    started: (name) => `${name} dimulai; hasilnya muncul di Riwayat.`, sending: "Mengirim…", starting: "Memulai…",
   },
 );
 
@@ -108,10 +111,11 @@ export const runNowLabel = (j: Pick<JobView, "type">): string => (j.type === "te
 export function runNowDone(r: JobWriteResponse): string {
   const t = SAY();
   const tg = r.job.type === "telegram";
-  if (!r.ran) return r.note ? t.noted(r.job.id, r.note) : t.soon(r.job.id, tg);
+  const name = jobTitle(r.job);
+  if (!r.ran) return r.note ? t.noted(name, r.note) : t.soon(name, tg);
   const last = r.job.lastRun;
-  if (last?.status === "failed") return t.could(r.job.id, tg, runSummary(r.job, last));
-  return tg ? t.sentJob(r.job.id) : t.started(r.job.id);
+  if (last?.status === "failed") return t.could(name, tg, runSummary(r.job, last));
+  return tg ? t.sentJob(name) : t.started(name);
 }
 /** The run button's words while the request is out. */
 export const runNowBusy = (j: Pick<JobView, "type">): string => (j.type === "telegram" ? SAY().sending : SAY().starting);

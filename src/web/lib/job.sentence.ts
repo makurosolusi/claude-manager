@@ -3,18 +3,18 @@ import { nextDue } from "../../jobs/job.next.ts";
 import { words } from "../../lang/lang.ts";
 import type { VerdictLevel } from "@/components/verdict.line.tsx";
 import { fmtInt, plural } from "./format.ts";
-import { fmtNext, fmtRelative, jobSubject, runSummary, runWhen, type JobView } from "./jobs.client.ts";
+import { fmtNext, fmtRelative, jobTitle, runSummary, runWhen, type JobView } from "./jobs.client.ts";
 
 const SAY = words(
   {
     waiting: "Waiting for your OK.", done: "Done. It will not run again.", expired: "Expired. Extend it to use it again.",
     paused: "Paused.", resumeNext: (when: string) => `Paused. Resume it and it runs next ${when}.`, resumeNow: "Paused. Resume it and it runs right away.",
     errors: (n: number) => `Paused after ${n} failures in a row.`, budget: "Paused: its spending limit was reached.", noManager: "Paused: no manager to run it.",
-    running: (since: string) => `Running now, since ${since}.`, next: (when: string) => `Runs ${when}.`, due: "Due now.", noNext: "No next run set.",
+    running: (since: string) => `Working now, since ${since}.`, next: (when: string) => `Runs ${when}.`, due: "Due now.", noNext: "No next run set.",
     worked: (when: string) => `Last run worked, ${when}.`, skipped: (when: string) => `Last run was skipped, ${when}.`, never: "Has not run yet.",
     failed: (why: string) => (why ? `Last run failed: ${why}.` : "Last run failed."), timedOut: (why: string) => (why ? `Last run timed out: ${why}.` : "Last run timed out."),
     vFailed: (n: number) => `${plural(n, "job")} failed last time`, vWaiting: (n: number) => `${plural(n, "job")} ${n === 1 ? "waits" : "wait"} for your OK`,
-    vRunning: (n: number) => `${plural(n, "job")} running now`, vNext: (name: string, when: string) => `Next: ${name}, ${when}`, now: "now",
+    vRunning: (n: number) => `${plural(n, "job")} working now`, vNext: (name: string, when: string) => `Next: ${name}, ${when}`, now: "now",
     count: (n: number) => plural(n, "job"), shown: (n: number) => `${plural(n, "job")} shown, more not loaded`,
     allPaused: (jobs: string, n: number) => `${jobs}, ${n === 1 ? "paused" : n === 2 ? "both paused" : "all paused"}`,
     idle: (jobs: string) => `${jobs}, none scheduled`, somePaused: (n: number) => `${n} paused`,
@@ -95,7 +95,7 @@ export function jobsVerdict(jobs: readonly JobView[], more: boolean, now: number
   const t = SAY();
   const count = (more ? t.shown : t.count)(jobs.length);
   const upcoming = jobs.filter((j) => j.status === "active" && !running(j) && j.nextDueAt).sort((a, b) => due(a) - due(b))[0];
-  const next = upcoming ? t.vNext(jobSubject(upcoming), due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now)) : "";
+  const next = upcoming ? t.vNext(jobTitle(upcoming),due(upcoming) <= now ? t.now : runWhen(upcoming.nextDueAt!, now)) : "";
   const failed = jobs.filter(jobFailed).length;
   const waiting = jobs.filter((j) => j.waitingForOk).length;
   const busy = jobs.filter(running).length;

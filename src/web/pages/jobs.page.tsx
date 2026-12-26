@@ -18,7 +18,7 @@ import { hashHref, useHashRoute } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import type { JobForm } from "@/lib/job.form.model.ts";
 import { jobOrder, jobsVerdict } from "@/lib/job.sentence.ts";
-import { fetchJobs, jobAction, JOBS_PATH, jobSubject, type JobView } from "@/lib/jobs.client.ts";
+import { fetchJobs, jobAction, JOBS_PATH, jobTitle, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import type { JobListResponse } from "../../server/jobs.types.ts";
 
@@ -35,7 +35,7 @@ const SAY = words(
     none: "Belum ada tugas terjadwal. Jadwalkan agent di sini atau dari halamannya, lalu ia jalan sendiri dalam batas yang Anda tetapkan.",
     title: "Scheduled jobs", what: "Agent yang jalan sesuai jadwal atau berulang, setiap kali jalan berdiri sendiri, dalam batas yang Anda tetapkan.", newJob: "Tugas terjadwal baru",
     loading: "Memuat…", loadMore: "Muat lagi", del: "Hapus", delTitle: "Hapus tugas terjadwal ini?",
-    delBody: (name) => `Tugas terjadwal ${name} berhenti dan hilang dari daftar. Riwayat jalannya tetap ada.`,
+    delBody: (name) => `Tugas terjadwal ${name} berhenti dan hilang dari list. Riwayat jalannya tetap ada.`,
     couldnt: (what, why, name) =>
       COULDNT("id")({ run: `menjalankan tugas terjadwal ${name} sekarang`,pause: "menjeda tugas terjadwal", resume: "melanjutkan tugas terjadwal", extend: "memperpanjang tugas terjadwal", more: "memuat tugas terjadwal lainnya", load: "memuat tugas terjadwal", delete: "menghapus tugas terjadwal" }[what], why),
   },
@@ -94,7 +94,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
   const onAct = (a: JobAction, j: JobView) => {
     if (a === "delete") setDeleting(j);
     else if (a === "edit") setSheet({ editing: j });
-    else if (a === "run") void run("run", async () => setDone(doneOfRun(await jobAction("run", j.id))), true, jobSubject(j));
+    else if (a === "run") void run("run", async () => setDone(doneOfRun(await jobAction("run", j.id))), true, jobTitle(j));
     else void run(a, async () => {
       await jobAction(a, j.id);
       if (a === "pause" || a === "resume") undo.answer(a, j);
@@ -118,7 +118,8 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
       <PageHeader icon={NAV_ICON.jobs} title={t.title} description={rows?.length ? <VerdictLine {...jobsVerdict(rows, next !== undefined, now)} /> : t.what}
         actions={canWrite && !empty && <Button className="max-sm:min-h-11" onClick={() => setSheet({})}><Plus aria-hidden />{t.newJob}</Button>} />
       {empty ? <JobsEmpty canWrite={canWrite} onStart={(initial) => setSheet({ initial })} /> : (
-        <div className="flex flex-col gap-3">
+        // One named column: a header row would only repeat the page title, so it is left to screen readers.
+        <div className="flex flex-col gap-3 [&_thead]:sr-only">
           <DataTable label={t.title} rows={rows && jobOrder(rows)} columns={jobColumns(canWrite, onAct, highlight, busy)} rowKey={(j) => j.id} loading={loading && !data}
             error={error && !data ? new Error(t.couldnt("load", error.message, "")) : undefined} onRetry={refresh} empty={noJobs()} />
           {problem && <p role="alert" className="text-sm text-tone-danger-fg">{problem}</p>}
@@ -128,7 +129,7 @@ export function JobsPage({ dataVersion }: { dataVersion: number }) {
       <JobSheet open={sheet !== null} initial={sheet?.initial} editing={sheet?.editing} usedProjects={rows?.map((j) => j.project) ?? []} onDone={onDone} onClose={() => setSheet(null)} />
       <JobToast done={done} onClose={closeToast} />
       {undo.toast}
-      <ConfirmDialog open={deleting !== null} title={t.delTitle} destructive busy={busy} confirmLabel={t.del} body={t.delBody(deleting ? jobSubject(deleting) : "")}
+      <ConfirmDialog open={deleting !== null} title={t.delTitle} destructive busy={busy} confirmLabel={t.del} body={t.delBody(deleting ? jobTitle(deleting) : "")}
         onConfirm={() => void run("delete",() => jobAction("delete", deleting!.id)).then(() => setDeleting(null))} onCancel={() => setDeleting(null)} />
     </div>
   );

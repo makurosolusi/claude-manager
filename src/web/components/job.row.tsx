@@ -12,7 +12,7 @@ import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtProject } from "@/lib/format.ts";
 import { hashHref } from "@/lib/hash.route.ts";
 import { jobButton, jobSentence, type JobSentence } from "@/lib/job.sentence.ts";
-import { jobSubject, kindLabel, RUNS_PAGE, runNowLabel, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { jobTitle, kindLabel, RUNS_PAGE, runNowLabel, spendText, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -44,7 +44,7 @@ export function JobRowMenu({ j, canWrite, onAct }: { j: JobView; canWrite: boole
   const say = SAY();
   return (
     <Popover label={say.actions} align="end"
-      trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={say.more(jobSubject(j))} title={j.id} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>}>
+      trigger={(t) => <Button size="icon-sm" variant="ghost" aria-label={say.more(jobTitle(j))} title={j.id} className="max-sm:size-11" {...t}><Ellipsis aria-hidden /></Button>}>
       <div role="menu" className="flex w-48 flex-col py-1">
         <a role="menuitem" href={hashHref(`/jobs/${j.id}`)} className={ITEM}>{say.details}</a>
         {canWrite && j.status !== "done" && item("edit", say.edit)}
@@ -72,7 +72,7 @@ interface RowProps { j: JobView; canWrite: boolean; onAct: OnAct; busy?: boolean
 function JobActions({ j, canWrite, onAct, busy }: RowProps) {
   const t = SAY();
   const kind = jobButton(j, canWrite);
-  const name = jobSubject(j);
+  const name = jobTitle(j);
   return (
     <span className="flex items-center justify-end gap-1">
       {kind === "open"
@@ -89,7 +89,7 @@ function JobActions({ j, canWrite, onAct, busy }: RowProps) {
 function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight?: string | null }) {
   const [shown, setShown] = useState(false);
   const t = SAY();
-  const name = jobSubject(j);
+  const name = jobTitle(j);
   return (
     <span className="flex min-w-0 flex-col items-start gap-1 py-2 whitespace-normal">
       <span className={cn("flex min-w-0 items-center gap-2 rounded-md", j.id === highlight && "-m-1 bg-tone-success-bg p-1 ring-2 ring-tone-success-border")}>
@@ -102,17 +102,20 @@ function JobCell({ j, highlight, canWrite, onAct, busy }: RowProps & { highlight
           <span className="text-xs text-muted-foreground [overflow-wrap:anywhere]" title={j.brief}>{kindLabel(j)}</span>
         </span>
       </span>
-      <JobLine j={j} />
-      <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
-        <span title={j.project} className="min-w-0 [overflow-wrap:anywhere]">{fmtProject(j.project)}</span>
-        <span>{t.today(spendText(j))}</span>
-        {(j.lastRun || j.runs > 0) && (
-          <Button size="xs" variant="ghost" aria-expanded={shown} aria-label={t.toggle(shown, name)} className="max-sm:min-h-11" onClick={() => setShown((o) => !o)}>
-            <ChevronDown aria-hidden className={cn("transition-transform motion-reduce:transition-none", shown && "rotate-180")} />{t.history}
-          </Button>
-        )}
+      {/* Indented by the face and its gap, so these line up under the name. */}
+      <span data-under-name className="flex min-w-0 flex-col items-start gap-1 pl-9">
+        <JobLine j={j} />
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground tabular-nums">
+          <span title={j.project} className="min-w-0 [overflow-wrap:anywhere]">{fmtProject(j.project)}</span>
+          <span>{t.today(spendText(j))}</span>
+          {(j.lastRun || j.runs > 0) && (
+            <Button size="xs" variant="ghost" aria-expanded={shown} aria-label={t.toggle(shown, name)} className="max-sm:min-h-11" onClick={() => setShown((o) => !o)}>
+              <ChevronDown aria-hidden className={cn("transition-transform motion-reduce:transition-none", shown && "rotate-180")} />{t.history}
+            </Button>
+          )}
+        </span>
+        <span className="sm:hidden"><JobActions j={j} canWrite={canWrite} onAct={onAct} busy={busy} /></span>
       </span>
-      <span className="sm:hidden"><JobActions j={j} canWrite={canWrite} onAct={onAct} busy={busy} /></span>
       {shown && <JobHistory j={j} pageSize={RUNS_PAGE} version={j.runs} />}
     </span>
   );

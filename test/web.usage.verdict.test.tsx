@@ -62,12 +62,14 @@ describe("english", () => {
     expect(daysOver(facts().rows, 15)).toBe(3);
     expect(daysOver(facts().rows, 0)).toBe(0);
     expect(suggestions(facts()).map((s) => [s.name, s.action, s.href])).toEqual([
-      ["3 of 30 days went over $15.00", "Change the limit", "#/settings/budget"],
+      ["3 of 30 days cost more than $15.00 in total", "Change the limit", "#/settings/budget"],
       [`${CODER} costs the most of your helpers: $20.00, 20%`, "Choose its model", "#/agents/coder"],
       ["2 leftover processes still running, using 300 MB.", "Review on Machine", "#/machine"],
     ]);
+    // The count is of all sessions, the limit of managers' chats only: the reason says so.
+    expect(suggestions(facts())[0]!.why).toBe("The limit counts only your managers' chats; the rest are sessions of your own.");
     const off = suggestions(facts({ budget: { enabled: false, dailyUsd: 15 } }))[0]!;
-    expect([off.action, off.why]).toEqual(["Change the amount", "Past the daily amount you only get a notice."]);
+    expect([off.action, off.why]).toEqual(["Change the amount", "The daily notice counts only your managers' chats; the rest are sessions of your own."]);
     expect(suggestions(facts({ budget: { enabled: true, dailyUsd: 16.5 }, teams: { ...TEAMS, total_cost: 200 }, leftover: null }))).toEqual([]);
     expect(suggestions(facts({ budget: undefined, teams: undefined, leftover: null }))).toEqual([]);
   });
@@ -125,7 +127,7 @@ describe("indonesian", () => {
     expect(todayVerdict(false, state(3)).line).toBe("tidak ada yang dijeda karena batas");
     expect(causeText(TEAMS, "7d")).toBe(`${MAX} paling banyak memakai dalam 7 hari: ${fmtUsd(30)}, 30%`);
     expect(suggestions(facts()).map((s) => s.action)).toEqual(["Ubah batas", "Pilih modelnya", "Review on Machine"]);
-    expect(suggestions(facts())[0]!.name).toBe(`3 dari 30 hari melewati ${fmtUsd(15)}`);
+    expect(suggestions(facts())[0]!.name).toBe(`3 dari 30 hari biayanya total lebih dari ${fmtUsd(15)}`);
     expect(suggestions(facts({ budget: { enabled: false, dailyUsd: 15 } }))[0]!.action).toBe("Ubah jumlahnya");
     expect(limitLabel(15)).toBe(`Batas harian ${fmtUsd(15)}`);
     expect(verdict({ view: undefined, error: new Error("x") })).toContain("Anggaran hari ini tidak bisa dibaca");

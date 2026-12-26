@@ -5,7 +5,7 @@ import { DataTable } from "../src/web/components/data.table.tsx";
 import { jobColumns } from "../src/web/components/job.row.tsx";
 import { noRuns, runColumns } from "../src/web/components/job.runs.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import { fmtNext, runTook, spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
+import { fmtNext, runNowDone, runTook,spendText, statusOf, type JobRun, type JobView } from "../src/web/lib/jobs.client.ts";
 import { noJobs } from "../src/web/pages/jobs.page.tsx";
 
 const NOW = Date.parse("2026-12-02T10:00:00.000Z");
@@ -65,17 +65,30 @@ test("a row has History only when it ran, and a visible Run now or Send now for 
   expect(html).toContain("Last run worked, ");
   expect(html).toContain("Has not run yet.");
   expect(html.match(/>History</g)).toHaveLength(1);
-  expect(html).toContain('aria-label="Run now: researcher"');
+  expect(html).toContain('aria-label="Run now: Researcher"');
   expect(html).toContain('aria-label="Send now: &quot;ini test job&quot;"');
-  expect(table([job()], false)).not.toContain("Run now: researcher");
+  expect(table([job()], false)).not.toContain("Run now: Researcher");
+});
+
+test("a role's name starts with a capital, the owner's own words stay as typed, and Run now says the name, not the id", () => {
+  const typed = job({ type: "telegram", agent: "", brief: "ini test job" });
+  expect(table([job()])).toContain(">Researcher</a>");
+  expect(table([typed])).toContain(">&quot;ini test job&quot;</a>");
+  expect(runNowDone({ job: job(), ran: true })).toBe("Researcher started; its result shows in History.");
+  expect(runNowDone({ job: job(), ran: false })).toBe("Researcher runs within a minute.");
+  expect(runNowDone({ job: typed, ran: false })).toBe('"ini test job" sends within a minute.');
+});
+
+test("the lines under a name are indented past the face", () => {
+  expect(table([job()])).toMatch(/data-under-name="true" class="[^"]*pl-9/);
 });
 
 test("below sm a row is a stacked card: the actions column hides, and its button and menu show in the Job cell", () => {
   const html = table([job()]);
   expect(html).toMatch(/<th[^>]*max-sm:hidden[^>]*><span class="sr-only">Actions</);
   const cell = /<td[^>]*min-w-44[^>]*>([\s\S]*?)<\/td>/.exec(html)?.[1] ?? "";
-  expect(cell).toMatch(/class="sm:hidden">[\s\S]*aria-label="Run now: researcher"/);
-  expect(cell).toContain('aria-label="More actions for researcher"');
+  expect(cell).toMatch(/class="sm:hidden">[\s\S]*aria-label="Run now: Researcher"/);
+  expect(cell).toContain('aria-label="More actions for Researcher"');
 });
 
 test("the row menu has a 44px tap target on phones", () => {

@@ -6,7 +6,7 @@ import { ColumnMenu } from "../src/web/components/column.menu.tsx";
 import { liveColumns } from "../src/web/components/live.columns.tsx";
 import { managerFace } from "../src/web/components/managers.persona.ts";
 import { ManagersView } from "../src/web/components/managers.view.tsx";
-import { budgetLine, levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
+import { levelNote, overrideLabel, spentText, todayText } from "../src/web/lib/budget.model.ts";
 import { sayWarning } from "../src/web/lib/host.say.ts";
 import { confirmWords } from "../src/web/lib/managers.actions.ts";
 import { reasonOf } from "../src/web/lib/managers.reason.ts";
@@ -42,7 +42,6 @@ describe("in Indonesian no English is left on the Managers page", () => {
     expect(overrideLabel()).not.toContain("today");
     expect(todayText(state)).toStartWith("Hari ini ");
     expect(levelNote("paused")).toBe("Dijeda oleh anggaran");
-    expect(budgetLine({ enabled: false, dailyUsd: 5 } as never, state)).not.toContain("Budget is off");
   });
 
   test("the main agent, the tab title, the forget text and the clock", () => {

@@ -27,7 +27,8 @@ export function GroupLines({ items, all, onToggle, isFresh }: { items: NoteItem[
     <>
       <ul className="flex flex-col gap-3">{(all ? items : items.slice(0, GROUP_LINES)).map((i) => <WhatsnewItem key={i.id} item={i} fresh={isFresh(i)} />)}</ul>
       {items.length > GROUP_LINES && (
-        <Button type="button" variant="ghost" size="sm" className="self-start" aria-expanded={all} onClick={onToggle}>
+        // Pulled out by its own padding, so its text starts where the lines above do.
+        <Button type="button" variant="ghost" size="sm" className="-ml-3 self-start" aria-expanded={all} onClick={onToggle}>
           {all ? t.showFewer : t.showAll(items.length)}
         </Button>
       )}

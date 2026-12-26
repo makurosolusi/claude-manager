@@ -37,7 +37,7 @@ const CASES: [string, JobView, (ago: string, at: string) => string, (ago: string
     () => "Paused after 2 failures in a row. Last run failed: No network.", () => "Dijeda setelah 2 kali gagal berturut-turut. Terakhir gagal: No network."],
   ["paused, budget", paused({ pauseReason: "budget" }), () => "Paused: its spending limit was reached.", () => "Dijeda: batas biayanya tercapai."],
   ["paused, no manager", paused({ pauseReason: "manager-missing" }), () => "Paused: no manager to run it.", () => "Dijeda: tidak ada manager untuk menjalankannya."],
-  ["running", job({ lastRun: run({ status: "running" }) }), (_, at) => `Running now, since ${at}.`, (_, at) => `Sedang berjalan sejak ${at}.`],
+  ["running", job({ lastRun: run({ status: "running" }) }), (_, at) => `Working now, since ${at}.`, (_, at) => `Sedang berjalan sejak ${at}.`],
   ["never ran", job(), () => "Runs in 3h. Has not run yet.", () => "Jalan 3 jam lagi. Belum pernah jalan."],
   ["worked", job({ lastRun: run() }), (ago) => `Runs in 3h. Last run worked, ${ago}.`, (ago) => `Jalan 3 jam lagi. Terakhir berhasil, ${ago}.`],
   ["skipped", job({ lastRun: run({ status: "skipped" }) }), (ago) => `Runs in 3h. Last run was skipped, ${ago}.`, (ago) => `Jalan 3 jam lagi. Terakhir dilewati, ${ago}.`],
@@ -82,15 +82,15 @@ test("verdict: every branch in both languages", () => {
   expect(jobsVerdict([paused({ pauseReason: "budget" })], false, NOW).level).toBe("warn");
   expect(jobsVerdict([failing, soon], false, NOW)).toMatchObject({ level: "bad", title: "1 job failed last time" });
   expect(jobsVerdict([waiting], false, NOW)).toEqual({ level: "warn", title: "1 job waits for your OK", line: "1 job" });
-  expect(jobsVerdict([running], false, NOW).title).toBe("1 job running now");
-  expect(jobsVerdict([later, soon, held], false, NOW)).toEqual({ level: "good", title: `Next: researcher, ${at}`, line: "3 jobs · 1 paused" });
+  expect(jobsVerdict([running], false, NOW).title).toBe("1 job working now");
+  expect(jobsVerdict([later, soon, held], false, NOW)).toEqual({ level: "good", title: `Next: Researcher, ${at}`, line: "3 jobs · 1 paused" });
   expect(jobsVerdict([done, held], false, NOW)).toEqual({ level: "unknown", title: "2 jobs, none scheduled", line: "1 paused" });
   inLang("id", () => {
     expect(jobsVerdict(two, false, NOW).title).toBe("2 tugas terjadwal, keduanya dijeda");
     expect(jobsVerdict([failing], false, NOW).title).toBe("1 tugas terjadwal gagal saat terakhir jalan");
     expect(jobsVerdict([waiting], false, NOW).title).toBe("1 tugas terjadwal menunggu persetujuan Anda");
     expect(jobsVerdict([running], false, NOW).title).toBe("1 tugas terjadwal sedang berjalan");
-    expect(jobsVerdict([soon], false, NOW).title).toBe(`Berikutnya: researcher, ${runWhen(soon.nextDueAt!, NOW)}`);
+    expect(jobsVerdict([soon], false, NOW).title).toBe(`Berikutnya: Researcher, ${runWhen(soon.nextDueAt!, NOW)}`);
     expect(jobsVerdict([done], false, NOW).title).toBe("1 tugas terjadwal, tidak ada yang terjadwal");
   });
 });
@@ -112,13 +112,13 @@ const table = (rows: JobView[] | undefined, canWrite = true, error?: Error) =>
 test("rows: a sentence and one labelled button; no dashes, no History without runs, nothing to press for a reader", () => {
   const html = table([held]);
   expect(html).toContain("Paused. Resume it and it runs next");
-  expect(html).toContain('aria-label="Resume: researcher"');
+  expect(html).toContain('aria-label="Resume: Researcher"');
   expect(html).not.toContain("—");
   expect(html).not.toContain(">History<");
   expect(table([job({ lastRun: run() })])).toContain(">History<");
   const reader = table([held], false);
-  expect(reader).not.toContain('aria-label="Resume: researcher"');
-  expect(reader).toContain('aria-label="Open: researcher"');
+  expect(reader).not.toContain('aria-label="Resume: Researcher"');
+  expect(reader).toContain('aria-label="Open: Researcher"');
 });
 
 test("empty and error states", () => {

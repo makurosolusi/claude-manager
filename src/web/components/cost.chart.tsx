@@ -135,7 +135,8 @@ export function CostChart({ series, points, models, limitUsd, today }: { series:
   const label = [chartSummary(series, points), limitUsd ? `${limitLabel(limitUsd)}.` : ""].filter(Boolean).join(" ");
   return (
     <ChartContainer config={config} role="img" aria-label={label} className="aspect-auto h-56 w-full">
-      <BarChart data={points} margin={{ left: 0, right: 0, top: 4 }}>
+      {/* The top margin keeps room for the limit's label when the limit is the top of the scale. */}
+      <BarChart data={points} margin={{ left: 0, right: 0, top: 16 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" />
         {today && <ReferenceArea x1={today} x2={today} fill="var(--surface-hover)" />}
         <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={X_TICK_GAP_PX} tickFormatter={fmtDay} />
@@ -144,7 +145,7 @@ export function CostChart({ series, points, models, limitUsd, today }: { series:
         {series.map((s, i) => (
           <Bar key={s.key} dataKey={s.key} stackId="cost" fill={s.color} stroke="var(--card)" strokeWidth={BAR_GAP_PX} radius={i === series.length - 1 ? BAR_TOP_RADIUS : 0} isAnimationActive={false} />
         ))}
-        {!!limitUsd && <ReferenceLine y={limitUsd} stroke="var(--foreground)" strokeDasharray="4 4" strokeWidth={1} label={{ value: limitLabel(limitUsd), position: "insideTopLeft", fill: "var(--muted-foreground)", fontSize: 11 }} />}
+        {!!limitUsd && <ReferenceLine y={limitUsd} stroke="var(--foreground)" strokeDasharray="4 4" strokeWidth={1} label={{ value: limitLabel(limitUsd), position: "insideBottomLeft", fill: "var(--muted-foreground)", fontSize: 11 }} />}
       </BarChart>
     </ChartContainer>
   );

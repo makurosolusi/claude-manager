@@ -2,7 +2,7 @@ import { useCallback, useState } from "react";
 import { Toast } from "@/components/toaster.tsx";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { undoRestores } from "@/lib/job.sentence.ts";
-import { jobAction, jobSubject, type JobView } from "@/lib/jobs.client.ts";
+import { jobAction, jobTitle, type JobView } from "@/lib/jobs.client.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -31,7 +31,7 @@ export function useJobUndo(onChanged: () => void) {
       await jobAction(action === "pause" ? "resume" : "pause", job.id);
       onChanged();
     } catch (e) {
-      setProblem(SAY().failed(jobSubject(job), e instanceof Error ? e.message : String(e)));
+      setProblem(SAY().failed(jobTitle(job),e instanceof Error ? e.message : String(e)));
     }
   };
   const t = SAY();
@@ -39,7 +39,7 @@ export function useJobUndo(onChanged: () => void) {
     <>
       {last && (
         <Toast key={`${last.action}:${last.job.id}`} tone="success" onClose={close} action={last.undo ? { label: t.undo, onClick: () => void undo(last.action, last.job) } : undefined}>
-          {(last.action === "pause" ? t.paused : t.resumed)(jobSubject(last.job))}
+          {(last.action === "pause" ? t.paused : t.resumed)(jobTitle(last.job))}
         </Toast>
       )}
       {problem && <Toast tone="danger" onClose={closeProblem}>{problem}</Toast>}
