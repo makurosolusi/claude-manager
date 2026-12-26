@@ -21,8 +21,8 @@ const WORKER_EVENTS = ["task", "worker", "tool_result", "turn_end"];
 
 export interface HomeDetail { workers?: WorkerView[]; /** What an earlier visit saw, while this one has not read them. */ before?: WorkerView[]; last?: string | null }
 
-/** What this visit has not read yet: the whole list (`stale`), and managers by id whose helpers ran on an earlier visit (`unread`). */
-export const HomeSeen = createContext<{ stale: boolean; unread: ReadonlySet<string> }>({ stale: false, unread: new Set() });
+/** What this visit has not read yet: the whole list (`stale`), managers by id whose helpers ran on an earlier visit (`unread`), and whether any manager may have helpers nobody read (`helpersOpen`). */
+export const HomeSeen = createContext<{ stale: boolean; unread: ReadonlySet<string>; helpersOpen?: boolean }>({ stale: false, unread: new Set() });
 
 /** How to draw a row now: until this visit's read a running row says "Not checked yet" for its status and its helpers. */
 export function useSeen<R extends UnifiedRow | null>(row: R) {

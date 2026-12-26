@@ -10,6 +10,7 @@ import type { CentralOverview } from "../src/host/host.types.ts";
 import { GlobalNotes } from "../src/web/components/brain.global.tsx";
 import { CentralSide } from "../src/web/components/central.side.tsx";
 import { ManagerPeek } from "../src/web/components/managers.peek.tsx";
+import { SummaryStrip } from "../src/web/components/managers.summary.tsx";
 import { resetStore } from "../src/web/lib/api.store.ts";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
 import { HomeSeen } from "../src/web/lib/home.workers.ts";
@@ -276,6 +277,36 @@ test("Home: the peek panel does not say who works before the read", () => {
   expect(peek(true)).toContain("Not checked yet");
   expect(peek(true)).not.toMatch(/>Working<|1 helper/);
   expect(peek(false)).not.toContain("Not checked yet");
+});
+
+test("Home: the tiles say nobody works and nothing waits only once that was read", () => withManager(async () => {
+  const claims = /No bots working|Nothing needs you/;
+  await visitAgain(home, "holds");
+  expect(text()).toContain("Working nowNot checked yet");
+  expect(text()).not.toMatch(claims);
+  await leave();
+  await land();
+
+  // The list is read, the helpers are not: a refused read leaves them unknown.
+  delete ANSWERS["/api/managers/m-shop/workers"];
+  resetStore();
+  open(home);
+  await tick();
+  expect(text()).toContain("Working nowNot checked yet");
+  await leave();
+
+  ANSWERS["/api/managers/m-shop/workers"] = { workers: [] };
+  open(home);
+  await tick();
+  expect(text()).toContain("Working nowNo bots working");
+}));
+
+test("Home: the summary does not say nothing needs him while the list is from before", () => {
+  const strip = (stale: boolean) => renderToStaticMarkup(
+    <HomeSeen value={{ stale, unread: new Set() }}><SummaryStrip host="running" attention={[]} canWrite /></HomeSeen>);
+  expect(strip(true)).not.toMatch(/No bots working|Nothing needs you/);
+  expect(strip(true).match(/Not checked yet/g)).toHaveLength(2);
+  expect(strip(false)).toMatch(/No bots working.*Nothing needs you/);
 });
 
 test("Home: a failed read keeps the managers, unchecked and locked, and Try again reads again", () => withManager(async () => {
