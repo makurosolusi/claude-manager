@@ -1,7 +1,6 @@
 // One task of the Tasks card as a smart row: the same places as a request's row, with its one move, Ask and "⋯".
 import { Bot, CircleCheck, CircleSlash, Eye, FileText, Hourglass, Loader, NotebookText, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { NowRow, Step, Topic } from "../../board/board.types.ts";
-import { STUCK_WHY } from "../../tasks/tasks.types.ts";
 import { AskButton, CardActions, TAP, type CardMenuItem } from "@/components/card.actions.tsx";
 import { once } from "@/components/requests.actions.tsx";
 import { SmartRow } from "@/components/smart.row.tsx";
@@ -17,13 +16,14 @@ import { askedText, fullDate, REQUEST_WORDS, spanText } from "@/lib/requests.wor
 import { stripTaskId } from "@/lib/task.title.ts";
 import { taskMove, taskNumber, taskSection, taskStill, type TaskItem, type TaskMove, type TaskSection } from "@/lib/tasks.smart.ts";
 import { TASK_WORDS } from "@/lib/tasks.smart.words.ts";
+import { checkingText, ownerName } from "@/lib/tasks.verdict.ts";
 import { rowName } from "@/lib/workspace.journey.ts";
 
 const LOOK: Record<TaskSection, [ToneKey, LucideIcon]> = {
   stuck: ["danger", TriangleAlert], check: ["info", Eye], doing: ["info", Loader], next: ["neutral", Hourglass], done: ["success", CircleCheck],
 };
 
-const who = (owner?: string) => (owner ? owner[0]!.toUpperCase() + owner.slice(1) : undefined);
+const who = ownerName;
 
 /** "Done 11:22 AM · 3h ago", "Cancelled Dec 24, 9:00 AM", or just the word when the time is unknown. */
 export const endedLine = (d: { cancelled?: boolean; at: number | null | undefined }, now: number) => {
@@ -65,10 +65,8 @@ function sentenceOf(item: TaskItem, his: boolean, now: number): { text: string; 
     // A reason that only says the title again tells nothing.
     return said(t.stuck(why && !repeats(why, stripTaskId(step.text)) ? why : undefined));
   }
-  const finished = t.finished(who(step.owner));
-  if (his) return said(t.see(finished), "warning");
-  // The ticker's flag on a Review task that did not close for hours (merge not detected, unverified, …).
-  return said(step.why?.startsWith(`${STUCK_WHY}:`) ? `${finished}. ${taskWhy(step.why)}.` : t.checks(finished));
+  if (his) return said(t.see(t.finished(who(step.owner))), "warning");
+  return said(checkingText(step.owner, step.why));
 }
 
 export interface TaskRowProps {

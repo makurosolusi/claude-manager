@@ -19,6 +19,8 @@ import { byLabel, minVsEst, priorityLabel, STATUS_LABEL, STATUS_TONE, tokensText
 import { fmtInt, fmtRelative, fmtTime } from "@/lib/format.ts";
 import { taskWhy } from "@/lib/host.words.ts";
 import { startVisiblePoll } from "@/lib/poll.visible.ts";
+import { useNeeds } from "@/lib/needs.store.ts";
+import { finishedIds } from "@/lib/overview.suggest.ts";
 import { decisionText } from "@/lib/requests.words.ts";
 import { FilesError } from "@/lib/workspace.files.ts";
 import { words } from "../../lang/lang.ts";
@@ -140,7 +142,9 @@ export function useTaskDetail(taskId: number | null, { onChanged, now, managers,
   };
   const older = () => { if (d?.historyNext != null) fetchTask(d.task.id, d.historyNext).then((r) => { setHistory((h) => [...h, ...r.history]); setD((cur) => (cur ? { ...cur, historyNext: r.historyNext } : cur)); }, (e: unknown) => setError(whyFailed(e))); };
   const submit = (e: FormEvent) => { e.preventDefault(); if (d && own.text.trim()) void act(() => addComment(d.task.id, own.text.trim()), () => setText("")); };
-  const verdict = d && taskVerdict({ task: d.task, history, runs: d.runs }, managers, now, hidePaths);
+  // The same list as the row's: a finished task in "Needs you" is his to check.
+  const his = finishedIds(useNeeds().view);
+  const verdict = d && taskVerdict({ task: d.task, history, runs: d.runs }, managers, now, hidePaths, his.has(taskRef(d.task.id)));
   const press = (b: VerdictButton) => {
     const say = SAY();
     const task = d!.task;
@@ -160,7 +164,7 @@ export type TaskController = ReturnType<typeof useTaskDetail>;
 /** The verdict's buttons; the first is the main one. */
 export function TaskButtons({ c, chat, readOnly }: { c: TaskController; chat: string | null; readOnly: boolean }) {
   return c.verdict?.buttons.map((b, i) => {
-    const style = { size: "sm", variant: i === 0 ? "default" : "outline" } as const;
+    const style = { size: "sm", variant: i === 0 && !c.verdict!.quiet ? "default" : "outline" } as const;
     // Open chat and Start a manager only go somewhere else; the rest write, so a read-only dashboard has none of them.
     if (b.act === "chat") return chat && <a key={b.act} href={chat} className={buttonVariants(style)}>{b.label}</a>;
     if (readOnly) return null;

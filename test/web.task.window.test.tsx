@@ -10,6 +10,11 @@ import { taskOfLink, walkOf } from "../src/web/lib/task.open.ts";
 import * as client from "../src/web/lib/tasks.client.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import type { Task, TaskDetail } from "../src/tasks/tasks.types.ts";
+import { setCurrentLang } from "../src/lang/lang.ts";
+import type { StepState } from "../src/board/board.types.ts";
+import type { ManagerRow } from "../src/server/managers.types.ts";
+import { TaskRow } from "../src/web/components/workspace.dock.work.row.tsx";
+import { taskVerdict } from "../src/web/lib/tasks.verdict.ts";
 import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1772: a task opens in a window over the Workspace.
@@ -193,4 +198,28 @@ test("a task that is gone says so, and a failed read offers to try again", async
   flushSync(() => press(box, "Try again"));
   await Bun.sleep(10);
   expect(box.textContent).toContain("Job 2");
+});
+
+test("the window says what the row says, and asks nothing of him for work that is not his to check", () => {
+  const managers = [{ id: "m1", callName: "Rafi", projectKey: "-p", status: "waiting" }] as ManagerRow[];
+  const rowSays = (state: StepState, his = false, why?: string) =>
+    renderToStaticMarkup(createElement(TaskRow, { item: { step: { id: "T-2", text: "Job 2", state, owner: "rafi", ...(why ? { why } : {}) } }, now: 0, his }));
+  const windowSays = (status: Task["status"], his = false, why: string | null = null) =>
+    taskVerdict({ task: task(2, { status, why, assigneeName: "rafi" }), history: [], runs: [] }, managers, 0, false, his);
+  for (const lang of ["en", "id"] as const) {
+    setCurrentLang(lang);
+    for (const [state, status] of [["doing", "in_progress"], ["review", "review"]] as const) expect(rowSays(state)).toContain(windowSays(status).title);
+    expect(windowSays("review")).toMatchObject({ level: "info", quiet: true });
+    expect(windowSays("review").buttons.map((b) => b.act)).toEqual(["accept", "sendBack"]);
+    expect(windowSays("review", true).title).toBe(lang === "en" ? "Ready for your check" : "Siap Anda periksa");
+    expect(windowSays("review", true).quiet).toBeUndefined();
+    expect(rowSays("review", true)).toContain(lang === "en" ? "See if the result" : "Cek apakah hasilnya");
+    // Blocked and not started keep the details' longer sentence: the same reason and name, neither says work runs.
+    expect(rowSays("blocked", false, "No mail key")).toContain("No mail key");
+    expect(windowSays("blocked", false, "No mail key").title).toContain("No mail key");
+    expect(rowSays("next")).toContain("Rafi");
+    expect(windowSays("todo").title).toContain("Rafi");
+    expect(windowSays("todo").title).not.toBe(windowSays("in_progress").title);
+  }
+  setCurrentLang("en");
 });
