@@ -2,7 +2,7 @@ import { createContext, useContext, useId } from "react";
 import { CalendarClock, CircleAlert, CircleCheck, CircleSlash, Eye, Hourglass, Loader, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
-import { RequestActions, type Notice } from "@/components/requests.actions.tsx";
+import { RequestActions, type NobodyAct, type Notice } from "@/components/requests.actions.tsx";
 import { RequestDetails } from "@/components/requests.details.tsx";
 import { SmartRow } from "@/components/smart.row.tsx";
 import type { ToneKey } from "@/lib/color.tokens.ts";
@@ -37,7 +37,7 @@ const SENTENCE: Record<Sentence, [ToneKey, LucideIcon]> = {
 };
 
 /** The button for a request nobody was told about, where the page can tell there is one to offer. */
-export const StartManager = createContext<((row: RequestRow) => { label: string; href: string } | undefined) | undefined>(undefined);
+export const StartManager = createContext<((row: RequestRow) => NobodyAct | undefined) | undefined>(undefined);
 
 /** "Nobody was told", in the Tasks page's words; null when someone has the request or it is not waiting. */
 function nobodyText(row: RequestRow, kind: Sentence, now: number): string | null {

@@ -226,6 +226,22 @@ describe("tasks.requests", () => {
     expect(masked).not.toContain(secret);
   });
 
+  test("a row names its project key, as tasks.list does also in privacy mode; a hidden project's never leaves", async () => {
+    const s = setup();
+    s.ask("shown in the open", NOW);
+    fileRows({ db: s.db, now: () => NOW }, { ids: [capture(s.db, { managerId: LIVE, project: "-hidden", cwd: "/hidden", uuid: "h1", text: "keep away", channel: "web" }, NOW).id!], action: "task", title: "keep this away", force: true, by: "manager:test" });
+    await applyConfig(hiddenBuild(["/hidden"]));
+    const mod = makeTasksModule(async (r) => s.call(r.verb as "tasks.requests", r.args));
+    const get = async (path: string) => (await mod.read(s.db, new URL(`http://x${path}`), new Request(`http://x${path}`, { headers: { "x-cm-token": "t" } }), { token: "t", readOnly: false } as never))!;
+    setPrivacy(true);
+    for (const path of ["/api/tasks/requests?all=1&tz=UTC", `/api/tasks/requests?project=${P}&tz=UTC`]) {
+      const body = await (await get(path)).text();
+      expect(body).toContain(`"project":"${P}"`);
+      expect(body).not.toContain("hidden");
+    }
+    expect(listTasks(s.db, { visible: true }).items.map((t) => t.project)).toEqual([P]);
+  });
+
   test("a line cut by the length cap or sitting mid-text goes too", () => {
     expect(stripPointing(`one\n\n${LINE}\n\ntwo`)).toBe("one\n\ntwo");
     for (const cut of [8, 30, LINE.length - 3]) expect(stripPointing(`one\n\n${LINE.slice(0, cut)}`)).toBe("one");

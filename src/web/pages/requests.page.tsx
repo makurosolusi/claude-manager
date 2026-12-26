@@ -1,4 +1,6 @@
-import { useSyncExternalStore } from "react";
+import { useRef, useSyncExternalStore } from "react";
+import { giveTask, useTaskNotice } from "@/components/tasks.attention.tsx";
+import { whyFailed } from "@/lib/tasks.client.ts";
 import { PageHeader } from "@/components/page.header.tsx";
 import { StartManager } from "@/components/requests.row.tsx";
 import { RequestsScreen, type AskRow } from "@/components/requests.screen.tsx";
@@ -9,7 +11,7 @@ import { hashHref, parseHash } from "@/lib/hash.route.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
 import { crumbs } from "@/lib/shell.routes.ts";
 import { projectRoot } from "@/lib/project.root.ts";
-import { ALL_PROJECTS } from "@/lib/requests.store.ts";
+import { ALL_PROJECTS, readPageOne, searchKey } from "@/lib/requests.store.ts";
 import { rangeParams } from "@/lib/tasks.route.ts";
 import { managerFor, taskVerdict } from "@/lib/tasks.verdict.ts";
 import { useRecents, useRoots } from "@/lib/workspace.use.ts";
@@ -17,7 +19,8 @@ import type { ManagerRow } from "../../server/managers.types.ts";
 import type { Task } from "../../tasks/tasks.types.ts";
 import type { JourneyRange } from "@/lib/journey.timeline.scale.ts";
 import type { WorkspaceRoot } from "@/lib/workspace.client.ts";
-import type { ProjectPlace } from "../../tasks/requests.types.ts";
+import type { ProjectPlace, RequestRow } from "../../tasks/requests.types.ts";
+import { taskRef } from "../../tasks/tasks.types.ts";
 
 /** A request's own chat while it is there, else its project's workspace; undefined when it has neither. */
 export function requestHref(row: AskRow, roots: readonly WorkspaceRoot[] | undefined): string | undefined {
@@ -33,18 +36,19 @@ export function requestsTimelineHref(place: ProjectPlace, range: JourneyRange, r
 }
 
 /**
- * The Tasks page's "Start a manager" for a request nobody was told about. A row does not name its project's key, so it is offered
- * only while no manager is live anywhere: then no project has one to give it to.
+ * The Tasks page's button for a request nobody was told about: give it to the project's manager, else start one. A row from an
+ * older host names no project key, so it gets "Start a manager" only while no manager is live anywhere.
  */
-export function requestStart(row: AskRow, managers: readonly ManagerRow[] | undefined, roots: readonly WorkspaceRoot[] | undefined): { label: string; href: string } | undefined {
+export function requestStart(row: AskRow & Pick<RequestRow, "project">, managers: readonly ManagerRow[] | undefined, roots: readonly WorkspaceRoot[] | undefined): { label: string; href: string } | { label: string; managerId: string } | undefined {
+  if (!managers || (row.project === undefined && managers.some((m) => managerFor({ project: m.projectKey }, managers)))) return undefined;
+  const task = { status: "todo", managerId: null, project: row.project ?? "", updatedAt: 0 } as Task;
+  const button = taskVerdict({ task, history: [], runs: [] }, managers, Date.now()).buttons[0];
+  if (button?.act === "give") return { label: button.label, managerId: button.managerId! };
   const root = projectRoot(row.place?.root, roots);
-  if (!root || !managers || managers.some((m) => managerFor({ project: m.projectKey }, managers))) return undefined;
-  const task = { status: "todo", managerId: null, project: "", updatedAt: 0 } as Task;
-  const button = taskVerdict({ task, history: [], runs: [] }, managers, Date.now()).buttons.find((b) => b.act === "start");
-  return button && { label: button.label, href: workspaceHref(root.id) };
+  return button?.act === "start" && root ? { label: button.label, href: workspaceHref(root.id) } : undefined;
 }
 
-const onHash =(fn: () => void) => (addEventListener("hashchange", fn), () => removeEventListener("hashchange", fn));
+const onHash = (fn: () => void) => (addEventListener("hashchange", fn), () => removeEventListener("hashchange", fn));
 const hashNow = () => location.hash;
 
 /** `#/requests`: what the owner asked for, in every project. */
@@ -55,6 +59,26 @@ export function RequestsPage() {
   const recents = useRecents(undefined);
   // A list that could not be read must not offer to start one.
   const chats = recents.loaded && !recents.outage ? recents.all ?? recents.live : undefined;
+  const listKey = searchKey(ALL_PROJECTS, params.get("q") ?? "");
+  const reread = () => void readPageOne(listKey).catch((e: unknown) => console.warn(`requests: reading the list again failed: ${whyFailed(e)}`));
+  const { show, toasts } = useTaskNotice(reread);
+  const giving = useRef(new Set<number>());
+  const give = async (id: number, to: string) => {
+    if (giving.current.has(id)) return;
+    giving.current.add(id);
+    try {
+      show(await giveTask({ id }, to, null, chats!));
+      reread();
+    } catch (e) {
+      show({ ref: taskRef(id), tone: "danger", text: whyFailed(e) });
+    } finally {
+      giving.current.delete(id);
+    }
+  };
+  const nobodyAct = (row: RequestRow) => {
+    const offer = requestStart(row, chats, roots);
+    return offer && ("href" in offer ? offer : { label: offer.label, click: () => void give(row.id!, offer.managerId) });
+  };
   return (
     // The page header names the page, so the screen's own heading is for screen readers only here. One left edge with it (the -mx-1
     // px-1 only keeps focus rings unclipped), and 44 px buttons on a phone.
@@ -66,7 +90,8 @@ export function RequestsPage() {
       <div className="shrink-0">
         <PageHeader title={crumbs("/requests")[0]!.label} icon={NAV_ICON.requests} />
       </div>
-      <StartManager value={readOnly ? undefined : (row) => requestStart(row, chats, roots)}>
+      {toasts}
+      <StartManager value={readOnly ? undefined : nobodyAct}>
         <RequestsScreen project={ALL_PROJECTS} readOnly={readOnly} askHref={(row) => requestHref(row, roots)} params={params}
           viewHref={(extra) => hashHref("/requests", extra)} projectHref={(place, range) => requestsTimelineHref(place, range, roots)} />
       </StartManager>

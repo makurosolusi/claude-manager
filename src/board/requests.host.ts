@@ -169,7 +169,7 @@ function rowsOf(db: Database, chatOf: ChatOf, now: number) {
     const family = db.query<{ id: number }, [number]>("SELECT id FROM tasks WHERE id = ?1 OR parent_id = ?1").all(task.id).map((r) => r.id);
     const movedAt = Math.max(e.at, e.said ?? 0, ...movedTimes(db, family).values());
     return {
-      key: `T:${task.id}`, id: task.id, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
+      key: `T:${task.id}`, id: task.id, project: task.project, managerId: task.managerId, chatOpen: open, title: journey.title, label, state, status: task.status,
       priority: task.priority, movedAt, askedAt: e.at, updatedAt: journey.updatedAt, closedAt: isOpen(task.status) ? null : task.doneAt ?? task.updatedAt,
       done: journey.done, total: journey.total, waiting: journey.waiting.length, unverified: task.unverified, checked: state === "done" && !task.unverified && verified, last: journey.events[0] ?? null, ...(decision ? { decision } : {}),
       ...resultOf(task), ...(next ? { next } : {}),

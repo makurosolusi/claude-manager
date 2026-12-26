@@ -106,7 +106,10 @@ function DateForm({ pick, onBack }: { pick: (until: number) => void; onBack: () 
 const keepFocus = (e: { currentTarget: Element }) => e.currentTarget.closest?.("li")?.querySelector?.<HTMLElement>("[aria-expanded]")?.focus();
 
 /** The row's one line of actions. It sits beside the row's toggle, never inside it, so a click neither opens nor closes the row. */
-export function RequestActions({ name, now, start, ...run }: Run & { name: string; now: number; /** A way out for a request nobody was told about. */ start?: { label: string; href: string } }) {
+/** The one way out of a request nobody was told about: a link to start a manager, or a write that gives it to one. */
+export type NobodyAct = { label: string; href: string } | { label: string; click: () => void };
+
+export function RequestActions({ name, now, start, ...run }: Run & { name: string; now: number; start?: NobodyAct }) {
   const t = REQUEST_WORDS();
   const [dating, setDating] = useState(false);
   const { row, onAsk } = run;
@@ -132,7 +135,9 @@ export function RequestActions({ name, now, start, ...run }: Run & { name: strin
   if (dating) return <DateForm pick={(until) => { setDating(false); go("later", until); }} onBack={() => setDating(false)} />;
   return (
     <CardActions
-      main={!main ? start && <a href={start.href} className={buttonVariants({ size: "xs", variant: "outline" })} aria-label={t.actOn(start.label, name)}>{start.label}</a> : (
+      main={!main ? start && ("href" in start
+        ? <a href={start.href} className={buttonVariants({ size: "xs", variant: "outline" })} aria-label={t.actOn(start.label, name)}>{start.label}</a>
+        : button(start.label, start.click, "outline")) : (
         <>
           {button(main.label, main.click, "outline")}
           {/* "Not right yet" stands beside "Done" only where the row is wide enough for both. */}

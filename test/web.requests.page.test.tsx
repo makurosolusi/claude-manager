@@ -12,7 +12,7 @@ import type { RequestRow, RequestsPage as Page } from "../src/tasks/requests.typ
 import { RequestsScreen } from "../src/web/components/requests.screen.tsx";
 import { requestsShown, requestsToggleHref } from "../src/web/components/requests.toggle.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
-import { requestHref, requestStart, requestsTimelineHref } from "../src/web/pages/requests.page.tsx";
+import { RequestsPage, requestHref, requestStart, requestsTimelineHref } from"../src/web/pages/requests.page.tsx";
 import { StartManager } from "../src/web/components/requests.row.tsx";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { hashHref, parseHash } from "../src/web/lib/hash.route.ts";
@@ -98,9 +98,70 @@ describe("a row on the page", () => {
     expect(requestStart(turn(), [], [])).toBeUndefined();
   });
 
+  test("with the project on the row, its live manager gets it, else one is started", () => {
+    const here = turn({ project: "-p" });
+    expect(requestStart(here, [chat()], roots)).toMatchObject({ managerId: "m9" });
+    expect(requestStart(here, [chat()], roots)!.label).toStartWith("Give to ");
+    expect(requestStart(here, [chat({ projectKey: "-other" })], roots)).toEqual({ label: "Start a manager", href: "#/workspace?root=r1" });
+    expect(requestStart(here, undefined, roots)).toBeUndefined();
+  });
+
+  test("pressing Give to sends the write once, and a read-only dashboard has no button", async () => {
+    const restore = installTinyDom();
+    Object.assign(document.body, { append: (el: Node) => void document.body.appendChild(el) }); // the toast region
+    const sent: unknown[] = [];
+    let write = true;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("/api/session")) return Response.json({ token: "tok", write });
+      if (url.includes("/assign")) { sent.push(JSON.parse(String(init!.body))); return Response.json({ task: {}, was: { status: "todo" } }); }
+      if (url.includes("/api/tasks/requests")) return Response.json(page([turn({ project: "-p" })]));
+      if (url.includes("/api/workspace/roots")) return Response.json({ roots });
+      if (url.startsWith("/api/managers")) return Response.json({ managers: [chat()], others: [], max: 5 });
+      return Response.json({});
+    }) as typeof fetch;
+    const label = requestStart(turn({ project: "-p" }), [chat()], roots)!.label;
+    const onPage = async (check: (box: HTMLElement) => Promise<void>) => {
+      const box = tinyBox();
+      const root = createRoot(box);
+      try {
+        resetSession();
+        flushSync(() => root.render(createElement(RequestsPage)));
+        await Bun.sleep(50);
+        flushSync(() => {});
+        await check(box);
+      } finally {
+        root.unmount();
+        await Bun.sleep(20);
+        resetSession();
+      }
+    };
+    try {
+      await onPage(async (box) => {
+        // The row's buttons ignore the second click of a double click, so this click says it is the first one (`press` does not).
+        const click = (n: Node): boolean => {
+          const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onClick?: (e: object) => void } | undefined;
+          if (props?.onClick && n.textContent === label) return props.onClick({ detail: 1, currentTarget: {} }), true;
+          return [...n.childNodes].some(click);
+        };
+        expect(click(box)).toBe(true);
+        expect(click(box)).toBe(true);
+        await Bun.sleep(50);
+        expect(sent).toEqual([{ managerId: "m9", from: null }]);
+      });
+      write = false;
+      await onPage(async (box) => {
+        expect(box.textContent).toContain("Nobody was told about this yet");
+        expect(box.textContent).not.toContain(label);
+      });
+    } finally {
+      restore();
+    }
+  });
+
   test("the offer stands on the row", () => {
     takePage(ALL_PROJECTS, page([turn()]), today);
-    const html = renderToStaticMarkup(createElement(StartManager, { value: (r: RequestRow) => requestStart(r, [], roots) }, createElement(RequestsView, { project: ALL_PROJECTS, hidePaths: true, readOnly: false })));
+    const html = renderToStaticMarkup(createElement(StartManager, { value: (r: RequestRow) => requestStart(r, [], roots) as { label: string; href: string } }, createElement(RequestsView, { project: ALL_PROJECTS, hidePaths: true, readOnly: false })));
     expect(html).toContain('href="#/workspace?root=r1"');
     expect(html).toContain(">Start a manager</a>");
   });
