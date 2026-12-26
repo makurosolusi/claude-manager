@@ -11,16 +11,17 @@ import { hashHref } from "@/lib/hash.route.ts";
 import { listManagers } from "@/lib/managers.client.ts";
 import { useNeeds } from "@/lib/needs.store.ts";
 import { groupPending, pendingId, type Pending } from "@/lib/needs.group.ts";
+import { originOf } from "@/lib/need.origin.ts";
 import { needsNote } from "@/lib/overview.suggest.ts";
 import type { PageProps } from "@/lib/page.props.ts";
 import { useDeviceNames, useInbox } from "@/lib/use.managers.ts";
 
-/** Manager id → folder and owner's name for group titles; empty when the host can't be asked (the ids are shown instead). */
+/** Manager id → folder and name (the owner's, else call name and project) for group titles; `names` is absent until the list arrives. */
 function useTitles() {
-  const [titles, setTitles] = useState<{ cwds: Record<string, string>; names: Record<string, string> }>({ cwds: {}, names: {} });
+  const [titles, setTitles] = useState<{ cwds: Record<string, string>; names?: Record<string, string> }>({ cwds: {} });
   useEffect(() => {
     let alive = true;
-    const put = (managers: readonly ManagerRow[]) => setTitles({ cwds: Object.fromEntries(managers.map((m) => [m.id, m.cwd])), names: Object.fromEntries(managers.flatMap((m) => (m.name ? [[m.id, m.name]] : []))) });
+    const put = (managers: readonly ManagerRow[]) => setTitles({ cwds: Object.fromEntries(managers.map((m) => [m.id, m.cwd])), names: Object.fromEntries(managers.map((m) => [m.id, m.name ?? originOf(m)])) });
     listManagers().then((r) => alive && put(r.managers), (e: unknown) => console.warn(`manager names unavailable: ${(e as Error).message}`));
     return () => { alive = false; };
   }, []);

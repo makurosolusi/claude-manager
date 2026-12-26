@@ -23,7 +23,7 @@ export const decisionsHref = (s: TableState, path: string, extra: Record<string,
 /** Search is local (the API has no text query): matches loaded rows by worker, manager, project, command and reason. */
 export function matchesQuery(r: DecisionRecord, q: string, manager?: ManagerLabel): boolean {
   const needle = q.trim().toLowerCase();
-  return !needle || [r.worker, managerLabel(r, manager),r.project, r.summary, r.reason].some((v) => v?.toLowerCase().includes(needle));
+  return !needle || [r.worker, managerLabel(r, manager), r.project, r.summary, r.reason].some((v) => v?.toLowerCase().includes(needle));
 }
 
 /** Counts per value among the loaded rows, for the facet badges. */

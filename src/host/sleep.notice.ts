@@ -2,6 +2,7 @@ import { loadConfigSync } from "../config/config.store.ts";
 import { clockOf, inSleepDir } from "../policy/policy.sleep.ts";
 import type { SleepScope } from "../policy/policy.types.ts";
 import type { SleepEvent } from "../policy/sleep.events.ts";
+import { callNameOf } from "../web/lib/manager.callname.ts";
 import { realOr } from "./host.sleep.ts";
 import type { ManagerRecord } from "./manager.record.ts";
 
@@ -26,14 +27,13 @@ export interface SleepNoticeDeps {
 }
 
 const MANAGER_PREFIX = "manager:";
-const ID_SHOWN = 8;
 const msg = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
-/** Who started the change, as the notice says it: "owner", or "manager <call name or short id>". */
+/** Who started the change, as the notice says it: "owner", "manager <call name>", or words for one that is gone. */
 export function starterOf(by: string, managers: readonly ManagerRecord[]): string {
   if (!by.startsWith(MANAGER_PREFIX)) return "owner";
-  const id = by.slice(MANAGER_PREFIX.length);
-  return `manager ${managers.find((m) => m.id === id)?.callName ?? id.slice(0, ID_SHOWN)}`;
+  const m = managers.find((r) => r.id === by.slice(MANAGER_PREFIX.length));
+  return m ? `manager ${callNameOf(m)}` : "a manager that is gone";
 }
 
 /** The notice text for one sleep change. */

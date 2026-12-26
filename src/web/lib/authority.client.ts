@@ -50,13 +50,13 @@ export const toggleCap = (caps: readonly Capability[], cap: Capability, on: bool
 
 const SAY = words(
   {
-    you: "You", sleep: "Sleep mode",expired: "expired",
+    you: "You", sleep: "Sleep mode", expired: "expired",
     days: (d: number, h: number) => `${d}d ${h}h`, hours: (h: number, m: number) => `${h}h ${m}m`, mins: (m: number) => `${m}m`,
     today: (granted: number, used: number) =>
       `Managers granted ${granted} ${granted === 1 ? "time" : "times"} · ${used} ${used === 1 ? "use" : "uses"} today`,
   },
   {
-    you: "Anda", sleep: "Mode tidur",expired: "sudah berakhir",
+    you: "Anda", sleep: "Mode tidur", expired: "sudah berakhir",
     days: (d, h) => `${d} hari ${h} jam`, hours: (h, m) => `${h} jam ${m} mnt`, mins: (m) => `${m} mnt`,
     today: (granted, used) => `Hari ini manager memberi izin ${granted} kali · dipakai ${used} kali`,
   },

@@ -10,15 +10,16 @@ import { RowActions, type SessionActions } from "@/components/session.row.action
 import { CostWithShare, ModelChip, SessionTitle, StatusDot, TeamFaces } from "@/components/session.row.tsx";
 import { TokenCell } from "@/components/token.cell.tsx";
 import { fmtInt } from "@/lib/format.ts";
+import { chatName } from "@/lib/plain.names.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
   {
-    select: (name: string) => `Select ${name}`, session: (id: string) => `session ${id}`, last: "Last active", team: "Team", actions: "Actions",
+    select: (name: string) => `Select ${name}`, last: "Last active", team: "Team", actions: "Actions",
     status: "Status", title: "Session", reason: "Reason", model: "Model", requests: "Requests", tokens: "Tokens", cost: "Cost (est.)", costShort: "Cost", duration: "Duration",
   },
   {
-    select: (name) => `Pilih ${name}`, session: (id) => `session ${id}`, last: "Terakhir aktif", team: "Tim", actions: "Aksi",
+    select: (name) => `Pilih ${name}`, last: "Terakhir aktif", team: "Tim", actions: "Aksi",
     status: "Status", title: "Session", reason: "Alasan", model: "Model", requests: "Panggilan AI", tokens: "Token", cost: "Biaya (perkiraan)", costShort: "Biaya", duration: "Durasi",
   },
 );
@@ -27,7 +28,7 @@ const SAY = words(
 export function sessionSelectColumn({ selected, header, onPick }: { selected: ReadonlySet<string>; header: ReactNode; onPick: (r: SessionListRow, shift: boolean) => void }): Column<SessionListRow> {
   return {
     id: "select", header, width: "w-10", hideable: false,
-    cell: (r) => <SelectBox state={selected.has(r.id) ? "all" : "none"} label={SAY().select(r.title ?? SAY().session(r.id.slice(0, 8)))} onPick={(shift) => onPick(r, shift)} />,
+    cell: (r) => <SelectBox state={selected.has(r.id) ? "all" : "none"} label={SAY().select(chatName(r.title, r.first_ts))} onPick={(shift) => onPick(r, shift)} />,
   };
 }
 

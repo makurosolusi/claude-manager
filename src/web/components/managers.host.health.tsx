@@ -14,8 +14,11 @@ interface Props {
 }
 
 /** The page a notice's button opens: the dashboard's own link, or the address an "open" action carries. */
-const hrefOf = (w: HealthItem): string | undefined =>
-  w.link && "href" in w.link ? w.link.href : w.primaryAction.verb === "open" ? String(w.primaryAction.args.href) : undefined;
+const hrefOf = (w: HealthItem): string | undefined => {
+  if (w.link && "href" in w.link) return w.link.href;
+  const { verb, args } = w.primaryAction;
+  return verb === "open" && typeof args.href === "string" ? args.href : undefined;
+};
 
 /** Host-level warnings (corrupt state file, leftover processes, a new job) above the list; each can be closed. */
 export function HostHealthStrip({ warnings, canWrite, onDismiss }: Props) {

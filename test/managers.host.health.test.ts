@@ -5,6 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { openDb } from "../src/db/db.schema.ts";
 import { stateCorruptWarning } from "../src/host/health.ts";
+import { HostHealthStrip } from "../src/web/components/managers.host.health.tsx";
 import { serveHost, type HostHandlers } from "../src/host/host.socket.ts";
 import { allowlists, markActor } from "../src/server/access.guard.ts";
 import { handleRequest } from "../src/server/dashboard.api.ts";
@@ -125,6 +126,14 @@ describe("host warnings strip", () => {
     const html = renderToStaticMarkup(createElement(ManagersView, { ...props, canWrite: false, readOnly: true }));
     expect(html).toContain("State file was corrupt");
     expect(html).not.toContain("Dismiss");
+  });
+
+  test("an \"open\" notice links to its address, and shows no button without one", () => {
+    const job = (args: Record<string, unknown>) => ({ code: "job:j1:created", severity: "info" as const, message: "A manager started a job.", primaryAction: { label: "Open job", verb: "open", args } });
+    const strip = (args: Record<string, unknown>) => renderToStaticMarkup(createElement(HostHealthStrip, { warnings: [job(args)], canWrite: false }));
+    expect(strip({ href: "#/jobs/j1" })).toContain('href="#/jobs/j1"');
+    expect(strip({})).not.toContain("href=");
+    expect(strip({})).not.toContain("undefined");
   });
 
   test("no warnings, no strip", () => {

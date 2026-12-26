@@ -5,6 +5,7 @@ import { NoticeBar } from "@/components/notice.bar.tsx";
 import { workspaceHref } from "@/components/workspace.rail.tsx";
 import { cn } from "@/lib/cn.ts";
 import { runContinue } from "@/lib/continue.session.ts";
+import { chatName } from "@/lib/plain.names.ts";
 import { SESSIONS_PATH } from "@/lib/sessions.query.ts";
 import { words } from "../../lang/lang.ts";
 
@@ -12,13 +13,13 @@ const ICON_BTN = "inline-flex size-7 items-center justify-center rounded-md text
 
 const SAY = words(
   {
-    continueFailed: (id: string, why: string) => `Couldn't continue session ${id} in Workspace: ${why}`, copied: "Session id copied.",
-    copyFailed: (id: string, why: string) => `Couldn't copy session id ${id}: ${why}`, continue: "Continue in Workspace", open: "Open full page",
+    continueFailed: (why: string) => `Couldn't continue this chat in Workspace: ${why}`, copied: "Session id copied.",
+    copyFailed: (why: string) => `Couldn't copy the session id: ${why}`, continue: "Continue in Workspace", open: "Open full page",
     openOf: (name: string) => `Open full page: ${name}`, archive: "Archive", copyId: "Copy id",
   },
   {
-    continueFailed: (id, why) => `Session ${id} tidak bisa dilanjutkan di Workspace: ${why}`, copied: "Id session disalin.",
-    copyFailed: (id, why) => `Id session ${id} tidak bisa disalin: ${why}`, continue: "Lanjutkan di Workspace", open: "Buka halaman penuh",
+    continueFailed: (why) => `Chat ini tidak bisa dilanjutkan di Workspace: ${why}`, copied: "Id session disalin.",
+    copyFailed: (why) => `Id session tidak bisa disalin: ${why}`, continue: "Lanjutkan di Workspace", open: "Buka halaman penuh",
     openOf: (name) => `Buka halaman penuh: ${name}`, archive: "Arsipkan", copyId: "Salin id",
   },
 );
@@ -38,14 +39,14 @@ export function useSessionActions() {
     const res = await runContinue({ sessionId: r.id, cwd: r.project_cwd, continueOptions: ["resume", "fork"], agent: r.main_agent ?? "claude", workspace: true });
     setBusy(null);
     if (res.ok) location.hash = workspaceHref(r.project_cwd ?? undefined, res.id);
-    else setSay({ tone: "danger", text: SAY().continueFailed(r.id.slice(0, 8), res.fail.text) });
+    else setSay({ tone: "danger", text: SAY().continueFailed(res.fail.text) });
   };
   const copy = async (id: string) => {
     try {
       await navigator.clipboard.writeText(id);
       setSay({ tone: "success", text: SAY().copied });
     } catch (err) {
-      setSay({ tone: "danger", text: SAY().copyFailed(id.slice(0, 8), err instanceof Error ? err.message : String(err)) });
+      setSay({ tone: "danger", text: SAY().copyFailed(err instanceof Error ? err.message : String(err)) });
     }
   };
   const notice: ReactNode = say && <NoticeBar tone={say.tone} onClose={() => setSay(null)}>{say.text}</NoticeBar>;
@@ -58,7 +59,7 @@ interface Props { r: SessionListRow; actions: SessionActions; canWrite: boolean;
 
 /** Row actions shown on hover or focus (always below sm): continue in Workspace, open the full page, archive, copy id. */
 export function RowActions({ r, actions, canWrite, onArchive }: Props) {
-  const label = r.title ?? r.id;
+  const label = chatName(r.title, r.first_ts);
   const btn = (icon: ReactNode, name: string, onClick: () => void, disabled = false) => (
     <button type="button" title={name} aria-label={`${name}: ${label}`} disabled={disabled} onClick={(e) => { e.stopPropagation(); onClick(); }} className={ICON_BTN}>{icon}</button>
   );

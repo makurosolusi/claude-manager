@@ -56,6 +56,9 @@ Follows GOV.UK content guidance and Nielsen heuristic 2 (match the real world).
 
 Add a row here in the same change that introduces a new internal term the user could see.
 
+**Names, not ids.** Show the name (a manager's call name and project, a chat's title, what a job does), never an id, folder key or code.
+A missing name is said in words ("a manager that is gone", "Untitled chat", "Scheduled job"). An id stays only in a copy action or a `title`.
+
 **Errors say what happened, why, and how to fix it.** Pattern: `<What failed>. <Why>. <Fix>.`
 
 - Good: "Could not save settings. The file changed on disk. Reload, then try again."

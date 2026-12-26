@@ -31,17 +31,14 @@ function useNameMap(): Record<string, string> | null {
   return map;
 }
 
-/** The call name of a manager session, once the managers list has loaded. */
-export function useManagerNames(): ManagerNameOf {
-  const map = useNameMap();
-  return (session) => map?.[session];
-}
-
 /** What to call a manager in a line: its call name, or words for one that is gone; never the id. */
 export function useManagerLabel(): ManagerLabel {
   const map = useNameMap();
   return (session) => (map ? managerName(session, (id) => map[id]) : someManager());
 }
+
+/** `useManagerLabel` for the note author chips and filters. */
+export const useManagerNames: () => ManagerNameOf = useManagerLabel;
 
 const ICON = { me: User, managers: Bot, workers: Users } as const;
 
