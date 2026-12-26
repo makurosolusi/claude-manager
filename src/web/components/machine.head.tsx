@@ -6,6 +6,7 @@ import { TAP } from "@/components/claude.ui.tsx";
 import { MachineSpark } from "@/components/machine.spark.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { Skeleton, SkeletonBar } from "@/components/ui/skeleton.tsx";
+import { VerdictLine } from "@/components/verdict.line.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
 import { fmtFixed } from "@/lib/format.ts";
@@ -120,7 +121,6 @@ export function MachineHead({ facts, advice, history, now, settled, failed, onJu
   if (!facts.sys && !failed) return frame(<Loading />);
 
   const v = verdict(facts, advice);
-  const { tone, Icon } = LEVEL[v.level];
   const line = v.level === "good" && !settled ? t.checking : v.line;
   const lines = historyLine(history?.points ?? [], now);
   const windows = facts.sys?.platform === "other";
@@ -129,16 +129,8 @@ export function MachineHead({ facts, advice, history, now, settled, failed, onJu
   const tidied = history?.tidied;
   return frame(
     <>
-      <div className="flex min-w-0 items-start gap-3">
-        <Icon aria-hidden className={cn("mt-0.5 size-7 shrink-0", TONE_CLASSES[tone].text)} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
-          <div className="min-w-0 flex-1 basis-64">
-            <h2 className="text-lg font-semibold text-foreground">{v.title}</h2>
-            <p className="text-sm text-muted-foreground" role="status">{line}</p>
-          </div>
-          {v.go && <Button type="button" size="sm" variant="outline" className={TAP} onClick={() => onJump(v.go!)}>{v.go === "disk" ? t.seeDisk : t.seeAdvice}</Button>}
-        </div>
-      </div>
+      <VerdictLine size="card" level={v.level} title={v.title} line={line}
+        action={v.go && <Button type="button" size="sm" variant="outline" className={TAP} onClick={() => onJump(v.go!)}>{v.go === "disk" ? t.seeDisk : t.seeAdvice}</Button>} />
       {failed && (
         <p role="alert" className="flex flex-wrap items-center gap-2 text-sm text-tone-danger-fg">
           {failed.error}

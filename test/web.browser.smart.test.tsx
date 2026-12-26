@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { BrowserAdviceList } from "../src/web/components/browser.advice.tsx";
-import { LoadError, VerdictLine } from "../src/web/components/browser.head.tsx";
+import { BrowserVerdictLine, LoadError } from "../src/web/components/browser.head.tsx";
 import { BrowserHistory } from "../src/web/components/browser.history.tsx";
 import { RecentCards } from "../src/web/components/browser.recent.cards.tsx";
 import { StartBar, typingIn } from "../src/web/components/browser.start.tsx";
@@ -54,12 +54,12 @@ describe("small finishes", () => {
 
 describe("header line", () => {
   test("each separator stays with the piece before it", () => {
-    const html = renderToStaticMarkup(<VerdictLine verdict={{ level: "good", title: "No browser is open", line: "You used one · room for 3" }} />);
+    const html = renderToStaticMarkup(<BrowserVerdictLine verdict={{ level: "good", title: "No browser is open", line: "You used one · room for 3" }} />);
     expect(html).toContain("No browser is open</span> · You used one · room for 3");
   });
   test("Take over only when an agent waits", () => {
-    expect(renderToStaticMarkup(<VerdictLine verdict={{ level: "warn", title: "Parrot needs you", line: "CAPTCHA", takeOver: "b-1" }} onTakeOver={noop} />)).toContain(">Take over<");
-    expect(renderToStaticMarkup(<VerdictLine verdict={{ level: "good", title: "No browser is open", line: "" }} onTakeOver={noop} />)).not.toContain("Take over");
+    expect(renderToStaticMarkup(<BrowserVerdictLine verdict={{ level: "warn", title: "Parrot needs you", line: "CAPTCHA", takeOver: "b-1" }} onTakeOver={noop} />)).toContain(">Take over<");
+    expect(renderToStaticMarkup(<BrowserVerdictLine verdict={{ level: "good", title: "No browser is open", line: "" }} onTakeOver={noop} />)).not.toContain("Take over");
   });
 });
 
