@@ -154,7 +154,7 @@ export function PathPreview({ info, said, load = false, onPicture, onOpen, menu 
   useEffect(() => { if (info.preview === "image" && loaded?.kind === "url") onPicture?.(info.real, loaded.blob); }, [loaded]);
   const head = headingOf(info, said);
   return (
-    <figure ref={ref} aria-label={SAY().of(head.full)} className="max-w-full overflow-hidden rounded-md bg-foreground/[0.04] whitespace-normal sm:max-w-xl">
+    <figure ref={ref} data-preview={menu ? info.real : undefined} aria-label={SAY().of(head.full)} className="max-w-full overflow-hidden rounded-md bg-foreground/[0.04] whitespace-normal sm:max-w-xl">
       {/* One line of title and two of explanation at most; a row of pictures gives every head that height (--head-h). */}
       <figcaption className="flex min-h-[var(--head-h,0px)] items-start justify-between gap-2 border-b px-3 py-1 text-xs">
         <div className="min-w-0 flex-1 break-words">

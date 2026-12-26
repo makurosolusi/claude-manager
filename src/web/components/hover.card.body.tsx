@@ -204,7 +204,7 @@ function SourcesHover(props: HoverCardProps & { sources: Source[] }) {
 
 /** The message `target` stands in already shows this file's preview. */
 const previewShown = (target: HTMLElement, real: string): boolean =>
-  [...(target.closest('[data-select-source="chat"] > li')?.querySelectorAll("figcaption [title]") ?? [])].some((el) => el.getAttribute("title") === real);
+  [...(target.closest('[data-select-source="chat"] > li')?.querySelectorAll("figure[data-preview]") ?? [])].some((el) => el.getAttribute("data-preview") === real);
 
 function PathHover(props: HoverCardProps & { path: string }) {
   const { path, target, data } = props;
@@ -220,7 +220,7 @@ function PathHover(props: HoverCardProps & { path: string }) {
   return (
     <Shell {...props} reserve={288} width={WIDE}>
       {!data.hidePaths && <p className="truncate px-3 pt-2 text-xs text-muted-foreground">{info.real.replace(/[\\/][^\\/]*$/, "")}</p>}
-      <div className="p-1"><PathPreview info={info} plainName load /></div>
+      <div className="p-1"><PathPreview info={info} menu={false} load /></div>
     </Shell>
   );
 }
