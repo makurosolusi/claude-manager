@@ -28,7 +28,7 @@ const SAY = words(
     lead: "Needs you, then finished while you were away", list: "Attention", finished: "Finished", clear: "Nothing needs you right now.", notKnown: "What waits for you is not known right now.", seeAll: (count: number) => `See all ${count} that need you`,
     filterSort: "Filter and sort projects", order: "Order of projects and chats", status: "Status", group: "Group", allGroups: "All groups", ungrouped: "Ungrouped",
     hideIdle: "Hide idle projects", showAll: "Show all", idleOver: (d: number) => `Idle over ${d} days`, removed: "Removed projects", restoreOne: (folder: string) => `Restore ${folder}`, restore: "Restore", clear_: "Clear filters",
-    filtersOn: (n: number) => `${plural(n, "filter")} on`, more: "More", moreWith: (on: string) => `More: ${on}`, collapse: "Collapse projects", projects: "Projects", filter: "Filter and sort",
+    filtersOn: (n: number) => `${plural(n, "filter")} on`, more: "More", moreWith: (on: string) => `More: ${on}`, collapse: "Collapse projects", filter: "Filter and sort",
     openFolder: "Open folder…", newProject: "New project…", newGroup: "New group", board: "Workspace board", clean: "Remove finished worktrees…", running: "running", tools: "Project tools",
   },
   {
@@ -37,7 +37,7 @@ const SAY = words(
     lead: "Menunggu Anda, lalu yang selesai selagi Anda pergi", list: "List tunggu", finished: "Selesai", clear: "Belum ada yang menunggu Anda.", notKnown: "Yang menunggu Anda belum bisa diperiksa sekarang.", seeAll: (count) => `Lihat semua ${fmtInt(count)} yang menunggu Anda`,
     filterSort: "Saring dan urutkan proyek", order: "Urutan proyek dan chat", status: "Status", group: "Grup", allGroups: "Semua grup", ungrouped: "Tanpa grup",
     hideIdle: "Sembunyikan proyek diam", showAll: "Tampilkan semua", idleOver: (d) => `Diam lebih dari ${d} hari`, removed: "Proyek yang dikeluarkan", restoreOne: (folder) => `Pulihkan ${folder}`, restore: "Pulihkan", clear_: "Bersihkan filter",
-    filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", projects: "Proyek", filter: "Saring dan urutkan",
+    filtersOn: (n) => `${fmtInt(n)} filter aktif`, more: "Lainnya", moreWith: (on) => `Lainnya: ${on}`, collapse: "Ciutkan proyek", filter: "Saring dan urutkan",
     openFolder: "Buka folder…", newProject: "Proyek baru…", newGroup: "Grup baru", board: "Workspace board", clean: "Hapus worktree yang sudah selesai…", running: "berjalan", tools: "Tool proyek",
   },
 );
@@ -171,7 +171,6 @@ export function ProjectsHeader(p: HeaderProps) {
           <button type="button" onClick={p.onCollapse} aria-label={t.collapse} aria-keyshortcuts="Meta+Shift+\" className={ICON_BTN}><ChevronsLeft aria-hidden className="size-4" /></button>
         </Tooltip>
       )}
-      <h2 className="sr-only">{t.projects}</h2>
       {/* On a phone these are entries of More only: there is no room for five touch targets. */}
       <div role="toolbar" aria-label={t.tools} className="flex items-center max-sm:hidden">
         <Tool id={FILTER_BUTTON_ID} icon={ListFilter} name={[t.filter, on].filter(Boolean).join(": ")} pressed={n > 0} popup onClick={openFilter} />

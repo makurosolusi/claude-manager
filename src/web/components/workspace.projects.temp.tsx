@@ -3,6 +3,7 @@ import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
 import { isLoud, type ProjectNode } from "@/lib/workspace.sidebar.model.ts";
 import { FoldArrow, ProjectRow, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { GROUP_BOX, LIST } from "@/components/workspace.projects.box.ts";
 
 // The "Temporary & removed" group at the bottom of the tree: projects in temp folders or whose folder is gone, folded by default.
 
@@ -12,19 +13,19 @@ const SAY = words(
   { title: "Sementara & dikeluarkan", item: (title, n, loud) => `${title}, ${fmtInt(n)} proyek${loud ? ", ada aktivitas di sana" : ""}` },
 );
 
-interface Props { items: readonly ProjectNode[]; open: boolean; onToggle: () => void; selected: string | undefined; now: number; h: RowHandlers }
+interface Props { items: readonly ProjectNode[]; /** A box of its own, as the other groups have. */ boxed: boolean; open: boolean; onToggle: () => void; selected: string | undefined; now: number; h: RowHandlers }
 
-export function TempGroup({ items, open, onToggle, selected, now, h }: Props) {
+export function TempGroup({ items, boxed, open, onToggle, selected, now, h }: Props) {
   return (
     <li role="treeitem" aria-level={1} aria-expanded={open} aria-label={SAY().item(SAY().title, items.length, items.some(isLoud))} data-tree-id={TEMP_TREE_ID}
       tabIndex={h.focusId === TEMP_TREE_ID ? 0 : -1} onFocus={(e) => { if (e.target === e.currentTarget) h.onFocusItem(TEMP_TREE_ID); }}
       onKeyDown={(e) => { if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onToggle(); } }}
-      className={cn(TREE_ITEM, "rounded-lg")}>
+      className={cn(TREE_ITEM, boxed && GROUP_BOX)}>
       <div onClick={onToggle} className={cn(TREE_ROW, "text-muted-foreground")}>
         <FoldArrow open={open} />
         <span className="min-w-0 truncate">{SAY().title}{" "}<span className="tabular-nums">({items.length})</span></span>
       </div>
-      {open && <ul role="group" className="flex flex-col gap-px pl-2">{items.map((p) => <ProjectRow key={p.root.id} node={p} level={2} selected={selected} now={now} h={h} />)}</ul>}
+      {open && <ul role="group" className={cn(LIST, "border-t")}>{items.map((p) => <ProjectRow key={p.root.id} node={p} level={2} selected={selected} now={now} h={h} />)}</ul>}
     </li>
   );
 }

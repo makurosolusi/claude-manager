@@ -4,7 +4,8 @@ import { WorkspaceBoard } from "@/components/workspace.board.tsx";
 import { useDragAutoScroll } from "@/lib/drag.autoscroll.ts";
 import { GroupHeader, groupKey, type GroupDrag } from "@/components/workspace.projects.group.tsx";
 import { TEMP_TREE_ID, TempGroup } from "@/components/workspace.projects.temp.tsx";
-import { CHATS_ID, FOLD_ROW, FoldArrow, Item, ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { FOLD_ROW,FoldArrow, Item, ProjectRow, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { LIST } from "@/components/workspace.projects.box.ts";
 import { cn } from "@/lib/cn.ts";
 import { fmtInt, plural } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -25,6 +26,9 @@ const SAY = words(
 export const DRAG_TYPE = "application/x-cm-sidebar";
 export const groupTreeId = (key: string) => `group:${key}`;
 const OTHERS = "others:";
+/** Whether this key opens (true) or folds (false) a project's chats; undefined: the key moves, as on any row. `chats`: the row's `data-chats`. */
+export const chatsKey = (key: string, chats: string | undefined): boolean | undefined =>
+  chats === "folded" && key === "ArrowRight" ? true : chats === "open" && key === "ArrowLeft" ? false : undefined;
 
 interface Props {
   model: SidebarModel; selected: string | undefined; now: number; editable: boolean;
@@ -104,9 +108,11 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
       onOthers?.(id.slice(OTHERS.length), e.key === "ArrowRight");
       return;
     }
-    if (id.startsWith(CHATS_ID) && (e.key === "ArrowRight" || e.key === "ArrowLeft") && (e.key === "ArrowRight") !== (el.getAttribute("aria-expanded") === "true")) {
+    // A project (or worktree) with chats: → opens them and ← folds them, before either moves on.
+    const want = chatsKey(e.key, el.dataset.chats);
+    if (want !== undefined) {
       e.preventDefault();
-      handlers.onChats?.(id.slice(CHATS_ID.length), e.key === "ArrowRight");
+      handlers.onChats?.(id, want);
       return;
     }
     const isGroup = id.startsWith("group:");
@@ -148,8 +154,9 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
       <>
         {shown.map(row(level))}
         {others.length > 0 && (
+          // A quiet divider row of its group: its projects stand at the same indent as the others.
           <Item id={`${OTHERS}${key}`} level={level} label={SAY().othersItem(others.length)} expanded={open} h={h} onActivate={() => onOthers?.(key, !open)}
-            extra={{ title: SAY().quiet }} className={cn(FOLD_ROW)} group={open ? <ul role="group" className="flex flex-col gap-px pl-2">{others.map(row(level + 1))}</ul> : undefined}>
+            extra={{ title: SAY().quiet }} className={FOLD_ROW} group={open ? <ul role="group" className={cn(LIST, "border-t")}>{others.map(row(level + 1))}</ul> : undefined}>
             <FoldArrow open={open} />{SAY().others(others.length)}
           </Item>
         )}
@@ -157,7 +164,7 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
     );
   };
   return (
-    <ul ref={tree} data-projects-tree="" role="tree" aria-label={SAY().projects} onKeyDown={onKey} className="flex flex-col gap-px" onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
+    <ul ref={tree} data-projects-tree="" role="tree" aria-label={SAY().projects} onKeyDown={onKey} className={single ? LIST : "flex flex-col gap-3 pb-1"} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
       {model.groups.map((g) => {
         const key = groupKey(g);
         return (
@@ -168,7 +175,7 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
           </GroupHeader>
         );
       })}
-      {model.temp.length > 0 && <TempGroup items={model.temp} open={temp.open} onToggle={temp.onToggle} selected={selected} now={now} h={h} />}
+      {model.temp.length > 0 && <TempGroup items={model.temp} boxed={!single} open={temp.open} onToggle={temp.onToggle} selected={selected} now={now} h={h} />}
       {editable && tags && drag?.kind === "project" && (
         <WorkspaceBoard tags={tags} projects={model.flat} now={now} editable={editable} dragId={drag.id} onClose={end}
           onTag={(project, group) => { dropOnTag(apply, project, group); end(); }} onPin={(project) => { dropOnPinned(apply, project); end(); }} />

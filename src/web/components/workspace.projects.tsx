@@ -248,6 +248,8 @@ export function ProjectsPane({ roots, root, chatId, managers, titleOf, terminal,
           onOpenItem={(a) => open(a.root, a.chat)} onCollapse={wide ? () => collapse(true) : undefined} onNewGroup={() => newGroup()} onBoard={() => setBoard(true)} removed={doc.removed} onRestore={(id) => apply(restoreProjects([id]))} onFolder={onFolder} onNavigate={onNavigate}
           onClean={editable ? worktrees.askClean : undefined} cleaning={worktrees.cleaning} />
         <CentralRow managers={live} chatId={chatId} onNavigate={onNavigate} />
+        {/* Central stands above the projects: this heading starts what is theirs, the search and the list. */}
+        <h2 className="px-3.5 pt-2 text-xs font-semibold text-muted-foreground">{SAY().region}</h2>
         <ProjectsFind value={q} onChange={setQ} />
         <div data-projects-scroll="" className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-2" onKeyDownCapture={(e) => { if (e.key === "F10" || e.key === "ContextMenu") remember(); }} onContextMenuCapture={remember} onClickCapture={remember} {...hold}>
           {(model.groups.length > 0 || model.temp.length > 0) && (

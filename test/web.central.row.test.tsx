@@ -2,7 +2,6 @@ import { afterEach, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { CENTRAL_SUBTITLE, CENTRAL_TITLE, CentralRow, centralRowView } from "../src/web/components/workspace.central.row.tsx";
 import { CENTRAL_API, centralHref, centralOf, ensureCentral } from "../src/web/lib/central.ts";
-import { SELECTED } from "../src/web/lib/selected.style.ts";
 import type { ManagerRecord } from "../src/host/host.types.ts";
 
 const rec = (id: string, over: Partial<ManagerRecord> = {}) => ({ id, cwd: `/p/${id}`, projectKey: id, status: "idle", ...over }) as ManagerRecord;
@@ -26,11 +25,20 @@ test("the row is a labelled button with the title, subtitle and tint when select
   expect(html).toContain(`>${CENTRAL_TITLE}<`);
   expect(html).toContain(CENTRAL_SUBTITLE);
   expect(html).toContain('aria-current="page"');
-  expect(html).toContain(SELECTED);
+  expect(html).toContain("bg-tone-info-bg");
+  expect(html).toContain("bg-brand");
   const idle = renderToStaticMarkup(<CentralRow managers={[rec("m1")]} chatId="m1" onNavigate={() => {}} />);
-  expect(idle).toContain('aria-label="Open Central (starts it)"');
+  expect(idle).toContain(`aria-label="Open Central (starts it): ${CENTRAL_SUBTITLE}"`);
   expect(idle).not.toContain("aria-current");
-  expect(idle).not.toContain(SELECTED);
+  expect(idle).not.toContain("bg-brand");
+});
+
+test("the line says what waits there, else that it works, else what Central is for", () => {
+  expect(centralRowView(LIST, undefined).line).toBe(CENTRAL_SUBTITLE);
+  expect(centralRowView(LIST, undefined, 1).line).toBe("1 thing waits for you");
+  expect(centralRowView(LIST, undefined, 2).line).toBe("2 things wait for you");
+  const busy = { ...CENTRAL, board: { state: { state: "working", reason: "turn", since: null, workers: 0, asks: 0 } } } as unknown as ManagerRecord;
+  expect(centralRowView([busy], undefined).line).toBe("Working");
 });
 
 test("Central's link is its own page, with the chat when known", () => {

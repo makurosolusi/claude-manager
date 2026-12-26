@@ -47,6 +47,7 @@ class TinyElement extends TinyNode {
   hasAttribute(k: string): boolean { return this.attributes.has(k); }
   querySelector(): null { return null; }
   querySelectorAll(): [] { return []; }
+  closest(): null { return null; }
   scrollTo(): void {}
   getBoundingClientRect() { return { top: 0, left: 0, right: 0, bottom: 0, width: 0, height: 0 }; }
 }
@@ -84,7 +85,7 @@ export const tinyBox = () => new TinyElement("div", HTML) as unknown as HTMLElem
 export function press(box: HTMLElement, text: string): void {
   const find = (n: TinyNode): (() => void) | null => {
     const props = Object.entries(n).find(([k]) => k.startsWith("__reactProps$"))?.[1] as { onClick?: (e: object) => void } | undefined;
-    if (props?.onClick && (n.textContent === text || (n instanceof TinyElement && n.getAttribute("aria-label") === text))) return () => props.onClick!({ currentTarget: { closest: () => null } });
+    if (props?.onClick && (n.textContent === text || (n instanceof TinyElement && n.getAttribute("aria-label") === text))) return () => props.onClick!({ stopPropagation() {}, currentTarget: { closest: () => null } });
     for (const c of n.childNodes) { const hit = find(c); if (hit) return hit; }
     return null;
   };

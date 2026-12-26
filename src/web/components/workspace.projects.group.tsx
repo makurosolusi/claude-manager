@@ -6,6 +6,7 @@ import type { GroupNode } from "@/lib/workspace.sidebar.model.ts";
 import { BG_CLASS, bgStyle } from "@/components/workspace.projects.tagdrop.tsx";
 import { markOfAll, spoken, StateMark, UnreadDot } from "@/components/workspace.projects.mark.tsx";
 import { DragHandle, DropLine, SWATCH, TREE_ITEM, TREE_ROW, type RowHandlers } from "@/components/workspace.projects.row.tsx";
+import { GROUP_BOX, LIST } from "@/components/workspace.projects.box.ts";
 import { ROW_MORE, ROW_ROOM } from "@/components/workspace.recents.parts.tsx";
 import { fmtInt } from "@/lib/format.ts";
 import { words } from "../../lang/lang.ts";
@@ -77,28 +78,31 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
         else if (e.key === "F2" && g.group && editable) { e.preventDefault(); onStartRename(); }
         else if (g.group && editable && (e.key === "ContextMenu" || (e.key === "F10" && e.shiftKey))) { e.preventDefault(); const r = e.currentTarget.getBoundingClientRect(); onMenu({ x: r.left + 24, y: r.top + 32 }); }
       }}
-      className={cn(TREE_ITEM, "rounded-lg", st.into && "bg-primary/10 ring-2 ring-primary/50")}>
-      <div draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
-        onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
-        onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
-        onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
-        style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "mt-1 font-semibold", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
-        <DropLine edge={st.edge} />
-        {drag?.draggable && g.group && !renaming && <DragHandle />}
-        <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
-        {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}
-        {renaming && g.group ? <GroupNameField name={name} label={t.name} onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
-        <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
-        <span className="flex-1" />
-        {mark && <StateMark mark={mark} alone />}
-        {g.markers.unread && <UnreadDot />}
-        {menu && !renaming && (
-          <button type="button" tabIndex={-1} aria-label={t.more(name)} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>
-        )}
+      className={cn(TREE_ITEM, GROUP_BOX, st.into && "border-primary/50 bg-primary/10 ring-2 ring-primary/50")}>
+      {/* The box's top strip stays in sight while its projects scroll; opaque, so they pass under it. */}
+      <div className="sticky top-0 z-[5] rounded-[7px] bg-card">
+        <div draggable={!!drag?.draggable && !!g.group && !renaming} onDragStart={drag && ((e) => drag.onDragStart(e, key))} onDragOver={drag && ((e) => drag.onDragOver(e, key))}
+          onDrop={drag && ((e) => drag.onDrop(e, key))} onDragEnd={drag?.onDragEnd}
+          onClick={onToggle} onDoubleClick={g.group && editable ? (e) => { e.preventDefault(); onStartRename(); } : undefined}
+          onContextMenu={g.group && editable ? (e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }); } : undefined}
+          style={bgStyle(g.group?.bg)} className={cn(TREE_ROW, "rounded-[7px] font-semibold", open && "rounded-b-none", menu && !renaming && ROW_ROOM, g.group?.bg && BG_CLASS)}>
+          {drag?.draggable && g.group && !renaming && <DragHandle />}
+          <ChevronRight aria-hidden className={cn("size-3.5 flex-none text-muted-foreground motion-safe:transition-transform", open && "rotate-90")} />
+          {g.group ? <span aria-hidden className={cn("size-2.5 flex-none rounded-full ring-2 ring-background", SWATCH[g.group.color])} /> : <span aria-hidden className="size-2.5 flex-none rounded-full border border-dashed border-muted-foreground" />}
+          {renaming && g.group ? <GroupNameField name={name} label={t.name} onDone={onRename} /> : <span className={cn("min-w-0 truncate", !g.group && "text-muted-foreground")}>{name}</span>}
+          <span className="flex-none text-[11px] font-normal text-muted-foreground tabular-nums">{g.count}</span>
+          <span className="flex-1" />
+          {mark && <StateMark mark={mark} alone />}
+          {g.markers.unread && <UnreadDot />}
+          {menu && !renaming && (
+            <button type="button" tabIndex={-1} aria-label={t.more(name)} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>
+          )}
+        </div>
       </div>
-      {open && g.count > 0 && <ul role="group" className="flex flex-col gap-px pl-2">{children}</ul>}
+      <DropLine edge={st.edge} />
+      {open && g.count > 0 && <ul role="group" className={cn(LIST, "border-t")}>{children}</ul>}
       {/* An empty group has no children to list: the hint describes the group item instead of posing as one. */}
-      {open && g.count === 0 && <p id={hint} className="px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? t.dragHere : t.none}</p>}
+      {open && g.count === 0 && <p id={hint} className="border-t border-foreground/10 px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? t.dragHere : t.none}</p>}
     </li>
   );
 }
