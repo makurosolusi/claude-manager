@@ -114,10 +114,10 @@ describe("whatsnew page", () => {
     expect(body({ q: "zzz" })).toContain("No changes match");
   });
 
-  test("Mark all as seen is offered while something is unread, and disabled when all is seen", () => {
+  test("Mark all as seen is offered only while something is still unread, and not while the page marks itself", () => {
     expect(body()).toMatch(/<button[^>]*>Mark all as seen<\/button>/);
-    expect(body()).not.toMatch(/<button[^>]*disabled=""[^>]*>Mark all as seen/);
-    expect(body({ view: view({ unread: 0 }) })).toMatch(/<button[^>]*disabled=""[^>]*>Mark all as seen/);
+    expect(body({ view: view({ unread: 0 }) })).not.toContain("Mark all as seen");
+    expect(body({ opening: true })).not.toContain("Mark all as seen");
   });
 
   test("Show older appears while releases remain on the server", () => {

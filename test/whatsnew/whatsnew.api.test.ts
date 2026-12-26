@@ -3,7 +3,7 @@ import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { markActor } from "../../src/server/access.guard.ts";
 import { MEDIA_PREFIX, SEEN_PATH, WHATSNEW_PATH, whatsnewModule } from "../../src/server/whatsnew.api.ts";
 import { appDir } from "../../src/app.paths.ts";
-import { defaultSeen, loadSeen, markAllSeen, MAX_SEEN_IDS, saveSeen, seenPath } from "../../src/whatsnew/whatsnew.seen.store.ts";
+import { defaultSeen, loadSeen, markAllSeen, markToast, MAX_SEEN_IDS,saveSeen, seenPath } from "../../src/whatsnew/whatsnew.seen.store.ts";
 import { loadNotes } from "../../src/whatsnew/whatsnew.source.ts";
 import type { ReleaseNotes, WhatsnewView } from "../../src/whatsnew/whatsnew.types.ts";
 import { MIN_PAGE, releasesSince, unreadCount, whatsnewView } from "../../src/whatsnew/whatsnew.view.ts";
@@ -39,6 +39,7 @@ describe("seen store and view", () => {
     const seen = markAllSeen(NOTES);
     expect(seen.version).toBe("3.2.0");
     expect(seen.toastFor).toBe("k");
+    expect(markToast(NOTES, "k2").marked).toBe(true); // still not a first visit after the toast rewrites the file
     expect(seen.unreleasedIds).toHaveLength(MAX_SEEN_IDS);
     expect(seen.unreleasedIds.slice(-2)).toEqual(["u1", "u2"]);
     expect(unreadCount(NOTES.releases, loadSeen(NOTES))).toBe(0);

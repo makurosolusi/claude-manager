@@ -8,7 +8,7 @@ import { words } from "../../lang/lang.ts";
 const FOCUS = "focus-ring-inset";
 const SAY = words({ news: "What's new", unread: (n: number) => `${n} unread` }, { news: "What's new", unread: (n) => `${n} belum dibaca` });
 
-/** The unread dot; it clears only with Mark all as seen. */
+/** The unread dot; it goes once the page was opened. */
 export const UnreadDot = ({ className }: { className?: string }) => <span aria-hidden data-unread-dot className={cn("size-2 shrink-0 rounded-full bg-tone-info", className)} />;
 
 /** The link itself, without data hooks (tests render it). `rail` shows the icon only, `tall` gives 44px rows. */

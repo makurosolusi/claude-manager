@@ -23,8 +23,9 @@ export interface Release { version: string | null; date: string | null; items: N
 /** The notes of one build: its version, when it was built (ISO), and releases newest first (Unreleased first when present). */
 export interface ReleaseNotes { version: string; builtAt: string; releases: Release[] }
 
-/** What the owner has seen: up to `version`, plus Unreleased item ids; `toastFor` is the build key the update toast was shown for. */
-export interface WhatsnewSeen { version: string | null; unreleasedIds: string[]; toastFor: string | null }
+/** What the owner has seen: up to `version`, plus Unreleased item ids; `toastFor` is the build key the update toast was shown for.
+ * `marked` is set once the notes were marked as seen; without it this is his first visit. */
+export interface WhatsnewSeen { version: string | null; unreleasedIds: string[]; toastFor: string | null; marked?: true }
 
 /** GET /api/whatsnew: one page of `releases`; `total` counts all releases, `unread` all unread items (not just this page). */
 export interface WhatsnewView extends ReleaseNotes { seen: WhatsnewSeen; unread: number; total: number }
