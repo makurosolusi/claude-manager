@@ -12,7 +12,13 @@ export const NEWEST_ROWS = 3;
 export interface ProjectPlace { root: string; name: string } // root is masked by send()
 /** The task parked on him that a request waits on, for "It's done" and "Not yet" on its row. */
 export interface ParkedStep { id: number; status: TaskStatus }
+/** How many pictures a row carries; `total` says how many there are. Refs only, never bytes. */
+export const ROW_PICTURES = 6;
+/** A picture of his on a request: its ref, the message it is on and its place in it. */
+export type RequestPicture = AttachmentRef & { uuid: string; idx: number };
 export interface RequestRow {
+  /** His pictures on the request, oldest first, deleted and unreadable ones left out; absent without one and from an older host. */
+  pictures?: { items: RequestPicture[]; total: number };
   /** Absent when it needs him for another reason, and from a host older than the page. */
   step?: ParkedStep
   key: string; // "T:12", or "M:34" when unfiled

@@ -7,7 +7,7 @@ import { OWNER_ASSIGNEE } from "../host/drive.rules.ts";
 import type { HostHandlers } from "../host/host.socket.ts";
 import { stripPointing } from "../tasks/pointing.line.ts";
 import { matchesSearch, searchWords } from "../tasks/search.match.ts";
-import { NEWEST_ROWS, type ParkedStep, type RequestDay, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
+import { NEWEST_ROWS, ROW_PICTURES, type ParkedStep, type RequestDay, type RequestDetail, type RequestRow, type RequestsPage, type TalkRow } from "../tasks/requests.types.ts";
 import { decisionsOf, holdOf, standingDecision } from "../tasks/tasks.decide.ts";
 import { getTask, listHistory, movedTimes } from "../tasks/tasks.store.ts";
 import { isOpen, type Task, type TaskHistory } from "../tasks/tasks.types.ts";
@@ -190,6 +190,24 @@ export function rowsOf(db: Database, chatOf: ChatOf, now: number) {
   };
 }
 
+/** `rows` with the pictures of his messages on each, read once for all of them. */
+function withPictures(db: Database, rows: readonly RequestRow[]): void {
+  const filed = new Map(rows.flatMap((r) => (r.id === null ? [] : [[r.id, r] as const])));
+  const unfiled = new Map(rows.flatMap((r) => (r.id === null ? [[Number(r.key.slice(2)), r] as const] : [])));
+  const said = db.query<{ id: number; task: number | null; uuid: string }, [string, string]>(
+    `SELECT id, task_id AS task, msg_uuid AS uuid FROM task_inbox
+     WHERE (task_id IN (SELECT value FROM json_each(?1)) AND state IN ('filed','merged')) OR id IN (SELECT value FROM json_each(?2)) ORDER BY at, id`,
+  ).all(JSON.stringify([...filed.keys()]), JSON.stringify([...unfiled.keys()]));
+  const stored = storedImages(said.map((m) => m.uuid));
+  for (const m of said) {
+    const row = unfiled.get(m.id) ?? filed.get(m.task!);
+    const found = (stored.get(m.uuid) ?? []).flatMap((ref) => (ref.key && !ref.deleted && !ref.missing ? [{ ...ref, uuid: m.uuid, idx: ref.idx! }] : []));
+    if (!row || !found.length) continue;
+    const had = row.pictures ?? { items: [], total: 0 };
+    row.pictures = { items: [...had.items, ...found].slice(0, ROW_PICTURES), total: had.total + found.length };
+  }
+}
+
 /** The board's handlers of both reads; 404 while the task system is off. */
 export function requestHandlers(db: Database | null, chatOf: ChatOf, now: () => number, hidden: () => readonly string[] = () => loadConfigSync().hiddenProjects ?? []): HostHandlers {
   const open = (): Database => {
@@ -242,7 +260,10 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
     }
   }
   const next = taken < all.length ? String(all[taken - 1]!.at) : null;
-  if (a.before !== undefined) return { days, next, ...matched };
+  if (a.before !== undefined) {
+    withPictures(db, days.flatMap((d) => d.rows));
+    return { days, next, ...matched };
+  }
   const found = find.length ? new Set(all.filter((e) => e.kind === "task").map((e) => e.id)) : null;
   const statuses = db.query<{ id: number; status: Task["status"] }, [string]>(`SELECT id, status FROM tasks WHERE ${IN_PROJECTS} AND ${OWNER_REQUEST}`).all(projects)
     .filter((t) => found?.has(t.id) ?? true);
@@ -250,6 +271,7 @@ export function requestsPage(db: Database, chatOf: ChatOf, a: { project?: unknow
   // What he wrote about last stands first in the list, closed since and asked long ago too.
   const newest = new Set(all.filter((e) => e.kind !== "question").sort((a, b) => saidIn(b) - saidIn(a)).slice(0, NEWEST_ROWS));
   const openEarlier = all.slice(taken).filter((e) => e.kind === "open" || (e.kind === "task" && (openIds.has(e.id) || newest.has(e)))).map(row);
+  withPictures(db, [...days.flatMap((d) => d.rows), ...openEarlier]);
   const closed = { done: statuses.filter((t) => t.status === "done").length, cancelled: statuses.filter((t) => t.status === "cancelled").length };
   return { days, next, closed, ...matched, ...(openEarlier.length ? { openEarlier } : {}) };
 }

@@ -6,6 +6,7 @@ import { TAP } from "@/components/card.actions.tsx";
 import { CENTRAL_NEEDS_ID } from "@/components/central.today.tsx";
 import { needSpot } from "@/components/needs.row.tsx";
 import { RequestActions, type NobodyAct, type Notice } from "@/components/requests.actions.tsx";
+import { RequestThumb } from "@/components/requests.picture.tsx";
 import { dockCardDomId } from "@/components/workspace.dock.cards.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
@@ -125,10 +126,12 @@ export function Row({ row, keys, ctx }: { row: RequestRow; keys: readonly string
           ? { at: said, text: addedText(row.askedAt, said, ctx.now), full: `${t.addedAt(fullDate(said))} · ${t.askedAt(fullDate(row.askedAt))}`, wraps: true }
           : { at: row.askedAt, text: askedText(row.askedAt, ctx.now), full: fullDate(row.askedAt) }}
         onOpen={filed ? () => ctx.open({ key: row.key, keys }) : undefined}
+        media={row.pictures && <RequestThumb pictures={row.pictures} name={name} />}
+        oneLine
         // A row with nothing to press keeps the same room, so the time columns line up.
         actions={above
           ? <button type="button" onClick={() => showAbove(above)} className={cn(TAP, "cursor-pointer rounded-sm text-left text-xs text-primary hover:underline", FOCUS)}>{t.seeAbove}</button>
-          : ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} /> : <span />)}
+          : ctx.tell && (filed ? <RequestActions name={name} project={ctx.project} row={row} now={ctx.now} tell={ctx.tell} onAsk={onAsk} onReopen={() => ctx.open({ key: row.key, keys, ask: true })} start={start} fold /> : <span />)}
         lone={!above && filed && !!ctx.tell && !onAsk && !start && !row.step && (main === null || main === "answer")}
         stale={ctx.stale}
       />

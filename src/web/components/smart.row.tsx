@@ -30,6 +30,10 @@ interface SmartRowProps {
   lone?: boolean;
   /** The row is from before a reload: its actions stay in place, disabled. */
   stale?: boolean;
+  /** A small picture in the free space under the badge, beside the row's button (never inside it), so no text moves for it. */
+  media?: ReactNode;
+  /** The actions never wrap, and in the wide layout they start at one place with the last ones at the right edge. */
+  oneLine?: boolean;
 }
 
 const Stamp = ({ at, full, children }: { at: number; full: string; children: ReactNode }) => (
@@ -42,11 +46,14 @@ export const ROW_RULE = "relative not-first:before:absolute not-first:before:top
 /** A first action without a border (Ask, "⋯") is pulled out by its padding, so what is seen starts under the name. */
 const AT_TEXT = "[&>div>span:first-child]:-ml-1.5 @[54rem]:[&>div>span:first-child]:ml-0";
 
+/** Only the buttons' line (not a form opened in its place); its icons go to the right edge. */
+const ONE_LINE = "[&>div]:flex-nowrap @[54rem]:w-60 @[54rem]:[&>div]:w-full @[54rem]:[&>div>span:last-child]:ml-auto @[60rem]:w-80";
+
 /**
  * Wide only from 54rem, where the name keeps about 20rem: ages in fixed columns at the right so they line up, the sentence under all of
  * them, and no progress column in a row without progress. Stacked below that.
  */
-export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, href, actions, lone, stale }: SmartRowProps) {
+export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, href, actions, lone, stale, media, oneLine }: SmartRowProps) {
   // Keeps the lower lines clear of the corner button.
   const clear = lone && "max-sm:pr-11";
   const body = (
@@ -87,15 +94,18 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
     </>
   );
   const box = "grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-2 gap-y-0.5 rounded-md px-1 py-1.5 text-left @[54rem]:grid-cols-[auto_minmax(0,1fr)_fit-content(6rem)_10rem_4.5rem]";
+  // Tall enough for the picture under the badge.
+  const sized = cn(box, !!media && "min-h-20");
+  const main = onOpen
+    ? <button type="button" aria-haspopup="dialog" onClick={onOpen} className={cn(sized, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
+    : href
+    ? <a href={href} className={cn(sized, "hover:bg-surface-hover", FOCUS)}>{body}</a>
+    : <div className={sized}>{body}</div>;
   return (
     <div className={cn("flex min-w-0 flex-col @[54rem]:flex-row @[54rem]:items-center @[54rem]:gap-x-2", lone && "max-sm:relative")}>
-      {onOpen
-        ? <button type="button" aria-haspopup="dialog" onClick={onOpen} className={cn(box, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
-        : href
-        ? <a href={href} className={cn(box, "hover:bg-surface-hover", FOCUS)}>{body}</a>
-        : <div className={box}>{body}</div>}
+      {media ? <div className="relative flex min-w-0 flex-1">{main}<span className="absolute top-10 left-0">{media}</span></div> : main}
       {/* A form opened from the menu needs the full line again. */}
-      {actions && <fieldset disabled={stale} className={cn("flex min-w-0 pr-2 pb-1 pl-10 has-[form]:pl-2 @[54rem]:w-44 @[54rem]:shrink-0 @[54rem]:justify-end @[54rem]:pb-0 @[54rem]:pl-2 @[60rem]:w-60", AT_TEXT, lone && "max-sm:not-has-[form]:absolute max-sm:not-has-[form]:right-0 max-sm:not-has-[form]:bottom-0 max-sm:not-has-[form]:pb-0 max-sm:not-has-[form]:pl-0 max-sm:[&>div]:py-0")}>{actions}</fieldset>}
+      {actions && <fieldset disabled={stale} className={cn("flex min-w-0 pr-2 pb-1 pl-10 has-[form]:pl-2 @[54rem]:w-44 @[54rem]:shrink-0 @[54rem]:justify-end @[54rem]:pb-0 @[54rem]:pl-2 @[60rem]:w-60", AT_TEXT, oneLine && ONE_LINE, lone && "max-sm:not-has-[form]:absolute max-sm:not-has-[form]:right-0 max-sm:not-has-[form]:bottom-0 max-sm:not-has-[form]:pb-0 max-sm:not-has-[form]:pl-0 max-sm:[&>div]:py-0")}>{actions}</fieldset>}
     </div>
   );
 }
