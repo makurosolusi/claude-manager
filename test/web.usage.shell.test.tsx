@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { chartSummary } from "../src/web/components/cost.chart.tsx";
+import { chartSummary, CostLegend, limitFits } from "../src/web/components/cost.chart.tsx";
 import { leftoverLine } from "../src/web/components/overview.processes.tsx";
 import { presenceSummary } from "../src/web/components/presence.pill.tsx";
 import { teamFills, teamHref, TeamSpendPanel } from "../src/web/components/team.spend.tsx";
@@ -56,6 +56,17 @@ test("the cost chart names its total and busiest day for screen readers", () => 
   const series = [{ key: "opus", color: "x" }, { key: "sonnet", color: "y" }] as never;
   expect(chartSummary(series, [{ day: "2026-12-01", opus: 1, sonnet: 2 }, { day: "2026-12-02", opus: 5, sonnet: 0 }])).toBe("Cost per day: $8.00 over 2 days, highest on Dec 2 at $5.00.");
   expect(chartSummary(series, [{ day: "2026-12-01", opus: 0, sonnet: 0 }])).toBe("Cost per day: $0.00 over 1 day.");
+});
+
+test("the legend names a limit line only when it is drawn, else says it is above the chart", () => {
+  const series = [{ key: "opus" as const, label: "Opus", color: "red" }];
+  const points = [{ day: "2026-12-01", opus: 4 }, { day: "2026-12-02", opus: 10 }];
+  expect(limitFits(series, points, 20)).toBe(true);
+  expect(limitFits(series, points, 20.01)).toBe(false);
+  const above = renderToStaticMarkup(createElement(CostLegend, { series, limitUsd: 50, limitAbove: true }));
+  expect(above).toContain("Daily limit $50.00 (above the chart)");
+  expect(above).not.toContain("border-dashed");
+  expect(renderToStaticMarkup(createElement(CostLegend, { series, limitUsd: 15, limitAbove: false }))).toContain("border-dashed");
 });
 
 test("presence pill: managers that are on, working first, with a sentence", () => {

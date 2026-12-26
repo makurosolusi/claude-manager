@@ -3,7 +3,8 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { ActivityDigest } from "../src/web/components/activity.digest.tsx";
-import { type FeedItem, foldDays, fromReminders, fromWork } from "../src/web/lib/activity.feed.ts";
+import { type FeedItem, foldDays, fromAnswers, fromReminders, fromWork } from "../src/web/lib/activity.feed.ts";
+import { approvalAnswer } from "../src/web/lib/answer.detail.ts";
 import { rowText } from "../src/web/lib/activity.sentence.ts";
 import { activityVerdict } from "../src/web/lib/activity.verdict.ts";
 
@@ -68,11 +69,36 @@ test("a name is said once, a setting by its label, you as you, and an empty chat
   expect(text(fromWork([{ ...empty, counts: { ...empty.counts, commands: 2 } }])).what).toBe("2 commands");
 });
 
+const answered = (by: string, status: "allowed" | "denied", tool: string, kind: "question" | "plan" | "tool") => {
+  const approval = { id: "a", managerId: "m1", requestId: "r", tool, kind, input: { command: "git push" }, createdAt: at(2), expiresAt: null, status, by, answeredAt: at(1) };
+  return text(fromAnswers([approvalAnswer(approval, {})], true)).what;
+};
+
+test("an answer nobody gave never reads as refused, and a manager's answer never as yours", () => {
+  for (const by of ["timeout", "away"]) {
+    expect(answered(by, "denied", "AskUserQuestion", "question")).toBe("wanted to ask you a question; nobody answered");
+    expect(answered(by, "denied", "ExitPlanMode", "plan")).toBe("wanted to go ahead with its plan; nobody answered");
+    expect(answered(by, "denied", "Bash", "tool")).toBe("asked to use Bash: git push; nobody answered");
+  }
+  expect(answered("manager:m2", "allowed", "AskUserQuestion", "question")).toBe("asked a question; a manager answered");
+  expect(answered("manager:m2", "denied", "AskUserQuestion", "question")).toBe("wanted to ask a question; a manager refused it");
+  expect(answered("manager:m2", "allowed", "ExitPlanMode", "plan")).toBe("asked to go ahead with its plan; a manager allowed it");
+  expect(answered("manager:m2", "allowed", "Bash", "tool")).toBe("asked to use Bash: git push; a manager allowed it");
+  expect(answered("manager:m2", "denied", "Bash", "tool")).toBe("asked to use Bash: git push; a manager refused it");
+  expect(answered("loopback", "allowed", "AskUserQuestion", "question")).toBe("asked you a question; you answered");
+  setCurrentLang("id");
+  expect(answered("manager:m2", "allowed", "ExitPlanMode", "plan")).toBe("meminta lanjut dengan rencananya; seorang manager mengizinkan");
+  expect(answered("timeout", "denied", "AskUserQuestion", "question")).toBe("ingin bertanya kepada Anda; tidak ada yang menjawab");
+});
+
 test("a known background failure reads as a plain sentence; an unknown one keeps its text", () => {
   const what = (t: string) => text(fromWork([{ ...problem, text: t }])).what;
   expect(what("secrets: *** show-keychain-info exited 50: security: gone")).toBe("Could not read the keychain");
   expect(what("unhandled rejection; the host keeps running: database is locked")).toBe("The database was busy; the app kept running");
-  expect(what("people chat: GET /")).toBe("Could not reach people chat");
+  expect(what("people chat: GET /")).toBe("People chat had an error");
+  setCurrentLang("id");
+  expect(what("people chat: POST /send")).toBe("Chat orang mengalami kesalahan");
+  setCurrentLang("en");
   expect(what("claude version unknown, keeping none but no outdated warning from it: claude --version timed out")).toBe("Could not read the Claude Code version");
   expect(what("jobs: database is locked")).toBe("Failed: jobs: database is locked");
 });

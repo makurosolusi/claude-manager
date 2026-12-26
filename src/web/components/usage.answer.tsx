@@ -6,15 +6,16 @@ import { Panel } from "@/components/panel.tsx";
 import { Button, buttonVariants } from "@/components/ui/button.tsx";
 import { VerdictLine } from "@/components/verdict.line.tsx";
 import { TONE_CLASSES, type ToneKey } from "@/lib/color.tokens.ts";
-import { overrideLabel, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
+import { BUDGET_ROUTE, overrideLabel, spentText, usedPct, type BudgetCtl } from "@/lib/budget.model.ts";
+import { hashHref } from "@/lib/hash.route.ts";
 import { todayVerdict, usageSay, type Suggestion } from "@/lib/usage.verdict.ts";
 import type { BudgetView } from "@/lib/smart.client.ts";
 import { cn } from "@/lib/cn.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { retry: "Retry", worth: "Worth doing", more: (name: string) => `More for ${name}`, bar: (text: string) => `Spent today: ${text}` },
-  { retry: "Coba lagi", worth: "Layak dikerjakan", more: (name) => `Lainnya untuk ${name}`, bar: (text) => `Terpakai hari ini: ${text}` },
+  { retry: "Retry", worth: "Worth doing", more: (name: string) => `More for ${name}`, bar: (text: string) => `Spent today: ${text}`, limits: "Change the limit" },
+  { retry: "Coba lagi", worth: "Layak dikerjakan", more: (name) => `Lainnya untuk ${name}`, bar: (text) => `Terpakai hari ini: ${text}`, limits: "Ubah batas" },
 );
 
 export interface UsageVerdictProps {
@@ -38,10 +39,14 @@ export function UsageVerdict({ view, error, onRetry, ctl, readOnly, cause = "", 
   }
   const v = todayVerdict(view.settings.enabled, view.state);
   const add = v.canAdd && !readOnly && ctl;
+  const budgetHref = hashHref(BUDGET_ROUTE, {});
+  // On the Budget page the limits are right below: a link to itself would do nothing.
+  const limits = v.toLimits && !readOnly && !globalThis.location?.hash?.startsWith(budgetHref);
   return (
     <>
       <VerdictLine level={v.level} title={v.title} line={[v.line, cause].filter(Boolean).join(" · ")}
-        action={add && <Button type="button" size="xs" variant="outline" className={TAP} disabled={ctl.busy} onClick={ctl.onOverride}>{overrideLabel()}</Button>} />
+        action={limits ? <a href={budgetHref} className={cn(buttonVariants({ size: "xs", variant: "outline" }), TAP)}>{SAY().limits}</a>
+          : add && <Button type="button" size="xs" variant="outline" className={TAP} disabled={ctl.busy} onClick={ctl.onOverride}>{overrideLabel()}</Button>} />
       {ctl?.error && <span role="alert" className="block text-tone-danger-fg">{ctl.error}</span>}
     </>
   );

@@ -24,7 +24,7 @@ export interface Release { version: string | null; date: string | null; items: N
 export interface ReleaseNotes { version: string; builtAt: string; releases: Release[] }
 
 /** What the owner has seen: up to `version`, plus Unreleased item ids; `toastFor` is the build key the update toast was shown for.
- * `marked` is set once the notes were marked as seen; without it this is his first visit. */
+ * `marked` is set once the notes were marked as seen (or the stored file predates it); without it this is his first visit. */
 export interface WhatsnewSeen { version: string | null; unreleasedIds: string[]; toastFor: string | null; marked?: true }
 
 /** GET /api/whatsnew: one page of `releases`; `total` counts all releases, `unread` all unread items (not just this page). */

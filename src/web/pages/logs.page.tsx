@@ -76,7 +76,7 @@ export function LogSources({ source, range }: { source: LogSource; range: Range 
 /** `#/logs`: the one place for records, with a switch for what happened, manager decisions and your answers. The only page that reads the notices count. */
 export function LogsPage(props: PageProps) {
   const source = logSource(props.params);
-  const since = useLastLooked();
+  const since = useLastLooked(source === "all");
   const [verdict, setVerdict] = useState<Verdict>();
   return (
     <div className="flex flex-col gap-4">

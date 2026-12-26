@@ -20,7 +20,8 @@ import { DataTable, type Column } from "@/components/data.table.tsx";
 import { CostCell } from "@/components/cost.cell.tsx";
 import { SessionCell } from "@/components/session.cell.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
-import { CostChart, CostLegend, pivotCostByDay } from "@/components/cost.chart.tsx";
+import { CostChart, CostLegend, limitFits, pivotCostByDay } from "@/components/cost.chart.tsx";
+import { localDate } from "../../config/config.smart.ts";
 import { ShareBar } from "@/components/share.bar.tsx";
 import { TierTable } from "@/components/tier.table.tsx";
 import { TeamSpendPanel } from "@/components/team.spend.tsx";
@@ -119,8 +120,8 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
   const deltas = d ? overviewDeltas(d.total, d.prev) : null;
   const delta = (r: DeltaResult | undefined, unit: KpiDelta["unit"]): KpiDelta | undefined => (r ? { ...r, unit, periodLabel: range } : undefined);
   const kpi = (value: ReactNode) => (d ? value : <span aria-hidden className="inline-block h-5 w-24 animate-pulse rounded-sm bg-muted" />);
-  const today = new Date().toISOString().slice(0, 10);
-  const startDay = range === "all" ? (d?.byDayModel.reduce((m, r) => (r.day < m ? r.day : m), today) ?? today) : since.slice(0, 10);
+  const today = localDate(new Date());
+  const startDay = range === "all" ? (d?.byDayModel.reduce((m, r) => (r.day < m ? r.day : m), today) ?? today) : localDate(new Date(since));
   const chart = d ? pivotCostByDay(d.byDayModel, startDay, today) : undefined;
   const totalCost = d?.total.cost_usd ?? 0;
   const limits = budget.view?.settings;
@@ -163,7 +164,7 @@ export function AnalyticsPage({ since, range, dataVersion, tiers }: PageProps) {
         { icon: KPI_ICON.cache, tone: cache === "success" ? undefined : cache, label: t.cacheRate, value: kpi(d ? fmtPct(cacheHitRate(d.total)) : ""), delta: delta(deltas?.cacheHit, "pt") },
       ]} />
       <UsageAdvice items={advice} />
-      <Panel title={t.perDay} action={chart && <CostLegend series={chart.series} limitUsd={dailyLimit} />}>
+      <Panel title={t.perDay} action={chart && <CostLegend series={chart.series} limitUsd={dailyLimit} limitAbove={!!dailyLimit && !limitFits(chart.series, chart.points, dailyLimit)} />}>
         {chart ? <CostChart series={chart.series} points={chart.points} models={chart.models} today={today} limitUsd={dailyLimit} /> : <Skeleton className="h-56 w-full" />}
       </Panel>
       <TeamSpendPanel data={teams.data} loading={teams.loading} error={teams.error} range={rangeParam} />

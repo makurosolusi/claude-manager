@@ -21,10 +21,13 @@ const LUMPED = "other";
 const SAY = words(
   {
     over: "Today's limit is used up", near: "Close to today's limit", within: "Within today's limit", held: "A spending limit is reached",
-    today: (usd: string) => `Today ${usd}`, unread: "Couldn't read today's budget", of: (a: string, b: string) => `${a} of ${b}`,
-    pausedAll: "managers are paused until midnight", pausedSome: (usd: string) => `${usd} today · some managers are paused`,
+    // Today's number and the limits count managers' chats only (`budgetSpend`): each line with that number says so.
+    today: (usd: string) => `Today ${usd} on managers' chats`, unread: "Couldn't read today's budget", of: (a: string, b: string) => `${a} of ${b} on managers' chats`,
+    pausedAll: "managers are paused until midnight", pausedSome: (usd: string) => `${usd} on managers' chats today · some managers are paused`,
+    weekOver: "The weekly limit is used up", pausedWeek: (usd: string) => `${usd} on managers' chats today · all managers are paused by the weekly limit`,
     notPaused: "nothing is paused at a limit", noDaily: "no daily limit is set",
     cause: (who: string, when: string, usd: string, pct: number) => `${who} used the most ${when}: ${usd}, ${pct}%`,
+    causeAmong: (who: string, when: string, usd: string, pct: number) => `Of your agents, ${who} used the most ${when}: ${usd}, ${pct}%`,
     inPeriod: (period: string) => `in ${period}`, overall: "overall",
     // The count takes every session, the limit and its notice only managers' chats (`budgetSpend`): both are said.
     days: (n: number, of: number, usd: string) => `${fmtInt(n)} of ${fmtInt(of)} days cost more than ${usd} in total`,
@@ -37,10 +40,12 @@ const SAY = words(
   },
   {
     over: "Batas hari ini sudah habis", near: "Hampir mencapai batas hari ini", within: "Masih di bawah batas hari ini", held: "Sebuah batas biaya sudah tercapai",
-    today: (usd) => `Hari ini ${usd}`, unread: "Anggaran hari ini tidak bisa dibaca", of: (a, b) => `${a} dari ${b}`,
-    pausedAll: "manager dijeda sampai tengah malam", pausedSome: (usd) => `${usd} hari ini · sebagian manager dijeda`,
+    today: (usd) => `Hari ini ${usd} di chat manager`, unread: "Anggaran hari ini tidak bisa dibaca", of: (a, b) => `${a} dari ${b} di chat manager`,
+    pausedAll: "manager dijeda sampai tengah malam", pausedSome: (usd) => `${usd} di chat manager hari ini · sebagian manager dijeda`,
+    weekOver: "Batas mingguan sudah habis", pausedWeek: (usd) => `${usd} di chat manager hari ini · semua manager dijeda karena batas mingguan`,
     notPaused: "tidak ada yang dijeda karena batas", noDaily: "batas harian tidak dipasang",
     cause: (who, when, usd, pct) => `${who} paling banyak memakai ${when}: ${usd}, ${pct}%`,
+    causeAmong: (who, when, usd, pct) => `Di antara agent Anda, ${who} paling banyak memakai ${when}: ${usd}, ${pct}%`,
     inPeriod: (period) => `dalam ${period}`, overall: "sepanjang waktu",
     days: (n, of, usd) => `${fmtInt(n)} dari ${fmtInt(of)} hari biayanya total lebih dari ${usd}`,
     daysOn: "Batas hanya menghitung chat manager Anda; selebihnya sesi Anda sendiri.",
@@ -53,7 +58,7 @@ const SAY = words(
 );
 export const usageSay = () => SAY();
 
-export interface Verdict { level: VerdictLevel; title: string; line: string; /** "+$5 today" would help: it raises the daily limit only. */ canAdd: boolean }
+export interface Verdict { level: VerdictLevel; title: string; line: string; /** "+$5 today" would help: it raises the daily limit only. */ canAdd: boolean; /** Only a change of the limits helps. */ toLimits?: true }
 
 /** Today against the limit, first match wins. `enabled` = the switch: off, the daily amount is no limit. */
 export function todayVerdict(enabled: boolean, state: BudgetState): Verdict {
@@ -62,8 +67,10 @@ export function todayVerdict(enabled: boolean, state: BudgetState): Verdict {
   const today = fmtUsd(spent);
   if (!enabled) return { level: "unknown", title: t.today(today), line: t.notPaused, canAdd: false };
   const of = t.of(today, fmtUsd(limit));
+  // Every manager is paused by it, past midnight too, and more money for today changes nothing.
+  if (state.weekUsedUp) return { level: "bad", title: t.weekOver, line: t.pausedWeek(today), canAdd: false, toLimits: true };
   if (limit > 0 && spent >= limit) return { level: "bad", title: t.over, line: `${of} · ${t.pausedAll}`, canAdd: true };
-  // The weekly limit or one manager's own limit holds, while today's global one does not.
+  // One manager's own limit holds, while the global ones do not.
   if (isPaused(state.level)) return { level: "bad", title: t.held, line: t.pausedSome(today), canAdd: false };
   if (!(limit > 0)) return { level: "unknown", title: t.today(today), line: t.noDaily, canAdd: false };
   if (spent >= limit * NEAR_LIMIT_RATIO) return { level: "warn", title: t.near, line: of, canAdd: false };
@@ -93,10 +100,13 @@ const pct = (share: number) => Math.round(share * 100);
 
 /** "Max used the most in 30 days: $1,235.71, 26%"; empty without a total. */
 export function causeText(teams: TeamSpendResponse | undefined, range: Range): string {
-  const top = teams && teams.total_cost > 0 ? spenders(teams)[0] : undefined;
+  const all = teams && teams.total_cost > 0 ? spenders(teams) : [];
+  const top = all[0];
   if (!top) return "";
   const t = SAY();
-  return t.cause(top.name, range === "all" ? t.overall : t.inPeriod(periodLabel(range)), fmtUsd(top.usd), pct(top.usd / teams!.total_cost));
+  // Sessions under no agent's name may have cost more than anyone named: then the claim holds among agents only.
+  const unnamed = teams!.total_cost - all.reduce((sum, s) => sum + s.usd, 0);
+  return (unnamed > top.usd ? t.causeAmong : t.cause)(top.name, range === "all" ? t.overall : t.inPeriod(periodLabel(range)), fmtUsd(top.usd), pct(top.usd / teams!.total_cost));
 }
 
 /** How many days spent more than `amount`. */

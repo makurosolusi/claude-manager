@@ -182,7 +182,8 @@ export function approvalAnswer(a: Approval, names: Record<string, string>): Answ
   ];
   return {
     id: a.id, kind: "approval", who: { face: a.agentId ? "unknown" : "main", name: a.agentId ? t.aWorker : t.manager }, what, answer,
-    answerTone: a.status === "denied" ? "danger" : quiet ? "warning" : "success", scope, effect, managerId: a.managerId, at: a.answeredAt, askedAt: a.createdAt,
+    // A timeout or an away owner is stored as "denied", yet nobody refused it: quiet is checked first.
+    answerTone: quiet ? "warning" : a.status === "denied" ? "danger" : "success", scope, effect, managerId: a.managerId, at: a.answeredAt, askedAt: a.createdAt,
     fields: fields.filter((f): f is [string, string] => !!f[1]), partial: !object && a.kind === "tool", ...(decidedBy ? { decidedBy } : {}),
   };
 }

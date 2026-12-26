@@ -10,13 +10,13 @@ const DAY_MS = 86_400_000;
 const X_TICK_GAP_PX = 40;
 /** A drawn series: one model family (key = family), its fill colour; series follow FAMILIES order, bottom to top. */
 export interface Series { key: ModelFamily; color: string }
-/** One day bucket: `day` (YYYY-MM-DD, UTC) plus cost per family key. */
+/** One day bucket: `day` (YYYY-MM-DD, the computer's local day) plus cost per family key. */
 export type DayPoint = { day: string } & Record<string, number | string>;
 /** Cost per model id inside each family, per day: feeds the tooltip. */
 export type DayModels = Record<string, Partial<Record<ModelFamily, Record<string, number>>>>;
 
 /**
- * Pivots (day, model) rows into one point per UTC day from `startDay` to `endDay` (gaps filled with 0), stacked by family.
+ * Pivots (day, model) rows into one point per day from `startDay` to `endDay` (gaps filled with 0), stacked by family.
  * Unknown models fall into "other", so the family values always sum to the day's total.
  */
 export function pivotCostByDay(rows: DayModelRow[], startDay: string, endDay: string): { series: Series[]; points: DayPoint[]; models: DayModels } {
@@ -43,11 +43,11 @@ export function pivotCostByDay(rows: DayModelRow[], startDay: string, endDay: st
 
 const SAY = words(
   {
-    locale: "en-US", total: "Total", limit: (usd: string) => `Daily limit ${usd}`,
+    locale: "en-US", total: "Total", limit: (usd: string) => `Daily limit ${usd}`, above: "above the chart",
     summary: (total: string, days: number, peak: { day: string; usd: string } | null) => `Cost per day: ${total} over ${plural(days, "day")}${peak ? `, highest on ${peak.day} at ${peak.usd}` : ""}.`,
   },
   {
-    locale: "id-ID", total: "Total", limit: (usd) => `Batas harian ${usd}`,
+    locale: "id-ID", total: "Total", limit: (usd) => `Batas harian ${usd}`, above: "di atas grafik",
     summary: (total, days, peak) => `Perkiraan biaya per hari: ${total} selama ${fmtInt(days)} hari${peak ? `, tertinggi ${peak.day} sebesar ${peak.usd}` : ""}.`,
   },
 );
@@ -55,7 +55,7 @@ const SAY = words(
 const fmtDay = (day: string) => new Intl.DateTimeFormat(SAY().locale, { month: "short", day: "numeric", timeZone: "UTC" }).format(new Date(`${day}T00:00:00Z`));
 
 /** Legend for the chart header: family icon + name in text ink, colour as a secondary mark; `limitUsd` names the dashed line. */
-export function CostLegend({ series, limitUsd }: { series: Series[]; limitUsd?: number }) {
+export function CostLegend({ series, limitUsd, limitAbove }: { series: Series[]; limitUsd?: number; limitAbove?: boolean }) {
   return (
     // On a phone the card header around the legend wraps, so the title keeps its own line.
     <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground max-sm:w-full max-sm:[:has(>&)]:flex-wrap">
@@ -71,8 +71,8 @@ export function CostLegend({ series, limitUsd }: { series: Series[]; limitUsd?: 
       })}
       {!!limitUsd && (
         <li className="flex items-center gap-1.5">
-          <span aria-hidden className="w-4 border-t border-dashed border-foreground" />
-          <span>{limitLabel(limitUsd)}</span>
+          {!limitAbove && <span aria-hidden className="w-4 border-t border-dashed border-foreground" />}
+          <span>{limitLabel(limitUsd, limitAbove)}</span>
         </li>
       )}
     </ul>
@@ -131,15 +131,20 @@ export function chartSummary(series: readonly Series[], points: readonly DayPoin
 }
 
 /** The limit line's label, also read out with the chart's summary. */
-export const limitLabel = (usd: number): string => SAY().limit(fmtUsd(usd));
+export const limitLabel = (usd: number, above = false): string => `${SAY().limit(fmtUsd(usd))}${above ? ` (${SAY().above})` : ""}`;
+
+/** The scale stretches to the limit up to twice the highest day; past that the bars would be squashed flat. */
+export const limitFits = (series: readonly Series[], points: readonly DayPoint[], limitUsd: number): boolean =>
+  limitUsd <= 2 * Math.max(0, ...points.map((p) => dayTotal(p, series)));
 
 /**
  * Stacked daily cost bars, one series per model family; hover or tap a day for its models and total; no animation.
- * `limitUsd` draws a dashed line when it fits the scale; `today` shades that day's column.
+ * `limitUsd` draws a dashed line when it fits the scale (`limitFits`); `today` shades that day's column.
  */
 export function CostChart({ series, points, models, limitUsd, today }: { series: Series[]; points: DayPoint[]; models: DayModels; limitUsd?: number; today?: string }) {
   const config = Object.fromEntries(series.map((s) => [s.key, { label: FAMILY_LABEL[s.key], color: s.color }])) satisfies ChartConfig;
-  const label = [chartSummary(series, points), limitUsd ? `${limitLabel(limitUsd)}.` : ""].filter(Boolean).join(" ");
+  const line = limitUsd && limitFits(series, points, limitUsd) ? limitUsd : undefined;
+  const label = [chartSummary(series, points), limitUsd ? `${limitLabel(limitUsd, !line)}.` : ""].filter(Boolean).join(" ");
   return (
     <ChartContainer config={config} role="img" aria-label={label} className="aspect-auto h-56 w-full">
       {/* The top margin keeps the scale's highest tick label and limit line uncut. */}
@@ -147,12 +152,12 @@ export function CostChart({ series, points, models, limitUsd, today }: { series:
         <CartesianGrid vertical={false} stroke="var(--border)" />
         {today && <ReferenceArea x1={today} x2={today} fill="var(--surface-hover)" />}
         <XAxis dataKey="day" tickLine={false} axisLine={false} tickMargin={8} minTickGap={X_TICK_GAP_PX} tickFormatter={fmtDay} />
-        <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={fmtUsdAxis} />
+        <YAxis tickLine={false} axisLine={false} width={56} tickFormatter={fmtUsdAxis} domain={[0, (highest: number) => Math.max(highest, line ?? 0)]} />
         <Tooltip cursor={{ fill: "var(--surface-hover)" }} content={<DayTooltip models={models} />} isAnimationActive={false} />
         {series.map((s, i) => (
           <Bar key={s.key} dataKey={s.key} stackId="cost" fill={s.color} stroke="var(--card)" strokeWidth={BAR_GAP_PX} radius={i === series.length - 1 ? BAR_TOP_RADIUS : 0} isAnimationActive={false} />
         ))}
-        {!!limitUsd && <ReferenceLine y={limitUsd} stroke="var(--foreground)" strokeDasharray="4 4" strokeWidth={1} />}
+        {line !== undefined && <ReferenceLine y={line} stroke="var(--foreground)" strokeDasharray="4 4" strokeWidth={1} />}
       </BarChart>
     </ChartContainer>
   );

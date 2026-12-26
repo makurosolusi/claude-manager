@@ -19,7 +19,7 @@ const SAY = words(
     session: "Session", sessionIn: (project: string) => `Session in ${project}`, times: (n: number) => `${n} times`, failed: (n: number) => `${n} failed`,
     model: "Background AI call", problem: "A background step failed", otherPurpose: "Other AI work", shortChat: "Short chat, no files or commands",
     cause: (text: string) => `Failed: ${text}`, where: { dashboard: "Dashboard", host: "Background app" },
-    known: { keychain: "Could not read the keychain", busy: "The database was busy; the app kept running", peopleChat: "Could not reach people chat", claudeVersion: "Could not read the Claude Code version" },
+    known: { keychain: "Could not read the keychain", busy: "The database was busy; the app kept running", peopleChat: "People chat had an error", claudeVersion: "Could not read the Claude Code version" },
     modelSays: { ok: (p: string) => p, running: (p: string) => `${p}, still running`, failed: (p: string, why: string) => `${p} failed: ${why}`, unknown: (p: string) => `${p}, result unknown` },
     purpose: {
       memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
@@ -35,6 +35,11 @@ const SAY = words(
     question: { yes: "asked you a question; you answered", no: "wanted to ask you a question; it was refused", quiet: "wanted to ask you a question; nobody answered" },
     plan: { yes: "asked to go ahead with its plan; you allowed it", no: "wanted to go ahead with its plan; it was refused", quiet: "wanted to go ahead with its plan; nobody answered" },
     asked: (what: string, end: string) => `asked to ${what}; ${end}`, refused: "it was refused", nobody: "nobody answered",
+    byManager: {
+      question: { yes: "asked a question; a manager answered", no: "wanted to ask a question; a manager refused it" },
+      plan: { yes: "asked to go ahead with its plan; a manager allowed it", no: "wanted to go ahead with its plan; a manager refused it" },
+      end: { yes: "a manager allowed it", no: "a manager refused it" },
+    },
     change: { yes: (what: string) => `You said yes: ${what}`, no: (what: string) => `You said no: ${what}`, quiet: (what: string) => `Nobody answered: ${what}` },
     permission: (what: string, end: string) => `asked for ${what}; ${end}`, aPermission: "a permission",
     decided: {
@@ -47,7 +52,7 @@ const SAY = words(
     session: "Sesi", sessionIn: (project) => `Sesi di ${project}`, times: (n) => `${n} kali`, failed: (n) => `${n} gagal`,
     model: "Panggilan AI di latar", problem: "Satu langkah di latar gagal", otherPurpose: "Pekerjaan AI lain", shortChat: "Chat singkat, tanpa file atau perintah",
     cause: (text) => `Gagal: ${text}`, where: { dashboard: "Dashboard", host: "Aplikasi latar" },
-    known: { keychain: "Keychain tidak bisa dibaca", busy: "Database sedang sibuk; aplikasi tetap jalan", peopleChat: "Chat orang tidak bisa dihubungi", claudeVersion: "Versi Claude Code tidak bisa dibaca" },
+    known: { keychain: "Keychain tidak bisa dibaca", busy: "Database sedang sibuk; aplikasi tetap jalan", peopleChat: "Chat orang mengalami kesalahan", claudeVersion: "Versi Claude Code tidak bisa dibaca" },
     modelSays: { ok: (p) => p, running: (p) => `${p}, masih berjalan`, failed: (p, why) => `${p} gagal: ${why}`, unknown: (p) => `${p}, hasil tidak diketahui` },
     purpose: {
       memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
@@ -63,6 +68,11 @@ const SAY = words(
     question: { yes: "bertanya kepada Anda; Anda menjawab", no: "ingin bertanya kepada Anda; ditolak", quiet: "ingin bertanya kepada Anda; tidak ada yang menjawab" },
     plan: { yes: "meminta lanjut dengan rencananya; Anda izinkan", no: "ingin lanjut dengan rencananya; ditolak", quiet: "ingin lanjut dengan rencananya; tidak ada yang menjawab" },
     asked: (what, end) => `meminta izin untuk ${what}; ${end}`, refused: "ditolak", nobody: "tidak ada yang menjawab",
+    byManager: {
+      question: { yes: "mengajukan pertanyaan; seorang manager menjawab", no: "ingin mengajukan pertanyaan; seorang manager menolak" },
+      plan: { yes: "meminta lanjut dengan rencananya; seorang manager mengizinkan", no: "ingin lanjut dengan rencananya; seorang manager menolak" },
+      end: { yes: "seorang manager mengizinkan", no: "seorang manager menolak" },
+    },
     change: { yes: (what) => `Anda setuju: ${what}`, no: (what) => `Anda menolak: ${what}`, quiet: (what) => `Tidak dijawab: ${what}` },
     permission: (what, end) => `meminta ${what}; ${end}`, aPermission: "izin",
     decided: {
@@ -130,9 +140,12 @@ function answerText(a: AnswerRow, manager: ManagerLabel): RowText {
   if (a.kind === "policy") return { name: a.who.name, what: t.change[end](a.what), meta };
   const has = (tool: string) => a.fields.some(([, v]) => v === tool);
   const name = a.who.face === "main" && a.managerId ? startCap(manager(a.managerId)) : a.who.name;
-  if (has("AskUserQuestion")) return { name, what: t.question[end], meta };
-  if (has("ExitPlanMode")) return { name, what: t.plan[end], meta };
-  return { name, what: t.asked(lowerFirst(a.what), end === "yes" ? lowerFirst(a.answer) : end === "no" ? t.refused : t.nobody), meta };
+  // An answer a manager gave is never told as the owner's.
+  const byManager = a.decidedBy && end !== "quiet" ? end : null;
+  if (has("AskUserQuestion")) return { name, what: byManager ? t.byManager.question[byManager] : t.question[end], meta };
+  if (has("ExitPlanMode")) return { name, what: byManager ? t.byManager.plan[byManager] : t.plan[end], meta };
+  const outcome = byManager ? t.byManager.end[byManager] : end === "yes" ? lowerFirst(a.answer) : end === "no" ? t.refused : t.nobody;
+  return { name, what: t.asked(lowerFirst(a.what), outcome), meta };
 }
 
 function itemText(item: FeedItem, manager: ManagerLabel): RowText {

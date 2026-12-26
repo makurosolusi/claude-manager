@@ -56,5 +56,6 @@ export function evaluateBudget(spend: BudgetSpend, settings: SmartSettings, now:
     level = worst(level, mine);
   }
   const pressedAt = budgetOverride.date === localDate(now) ? budgetOverride.pressedAt : undefined;
-  return { level, spentTodayUsd: spend.totalToday, limitTodayUsd: limitToday, perManager, ...(pressedAt ? { pressedAt } : {}), at: now.toISOString() };
+  const weekUsedUp = on && levelOf(spend.totalWeek, budget.weeklyUsd) !== "ok";
+  return { level, spentTodayUsd: spend.totalToday, limitTodayUsd: limitToday, perManager, ...(weekUsedUp ? { weekUsedUp } : {}), ...(pressedAt ? { pressedAt } : {}), at: now.toISOString() };
 }

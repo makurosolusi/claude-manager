@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
+import { readFileSync, writeFileSync, mkdirSync, rmSync } from "node:fs";
 import { markActor } from "../../src/server/access.guard.ts";
 import { MEDIA_PREFIX, SEEN_PATH, WHATSNEW_PATH, whatsnewModule } from "../../src/server/whatsnew.api.ts";
 import { appDir } from "../../src/app.paths.ts";
@@ -32,6 +32,15 @@ describe("seen store and view", () => {
     mkdirSync(appDir(), { recursive: true });
     writeFileSync(seenPath(), "{not json");
     expect(loadSeen(NOTES)).toEqual(defaultSeen(NOTES));
+  });
+
+  test("a seen file from before `marked` is a returning user; the toast alone keeps a first visit", () => {
+    mkdirSync(appDir(), { recursive: true });
+    writeFileSync(seenPath(), JSON.stringify({ version: "3.1.0", unreleasedIds: [], toastFor: null }));
+    expect(loadSeen(NOTES).marked).toBe(true);
+    rmSync(seenPath());
+    markToast(NOTES, "k");
+    expect(loadSeen(NOTES).marked).toBeUndefined();
   });
 
   test("Mark all as seen clears unread, keeps the toast key, caps ids, and writes an owner-only file", () => {

@@ -27,7 +27,7 @@ function parseSeen(raw: unknown): WhatsnewSeen {
   if (r.version !== null && !isVersion(r.version)) throw new Error("version must be x.y.z or null");
   if (!Array.isArray(r.unreleasedIds) || r.unreleasedIds.some((i) => typeof i !== "string")) throw new Error("unreleasedIds must be a list of strings");
   if (r.toastFor !== null && typeof r.toastFor !== "string") throw new Error("toastFor must be a string or null");
-  return { version: r.version, unreleasedIds: (r.unreleasedIds as string[]).slice(-MAX_SEEN_IDS), toastFor: r.toastFor, ...(r.marked === true && { marked: true }) };
+  return { version: r.version, unreleasedIds: (r.unreleasedIds as string[]).slice(-MAX_SEEN_IDS), toastFor: r.toastFor, ...(r.marked !== false && { marked: true }) };
 }
 
 /** The stored state; a missing file gives defaultSeen, a broken one too (logged): it must never stop the dashboard. */
@@ -50,7 +50,8 @@ export function loadSeen(notes: ReleaseNotes): WhatsnewSeen {
 /** Writes the state (owner-only file, atomic). */
 export function saveSeen(seen: WhatsnewSeen): void {
   mkdirSync(appDir(), { recursive: true });
-  const clean = { ...seen, unreleasedIds: seen.unreleasedIds.slice(-MAX_SEEN_IDS) };
+  // `marked: false` is written out: a file without the key is from a version before it, so of a returning user.
+  const clean = { ...seen, unreleasedIds: seen.unreleasedIds.slice(-MAX_SEEN_IDS), marked: seen.marked === true };
   atomicWrite(seenPath(), new TextEncoder().encode(`${JSON.stringify(clean, null, 2)}\n`), { mode: 0o600 });
 }
 
