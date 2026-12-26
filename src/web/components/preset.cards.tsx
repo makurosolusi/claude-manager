@@ -1,5 +1,5 @@
-import { useRef, type KeyboardEvent } from "react";
-import { Check } from "lucide-react";
+import { useRef, useState, type KeyboardEvent } from "react";
+import { Check, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button.tsx";
 import { cn } from "@/lib/cn.ts";
 import { byLines, cardText, noteText } from "@/lib/presets.text.ts";
@@ -11,10 +11,12 @@ const SAY = words(
   {
     active: "Active", unavailable: "Not available:", group: "Permission preset", edit: "Edit", duplicate: "Duplicate", remove: "Delete",
     editNamed: (name: string) => `Edit ${name}`, duplicateNamed: (name: string) => `Duplicate ${name}`, removeNamed: (name: string) => `Delete ${name}`,
+    details: "Details", detailsNamed: (name: string) => `Details of ${name}`,
   },
   {
     active: "Aktif", unavailable: "Tidak tersedia:", group: "Preset izin", edit: "Ubah", duplicate: "Gandakan", remove: "Hapus",
     editNamed: (name) => `Ubah ${name}`, duplicateNamed: (name) => `Gandakan ${name}`, removeNamed: (name) => `Hapus ${name}`,
+    details: "Rincian", detailsNamed: (name) => `Rincian ${name}`,
   },
 );
 
@@ -22,9 +24,11 @@ const TAP = "min-h-11 sm:min-h-8";
 const FOCUS = "focus-ring-inset";
 const STEP: Record<string, number> = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 };
 
-interface CardProps { preset: PresetView; checked: boolean; tabIndex: number; locked: boolean; onPick: () => void }
-/** One preset as a radio: the name, who it is for, and what Claude does, asks and never does. */
-function Card({ preset: p, checked, tabIndex, locked, onPick }: CardProps) {
+const isSkip = (p: PresetView) => p.mode === "bypassPermissions";
+
+interface CardProps { preset: PresetView; checked: boolean; open: boolean; tabIndex: number; locked: boolean; onPick: () => void }
+/** One preset as a radio: the name and who it is for; what Claude does, asks and never does shows for the picked (or opened) one. */
+function Card({ preset: p, checked, open, tabIndex, locked, onPick }: CardProps) {
   const off = locked || !!p.disabled;
   const t = SAY();
   const say = byLines();
@@ -34,14 +38,19 @@ function Card({ preset: p, checked, tabIndex, locked, onPick }: CardProps) {
       onClick={() => { if (!off && !checked) onPick(); }}
       className={cn("flex min-h-11 w-full flex-col gap-1.5 rounded-md border p-3 text-left text-sm", FOCUS, checked ? SELECTED : !off && "cursor-pointer hover:bg-surface-hover")}>
       <span className="flex flex-wrap items-center gap-x-2 font-medium">
-        <span className="min-w-0 break-words">{p.name}</span>
+        {isSkip(p) && <TriangleAlert aria-hidden className="size-4 shrink-0 text-tone-danger-fg" />}
+        <span className={cn("min-w-0 break-words", isSkip(p) && "text-tone-danger-fg")}>{p.name}</span>
         {checked && <span className="inline-flex items-center gap-1 text-xs"><Check aria-hidden className="size-3.5" />{t.active}</span>}
       </span>
       <span className="text-xs text-muted-foreground">{text.bestFor}</span>
       {p.notes && <span className="text-xs break-words text-muted-foreground">{p.notes}</span>}
-      <span className="text-xs"><strong className="font-medium">{say.itself}</strong> {text.itself}</span>
-      <span className="text-xs"><strong className="font-medium">{say.asks}</strong> {text.asks}</span>
-      <span className="text-xs"><strong className="font-medium">{say.never}</strong> {text.never}</span>
+      {(checked || open) && (
+        <>
+          <span className="text-xs"><strong className="font-medium">{say.itself}</strong> {text.itself}</span>
+          <span className="text-xs"><strong className="font-medium">{say.asks}</strong> {text.asks}</span>
+          <span className="text-xs"><strong className="font-medium">{say.never}</strong> {text.never}</span>
+        </>
+      )}
       {p.disabled && <span className="text-xs text-tone-warning-fg">{t.unavailable} {noteText(p.disabled)}</span>}
     </button>
   );
@@ -55,6 +64,10 @@ interface Props {
 /** The presets as one radio group. Arrow keys only move; Space or Enter picks, so passing over a card never applies it. */
 export function PresetCards({ presets, active, writable, canApply, busy, onPick, onEdit, onDuplicate, onDelete }: Props) {
   const ref = useRef<HTMLDivElement>(null);
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
+  const toggle = (id: string) => setOpened((was) => { const next = new Set(was); if (!next.delete(id)) next.add(id); return next; });
+  // The dangerous ones come last, whatever order the presets were made in.
+  const shown = [...presets.filter((p) => !isSkip(p)), ...presets.filter(isSkip)];
   const move = (e: KeyboardEvent) => {
     const step = STEP[e.key];
     const cards = [...(ref.current?.querySelectorAll<HTMLElement>("[role=radio]") ?? [])];
@@ -63,20 +76,23 @@ export function PresetCards({ presets, active, writable, canApply, busy, onPick,
     e.preventDefault();
     cards.at(step ? (i + step) % cards.length : e.key === "Home" ? 0 : -1)?.focus();
   };
-  const first = presets.find((p) => p.id === active)?.id ?? presets[0]?.id;
+  const first = shown.find((p) => p.id === active)?.id ?? shown[0]?.id;
   const t = SAY();
   return (
     <div ref={ref} role="radiogroup" aria-label={t.group}aria-busy={busy} onKeyDown={move} className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">
-      {presets.map((p) => (
+      {shown.map((p) => (
         <div key={p.id} className="flex min-w-0 flex-col gap-1.5">
-          <Card preset={p} checked={p.id === active} tabIndex={p.id === first ? 0 : -1} locked={!writable || !canApply || busy} onPick={() => onPick(p)} />
-          {writable && canApply && (
-            <div className="flex flex-wrap gap-2">
-              {!p.ready && <Button size="sm" variant="outline" className={TAP} disabled={busy} aria-label={t.editNamed(p.name)} onClick={() => onEdit(p)}>{t.edit}</Button>}
-              <Button size="sm" variant="ghost" className={TAP} disabled={busy} aria-label={t.duplicateNamed(p.name)} onClick={() => onDuplicate(p)}>{t.duplicate}</Button>
-              {!p.ready && <Button size="sm" variant="ghost" className={`${TAP} ml-auto text-tone-danger-fg`} disabled={busy} aria-label={t.removeNamed(p.name)} onClick={() => onDelete(p)}>{t.remove}</Button>}
-            </div>
-          )}
+          <Card preset={p} checked={p.id === active} open={opened.has(p.id)} tabIndex={p.id === first ? 0 : -1} locked={!writable || !canApply || busy} onPick={() => onPick(p)} />
+          <div className="flex flex-wrap gap-2">
+            {p.id !== active && <Button size="sm" variant="ghost" className={TAP} aria-expanded={opened.has(p.id)} aria-label={t.detailsNamed(p.name)} onClick={() => toggle(p.id)}>{t.details}</Button>}
+            {writable && canApply && (
+              <>
+                {!p.ready && <Button size="sm" variant="outline" className={TAP} disabled={busy} aria-label={t.editNamed(p.name)} onClick={() => onEdit(p)}>{t.edit}</Button>}
+                <Button size="sm" variant="ghost" className={TAP} disabled={busy} aria-label={t.duplicateNamed(p.name)} onClick={() => onDuplicate(p)}>{t.duplicate}</Button>
+                {!p.ready && <Button size="sm" variant="ghost" className={`${TAP} ml-auto text-tone-danger-fg`} disabled={busy} aria-label={t.removeNamed(p.name)} onClick={() => onDelete(p)}>{t.remove}</Button>}
+              </>
+            )}
+          </div>
         </div>
       ))}
     </div>
