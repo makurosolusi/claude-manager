@@ -50,12 +50,13 @@ function Session({ id }: { id: string }) {
       reconnecting={s.reconnecting}
       pending={act.pending}
       earlier={act.earlier}
-      busy={act.busy}
+      // Held as idle it may be working: the header's Stop, which asks first only then, waits too.
+      busy={act.busy ?? (catching.checking === "stale" ? "stop" : null)}
       error={act.error}
       switchBlock={act.switchBlock}
       note={act.note}
       // A turn held from before the last read may be over: Stop does nothing until the chat is read.
-      actions={s.fresh ? act.actions : { ...act.actions, interrupt: () => {} }}
+      actions={s.fresh ? act.actions : { ...act.actions, interrupt: () => {}, stop: () => {} }}
       smart={smart}
     />
   );

@@ -10,7 +10,7 @@ import { useManagerSession, type SessionData } from "../src/web/components/manag
 import { ActiveChat } from "../src/web/components/workspace.active.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { resetStore } from "../src/web/lib/api.store.ts";
-import { closeManagersSocket } from "../src/web/lib/use.managers.ts";
+import { closeManagersSocket, useManagersSocket } from "../src/web/lib/use.managers.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 const ID = "m1";
@@ -99,6 +99,10 @@ function Page() {
   session = useManagerSession(ID);
   act = useSessionActions(ID);
   catching = useCatchUp(session, act, reader);
+  return null;
+}
+function Shell() {
+  useManagersSocket();
   return null;
 }
 const draw = (mode: "visible" | "hidden") => flushSync(() => root.render(<Activity mode={mode}><Page /></Activity>));
@@ -233,6 +237,58 @@ describe("catching up after the chat was away", () => {
     await back();
     expect(session.problem).toBeNull();
     expect(session.fresh).toBe(true);
+  });
+
+  test("shown again while the link is down: not fresh, and read again once it is back", async () => {
+    server.approvals = [approval("a1")];
+    // The app around the page keeps the socket while the page is hidden.
+    const app = createRoot(tinyBox());
+    flushSync(() => app.render(<Shell />));
+    await open();
+    draw("hidden");
+    await settle();
+    flushSync(() => (socket as unknown as { onclose: (e: { code: number }) => void }).onclose({ code: 1006 }));
+    draw("visible");
+    await settle();
+    expect(session.fresh).toBe(false);
+    expect(session.reconnecting).toBe(true);
+    server.approvals = [];
+    await Bun.sleep(1300);
+    frame({ type: "ready" });
+    snapshot();
+    await settle();
+    expect(session.fresh).toBe(true);
+    expect(session.reconnecting).toBe(false);
+    expect(session.approvals.map((a) => [a.id, a.status])).toEqual([["a1", "denied"]]);
+    flushSync(() => app.unmount());
+  });
+
+  test("a failed read is asked again by itself", async () => {
+    await open();
+    server.down = true;
+    await away(3);
+    await settle();
+    expect(session.problem?.state).toBe("error");
+    server.down = false;
+    await Bun.sleep(1100);
+    expect(session.problem).toBeNull();
+    expect(session.fresh).toBe(true);
+  });
+
+  test("a lost link in the middle of a turn: no Retry and no 'finished' while it is unknown", async () => {
+    const changes = { entries: [], byTurn: () => undefined, upsert: () => {} } as never;
+    server.ring = [3];
+    flushSync(() => root.render(<ActiveChat id={ID} root={undefined} divisions={[]} changes={changes} onOpenChanges={() => {}} />));
+    await settle();
+    frame({ type: "ready" });
+    snapshot();
+    await settle();
+    frame({ type: "ev", managerId: ID, ev: { type: "message", msgId: "a3", text: "working on it", toolUses: [] } });
+    await settle();
+    flushSync(() => (socket as unknown as { onclose: (e: { code: number }) => void }).onclose({ code: 1006 }));
+    await Bun.sleep(1150);
+    expect(box.textContent).not.toContain("finished");
+    expect(markupOf(box)).not.toContain('aria-label="Retry"');
   });
 
   test("a lost link: not fresh until the next snapshot is read", async () => {

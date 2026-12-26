@@ -150,8 +150,11 @@ export function hasGap(v: ChatView, events: readonly unknown[]): boolean {
 
 /** `mergeSnapshot` for a chat that was away: the rows held stay, and `gap` notes which of them to read again. */
 export function takeSnapshot(v: ChatView, events: readonly unknown[]): ChatView {
-  const next = mergeSnapshot(v, events);
-  if (!hasGap(v, events)) return next;
+  if (!hasGap(v, events)) return mergeSnapshot(v, events);
+  // After a gap, a turn still open or an answer still streaming that the snapshot does not name is over: its end was never heard.
+  // A message of the owner still queued on the host stays in view: it is listed from the chat's record, not from here.
+  const open = new Set(events.filter(isWire).flatMap((e) => (e.type === "lifecycle" ? [e.commandUuid] : messageIds([e]))));
+  const next = mergeSnapshot({ ...v, chat: { ...v.chat, streaming: {}, pending: v.chat.pending.filter((u) => open.has(u)) } }, events);
   const anchor = v.gap?.anchor ?? v.chat.messages.find((m) => m.role !== "notice")?.id;
   return { ...next, gap: { stale: [...new Set([...(v.gap?.stale ?? []), ...v.chat.messages.map((m) => m.id)])], anchor } };
 }

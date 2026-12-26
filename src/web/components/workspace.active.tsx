@@ -1,4 +1,5 @@
 import { CircleAlert, LoaderCircle } from "lucide-react";
+import { useRef, type ComponentProps } from "react";
 import { flushSync } from "react-dom";
 import { words } from "../../lang/lang.ts";
 import { slimLabel } from "@/components/activity.team.compact.tsx";
@@ -56,6 +57,13 @@ interface Props {
   onNext?: () => void;
 }
 
+/** While it is not known how the chat stands, the screen reader is told nothing new: not that a turn which may still run has finished. */
+function HeldAnnouncer({ held, name, signal }: { held: boolean } & ComponentProps<typeof LiveAnnouncer>) {
+  const known = useRef(signal);
+  if (!held) known.current = signal;
+  return <LiveAnnouncer name={name} signal={known.current} />;
+}
+
 /** One live chat: its head, the conversation, the message box with what stands over it, and the Overview or a helper's view beside it. */
 export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert, onBrowse, onSignIn, signInGate, onOpenFile, filesRev = "", onNext }: Props) {
   const data = useActiveData({ id, root, changes, onOpenChanges, insert, onOpenFile, filesRev });
@@ -95,7 +103,7 @@ export function ActiveChat({ id, root, divisions, changes, onOpenChanges, insert
   return (
     <div ref={dock.layoutRef} className="flex min-h-0 flex-1">
       <div {...{ [CHAT_KEYS_ATTR]: "" }} className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <LiveAnnouncer name={speakerName(speaker)} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome: facts.outcome }} />
+        <HeldAnnouncer held={data.catching.checking === "stale"} name={speakerName(speaker)} signal={{ live, waiting: activity.mood === "waiting" ? activity.bots.length : 0, outcome: facts.outcome }} />
         <ActiveHeaderActions dock={dock} live={live} title={facts.central ? null : taskText(headTitle(m, board.board?.journeys) ?? "", hidePaths) || null} />
         <ShellDrawer taskId={data.openShell} shells={shellInfos} managerId={id} readOnly={readOnly} onClose={() => setOpenShell(null)} />
         {/* Always mounted: whatever comes or goes above the chat, the text being read keeps its place. */}

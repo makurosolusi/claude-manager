@@ -89,7 +89,7 @@ export function ActiveBody({ manager: m, data: d, facts: f, onSignIn, over }: Pr
                 crew={f.crew} sys={sys} connection={m.conn?.name} fates={d.board.board?.fates} footer={d.changesOf} answered={f.cards.approvals.filter((x) => x.status !== "pending")} after={after}
                 pending={out.pending} onDismissPending={out.dismiss} onEditPending={d.editPending} onTakeBack={f.canSend ? d.takeBack : undefined}
                 onRetryPending={f.canSend ? (key) => { setStopped(false); dropCarried(m.id, out.pending.find((p) => p.key === key)?.text); out.retry(key); } : undefined}
-                onRetry={f.canSend ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill}
+                onRetry={f.canSend && d.catching.checking !== "stale" ? (t) => { setStopped(false); out.send(t); } : undefined} onRefill={refill} // his question may still be running
               />
             )}
             <GoesOnIn to={m.continuedIn} hidePaths={hidePaths} />

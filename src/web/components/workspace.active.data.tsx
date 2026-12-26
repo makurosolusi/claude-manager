@@ -236,7 +236,7 @@ export function chatFacts(d: ActiveData, m: NonNullable<SessionData["manager"]>,
   const live = current && (working || workingNow(s.view.workerViews).length > 0 || shells.length > 0);
   const idleShell = shells.length > 0 && !working && activity.bots.length === 0;
   const totals = lastReply ? totalsOf(s.view.footers, lastReply.ids) : {};
-  const outcome = outcomeOf(totals, d.stopped || lastStop(chat.messages, s.view.footers) !== null, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error));
+  const outcome = current ? outcomeOf(totals, d.stopped || lastStop(chat.messages, s.view.footers) !== null, !!lastReply && lastReply.ids.some((x) => chat.messages.find((msg) => msg.id === x)?.error)) : null;
   const summary = team && totals.ms !== undefined ? summaryOf(botNamesOf(lastCalls).length, spanOf(totals.ms, turnWorkers), totals.costUsd) : undefined;
   const ask = (text: string) => setFill((f) => ({ text, n: (f?.n ?? 0) + 1, prefix: true }));
   const runMood = idleShell ? "waiting" as const : activity.mood;
