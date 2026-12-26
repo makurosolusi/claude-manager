@@ -1,6 +1,7 @@
 import { Bell, BellRing, Check } from "lucide-react";
 import { EmptyState } from "@/components/empty.state.tsx";
 import { PanelSection } from "@/components/panel.section.tsx";
+import { RelativeTime } from "@/components/relative.time.tsx";
 import { useApi } from "@/lib/api.client.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtTime } from "@/lib/format.ts";
@@ -80,7 +81,7 @@ export function EarlierTodayList({ lines }: { lines: readonly RecentLine[] }) {
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <p className={l.kind === "done" ? "break-words text-muted-foreground line-through decoration-muted-foreground/50" : "break-words"}>{l.text}</p>
               <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
-                <span>{l.kind === "done" ? SAY().done : SAY().due} {SAY().at} <time dateTime={l.at} title={fmtTime(l.at)}>{clock(l.at)}</time></span>
+                <span>{l.kind === "done" ? SAY().done : SAY().due} {SAY().at} <time dateTime={l.at} title={fmtTime(l.at)}>{clock(l.at)}</time> · <RelativeTime iso={l.at} /></span>
               </p>
             </div>
           </li>

@@ -167,8 +167,9 @@ describe("what is done", () => {
     expect(rows[0]!.createdAt).toBe(500);
     expect(rows[1]).toEqual({ id: "T-2", title: "Dropped", cancelled: true, at: 5_000 });
     const H = 3_600_000;
-    expect(endedLine({ cancelled: false, at: 0 }, 3 * H)).toBe("Done 3h ago");
-    expect(endedLine({ cancelled: true, at: 0 }, 2 * 24 * H)).toBe("Cancelled 2d ago");
+    const noon = new Date(2026, 11, 26, 12, 0).getTime();
+    expect(endedLine({ cancelled: false, at: noon - 3 * H }, noon)).toBe("Done 9:00 AM · 3h ago");
+    expect(endedLine({ cancelled: true, at: noon - 30 * 24 * H }, noon)).toBe("Cancelled Nov 26, 12:00 PM");
     expect(endedLine({ cancelled: false, at: null }, H)).toBe("Done");
     expect(text(work(board([step("T-1", "done")])))).toContain("Item 1 Done");
   });
@@ -179,12 +180,12 @@ describe("the closing card", () => {
   const html = (c: Card) => text(renderToStaticMarkup(createElement(WorkCard, { card: c })));
   const steps = (n: number, from = 0) => Array.from({ length: n }, (_, i) => ({ id: `T-${from + i}`, text: `T-${from + i} Task ${from + i}` }));
   test("Still open: 24 is split into what is next, to check and stuck, each opening its list", () => {
-    expect(html(card({ openBy: { next: steps(7), check: steps(12, 10), stuck: steps(2, 30) } }))).toBe("21 waiting for the team 7 next 12 to check 2 stuck");
-    expect(html(card({ openBy: { next: steps(1), check: [], stuck: [] } }))).toBe("1 waiting for the team 1 next");
+    expect(html(card({ openBy: { next: steps(7), check: steps(12, 10), stuck: steps(2, 30) } }))).toBe("21 waiting for the team Dec 14, 10:00 AM 7 next 12 to check 2 stuck");
+    expect(html(card({ openBy: { next: steps(1), check: [], stuck: [] } }))).toBe("1 waiting for the team Dec 14, 10:00 AM 1 next");
   });
   test("a card of an older host, or with only running work, keeps the number it has", () => {
-    expect(html(card())).toBe("Still open: 24 Next Build it");
-    expect(html(card({ open: 1, next: [], openBy: { next: [], check: [], stuck: [] } }))).toBe("Still open: 1");
+    expect(html(card())).toBe("Still open: 24 Dec 14, 10:00 AM Next Build it");
+    expect(html(card({ open: 1, next: [], openBy: { next: [], check: [], stuck: [] } }))).toBe("Still open: 1 Dec 14, 10:00 AM");
   });
 });
 

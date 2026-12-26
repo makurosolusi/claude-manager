@@ -87,7 +87,7 @@ export function ApprovalCard({ approval, deviceNames, onAnswered, compact = fals
       <header className="flex flex-wrap items-center gap-2">
         <ToneBadge tone="warning" icon={toolIcon(approval.tool)}>{approval.kind === "question" ? t.question : plan ? t.plan : approval.tool}</ToneBadge>
         <span className="text-sm text-muted-foreground">{words ? t.needs : plan ? t.proposes : t.asks}</span>
-        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} /></span>
+        <span className="ml-auto text-xs text-muted-foreground"><RelativeTime iso={approval.createdAt} clock /></span>
       </header>
       {words && <h3 className="text-base leading-snug font-medium [overflow-wrap:anywhere]">{words.title}</h3>}
       {words && <RequestDetails warning={warningOf(words)} details={requestDetails(approval.input)} shown={words.neutral} />}

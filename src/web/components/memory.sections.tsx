@@ -121,7 +121,7 @@ export function MemoryArchive({ items, total, more, q }: { items: readonly Archi
           <PaginatedList items={items} pageSize={ARCHIVE_STEP} noun={t.notes} inList {...(more && total !== undefined ? { more, hasMore: total > items.length, total } : {})} render={(i) => (
             <li key={i.id} className="flex min-w-0 flex-col gap-0.5 px-2 py-2 text-sm text-muted-foreground">
               <span className="break-words"><Marked text={i.text} q={q} /></span>
-              <span className="text-xs">{sectionTitle(i.section)} · {authorLabel(i.src)}{i.at && <> · <RelativeTime iso={i.at} /></>}</span>
+              <span className="text-xs">{sectionTitle(i.section)} · {authorLabel(i.src)}{i.at && <> · <RelativeTime iso={i.at} clock /></>}</span>
             </li>
           )} />
         </ul>

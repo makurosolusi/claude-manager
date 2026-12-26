@@ -174,6 +174,7 @@ export function WorkBody({ board, onAsk, readOnly = false, size = PART_TOP, sear
                 return [
                   (i === 0 || taskSection(visible[i - 1]!) !== section) && <li key={`heading:${section}:${i}`} className="min-w-0"><SmartHeading title={t.sections[section]} count={count(section)} /></li>,
                   <TaskRow key={step.id} item={item} now={now} his={his.has(step.id)} topic={topicOfStep(board.topics, step.id)}
+                    walk={ordered.filter((i) => taskSection(i) === section).map((i) => taskNumber(i.step.id)).join(" ")}
                     run={board.now.find((n) => n.task.startsWith(`${step.id} `))}
                     onAsk={readOnly ? undefined : onAsk} onMove={write && acting[step.id] !== step.state ? onMove : undefined} onReopen={write && acting[step.id] !== step.state ? onReopen : undefined} />,
                 ];

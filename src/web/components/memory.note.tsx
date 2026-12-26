@@ -61,7 +61,7 @@ export function NoteCard({ item, section, readOnly, focused, q, act }: Props) {
           <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground">
             {pinned && <span className="inline-flex items-center gap-1"><Pin aria-hidden className="size-3" />{t.pinned}</span>}
             <span className="rounded-sm border px-1.5">{authorLabel(item.src)}</span>
-            {item.at && <RelativeTime iso={item.at} />}
+            {item.at && <RelativeTime iso={item.at} clock />}
           </p>
         </div>
       )}

@@ -75,7 +75,11 @@ export function SessionBody({ session: s }: { session: Numbers }) {
 export function sessionParts(s: Numbers, now: number): { model: string; left: number | null; rest: string[] } {
   const left = contextLeft(s.usedPct);
   const own = s.costUsd > 0 ? SAY().ownCost(fmtUsd(s.costUsd)) : "";
-  return { model: s.model ? modelName(s.model) : "", left, rest: [own, (left !== null || own) && s.at ? asOf(s.at) : "", (s.today && todayLine(s.today, now, asOf)) ?? ""].filter(Boolean) };
+  const read = (at: number) => asOf(at, now);
+  const today = (s.today && todayLine(s.today, now, read)) ?? "";
+  const last = (left !== null || own) && s.at ? read(s.at) : "";
+  // Today's cost carries its own "as of" when old: the same one is said once.
+  return { model: s.model ? modelName(s.model) : "", left, rest: [own, last && today.endsWith(last) ? "" : last, today].filter(Boolean) };
 }
 
 /** This chat with its own cost, and what all chats cost today, in one line of the column's head; a click opens this chat's details and the owner's rules it follows. Nothing known, nothing shown. */

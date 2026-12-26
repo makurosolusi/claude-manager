@@ -2,7 +2,7 @@ import { useId } from "react";
 import { ChevronRight } from "lucide-react";
 import type { RequestDay, RequestRow } from "../../tasks/requests.types.ts";
 import { Pager, usePager } from "@/components/pager.tsx";
-import { Row, type RowContext } from "@/components/requests.row.tsx";
+import { keysOf, Row, type RowContext } from "@/components/requests.row.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { cn } from "@/lib/cn.ts";
 import { dayOf } from "@/lib/requests.store.ts";
@@ -54,13 +54,13 @@ export function Fold({ open, onToggle, children, controls }: { open: boolean; on
 }
 
 /** A day of a filtered list: always open, without the talks. */
-export function MatchDay({ day, rows, ctx }: { day: string; rows: readonly RequestRow[]; ctx: RowContext }) {
+export function MatchDay({ day, rows, keys, ctx }: { day: string; rows: readonly RequestRow[]; keys: readonly string[]; ctx: RowContext }) {
   return (
     <section className="flex min-w-0 flex-col">
       <h3 className="py-1">
         <DayTitle day={day} now={ctx.now} counts={[REQUEST_WORDS().requests(rows.length)]} />
       </h3>
-      <ul className="flex flex-col">{rows.map((r) => <Row key={r.key} row={r} list={day} ctx={ctx} />)}</ul>
+      <ul className="flex flex-col">{rows.map((r) => <Row key={r.key} row={r} keys={keys} ctx={ctx} />)}</ul>
     </section>
   );
 }
@@ -98,7 +98,7 @@ export function Day({ day, open, onToggle, ctx }: { day: RequestDay; open: boole
       <div id={id} hidden={!open} className="min-w-0">
         {open && (
           <>
-            <ul className="flex flex-col">{day.rows.map((r) => <Row key={r.key} row={r} list={day.day} ctx={ctx} />)}</ul>
+            <ul className="flex flex-col">{day.rows.map((r) => <Row key={r.key} row={r} keys={keysOf(day.rows)} ctx={ctx} />)}</ul>
             {day.talks.length > 0 && <Talks talks={day.talks} ctx={ctx} />}
           </>
         )}

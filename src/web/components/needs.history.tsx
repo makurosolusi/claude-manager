@@ -62,7 +62,7 @@ export function AnswersList({ requests, names, enabled = true }: { requests: rea
               <span className="break-words">{r.text}</span>
               {r.temporary && <TemporaryLine temporary={r.temporary} readOnly={readOnly} />}
             </span>
-            <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={r.at ?? null} /></span>
+            <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={r.at ?? null} clock /></span>
           </li>
         ))}
       </ul>

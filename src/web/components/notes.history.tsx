@@ -5,6 +5,8 @@ import { Button } from "@/components/ui/button.tsx";
 import { noteVersions } from "@/lib/notes.client.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 import { whyFailed } from "@/lib/workspace.files.ts";
+import { useNow } from "@/lib/now.ts";
+import { stampOf, stampText } from "@/lib/stamp.ts";
 
 const SAY = words(
   { title: "Version history", close: "Close history", loading: "Loading…", none: "No earlier versions yet. One is kept about every minute you edit.", restoring: "Restoring…", restore: "Restore" },
@@ -24,6 +26,7 @@ export function NoteHistory({ noteId, refresh, onRestore, onClose }: { noteId: s
     return () => { alive = false; };
   }, [noteId, refresh]);
   const restore = async (ts: number) => { setBusy(ts); try { await onRestore(ts); } finally { setBusy(null); } };
+  const now = useNow();
   const t = SAY();
   return (
     <section aria-label={t.title} className="flex flex-col gap-2 rounded-lg border bg-card p-3">
@@ -37,7 +40,7 @@ export function NoteHistory({ noteId, refresh, onRestore, onClose }: { noteId: s
       <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto">
         {state.items?.map((v) => (
           <li key={v.ts} className="flex items-center justify-between gap-2 rounded-md px-2 py-1 hover:bg-surface-hover">
-            <span className="min-w-0 text-sm"><time dateTime={new Date(v.ts).toISOString()}>{new Date(v.ts).toLocaleString(currentLang() === "id" ? "id-ID" : undefined)}</time> <span className="text-meta text-muted-foreground">{kb(v.bytes)}</span></span>
+            <span className="min-w-0 text-sm"><time dateTime={new Date(v.ts).toISOString()}>{stampText({ when: new Date(v.ts).toLocaleString(currentLang() === "id" ? "id-ID" : undefined), age: stampOf(new Date(v.ts).toISOString(), now)?.age ?? null })}</time><span className="text-meta text-muted-foreground">{kb(v.bytes)}</span></span>
             <Button size="xs" variant="outline" disabled={busy !== null} onClick={() => void restore(v.ts)}>{busy === v.ts ? t.restoring : t.restore}</Button>
           </li>
         ))}

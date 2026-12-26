@@ -57,6 +57,7 @@ const TasksView = lazyPage("TasksView", () => import("@/components/tasks.view.ts
 const RequestsScreen = lazyPage("RequestsScreen", () => import("@/components/requests.screen.tsx").then((m) => m.RequestsScreen));
 const OpenFolderDialog = lazyPage("OpenFolderDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.OpenFolderDialog), { quiet: true });
 const NewProjectDialog = lazyPage("NewProjectDialog", () => import("@/components/workspace.folder.dialogs.tsx").then((m) => m.NewProjectDialog), { quiet: true });
+const TaskOpen = lazyPage("TaskOpen", () => import("@/components/task.window.tsx").then((m) => m.TaskOpen), { quiet: true });
 const CTA = "inline-flex h-9 items-center gap-2 rounded-md px-4 text-sm font-medium disabled:opacity-60 max-sm:min-h-11";
 
 const SAY = words(
@@ -280,6 +281,7 @@ export function WorkspacePage({ params }: Pick<PageProps, "params">) {
       {folder === "new" && <NewProjectDialog onClose={() => setFolder(null)} />}
       {chat && detailsOf === chat && <LazyChatDetails id={chat} onClose={() => setDetailsOf(null)} onForgot={recents.reload} />}
       <SignInSheet open={signIn !== null} auth={auth} onClose={() => setSignIn(null)} onDone={() => signIn?.retry?.()} />
+      <TaskOpen readOnly={readOnly} managers={recents.loaded && !recents.outage ? recents.all ?? recents.live : undefined} />
     </WorkspaceFrame>
   );
 }

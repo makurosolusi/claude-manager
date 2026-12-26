@@ -28,7 +28,7 @@ export function ReportRow({ item, current }: { item: InboxRow; current: boolean 
         <span className="flex min-w-0 flex-1 flex-col gap-0.5">
           <span className="flex min-w-0 items-baseline gap-2">
             <span className="min-w-0 flex-1 truncate text-sm font-medium">{item.title}</span>
-            <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={new Date(item.updatedAt).toISOString()} /></span>
+            <span className="shrink-0 text-xs text-muted-foreground"><RelativeTime iso={new Date(item.updatedAt).toISOString()} clock /></span>
           </span>
           <span className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
             <span className="min-w-0 flex-1 truncate">{project} · {item.kind}</span>

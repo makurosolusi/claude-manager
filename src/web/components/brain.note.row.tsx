@@ -46,7 +46,7 @@ export function NoteRow({ item, readOnly, onSave, onRemove, onPin, onMove }: Not
           )}
           <span className="mt-1.5 flex shrink-0 flex-col items-end gap-0.5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:gap-2">
             <span className="rounded-sm border px-1.5">{sourceText(item, manager)}</span>
-            <RelativeTime iso={item.createdAt} />
+            <RelativeTime iso={item.createdAt} clock />
           </span>
           {!readOnly && onMove && (
             <Button size="icon-sm" variant="ghost" aria-label="Move to this project only" title="Move to this project only" className={TAP} onClick={onMove}><ArrowDownToLine aria-hidden /></Button>

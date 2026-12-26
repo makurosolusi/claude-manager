@@ -7,7 +7,7 @@ import { useApi } from "@/lib/api.client.ts";
 import { COULDNT } from "@/lib/error.copy.ts";
 import { words } from "../../lang/lang.ts";
 import { hashHref } from "@/lib/hash.route.ts";
-import { fetchJobRuns, JOBS_PATH, jobTitle, moreLabel, RUN_WORD, runSummary, runTook, runWhen, type JobRun, type JobView } from "@/lib/jobs.client.ts";
+import { fetchJobRuns, JOBS_PATH, jobTitle, moreLabel, RUN_WORD, runSummary, runTook, runWhenAge, type JobRun, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import type { JobRunsResponse } from "../../server/jobs.types.ts";
 
@@ -74,7 +74,7 @@ export function HistoryRow({ j, r, now }: { j: Pick<JobView, "type">; r: JobRun;
     <li data-run={r.id} className="flex min-w-0 items-start gap-2 py-1.5 text-xs">
       <Icon aria-hidden className={cn("mt-0.5 size-3.5 shrink-0", TONE_CLASSES[tone].text)} />
       <div className="flex min-w-0 flex-1 flex-col">
-        <span className="text-muted-foreground tabular-nums"><span className="sr-only">{RUN_WORD[r.status]}, </span><time dateTime={r.startedAt}>{runWhen(r.startedAt, now)}</time> · {runTook(r)}</span>
+        <span className="text-muted-foreground tabular-nums"><span className="sr-only">{RUN_WORD[r.status]}, </span><time dateTime={r.startedAt}>{runWhenAge(r.startedAt, now)}</time> · {runTook(r)}</span>
         <span title={summary} className="line-clamp-3 break-words">{summary}</span>
       </div>
     </li>

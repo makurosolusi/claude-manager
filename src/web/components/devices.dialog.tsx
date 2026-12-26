@@ -120,7 +120,7 @@ export function DevicesBody({ canWrite }: { canWrite: boolean }) {
             <li key={d.id} className="flex items-center justify-between gap-3 p-3">
               <span className="flex min-w-0 flex-col">
                 <span className="truncate text-sm font-medium">{d.name}</span>
-                <span className="text-xs text-muted-foreground">{t.lastSeen} <RelativeTime iso={d.lastSeenAt} /></span>
+                <span className="text-xs text-muted-foreground">{t.lastSeen} <RelativeTime iso={d.lastSeenAt} clock /></span>
               </span>
               {canWrite && <Button type="button" size="sm" variant="outline" onClick={() => setAsking(d)} aria-label={t.removeAria(d.name)} className="min-h-11 sm:min-h-0">{t.remove}</Button>}
             </li>

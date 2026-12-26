@@ -74,8 +74,8 @@ function Facts({ w }: { w: WorkerView }) {
   return (
     <dl className="flex flex-col gap-0.5 text-xs text-muted-foreground">
       <Fact label={SAY().lastTool}><span className="font-mono">{w.lastTool ?? "—"}</span></Fact>
-      <Fact label={SAY().started}><RelativeTime iso={w.startedAt} /></Fact>
-      <Fact label={SAY().ended}><RelativeTime iso={w.endedAt ?? null} /></Fact>
+      <Fact label={SAY().started}><RelativeTime iso={w.startedAt} clock /></Fact>
+      <Fact label={SAY().ended}><RelativeTime iso={w.endedAt ?? null} clock /></Fact>
       <Fact label={SAY().result}><span className="whitespace-pre-wrap">{w.result ?? "—"}</span></Fact>
     </dl>
   );

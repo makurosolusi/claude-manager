@@ -87,7 +87,7 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
     const href = askHref({ managerId: row.managerId, chatOpen: !!row.chatOpen, place });
     return href === undefined ? undefined : () => { location.hash = href; };
   };
-  const details = (row: TimelineRow, root: string) => <RequestDetails row={row} hidePaths={hidePaths} now={Date.now()} project={root} />;
+  const details = (row: TimelineRow) => <RequestDetails row={row} hidePaths={hidePaths} now={Date.now()} />;
   const shared = { kind: "requests", range, onRange: (next: JourneyRange) => show(true, next), hidePaths, q } as const;
   // The shape of the Tasks page's layout switch.
   const tab = (on: boolean, label: string, Icon: LucideIcon) => (
@@ -104,8 +104,8 @@ export function RequestsScreen({ project, readOnly, askHref, backHref, params, v
       {timeline && project && (
         <div className="flex min-h-0 w-full min-w-0 flex-1 flex-col">
           {project === ALL_PROJECTS
-            ? <JourneyProjects {...shared} renderDetails={(row, place) => details(row, place.root)} onAskFor={askOn} projectHref={projectHref && ((place) => projectHref(place, range))} />
-            : <JourneyTimeline {...shared} project={project} renderDetails={(row) => details(row, project)} onAskFor={(row) => askOn(row)} />}
+            ? <JourneyProjects {...shared} renderDetails={details} onAskFor={askOn} projectHref={projectHref && ((place) => projectHref(place, range))} />
+            : <JourneyTimeline {...shared} project={project} renderDetails={details} onAskFor={(row) => askOn(row)} />}
         </div>
       )}
       {!timeline && s.failed && isHostDownText(read.fail?.message) && (
