@@ -26,6 +26,9 @@ describe("ssh host names", () => {
     expect(await sshHostNames(join(dir, "none"))).toEqual([]);
     expect(await sshHostNames(dir)).toEqual([]);
   });
+  test("a file over 256 KB is not read", async () => {
+    expect(await namesOf(`Host big\n${"#".repeat(256 * 1024)}`)).toEqual([]);
+  });
   test("the list is capped", async () => {
     expect(await namesOf(Array.from({ length: SSH_HOSTS_MAX + 5 }, (_, i) => `Host h${i}`).join("\n"))).toHaveLength(SSH_HOSTS_MAX);
   });

@@ -138,7 +138,7 @@ export function startBoard(d: BoardDeps): { handlers: HostHandlers; summary(id: 
     const workers = d.reg.workerList(rec.id);
     const approvals = d.reg.approvalsOf(rec.id);
     const view = chatState({
-      status: rec.status, exit: rec.exit, resumeAt: rec.resumeAt, lastTurnOk: rec.lastTurnOk, lastError: rec.lastError,
+      status: rec.status, exit: rec.exit, resumeAt: rec.resumeAt, lastTurnOk: rec.lastTurnOk, lastError: rec.lastError, conn: rec.conn,
       turnOpen: work.working, workers: workers.filter((w) => RUNNING.has(w.status)).length, shells: work.shells.length,
       budgetPaused: budgetHolds(rec.exit), ownerStopped: stoppedExit(rec) || rec.ownerStopHeld === true,
       approvals: approvals.map((a) => ({ kind: a.kind, at: epoch(a.createdAt) ?? now() })), asks: d.db ? openAsks(d.db, rec.id, now()).length : 0, lastEventAt: epoch(rec.lastEventAt),

@@ -18,7 +18,7 @@ const BUSY_POLL_MS = 10_000;
 const BUSY: ReadonlySet<string> = new Set(["recording", "paused", "writing", "summarising"]);
 
 /** `authors`: the writers of the scope's notes; `facets`: the counts for the filters (missing on an older host). */
-export interface NotesListState { items: NoteMeta[]; total: number; loading: boolean; error: string | null; authors: string[]; facets?: NoteFacets; /** The project these items were read for ("" = all). */ answered?: string }
+export interface NotesListState { items: NoteMeta[]; total: number; loading: boolean; error: string | null; authors: string[]; facets?: NoteFacets; /** The project these items were read for ("" = all); `trash:` before it for the trash. */ answered?: string }
 
 /** The message for a failed read: a host that is off keeps the last list on screen. */
 export function listError(e: unknown, hasList: boolean): string {
@@ -46,7 +46,7 @@ export function useNotesList(filter: NoteFilter, trashed: boolean, version: numb
         // A host from before kinds ignores `kind` and sends no facets: then it is filtered here.
         const ownKind = !!kind && !p.facets && !trashed;
         const items = ownKind ? p.items.filter((n) => kindOf(n) === kind) : p.items;
-        setState({ items, total: ownKind ? items.length : p.total, loading: false, error: null, authors: p.authors ?? [], facets: p.facets, answered: project ?? "" });
+        setState({ items, total: ownKind ? items.length : p.total, loading: false, error: null, authors: p.authors ?? [], facets: p.facets, answered: `${trashed ? "trash:" : ""}${project ?? ""}` });
       },
       (e: unknown) => alive && setState((s) => ({ ...s, loading: false, error: listError(e, s.items.length > 0) })),
     );

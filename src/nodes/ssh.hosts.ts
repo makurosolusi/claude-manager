@@ -1,3 +1,4 @@
+import { stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { assertAlias } from "./nodes.ssh.ts";
@@ -7,6 +8,9 @@ import { assertAlias } from "./nodes.ssh.ts";
 
 /** Most names offered; a longer list is no help to pick from. */
 export const SSH_HOSTS_MAX = 50;
+
+/** A bigger file is not a hand-written ssh config. */
+export const SSH_CONFIG_MAX_BYTES = 256 * 1024;
 
 const HOST_LINE = /^\s*host(?:\s*=\s*|\s+)(.+)$/i;
 const WILDCARD = /[*?!]/;
@@ -25,6 +29,8 @@ const usable = (name: string): boolean => {
 export async function sshHostNames(path: string = join(process.env.HOME || homedir(), ".ssh", "config")): Promise<string[]> {
   let text: string;
   try {
+    const info = await stat(path); // follows a link; a pipe or a device could be read for ever
+    if (!info.isFile() || info.size > SSH_CONFIG_MAX_BYTES) return [];
     text = await Bun.file(path).text();
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.warn(`read ssh host names: ${(err as NodeJS.ErrnoException).code ?? "failed"}`);

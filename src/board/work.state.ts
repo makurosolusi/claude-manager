@@ -26,6 +26,8 @@ export interface ChatFacts {
   resumeAt?: string;
   lastTurnOk?: boolean;
   lastError?: TurnError;
+  /** `conn.at`: when its child was last started, which ends an earlier failure (`errorPassed`). */
+  conn?: ManagerRecord["conn"];
   turnOpen: boolean;
   workers: number;
   shells: number;
@@ -162,7 +164,7 @@ export const factsOfRow = (m: ManagerRow): ChatFacts => {
   const owner = m.waitingOn?.kind === "owner" ? m.waitingOn : null;
   const asking = !!owner || m.status === "needs_you" || m.outside?.status === "waiting";
   return {
-    status: m.status, exit: m.exit, resumeAt: m.resumeAt, lastTurnOk: m.lastTurnOk, lastError: m.lastError,
+    status: m.status, exit: m.exit, resumeAt: m.resumeAt, lastTurnOk: m.lastTurnOk, lastError: m.lastError, conn: m.conn,
     turnOpen: m.status === "working" || m.outside?.status === "busy",
     workers: m.workers ?? m.outside?.workers ?? (m.waitingOn?.kind === "workers" ? m.waitingOn.workers.length : 0),
     shells: 0, budgetPaused: budgetHolds(m.exit), ownerStopped: stoppedExit(m) || m.ownerStopHeld === true,

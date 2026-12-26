@@ -185,14 +185,14 @@ export const errorLine = (e: TurnError): string =>
 export const calmError = (e: TurnError): boolean => e.next === "ignore" || e.retry?.outcome === "ok" || e.retry?.outcome === "running";
 
 /**
- * The chat runs again after that failure, so no page says it any more; the history keeps the restart row and the crash note.
- * The record holds `lastError` until a turn ends well, which a resume alone never does: `exit` cleared says a child is back.
- * A died child's failure (exit, stream) is past once one is; any other once a turn runs. A resend or switch keeps its line.
+ * The chat was started again after that failure, or a turn runs now, so no page says it any more; the history keeps the
+ * restart row and the crash note. A resume alone leaves `lastError` on the record; `conn.at` says when the child started.
+ * A live chat whose last turn broke off keeps its line, and so does a resend or switch.
  */
-export function errorPassed(m: Pick<ManagerRecord, "lastError" | "exit" | "status">): boolean {
+export function errorPassed(m: Pick<ManagerRecord, "lastError" | "exit" | "status" | "conn">): boolean {
   const e = m.lastError;
   if (!e || m.exit || e.retrying || e.retry?.outcome === "running") return false;
-  return e.class === "exit" || e.class === "stream" || m.status === "working" || m.status === "starting";
+  return m.status === "working" || m.status === "starting" || (!!m.conn && Date.parse(m.conn.at) > Date.parse(e.at));
 }
 
 /** "Proxy A …7890·1a2b3c4d" for the connection a manager runs on, or null (no stamp, or it runs on the login). */

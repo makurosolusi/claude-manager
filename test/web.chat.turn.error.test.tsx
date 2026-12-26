@@ -11,6 +11,9 @@ import { errorLine, errorPassed, managerStatus } from "../src/web/lib/managers.s
 const AT = "2026-12-15T12:00:00Z"; // test-only
 const err = (o: Partial<TurnError> = {}): TurnError => ({ class: "overloaded", message: "Claude's servers were overloaded (529 overloaded_error). The host sends the turn again once", at: AT, next: "retried", retry: null, raw: "result text: API Error: 529 {...}\nclaude child: still running", ...o });
 
+/** A child started after `AT`. */
+const conn = { id: null, name: null, fp: null, source: "login" as const, at: "2026-12-15T12:05:00Z" };
+
 describe("TurnErrorLine", () => {
   test("shows the cause and the next step, with a Details toggle holding the raw text and a copy button", () => {
     const html = renderToStaticMarkup(<TurnErrorLine error={err({ next: "owner", retry: { at: "2026-12-15T12:01:00Z", outcome: "failed" }, conn: "deepseek" })} conn="Default" />);
@@ -58,7 +61,9 @@ test("a chat stopped by an error keeps the line on top; running again it leaves,
   const lastError = err({ class: "exit", next: "owner" });
   const exit = { code: 70, signal: null, reason: "crash-unsafe" as const, at: AT, stderrTail: "" };
   expect(errorPassed({ lastError, exit, status: "exited" })).toBe(false);
-  expect(errorPassed({ lastError, exit: null, status: "waiting" })).toBe(true);
+  expect(errorPassed({ lastError, exit: null, status: "waiting", conn })).toBe(true);
+  // An answer that broke off on a child that lives on is not over, whatever its class.
+  expect(errorPassed({ lastError: err({ class: "stream", next: "owner" }), exit: null, status: "waiting", conn: { ...conn, at: "2026-12-15T11:00:00Z" } })).toBe(false);
   // A failed turn of a child that lives on stays until the next turn runs; a resend keeps its own line.
   expect(errorPassed({ lastError: err({ next: "owner" }), exit: null, status: "waiting" })).toBe(false);
   expect(errorPassed({ lastError: err({ next: "owner" }), exit: null, status: "working" })).toBe(true);
@@ -69,7 +74,7 @@ test("a chat stopped by an error keeps the line on top; running again it leaves,
 
 test("resumed after a crash: the row and the chat header stop saying the turn failed", () => {
   const lastError = err({ class: "exit", next: "owner", message: "Claude Code stopped mid-turn" });
-  const m = { id: "m1", cwd: "/w/shop", agent: "manager", mode: "chat" as const, pinned: false, status: "waiting" as const, exit: null, restarts: [], createdAt: AT, lastEventAt: AT, lastTurnOk: false, lastError };
+  const m = { id: "m1", cwd: "/w/shop", agent: "manager", mode: "chat" as const, pinned: false, status: "waiting" as const, exit: null, restarts: [], createdAt: AT, lastEventAt: AT, lastTurnOk: false, lastError, conn };
   expect(managerStatus(m, Date.parse(AT)).key).toBe("idle");
   const header = renderToStaticMarkup(<SessionHeader manager={m as never} costUsd={0} running={false} readOnly busy={null} onInterrupt={() => undefined} onStop={() => undefined} onResume={() => undefined} onForget={() => undefined} onPin={() => undefined} onRename={() => undefined} onMode={() => undefined} />);
   expect(header).not.toContain("stopped mid-turn");

@@ -140,6 +140,9 @@ describe("face menu", () => {
     expect(out).toMatch(/<button[^>]*disabled=""[^>]*>.*?wears it now/);
     expect(out).toContain("Copy its name");
   });
+  test("Central is listed by its proper name, with its key beside it", () => {
+    expect(menu(true, [agent("central")])).toMatch(/>Central<\/span><code[^>]*>central<\/code>/);
+  });
   test("read-only or unknown: only the name can be copied", () => {
     for (const write of [false, null]) {
       const out = menu(write, [agent("coder")]);

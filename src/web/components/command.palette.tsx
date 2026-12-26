@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type Dispatch } from "react";
+import { useCallback, useEffect, useRef, useState, type Dispatch, type ReactNode } from "react";
 import { ShortcutsSheet } from "@/components/shortcuts.sheet.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { isSearchKey } from "@/lib/shortcuts.ts";
@@ -12,7 +12,18 @@ import { useFocusFromUrl } from "@/lib/spotlight.ts";
 import { words } from "../../lang/lang.ts";
 
 // Shown only once the palette opens: downloaded right after first paint (lazy.page.tsx).
-const PaletteBody = lazyPage("PaletteBody", () => import("@/components/command.palette.body.tsx").then((m) => m.PaletteBody), { quiet: true });
+const PaletteBody = lazyPage("PaletteBody", () => import("@/components/command.palette.body.tsx").then((m) => m.PaletteBody), { fallback: waiting });
+
+/** Until the body is here: its input, bound to the same query, so nothing typed is lost. */
+export function waiting({ state, dispatch }: { state: PaletteState; dispatch: Dispatch<PaletteAction> }, problem: ReactNode) {
+  return (
+    <div className="flex flex-col">
+      <input autoFocus aria-label={SAY().field} value={state.query} onChange={(e) => dispatch({ type: "query", query: e.target.value })} placeholder={SAY().placeholder}
+        className="h-12 shrink-0 border-b bg-transparent px-4 text-sm outline-hidden placeholder:text-muted-foreground" />
+      {problem ?? <p role="status" className="px-3 py-6 text-center text-sm text-muted-foreground">{SAY().searching}</p>}
+    </div>
+  );
+}
 
 const FOCUS = "focus-ring";
 

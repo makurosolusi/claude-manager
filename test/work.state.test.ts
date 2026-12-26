@@ -65,10 +65,12 @@ describe("chatState: the table", () => {
   });
 
   test("a died child's failure is past once a child is back; an API failure on a live chat stays", () => {
-    const failed = (cls: TurnError["class"]) => of(chatState(chat({ lastTurnOk: false, lastError: error({ class: cls }) }), NOW));
-    expect(failed("exit")).toEqual(["idle", "ready"]);
-    expect(failed("stream")).toEqual(["idle", "ready"]);
-    expect(failed("api")).toEqual(["failed", "turn-failed"]);
+    const failed = (cls: TurnError["class"], started: number) => of(chatState(chat({ lastTurnOk: false, lastError: error({ class: cls }), conn: { id: null, name: null, fp: null, source: "login", at: iso(started) } }), NOW));
+    expect(failed("exit", -1)).toEqual(["idle", "ready"]);
+    expect(failed("stream", -1)).toEqual(["idle", "ready"]);
+    // Started before the failure and still alive: the answer that broke off stands.
+    expect(failed("stream", -30)).toEqual(["failed", "turn-failed"]);
+    expect(failed("api", -30)).toEqual(["failed", "turn-failed"]);
   });
 
   test("a filed question does not hide running work: working, with asks above 0", () => {

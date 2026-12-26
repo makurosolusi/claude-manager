@@ -34,12 +34,12 @@ interface Props {
 const SAY = words(
   {
     today: "Today", yesterday: "Yesterday", tags: "Tags", remove: (tag: string) => `Remove #${tag}`, tag: "Tag", placeholder: "work, ideas", addTags: "Add tags",
-    notRead: (why: string) => `Could not read the note again: ${why}`, loading: "Loading the note", copied: "Link copied.", notCopied: (why: string) => `Could not copy the link: ${why}`,
+    notRead: (why: string) => `Could not read the note again: ${why}`, loading: "Loading the note", tryAgain: "Try again",copied: "Link copied.", notCopied: (why: string) => `Could not copy the link: ${why}`,
     note: (title: string) => `Note: ${title}`, all: "All notes",
   },
   {
     today: "Hari ini", yesterday: "Kemarin", tags: "Tag", remove: (tag) => `Buang #${tag}`, tag: "Tag", placeholder: "kerja, ide", addTags: "Tambah tag",
-    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", copied: "Link disalin.", notCopied: (why) => `Link tidak bisa disalin: ${why}`,
+    notRead: (why) => `Catatan tidak bisa dibaca ulang: ${why}`, loading: "Memuat catatan", tryAgain: "Coba lagi",copied: "Link disalin.", notCopied: (why) => `Link tidak bisa disalin: ${why}`,
     note: (title) => `Catatan: ${title}`, all: "Semua catatan",
   },
 );
@@ -96,8 +96,15 @@ export function NotesPane({ open, actions, taskHref, onBack, at }: Props) {
   useEffect(() => { if (!said) return; const t = setTimeout(() => setSaid(null), SAID_MS); return () => clearTimeout(t); }, [said]);
   const hasRecording = !!note?.recording;
   const rec = useRecording(hasRecording && !readOnly ? note.id : null, open); // privacy mode also takes away what was already read, and stops the player
-  if (open.loadError) return <p role="alert" className="text-sm text-tone-danger-fg">{open.loadError}</p>;
   const t = SAY();
+  if (open.loadError) {
+    return (
+      <div role="alert" className="flex flex-col items-start gap-2 text-sm text-tone-danger-fg">
+        <p>{open.loadError}</p>
+        {!open.loadGone && open.retry && <Button size="sm" variant="outline" className="max-sm:min-h-11" onClick={open.retry}>{t.tryAgain}</Button>}
+      </div>
+    );
+  }
   if (!note) return open.loading ? <div className="flex flex-col gap-3"><Skeleton label={t.loading} className="h-9" /><Skeleton label={t.loading} className="h-64" /></div> : null;
   const canAct = open.save !== "conflict"; // an action saves the pending edits first; it cannot while a conflict waits for a choice
   const copyLink = () => navigator.clipboard.writeText(`${location.origin}${location.pathname}${hashHref("/notes", { id: note.id })}`).then(() => setSaid(SAY().copied), (e: unknown) => setProblem(SAY().notCopied(whyFailed(e))));

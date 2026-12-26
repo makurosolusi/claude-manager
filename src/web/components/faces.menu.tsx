@@ -3,6 +3,7 @@ import { Check } from "lucide-react";
 import type { AgentRow, AgentsResponse, AgentWriteResult } from "../../server/agents.types.ts";
 import { BOT_LABEL, parseBotRef } from "@/bots/index.ts";
 import { closeMenu } from "@/components/manager.session.menu.tsx";
+import { properName } from "@/components/tier.card.tsx";
 import { Toast } from "@/components/toaster.tsx";
 import { toFailure, useWriteMode } from "@/lib/agent.write.ts";
 import { useApi } from "@/lib/api.client.ts";
@@ -17,7 +18,9 @@ const ITEM = "flex min-h-11 w-full items-center gap-2 px-3 py-2 text-left text-s
 /** Where "New agent…" goes: the create form with the face already picked. */
 export const newAgentHref = (face: string): string => `#${AGENTS_PATH}?new=1&icon=${encodeURIComponent(face)}`;
 
-const patchFace = (agent: string, body: { icon: string } | { reset: ["icon"] }, etag: string) =>
+const shownName = (a: Pick<AgentRow, "name" | "kind">): string => properName(a.name, botName(a.name, a.kind === "external" ? undefined : a.kind));
+
+const patchFace =(agent: string, body: { icon: string } | { reset: ["icon"] }, etag: string) =>
   sendJson<AgentWriteResult>("PATCH", `/api/agents/${encodeURIComponent(agent)}`, body, etag);
 
 /** Gives `agent` the face; `undo` puts back exactly what it had before: its own face, or none. */
@@ -49,7 +52,7 @@ export function FaceMenu({ face, agents, error, write, onUse, onCopy, onRetry }:
         <>
           <p className="px-3 py-1 text-xs font-medium text-muted-foreground">{t.useFor}</p>
           {team ? team.map((a) => {
-            const name = botName(a.name, a.kind === "external" ? undefined : a.kind);
+            const name = shownName(a);
             return (
               <button key={a.name} type="button" role="menuitem" disabled={a.icon === face} className={ITEM} onClick={(e) => closeMenu(e, () => onUse(a))}>
                 <span className="truncate">{name}</span>
@@ -98,7 +101,7 @@ export function useFaces(dataVersion: number) {
   const why = (e: unknown) => toFailure(e).text;
 
   const use = async (agent: AgentRow, face: string) => {
-    const name = botName(agent.name, agent.kind === "external" ? undefined : agent.kind);
+    const name = shownName(agent);
     setProblem(null);
     try {
       const done = await wearFace(saved.current.get(agent.name) ?? agent, face, etag.current);

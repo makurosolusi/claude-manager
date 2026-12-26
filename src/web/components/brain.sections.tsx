@@ -18,7 +18,7 @@ export interface SectionsProps {
 
 function AddItem({ row, onEdit }: { row: SectionRow; onEdit: SectionsProps["onEdit"] }) {
   const [open, setOpen] = useState(false);
-  if (row.items.length >= row.cap) return <p className="py-1 text-xs text-muted-foreground">Full ({row.cap}). Remove an item to add another.</p>;
+  if (!open && row.items.length >= row.cap) return <p className="py-1 text-xs text-muted-foreground">Full ({row.cap}). Remove an item to add another.</p>;
   if (!open) {
     return (
       <Button size="sm" variant="ghost" className="w-fit max-sm:min-h-11" onClick={() => setOpen(true)}>
@@ -45,11 +45,11 @@ export function BrainSectionsList({ sections, readOnly, onEdit, onPin, onMove }:
   /** The word to give focus back to after Cancel. */
   const [cancelled, setCancelled] = useState<BrainSectionId | null>(null);
   const rows = sectionRows(sections);
-  const writing = rows.find((r) => r.id === adding && !r.items.length);
+  const writing = rows.find((r) => r.id === adding); // still his when a reload adds an item: the editor keeps its text
   const empty = rows.filter((r) => !r.items.length && r !== writing);
   return (
     <div className="flex flex-col gap-4">
-      {[...rows.filter((r) => r.items.length), ...(writing ? [writing] : [])].map((row) => (
+      {[...rows.filter((r) => r.items.length && r !== writing), ...(writing ? [writing] : [])].map((row) => (
         <section key={row.id} aria-labelledby={`brain-${row.id}`} className="rounded-lg border bg-card p-4">
           <h2 id={`brain-${row.id}`} className="flex items-baseline justify-between gap-2 text-sm font-semibold">
             {row.title}

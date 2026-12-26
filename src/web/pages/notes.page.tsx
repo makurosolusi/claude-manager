@@ -86,7 +86,7 @@ export function NotesPage({ params }: { params: URLSearchParams }) {
   const open = useOpenNote(shownId);
   // Only a note he chose counts as "opened last"; one that is gone falls back to the next without a word.
   useEffect(() => { if (id && open.note?.id === id) writeLast(LAST_NOTE_KEY, id); }, [id, open.note?.id]);
-  useEffect(() => { if (!id && auto.id && open.loadError) auto.drop(auto.id); }, [open.loadError]);
+  useEffect(() => { if (!id && auto.id && open.loadGone) auto.drop(auto.id); }, [open.loadGone]);
   const cwd = cwdFor(scope, roots);
   const quick = useNoteQuickActions(refresh);
   const actions = useNoteActions({ open, cwd, chat, onTrashed: (n) => { auto.drop(n.id); quick.trashed(n); go(params, { id: undefined }); } });
