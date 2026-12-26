@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import type { BoardSummary } from "../src/board/board.types.ts";
 import { setCurrentLang } from "../src/lang/lang.ts";
+import { fmtTime } from "../src/web/lib/format.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import { managerSentence, sentenceMore, unsaidReason } from "../src/web/lib/managers.sentence.ts";
 import { unifiedRows, type UnifiedRow } from "../src/web/lib/managers.unified.ts";
@@ -82,6 +83,14 @@ describe("one sentence per rule, in both languages", () => {
     expect(both(() => row())[0]!.rule).toBe("ready");
     expect(texts(() => row())).toEqual([`Ready since ${at}`, `Siap sejak ${at}`]);
   });
+});
+
+test("a time from an earlier day says the day too", () => {
+  const later = NOW + 3 * 86_400_000;
+  const say = (r: UnifiedRow) => managerSentence(r, later).text;
+  expect(say(row())).toBe(`Ready since ${fmtTime(LAST, later)}`);
+  expect(say(row(asking))).toBe(`Waits for your answer since ${fmtTime(SINCE, later)}`);
+  expect(say(row())).toContain("Nov 28");
 });
 
 describe("missing parts are left out", () => {

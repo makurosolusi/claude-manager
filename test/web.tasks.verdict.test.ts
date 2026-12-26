@@ -34,6 +34,17 @@ test("each state has one sentence and its buttons", () => {
   expect(say({ status: "backlog", managerId: null })).toEqual(["Not planned yet", "Move to To do"]);
 });
 
+test("privacy mode hides folders in the written reason and in the quoted comment, unknown counting as on", () => {
+  const why = detail({ status: "blocked", why: "Cannot read /Users/dev/code/shop/a.ts", updatedAt: DEC_26 });
+  const noted = detail({ status: "blocked", updatedAt: DEC_26 }, [comment(1, "see /Users/dev/code/shop/b.ts")]);
+  const title = (d: typeof why, hidePaths?: boolean) => taskVerdict(d, rafi, NOW, hidePaths).title;
+  for (const on of [true, undefined]) {
+    expect(title(why, on)).toBe("Blocked since 26 Dec: Cannot read …/a.ts");
+    expect(title(noted, on)).toBe("Blocked since 26 Dec. Last note: see …/b.ts");
+  }
+  expect(title(why, false)).toContain("/Users/dev/code/shop/a.ts");
+});
+
 test("Indonesian says the same", () => {
   setCurrentLang("id");
   expect(say({ status: "done", doneAt: DEC_26 })).toEqual(["Selesai 26 Des"]);

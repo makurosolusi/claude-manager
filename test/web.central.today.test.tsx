@@ -68,6 +68,44 @@ test("three lines are shown; the rest open in place", () => {
   flushSync(() => root.unmount());
 });
 
+test("the live region wraps the list, so it is still read as a list", () => {
+  const html = renderToStaticMarkup(<TodayView items={say(busy)} onRetry={() => {}} onNavigate={() => {}} />);
+  expect(html).not.toMatch(/<ul[^>]*role=/);
+  expect(html).toMatch(/<div role="status"[^>]*><ul/);
+});
+
+test("Try again reads again exactly what failed", async () => {
+  const asked: string[] = [];
+  // The needs list and the reminders answer; the budget, the board and "since you left" do not.
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = String(input);
+    asked.push(url);
+    // The board's read asks for the page token first.
+    if (url.includes("/api/session")) return Response.json({ token: "t" });
+    if (url.includes("/api/needs")) return Response.json({ ...NEEDS, items: [], count: 0 });
+    if (url.includes("/api/reminders")) return Response.json({ items: [], due: 0 });
+    return Response.json({ error: "broken" }, { status: 500 });
+  }) as unknown as typeof fetch;
+  const warn = console.warn;
+  console.warn = () => {};
+  const box = tinyBox();
+  const root = createRoot(box);
+  let overview = 0;
+  try {
+    flushSync(() => root.render(<CentralToday overview={{ data: null, problem: "error" }} chat="c1" readOnly={false} onRetryOverview={() => void overview++} onNavigate={() => {}} />));
+    await Bun.sleep(50);
+    asked.length = 0;
+    flushSync(() => press(box, "Try again"));
+    await Bun.sleep(50);
+    expect(overview).toBe(1);
+    for (const path of ["/api/budget", "/since", "/board"]) expect(asked.filter((u) => u.includes(path))).not.toEqual([]);
+    expect(asked.filter((u) => u.includes("/api/reminders"))).toEqual([]);
+  } finally {
+    flushSync(() => root.unmount());
+    console.warn = warn;
+  }
+});
+
 test("phone: one line with the first thing and how many more; none when calm", () => {
   const line = (over: Partial<TodayInput>) => renderToStaticMarkup(<TodayLine items={say(over)} onOpen={() => {}} />);
   expect(line({ waits: 3, due: 1, finished: 1 })).toContain("3 things wait for you · 2 more");

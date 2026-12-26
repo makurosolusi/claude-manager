@@ -28,13 +28,13 @@ const SAY = words(
     failed: (what: string, ref: string, why: string) => `Could not ${what} ${ref}: ${why}`, verb: { accept: "accept", nudge: "nudge the manager of", back: "send back", undo: "undo", give: "give" },
     accept: "Accept", back: "Send back", nudged: "Manager nudged", nudge: "Nudge manager", open: "Open", undo: "Undo", accepted: (title: string) => `Accepted "${title}".`,
     team: "For the team", seeAll: (n: number) => `See all ${n}`,
-    told: (who: string) => `${who} was told.`, already: (who: string) => `Someone already gave this to ${who}.`, another: "another manager",
+    given: (who: string) => `Given to ${who}.`, again: (who: string) => `Given to ${who} again.`, later: (who: string) => `${who} reads it when it goes on.`, already: (who: string) => `Someone already gave this to ${who}.`, another: "another manager",
   },
   {
     failed: (what, ref, why) => `Tidak bisa ${what} ${ref}: ${why}`, verb: { accept: "menerima", nudge: "mengingatkan manager untuk", back: "mengirim balik", undo: "membatalkan", give: "menyerahkan" },
     accept: "Terima", back: "Kirim balik", nudged: "Manager sudah diingatkan", nudge: "Ingatkan manager", open: "Buka", undo: "Batalkan", accepted: (title) => `"${title}" diterima.`,
     team: "Untuk tim", seeAll: (n) => `Lihat semua (${fmtInt(n)})`,
-    told: (who) => `${who} sudah diberi tahu.`, already: (who) => `Sudah diserahkan ke ${who}.`, another: "manajer lain",
+    given: (who) => `Diserahkan ke ${who}.`, again: (who) => `Diserahkan lagi ke ${who}.`, later: (who) => `${who} membacanya saat lanjut lagi.`, already: (who) => `Sudah diserahkan ke ${who}.`, another: "manajer lain",
   },
 );
 
@@ -76,7 +76,11 @@ export async function giveTask(t: Pick<Task, "id">, to: string, from: string | n
   const nameOf = (id: string) => { const m = managers.find((x) => x.id === id); return m ? callNameOf(m) : SAY().another; };
   try {
     const { was } = await assignTask(t.id, to, from);
-    return { ref, tone: "success", text: SAY().told(nameOf(to)), undo: to === from ? undefined : () => assignTask(t.id, null, to, was?.status) };
+    // The host delivers after its reply, so only the assignment is certain; a budget pause leaves just a note.
+    const given = (to === from ? SAY().again : SAY().given)(nameOf(to));
+    const exit = managers.find((x) => x.id === to)?.exit;
+    const paused = exit?.reason === "budget" && !exit.lifted;
+    return { ref, tone: "success", text: paused ? `${given} ${SAY().later(nameOf(to))}` : given, undo: to === from ? undefined : () => assignTask(t.id, null, to, was?.status) };
   } catch (e) {
     if (!(e instanceof ApiWriteError) || e.status !== CONFLICT) throw e;
     const has = (await fetchTask(t.id)).task.managerId;

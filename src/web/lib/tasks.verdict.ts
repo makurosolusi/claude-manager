@@ -8,6 +8,7 @@ import { fmtInt } from "./format.ts";
 import { taskWhy } from "./host.words.ts";
 import { callNameOf } from "./manager.callname.ts";
 import { managerStatus } from "./managers.status.ts";
+import { taskText } from "./workspace.team.ts";
 import { currentLang, words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -54,10 +55,10 @@ function day(at: number, now: number): string {
 }
 
 /** The blocked sentence: the written reason, else the newest comment as a note, else that none was written. */
-function blockedWords(t: Task, history: readonly TaskHistory[], on: string): string {
-  if (t.why) return SAY().blocked(on, taskWhy(t.why));
+function blockedWords(t: Task, history: readonly TaskHistory[], on: string, hidePaths: boolean | undefined): string {
+  if (t.why) return SAY().blocked(on, taskText(taskWhy(t.why), hidePaths));
   const note = history.filter((h) => h.kind === "comment" && h.new).sort((a, b) => b.at - a.at || b.id - a.id)[0];
-  return note ? SAY().blockedNote(on, note.new!) : SAY().blockedNoReason(on);
+  return note ? SAY().blockedNote(on, taskText(note.new!, hidePaths)) : SAY().blockedNoReason(on);
 }
 
 /** The manager's chat is stopped, in error or exited: nothing works on the task. */
@@ -77,9 +78,9 @@ function stalled(t: Task, runs: readonly TaskRun[], now: number): string | null 
 
 /**
  * The first rule that fits. `managers` undefined means the list was not read: no manager is then called gone, and nothing is
- * offered that needs one.
+ * offered that needs one. `hidePaths`: privacy mode, unknown counts as on.
  */
-export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs">, managers: Managers | undefined, now: number): TaskVerdict {
+export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs">, managers: Managers | undefined, now: number, hidePaths?: boolean): TaskVerdict {
   const { task: t, history, runs } = detail;
   const say = SAY();
   const of = (level: VerdictLevel, title: string, ...buttons: VerdictButton[]): TaskVerdict => ({ level, title, buttons });
@@ -87,7 +88,7 @@ export function taskVerdict(detail: Pick<TaskDetail, "task" | "history" | "runs"
   if (t.status === "cancelled") return of("unknown", say.cancelled(day(t.updatedAt, now)));
   if (t.status === "blocked") {
     const moved = history.filter((h) => h.kind === "status" && h.new === "blocked").sort((a, b) => b.at - a.at)[0];
-    return of("bad", blockedWords(t, history, day(moved?.at ?? t.updatedAt, now)),{ act: "unblock", label: say.unblock });
+    return of("bad", blockedWords(t, history, day(moved?.at ?? t.updatedAt, now), hidePaths), { act: "unblock", label: say.unblock });
   }
   if (t.status === "review") return of("warn", say.review, { act: "accept", label: say.accept }, { act: "sendBack", label: say.sendBack });
   // Before the manager rules: a backlog card without a manager is normal, not a warning.

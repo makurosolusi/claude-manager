@@ -111,7 +111,7 @@ export function SessionKpis({ session: s, compactions, context }: { session: Ses
   const tokens = s.input + s.output + s.cache_read + s.cache_write;
   return (
     <>
-      <StatStrip label="Chat totals" empty={!s.cost_usd && !s.requests && !tokens && !s.agents && !compactions ? "Nothing has run in this chat yet." : undefined} items={[
+      <StatStrip label="Chat totals" empty={!s.cost_usd && !s.requests && !tokens && !s.agents && !compactions ? SESSION_SAY().empty : undefined} items={[
         { icon: KPI_ICON.cost, label: "Cost (est.)", value: <CostCell usd={s.cost_usd} unpriced={s.unpriced} /> },
         { icon: KPI_ICON.requests, label: "Requests", value: fmtInt(s.requests) },
         { icon: KPI_ICON.tokens, label: "Tokens", value: fmtTokens(tokens), hint: `Cache hit ${fmtPct(cacheHitRate(s))}` },

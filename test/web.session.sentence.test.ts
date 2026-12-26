@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SessionLine } from "../src/web/components/session.summary.tsx";
+import { SessionKpis, SessionLine } from "../src/web/components/session.summary.tsx";
 import { setCurrentLang } from "../src/lang/lang.ts";
-import type { LiveSession, TimelineItem } from "../src/server/dashboard.types.ts";
+import type { LiveSession, SessionRow, TimelineItem } from "../src/server/dashboard.types.ts";
 import type { ManagerRow } from "../src/server/managers.types.ts";
 import type { OtherRow } from "../src/web/components/managers.others.tsx";
 import { liveLine, sessionSentence } from "../src/web/lib/session.sentence.ts";
@@ -55,6 +55,14 @@ test("the page's line: a skeleton while loading, nothing without facts, the chat
   expect(draw("Still working.", false)).not.toContain("<a ");
 });
 
+test("a chat where nothing ran says so in both languages", () => {
+  const session = { input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0, requests: 0, agents: 0 } as unknown as SessionRow;
+  const draw = () => renderToStaticMarkup(createElement(SessionKpis, { session, compactions: 0, context: null }));
+  expect(draw()).toContain("Nothing has run in this chat yet.");
+  setCurrentLang("id");
+  expect(draw()).toContain("Belum ada yang berjalan di chat ini.");
+});
+
 const prompt = (source: string | null, text: string | null) => ({ source, text }) as unknown as TimelineItem;
 const answer = (stop_reason: string | null, agent_id: string | null = null) => ({ ts: ago(3), stop_reason, agent_id });
 const say = (over: Partial<Parameters<typeof sessionSentence>[0]>) => sessionSentence({ prompts: undefined, last: undefined, lastTs: ago(30), now: NOW, hidePaths: false, ...over });
@@ -85,6 +93,13 @@ describe("sessionSentence", () => {
     expect(say({ last: answer("end_turn", "agent-1"), lastTs: ago(1) })).toBe("Still working.");
     expect(say({ last: answer("max_tokens"), lastTs: ago(1) })).toBe("");
     expect(say({ last: answer("end_turn", "agent-1") })).toBe("");
+  });
+
+  test("a prompt newer than the newest answer leaves that answer's outcome out", () => {
+    const at = (min: number, text: string | null = "add a logout") => ({ source: "human", text, ts: ago(min) }) as unknown as TimelineItem;
+    expect(say({ prompts: [at(1)], last: answer("end_turn") })).toBe('Asked: "add a logout".');
+    expect(say({ prompts: [at(1, null)], last: answer("end_turn") })).toBe("");
+    expect(say({ prompts: [at(5)], last: answer("end_turn") })).toBe('Asked: "add a logout". Claude finished its answer 3m ago.');
   });
 
   test("a prompt the app may have written is never shown as his", () => {

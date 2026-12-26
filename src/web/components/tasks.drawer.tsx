@@ -89,10 +89,12 @@ interface Props {
   life?: ReactNode;
   /** Every chat of every project; absent while not read, and the verdict then offers nothing that needs one. */
   managers?: readonly ManagerRow[];
+  /** Privacy mode; unknown counts as on. */
+  hidePaths?: boolean;
 }
 
 /** The task drawer: what it is, who works on it and what it cost, the evidence, and its history; the owner can change priority and comment. */
-export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onChanged, now, life, managers }: Props) {
+export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onChanged, now, life, managers, hidePaths }: Props) {
   const [d, setD] = useState<TaskDetail | null>(null);
   const [history, setHistory] = useState<TaskHistory[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -120,7 +122,7 @@ export function TaskDrawer({ taskId, onClose, readOnly, taskHref, chatHref, onCh
   const runTokens = d?.runs.some((r) => r.tokens != null) ? d.runs.reduce((n, r) => n + (r.tokens ?? 0), 0) : null;
   const say = SAY();
   const status = STATUS_LABEL();
-  const verdict = d && taskVerdict({ task: d.task, history, runs: d.runs }, managers, now);
+  const verdict = d && taskVerdict({ task: d.task, history, runs: d.runs }, managers, now, hidePaths);
   const press = (b: VerdictButton) => {
     const task = d!.task;
     const ref = taskRef(task.id);

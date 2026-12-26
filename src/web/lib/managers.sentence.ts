@@ -1,5 +1,6 @@
 import { chatState, factsOfRow } from "../../board/work.state.ts";
 import { SENTENCE_SAY } from "../components/managers.page.words.ts";
+import { fmtTime } from "./format.ts";
 import type { RowStatus } from "./managers.status.ts";
 import type { UnifiedRow } from "./managers.unified.ts";
 import { clockAt } from "./workspace.dock.read.ts";
@@ -15,6 +16,9 @@ const MS_PER_MIN = 60_000;
 
 /** The label and its reason as one sentence; the label is left out where the reason already starts with it. */
 const statusWords = (s: RowStatus): string => (!s.reason ? s.label : s.reason.startsWith(s.label) ? s.reason : `${s.label} · ${s.reason}`);
+
+/** The time alone would read as today's, so an earlier day is said too. */
+const whenAt = (ms: number, now: number): string => (new Date(ms).toDateString() === new Date(now).toDateString() ? clockAt(ms) : fmtTime(new Date(ms).toISOString(), now));
 
 /** What the chat does now; a row from an older host has no `state`, so it is read from the row's own facts. */
 const workOf = (r: UnifiedRow, now: number) => (r.m ? r.m.board?.state ?? chatState(factsOfRow(r.m), now) : undefined);
@@ -40,7 +44,7 @@ export function managerSentence(row: UnifiedRow, now: number, hidePaths?: boolea
     const since = owner ? Date.parse(owner.since) : sent?.since ?? NaN;
     const approval = owner ? owner.what !== "question" : sent?.reason === "approval";
     const what = approval ? t.approval(owner?.tool) : t.answer;
-    return say("waits", Number.isFinite(since) ? t.since(what, clockAt(since)) : what, "warn");
+    return say("waits", Number.isFinite(since) ? t.since(what, whenAt(since, now)) : what, "warn");
   }
 
   if (s.key === "stuck" || (board?.stalled && row.running)) {
@@ -67,7 +71,7 @@ export function managerSentence(row: UnifiedRow, now: number, hidePaths?: boolea
   if (board?.card && board.card !== "open" && board.debt > 0) return say("debt", `${t.finished}; ${t.debt(board.debt)}`, "good");
 
   const at = view?.since ?? Date.parse(row.lastActivity ?? "");
-  return say("ready", Number.isFinite(at) ? t.since(t.ready, clockAt(at)) : t.ready, "good");
+  return say("ready", Number.isFinite(at) ? t.since(t.ready, whenAt(at, now)) : t.ready, "good");
 }
 
 /** The status's own reason where the sentence does not already say it (helper names, a terminal's activity), else "". */

@@ -53,24 +53,34 @@ function budgetOf(view: BudgetView | undefined) {
   return isPaused(level) ? "paused" as const : null;
 }
 
-/** Reads what the block judges from; `retry` reads the needs list again. */
-function useToday({ overview, chat, readOnly }: Args): TodayItem[] {
+/** Reads what the block judges from; `retry` reads again exactly what failed. */
+function useToday({ overview, chat, readOnly }: Args): { items: TodayItem[]; retry: (retryOverview: () => void) => void } {
+  // The board and the reminders have no reload of their own: a new attempt number makes their reads run again.
+  const [attempt, setAttempt] = useState({ board: 0, reminders: 0 });
   const needs = useNeeds();
   const rows = useManagerRows() ?? [];
   const now = useNow();
   const tick = useNow(BADGE_POLL_MS);
   const budget = useBudget();
-  const reminders = useApi<ReminderList>(REMINDERS_PATH, { limit: 1 }, tick);
+  const reminders = useApi<ReminderList>(REMINDERS_PATH, { limit: 1 }, tick + attempt.reminders);
   // A page that may not write cannot say he saw it, and shows none (as the Overview's card does).
   const since = useDockRead<SinceView | null>(readSince, { on: !readOnly, ms: SINCE_POLL_MS });
-  const board = useBoard(chat, { turns: 0, workers: "" }, !!chat);
+  const board = useBoard(chat, { turns: 0, workers: String(attempt.board) }, !!chat);
   const items = needs.view?.items ?? [];
   const asked = new Set(items.map((i) => i.taskId));
   const loading = (!overview.data && !overview.problem) || (!budget.view && !budget.error) || (!!chat && !board.board && !board.error) || (!readOnly && !since.okAt && !since.fail);
   const failed = !!overview.problem || !!budget.error || !!board.error || !!since.fail;
   const others: ReadState = failed ? "failed" : loading ? "loading" : "ok";
-  return todayItems({
-    needs: !needs.view && !needs.error ? "loading" : needs.allClear || needs.count > 0 ? "ok" : "failed",
+  const needsState: ReadState = !needs.view && !needs.error ? "loading" : needs.allClear || needs.count > 0 ? "ok" : "failed";
+  const retry = (retryOverview: () => void) => {
+    if (needsState === "failed") void refreshNeeds();
+    if (overview.problem) retryOverview();
+    if (budget.error) budget.reload();
+    if (since.fail) void since.reload();
+    if (board.error || reminders.error) setAttempt((n) => ({ board: n.board + (board.error ? 1 : 0), reminders: n.reminders + (reminders.error ? 1 : 0) }));
+  };
+  const said = todayItems({
+    needs: needsState,
     waits: needs.count,
     note: needs.allClear ? undefined : needsNote(needs) ?? undefined,
     readOnly,
@@ -83,6 +93,7 @@ function useToday({ overview, chat, readOnly }: Args): TodayItem[] {
     working: rows.filter((r) => !r.central && ["working", "starting"].includes(managerStatus(r, now).key)).length,
     others,
   });
+  return { items: said, retry };
 }
 
 const scrollBehavior = (): ScrollBehavior => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
@@ -119,7 +130,9 @@ export function TodayView({ items, onRetry, onNavigate, list }: ViewProps) {
   const lines = all ? items : items.slice(0, SHOWN);
   const waits = lines[0]?.key === "needs";
   const block = (key: string, some: readonly TodayItem[]) => (
-    <ul key={key} role="status" className="flex min-w-0 flex-col gap-2 empty:sr-only">
+    // The live region is a wrapper: a role on the list itself would stop it being read as a list.
+    <div key={key} role="status" className="min-w-0 empty:sr-only">
+    {some.length > 0 && <ul className="flex min-w-0 flex-col gap-2">
       {some.map(({ key, tone, text, action, hint }) => (
         <li key={key} className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
           <p className="flex min-w-0 max-w-full grow items-start gap-2 text-sm font-medium [overflow-wrap:anywhere]">
@@ -132,7 +145,8 @@ export function TodayView({ items, onRetry, onNavigate, list }: ViewProps) {
           {hint && <p className="w-full text-xs text-muted-foreground">{hint}</p>}
         </li>
       ))}
-    </ul>
+    </ul>}
+    </div>
   );
   const head = block("head", waits ? lines.slice(0, 1) : []);
   const rest = block("rest", waits ? lines.slice(1) : lines);
@@ -149,12 +163,12 @@ export function TodayView({ items, onRetry, onNavigate, list }: ViewProps) {
 
 /** The top of the rail. `onShown` tells the page while the block is on screen. */
 export function CentralToday({ onRetryOverview, onNavigate, onShown, list, ...args }: Args & Pick<ViewProps, "list"> & { onRetryOverview: () => void; onNavigate: () => void; onShown?: (shown: boolean) => void }) {
-  const items = useToday(args);
+  const { items, retry } = useToday(args);
   useEffect(() => {
     onShown?.(true);
     return () => onShown?.(false);
   }, [onShown]);
-  return <TodayView items={items} list={list} onNavigate={onNavigate} onRetry={() => { void refreshNeeds(); onRetryOverview(); }} />;
+  return <TodayView items={items} list={list} onNavigate={onNavigate} onRetry={() => retry(onRetryOverview)} />;
 }
 
 /** The phone's one line over the chat: the first thing and how many more; it opens the rail. Nothing to say: no line. */
@@ -172,5 +186,5 @@ export function TodayLine({ items, onOpen }: { items: readonly TodayItem[]; onOp
 }
 
 export function CentralTodayLine({ onOpen, ...args }: Omit<Args, "overview"> & { onOpen: () => void }) {
-  return <TodayLine items={useToday({ ...args, overview: useCentralOverview() })} onOpen={onOpen} />;
+  return <TodayLine items={useToday({ ...args, overview: useCentralOverview() }).items} onOpen={onOpen} />;
 }

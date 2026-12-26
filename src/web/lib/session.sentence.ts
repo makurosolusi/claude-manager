@@ -37,11 +37,11 @@ const stopAfter = (quoted: string) => (/[.!?…]$/.test(quoted) ? "" : ".");
 export const SESSION_SAY = words(
   {
     asked: (text: string) => `Asked: "${text}"${stopAfter(text)}`,finished: (ago: string) => `Claude finished its answer ${ago}.`, cut: "It stopped in the middle of a step.", working: "Still working.",
-    done: (done: number, total: number) => `${done} of ${total} done`, questions: (n: number) => `${n} ${n === 1 ? "question" : "questions"} open`, openChat: "Open chat", loading: "Loading summary",
+    done: (done: number, total: number) => `${done} of ${total} done`, questions: (n: number) => `${n} ${n === 1 ? "question" : "questions"} open`, openChat: "Open chat", loading: "Loading summary", empty: "Nothing has run in this chat yet.",
   },
   {
     asked: (text) => `Diminta: "${text}"${stopAfter(text)}`,finished: (ago) => `Claude selesai menjawab ${ago}.`, cut: "Berhenti di tengah langkah.", working: "Masih bekerja.",
-    done: (done, total) => `${done} dari ${total} selesai`, questions: (n) => `${n} pertanyaan terbuka`, openChat: "Buka chat", loading: "Memuat ringkasan",
+    done: (done, total) => `${done} dari ${total} selesai`, questions: (n) => `${n} pertanyaan terbuka`, openChat: "Buka chat", loading: "Memuat ringkasan", empty: "Belum ada yang berjalan di chat ini.",
   },
 );
 
@@ -54,9 +54,15 @@ const HIS_SOURCES: readonly string[] = ["human", "typed"];
 const NOT_A_REQUEST = /^\s*(<|\[claude-manager\])/;
 const ASKED_MAX = 120;
 
+const isRequest = (p: TimelineItem): boolean => p.source !== "task-notification" && !!p.text && !NOT_A_REQUEST.test(p.text);
+
+/** A prompt newer than `ts`, so that answer belongs to an earlier question; his counts even when its text is not stored. */
+const askedSince = (prompts: readonly TimelineItem[], ts: string): boolean =>
+  prompts.some((p) => Date.parse(p.ts) > Date.parse(ts) && (isRequest(p) || (!p.text && HIS_SOURCES.includes(p.source ?? ""))));
+
 /** The newest request in `prompts` (oldest first) when it is clearly his, else "". */
 function askedText(prompts: readonly TimelineItem[], hidePaths: boolean | undefined): string {
-  const last = prompts.findLast((p) => p.source !== "task-notification" && !!p.text && !NOT_A_REQUEST.test(p.text));
+  const last = prompts.findLast(isRequest);
   if (!last || !HIS_SOURCES.includes(last.source ?? "")) return "";
   const text = taskText(last.text!, hidePaths).replace(/\s+/g, " ").trim();
   return text.length > ASKED_MAX ? `${text.slice(0, ASKED_MAX).trimEnd()}…` : text;
@@ -80,7 +86,7 @@ export function sessionSentence({ prompts, last, lastTs, manager, now, hidePaths
   const asked = prompts ? askedText(prompts, hidePaths) : "";
   const status = sessionStatus(lastTs, now);
   let outcome = "";
-  if (last && manager?.waitingOn?.kind !== "owner") {
+  if (last && manager?.waitingOn?.kind !== "owner" && !askedSince(prompts ?? [], last.ts)) {
     const main = last.agent_id === null;
     if (main && last.stop_reason === "end_turn") outcome = t.finished(fmtRelative(last.ts, now));
     else if (main && last.stop_reason === "tool_use" && status === "ended") outcome = t.cut;
