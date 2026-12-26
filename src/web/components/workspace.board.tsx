@@ -5,8 +5,10 @@ import { useWriteMode } from "@/lib/agent.write.ts";
 import { takeEscape } from "@/lib/escape.ts";
 import { touchScreen } from "@/lib/first.field.ts";
 import { useInbox } from "@/lib/use.managers.ts";
-import { useNeedsActions } from "@/components/needs.act.tsx";
 import { boardAsk } from "@/components/workspace.board.ask.ts";
+import { useBoardDecide } from "@/components/workspace.board.decide.tsx";
+import { failureOf, type Failure } from "@/lib/workspace.board.failed.ts";
+import type { NeedAct } from "@/lib/overview.suggest.ts";
 import { Z } from "@/lib/layers.ts";
 import { Button } from "@/components/ui/button.tsx";
 import { Tabs } from "@/components/ui/tabs.tsx";
@@ -23,8 +25,8 @@ import { useLang } from "@/lib/lang.use.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { board: "Workspace board", search: "Search workspaces", close: "Close the board", view: "Board view", status: "Status", tag: "Tag", noMatch: "No match", drop: "Drop a project here", empty: "No projects yet", addProject: "Add a project" },
-  { board: "Workspace board", search: "Cari workspace", close: "Tutup board", view: "Tampilan board", status: "Status", tag: "Tag", noMatch: "Tidak ada yang cocok", drop: "Taruh proyek di sini", empty: "Belum ada proyek", addProject: "Tambah proyek" },
+  { board: "Workspace board", search: "Search workspaces", close: "Close the board", view: "Board view", status: "Status", tag: "Tag", noMatch: "No match", drop: "Drop a project here", empty: "No projects yet", addProject: "Add a project", open: "Open" },
+  { board: "Workspace board", search: "Cari workspace", close: "Tutup board", view: "Tampilan board", status: "Status", tag: "Tag", noMatch: "Tidak ada yang cocok", drop: "Taruh proyek di sini", empty: "Belum ada proyek", addProject: "Tambah proyek", open: "Buka" },
 );
 
 // The Workspace board: what every project is doing (Status) or the projects by tag (Tag, as in Orca, with a Pinned strip).
@@ -95,10 +97,14 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
   const t = SAY();
   const needs = useNeeds().view;
   const inbox = useInbox(); // the pending approvals behind a card's Allow and Deny
-  const decide = useNeedsActions();
+  const decide = useBoardDecide();
   const readOnly = useWriteMode() === false;
   const known = feed.fresh && needs?.partial.length === 0;
-  const cards = projects.map((n) => cardFacts(n, feed, needs?.items ?? []));
+  // What he answered here leaves at once: the approval is gone from the inbox before the lists say so.
+  const settled = decide.answered.filter((a) => !inbox.approvals.some((x) => x.status === "pending" && x.managerId === a.chat));
+  const gone = new Set(settled.flatMap((a) => a.keys));
+  const waiting = (needs?.items ?? []).filter((n) => !n.keys.every((k) => gone.has(k)));
+  const cards = projects.map((n) => cardFacts(n, feed, waiting,new Map(settled.map((a) => [a.chat, a.at]))));
   const factsOf = new Map(cards.map((c) => [c.node.root.id, c]));
   const board = useMemo(() => buildBoard(tags, projects, query), [tags, projects, query, lang]);
   const columns = shown === "status" ? statusColumns(cards, query) : [];
@@ -115,15 +121,26 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
   const dropped = (fn: (project: string) => void) => () => { if (drag) fn(drag); setOwn(null); };
   const open = (id: string) => { if (onOpen) { onOpen(id); onClose(); } };
   const askOf = (facts: CardFacts) => (!readOnly && facts.act?.kind === "allow" && facts.act.need ? boardAsk(facts.act.need, inbox) : null);
+  const press = (facts: CardFacts, act: NeedAct, deletes?: boolean) => facts.act?.need && decide.decide(facts.node.root.name, facts.act.need, act, inbox.requests, deletes);
+  /** Why a stopped card's chat stopped, and its next step; a button that resumes runs here, any other opens the chat. */
+  const stopped = (facts: CardFacts): (Failure & { press: () => void }) | undefined => {
+    const { lead, act } = facts;
+    if (!lead || !act || !(lead.state.state === "failed" || act.need?.kind === "crash")) return;
+    const failure = failureOf(feed.live.find((m) => m.id === lead.id));
+    const resume = failure.resume && !readOnly && act.need;
+    return { ...failure, label: failure.resume && !resume ? t.open : failure.label, press: () => (resume ? press(facts, { kind: "resume", chat: lead.id }) : onAct?.(act)) };
+  };
   const card = (facts: CardFacts, extra?: { compact?: boolean; tag?: SidebarGroup; draggable?: boolean }) => {
     const need = facts.act?.need;
+    const ask = askOf(facts);
     return (
       <BoardCard key={facts.node.root.id} facts={facts} now={now} selected={facts.node.root.id === selected} editable={editable} compact={extra?.compact} tag={extra?.tag}
-        onOpen={open} onMenu={onMenu} onAct={onAct} ask={askOf(facts)} busy={need?.keys.some((k) => decide.busy.has(k))} onDecide={need && ((b) => decide.act(need, b.act, inbox.requests))}
+        onOpen={open} onMenu={onMenu} onAct={onAct} ask={ask} busy={need?.keys.some((k) => decide.busy.has(k))} onDecide={(b) => press(facts, b.act, ask?.deletes)} failure={stopped(facts)}
         {...(extra?.draggable && { onDragStart: setOwn, onDragEnd: () => setOwn(null) })} />
     );
   };
   const brief = boardBrief(cards);
+  const firstStopped = brief.first ? stopped(brief.first) : undefined;
   const tagged = (n: ProjectNode, compact?: boolean) => card(factsOf.get(n.root.id)!, { compact, draggable: true });
   const searchKeys = (e: ReactKeyboardEvent) => {
     if (e.nativeEvent.isComposing || (e.key !== "Enter" && e.key !== "ArrowDown")) return;
@@ -156,7 +173,7 @@ export function WorkspaceBoard({ tags, projects, now, selected, editable, dragId
           </label>
           <button type="button" onClick={onClose} aria-label={t.close} className="flex size-8 flex-none items-center justify-center rounded-md hover:bg-surface-hover max-sm:ml-auto max-sm:size-11"><X aria-hidden className="size-4" /></button>
         </header>
-        {onAct && projects.length > 0 && <BoardBrief brief={brief} asks={brief.first ? askOf(brief.first)?.title : undefined} known={known} now={now} onOpen={open} onAct={onAct} />}
+        {onAct && projects.length > 0 && <BoardBrief brief={brief} asks={firstStopped?.why ?? (brief.first ? askOf(brief.first)?.title : undefined)} offer={firstStopped} known={known} now={now} onOpen={open} onAct={onAct} />}
         {decide.said}
         {shown === "tag" && (board.pinned.length > 0 || drag !== null) && (
           <PinnedStrip active={drag !== null} onDrop={dropped(onPin)}>{board.pinned.map((n) => tagged(n, true))}</PinnedStrip>

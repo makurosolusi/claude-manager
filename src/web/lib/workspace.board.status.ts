@@ -30,8 +30,13 @@ const least = (times: readonly number[]): number | null => (times.length ? Math.
 const HELD: ReadonlySet<string> = new Set(["budget", "connection", "resuming"]);
 const askKind =(need: NeedItem): BoardAct["kind"] => (need.kind === "approval" || need.kind === "browser" ? "allow" : need.kind === "question" ? "answer" : "open");
 
-export function cardFacts(node: ProjectNode, feed: BoardFeed, needs: readonly NeedItem[]): CardFacts {
-  const chats = familyOf(node).flatMap((n) => n.chats).filter((c) => !isCentralRow({ agent: c.agent }));
+/** `answered`: chat → when he answered its approval here; a wait that began before that is over, though the list still says it. */
+export function cardFacts(node: ProjectNode, feed: BoardFeed, needs: readonly NeedItem[], answered: ReadonlyMap<string, number> = new Map()): CardFacts {
+  const goesOn = (c: ChatLine): ChatLine => {
+    const at = answered.get(c.id);
+    return at !== undefined && c.state.state === "waiting" && (c.state.since ?? 0) <= at ? { ...c, state: { ...c.state, state: "working" } } : c;
+  };
+  const chats = familyOf(node).flatMap((n) => n.chats).filter((c) => !isCentralRow({ agent: c.agent })).map(goesOn);
   const byId = new Map(chats.map((c) => [c.id, c]));
   const mine = needs.filter((n) => n.managerId !== null && byId.has(n.managerId));
   const asks = mine.filter((n) => n.kind !== "finished").sort((a, b) => a.at - b.at);

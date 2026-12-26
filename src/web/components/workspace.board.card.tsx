@@ -53,11 +53,12 @@ export interface BoardCardProps {
   onMenu?: (at: { x: number; y: number }, node: CardFacts["node"]) => void; onAct?: (act: BoardAct) => void;
   /** A tool approval answered right on the card, with the buttons of the "Needs you" list. */
   ask?: BoardAsk | null; busy?: boolean; onDecide?: (button: NeedButton) => void;
+  /** A stopped card: why, and its one button. */ failure?: { why: string; label: string; press: () => void };
 }
 
 const RAISED = "relative z-10";
 
-export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen, onDragStart, onDragEnd, onMenu, onAct, ask, busy, onDecide }: BoardCardProps) {
+export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen, onDragStart, onDragEnd, onMenu, onAct, ask, busy, onDecide, failure }: BoardCardProps) {
   const t = SAY();
   const { node, status, lead, act, paused } = facts;
   const id = node.root.id;
@@ -66,7 +67,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
   const who = lead && (lead.call || lead.agent) ? { animal: lead.animal, name: callNameOf({ callName: lead.call, agent: lead.agent ?? "manager" }), role: lead.agent } : null;
   const state = lead ? chatWords(lead.state) : "";
   const need = act?.need ? sayOf(act.need).title : "";
-  const doing = status === "working" ? facts.now ?? t.working : status === "needs" ? ask?.title ?? (need || state || t.waitsFor) : need || lead?.title || t.toCheck;
+  const doing = status === "working" ? facts.now ?? t.working : status === "needs" ? failure?.why ?? ask?.title ?? (need || state || t.waitsFor) : need || lead?.title || t.toCheck;
   const finishedAt = act?.need ? new Date(act.need.at).toISOString() : lead?.at;
   const headline = status === "working" ? t.working : status === "ready" ? (finishedAt ? `${t.finished} ${fmtRelative(finishedAt, now)}` : t.finished) : status === "needs" ? (facts.failed ? t.failed : t.waiting) : "";
   // A chat's own turn names no start, so its last sign of life stands in, and says that is what it is.
@@ -91,7 +92,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       onContextMenu={onMenu && ((e) => { e.preventDefault(); onMenu({ x: e.clientX, y: e.clientY }, node); })}
       className={cn("group relative flex min-w-0 flex-col rounded-lg bg-surface-hover text-sm hover:bg-[color-mix(in_oklab,var(--surface-hover)_94%,var(--foreground))] has-[[data-board-open]:focus-visible]:outline-2 has-[[data-board-open]:focus-visible]:outline-ring motion-safe:transition-colors",
         rich ? "gap-3 p-4" : "gap-1.5 px-3.5 py-2.5", selected && "outline-1 outline-foreground/30", compact && "w-60 flex-none")}>
-      <div className="flex min-w-0 items-start gap-2.5">
+      <div className={cn("flex min-w-0 gap-2.5", rich ? "items-start" : "items-center")}>
         {(rich || paused) && <StateBadge tone={look.tone} Icon={look.Icon} motion={"motion" in look ? look.motion : undefined} size={rich ? "md" : "sm"} />}
         <div className="flex min-w-0 flex-1 flex-col">
           <button type="button" data-board-open="" onClick={() => onOpen(id)}
@@ -114,7 +115,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
       {rich && (
         <div className="flex min-w-0 flex-col gap-1.5">
           {who && <span className="flex min-w-0 text-xs"><WhoMark who={who} /></span>}
-          {doing !== headline && <p data-slot="doing" className="line-clamp-3 break-words leading-5">{doing}</p>}
+          {doing !== headline && <p data-slot="doing" title={failure?.why} className="line-clamp-3 break-words leading-5">{doing}</p>}
           {ask && (
             <div className={cn(RAISED, "flex min-w-0 flex-col gap-1.5")}>
               {/* What he would allow is never cut: a long one wraps and scrolls. */}
@@ -144,7 +145,7 @@ export function BoardCard({ facts, now, selected, editable, compact, tag, onOpen
             <span className="ml-auto flex min-w-0 flex-wrap justify-end gap-2 max-sm:w-full">
               {ask.buttons.map((b, n) => <PressButton key={b.label} label={b.label} twice={!!b.twice} variant={n === 0 && !b.twice ? "default" : "outline"} disabled={busy} className={cn(RAISED, BTN)} onPress={() => onDecide(b)} />)}
             </span>
-          ) : act && onAct && <Button type="button" size="sm" onClick={() => onAct(act)} className={cn(RAISED, "ml-auto")}>{t.act[act.kind]}</Button>}
+          ) : act && onAct && <Button type="button" size="sm" disabled={busy} onClick={() => (failure ? failure.press() : onAct(act))} className={cn(RAISED, "ml-auto")}>{failure?.label ?? t.act[act.kind]}</Button>}
         </div>
       )}
     </div>

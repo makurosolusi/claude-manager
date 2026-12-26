@@ -30,7 +30,7 @@ export function briefSentence({ working, needs, ready, paused }: { working: numb
 }
 
 /** The sentence on top of the board, with the first thing to open (on a phone the first card right under it offers that). The row keeps its height while there is nothing to say yet. */
-export function BoardBrief({ brief, known, now, asks, onOpen, onAct }: { brief: ReturnType<typeof boardBrief>; known: boolean; now: number; /** What the first one asks, when the card knows better than the list's title. */ asks?: string; onOpen: (project: string) => void; onAct: (act: BoardAct) => void }) {
+export function BoardBrief({ brief, known, now, asks, offer, onOpen, onAct }: { brief: ReturnType<typeof boardBrief>; known: boolean; now: number; /** What the first one asks or why it stopped, when the card knows better than the list's title. */ asks?: string; /** The first card's own button, in place of the usual one. */ offer?: { label: string; press: () => void }; onOpen: (project: string) => void; onAct: (act: BoardAct) => void }) {
   const t = SAY();
   const { first } = brief;
   const look = STATUS_LOOK[first?.status ?? "quiet"];
@@ -47,8 +47,8 @@ export function BoardBrief({ brief, known, now, asks, onOpen, onAct }: { brief: 
         {first && idle && first.at && <p className="text-xs text-muted-foreground max-sm:hidden">{t.lastUsed(name, fmtRelative(first.at, now))}</p>}
       </div>
       {first && (
-        <Button type="button" variant={first.act ? "default" : "outline"} onClick={() => (first.act ? onAct(first.act) : onOpen(first.node.root.id))} className="min-w-0 max-w-full max-sm:hidden sm:max-w-80">
-          <span className="truncate">{first.act ? t.act[first.act.kind] : idle ? t.act.open : `${t.act.open}: ${name}`}</span>
+        <Button type="button" variant={first.act ? "default" : "outline"} onClick={() => (offer ? offer.press() : first.act ? onAct(first.act) : onOpen(first.node.root.id))} className="min-w-0 max-w-full max-sm:hidden sm:max-w-80">
+          <span className="truncate">{offer ? offer.label : first.act ? t.act[first.act.kind] :idle ? t.act.open : `${t.act.open}: ${name}`}</span>
         </Button>
       )}
     </div>
