@@ -25,16 +25,26 @@ export function RequestCardView({ card, unreadSince, cost, hidePaths, now, onGo,
   const { Icon } = lines;
   return (
     <section data-request-card aria-label={CARD_WORDS().label(lines.name)} className={cn(WIDGET_CARD, "mt-1 flex w-full min-w-0 flex-col overflow-hidden text-left")}>
-      <div className="flex min-w-0 items-center gap-2 bg-widget-head px-3 py-1.5">
+      <div className="flex min-w-0 items-start gap-2 bg-widget-head px-3 py-1.5">
         <StateBadge tone={lines.tone} Icon={Icon} motion={lines.motion} size="sm" />
-        <span title={lines.name} className="min-w-0 flex-1 truncate text-sm font-semibold">{lines.name}</span>
-        {lines.state && <span className={cn("shrink-0 text-xs font-medium", TONE_CLASSES[lines.tone].text)}>{lines.state}</span>}
-        <span className={cn(QUIET, "shrink-0")}>{lines.age}</span>
+        {/* State and age go under a name that leaves them no room. */}
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2">
+          <span title={lines.name} className="line-clamp-2 min-w-0 grow text-sm font-semibold break-words">{lines.name}</span>
+          <span className="flex shrink-0 items-center gap-2">
+            {lines.state && <span className={cn("text-xs font-medium", TONE_CLASSES[lines.tone].text)}>{lines.state}</span>}
+            <span className={QUIET}>{lines.age}</span>
+          </span>
+        </div>
       </div>
-      <div className={cn("flex min-w-0 flex-col gap-1 px-3 py-2", WIDGET_INSET)}>
-        {/* A working request keeps room for two lines, so its result does not push the chat when it comes. */}
-        <p title={lines.body} className={cn("break-words text-xs", card.row.state === "done" ? "line-clamp-3" : "line-clamp-2", card.row.state === "working" && "min-h-8")}>{lines.body}</p>
-        {lines.more && <p className={QUIET}>{lines.more}</p>}
+      {/* With nothing to say below the head there is no panel either. */}
+      <div className={cn("flex min-w-0 flex-col gap-1 px-3 py-2 [&:not(:has(>:not(.hidden)))]:hidden", WIDGET_INSET)}>
+        {/* A helper's line is one line, so it moves the chat by no more than that when it comes or goes. */}
+        {lines.since ? (
+          <p className="flex min-w-0 gap-1 text-xs">
+            <span title={lines.body} className="truncate">{lines.body}</span>
+            <span className="shrink-0 text-muted-foreground tabular-nums">{[lines.since, lines.more].filter(Boolean).map((x) => `· ${x}`).join(" ")}</span>
+          </p>
+        ) : lines.body && <p title={lines.body} className={cn("text-xs break-words", card.row.state === "done" ? "line-clamp-3" : "line-clamp-2")}>{lines.body}</p>}
         {lines.opened && <p className={QUIET}>{lines.opened}</p>}
         {lines.proof && <div className="min-w-0 [&_figure]:[--picture-h:6rem]"><ProofCard proof={lines.proof} /></div>}
         {lines.foot && <p className={QUIET}>{lines.foot}</p>}

@@ -107,6 +107,12 @@ describe("the buttons", () => {
     expect(section.indexOf("data-reply-button")).toBeLessThan(section.indexOf("The file is missing.</"));
   });
 
+  test("a report about one task: one Reply, on its block's head, with its word from sm up", () => {
+    const page = html([asked, work, say("m1", "## [T-1]\nLogin is done.")]);
+    expect(namesOf(page)).toEqual(["Reply to Login page: Login is done."]);
+    expect(page.match(/<section data-topic="1".*?<\/section>/s)![0]).toContain('<span class="max-sm:hidden">Reply</span>');
+  });
+
   test("none where he cannot reply", () => {
     expect(namesOf(html([asked, work, say("m1", REPORT)], { chatId: undefined }))).toEqual([]);
   });

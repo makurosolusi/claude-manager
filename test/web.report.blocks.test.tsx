@@ -8,9 +8,11 @@ import type { RequestCard } from "../src/board/request.card.types.ts";
 import type { RequestRow } from "../src/tasks/requests.types.ts";
 import { VoicedText } from "../src/web/components/answer.parts.tsx";
 import { reportBlocks, type TopicPart } from "../src/web/lib/answer.topic.ts";
+import { resetSession } from "../src/web/lib/api.write.ts";
+import { resetPathCache } from "../src/web/lib/chat.paths.lookup.ts";
 import { useKeptRows } from "../src/web/lib/draw.kept.ts";
 import { RequestStateContext, type RequestStates } from "../src/web/lib/request.state.ts";
-import { installTinyDom, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, tinyBox } from "./tiny.dom.helpers.ts";
 
 const topic = (id: number, name: string): Topic => ({ id, name, hue: 0, steps: [], runs: [] });
 const login = topic(1, "Login page");
@@ -25,7 +27,7 @@ const card = (id: number, state: string): RequestCard => {
 const part = (text: string, t?: Topic): TopicPart => ({ ...(t ? { topic: t } : {}), text, named: !!t });
 const render = (parts: TopicPart[], states: RequestStates | null = null) => renderToStaticMarkup(
   <RequestStateContext.Provider value={states}>
-    <VoicedText voice="report" text="x" parts={parts} reply={(t, text) => <button data-reply-button data-quoted={text}>{t.id}</button>} />
+    <VoicedText voice="report" text="x" parts={parts} headReply={(t, text) => <button data-reply-button data-quoted={text}>{t.id}</button>} />
   </RequestStateContext.Provider>,
 );
 const sections = (html: string) => html.match(/<section.*?<\/section>/gs) ?? [];
@@ -75,6 +77,33 @@ describe("the technical line", () => {
     expect(reportBlocks(parts).foot).toBeUndefined();
     expect(reportBlocks(parts).blocks[0]!.text).toBe("Technical detail: first.\n\nMore.");
     expect(reportBlocks([part("Done.\n\nSee the technical detail: below.", login)]).foot).toBeUndefined();
+  });
+});
+
+describe("files named in a report", () => {
+  const realFetch = globalThis.fetch;
+  let restore = () => {};
+  beforeAll(() => {
+    restore = installTinyDom();
+    resetSession();
+    resetPathCache();
+    const info = (real: string) => ({ real, dir: false, size: 2048, preview: "image", open: true, project: null, rel: null });
+    globalThis.fetch = (async (url: string) => Response.json(String(url).includes("/api/session")
+      ? { write: true, token: "t", local: false }
+      : { files: { "/s/b.png": info("/s/b.png"), "/s/c.png": info("/s/c.png") } })) as never;
+  });
+  afterAll(async () => { await Bun.sleep(20); restore(); globalThis.fetch = realFetch; resetSession(); resetPathCache(); });
+
+  test("a block's text shows the preview, the technical foot only links the file", async () => {
+    const box = tinyBox();
+    const root = createRoot(box);
+    flushSync(() => root.render(<VoicedText voice="report" text="x" parts={[part("See /s/b.png here.\n\nTechnical detail: /s/c.png written.", login)]} />));
+    await Bun.sleep(60);
+    const page = markupOf(box);
+    expect(page).toContain("Preview of b.png");
+    expect(page).toContain('aria-label="Enlarge c.png"');
+    expect(page).not.toContain("Preview of c.png");
+    flushSync(() => root.unmount());
   });
 });
 

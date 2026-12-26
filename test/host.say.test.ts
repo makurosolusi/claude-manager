@@ -227,6 +227,9 @@ describe("what the host stored in English, on an Indonesian page", () => {
     const id = say();
     id.forEach((text, i) => { expect(text).toBeTruthy(); expect(text).not.toBe(en[i]!); expect(text).not.toMatch(/\b(?:the|stopped|it)\b/i); });
     expect(id[6]).toEndWith(": out of memory");
+    expect(taskWhy("interrupted")).toBe("Aplikasi menghentikan helper sebelum selesai");
+    setCurrentLang("en");
+    expect(taskWhy("interrupted")).toBe("The app stopped the helper before it finished");
     for (const other of ["the owner said no", "constructor"]) expect([cutWords(other), crashWords(other), taskWhy(other)]).toEqual([null, other, other]);
   });
 });

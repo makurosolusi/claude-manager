@@ -34,10 +34,10 @@ afterEach(() => setCurrentLang("en"));
 describe("the managers of a project", () => {
   test("who works, waits or stopped has a line of its own under the project: face, name, state", () => {
     const html = tree([mgr("kangaroo", "/p/api", WORKS), mgr("koala", "/p/api", WAITS), mgr("lynx", "/p/api", FAILED), mgr("panda", "/p/api")]);
-    expect(labels(html)).toEqual(["api, Waiting on you, 1 working, 4 chats in api, folded", "koala, Waiting on you", "lynx, Stopped by an error", "kangaroo, Working", "web"]); // what needs him first
+    expect(labels(html)).toEqual(["api, Waiting for you, 1 working, 4 chats in api, folded", "koala, Waiting for you", "lynx, Stopped by an error", "kangaroo, Working", "web"]); // what needs him first
     expect(html).toContain('aria-label="4 chats in api, folded"');
     expect(html.match(/data-animal="kangaroo"/g)).toHaveLength(3);
-    expect(text(html)).toContain("🦘 koala · Waiting on you 🦘 lynx · Stopped by an error 🦘 kangaroo · Working");
+    expect(text(html)).toContain("🦘 koala · Waiting for you 🦘 lynx · Stopped by an error 🦘 kangaroo · Working");
     setCurrentLang("id");
     expect(text(tree([mgr("koala", "/p/api", WAITS)]))).toContain("koala · Menunggu Anda");
   });

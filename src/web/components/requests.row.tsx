@@ -1,5 +1,5 @@
 import { createContext, useContext } from "react";
-import { Ban, CalendarClock, Check, CircleAlert, ClockAlert, Eye, Hammer, Hourglass, MessageCircleWarning, Pause, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Ban, CalendarClock, Check, CircleAlert, ClockAlert, Eye, Hammer, Hourglass, MessageCircleWarning, Pause, SearchCheck, TriangleAlert, type LucideIcon } from "lucide-react";
 import type { Journey } from "../../board/journey.types.ts";
 import type { RequestRow } from "../../tasks/requests.types.ts";
 import { TAP } from "@/components/card.actions.tsx";
@@ -62,7 +62,7 @@ export const keysOf = (rows: readonly (RequestRow | null)[]): string[] => rows.f
 /** Tone, icon and motion of each state; the tone is that of the filter the row is counted under. */
 export const SENTENCE: Record<Sentence, [ToneKey, LucideIcon, StateMotion?]> = {
   waiting: ["warning", MessageCircleWarning, "nudge"], stuck: ["danger", TriangleAlert], working: ["info", Hammer, "work"], still: ["danger", ClockAlert],
-  checking: ["success", Eye], reviewing: ["info", Eye], turn:["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
+  checking: ["success", Eye], reviewing: ["info", SearchCheck], turn:["neutral", Hourglass], paused: ["neutral", Pause], later: ["neutral", CalendarClock],
   kept: ["neutral", CalendarClock], done: ["success", Check], cancelled: ["neutral", Ban],
 };
 

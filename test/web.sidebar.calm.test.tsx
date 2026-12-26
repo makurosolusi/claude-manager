@@ -47,7 +47,7 @@ describe("true states", () => {
   test("a project says it in words: how many work, who waits, what failed, what is held by the limit", () => {
     const words = (...states: WorkView[]) => text(tree(input({ managers: states.map((s, n) => mgr(`c${n}`, "/p/api", {}, s)) })));
     expect(words(view("working", "turn"), view("working", "workers"))).toContain("|2 working|");
-    expect(words(view("waiting", "question"))).toContain("|Waiting on you|");
+    expect(words(view("waiting", "question"))).toContain("|Waiting for you|");
     expect(words(view("failed", "crash"))).toContain("|Stopped by an error|");
     expect(words(view("paused", "budget"))).toContain("|Paused: spending limit|");
     expect(words(view("idle", "ready"))).not.toMatch(/working|Waiting|Stopped|Paused/);

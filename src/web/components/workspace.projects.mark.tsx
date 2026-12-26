@@ -13,7 +13,7 @@ import type { WorkView } from "../../board/work.state.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
-  { spoken: { working: ", working", waiting: ", waiting on you", failed: ", stopped by an error", paused: ", paused" }, unread: "Unread", unreadN: (n: number) => `${n} unread ${n === 1 ? "chat" : "chats"}`, connected: "Connected" },
+  { spoken: { working: ", working", waiting: ", waiting for you", failed: ", stopped by an error", paused: ", paused" }, unread: "Unread", unreadN: (n: number) => `${n} unread ${n === 1 ? "chat" : "chats"}`, connected: "Connected" },
   { spoken: { working: ", bekerja", waiting: ", menunggu Anda", failed: ", berhenti karena error", paused: ", dijeda" }, unread: "Belum dibaca", unreadN: (n) => `${n} chat belum dibaca`, connected: "Terhubung" },
 );
 
@@ -36,7 +36,7 @@ export function StateMark({ mark, alone }: { mark: Mark; alone?: boolean }) {
 
 /** The mark a group header, a strip tile or the bell shows for many chats: the most urgent. */
 export const markOfAll = (m: Markers): Mark | null => (m.needs ? "waiting" : m.failed ? "failed" : m.working ? "working" : null);
-/** Its words, for names: ", waiting on you". */
+/** Its words, for names: ", waiting for you". */
 export const spoken = (mark: Mark | null): string => (mark ? SAY().spoken[mark] : "");
 
 export const UnreadDot = () => <span role="img" aria-label={SAY().unread} title={SAY().unread} className="size-1.5 flex-none rounded-full bg-primary" />;

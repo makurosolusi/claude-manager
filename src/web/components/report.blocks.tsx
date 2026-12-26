@@ -15,7 +15,7 @@ import { taskText } from "@/lib/workspace.team.ts";
 // A report cut into one block per request (T-1850). Blocks, their heads and the panel differ by tone only.
 
 /** Headings the writer put inside a block stay under the request's name in size. */
-const BLOCK_HEADINGS = "[&_:is(h1,h2,h3)]:text-[15px] [&_:is(h1,h2,h3)]:font-semibold";
+const BLOCK_HEADINGS = "[&_:is(h1,h2,h3)]:text-[15px] [&_:is(h1,h2,h3)]:font-semibold [&>div>:first-child]:mt-0";
 /** Headings of a report outside its blocks. */
 export const REPORT_HEADINGS = "[&_:is(h1,h2,h3)]:text-base";
 
@@ -57,7 +57,7 @@ export function ReportBlocks({ parts, hidePaths, reply }: { parts: readonly Topi
           {text && <div className={cn("min-w-0 px-3 py-3", BLOCK_HEADINGS)}><Prose text={text} /></div>}
         </section>
       ) : <div key={i} className={cn("min-w-0 px-1", REPORT_HEADINGS)}><Prose text={text} /></div>)}
-      {foot && <div className="min-w-0 px-1 text-muted-foreground [&>div]:text-xs [&>div]:leading-5"><Prose text={foot} quiet /></div>}
+      {foot && <div className="min-w-0 px-1 text-muted-foreground [&>div]:text-xs [&>div]:leading-5"><Prose text={foot} quiet noPreviews /></div>}
     </div>
   );
 }

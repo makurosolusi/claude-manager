@@ -50,15 +50,16 @@ export function cardLines(card: RequestCard, { now, unreadSince, cost, hidePaths
   const stale = !closed && unread !== undefined;
 
   let body = facts.sentence.text;
+  let since: string | undefined;
   let more: string | undefined;
-  if (kind === "working") {
-    const run = card.runs[0];
-    const who = run && (t.who[run.who as keyof typeof t.who] ?? run.who);
+  const run = kind === "working" ? card.runs[0] : undefined;
+  if (run) {
+    body = t.sentence.working(t.who[run.who as keyof typeof t.who] ?? run.who, taskText(run.step, hidePaths));
+    since = spanText(now - run.since);
+    if (card.running > 1) more = say.more(card.running - 1);
+  } else if (kind === "working") {
     // With no helper out it is the chat's own turn: an older "started" event must not name one.
-    body = run
-      ? `${t.sentence.working(who!, taskText(run.step, hidePaths))} · ${spanText(now - run.since)}`
-      : t.sentence.working(null, null);
-    if (run && card.running > 1) more = say.more(card.running - 1);
+    body = t.sentence.working(null, null);
   }
   // Without a recorded decision the result code is what tells who dropped it.
   if (kind === "cancelled" && !row.decision) {
@@ -72,11 +73,16 @@ export function cardLines(card: RequestCard, { now, unreadSince, cost, hidePaths
     ? { ...card.proof, caption: taskText(card.proof.caption, hidePaths) }
     : undefined;
 
+  const state = capital(stateWord(row));
+  // A line that only says the state again, or that the chat is at it under "Working", is left out.
+  const said = (kind === "working" && !run) || state.toLowerCase().startsWith(body.toLowerCase());
+
   return {
     name: facts.name,
-    state: stale ? undefined : capital(stateWord(row)),
+    state: stale ? undefined : state,
     age: closed && facts.still ? t.took(spanText(facts.still.ms)) : askedText(row.askedAt, now),
-    body: stale ? unread! : body,
+    body: stale ? unread! : said ? undefined : body,
+    since: stale ? undefined : since,
     tone: stale ? ("neutral" as const) : facts.sentence.tone,
     Icon: stale ? Clock3 : facts.sentence.Icon,
     motion: stale ? undefined : facts.sentence.motion,

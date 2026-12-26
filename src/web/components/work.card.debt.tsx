@@ -42,7 +42,7 @@ const SAY = words(
     verdict: "Verdict", noClaims: "No claims were checked", reportRow: "Report", riskRow: "Risk", level: (level: "high" | "low") => level, taskRow: "Task", issueRow: "Issue", notChecked: "Not checked yet",
     title: "Unverified report", verifyNow: "Verify now", details: "Details",
     next: "next", check: "to check", stuck: "stuck", team: "Waiting for the team",
-    notVerified: "Not verified", onYou: "Waiting on you", alsoOpen: "Also open",
+    notVerified: "Not verified", onYou: "Waiting for you", alsoOpen: "Also open",
   },
   {
     host: {

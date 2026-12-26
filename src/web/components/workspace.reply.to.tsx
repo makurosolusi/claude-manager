@@ -38,8 +38,11 @@ const IN_GAP = "[@media(hover:hover)]:-mt-2 [@media(hover:hover)]:-mb-6";
 /** When a message was sent (ISO), or null. */
 export const sentAt = (m: Source): string | null => m.ts ?? (m.at ? new Date(m.at).toISOString() : null);
 
+/** From `sm` up the button says its word too, and grows only sideways. */
+const WORDED = "text-xs sm:w-auto! sm:gap-1 sm:px-2 [@media(hover:none)]:sm:min-w-11";
+
 /** The button itself: it makes `to` the pending reply. `topic`: the task the reply is about. */
-function Pick({ chat, to, topic, className }: { chat: string; to: ReplyRef; topic?: Topic; className: string }) {
+function Pick({ chat, to, topic, className, worded }: { chat: string; to: ReplyRef; topic?: Topic; className: string; worded?: boolean }) {
   const t = SAY();
   const start = gist(to.part ?? to.text).slice(0, NAMED_CHARS);
   const pick = () => {
@@ -48,8 +51,9 @@ function Pick({ chat, to, topic, className }: { chat: string; to: ReplyRef; topi
   };
   return (
     <Tooltip side="bottom" content={t.reply} className={className}>
-      <button type="button" data-reply-button onClick={pick} aria-label={topic ? t.replyAbout(replyTaskName(topic.id, topic), start) : start ? t.replyTo(start) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!`}>
+      <button type="button" data-reply-button onClick={pick} aria-label={topic ? t.replyAbout(replyTaskName(topic.id, topic), start) : start ? t.replyTo(start) : t.reply} className={`${ACTION} ${TOUCH} [@media(hover:hover)]:h-6!${worded ? ` ${WORDED}` : ""}`}>
         <Reply aria-hidden className="size-4" />
+        {worded && <span className="max-sm:hidden">{t.reply}</span>}
       </button>
     </Tooltip>
   );
@@ -57,21 +61,22 @@ function Pick({ chat, to, topic, className }: { chat: string; to: ReplyRef; topi
 
 /**
  * `mine`: the message is the owner's own. Nothing for a message whose id cannot be referred to. `line` stands beside the button, in
- * its row, so one that arrives later moves nothing. `topic`: the one task the whole message is about.
+ * its row, so one that arrives later moves nothing. `topic`: the one task the whole message is about. `elsewhere`: a button for it
+ * already stands in the message, so only the line is drawn.
  */
-export function ReplyButton({ chat, message: m, mine, line, topic }: { chat: string; message: Source; mine: boolean; line?: ReactNode; topic?: Topic }) {
+export function ReplyButton({ chat, message: m, mine, line, topic, elsewhere }: { chat: string; message: Source; mine: boolean; line?: ReactNode; topic?: Topic; elsewhere?: boolean }) {
   const id = m.mid ?? m.id;
   const side = mine ? "self-end" : "self-start";
-  if (!canReplyTo(id)) return line ? <div className={`flex min-w-0 max-w-full ${side}`}>{line}</div> : null;
+  if (elsewhere || !canReplyTo(id)) return line ? <div className={`flex min-w-0 max-w-full ${side}`}>{line}</div> : null;
   const button = <Pick chat={chat} to={{ id, mine, at: sentAt(m), text: m.text }} topic={topic} className={line ? "flex-none" : `${IN_GAP} ${side}`} />;
   if (!line) return button;
   return <div className={`${IN_GAP} ${side} flex max-w-full min-w-0 items-center gap-1 ${mine ? "" : "flex-row-reverse"}`}>{line}{button}</div>;
 }
 
-/** Reply to one task's part of an answer about several; `text` is that part. */
-export function ReplyPartButton({ chat, message: m, topic, text }: { chat: string; message: Source; topic: Topic; text: string }) {
+/** Reply to one task's part of an answer; `text` is that part. `worded`: it says "Reply" where there is room. */
+export function ReplyPartButton({ chat, message: m, topic, text, worded }: { chat: string; message: Source; topic: Topic; text: string; worded?: boolean }) {
   const id = m.mid ?? m.id;
-  return canReplyTo(id) ? <Pick chat={chat} to={{ id, mine: false, at: sentAt(m), text: m.text, part: text }} topic={topic} className={`${IN_GAP} self-end`} /> : null;
+  return canReplyTo(id) ? <Pick chat={chat} to={{ id, mine: false, at: sentAt(m), text: m.text, part: text }} topic={topic} worded={worded} className={`${IN_GAP} self-end`} /> : null;
 }
 
 /** `topics`: the requests the page knows, for the name of the one he replies about. */

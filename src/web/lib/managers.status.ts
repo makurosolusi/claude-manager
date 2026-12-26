@@ -46,7 +46,7 @@ const SAY = words(
     idle: "Idle", ready: "Ready for your next message", stuck: "Stuck", noProgress: (min: number | null) => (min === null ? "No progress" : `No progress for ${min} min`),
     running: (n: number) => `${n} running`, stalled: (n: number) => `${n} stalled`, none: "None running",
     // The sentences of `waitingText` (src/host/waiting.on.ts), drawn from the same fields in the page's language.
-    onAnswer: (tool: string, span: string) => `Waiting on your answer (${tool}, ${span})`, onApproval: (tool: string, span: string) => `Waiting on your approval (${tool}, ${span})`,
+    onAnswer: (tool: string, span: string) => `Waiting for your answer (${tool}, ${span})`, onApproval: (tool: string, span: string) => `Waiting for your approval (${tool}, ${span})`,
     onTimer: (what: string, span: string) => `Waiting for ${what} in ${span}`, onHelpers: (n: number, list: string) => `Waiting on ${plural(n, "helper")}: ${list}`,
     timers: { "automatic resume": "automatic resume", "Drive's next nudge": "Drive's next nudge" },
   },

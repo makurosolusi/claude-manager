@@ -17,9 +17,9 @@ export const markOf = (v: WorkView): Mark | null => MARKS.find((m) => m === v.st
 /** The words of the states, in the language in use; the sidebar's header and marks use the same ones. */
 export const STATE_SAY = words(
   {
-    working: "Working", waiting: "Waiting on you", failed: "Stopped by an error", asking: "Working, has a question", stopped: "Stopped by you", pausedMark: "Paused", resumingAt: (at: string) => `Paused: starts again at ${at}`,
+    working: "Working", waiting: "Waiting for you", failed: "Stopped by an error", asking: "Working, has a question", stopped: "Stopped by you", pausedMark: "Paused", resumingAt: (at: string) => `Paused: starts again at ${at}`,
     paused: { budget: "Paused: spending limit", connection: "Paused: no connection", resuming: "Paused: starts again soon" },
-    atIt: (names: string) => `${names} working`, busy: (n: number) => `${n} working`, waitingN: (n: number) => `${n} waiting on you`, failedN: (n: number) => `${n} stopped by an error`,
+    atIt: (names: string) => `${names} working`, busy: (n: number) => `${n} working`, waitingN: (n: number) => `${n} waiting for you`, failedN: (n: number) => `${n} stopped by an error`,
   },
   {
     working: "Bekerja", waiting: "Menunggu Anda", failed: "Berhenti karena error", asking: "Bekerja, ada pertanyaan", stopped: "Anda hentikan", pausedMark: "Dijeda", resumingAt: (at) => `Dijeda: lanjut pukul ${at}`,

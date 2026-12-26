@@ -32,13 +32,13 @@ describe("a card says each state as Your requests does", () => {
   });
   test("a helper on it: name, step, minutes and how many more", () => {
     const l = lines(card({}, { runs: [run], running: 3 }));
-    expect(l.body).toBe("Builder is on: draw the switch · 12 min");
+    expect([l.body, l.since]).toEqual(["Builder is on: draw the switch", "12 min"]);
     expect(l.more).toBe("+2 more");
     expect(l.state).toBe("Working");
   });
   test("the chat's own turn invents no helper and no time", () => {
     const l = lines(card({ last: { at: NOW, text: "x", tone: "info", say: { key: "started", who: "Builder", what: "old step" } } }));
-    expect(l.body).toBe("Being worked on");
+    expect([l.state, l.body, l.since]).toEqual(["Working", undefined, undefined]);
   });
   test("waiting on him asks the question and offers one quiet link", () => {
     const c = card({ state: "waiting", next: { who: "owner", what: "Which colour?" } });
@@ -51,7 +51,9 @@ describe("a card says each state as Your requests does", () => {
   test("stuck, paused and put off use the existing sentences", () => {
     for (const state of ["stuck", "paused", "later", "kept"] as const) {
       const c = card({ state });
-      expect(lines(c).body).toBe(sentenceText(c.row, sentenceOf(c.row, NOW)));
+      // A sentence that is only the state's word again is left out.
+      const sentence = sentenceText(c.row, sentenceOf(c.row, NOW));
+      expect(lines(c).body).toBe(lines(c).state === sentence ? undefined : sentence);
       expect(lines(c).go).toBeUndefined();
     }
   });

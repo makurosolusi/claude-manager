@@ -99,7 +99,8 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
     </>
   );
   const box = cn("grid min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] content-start gap-x-2 gap-y-0.5 rounded-md px-1 py-1.5 text-left", WIDE_COLS);
-  const sized = cn(box, media && "@[54rem]:col-span-full @[54rem]:row-start-1 @[54rem]:grid-cols-subgrid");
+  // The list around a row with pictures keeps the same inset as a row's own, so its columns stand where the others' do.
+  const sized = cn(box, media && "@[54rem]:-mx-1 @[54rem]:col-span-full @[54rem]:row-start-1 @[54rem]:grid-cols-subgrid");
   const main = onOpen
     ? <button type="button" aria-haspopup="dialog" onClick={onOpen} className={cn(sized, "cursor-pointer hover:bg-surface-hover", FOCUS)}>{body}</button>
     : href
@@ -108,7 +109,7 @@ export function SmartRow({ name, sub, still, sentence, progress, asked, onOpen, 
   return (
     <div className={cn("flex min-w-0 flex-col @[54rem]:flex-row @[54rem]:items-center @[54rem]:gap-x-2", lone && "max-sm:relative")}>
       {media ? (
-        <div className={cn("flex min-w-0 flex-1 flex-col @[54rem]:grid @[54rem]:gap-x-2", WIDE_COLS)}>
+        <div className={cn("flex min-w-0 flex-1 flex-col @[54rem]:grid @[54rem]:gap-x-2 @[54rem]:px-1", WIDE_COLS)}>
           {main}
           {/* pl-10 is where the text starts, as for the actions. */}
           <div data-media className="flex gap-1.5 pb-1 pl-10 empty:hidden @[54rem]:col-start-2 @[54rem]:row-start-1 @[54rem]:self-center @[54rem]:justify-self-end @[54rem]:p-0">{media}</div>
