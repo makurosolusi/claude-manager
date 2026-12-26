@@ -102,6 +102,7 @@ export function LivePage({ dataVersion, params }: Omit<PageProps, "since">) {
             grouping={liveGrouping(state.group === GROUP_LEVEL)}
             result={result}
             summary={error ? undefined : t.active(fmtInt(n), n === 1)}
+            hideSinglePageCount
             rowKey={(s) => s.id}
             rowHref={(s) => hashHref(`/sessions/${encodeURIComponent(s.id)}`)}
             loading={loading}

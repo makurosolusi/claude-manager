@@ -26,13 +26,13 @@ describe("liveLine", () => {
   });
 
   test("a nearly full dashboard chat says only that", () => {
-    expect(liveLine(session(90), chat(), undefined, NOW)).toEqual({ rule: 2, text: "Nearly full.", level: "warn", primary: false });
+    expect(liveLine(session(90), chat(), undefined, NOW)).toEqual({ rule: 2, text: "Memory nearly full. Claude may soon shorten the earlier chat.", level: "warn", primary: false });
   });
 
   test("a nearly full terminal session makes Continue the thing to press, in both languages", () => {
-    expect(liveLine(session(92), undefined, OUTSIDE, NOW)).toEqual({ rule: 3, text: "Nearly full.", level: "warn", primary: true });
+    expect(liveLine(session(92), undefined, OUTSIDE, NOW)).toEqual({ rule: 3, text: "Memory nearly full. Claude may soon shorten the earlier chat.", level: "warn", primary: true });
     setCurrentLang("id");
-    expect(liveLine(session(92), undefined, OUTSIDE, NOW)!.text).toBe("Hampir penuh.");
+    expect(liveLine(session(92), undefined, OUTSIDE, NOW)!.text).toBe("Ingatan hampir penuh. Claude mungkin segera meringkas obrolan awal.");
     expect(liveLine(session(92), undefined, undefined, NOW)!.primary).toBe(false);
   });
 

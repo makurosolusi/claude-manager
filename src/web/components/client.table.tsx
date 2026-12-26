@@ -29,6 +29,8 @@ interface ClientTableProps<T> {
   grouping: ClientGrouping<T>;
   result: { filtered: T[]; page: T[] } | undefined;
   summary?: ReactNode;
+  /** No count under a table that fits on one page: `summary` already says it. */
+  hideSinglePageCount?: boolean;
   rowKey: (r: T) => string;
   rowHref: (r: T) => string;
   sort?: { key: string; dir: "asc" | "desc" };
@@ -74,6 +76,8 @@ export function ClientTable<T>(p: ClientTableProps<T>) {
     : undefined;
   const filtering = state.q !== "" || Object.values(state.filters).some((v) => v.length);
   const empty = filtering ? <NoMatchState noun={p.noun} onReset={view.reset} /> : p.empty;
+  // A page past the end keeps the pagination mounted: it moves the view back.
+  const countOnly = !!result && state.page <= 1 && result.filtered.length <= state.size;
 
   return (
     <div className="flex flex-col gap-3">
@@ -102,7 +106,7 @@ export function ClientTable<T>(p: ClientTableProps<T>) {
         onRetry={p.onRetry}
         empty={empty}
       />
-      {result && !p.error && !grouped && (
+      {result && !p.error && !grouped && !(p.hideSinglePageCount && countOnly) && (
         <TablePagination
           label={p.label}
           noun={p.noun}
