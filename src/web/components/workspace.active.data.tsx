@@ -13,6 +13,7 @@ import { composerText, focusComposer, type ComposerFill, type ComposerInsert } f
 import { useHostState } from "@/components/workspace.host.bar.tsx";
 import { useWriteMode } from "@/lib/agent.write.ts";
 import { useCheckedReports } from "@/lib/answer.evidence.ts";
+import { useKeyEffect } from "@/lib/key.effect.use.ts";
 import { lastStop } from "@/lib/answer.facts.ts";
 import { useBoard } from "@/lib/board.client.ts";
 import { stoppedByBudget } from "@/lib/budget.stop.ts";
@@ -69,7 +70,7 @@ interface Input {
 function useModePick(id: string, current: string | null | undefined) {
   const [mode, setMode] = useState<string | null>(null);
   // The host's own `mode` event is the truth once it arrives.
-  useEffect(() => { setMode(null); }, [current]);
+  useKeyEffect(() => { setMode(null); }, [current]);
   const [error, setError] = useState<string | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const change = (next: Parameters<typeof setPermissionMode>[1], task = false) => {
@@ -125,7 +126,8 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   const teamData = useTeamData(s.manager?.sessionId ?? s.manager?.id, !!s.manager && s.manager.agent !== "claude");
   const [fill, setFill] = useState<ComposerFill>();
   // A message handed over by Open on the "already running" confirm waits in the box, unsent.
-  useEffect(() => { const d = takeDraft(id); if (d) { const before = attach.restore(d.images); setFill({ text: shiftMarks(d.text, d.images.length, before), n: 1 }); } }, [id]);
+  // It can also be handed to a chat that was kept hidden: it then goes in front of what he typed there.
+  useEffect(() => { const d = takeDraft(id); if (d) { const before = attach.restore(d.images); setFill((f) => ({ text: shiftMarks(d.text, d.images.length, before), n: (f?.n ?? 0) + 1, prefix: true, gap: "\n" })); } }, [id]);
   const modePick = useModePick(id, meta.permissionMode);
   // The owner pressed Stop on the turn now ending: it ends as "Stopped", not as a green "Done". Cleared by the next send.
   const [stopped, setStopped] = useState(false);
@@ -164,7 +166,16 @@ export function useActiveData({ id, root, changes, onOpenChanges, insert, onOpen
   useChatPlace(id, scroll, { ready: placed, answer: answer.mark, unread: answer.unread, loadEarlier: act.loadEarlier });
   // The message he thought unsent did arrive (the service died after it took it): nothing is left to send.
   const arrived = !!unsent && [...s.view.chat.messages, ...act.earlier.items].some((x) => x.id === unsent.uuid);
-  useEffect(() => { if (arrived) { setUnsent(null); attach.clear(); setFill((f) => ({ text: "", n: (f?.n ?? 0) + 1 })); } }, [arrived]);
+  useEffect(() => {
+    if (!arrived) return;
+    setUnsent(null);
+    const box = composerText();
+    // What he wrote behind those words stays, with the pictures; a box he changed otherwise is left as it is.
+    if (!box.startsWith(unsent!.text)) return;
+    const added = box.slice(unsent!.text.length).trimStart();
+    if (!added) attach.clear();
+    setFill((f) => ({ text: added, n: (f?.n ?? 0) + 1 }));
+  }, [arrived]);
   /** The chat and the first page of its history are on the page. */
   const settled = shown && !act.earlier.loading;
   const locator = useChatLocate(act.loadEarlier, settled);

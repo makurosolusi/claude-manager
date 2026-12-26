@@ -21,7 +21,12 @@ export function useChatDraft(key: string | undefined, text: string, attach: Pick
   if (!saver.current && key) saver.current = new DraftSaver(key);
   const s = saver.current;
 
-  useEffect(() => { if (s?.stored.images.length) attach.restore(s.stored.images); }, []);
+  // Once: a hidden page that shows again must not bring back pictures he has since removed or sent.
+  const restored = useRef(false);
+  useEffect(() => {
+    if (!restored.current && s?.stored.images.length) attach.restore(s.stored.images);
+    restored.current = true;
+  }, []);
   useEffect(() => {
     if (!s) return;
     s.update(box.text, box.images);
