@@ -1,0 +1,44 @@
+import type { Database } from "bun:sqlite";
+import { join } from "node:path";
+import { appDir } from "../app.paths.ts";
+
+// The `task_proofs` table (tasks.db) and the folder its files live in. Proofs are never pruned: the chat card and, later,
+// the task keep showing them, unlike browser shots and chat attachments.
+
+export const proofsDir = () => join(appDir(), "proofs");
+
+export interface ProofRow {
+  taskId: number;
+  managerId: string;
+  kind: "picture" | "video";
+  caption: string;
+  beforeFile: string | null;
+  beforeAt: number | null;
+  afterFile: string;
+  afterAt: number;
+  width: number | null;
+  height: number | null;
+  /** Both files together. */
+  bytes: number;
+  at: number;
+}
+
+export function addProofsTable(db: Database): void {
+  db.run(`CREATE TABLE IF NOT EXISTS task_proofs(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, task_id INTEGER NOT NULL,
+    manager_id TEXT NOT NULL, kind TEXT NOT NULL,
+    caption TEXT NOT NULL, before_file TEXT, before_at INTEGER,
+    before_from TEXT,
+    after_file TEXT, after_at INTEGER, page TEXT, width INTEGER,
+    height INTEGER, bytes INTEGER NOT NULL, at INTEGER NOT NULL)`);
+  db.run("CREATE INDEX IF NOT EXISTS task_proofs_task ON task_proofs(task_id)");
+}
+
+export function insertProof(db: Database, r: ProofRow): number {
+  const res = db.run(
+    `INSERT INTO task_proofs (task_id, manager_id, kind, caption, before_file, before_at, after_file, after_at, width, height, bytes, at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [r.taskId, r.managerId, r.kind, r.caption, r.beforeFile, r.beforeAt, r.afterFile, r.afterAt, r.width, r.height, r.bytes, r.at],
+  );
+  return Number(res.lastInsertRowid);
+}

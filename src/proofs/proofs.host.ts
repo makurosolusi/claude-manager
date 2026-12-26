@@ -1,0 +1,82 @@
+import type { Database } from "bun:sqlite";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { extname, join } from "node:path";
+import { assertTestWriteSafe } from "../app.paths.ts";
+import { CliError } from "../cli.error.ts";
+import { redactSecrets } from "../policy/secret.redact.ts";
+import { cleanText } from "../tasks/tasks.owner.ts";
+import { getTask } from "../tasks/tasks.store.ts";
+import type { TasksHost } from "../tasks/tasks.sync.ts";
+import { taskRef } from "../tasks/tasks.types.ts";
+import { expandHome, readScreenshot, type ScreenshotFile } from "../telegram/telegram.photo.file.ts";
+import { insertProof, proofsDir } from "./proofs.store.ts";
+import { CAPTION_MAX, type Proof, type ProofShareArgs } from "./proofs.types.ts";
+
+// `tasks.proof.add`: copies a manager's picture or video into the proofs folder and notes it on the task. The source is read
+// by the same checked reader as `telegram photo` (allowed folders only, no links, no secret paths, content checked). A picture
+// is re-encoded, which drops its EXIF data; a video is copied as it is.
+
+const VIDEO_EXT = new Set([".mp4", ".webm", ".gif"]);
+const DIR_MODE = 0o700;
+const FILE_MODE = 0o600;
+const WEBP_QUALITY = 85;
+/** The largest side webp can hold; a taller full-page shot is scaled down to it. */
+const WEBP_MAX_SIDE = 16_383;
+
+interface Ready { bytes: Uint8Array; ext: string; at: number; width: number | null; height: number | null }
+
+async function picture(f: ScreenshotFile): Promise<Ready> {
+  try {
+    const bytes = await new Bun.Image(f.bytes).resize(WEBP_MAX_SIDE, WEBP_MAX_SIDE, { fit: "inside", withoutEnlargement: true }).webp({ quality: WEBP_QUALITY }).bytes();
+    const { width, height } = await new Bun.Image(bytes).metadata();
+    return { bytes, ext: ".webp", at: Math.round(f.mtimeMs), width, height };
+  } catch (err) {
+    throw new CliError(`the picture ${f.name} cannot be decoded (${(err as Error).message}). Nothing was shared.`);
+  }
+}
+
+/** Writes every file, then the row (`save`); on any failure none of them stays. */
+function store<T>(task: number, files: readonly Ready[], save: (paths: string[]) => T): T {
+  const dir = proofsDir();
+  assertTestWriteSafe(dir);
+  const made: string[] = [];
+  try {
+    mkdirSync(dir, { recursive: true, mode: DIR_MODE });
+    const paths = files.map((f) => {
+      const path = join(dir, `${task}-${randomUUID()}${f.ext}`);
+      made.push(`${path}.tmp`);
+      writeFileSync(`${path}.tmp`, f.bytes, { mode: FILE_MODE, flag: "wx" });
+      renameSync(`${path}.tmp`, path);
+      made.push(path);
+      return path;
+    });
+    return save(paths);
+  } catch (err) {
+    for (const p of made) rmSync(p, { force: true });
+    throw new CliError(`the proof for ${taskRef(task)} could not be saved (${(err as Error).message}). Nothing was shared.`);
+  }
+}
+
+export async function addProof(d: { db: Database; host: Pick<TasksHost, "list">; now: () => number; log: (line: string) => void }, a: ProofShareArgs): Promise<Proof> {
+  const m = d.host.list().find((x) => x.id === a?.managerId);
+  if (!m) throw new CliError(`no manager ${String(a?.managerId).slice(0, 60)}; only a manager the host runs shares proof`, 1, "not_found");
+  const caption = redactSecrets(cleanText(a.caption, "caption", CAPTION_MAX, true));
+  const task = Number.isSafeInteger(a.task) ? getTask(d.db, a.task) : null;
+  if (!task) throw new CliError(`no task ${String(a.task).slice(0, 20)}. Nothing was shared.`, 1, "not_found");
+  if (task.project !== m.projectKey) throw new CliError(`${taskRef(task.id)} belongs to another project. Nothing was shared.`, 1, "conflict");
+  const read = (path: unknown, video: boolean) => readScreenshot(expandHome(path) ?? "", [], { video, projects: [m.cwd], log: d.log });
+  const isVideo = typeof a.after === "string" && VIDEO_EXT.has(extname(a.after).toLowerCase());
+  if (isVideo && a.before !== undefined) throw new CliError("`before` goes with a picture, not with a video. Nothing was shared.");
+  const source = read(a.after, isVideo);
+  const after: Ready = isVideo ? { bytes: source.bytes, ext: extname(source.real).toLowerCase(), at: Math.round(source.mtimeMs), width: null, height: null } : await picture(source);
+  const before = a.before === undefined ? null : await picture(read(a.before, false));
+  const kind = isVideo ? "video" : "picture";
+  return store(task.id, before ? [after, before] : [after], ([afterFile, beforeFile]) => {
+    const id = insertProof(d.db, {
+      taskId: task.id, managerId: m.id, kind, caption, beforeFile: beforeFile ?? null, beforeAt: before?.at ?? null, afterFile: afterFile!, afterAt: after.at,
+      width: after.width, height: after.height, bytes: after.bytes.length + (before?.bytes.length ?? 0), at: d.now(),
+    });
+    return { cmProof: id, task: task.id, kind, caption, ...(before ? { before: { file: beforeFile!, at: before.at } } : {}), after: { file: afterFile!, at: after.at } };
+  });
+}

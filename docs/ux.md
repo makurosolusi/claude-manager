@@ -146,6 +146,7 @@ Based on Nielsen heuristic 3 (user control and freedom) and the Apple HIG and Ma
 | Row with one sentence | `SmartRow` (`smart.row.tsx`) | Name, sentence, actions; wraps on phones |
 | Several agents in little room | `FaceStack` (`face.stack.tsx`) | Faces with a solid ring and "+N"; the names are its label |
 | Selected state | `SELECTED*` (`lib/selected.style.ts`) | One blue tint for segments, chips, cards and toggles |
+| Proof of finished work | `ProofCard` (`proof.card.tsx`) | Before and after side by side at every width, each whole; a tap opens the viewer, which steps between the two and zooms |
 
 **Colour meaning** (use tone tokens, not raw colours):
 - Red: deny or danger. Amber: ask or attention. Green: allow or ok. Muted: default or unset.
