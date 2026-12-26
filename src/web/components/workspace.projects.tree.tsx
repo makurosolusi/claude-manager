@@ -164,7 +164,10 @@ export function ProjectsTree({ model, selected, now, editable, folded, onFold, r
     );
   };
   return (
-    <ul ref={tree} data-projects-tree="" role="tree" aria-label={SAY().projects} onKeyDown={onKey} className={single ? LIST : "flex flex-col gap-3 pb-1"} onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
+    <ul ref={tree} data-projects-tree="" role="tree" aria-label={SAY().projects} onKeyDown={onKey} className={single ? LIST : "flex flex-col gap-3 pb-1"}
+      // Between two boxes no header takes the drop: the list takes it for the one last pointed at, whose line or ring still shows.
+      onDragOver={(e) => { if (e.target === e.currentTarget && over?.kind === "group") accept(e); }} onDrop={(e) => { if (e.target === e.currentTarget && over?.kind === "group") drop(e, over); }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(null); }}>
       {model.groups.map((g) => {
         const key = groupKey(g);
         return (

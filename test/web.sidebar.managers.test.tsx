@@ -34,7 +34,7 @@ afterEach(() => setCurrentLang("en"));
 describe("the managers of a project", () => {
   test("who works, waits or stopped has a line of its own under the project: face, name, state", () => {
     const html = tree([mgr("kangaroo", "/p/api", WORKS), mgr("koala", "/p/api", WAITS), mgr("lynx", "/p/api", FAILED), mgr("panda", "/p/api")]);
-    expect(labels(html)).toEqual(["api, Waiting on you, 1 working", "koala, Waiting on you", "lynx, Stopped by an error", "kangaroo, Working", "web"]); // what needs him first
+    expect(labels(html)).toEqual(["api, Waiting on you, 1 working, 4 chats in api, folded", "koala, Waiting on you", "lynx, Stopped by an error", "kangaroo, Working", "web"]); // what needs him first
     expect(html).toContain('aria-label="4 chats in api, folded"');
     expect(html.match(/data-animal="kangaroo"/g)).toHaveLength(3);
     expect(text(html)).toContain("🦘 koala · Waiting on you 🦘 lynx · Stopped by an error 🦘 kangaroo · Working");
@@ -51,7 +51,7 @@ describe("the managers of a project", () => {
 
   test("nobody busy: the last manager's face and name, then the words the row has now", () => {
     const html = tree([mgr("panda", "/p/api", undefined, { lastEventAt: ago(9) }), mgr("koala", "/p/api")]);
-    expect(labels(html)[0]).toBe("api, koala");
+    expect(labels(html)[0]).toBe("api, koala, 2 chats in api, folded");
     expect(text(html)).toContain("koala · 2h ago");
     expect(html).not.toContain("panda");
   });
@@ -64,7 +64,7 @@ describe("the managers of a project", () => {
   test("a worktree names its own managers the same way; a plain chat and Central are no managers of the project", () => {
     const git = { "/p/api": { branch: "main", main: true, repo: "/p/api" }, "/p/web": { branch: "fix/pay", main: false, repo: "/p/api" } } as unknown as Record<string, GitChip>;
     const html = tree([mgr("koala", "/p/web", WORKS), mgr("Central", "/p/api", WORKS, { agent: "central" }), mgr("", "/p/api", WORKS, { callName: undefined, animal: undefined, agent: undefined })], { git });
-    expect(labels(html)).toEqual(["api, 3 working", "1 worktree in api, shown", "fix/pay, koala, Working"]);
+    expect(labels(html)).toEqual(["api, 3 working, 1 chat in api, folded", "1 worktree in api, shown", "fix/pay, koala, Working, 1 chat in fix/pay, folded"]);
   });
 });
 
@@ -78,16 +78,16 @@ describe("one manager never looks like two", () => {
       expect(faces(tree([mgr("parrot", "/p/api", state)], {}, open))).toBe(1);
     }
     const html = tree([mgr("parrot", "/p/api", WORKS)], {}, open);
-    expect(labels(html)).toEqual(["api", "Chat of parrot, parrot, Working", "web"]);
+    expect(labels(html)).toEqual(["api, 1 chat in api, shown", "Chat of parrot, parrot, Working", "web"]);
     expect(text(html)).not.toContain("1 working");
   });
 
   test("folded with one busy manager: the row names it with its state, no line below; two keep their lines", () => {
     const one = tree([mgr("parrot", "/p/api", WORKS)]);
-    expect(labels(one)).toEqual(["api, parrot, Working", "web"]);
+    expect(labels(one)).toEqual(["api, parrot, Working, 1 chat in api, folded", "web"]);
     expect(text(one)).toContain("🦘 parrot · Working · 2h ago");
     const two = tree([mgr("parrot", "/p/api", WORKS), mgr("koala", "/p/api", WORKS)]);
-    expect(labels(two).slice(0, 3)).toEqual(["api, 2 working", "koala, Working", "parrot, Working"]);
+    expect(labels(two).slice(0, 3)).toEqual(["api, 2 working, 2 chats in api, folded", "koala, Working", "parrot, Working"]);
   });
 
   test("the one busy manager of a worktree out of sight keeps its line", () => {
@@ -100,7 +100,7 @@ describe("one manager never looks like two", () => {
     const five = ["a", "b", "c", "d", "e"].map((n) => mgr(n, "/p/api", WORKS, { lastEventAt: ago(1) }));
     const html = tree([...five, mgr("f", "/p/api", WORKS, { createdAt: ago(40), lastEventAt: ago(20) })], {}, open);
     expect(text(html)).toContain("+1 more");
-    expect(labels(html)[0]).toBe("api, 1 working");
+    expect(labels(html)[0]).toBe("api, 1 working, 6 chats in api, shown");
   });
 });
 

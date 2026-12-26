@@ -8,7 +8,7 @@ export const FIND_ID = "workspace-find-project";
 /** The "Find a project" box under the projects header; ⌘P focuses it and ↓ moves into the tree. */
 export function ProjectsFind({ value, onChange }: { value: string; onChange: (q: string) => void }) {
   return (
-    <div className="px-2 pb-1.5">
+    <div className="px-2 py-3">
       <label className="flex h-8 items-center gap-2 rounded-md border bg-background px-2 text-sm focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/30 max-sm:h-11">
         <Search aria-hidden className="size-3.5 flex-none text-muted-foreground" />
         <input id={FIND_ID} type="search" aria-label={SAY().find} aria-keyshortcuts="Meta+P" placeholder={SAY().find} value={value} onChange={(e) => onChange(e.target.value)}

@@ -1,7 +1,7 @@
-import { Fragment, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
+import { useRef, useState,type DragEvent, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import { ChevronRight, Ellipsis, GripVertical } from "lucide-react";
 import { ROW_MORE } from "@/components/workspace.recents.parts.tsx";
-import { ReadyDot, RowMeta, UnreadDot } from "@/components/workspace.projects.mark.tsx";
+import { DotLine, ReadyDot, RowMeta, StateWords, UnreadDot, WhoMark } from "@/components/workspace.projects.mark.tsx";
 import { RelativeTime } from "@/components/relative.time.tsx";
 import { projectState } from "../../board/work.state.ts";
 import { cn } from "@/lib/cn.ts";
@@ -52,7 +52,13 @@ export const TREE_ITEM = "outline-hidden scroll-mt-9 [&:focus-visible>div:first-
 /** The row that folds others under it ("2 worktrees", "Others (6)"). */
 export const FOLD_ROW = "h-7 text-xs text-muted-foreground max-sm:h-11";
 /** What hangs under a project: one guide line, one indent step per level. */
-const CHILDREN = "ml-3.5 flex flex-col border-l border-foreground/20 pb-0.5 pl-px";
+const CHILDREN = "ml-2 flex flex-col border-l border-foreground/20 pb-0.5 pl-px";
+/**
+ * A project row's ⋮. With a pointer it shows over the end of the row's last line, so the count on the first line stays clear and nothing moves;
+ * on touch, where it is always there, it stands at the top and the first line keeps room for it.
+ */
+const PROJECT_MORE = cn(ROW_MORE, "top-1 translate-y-0 max-sm:top-0 [@media(hover:hover)]:top-auto [@media(hover:hover)]:bottom-0.5 [@media(hover:hover)]:bg-surface-hover");
+const MENU_ROOM = "max-sm:pr-9 sm:[@media(hover:none)]:pr-6";
 export const FoldArrow = ({ open }: { open: boolean }) => <ChevronRight aria-hidden className={cn("size-3 flex-none motion-safe:transition-transform", open && "rotate-90")} />;
 
 /** The bar at the left edge of what he is in. */
@@ -150,16 +156,13 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
   const said = solo && states.filter(markOf).length === 1 ? chatWords(solo.chat.state) : projectWords(states);
   const last = chatsOpen ? undefined : solo ?? (busy.length ? undefined : lastManager(everyone));
   const speaks = !!last || !!said;
-  /** The line about the folder, with the age: a long branch is cut, and what no longer fits beside it wraps (never a branch squeezed to nothing). */
+  // The line about the folder, with the age: a long branch is cut, and what no longer fits beside it wraps (never a branch squeezed to nothing).
   const where = [
     !worktree && git?.branch && <span key="branch" className="min-w-0 truncate">{git.branch}</span>, git?.dirty && <span key="dirty" title={t.dirty} className="flex-none text-tone-warning-fg">{t.dirtyShort}</span>,
     worktree && git?.merged && <span key="merged" className="flex-none">{t.merged}</span>, node.costToday > 0 && <span key="cost" title={t.spent(fmtUsd(node.costToday))} className="flex-none tabular-nums">{fmtUsd(node.costToday)}</span>,
   ].filter(Boolean);
-  const folder = where.length ? [
-    ...where,
-    ...(speaks ? [] : facts.flatMap((f) => (f ? <span key={f} className="flex-none">{f}</span> : []))),
-    node.at && <span key="at" className="flex-none"><RelativeTime iso={node.at} /></span>,
-  ].filter(Boolean) : [];
+  const who = last && { animal: last.chat.animal, name: last.name };
+  const age = node.at && <span key="at" className="flex-none"><RelativeTime iso={node.at} /></span>;
   const hasKids = shown.length > 0 || more > 0 || node.worktrees.length > 0 || chatsOpen;
   const kids = hasKids ? (
     <ul role="group" className={CHILDREN}>
@@ -167,7 +170,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         const doing = chatWords(chat.state);
         return (
           <Item key={chat.id} id={`chat:${chat.id}`} level={level + 1} label={[who, doing].filter(Boolean).join(", ")} h={h} onActivate={() => h.onOpen(home, chat.id)} extra={{ title: chat.title }} className={cn(FOLD_ROW, "h-auto min-h-7 max-sm:h-auto max-sm:min-h-11")}>
-            <RowMeta who={{ animal: chat.animal, name: who }} mark={markOf(chat.state)} words={doing} at={null} />
+            <DotLine slot="meta" parts={[<WhoMark key="who" who={{ animal: chat.animal, name: who }} />, doing && <StateWords key="state" mark={markOf(chat.state)} words={doing} />]} />
           </Item>
         );
       })}
@@ -176,11 +179,14 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
         const who = whoOf(c), doing = chatWords(c.state), here = c.id === h.chatId;
         return (
           <Item key={c.id} id={`chat:${c.id}`} level={level + 1} label={`${[c.title, who.name, doing].filter(Boolean).join(", ")}${c.unread ? t.unread : ""}`} current={here} h={h} onActivate={() => h.onOpen(id, c.id)} extra={{ title: c.title }}
-            className={cn("h-auto min-h-11 py-1 max-sm:h-auto", here && "bg-tone-info-bg")}>
+            className={cn("h-auto min-h-11 px-1.5 py-1 max-sm:h-auto", here && "bg-tone-info-bg")}>
             {here && <AccentBar />}
             <span className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-              <span className="flex min-w-0 items-center gap-1.5"><span className={cn("line-clamp-2 min-w-0 [overflow-wrap:anywhere]", c.unread && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}</span>
-              <RowMeta who={who} mark={markOf(c.state)} words={doing} at={c.at} />
+              <span className="flex min-w-0 items-center gap-1.5">
+                <span className={cn("min-w-0 truncate", c.unread && "font-semibold")}>{c.title}</span>{c.unread && <UnreadDot />}
+                {c.at && <span className="ml-auto flex-none text-xs text-muted-foreground"><RelativeTime iso={c.at} /></span>}
+              </span>
+              <DotLine slot="meta" parts={[who && <WhoMark key="who" who={who} />, doing && <StateWords key="state" mark={markOf(c.state)} words={doing} />]} />
             </span>
           </Item>
         );
@@ -197,7 +203,7 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
     </ul>
   ) : undefined;
   return (
-    <Item id={id} level={level} label={`${[name, last?.name, said].filter(Boolean).join(", ")}${unread ? t.unread : ""}`} current={filled} expanded={kids ? true : chats.length ? false : undefined} h={h}
+    <Item id={id} level={level} label={`${[name, last?.name, said, chats.length > 0 && t.chatsGroup(chats.length, name, chatsOpen)].filter(Boolean).join(", ")}${unread ? t.unread : ""}`} current={filled} expanded={chats.length ? chatsOpen : kids ? true : undefined} h={h}
       itemData={chats.length ? { "data-chats": chatsOpen ? "open" : "folded" } : undefined} itemClass={worktree ? undefined : "p-1"}
       onActivate={() => h.onOpen(node.synthetic ? (node.worktrees[0]?.root.id ?? id) : id)} onMenu={node.synthetic ? undefined : (at) => h.onMenu(at, node)} extra={{ ...dragProps, title: hover }} group={kids}
       className={cn("h-auto min-h-11 py-1.5 max-sm:h-auto", filled && "bg-tone-info-bg")}>
@@ -205,24 +211,31 @@ export function ProjectRow({ node, level, selected, now, h, worktree }: { node: 
       {isSel && <AccentBar />}
       {d?.draggable && !worktree && !node.synthetic && <DragHandle />}
       <span ref={line} className="flex min-w-0 flex-1 flex-col gap-0.5 leading-tight">
-        <span className="flex min-w-0 items-center gap-1.5">
+        <span className={cn("flex min-w-0 items-center gap-1.5", !node.synthetic && MENU_ROOM)}>
           <span className={cn("min-w-0 truncate text-foreground", worktree ? "font-medium" : "font-semibold")}>{name}</span>
           {node.live && !said && <ReadyDot />}
           {unread && <UnreadDot />}
           <span className="flex-1" />
           {chats.length > 0 && (
             <button type="button" tabIndex={-1} aria-label={t.chatsGroup(chats.length, name, chatsOpen)} aria-expanded={chatsOpen}
-              onClick={(e) => { e.stopPropagation(); h.onChats?.(id, !chatsOpen); }}
-              className={cn("-my-1 inline-flex h-6 flex-none items-center gap-0.5 rounded px-1 text-xs text-muted-foreground tabular-nums hover:bg-background hover:text-foreground max-sm:-my-3 max-sm:h-11 max-sm:px-2", !node.synthetic && "mr-6 max-sm:mr-9")}>
+              // The row takes the focus: a clicked button would leave the tab stop on a chat row that folds away.
+              onClick={(e) => { e.stopPropagation(); h.onFocusItem(id); h.onChats?.(id, !chatsOpen); }}
+              className="-my-1 inline-flex h-6 flex-none items-center gap-0.5 rounded px-1 text-xs text-muted-foreground tabular-nums hover:bg-background hover:text-foreground max-sm:-my-3 max-sm:h-11 max-sm:px-2">
               {t.chats(chats.length)}<FoldArrow open={chatsOpen} />
             </button>
           )}
-          {!chats.length && !node.synthetic && <span aria-hidden className="w-6 flex-none max-sm:w-9" />}
         </span>
-        <RowMeta who={last && { animal: last.chat.animal, name: last.name }} mark={said ? markOf(projectState(states)) : null} words={said} facts={folder.length && !speaks ? [] : facts} at={folder.length ? null : node.at} />
-        {folder.length > 0 && <span data-slot="folder" className="flex min-w-0 flex-wrap items-center gap-x-1 text-xs text-muted-foreground">{folder.map((f, n) => <Fragment key={n}>{n > 0 && <span aria-hidden className="flex-none">·</span>}{f}</Fragment>)}</span>}
+        {said ? (
+          <>
+            <RowMeta who={who} mark={markOf(projectState(states))} words={said} facts={where.length ? [] : facts} at={where.length ? null : node.at} />
+            {where.length > 0 && <DotLine slot="folder" parts={[...where, age]} />}
+          </>
+        ) : (
+          // Nothing to say about what goes on: who was last stands on the folder's line, which saves one.
+          <DotLine slot={where.length ? "folder" : "meta"} parts={[who && <WhoMark key="who" who={who} />, ...where, ...facts.map((f) => f && <span key={f} className="flex-none">{f}</span>), age]} />
+        )}
       </span>
-      {!node.synthetic && <button type="button" tabIndex={-1} aria-label={t.more(root.name)} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={cn(ROW_MORE, "top-1 translate-y-0 max-sm:top-0")}><Ellipsis aria-hidden className="size-3.5" /></button>}
+      {!node.synthetic && <button type="button" tabIndex={-1} aria-label={t.more(root.name)} onClick={(e) => { e.stopPropagation(); h.onMenu(menuAt(e), node); }} className={PROJECT_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>}
     </Item>
   );
 }

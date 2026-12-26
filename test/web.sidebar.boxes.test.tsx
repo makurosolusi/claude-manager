@@ -7,7 +7,7 @@ import type { ManagerRow } from "../src/server/managers.types.ts";
 import { chatsKey, ProjectsTree } from "../src/web/components/workspace.projects.tree.tsx";
 import { buildSidebar, NO_FILTERS, type ModelInput } from "../src/web/lib/workspace.sidebar.model.ts";
 import { emptySidebar } from "../src/web/lib/workspace.sidebar.ops.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
 // T-1741: a group is one box, a project one section, and only what he is in is filled.
 
@@ -51,15 +51,18 @@ describe("one highlight", () => {
 });
 
 describe("the chat count of a project", () => {
-  test("a click on it opens its chats without opening the project", async () => {
+  test("a click on it opens its chats without opening the project, and Tab comes back to that project", async () => {
     const restore = installTinyDom();
     try {
       const calls: unknown[] = [];
       const box = tinyBox();
       const root = createRoot(box);
-      flushSync(() => root.render(element({}, {}, { onOpen: () => calls.push("open"), onChats: (...a: unknown[]) => calls.push(a) })));
-      press(box, "1 chat in api, folded");
+      flushSync(() => root.render(element({}, { selected: "/p/web" }, { onOpen: () => calls.push("open"), onChats: (...a: unknown[]) => calls.push(a) })));
+      const tabStop = () => [...markupOf(box).matchAll(/data-tree-id="([^"]*)"[^<]*?tabindex="0"/g)].map((m) => m[1]);
+      expect(tabStop()).toEqual(["/p/web"]);
+      flushSync(() => press(box, "1 chat in api, folded"));
       expect(calls).toEqual([["/p/api", true]]);
+      expect(tabStop()).toEqual(["/p/api"]);
       flushSync(() => root.unmount());
       await new Promise((done) => setTimeout(done, 30)); // React finishes the unmount while the page still stands
     } finally { restore(); }

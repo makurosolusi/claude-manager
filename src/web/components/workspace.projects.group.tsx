@@ -98,8 +98,9 @@ export function GroupHeader({ g, open, renaming, editable, single, h, drag, onTo
             <button type="button" tabIndex={-1} aria-label={t.more(name)} onClick={(e) => { e.stopPropagation(); onMenu({ x: e.clientX, y: e.clientY }); }} className={ROW_MORE}><Ellipsis aria-hidden className="size-3.5" /></button>
           )}
         </div>
+        {/* On the strip, which stays in sight however long the group is. */}
+        <DropLine edge={st.edge} />
       </div>
-      <DropLine edge={st.edge} />
       {open && g.count > 0 && <ul role="group" className={LIST}>{children}</ul>}
       {/* An empty group has no children to list: the hint describes the group item instead of posing as one. */}
       {open && g.count === 0 && <p id={hint} className="px-3 py-1.5 pl-8 text-xs text-muted-foreground">{editable ? t.dragHere : t.none}</p>}

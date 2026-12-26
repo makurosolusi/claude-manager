@@ -33,12 +33,15 @@ test("the row is a labelled button with the title, subtitle and tint when select
   expect(idle).not.toContain("bg-brand");
 });
 
-test("the line says what waits there, else that it works, else what Central is for", () => {
-  expect(centralRowView(LIST, undefined).line).toBe(CENTRAL_SUBTITLE);
-  expect(centralRowView(LIST, undefined, 1).line).toBe("1 thing waits for you");
-  expect(centralRowView(LIST, undefined, 2).line).toBe("2 things wait for you");
+test("under the purpose: what waits there, else that it works, else nothing", () => {
+  expect(centralRowView(LIST, undefined).fact).toBeUndefined();
+  expect(centralRowView(LIST, undefined, 1).fact).toEqual({ mark: "waiting", words: "1 thing waits for you" });
+  expect(centralRowView(LIST, undefined, 2).fact).toEqual({ mark: "waiting", words: "2 things wait for you" });
   const busy = { ...CENTRAL, board: { state: { state: "working", reason: "turn", since: null, workers: 0, asks: 0 } } } as unknown as ManagerRecord;
-  expect(centralRowView([busy], undefined).line).toBe("Working");
+  expect(centralRowView([busy], undefined).fact).toEqual({ mark: "working", words: "Working" });
+  const html = renderToStaticMarkup(<CentralRow managers={[busy]} chatId={undefined} onNavigate={() => {}} />);
+  expect(html).toContain(`>${CENTRAL_SUBTITLE}</span>`);
+  expect(html).toContain('data-slot="fact"');
 });
 
 test("Central's link is its own page, with the chat when known", () => {
