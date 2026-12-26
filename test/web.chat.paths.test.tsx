@@ -195,14 +195,16 @@ describe("previews", () => {
 
   test("a card names the file and loads lazily (nothing is fetched while rendering)", () => {
     const html = renderToStaticMarkup(<PathPreviews infos={[info({ real: "/m/talk.mp3", preview: "audio", size: 2048 })]} />);
-    expect(html).toContain("Preview of talk.mp3");
+    expect(html).toContain("Preview of Recording");
+    expect(html).toContain('aria-label="More about talk.mp3"');
     expect(html).toContain("Loading preview");
     expect(html).not.toContain("<audio");
     expect(renderToStaticMarkup(<PathPreviews infos={[]} />)).toBe("");
   });
 
   const picture = (n: string) => info({ real: `/m/${n}`, preview: "image" });
-  const draw = (...infos: FileInfo[]) => renderToStaticMarkup(<PathPreviews infos={infos} />);
+  // Each file's words are its name, so a card can be told apart in the markup.
+  const draw = (...infos: FileInfo[]) => renderToStaticMarkup(<PathPreviews infos={infos} words={new Map(infos.filter((i) => i.preview === "image").map((i) => [i.real, { title: i.real.slice(3) }]))} />);
 
   test("two pictures: one above the other on a phone, two equal columns with a lower box from there up, in the message's order", () => {
     const html = draw(picture("before.png"), picture("after.png"));
@@ -221,8 +223,8 @@ describe("previews", () => {
     expect(draw(picture("a.png"))).not.toContain("grid-cols");
     const html = draw(info({ real: "/m/doc.pdf", preview: "pdf" }), picture("a.png"), picture("b.png"), info({ real: "/m/n.txt", preview: "text" }));
     const row = html.indexOf("grid-cols-2");
-    expect(html.indexOf("Preview of doc.pdf")).toBeLessThan(row);
+    expect(html.indexOf("Preview of Doc")).toBeLessThan(row);
     expect(html).toContain("Preview of b.png");
-    expect(html).toMatch(/b\.png.*<\/figure><\/div><\/div><figure[^>]*Preview of n\.txt/);
+    expect(html).toMatch(/b\.png.*<\/figure><\/div><\/div><figure[^>]*Preview of N"/);
   });
 });

@@ -1,6 +1,7 @@
 import { createContext, Fragment, useContext, useState, type ReactNode } from "react";
 import { words } from "../../lang/lang.ts";
-import { Copy, Download, ExternalLink, FolderSearch, PanelRight } from "lucide-react";
+import { Copy, Download, Ellipsis, ExternalLink, FolderSearch, PanelRight } from "lucide-react";
+import { fmtBytes } from "@/components/chat.images.tsx";
 import { BlobLightbox, enlargeLabel, type BlobPicture } from "@/components/chat.lightbox.tsx";
 import { PathPreview, PathPreviews, tooBig } from "@/components/chat.preview.tsx";
 import { Popover } from "@/components/ui/popover.tsx";
@@ -9,22 +10,23 @@ import { splitPaths, type PathPart } from "@/lib/chat.paths.ts";
 import { MarkdownPlaceContext, PathContext, PathInfosContext, useFileInfos } from "@/lib/chat.paths.context.ts";
 import { fetchServed, hostOpen, type FileInfo } from "@/lib/chat.paths.lookup.ts";
 import { planPreviews, standsAlone } from "@/lib/chat.paths.place.ts";
+import { captionBefore, machineMade, replyPictures } from "@/lib/picture.words.ts";
 
 const ITEM = "flex min-h-8 w-full items-center gap-2 rounded-sm px-2 py-1.5 text-left text-sm hover:bg-accent focus-ring-inset max-sm:min-h-touch disabled:opacity-50";
 const NAME = "break-all rounded-xs font-mono text-[0.9em] text-primary underline decoration-dotted underline-offset-2 hover:opacity-80 focus-ring";
-const CAPTION = "min-w-0 truncate rounded-xs text-left font-mono text-primary underline decoration-dotted underline-offset-2 hover:opacity-80 focus-ring max-sm:min-h-touch";
+const MORE = "-my-0.5 inline-flex size-6 shrink-0 items-center justify-center rounded-sm text-muted-foreground hover:bg-accent hover:text-foreground focus-ring max-sm:size-11";
 const isMac = () => typeof navigator !== "undefined" && /Mac/i.test(navigator.platform);
 
 const SAY = words(
   {
     region: "Open file", panel: "Open in Files panel", line: (n: number) => `line ${n}`, finder: "Reveal in Finder", manager: "Show in file manager", open: "Open",
     download: "Download", copyPath: "Copy path", copied: "Copied",
-    failed: (why: string) => `Not opened: ${why}`, openName: (label: string) => `Open ${label}`,
+    failed: (why: string) => `Not opened: ${why}`, openName: (label: string) => `Open ${label}`, more: (label: string) => `More about ${label}`, picture: "picture",
   },
   {
     region: "Buka file", panel: "Buka di panel File",line: (n) => `baris ${n}`, finder: "Tampilkan di Finder", manager: "Tampilkan di pengelola file", open: "Buka",
     download: "Download", copyPath: "Salin path", copied: "Disalin",
-    failed: (why) => `Belum terbuka: ${why}`, openName: (label) => `Buka ${label}`,
+    failed: (why) => `Belum terbuka: ${why}`, openName: (label) => `Buka ${label}`, more: (label) => `Selengkapnya tentang ${label}`, picture: "gambar",
   },
 );
 
@@ -100,8 +102,17 @@ export function PathedText({ parts, infos, full = false }: { parts: readonly Pat
     const info = infos.get(p.path);
     if (!info) return p.label;
     const short = !full && /^~?\//.test(p.path);
-    return <ChatPath key={i} info={info} label={short ? p.label.slice(p.path.lastIndexOf("/") + 1) : p.label} line={p.line} />;
+    const label = info.preview === "image" && machineMade(info.real) ? pictureLabel(parts, i) : short ? p.label.slice(p.path.lastIndexOf("/") + 1) : p.label;
+    return <ChatPath key={i} info={info} label={label} line={p.line} />;
   })}</>;
+}
+
+/** What a sentence calls a picture whose file name says nothing: the title its line gives it, else "picture". */
+function pictureLabel(parts: readonly PathPart[], at: number): string {
+  const before = parts[at - 1];
+  const path = (parts[at] as { path: string }).path;
+  const linked = before?.kind === "text" ? captionBefore(before.text) : undefined;
+  return linked ?? replyPictures(parts.map((p) => (p.kind === "text" ? p.text : p.label)).join("")).words.get(path)?.title ?? SAY().picture;
 }
 
 /** True inside a table, where a path is shown as written. */
@@ -119,7 +130,7 @@ export function placedBlocks(nodes: ReactNode[], sources: readonly string[], inf
   return planPreviews(sources, infos).map((p, i) => (
     <Fragment key={i}>
       {!p.hidden && nodes[i]}
-      {p.previews.length > 0 && <PathPreviews infos={p.previews} />}
+      {p.previews.length > 0 && <PathPreviews infos={p.previews} words={p.words} />}
     </Fragment>
   ));
 }
@@ -142,7 +153,7 @@ function PictureName({ info, label }: { info: FileInfo; label: string }) {
   const show = () => {
     setFailed(null);
     void fetchServed(info.real).then(
-      (blob) => setShown([{ key: info.real, blob, label: baseName(info.real), size: info.size }]),
+      (blob) => setShown([{ key: info.real, blob, label, file: baseName(info.real), size: info.size }]),
       (err: unknown) => setFailed((err as Error).message),
     );
   };
@@ -162,21 +173,25 @@ export function ChatPath({ info, label, line }: { info: FileInfo; label: string;
     <Popover label={SAY().openName(label)}trigger={({ popoverTarget, "aria-expanded": expanded }) => (
       <button type="button" popoverTarget={popoverTarget} aria-haspopup={info.preview ? "dialog" : "menu"} aria-expanded={expanded} title={info.real} className={NAME}>{label}</button>
     )}>
-      {info.preview && <div className="w-[min(36rem,calc(100vw-1rem))] p-1 font-sans"><PathPreview info={info} plainName /></div>}
+      {info.preview && <div className="w-[min(36rem,calc(100vw-1rem))] p-1 font-sans"><PathPreview info={info} menu={false} /></div>}
       <PathMenu info={info} label={label} line={line} />
     </Popover>
   );
 }
 
-/** The file name on a preview card: the path menu where it can do something here, else the picture's viewer or Download. */
-export function PathCaption({ info, onOpen }: { info: FileInfo; onOpen?: () => void }) {
-  const can = pathActions(info, useContext(PathContext), getSession()?.local === true);
+/** The "..." on a preview card's head: the file's name, size and path, and what can be done with it here. */
+export function PathMore({ info }: { info: FileInfo }) {
   const label = baseName(info.real);
-  if (onOpen && !can.panel && !can.reveal && !can.open) return <button type="button" onClick={onOpen} title={info.real} className={CAPTION}>{label}</button>;
   return (
-    <Popover label={SAY().openName(label)}trigger={({ popoverTarget, "aria-expanded": expanded }) => (
-      <button type="button" popoverTarget={popoverTarget} aria-haspopup="menu" aria-expanded={expanded} title={info.real} className={CAPTION}>{label}</button>
+    <Popover label={SAY().openName(label)} trigger={({ popoverTarget, "aria-expanded": expanded }) => (
+      <button type="button" popoverTarget={popoverTarget} aria-haspopup="menu" aria-expanded={expanded} aria-label={SAY().more(label)} title={info.real} className={MORE}>
+        <Ellipsis aria-hidden className="size-4" />
+      </button>
     )}>
+      <div className="max-w-80 px-3 pt-2 text-xs break-all text-muted-foreground">
+        <span className="block">{fmtBytes(info.size)}</span>
+        <span className="block">{info.real}</span>
+      </div>
       <PathMenu info={info} label={label} line={null} />
     </Popover>
   );

@@ -1,10 +1,13 @@
 import { previewFiles, splitPaths, type PathPart } from "./chat.paths.ts";
 import type { FileInfo } from "./chat.paths.lookup.ts";
+import { leadItems, lineCaption, replyPictures, type PictureWords, type ReplyPictures } from "./picture.words.ts";
 
 /** What one block of a message shows: its own text unless `hidden` (the previews stand for it), then `previews`. */
 export interface Placed {
   hidden: boolean;
   previews: FileInfo[];
+  /** The message's words for its pictures, by the file's real path. */
+  words?: ReadonlyMap<string, PictureWords>;
 }
 
 const LIST_MARKERS = /^\s*(?:[-*+]|\d+[.)])\s+(?:\[[ xX]\]\s+)?/gm;
@@ -30,8 +33,41 @@ function onlyPreviews(source: string, infos: ReadonlyMap<string, FileInfo>): Fil
   return files.length ? files : null;
 }
 
-/** True for a line that is only previewable path(s): it is set apart, so its previews can take its place. */
-export const standsAlone = (line: string, infos: ReadonlyMap<string, FileInfo>): boolean => onlyPreviews(line, infos) !== null;
+/** True for a picture, video or sound the chat previews. */
+const isMedia = (info: FileInfo | undefined): boolean => info?.preview === "image" || info?.preview === "video" || info?.preview === "audio";
+
+/**
+ * True for a line that is only previewable path(s), or only words for pictures (beside one, or listing those below): it is
+ * set apart, so its previews can take its place.
+ */
+export const standsAlone = (line: string, infos: ReadonlyMap<string, FileInfo>): boolean => {
+  if (onlyPreviews(line, infos) !== null) return true;
+  const own = lineCaption(line.trim());
+  return own ? own.whole && isMedia(infos.get(own.path)) : leadItems(line.trim()).length > 1;
+};
+
+/** `onlyPreviews`, where a line whose words moved to the cards counts as nothing but its pictures. */
+function replaced(source: string, infos: ReadonlyMap<string, FileInfo>, used: ReplyPictures["used"], chosen: ReadonlySet<string>): FileInfo[] | null {
+  if (FENCE.test(source)) return null;
+  const files: FileInfo[] = [];
+  let listed = false;
+  for (const line of source.split("\n")) {
+    if (!line.trim()) continue;
+    const moved = used.get(line.trim());
+    if (moved) {
+      const theirs = moved.paths.map((p) => infos.get(p));
+      if (theirs.every((i) => isMedia(i) && chosen.has(i!.real))) {
+        if (moved.lead) listed = true;
+        else files.push(...(theirs as FileInfo[]));
+        continue;
+      }
+    }
+    const only = onlyPreviews(line, infos);
+    if (only) files.push(...only);
+    else if (!ONLY_DECORATION.test(line)) return null;
+  }
+  return files.length || listed ? files : null;
+}
 
 /**
  * Where each previewed file goes: at the block that first names it. A block of only paths is replaced by its previews
@@ -41,6 +77,9 @@ export function planPreviews(sources: readonly string[], infos: ReadonlyMap<stri
   const chosen = new Set(previewFiles(splitPaths(sources.join("\n")), infos).map((i) => i.real));
   const placed = new Set<string>();
   let run: Placed | null = null;
+  const said = replyPictures(sources.join("\n"));
+  const words = new Map<string, PictureWords>();
+  for (const [path, w] of said.words) { const info = infos.get(path); if (info) words.set(info.real, w); }
   return sources.map((source) => {
     const mine: FileInfo[] = [];
     for (const p of pathsIn(source)) {
@@ -49,16 +88,21 @@ export function planPreviews(sources: readonly string[], infos: ReadonlyMap<stri
       placed.add(info.real);
       mine.push(info);
     }
-    const all = onlyPreviews(source, infos);
+    const all = replaced(source, infos, said.used, chosen);
     if (all && all.every((i) => mine.some((m) => m.real === i.real))) {
+      // A lead line alone: its words are on the cards below, and pictures before it keep their own row.
+      if (!mine.length && !all.length) {
+        run = null;
+        return { hidden: true, previews: [] };
+      }
       if (run) {
         run.previews.push(...mine);
         return { hidden: true, previews: [] };
       }
-      return (run = { hidden: true, previews: mine });
+      return (run = { hidden: true, previews: mine, words });
     }
     run = null;
-    return { hidden: false, previews: mine };
+    return { hidden: false, previews: mine, words };
   });
 }
 
