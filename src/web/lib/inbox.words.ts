@@ -27,12 +27,12 @@ export const LIST_SAY = words(
 /** A talk between managers on the People card. */
 export const TALK_SAY = words(
   {
-    people: "People", between: (count: number, names: string) => `Talk ${count > 1 ? "between" : "with"} ${names}`, label: "Between managers",
+    people: "Talks with people", between: (count: number, names: string) => `Talk ${count > 1 ? "between" : "with"} ${names}`, label: "Talks between managers",
     going: "still going", stopped: "stopped", goOn: "stopped. Continue?", waits: "waits for your answer", notAnswered: "not answered", last: "last message",
     older: (n: number) => `${n} older ${n === 1 ? "talk" : "talks"}`,
   },
   {
-    people: "Orang", between: (count, names) => `Obrolan ${count > 1 ? "antara" : "dengan"} ${names}`, label: "Antar manager",
+    people: "Obrolan dengan orang", between: (count, names) => `Obrolan ${count > 1 ? "antara" : "dengan"} ${names}`, label: "Obrolan antar manager",
     going: "masih berjalan", stopped: "berhenti", goOn: "berhenti. Lanjutkan?", waits: "menunggu jawaban Anda", notAnswered: "belum dijawab", last: "pesan terakhir",
     older: (n) => `${n} obrolan lama`,
   },

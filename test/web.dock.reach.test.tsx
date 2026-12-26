@@ -113,6 +113,14 @@ describe("the list", () => {
     expect(html).toContain("1–8 of 11");
     expect(html.match(/data-animal=/g)).toHaveLength(8);
   });
+  test("the managers have a heading, and their rows reach outwards to line up with it; none, no heading", () => {
+    const html = list(o, [row("Koala")]);
+    expect(html).toMatch(/<h3 class="text-sm font-semibold">Managers<\/h3>/);
+    expect(html).toMatch(/<ul aria-label="api" class="-mx-1 /);
+    setCurrentLang("id");
+    expect(list(o)).toContain(">Manager</h3>");
+    expect(list(overview([]))).toBe("");
+  });
   test("names of other devices are text", () => {
     expect(list(overview([contact("<b>x</b>", [{ ...mgr("x", "y"), call: "<i>y</i>" }])]))).not.toMatch(/<b>x|<i>y/);
   });

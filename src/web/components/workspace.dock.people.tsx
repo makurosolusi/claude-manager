@@ -9,7 +9,7 @@ import { SHOW_MORE_PANEL, SHOW_MORE_WIDGET, ShowMore } from "@/components/show.m
 import { COMPOSER_ID } from "@/components/workspace.composer.tsx";
 import { closeDrawer, ContactRows } from "@/components/workspace.dock.contacts.tsx";
 import { cardCount, NothingNow, StaleNote, type CardView } from "@/components/workspace.dock.cards.tsx";
-import { ReachList } from "@/components/workspace.dock.reach.tsx";
+import { PART, ReachList } from "@/components/workspace.dock.reach.tsx";
 import { FOCUS } from "@/components/workspace.header.tsx";
 import { isUnpaired } from "@/lib/api.write.ts";
 import { cn } from "@/lib/cn.ts";
@@ -88,9 +88,6 @@ export function friendsOnline(contacts: readonly PeerContact[]): string {
   return on.length === 0 ? "" : on.length === 1 ? SAY().online(on[0]!.name) : SAY().onlineCount(on.length);
 }
 
-/** The heading of a card's part, as in "Coming up". */
-const PART = "text-sm font-semibold";
-
 /** The talks: who (between managers: about what), when, and what it needs or who said what last. A person's opens over the chat, the others open in the Inbox. Every text is another device's: plain text only. */
 export function TalkRows({ talks, panel = false, label = SAY().list }: { talks: readonly Conversation[]; panel?: boolean; label?: string }) {
   const { visible, pager } = usePager(talks, panel ? SHOW_MORE_PANEL : SHOW_MORE_WIDGET);
@@ -98,7 +95,8 @@ export function TalkRows({ talks, panel = false, label = SAY().list }: { talks: 
   const row = cn("flex min-h-9 w-full min-w-0 flex-col gap-0.5 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent/50 max-sm:min-h-11", FOCUS);
   return (
     <>
-      <ul aria-label={label} className="flex flex-col gap-1">
+      {/* The hover ground reaches outwards, so the row's text starts where the heading does. */}
+      <ul aria-label={label} className="-mx-2 flex flex-col gap-1">
         {visible.map((c) => {
           const device = personOf(c.id);
           const between = splitTalks([c]).between.length ? betweenRow(c) : null;
@@ -159,59 +157,67 @@ function Managers(p: Omit<Parameters<typeof ReachList>[0], "own">) {
   return <ReachList {...p} own={ownRows(model, rows, p.now)} />;
 }
 
-/** The talks with people, then those between managers: on the card only the last day's, the rest behind one link; `panel` lists all. */
-export function TalkParts({ talks, now, panel = false, nobody }: { talks: readonly Conversation[]; now: number; panel?: boolean; /** Said under "People" when there is nobody yet. */ nobody?: ReactNode }) {
+/** A link under a part's rows, its text lined up with theirs. */
+const OLDER = "focus-ring -mx-2 inline-flex min-h-8 items-center self-start rounded-md px-2 text-meta font-medium text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-touch";
+
+/**
+ * The talks with people, then those between managers: on the card only the last day's, the rest behind one link; `panel` lists all.
+ * `asking` and `others` are the contacts listed before and after the talks with people.
+ */
+export function TalkParts({ talks, now, panel = false, asking, others }: { talks: readonly Conversation[]; now: number; panel?: boolean; asking?: ReactNode; others?: ReactNode }) {
   const { people, between } = splitTalks(latestTalks(talks));
   const { listed, older } = panel ? { listed: between, older: 0 } : recentBetween(between, now);
   const t = TALK_SAY();
   const part = "flex min-w-0 flex-col gap-1";
   return (
     <>
-      {(people.length > 0 || !!nobody) && (
+      {(people.length > 0 || !!asking || !!others) && (
         <section aria-label={t.people} className={part}>
           <h3 className={PART}>{t.people}</h3>
+          {asking}
           <TalkRows talks={people} panel={panel} />
-          {nobody}
+          {others}
         </section>
       )}
       {between.length > 0 && (
         <section aria-label={t.label} className={part}>
           <h3 className={PART}>{t.label}</h3>
           <TalkRows talks={listed} panel={panel} label={t.label} />
-          <ShowMore left={0} onMore={() => {}} seeAll={older > 0 ? { href: listHref("managers"), label: t.older(older) } : undefined} />
+          {older > 0 && <a href={listHref("managers")} className={OLDER}>{t.older(older)}</a>}
         </section>
       )}
     </>
   );
 }
 
-/** The talks and who asks to join, then the managers, then the people. `panel`: longer pages and everybody. */
+/** Contact rows and their buttons reach outwards like the talk rows; the pager has no ground of its own and stays. */
+const CONTACTS = "flex min-w-0 flex-col gap-1.5 [&>:not([role=group])]:-mx-2";
+
+/** The talks with people (who asks to join first), those between managers, then the managers. `panel`: longer pages and everybody. */
 function PeopleBody({ s, panel = false }: { s: ReturnType<typeof usePeople>; panel?: boolean }) {
   const now = useNow();
   const { peers } = s.read.data ?? { peers: null };
   const canMention = typeof document !== "undefined" && !!document.getElementById(COMPOSER_ID);
   const contacts = (list: readonly PeerContact[]) => list.length > 0 && (
-    <ContactRows contacts={list} now={now} panel={panel} busy={s.busy} myProjects={peers?.me.projects.map((p) => p.project)} hidden={peers?.me.hidden}
-      conversations={s.read.data?.talks} canMention={canMention} onAct={(what, fn) => void s.act(what, fn)} />
+    <div className={CONTACTS}>
+      <ContactRows contacts={list} now={now} panel={panel} busy={s.busy} myProjects={peers?.me.projects.map((p) => p.project)} hidden={peers?.me.hidden}
+        conversations={s.read.data?.talks} canMention={canMention} onAct={(what, fn) => void s.act(what, fn)} />
+    </div>
   );
   const t = SAY();
   const nobody = !!s.read.data && !splitTalks(s.talks).people.length && !s.contacts.length;
   return (
-    <>
+    <div className="flex min-w-0 flex-col gap-3">
       <StaleNote what={t.stale} facts={s.read} onRetry={() => void s.read.reload()} />
       {s.problem && <p role="alert" className="text-xs break-words text-tone-danger-fg">{s.problem}</p>}
       {((!s.read.data && !s.read.fail) || (nobody && !s.chatsRead)) && <p role="status" aria-busy className="text-xs text-muted-foreground">{t.unchecked}</p>}
-      <TalkParts talks={s.talks} now={now} panel={panel} nobody={nobody && s.chatsRead && (panel
-        ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
-        : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)} />
-      {/* Set apart from the labelled parts above: these are not talks. */}
-      <div className="mt-2 flex min-w-0 flex-col gap-2 empty:hidden">
-        {contacts(s.contacts.filter((c) => c.state === "pending"))}
-        {peers && <Managers peers={peers} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
-        {contacts(s.contacts.filter((c) => c.state !== "pending"))}
-      </div>
+      <TalkParts talks={s.talks} now={now} panel={panel} asking={contacts(s.contacts.filter((c) => c.state === "pending"))} others={contacts(s.contacts.filter((c) => c.state !== "pending"))} />
+      {peers && <Managers peers={peers} now={now} canMention={canMention} conversations={s.read.data?.talks ?? []} />}
       {panel && <ShowMore left={0} onMore={() => {}} seeAll={{ href: hashHref(INBOX_PATH), label: t.inbox }} />}
-    </>
+      {nobody && s.chatsRead && (panel
+        ? <EmptyState size="compact" icon={Users} title={t.noPeople} line={t.how} action={{ label: t.connect, href: INVITE_HREF }} />
+        : <NothingNow>{t.noPeopleShort} <a href={INVITE_HREF} className="underline">{t.connect}</a></NothingNow>)}
+    </div>
   );
 }
 
