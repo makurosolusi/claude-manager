@@ -5,6 +5,7 @@ import { superviseDir, type EpisodeLine } from "../supervise/episodes.log.ts";
 import { ridOf } from "../verify/verify.types.ts";
 import { readTrack, trackPath } from "../verify/verify.track.ts";
 import type { TrackLine } from "../verify/verify.types.ts";
+import { sharedTick } from "./lessons.shared.ts";
 import { foldSpawnsTick } from "./lessons.spawn.ts";
 import { emptyLessons, prune, readLessons, writeLessons } from "./lessons.store.ts";
 import { type Lesson, type LessonKind, type LessonsFile, LESSON_TEXT_MAX } from "./lessons.types.ts";
@@ -169,6 +170,7 @@ let lastEpisodes = 0;
 export function lessonsTick(log: (line: string) => void, projectOf: (managerId: string) => string | undefined = () => undefined): void {
   try {
     foldSpawnsTick();
+    sharedTick();
     const files = episodeFiles();
     const mtime = Math.max(0, ...files.map((f) => statSync(f).mtimeMs));
     if (mtime && mtime !== lastEpisodes) {

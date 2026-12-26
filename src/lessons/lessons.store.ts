@@ -2,7 +2,10 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readSync, rename
 import { dirname, join } from "node:path";
 import { appDir, assertTestWriteSafe } from "../app.paths.ts";
 import { maskText } from "../claude/secret.mask.ts";
-import { type Lesson, type LessonsFile, LESSON_TEXT_MAX, LESSON_TTL_MS, LESSONS_PER_ROLE } from "./lessons.types.ts";
+import {
+  DROP_AGE_MS, DROP_MIN_SEEN, DROPPED_KEPT, isSharedRole, type Lesson, type LessonSignal, type LessonsFile, LESSON_TEXT_MAX, LESSON_TTL_MS,
+  LESSONS_PER_ROLE, SHARED_KEY, SHARED_PER_ROLE,
+} from "./lessons.types.ts";
 
 // The lessons file: written by the host and the CLI (atomic, 0600), read by the hook with a bounded read.
 
@@ -47,35 +50,92 @@ export function writeLessons(projectKey: string, file: LessonsFile, path = lesso
   }
 }
 
-/** Drops learned lessons not seen for LESSON_TTL_MS, then keeps the pinned ones and the newest per role up to LESSONS_PER_ROLE. */
-export function prune(items: Lesson[], now: number): Lesson[] {
-  const live = items.filter((l) => l.pinned || now - Date.parse(l.lastAt) < LESSON_TTL_MS);
-  const perRole = new Map<string, number>();
-  return [...live].sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.lastAt.localeCompare(a.lastAt) || b.hits - a.hits).filter((l) => {
-    const n = (perRole.get(l.role) ?? 0) + 1;
-    perRole.set(l.role, n);
-    return n <= LESSONS_PER_ROLE;
-  });
+/** The shared file, empty when there is none yet. Throws when it exists but can't be read, so a write never replaces it. */
+export function readShared(): LessonsFile {
+  const file = readLessons(SHARED_KEY);
+  if (!file && existsSync(lessonsPath(SHARED_KEY))) throw new Error(`read shared lessons ${lessonsPath(SHARED_KEY)}: damaged or too big`);
+  return file ?? emptyLessons();
 }
 
-/** Adds the owner's lesson (pinned, never expires, masked, cut to LESSON_TEXT_MAX) for a role (or `*`); returns it. A same text for the same role is not added twice. */
-export function addOwnerLesson(projectKey: string, role: string, text: string, now = new Date()): Lesson {
-  const file = readLessons(projectKey) ?? emptyLessons();
-  const clean = maskText(text.replace(/\s+/g, " ").trim()).text.slice(0, LESSON_TEXT_MAX);
+/** Why a shared lesson leaves the active list by itself, or null. A learned one also expires unseen, like any role's. */
+function dropReason(l: Lesson, now: number): Lesson["dropped"] | null {
+  if (!l.pinned && now - Date.parse(l.lastAt) >= LESSON_TTL_MS) return "expired";
+  const seen = l.injected >= DROP_MIN_SEEN || (l.passed ?? 0) >= DROP_MIN_SEEN;
+  return !l.matchedAt && seen && now - Date.parse(l.firstAt) > DROP_AGE_MS ? "unmatched" : null;
+}
+
+/**
+ * Drops learned lessons not seen for LESSON_TTL_MS, then keeps the pinned ones and the newest per role up to the role's
+ * cap. A shared role's lessons are not removed: they are marked dropped, the newest DROPPED_KEPT kept.
+ */
+export function prune(items: Lesson[], now: number): Lesson[] {
+  const at = new Date(now).toISOString();
+  const perRole = new Map<string, number>();
+  const live: Lesson[] = [];
+  const dropped = items.filter((l) => l.droppedAt);
+  const active = items.filter((l) => !l.droppedAt).sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || b.lastAt.localeCompare(a.lastAt) || b.hits - a.hits);
+  for (const l of active) {
+    const shared = isSharedRole(l.role);
+    const why = shared ? dropReason(l, now) : !l.pinned && now - Date.parse(l.lastAt) >= LESSON_TTL_MS ? "expired" : null;
+    const n = why ? 0 : (perRole.get(l.role) ?? 0) + 1;
+    if (!why) perRole.set(l.role, n);
+    const full = n > (shared ? SHARED_PER_ROLE : LESSONS_PER_ROLE);
+    if (!why && !full) live.push(l);
+    else if (shared) dropped.push({ ...l, droppedAt: at, dropped: why ?? "full" });
+  }
+  return [...live, ...dropped.sort((a, b) => b.droppedAt!.localeCompare(a.droppedAt!)).slice(0, DROPPED_KEPT)];
+}
+
+/** `text` with the project's folder name (any case, whole word, `-`/`_` or spaces) replaced by "the project". */
+export function withoutProjectName(text: string, name: string): string {
+  const parts = name.split(/[-_\s]+/).filter(Boolean).map((p) => p.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  if (!parts.length) return text;
+  return text.replace(new RegExp(`(?<![\\w-])(?:the\\s+)?${parts.join("[-_\\s]+")}(?![\\w-])`, "gi"), "the project");
+}
+
+/** A lesson's text as stored: one line, masked, without `projectName` when given, at most LESSON_TEXT_MAX. */
+export const lessonText = (text: string, projectName = ""): string =>
+  withoutProjectName(maskText(text.replace(/\s+/g, " ").trim()).text, projectName).slice(0, LESSON_TEXT_MAX);
+
+/**
+ * Adds the owner's lesson (pinned, never expires, masked, cut to LESSON_TEXT_MAX) for a role (or `*`); returns it. A same
+ * text for the same role is not added twice. A shared role's goes to the shared file without the project's name, and a
+ * repeat adds a hit (and brings a dropped one back).
+ */
+export function addOwnerLesson(projectKey: string, role: string, text: string, now = new Date(), o: { from?: LessonSignal; projectName?: string } = {}): Lesson {
+  const shared = isSharedRole(role);
+  const key = shared ? SHARED_KEY : projectKey;
+  const file = shared ? readShared() : readLessons(key) ?? emptyLessons();
+  const clean = lessonText(text, shared ? o.projectName : "");
   const dedupe = `${role}|owner|${clean.toLowerCase()}`;
-  const have = file.items.find((l) => l.dedupe === dedupe);
-  if (have) return have;
   const at = now.toISOString();
-  const lesson: Lesson = { id: `l-${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`, role, kind: "owner", text: clean, dedupe, hits: 1, firstAt: at, lastAt: at, src: [{ type: "owner", ref: "owner" }], injected: 0, pinned: true };
-  file.items.push(lesson);
-  writeLessons(projectKey, { ...file, items: prune(file.items, now.getTime()) });
+  let lesson = file.items.find((l) => l.dedupe === dedupe);
+  if (lesson) {
+    if (!shared) return lesson;
+    lesson.hits++;
+    lesson.lastAt = at;
+    lesson.from ??= o.from;
+    if (lesson.droppedAt) {
+      delete lesson.droppedAt;
+      delete lesson.dropped;
+      lesson.firstAt = at;
+    }
+  } else {
+    lesson = { id: `l-${now.getTime().toString(36)}${Math.random().toString(36).slice(2, 6)}`, role, kind: "owner", text: clean, dedupe, hits: 1, firstAt: at, lastAt: at, src: [{ type: "owner", ref: "owner" }], injected: 0, pinned: true, ...(shared && o.from ? { from: o.from } : {}) };
+    file.items.push(lesson);
+  }
+  writeLessons(key, { ...file, items: prune(file.items, now.getTime()) });
   return lesson;
 }
 
-/** Removes the lesson with this id; false when there is none. */
+/** Removes the lesson with this id from the project and the shared file; false when neither has it. */
 export function removeLesson(projectKey: string, id: string): boolean {
-  const file = readLessons(projectKey);
-  if (!file?.items.some((l) => l.id === id)) return false;
-  writeLessons(projectKey, { ...file, items: file.items.filter((l) => l.id !== id) });
-  return true;
+  let found = false;
+  for (const key of [projectKey, SHARED_KEY]) {
+    const file = readLessons(key);
+    if (!file?.items.some((l) => l.id === id)) continue;
+    writeLessons(key, { ...file, items: file.items.filter((l) => l.id !== id) });
+    found = true;
+  }
+  return found;
 }
