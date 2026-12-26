@@ -214,7 +214,7 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded }: Bod
   const subtasks = d.subtasks.length > 0 && (
     <section aria-label={say.subtasks} className="flex flex-col gap-1">
       <h3 className={H}>{say.subtasks}</h3>
-      <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]}>{status[s.status]}</ToneBadge><span className="font-mono text-xs">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
+      <ul>{d.subtasks.map((s) => <li key={s.id}><a href={taskHref(s.id)} className="flex min-h-11 items-center gap-2 hover:underline sm:min-h-8"><ToneBadge tone={STATUS_TONE[s.status]}>{status[s.status]}</ToneBadge><span className="shrink-0 font-mono text-xs whitespace-nowrap">{taskRef(s.id)}</span>{s.title}</a></li>)}</ul>
     </section>
   );
   const owner = !readOnly && (
