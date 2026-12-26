@@ -7,7 +7,8 @@
 import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { EXTERNAL_AGENTS, HEAVY_ROLES, MANAGER_STEPS, LONG_TITLE, MODEL, type ModelKey, PROJECTS as PROJECT_TEMPLATES, PROMPTS, ROLE_MODELS, TITLES, TOOLS } from "./seed.demo.data.ts";
+import { EXTERNAL_AGENTS, HEAVY_ROLES, LONG_PROJECT_CWD, MANAGER_STEPS, LONG_TITLE, MODEL, type ModelKey, PROJECTS as PROJECT_TEMPLATES, PROMPTS, ROLE_MODELS, TITLES, TOOLS } from "./seed.demo.data.ts";
+import { seedRequests } from "./seed.requests.ts";
 
 const SEED = 0x5eed;
 const DAYS = 30;
@@ -212,4 +213,6 @@ for (const step of MANAGER_STEPS) {
   const r = Bun.spawnSync(["bun", join(import.meta.dir, "../src/cli.ts"), ...step], { env, stderr: "pipe", stdout: "pipe" });
   if (r.exitCode !== 0) throw new Error(`seed.demo: "claude-manager ${step.join(" ")}" failed (${r.exitCode}): ${r.stderr.toString().trim()}`);
 }
-console.log(`seed.demo: ${specs.length + LIVE_COUNT} sessions, ${agents} subagents, ${PROJECTS.length} projects → ${projectsDir}`);
+process.env.CLAUDE_MANAGER_HOME = env.CLAUDE_MANAGER_HOME; // the same temp app dir the CLI steps used
+const requests = Object.keys(seedRequests(PROJECTS[PROJECT_TEMPLATES.findIndex((p) => p.cwd === LONG_PROJECT_CWD)]!.cwd)).length;
+console.log(`seed.demo: ${specs.length + LIVE_COUNT} sessions, ${agents} subagents, ${PROJECTS.length} projects, ${requests} requests → ${projectsDir}`);
