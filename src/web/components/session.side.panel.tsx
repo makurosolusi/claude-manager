@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Archive, Copy, Maximize2,MessageSquareShare, TriangleAlert } from "lucide-react";
+import { Archive, Copy, Maximize2, MessageSquareShare, TriangleAlert } from "lucide-react";
 import type { SessionListRow } from "../../server/dashboard.types.ts";
 import type { RequestsResponse, SessionDetailFull } from "../../server/session.detail.types.ts";
 import { Sheet } from "@/components/job.sheet.tsx";
@@ -44,7 +44,7 @@ export function SessionSidePanel({ id, row, tick, canWrite, actions, onArchive, 
   const detail = useApi<SessionDetailFull>(base, {}, tick + retry);
   const reqs = useApi<RequestsResponse>(base && `${base}/requests`, { sort: "ts", dir: "asc", pageSize: TIMELINE_ROWS }, tick + retry);
   const s = detail.data?.session;
-  const title = id ? chatName(row?.title ?? s?.title, row?.first_ts ?? s?.first_ts) : "";
+  const title = id ? chatName(row?.title ?? s?.title, row?.last_ts ?? s?.last_ts) : "";
   const cwd = row?.project_cwd ?? s?.project_cwd ?? null;
   return (
     <Sheet open={!!id} title={title} onClose={onClose}>

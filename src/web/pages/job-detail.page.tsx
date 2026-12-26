@@ -12,7 +12,7 @@ import { isNotFound, useApi } from "@/lib/api.client.ts";
 import { couldnt, COULDNT } from "@/lib/error.copy.ts";
 import { fmtInt, fmtProject } from "@/lib/format.ts";
 import { NAV_ICON } from "@/lib/icon.map.ts";
-import { fmtNext, fmtTime, jobAction, JOBS_PATH, kindLabel,lastRunText, runNowBusy, runNowLabel, runSummary, spendText, type JobView } from "@/lib/jobs.client.ts";
+import { fmtNext, fmtTime, jobAction, JOBS_PATH, kindLabel, lastRunText, runNowBusy, runNowLabel, runSummary, spendText, type JobView } from "@/lib/jobs.client.ts";
 import { useNow } from "@/lib/now.ts";
 import { useManagerLabel } from "@/components/notes.author.tsx";
 import { jobName, startCap } from "@/lib/plain.names.ts";
@@ -75,7 +75,7 @@ export function JobDetailPage({ id, dataVersion }: { id: string; dataVersion: nu
     }
   };
   const t = SAY();
-  if (error && !j) return <p role="alert" className="text-sm">{isNotFound(error) ? t.gone :t.couldnt("load", error.message)}</p>;
+  if (error && !j) return <p role="alert" className="text-sm">{isNotFound(error) ? t.gone : t.couldnt("load", error.message)}</p>;
   if (!j) return <p className="text-sm text-muted-foreground">{t.loading}</p>;
   const btn = (a: JobAction, label: string) => <Button size="sm" variant="outline" className="max-sm:min-h-11" disabled={busy} onClick={() => void act(a, j)}>{label}</Button>;
   return (

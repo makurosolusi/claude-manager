@@ -18,10 +18,12 @@ export type ManagerNameOf = (session: string) => string | undefined;
 let names: Promise<Record<string, string> | null> | null = null;
 /** Manager session id to call name (parrot), read once per page load; null when the list can't be reached. */
 function loadNames(): Promise<Record<string, string> | null> {
-  names ??= listManagers().then(
-    (r) => Object.fromEntries(r.managers.map((m) => [m.id, callNameOf(m)])),
-    (e: unknown) => { console.debug(`manager names unavailable: ${(e as Error).message}`); names = null; return null; },
-  );
+  names ??= listManagers()
+    .then((r) => {
+      if (!Array.isArray(r?.managers)) throw new Error("the reply has no managers list");
+      return Object.fromEntries(r.managers.map((m) => [m.id, callNameOf(m)]));
+    })
+    .catch((e: unknown) => { console.debug(`manager names unavailable: ${(e as Error).message}`); names = null; return null; });
   return names;
 }
 

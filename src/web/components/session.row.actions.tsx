@@ -59,7 +59,7 @@ interface Props { r: SessionListRow; actions: SessionActions; canWrite: boolean;
 
 /** Row actions shown on hover or focus (always below sm): continue in Workspace, open the full page, archive, copy id. */
 export function RowActions({ r, actions, canWrite, onArchive }: Props) {
-  const label = chatName(r.title, r.first_ts);
+  const label = chatName(r.title, r.last_ts);
   const btn = (icon: ReactNode, name: string, onClick: () => void, disabled = false) => (
     <button type="button" title={name} aria-label={`${name}: ${label}`} disabled={disabled} onClick={(e) => { e.stopPropagation(); onClick(); }} className={ICON_BTN}>{icon}</button>
   );

@@ -9,6 +9,7 @@ import { Tooltip } from "@/components/ui/tooltip.tsx";
 import { cn } from "@/lib/cn.ts";
 import { TONE_CLASSES } from "@/lib/color.tokens.ts";
 import { fmtInt, fmtModel, fmtPct, fmtProject, plural } from "@/lib/format.ts";
+import { chatName } from "@/lib/plain.names.ts";
 import { costShare, isOutlier, mixNote } from "@/lib/sessions.view.ts";
 import { sessionStatus } from "@/lib/status.level.ts";
 import { words } from "../../lang/lang.ts";
@@ -54,7 +55,7 @@ export function SessionTitle({ r, now }: { r: SessionListRow; now: number }) {
     <span className="flex min-w-0 flex-col gap-1 max-sm:py-2">
       <span className="flex min-w-0 items-center gap-2">
         <span className="sm:hidden"><StatusDot lastTs={r.last_ts} now={now} /></span>
-        <span title={r.title ?? r.id} className={cn("min-w-0 truncate font-medium text-foreground", r.title_source === "derived" && "font-normal text-muted-foreground")}>{r.title ?? r.id}</span>
+        <span title={r.title ?? r.id} className={cn("min-w-0 truncate font-medium text-foreground", r.title_source === "derived" && "font-normal text-muted-foreground")}>{chatName(r.title, r.last_ts)}</span>
         {r.project_cwd && <span className="max-sm:hidden"><ProjectTag cwd={r.project_cwd} /></span>}
       </span>
       <span className="flex min-w-0 items-center gap-2 text-xs text-fg-subtle sm:hidden">

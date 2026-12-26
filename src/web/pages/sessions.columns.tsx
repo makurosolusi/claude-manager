@@ -28,7 +28,7 @@ const SAY = words(
 export function sessionSelectColumn({ selected, header, onPick }: { selected: ReadonlySet<string>; header: ReactNode; onPick: (r: SessionListRow, shift: boolean) => void }): Column<SessionListRow> {
   return {
     id: "select", header, width: "w-10", hideable: false,
-    cell: (r) => <SelectBox state={selected.has(r.id) ? "all" : "none"} label={SAY().select(chatName(r.title, r.first_ts))} onPick={(shift) => onPick(r, shift)} />,
+    cell: (r) => <SelectBox state={selected.has(r.id) ? "all" : "none"} label={SAY().select(chatName(r.title, r.last_ts))} onPick={(shift) => onPick(r, shift)} />,
   };
 }
 
