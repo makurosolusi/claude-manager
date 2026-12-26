@@ -104,8 +104,8 @@ export function LearningView({ stats, onPage = false }: { stats: LearningStats; 
   return (
     <div className="flex min-w-0 flex-col gap-2">
       <p role="status" className="min-w-0 px-1 text-sm"><VerdictLine {...learningVerdict(stats)} line="" /></p>
-      <Fold title={SAY().details} className="min-w-0 rounded-md border">
-        <ul aria-label={SAY().list}className="flex min-w-0 flex-col divide-y">
+      <Fold title={SAY().details} className="min-w-0 rounded-md bg-foreground/[0.04]">
+        <ul aria-label={SAY().list}className="flex min-w-0 flex-col gap-1">
           {learningLines(stats).map((l) => (
             <li key={l.label} className="flex min-w-0 flex-col gap-0.5 px-2 py-1.5 text-xs">
               <span className="flex min-w-0 items-center gap-1 font-medium break-words">{l.label}<TrendMark trend={l.trend} rose={l.rose} /></span>

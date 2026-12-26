@@ -134,7 +134,7 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
   const t = SAY();
   return (
     <section ref={box} aria-label={t.team(divisionLabel(team.name))} className={cn("flex flex-col", className)}>
-      <header className="flex items-start gap-3 border-b p-3">
+      <header className="flex items-start gap-3 p-3">
         <span aria-hidden className={cn("flex size-10 flex-none items-center justify-center rounded-xl", colorOf(team))}><Icon className="size-5" /></span>
         <div className="flex min-w-0 flex-col gap-0.5">
           <h2 className="text-sm font-semibold"><a href={divisionHref(team.id)} className={`inline-flex rounded-sm underline-offset-2 hover:underline max-sm:min-h-11 max-sm:items-center ${FOCUS}`}>{divisionLabel(team.name)}</a></h2>
@@ -143,10 +143,10 @@ export function TeamView({ team, bots, managerId, workers, readOnly, onWorkers, 
         </div>
       </header>
       {bots.length === 0 ? <p className="p-3 text-sm text-muted-foreground">{t.noBots}</p>
-        : <ul aria-label={t.list} className="flex flex-col divide-y">{paged.visible.map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
+        : <ul aria-label={t.list} className="flex flex-col gap-1">{paged.visible.map((b) => <BotRow key={b.name} bot={b} hidePaths={hidePaths} act={{ onOpenWorker, onJump, workers }} />)}</ul>}
       <Pager {...paged.pager} label={t.list} className="px-3 py-1" />
       {workers && workers.length > 0 && (
-        <details className="border-t">
+        <details>
           <summary className={`flex min-h-10 cursor-pointer items-center px-3 text-sm font-medium max-sm:min-h-11 ${FOCUS}`}>{t.helpers(workers.length)}</summary>
           <LiveWorkers managerId={managerId} workers={workers} readOnly={readOnly} onWorkers={onWorkers} pageSize={pageSize && HELPERS_PAGE} />
         </details>

@@ -67,7 +67,7 @@ export function TeamFaces({ seeAll, ...team }: TeamProps & { seeAll?: { href: st
         )}
         {link}
       </div>
-      {members.length > 0 && <div hidden={!open}><TeamView {...team} pageSize={SHOW_MORE_WIDGET} className="mt-1 w-full rounded-md border" /></div>}
+      {members.length > 0 && <div hidden={!open}><TeamView {...team} pageSize={SHOW_MORE_WIDGET} className="mt-1 w-full rounded-md bg-foreground/[0.04]" /></div>}
     </div>
   );
 }

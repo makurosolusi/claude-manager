@@ -98,7 +98,7 @@ const DEFAULT_RATIO = "16 / 10";
  * A row's thumbnail box: the page's shape up to a height cap, cropped from the top, so a phone-shaped page stays short;
  * beside the text, and full width on top when the row (`@container/brow`) is under 22.5rem.
  */
-const THUMB_BOX = "relative max-h-40 w-32 shrink-0 self-start overflow-hidden rounded-md border bg-muted @max-[22.5rem]/brow:max-h-[140px] @max-[22.5rem]/brow:w-full";
+const THUMB_BOX = "relative max-h-40 w-32 shrink-0 self-start overflow-hidden rounded-md bg-muted @max-[22.5rem]/brow:max-h-[140px] @max-[22.5rem]/brow:w-full";
 
 /** The page's shape ("w / h") from the session's frames while `on`; a desktop shape until the first frame. */
 function usePageRatio(feed: BrowserFeed | null, id: string, on: boolean): string {
@@ -312,7 +312,7 @@ function BrowserRows({ label, list, state: { feed, connected, reload }, nameOf, 
   const call =(s: BrowserSession) => { const id = liveDriverId(s); return id ? nameOf(id) : undefined; };
   return (
     <>
-      <ul aria-label={label} className="flex flex-col divide-y rounded-md border">
+      <ul aria-label={label} className="flex flex-col gap-1.5 [&>li]:rounded-md [&>li]:bg-foreground/[0.04]">
         {visible.map((r) => ("owned" in r
           ? <OwnedRow key={r.owned.id} session={r.owned} feed={feed} connected={connected} now={now} call={call(r.owned)} onStopped={again} />
           : <SeenRow key={r.seen.id} seen={r.seen} feed={feed} connected={connected} now={now} onStopped={again} />))}

@@ -56,11 +56,11 @@ export function RecapList({ items, onOpen, all, onAll }: Props & { all: boolean;
   const rows = recapRows(items, all);
   const folds = recapRows(items, false).length < items.length;
   return (
-    <section aria-label={t.recap} className="@container/recap w-full min-w-0 rounded-md border">
-      <p className="flex items-center gap-1.5 border-b px-3 py-2 text-xs text-muted-foreground">
+    <section aria-label={t.recap} className="@container/recap w-full min-w-0 overflow-hidden rounded-md bg-foreground/[0.04]">
+      <p className="flex items-center gap-1.5 px-3 py-2 text-xs text-muted-foreground">
         <Sparkles aria-hidden className="size-3.5 shrink-0 text-tone-info-fg" />{t.recapLine(items.length, items.filter((r) => r.outcome === "failed").length)}
       </p>
-      <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 divide-y @max-md/recap:grid-cols-1">
+      <ul className="grid grid-cols-[auto_minmax(0,1fr)_auto_auto] gap-x-3 gap-y-0.5 @max-md/recap:grid-cols-1">
         {rows.map((r, i) => {
           const first = rows[i - 1]?.role !== r.role;
           const { tone, Icon } = OUTCOME[r.outcome];
@@ -84,7 +84,7 @@ export function RecapList({ items, onOpen, all, onAll }: Props & { all: boolean;
         })}
       </ul>
       {folds && (
-        <button type="button" aria-expanded={all} onClick={() => onAll(!all)} className={cn("w-full cursor-pointer border-t px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 motion-safe:transition-colors", FOCUS)}>
+        <button type="button" aria-expanded={all} onClick={() => onAll(!all)} className={cn("w-full cursor-pointer px-3 py-2 text-left text-xs text-muted-foreground hover:bg-accent hover:text-foreground max-sm:min-h-11 motion-safe:transition-colors", FOCUS)}>
           {all ? t.showFewer : t.showAll(items.length)}
         </button>
       )}

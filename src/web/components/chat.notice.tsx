@@ -32,7 +32,7 @@ const ICONS: Record<NoticeKind | NonNullable<NoticeView["icon"]>, LucideIcon> = 
   clash: GitCompare, watch: Timer, reminder: Bell, connection: Plug, restarted: RefreshCw, owner: SquareCheck, job: CalendarClock,
   usage: Gauge, takeover: ArrowRightLeft, unknown: Info, loop: RotateCw, moon: Moon, check: SquareCheck, message: MessageSquare, crash: TriangleAlert,
 };
-const CHIP = "inline-flex h-6.5 max-w-full min-w-0 items-center gap-1.5 rounded-md border bg-muted/40 px-1.5 text-xs";
+const CHIP = "inline-flex h-6.5 max-w-full min-w-0 items-center gap-1.5 rounded-md bg-foreground/[0.06] px-1.5 text-xs";
 const FOCUS = "outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring";
 // On touch the 44 px area is invisible and reaches mostly upwards, over text: 4 px down, so it never meets the next target.
 const CHIP_BUTTON = `${CHIP} relative ${FOCUS} hover:bg-accent max-sm:after:absolute max-sm:after:inset-x-0 max-sm:after:-top-[15px] max-sm:after:-bottom-[5px] max-sm:after:content-['']`;
@@ -94,7 +94,7 @@ function Row({ view, at, ctx }: { view: NoticeView; at: string | null; ctx?: Not
   const details = !view.body && !view.plain;
   return (
     <div data-kind={view.kind} className="group/reply flex min-w-0 gap-2.5 py-2.5 first:pt-0 last:pb-0">
-      <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full border ${TONE_CLASSES[view.tone].badge}`}><Icon className="size-4" /></span>
+      <span aria-hidden className={`inline-flex size-7 shrink-0 items-center justify-center rounded-full ${TONE_CLASSES[view.tone].badge}`}><Icon className="size-4" /></span>
       <div className="flex min-w-0 flex-1 flex-col gap-2">
         <div className="flex min-w-0 flex-col gap-1 pt-1">
           {named
@@ -141,7 +141,7 @@ function Row({ view, at, ctx }: { view: NoticeView; at: string | null; ctx?: Not
 /** The app's notices of one text, one row each, in plain words; the original waits under Details. */
 export function NoticeCard({ text, at, ctx }: { text: string; at: string | null; ctx?: NoticeCtx }) {
   return (
-    <article aria-label={SAY().region} className="flex min-w-0 flex-col divide-y rounded-xl border bg-card px-3.5 py-3 max-[22.5rem]:px-2.5 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
+    <article aria-label={SAY().region} className="flex min-w-0 flex-col rounded-xl bg-card px-3.5 py-3 max-[22.5rem]:px-2.5 motion-safe:transition-[opacity,translate] motion-safe:duration-200 starting:opacity-0 motion-safe:starting:translate-y-1">
       {noticeViews(text).map((view, i) => <Row key={i} view={view} at={at} ctx={ctx} />)}
     </article>
   );

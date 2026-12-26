@@ -174,7 +174,7 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }:
     <>
       {many && <OverdueLine count={c.due.length} open={open} busy={busy} onToggle={() => setOpen(!open)} onMoveAll={() => onMoveAll(c.due)} />}
       {rows.length > 0 && (
-        <ul aria-label={t.comingUp}className="-my-1.5 flex min-w-0 flex-col divide-y">
+        <ul aria-label={t.comingUp}className="-my-1.5 flex min-w-0 flex-col gap-1">
           {visible.map((v) => ("due" in v
             ? <DueRow key={v.due.id} r={v.due} now={now} busy={busy} onDone={onDone} onSnooze={onSnooze} />
             : <JobRow key={v.job.id} job={v.job} run={v.run} now={now} busy={busy} onRun={onRun} />))}
@@ -182,7 +182,7 @@ export function ComingView({ c, now, busy, onDone, onSnooze, onMoveAll, onRun }:
       )}
       <Pager {...pager} label={t.comingUp} />
       {c.upcoming.length > 0 && (
-        <ul aria-label={t.nextList} className="-my-1.5 flex min-w-0 flex-col divide-y">
+        <ul aria-label={t.nextList} className="-my-1.5 flex min-w-0 flex-col gap-1">
           {c.upcoming.map((n) => <UpcomingRow key={`${n.href} ${n.at} ${n.text}`} n={n} now={now} />)}
         </ul>
       )}
@@ -284,7 +284,7 @@ export function ComingPanel() {
       <section aria-label={t.jobs} className="flex min-w-0 flex-col gap-1">
         <h3 className={PART}>{t.jobs}</h3>
         {s.jobs.jobs.length === 0 && <NothingNow>{s.facts.loading ? t.loading : t.noJobs}</NothingNow>}
-        <ul className="flex min-w-0 flex-col divide-y">
+        <ul className="flex min-w-0 flex-col gap-1">
           {jobs.visible.map((j) => {
             const run = s.jobs.lastRun(j.id);
             if (run && (run.status === "running" || FAILED.has(run.status))) return <JobRow key={j.id} job={j} run={run} now={s.now} busy={s.busy} onRun={s.onRun} />;
