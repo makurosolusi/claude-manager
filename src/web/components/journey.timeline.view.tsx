@@ -145,7 +145,7 @@ export function GanttLines({ rows, isOpen, selected, onAskFor, ...shared }: Gant
   // Only request lines carry Ask, so the bar handed back is the row itself.
   const ask = useStable((bar: TimelineBar) => onAskFor?.(bar as TimelineRow)?.());
   return (
-    <div className="relative">
+    <div className="relative" data-requests={rows.map((r) => r.id).join()}>
       <GanttArrows bars={rows.flatMap((r) => [r, ...r.steps])} now={shared.now} from={shared.from} unit={shared.unit} />
       {rows.map((row) => <GanttTask key={row.id} {...shared} row={row} open={isOpen(row.id)} selected={selected ?? undefined} onAsk={onAskFor?.(row) ? ask : undefined} />)}
     </div>

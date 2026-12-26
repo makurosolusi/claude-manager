@@ -9,7 +9,7 @@ import { resetStore } from "../src/web/lib/api.store.ts";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { readManagers } from "../src/web/lib/managers.list.shared.ts";
 import { setFocusPick } from "../src/web/lib/companion.focus.ts";
-import { installTinyDom, press, tinyBox } from "./tiny.dom.helpers.ts";
+import { installTinyDom, press, stubDialog, tinyBox } from "./tiny.dom.helpers.ts";
 import type { RequestRow, RequestsPage as Page } from "../src/tasks/requests.types.ts";
 import { RequestsScreen } from "../src/web/components/requests.screen.tsx";
 import { requestsShown, requestsToggleHref } from "../src/web/components/requests.toggle.tsx";
@@ -199,8 +199,9 @@ describe("the timeline", () => {
   let restore = () => {};
   let root: Root | null = null;
   let moved: string[] = [];
-  beforeAll(() => { restore = installTinyDom(); });
-  afterAll(async () => { await Bun.sleep(20); restore(); });
+  let unstub = () => {};
+  beforeAll(() => { restore = installTinyDom(); unstub = stubDialog(); });
+  afterAll(async () => { await Bun.sleep(20); unstub(); restore(); });
   afterEach(() => { root?.unmount(); root = null; moved = []; resetSession(); });
 
   const timelineRow = (id: number, over: Partial<TimelineRow> = {}): TimelineRow => ({
@@ -278,6 +279,42 @@ describe("the timeline", () => {
     flushSync(() => (main as unknown as Record<string, { onClick: () => void }>)[key]!.onClick());
     await Bun.sleep(20);
     expect(asked.some((u) => u.includes("/api/tasks/requests/") && u.includes("1"))).toBe(true);
+    location.hash = "";
+  });
+
+  test("a row opens the window, which walks the rows as the timeline shows them and has the row's Ask", async () => {
+    const roots = [{ id: "r1", name: "shop", path_display: "/p" }];
+    const { box } = await mount("/p", "#/requests?mode=timeline", (r) => requestHref(r, roots));
+    type El = Element & { querySelectorAll: unknown };
+    const nodes = (n: El): El[] => [n, ...[...n.childNodes].flatMap((c) => nodes(c as El))];
+    const lists = nodes(box as unknown as El).filter((n) => n.getAttribute?.("data-requests") != null);
+    expect(lists.map((n) => n.getAttribute("data-requests"))).toEqual(["1,2"]);
+    // The tiny page has no selectors: the section answers with the lists drawn in it.
+    Object.assign(nodes(box as unknown as El).find((n) => n.getAttribute?.("id") === "workspace-requests")!, { querySelectorAll: () => lists });
+    const main = nodes(box as unknown as El).find((n) => n.getAttribute?.("aria-label")?.startsWith("Request 1."))!;
+    const props = Object.entries(main).find(([k]) => k.startsWith("__reactProps$"))![1] as { onClick: () => void };
+    flushSync(() => props.onClick());
+    await Bun.sleep(20);
+    flushSync(() => {});
+    const dialog = () => nodes(box as unknown as El).find((n) => n.tagName === "DIALOG")!;
+    expect(dialog().textContent).toContain("Request 1");
+    expect(dialog().textContent).toContain("1 of 2");
+    const asks = () => nodes(dialog()).filter((n) => n.tagName === "BUTTON" && n.textContent === "Ask").length;
+    expect(asks()).toBe(1);
+    flushSync(() => press(box, "Next"));
+    await Bun.sleep(20);
+    flushSync(() => {});
+    expect(dialog().textContent).toContain("Request 2");
+    expect(dialog().textContent).toContain("2 of 2");
+    expect(asks()).toBe(0); // it has no chat
+    flushSync(() => press(box, "Previous"));
+    await Bun.sleep(20);
+    flushSync(() => {});
+    flushSync(() => press(dialog() as unknown as HTMLElement, "Ask"));
+    await Bun.sleep(20);
+    flushSync(() => {});
+    expect(dialog().textContent).toBe("");
+    expect(location.hash).toContain("chat=m1");
     location.hash = "";
   });
 

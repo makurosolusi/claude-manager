@@ -5,7 +5,7 @@ import { cleanText } from "./tasks.owner.ts";
 import { handToTeam, parkAgain } from "./tasks.parked.ts";
 import { addHistory, applyStep, getTask, runsOf, subtasksOf, UNDONE } from "./tasks.store.ts";
 import type { TasksHost } from "./tasks.sync.ts";
-import { REOPEN_WHY_MAX, TASK_STATUSES, WHY_MAX,isOpen, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
+import { REOPEN_WHY_MAX, TASK_STATUSES, WHY_MAX, isOpen, taskRef, type Task, type TaskStatus } from "./tasks.types.ts";
 import type { TasksVerbs } from "./tasks.verbs.types.ts";
 
 // The owner's (or the manager's) decision about one request: put off, keep, continue, drop, not right yet, and undo

@@ -408,6 +408,15 @@ describe("view", () => {
     expect(quiet.match(/data-state="waiting"/g)).toHaveLength(1);
   });
 
+  test("the list says the order its rows stand in: the unchanged first, then by day, newest first", () => {
+    const day = Date.parse("2026-03-10T12:00:00Z");
+    const ago = (days: number) => day - days * 24 * HOUR;
+    const made = (id: number, days: number) => row(id, { askedAt: ago(days), pieces: [{ from: ago(days), to: null, state: "working" }] });
+    const ctx = { span: spanOf({ scale: "week", at: day }, day, timeZone()), now: day, hidePaths: true };
+    const html = renderToStaticMarkup(createElement(TimelineDays, { rows: [made(1, 3), made(2, 1), made(3, 40)], ctx }));
+    expect(html).toContain('data-requests="3,2,1"');
+  });
+
   test("more than 4 lines that matter all show", () => {
     const day = Date.parse("2026-03-10T00:00:00Z");
     const at = (minute: number) => day + (6 * 60 + minute) * 60_000;
