@@ -9,6 +9,7 @@ import { TaskOpen } from "../src/web/components/task.window.tsx";
 import { taskOfLink, walkOf } from "../src/web/lib/task.open.ts";
 import * as client from "../src/web/lib/tasks.client.ts";
 import * as needsStore from "../src/web/lib/needs.store.ts";
+import * as requests from "../src/web/lib/requests.store.ts";
 import type { NeedsView } from "../src/needs/needs.types.ts";
 import { FilesError } from "../src/web/lib/workspace.files.ts";
 import type { Task, TaskDetail } from "../src/tasks/tasks.types.ts";
@@ -33,8 +34,17 @@ const clicks = new Set<Click>();
 let restore = () => {};
 let root: Root | null = null;
 let read: ReturnType<typeof spyOn<typeof client, "fetchTask">>;
+/** Keys React found twice among siblings. It throws at the first, so a render that would loop fails here instead of never ending. */
+const keyClashes: string[] = [];
+let errors: ReturnType<typeof spyOn<Console, "error">>;
 
 beforeAll(() => {
+  const log = console.error;
+  errors = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+    if (!String(args[0]).includes("same key")) return log(...args);
+    keyClashes.push(String(args[1]));
+    throw new Error(`two siblings share the key ${String(args[1])}`);
+  });
   restore = installTinyDom();
   const proto = Object.getPrototypeOf(tinyBox()) as Proto;
   proto.showModal = function (this: Proto) { this.open = true; };
@@ -51,6 +61,7 @@ afterAll(() => {
   document.removeEventListener = () => {};
   delete (globalThis as { CSS?: unknown }).CSS;
   restore();
+  errors.mockRestore();
 });
 afterEach(async () => {
   flushSync(() => root?.unmount());
@@ -162,7 +173,8 @@ test("a subtask opens in the same window with a way back", async () => {
 });
 
 test("while the manager checks, nothing is asked of him and the decisions wait under \"⋯\"; on his turn they are buttons", async () => {
-  const review = async (id: number) => ({ ...detail(id), task: task(id, { status: "review", assigneeName: "rafi" }) });
+  // His own request in review is his to check; work the manager made is the manager's.
+  const review = async (id: number) => ({ ...detail(id), task: task(id, { status: "review", assigneeName: "rafi", source: "manager" }) });
   let box = await mount(review);
   await click(LINK);
   expect(box.textContent).toContain("Nothing you need to do.");
@@ -179,6 +191,14 @@ test("while the manager checks, nothing is asked of him and the decisions wait u
   expect(box.textContent).not.toContain("Nothing you need to do.");
   expect(roles(box, "Done")).toEqual([null]);
   expect(roles(box, "Not right yet")).toEqual([null]);
+  flushSync(() => root!.unmount());
+  await Bun.sleep(5);
+  read.mockRestore();
+  box = await mount(async (id) => ({ ...detail(id), task: task(id, { status: "review", assigneeName: "rafi" }) }));
+  await click(LINK);
+  expect(box.textContent).toContain("Ready for your check");
+  expect(box.textContent).not.toContain("Nothing you need to do.");
+  expect(roles(box, "Done")).toEqual([null]);
 });
 
 test("a subtask opened from a list names its parent once that was read", async () => {
@@ -241,8 +261,9 @@ test("the window says what the row says, and asks nothing of him for work that i
   const managers = [{ id: "m1", callName: "Rafi", projectKey: "-p", status: "waiting" }] as ManagerRow[];
   const rowSays = (state: StepState, his = false, why?: string) =>
     renderToStaticMarkup(createElement(TaskRow, { item: { step: { id: "T-2", text: "Job 2", state, owner: "rafi", ...(why ? { why } : {}) } }, now: 0, his }));
-  const windowSays = (status: Task["status"], his = false, why: string | null = null) =>
-    taskVerdict({ task: task(2, { status, why, assigneeName: "rafi" }), history: [], runs: [] }, managers, 0, false, his);
+  // A row of the Tasks card is never his own request (My requests has those), so the manager made this one.
+  const windowSays = (status: Task["status"], his = false, why: string | null = null, source: Task["source"] = "manager") =>
+    taskVerdict({ task: task(2, { status, why, assigneeName: "rafi", source }), history: [], runs: [] }, managers, 0, false, his);
   for (const lang of ["en", "id"] as const) {
     setCurrentLang(lang);
     for (const [state, status] of [["doing", "in_progress"], ["review", "review"]] as const) expect(rowSays(state)).toContain(windowSays(status).title);
@@ -250,6 +271,7 @@ test("the window says what the row says, and asks nothing of him for work that i
     expect(windowSays("review").buttons.map((b) => b.act)).toEqual(["accept", "sendBack"]);
     expect(windowSays("review", true).title).toBe(lang === "en" ? "Ready for your check" : "Siap Anda periksa");
     expect(windowSays("review", true).quiet).toBeUndefined();
+    expect(windowSays("review", false, null, "owner")).toEqual(windowSays("review", true));
     expect(rowSays("review", true)).toContain(lang === "en" ? "See if the result" : "Cek apakah hasilnya");
     // Blocked and not started keep the details' longer sentence: the same reason and name, neither says work runs.
     expect(rowSays("blocked", false, "No mail key")).toContain("No mail key");
@@ -259,6 +281,18 @@ test("the window says what the row says, and asks nothing of him for work that i
     expect(windowSays("todo").title).not.toBe(windowSays("in_progress").title);
   }
   setCurrentLang("en");
+});
+
+// Two parts under one key made React mount his words anew for ever: the page froze. The guard above ends that at once.
+test("an owner request opens once: no two parts share a key, and his words are read once", async () => {
+  const words = spyOn(requests, "readDetail").mockImplementation((async () => ({ messages: [{ at: 1, text: "my own words", pictures: [] }] })) as unknown as typeof requests.readDetail);
+  const box = await mount(async (id) => ({ ...detail(id), task: task(id, { kind: "request" }), proofs: { items: [], total: 0 } }));
+  await click(LINK);
+  const reads = words.mock.calls.length;
+  words.mockRestore();
+  expect(keyClashes).toEqual([]);
+  expect(reads).toBe(1);
+  expect(box.textContent!.split("my own words")).toHaveLength(2);
 });
 
 test("a request shows its words once; different words from him stay beside the description", async () => {

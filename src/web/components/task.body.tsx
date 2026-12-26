@@ -307,12 +307,12 @@ export function TaskBody({ c, chat, readOnly, taskHref, now, life, folded, backT
         </section>
       )}
       {t.kind === "request" && t.source === "owner" && t.parentId == null
-        ? <HisWords key={t.id} t={t} history={c.history} />
+        ? <HisWords key={`words:${t.id}`} t={t} history={c.history} />
         : <>
           {t.kind && !quoteIsBody(t, c.history) && <OwnerQuote t={t} history={c.history} />}
           {t.body && <p className="break-words whitespace-pre-wrap">{t.body}</p>}
         </>}
-      <ProofSection key={t.id} proofs={d.proofs} finished={t.status === "done" || t.status === "review"} hidePaths={hidePaths} />
+      <ProofSection key={`proof:${t.id}`} proofs={d.proofs} finished={t.status === "done" || t.status === "review"} hidePaths={hidePaths} />
       {folded ? (
         <>
           {subtasks}
