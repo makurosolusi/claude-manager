@@ -212,8 +212,10 @@ describe("previews", () => {
     expect(html.indexOf("Preview of before.png")).toBeLessThan(html.indexOf("Preview of after.png"));
   });
 
-  test("three pictures: two columns when narrow, three when wide", () => {
-    expect(draw(picture("a.png"), picture("b.png"), picture("c.png"))).toContain("grid-cols-2 gap-2 [--picture-h:7.5rem] sm:[--picture-h:11rem] sm:grid-cols-3");
+  test("three pictures: two columns, three where the row (not the window) has room", () => {
+    const html = draw(picture("a.png"), picture("b.png"), picture("c.png"));
+    expect(html).toContain("@container w-xl max-w-full");
+    expect(html).toContain("grid-cols-2 gap-2 [--picture-h:7.5rem] @md:[--picture-h:11rem] @md:grid-cols-3");
   });
 
   test("one picture stays a full card, and other files keep their own row outside the pictures'", () => {
@@ -222,6 +224,6 @@ describe("previews", () => {
     const row = html.indexOf("grid-cols-2");
     expect(html.indexOf("Preview of doc.pdf")).toBeLessThan(row);
     expect(html).toContain("Preview of b.png");
-    expect(html).toMatch(/b\.png.*<\/figure><\/div><figure[^>]*Preview of n\.txt/);
+    expect(html).toMatch(/b\.png.*<\/figure><\/div><\/div><figure[^>]*Preview of n\.txt/);
   });
 });

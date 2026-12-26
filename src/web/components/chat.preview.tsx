@@ -71,9 +71,11 @@ const NOTE = "px-3 py-6 text-center text-xs text-muted-foreground";
 /** One height for a picture's box, loading or loaded, so nothing below it jumps; a shared row sets it lower. */
 const PICTURE_H = "h-[var(--picture-h,16rem)]";
 
-/** Several pictures share one row, so they compare at a glance: two columns, three when wide. One picture stays as it is. */
+/** Several pictures share one row, so they compare at a glance: two columns, three where the row has room. The row's
+ * room decides (a narrow panel on a wide window), so its width is set, not taken from its content. One picture stays as it is. */
+const pictureRoom = (count: number) => (count < 2 ? "contents" : "@container w-xl max-w-full");
 const pictureRow = (count: number) => count < 2 ? "contents"
-  : cn("grid w-xl max-w-full grid-cols-2 gap-2 [--picture-h:7.5rem] sm:[--picture-h:11rem]", count > 2 && "sm:grid-cols-3");
+  : cn("grid grid-cols-2 gap-2 [--picture-h:7.5rem] @md:[--picture-h:11rem]", count > 2 && "@md:grid-cols-3");
 
 /** The picture in its box: whole and never stretched, except a tall one, which shows its top across the card. */
 function Picture({ url, name, onOpen }: { url: string; name: string; onOpen?: () => void }) {
@@ -142,7 +144,7 @@ export function PathPreviews({ infos }: { infos: readonly FileInfo[] }) {
   return (
     <div className="mt-2 flex flex-col gap-2">
       {/* All pictures sit where the first one is; the wrapper is there for one too, so a second never remounts it. */}
-      {infos.map((i) => i.preview !== "image" ? card(i) : i === images[0] ? <div key="pictures" className={pictureRow(images.length)}>{images.map(card)}</div> : null)}
+      {infos.map((i) => i.preview !== "image" ? card(i) : i === images[0] ? <div key="pictures" className={pictureRoom(images.length)}><div className={pictureRow(images.length)}>{images.map(card)}</div></div> : null)}
       {open !== null && <BlobLightbox pictures={pictures} start={open} onClose={() => setOpen(null)} />}
     </div>
   );
