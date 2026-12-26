@@ -18,7 +18,7 @@ export type WorkReason =
   | "not-started" | "ready" | "finished"; // next, idle, done
 
 /** `since` = when that state began, null when the facts do not say; `workers` = runs going now; `asks` = open filed questions, also while working. */
-export interface WorkView { state: WorkState; reason: WorkReason; since: number | null; workers: number; asks: number; detail?: string }
+export interface WorkView { state: WorkState; reason: WorkReason; since: number | null; workers: number; asks: number; detail?: string; /** When it starts again by itself (ISO); only on paused/resuming. */ until?: string }
 
 export interface ChatFacts {
   status: ManagerStatus;
@@ -79,7 +79,7 @@ export function chatState(f: ChatFacts, now: number = Date.now()): WorkView {
     const oldest = f.approvals.reduce((a, b) => (b.at < a.at ? b : a));
     return view("waiting", oldest.kind === "question" ? "question" : "approval", oldest.at);
   }
-  if (crashed(f.exit)) return (time(f.resumeAt) ?? 0) > now ? exited("paused", "resuming") : exited("failed", "crash");
+  if (crashed(f.exit)) return (time(f.resumeAt) ?? 0) > now ? { ...exited("paused", "resuming"), until: f.resumeAt } : exited("failed", "crash");
   if (f.lastError?.retrying) return view("working", "switching", time(f.lastError.at));
   if (f.turnOpen || f.status === "starting") return view("working", "turn", null);
   if (f.workers > 0) return view("working", "workers", null);
