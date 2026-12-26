@@ -11,7 +11,8 @@ import { deletedTotals } from "./storage.totals.ts";
 
 export type Level = "good" | "warn" | "bad" | "unknown";
 export interface Gauge { id: "memory" | "cpu" | "disk"; level: Level; word: string; figure: string; pct: number | null }
-export interface Verdict { level: Level; title: string; line: string }
+/** `go` is what the button beside the headline opens; none when there is nothing to open. */
+export interface Verdict { level: Level; title: string; line: string; go?: "advice" | "disk" }
 export type AdviceId = "leftovers" | `app:${string}` | "tidy" | "deleted-pictures" | "empty-trash";
 export interface Advice { id: AdviceId; tone: ToneKey; name: string; why: string; gainBytes: number; gainText: string; action: string;
   app?: AppRow; procs?: ProcRow[]; items?: CleanupId[] }
@@ -110,6 +111,19 @@ export function hardest(f: MachineFacts): { name: string; cpu: number }[] {
 }
 
 const isMemoryRemedy = (a: Advice) => a.id === "leftovers" || a.id.startsWith("app:");
+const isDiskRemedy = (a: Advice) => a.id === "tidy" || a.id === "deleted-pictures" || a.id === "empty-trash";
+
+/** What is left on the fullest volume, and how little of it is ours once a scan says so. */
+function diskLine(f: MachineFacts): string {
+  const t = SMART_SAY();
+  const d = fullestDisk(f.sys)!;
+  const left = t.diskLeft(fmtBytes(d.freeBytes));
+  const shares = diskShares(f.sys, f.usage, f.pictures)?.find((v) => v.mount === d.mount)?.shares;
+  if (!shares) return left;
+  const bytes = (id: DiskShare["id"]) => shares.find((s) => s.id === id)!.bytes;
+  const say = bytes("ours") < bytes("rest") ? t.diskOursSmall : t.diskOurs;
+  return `${left} ${say(fmtBytes(bytes("ours")))}`;
+}
 
 export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
   const t = SMART_SAY();
@@ -126,13 +140,14 @@ export function verdict(f: MachineFacts, advice: readonly Advice[]): Verdict {
   }
   if (worst.id === "memory") {
     const top = advice.find(isMemoryRemedy);
-    return { level, title: level === "bad" ? t.memoryBad : t.memoryWarn, line: top ? t.adviceLine(top.name, top.gainText) : t.helpersWait };
+    return { level, title: level === "bad" ? t.memoryBad : t.memoryWarn, line: top ? t.adviceLine(top.name, top.gainText) : t.helpersWait, go: top && "advice" };
   }
   if (worst.id === "cpu") {
     const who = hardest(f)[0]?.name;
-    return { level, title: t.cpuTitle, line: who ? t.cpuWho(who) : t.cpuWait };
+    return { level, title: t.cpuTitle, line: who ? t.cpuWho(who) : t.cpuWait, go: advice.some((a) => a.id === "leftovers") ? "advice" : undefined };
   }
-  return { level, title: level === "bad" ? t.diskBad : t.diskWarn, line: t.diskLeft(fmtBytes(fullestDisk(f.sys)!.freeBytes)) };
+  const top = advice.find(isDiskRemedy);
+  return { level, title: level === "bad" ? t.diskBad : t.diskWarn, line: top ? t.adviceLine(top.name, top.gainText) : diskLine(f), go: top ? "advice" : "disk" };
 }
 
 type Found = Omit<Advice, "tone" | "gainText"> & { gainText?: string; remedies: Gauge["id"][] };
@@ -180,6 +195,9 @@ function diskAdvice(f: MachineFacts, diskWarns: boolean): Found[] {
   return found;
 }
 
+/** The order of the tones a suggestion takes; a remedy of a fuller gauge leads. */
+const URGENCY: Partial<Record<ToneKey, number>> & { danger: number; warning: number; info: number } = { danger: 2, warning: 1, info: 0 };
+
 export function adviceOf(f: MachineFacts, dismissed: ReadonlySet<string>): Advice[] {
   const levels = new Map(gauges(f).map((g) => [g.id, g.level]));
   const found = [...leftoverAdvice(f.procs), ...appAdvice(f.apps), ...diskAdvice(f, warns(levels.get("disk")!))];
@@ -190,7 +208,7 @@ export function adviceOf(f: MachineFacts, dismissed: ReadonlySet<string>): Advic
       const tone: ToneKey = hit === "bad" ? "danger" : hit === "warn" ? "warning" : "info";
       return { ...a, tone, gainText: a.gainText ?? SMART_SAY().frees(fmtBytes(a.gainBytes)) };
     })
-    .sort((a, b) => Number(a.tone === "info") - Number(b.tone === "info") || b.gainBytes - a.gainBytes)
+    .sort((a, b) => URGENCY[b.tone] - URGENCY[a.tone] || b.gainBytes - a.gainBytes)
     .slice(0, MAX_ADVICE);
 }
 

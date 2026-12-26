@@ -69,16 +69,30 @@ describe("verdict", () => {
   });
   test("memory tight and full name the top memory advice, else say helpers wait", () => {
     expect(judge(facts({ sys: sys({ avail: 10 }) }))).toEqual({ level: "warn", title: "Memory is getting tight", line: "New helpers wait until there is room." });
-    expect(judge(facts({ sys: sys({ avail: 5 }), procs: [proc()] }))).toEqual({ level: "bad", title: "Memory is almost full", line: "1 leftover of ended work: frees 100.0 MB." });
+    expect(judge(facts({ sys: sys({ avail: 5 }), procs: [proc()] }))).toEqual({ level: "bad", title: "Memory is almost full", line: "1 leftover of ended work: frees 100.0 MB.", go: "advice" });
   });
   test("busy says who", () => {
     const f = facts({ sys: sys({ load: 5 }), procs: [proc({ cls: "manager", killable: false, cpu: 3 })], apps: apps([app({ cpu: 9, suggest: null })]) });
     expect(judge(f)).toEqual({ level: "warn", title: "The processor is very busy", line: "Chrome uses most of it." });
     expect(judge(facts({ sys: sys({ load: 9 }) }))).toMatchObject({ level: "bad", line: "New helpers wait until it calms down." });
   });
-  test("disk filling up and almost full say what is left", () => {
-    expect(judge(facts({ sys: sys({ used: 90 }) }))).toEqual({ level: "warn", title: "The disk is filling up", line: "10.0 GB left." });
-    expect(judge(facts({ sys: sys({ used: 96 }) }))).toMatchObject({ level: "bad", title: "The disk is almost full" });
+  test("disk without a remedy says what is left and how little is ours, and opens the Disk section", () => {
+    const f = facts({ sys: sys({ used: 90 }), usage: usage([row("plugins", { bytes: 27 * MB })]) });
+    expect(judge(f)).toEqual({ level: "warn", title: "The disk is filling up", line: "10.0 GB left. Claude and claude-manager use only 27.0 MB of it; the rest is other files on this computer.", go: "disk" });
+    expect(judge(facts({ sys: sys({ used: 96 }), usage: usage([row("plugins", { bytes: 90 * GB })]) })).line).toBe("4.0 GB left. Claude and claude-manager use 90.0 GB of it.");
+    expect(judge(facts({ sys: sys({ used: 96 }), usage: null }))).toEqual({ level: "bad", title: "The disk is almost full", line: "4.0 GB left.", go: "disk" });
+  });
+  test("disk with a remedy names it, and it leads a memory one however big", () => {
+    const f = facts({ sys: sys({ used: 96 }), apps: apps([app()]), usage: usage([junk(2 * MB)]) });
+    expect(judge(f)).toEqual({ level: "bad", title: "The disk is almost full", line: "Tidy up: 2.0 MB to the Trash.", go: "advice" });
+    expect(ids(f)).toEqual(["tidy", "app:com.google.Chrome"]);
+    // Memory also warns: the fuller disk's remedy still comes first.
+    expect(ids({ ...f, sys: sys({ used: 96, avail: 10 }) })).toEqual(["tidy", "app:com.google.Chrome"]);
+  });
+  test("a busy processor has a button only with a leftover to stop; good never has one", () => {
+    expect(judge(facts({ sys: sys({ load: 5 }), procs: [proc()] })).go).toBe("advice");
+    expect(judge(facts({ sys: sys({ load: 5 }) })).go).toBeUndefined();
+    expect(judge(facts({ procs: [proc()] })).go).toBeUndefined();
   });
   test("unknown readings, the worst gauge first, and Windows without a processor reading", () => {
     expect(judge(facts({ sys: null }))).toMatchObject({ level: "unknown", title: "Could not read the memory" });

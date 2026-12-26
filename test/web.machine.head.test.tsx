@@ -99,6 +99,13 @@ describe("head", () => {
     expect(out).not.toContain("118%");
   });
 
+  test("a nearly full disk has one button beside the headline; a good computer has none", () => {
+    const full: MachineFacts = { ...facts, sys: { ...sys, disks: [{ ...sys.disks[0]!, freeBytes: 5 * GB }] } };
+    expect(head({ facts: full, advice: [] })).toContain(">See what uses the disk</button>");
+    expect(head({ facts: full })).toContain(">See what to do</button>");
+    expect(head()).not.toContain(">See what");
+  });
+
   test("other platforms have no processor gauge", () => {
     expect(head({ facts: { ...facts, sys: { ...sys, platform: "other" } } })).not.toContain('data-gauge="cpu"');
   });

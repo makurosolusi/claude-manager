@@ -36,6 +36,8 @@ import { useBrowserFeed } from "@/lib/use.browser.feed.hooks.ts";
 import { words } from "../../lang/lang.ts";
 
 const DISMISS_KEY = "cm-browser-dismissed";
+/** Recent pages and Profiles side by side on a wide page; a box with nothing beside it takes the whole row. */
+export const BOXES = "grid grid-cols-1 items-start gap-4 @5xl:grid-cols-2 [&>:only-child]:col-span-full";
 
 /** A refusal gets the page banner, unless the open stage, a session just ended or a detected browser's card covers it. */
 export function showsBanner(error: BrowserError | null, staged: boolean, endedId: string | null): error is BrowserError {
@@ -206,7 +208,7 @@ export function BrowserPage() {
           <ShowMore left={left} onMore={more} />
           <BrowserAdviceList advice={browserAdvice(facts, readDismissed(DISMISS_KEY, now), now)} profiles={profileList} readOnly={readOnly} busy={busy} onTrash={trash}
             onDismiss={(id) => { dismiss(DISMISS_KEY, id, Date.now()); setDismissals((n) => n + 1); }} />
-          <div className="grid grid-cols-1 items-start gap-4 @5xl:grid-cols-2">
+          <div className={BOXES}>
             <RecentCards cards={cards} readOnly={readOnly} busy={busy} onRetry={reload} onOpen={(c) => void start({ profile: c.profile, url: c.url })} />
             {profiles.error && profiles.data === undefined
               ? <LoadError what={t.profiles} message={profiles.error.message} onRetry={reload} />

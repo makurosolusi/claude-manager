@@ -46,7 +46,7 @@ const HISTORY_POLL_MS = 60_000;
 const TRASH_DAYS = 7;
 const SECTIONS: readonly string[] = ["memory", "disk", "pictures"] satisfies Section[];
 
-const jump = (section: Section) => document.getElementById(`machine-${section}`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+const jump = (section: Section | "advice") =>document.getElementById(`machine-${section}`)?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
 
 /** A source that could not be read and has nothing to show instead. */
 const failedOf = (state: { data?: unknown; error?: Error | null }, retry: () => void) =>

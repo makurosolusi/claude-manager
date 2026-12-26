@@ -27,7 +27,7 @@ export interface HeadProps {
   settled: boolean;
   /** The system reading failed and there is none. */
   failed?: { error: string; retry: () => void };
-  onJump: (section: "memory" | "disk") => void;
+  onJump: (section: "memory" | "disk" | "advice") => void;
 }
 
 interface TileProps {
@@ -131,9 +131,12 @@ export function MachineHead({ facts, advice, history, now, settled, failed, onJu
     <>
       <div className="flex min-w-0 items-start gap-3">
         <Icon aria-hidden className={cn("mt-0.5 size-7 shrink-0", TONE_CLASSES[tone].text)} />
-        <div className="min-w-0">
-          <h2 className="text-lg font-semibold text-foreground">{v.title}</h2>
-          <p className="text-sm text-muted-foreground" role="status">{line}</p>
+        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-2">
+          <div className="min-w-0 flex-1 basis-64">
+            <h2 className="text-lg font-semibold text-foreground">{v.title}</h2>
+            <p className="text-sm text-muted-foreground" role="status">{line}</p>
+          </div>
+          {v.go && <Button type="button" size="sm" variant="outline" className={TAP} onClick={() => onJump(v.go!)}>{v.go === "disk" ? t.seeDisk : t.seeAdvice}</Button>}
         </div>
       </div>
       {failed && (

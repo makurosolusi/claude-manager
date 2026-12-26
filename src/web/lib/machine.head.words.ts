@@ -6,6 +6,7 @@ export const HEAD_SAY = words(
   {
     label: { memory: "Memory", cpu: "Processor", disk: "Disk" },
     loading: "Reading this computer…", retry: "Try again", failed: (what: string, why: string) => `Could not read ${what}: ${why}.`,
+    seeAdvice: "See what to do", seeDisk: "See what uses the disk",
     checking: "Checking what is worth doing…", noCpu: "This computer does not report how busy the processor is.",
     lineLabel: (what: string) => `${what}, last 24 hours`, fullest: (when: string, value: string) => `Fullest ${when}, ${value}`,
     busiest: (when: string, value: string) => `Busiest ${when}, ${value}`, free: (size: string) => `${size} free`, at: (when: string, value: string) => `${when} · ${value}`,
@@ -27,6 +28,7 @@ export const HEAD_SAY = words(
   {
     label: { memory: "RAM", cpu: "Prosesor", disk: "Disk" },
     loading: "Sedang membaca komputer ini…", retry: "Coba lagi", failed: (what, why) => `${what} tidak bisa dibaca: ${why}.`,
+    seeAdvice: "Lihat saran", seeDisk: "Lihat pemakai disk",
     checking: "Sedang memeriksa apa yang layak dikerjakan…", noCpu: "Komputer ini tidak melaporkan seberapa sibuk prosesornya.",
     lineLabel: (what) => `${what}, 24 jam terakhir`, fullest: (when, value) => `Terpenuh ${when}, ${value}`,
     busiest: (when, value) => `Tersibuk ${when}, ${value}`, free: (size) => `${size} kosong`, at: (when, value) => `${when} · ${value}`,
