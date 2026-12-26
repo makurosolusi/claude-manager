@@ -104,6 +104,16 @@ function keptBrowsers(data: unknown): unknown {
   };
 }
 
+/** A chat's newest pictures by name, size and where they stand in it; of who sent one only whether it was he here, or another device of his. */
+function keptPictures(data: unknown): unknown {
+  const { items, next = null } = (data ?? {}) as { items?: Fields[]; next?: unknown };
+  if (!Array.isArray(items) || !items.every((it) => typeof it?.key === "string" && typeof it.uuid === "string")) return undefined;
+  return {
+    items: items.map(({ key, mime, name, size, missing, uuid, idx, kind, by, at }) => ({ key, mime, name, size, missing, uuid, idx, kind, by: by === "loopback" || by === "owner" || by === "tool" ? by : "device", at })),
+    next,
+  };
+}
+
 /** Not kept, with all below them; `NEVER_OLD` (api.store.ts) is added to these. */
 export const NEVER: readonly string[] = [
   "/api/config", "/api/people-chat", "/api/peers", "/api/telegram", "/api/workspace/files", "/api/workspace/changes/diff",
@@ -139,7 +149,7 @@ const RULES: Readonly<Record<string, TabRule>> = {
   // The cards beside the chat, by the name they give useDockRead and useHeld.
   "card:since": "keep", "card:notes": "keep", "card:saver": "keep", "card:suggestion": "keep", "card:rules": "keep", "card:images": "keep",
   "card:checked": "keep", "card:changes": "keep", "card:archived": "keep", "card:timeline.projects": "keep",
-  "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest, "card:browsers": keptBrowsers,
+  "card:requests": noWorkingRequest, "card:timeline": noWorkingRequest, "card:browsers": keptBrowsers, "card:pictures": keptPictures,
   // Held between pages only: private, running now, or his messages with a helper's steps.
   "card:people": "never", "card:telegram": "never", "card:managers": "never", "card:now.hints": "never",
   "card:request.detail": "never", "card:task.messages": "never",
