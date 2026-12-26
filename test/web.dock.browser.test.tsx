@@ -205,6 +205,7 @@ describe("Browser widget", () => {
     expect(own).toContain('aria-label="Enlarge example.com" title="Click to enlarge"');
     for (const out of [detected, tile]) expect(out).toContain('aria-label="Enlarge the page" title="Click to enlarge"');
     for (const out of [own, detected, tile]) expect(out).not.toContain("<dialog");
+    expect(own).toMatch(/lucide-square[^"]*size-3 fill-current/); // Stop is filled: an outlined square reads as a checkbox
   });
   test("a view that ended leaves a sentence, not an empty box", () => {
     const feed = { state: () => ({ tabs: [], url: "", stream: "ended" }), on: () => () => {} } as unknown as BrowserFeed;
