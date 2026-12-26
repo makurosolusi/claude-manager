@@ -84,7 +84,9 @@ Hard limit in `test/web.budget.test.ts`; about 17 KB were free. Only the host, i
 ## Interfaces
 
 ```ts
-// GET /api/links/card?session=<id>&url=<address>
+// GET /api/links/card?session=<id>&url=<address>[&page=0]
+// page=0: answers at once from the transcript, no read. Without it the page is read when allowed, and the answer waits for it.
+// Ask page=0 first to show site and title, then ask again for the quote and icon. Unknown session: 404.
 interface LinkCard { url: string; site: string; title?: string; description?: string; icon?: string; from: "address" | "search" | "page" }
 interface Source { label: string; href: string }
 function SourceList(p: { sources: Source[]; cards?: ReadonlyMap<string, LinkCard> }): ReactNode

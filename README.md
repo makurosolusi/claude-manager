@@ -125,7 +125,8 @@ Protection is a seat belt, not a sandbox: it reads command text, so unusual shel
 ## Security and privacy
 
 - Your data stays on your computer. `sync` and `stats` read local files and make no network requests.
-- The network is used by Claude Code, update checks (GitHub), plugin actions, and what you set up: Telegram, voice, market, feedback and linked devices.
+- The network is used by Claude Code, update checks (GitHub), plugin actions, link cards, and what you set up: Telegram, voice, market, feedback and linked devices.
+- Link cards read a web page only when the same chat already looked its address up, never with cookies or a sign-in. `linkPreviews` set to `false` turns this off.
 - The dashboard listens on this computer only. Other devices are opt-in and must pair. There is no built-in TLS.
 - Secret values are masked on the server and never sent to the browser.
 - Prompt text is stored locally. Set `storePromptText` to `false` to keep metadata only. See [docs/privacy.md](docs/privacy.md).

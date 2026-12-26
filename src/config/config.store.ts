@@ -69,6 +69,8 @@ export interface Config extends Partial<ManagersSettings> {
   dashboardPrivacy?: boolean;
   /** Install new releases by itself when it is safe (docs/configuration.md); a missing key reads as on. */
   autoUpdate?: boolean;
+  /** Hover cards may read a looked-up web page (docs/plans/hover-cards.md); a missing key reads as on. */
+  linkPreviews?: boolean;
   /** Permission policy (PLAN/08 §2.2); absent = never set up. Validated by policy.service on write. */
   policy?: PolicyConfig;
   /** Normalized absolute project cwds hidden from the dashboard's Projects list (each hides everything under it); sorted, key omitted when empty. */
@@ -149,6 +151,7 @@ function withDefaults(stored: Partial<Config>): Config {
     dashboardPort: saved.dashboardPort,
     ...(typeof saved.dashboardPrivacy === "boolean" ? { dashboardPrivacy: saved.dashboardPrivacy } : {}),
     ...(typeof saved.autoUpdate === "boolean" ? { autoUpdate: saved.autoUpdate } : {}),
+    ...(typeof saved.linkPreviews === "boolean" ? { linkPreviews: saved.linkPreviews } : {}),
     ...(saved.policy ? { policy: saved.policy } : {}),
     ...(hidden.length ? { hiddenProjects: hidden } : {}),
     ...(priv.length ? { privateProjects: priv } : {}),
