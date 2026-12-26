@@ -89,7 +89,36 @@ test("a mention becomes a row with its title; a missing file and a tool's folder
   }
 });
 
-test("rows from parts of the chat that are not loaded stay; a gone file leaves; a failed check keeps the row", () => {
+const captions = (text: string) => replyMentions([{ role: "assistant" as const, text }]).map((m) => m.caption);
+const SHOT = "/Users/x/.claude-manager/browser/shots/b-5fcdb4fc-137-2026-12-26T07-45-42-445Z.png";
+
+test("a bare picture takes the words of its own line", () => {
+  expect(captions(`Kartu baru di layar gelap: \`${SHOT}\``)).toEqual(["Kartu baru di layar gelap"]);
+  expect(captions(`- **Halaman masuk** - ${SHOT}`)).toEqual(["Halaman masuk"]);
+  expect(captions(`${"kata ".repeat(30)}${SHOT}`)[0]).toBe(`${"kata ".repeat(16).trim()}…`);
+});
+
+test("a picture alone on its line takes the line above; two under one sentence share it", () => {
+  expect(captions(`Kartu baru di layar gelap:\n\n${SHOT}`)).toEqual(["Kartu baru di layar gelap"]);
+  expect(captions("Sebelum dan sesudah:\n`/tmp/a.png`\n`/tmp/b.png`")).toEqual(["Sebelum dan sesudah", "Sebelum dan sesudah"]);
+  expect(captions("Laporannya:\ndocs/report.md")).toEqual([undefined]);
+});
+
+test("a machine name with no words around it is called Picture or Recording; a readable name and a document keep theirs", async () => {
+  expect(captions(SHOT)).toEqual([undefined]);
+  const spy = spyOn(lookup, "lookupPath").mockImplementation(async (_root, p) => ({ ...info(p, p.endsWith(".png") ? "image" : p.endsWith(".webm") ? "video" : "pdf"), rel: null })); // outside the project, like a screenshot
+  try {
+    const title = async (path: string) => (await resolveMention({ path }, "p"))?.title;
+    expect(await title(SHOT)).toBe("Picture");
+    expect(await title("/tmp/17662000-9f3a2b.webm")).toBe("Recording");
+    expect(await title("/tmp/login-page-2.png")).toBe("Login page 2");
+    expect(await title("/tmp/2026-12-26.pdf")).toBe("2026 12 26");
+  } finally {
+    spy.mockRestore();
+  }
+});
+
+test("rows from parts of the chat that are not loaded stay;a gone file leaves; a failed check keeps the row", () => {
   const held = [row("new.md", "New"), row("flaky.md", "Flaky"), row("older.md", "Older")];
   const out = mergeShown([{ path: "new.md" }, { path: "flaky.md" }], new Map([["new.md", null]]), held);
   expect(out.map((r) => r.title)).toEqual(["Flaky", "Older"]);
