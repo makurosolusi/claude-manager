@@ -57,7 +57,8 @@ const fmtDay = (day: string) => new Intl.DateTimeFormat(SAY().locale, { month: "
 /** Legend for the chart header: family icon + name in text ink, colour as a secondary mark; `limitUsd` names the dashed line. */
 export function CostLegend({ series, limitUsd }: { series: Series[]; limitUsd?: number }) {
   return (
-    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+    // On a phone the card header around the legend wraps, so the title keeps its own line.
+    <ul className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground max-sm:w-full max-sm:[:has(>&)]:flex-wrap">
       {series.map((s) => {
         const Icon = FAMILY_ICON[s.key];
         return (

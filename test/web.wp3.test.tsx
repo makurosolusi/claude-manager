@@ -15,6 +15,8 @@ import { MemberCard } from "../src/web/components/division.member.tsx";
 import { MarketWelcome } from "../src/web/components/market.welcome.tsx";
 import { RoleCell } from "../src/web/components/roles.columns.tsx";
 import { roleGroups } from "../src/web/components/roles.groups.tsx";
+import { DataTable } from "../src/web/components/data.table.tsx";
+import type { TieredRow } from "../src/web/lib/roles.aggregate.ts";
 import { MarketPage } from "../src/web/pages/market.page.tsx";
 import { liveByAgent, liveLine } from "../src/web/lib/agents.live.ts";
 import { managerPersona } from "../src/web/lib/bot.persona.ts";
@@ -129,6 +131,15 @@ describe("agents surfaces", () => {
     const [group] = roleGroups([{ role: "fork", model: "m", tier: "work", requests: 1, input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0, unpriced: 0, rerouted: 0 }],
       { view: "role", share: () => 0, isOpen: () => false, toggle: () => {} });
     expect(html(<>{group!.label}</>)).toMatch(/^<span class="flex min-w-0 items-center/);
+  });
+  test("on a phone the name gets the group header: count and arrow leave it, the link moves into the open group", () => {
+    const row = { model: "m", tier: "work" as const, requests: 1, input: 0, output: 0, cache_read: 0, cache_write: 0, cost_usd: 0, unpriced: 0, rerouted: 0 };
+    const groups = roleGroups([{ ...row, role: "coder" }, { ...row, role: "main" }], { view: "role", share: () => 0, isOpen: () => true, toggle: () => {} });
+    const out = html(<DataTable label="Roles" rows={[]} groups={groups} columns={[{ id: "name", header: "Role", cell: (r: TieredRow) => r.model }]} rowKey={(r) => r.role} />);
+    expect(out).toMatch(/<span class="rounded-full [^"]*max-sm:hidden[^"]*">1<\/span>/);
+    expect(out).toContain('<span class="contents max-sm:hidden">');
+    expect(out.match(/<tr class="border-b sm:hidden">/g)).toHaveLength(1);
+    expect(out).toContain("Open coder on the Agents page<svg");
   });
   test("an untitled session reads as words, not an id", () => {
     expect(untitled({ project_cwd: "/w/shop-web", last_ts: "2026-11-25T10:00:00Z" })).toBe("Untitled · w/shop-web · Nov 25");

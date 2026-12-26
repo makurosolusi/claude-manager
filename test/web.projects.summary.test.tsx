@@ -27,6 +27,15 @@ describe("projects summary", () => {
     }
   });
 
+  test("the change arrow is inline with its words, so it cannot sit alone on a line", () => {
+    const html = renderToStaticMarkup(createElement(ProjectsSummaryStrip, {
+      summary: { ...summary, prev: 0.97, delta: 146_000, isNew: false }, period: "30 days", poorCache: 0, liveOn: false, costOn: false, poorOn: false, onLive: noop, onCost: noop, onTop: noop, onPoor: noop,
+    }));
+    expect(html).toContain('<span class="whitespace-normal tabular-nums"');
+    expect(html).toMatch(/class="[^"]*lucide-arrow-up[^"]* inline [^"]*"/);
+    expect(html).toContain("from $0.97 vs prev. 30 days");
+  });
+
   test("a good cache ratio has no colour; a bad one does", () => {
     expect(strip()).not.toContain("text-tone-success-fg");
     expect(renderToStaticMarkup(createElement(CacheText, { ratio: 0.99 }))).not.toContain("text-tone-");

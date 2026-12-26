@@ -19,7 +19,7 @@ const SAY = words(
     session: "Session", sessionIn: (project: string) => `Session in ${project}`, times: (n: number) => `${n} times`, failed: (n: number) => `${n} failed`,
     model: "Background AI call", problem: "A background step failed", otherPurpose: "Other AI work", shortChat: "Short chat, no files or commands",
     cause: (text: string) => `Failed: ${text}`, where: { dashboard: "Dashboard", host: "Background app" },
-    known: { keychain: "Could not read the keychain", busy: "The database was busy; the app kept running", peopleChat: "Could not reach people chat" },
+    known: { keychain: "Could not read the keychain", busy: "The database was busy; the app kept running", peopleChat: "Could not reach people chat", claudeVersion: "Could not read the Claude Code version" },
     modelSays: { ok: (p: string) => p, running: (p: string) => `${p}, still running`, failed: (p: string, why: string) => `${p} failed: ${why}`, unknown: (p: string) => `${p}, result unknown` },
     purpose: {
       memory_update: "Updating the project's memory", memory_tidy: "Tidying the project's memory", recording_summary: "Summing up a recording",
@@ -47,7 +47,7 @@ const SAY = words(
     session: "Sesi", sessionIn: (project) => `Sesi di ${project}`, times: (n) => `${n} kali`, failed: (n) => `${n} gagal`,
     model: "Panggilan AI di latar", problem: "Satu langkah di latar gagal", otherPurpose: "Pekerjaan AI lain", shortChat: "Chat singkat, tanpa file atau perintah",
     cause: (text) => `Gagal: ${text}`, where: { dashboard: "Dashboard", host: "Aplikasi latar" },
-    known: { keychain: "Keychain tidak bisa dibaca", busy: "Database sedang sibuk; aplikasi tetap jalan", peopleChat: "Chat orang tidak bisa dihubungi" },
+    known: { keychain: "Keychain tidak bisa dibaca", busy: "Database sedang sibuk; aplikasi tetap jalan", peopleChat: "Chat orang tidak bisa dihubungi", claudeVersion: "Versi Claude Code tidak bisa dibaca" },
     modelSays: { ok: (p) => p, running: (p) => `${p}, masih berjalan`, failed: (p, why) => `${p} gagal: ${why}`, unknown: (p) => `${p}, hasil tidak diketahui` },
     purpose: {
       memory_update: "Memperbarui ingatan proyek", memory_tidy: "Merapikan ingatan proyek", recording_summary: "Merangkum rekaman",
@@ -95,6 +95,7 @@ const KNOWN_PROBLEMS = [
   ["keychain", /^secrets: .*\b(show-keychain-info|find-generic-password)\b/],
   ["busy", /^unhandled rejection; .+ keeps running: .*database is locked/],
   ["peopleChat", /^people chat: (GET|POST) \//],
+  ["claudeVersion", /^claude version unknown, keeping /],
 ] as const;
 
 function problemWords(text: string): string {

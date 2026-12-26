@@ -73,6 +73,7 @@ test("a known background failure reads as a plain sentence; an unknown one keeps
   expect(what("secrets: *** show-keychain-info exited 50: security: gone")).toBe("Could not read the keychain");
   expect(what("unhandled rejection; the host keeps running: database is locked")).toBe("The database was busy; the app kept running");
   expect(what("people chat: GET /")).toBe("Could not reach people chat");
+  expect(what("claude version unknown, keeping none but no outdated warning from it: claude --version timed out")).toBe("Could not read the Claude Code version");
   expect(what("jobs: database is locked")).toBe("Failed: jobs: database is locked");
 });
 

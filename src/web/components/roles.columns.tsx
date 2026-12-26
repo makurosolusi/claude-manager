@@ -39,11 +39,18 @@ function TierHint({ role, tier, roles }: { role: string; tier: TierKey; roles?: 
   return <Tooltip focusable content={note}><ArrowLeftRight role="img" aria-label={note} className="size-3.5 text-muted-foreground" /></Tooltip>;
 }
 
-/** Icon button after a role group label, linking to the agent's page; renders nothing for main/subagent. */
-export function AgentLink({ role }: { role: string }) {
+/** Icon button after a role group label, linking to the agent's page (`text`: a worded link); renders nothing for main/subagent. */
+export function AgentLink({ role, text }: { role: string; text?: boolean }) {
   const href = agentHref(role);
   if (!href) return null;
   const note = SAY().openAgent(role);
+  if (text) {
+    return (
+      <a href={href} className="inline-flex min-h-11 items-center gap-1 rounded-sm underline underline-offset-2 outline-hidden focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
+        {note}<ArrowUpRight aria-hidden className="size-3.5" />
+      </a>
+    );
+  }
   return (
     <Tooltip content={note}>
       <a href={href} aria-label={note} className="inline-flex size-6 max-sm:size-11 shrink-0 items-center justify-center rounded-sm text-muted-foreground outline-hidden hover:bg-accent hover:text-foreground focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-ring">
