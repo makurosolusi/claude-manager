@@ -5,6 +5,7 @@ import { BiggestList, GroupsList } from "@/components/storage.lists.tsx";
 import { Button } from "@/components/ui/button.tsx";
 import { plural } from "@/lib/format.ts";
 import { fmtBytes } from "@/lib/machine.ts";
+import { deletedTotals } from "@/lib/storage.totals.ts";
 import { words } from "../../lang/lang.ts";
 
 const SAY = words(
@@ -32,9 +33,7 @@ const totals = (t: FileTotals): string => `${SAY().images(t.files)}, ${fmtBytes(
 export const heldText = (t: FileTotals): string => SAY().held(SAY().images(t.files), fmtBytes(t.bytes));
 
 // "Deleted images", never "Trash": the Machine page's Trash panel is the cleanup trash, and the two must not read as one.
-/** The images you deleted (what the server keeps for restore, minus what deleted chats hold): what Empty deleted images removes. */
-export const deletedTotals = (s: StorageSummary): FileTotals =>
-  ({ files: Math.max(0, s.trash.files - s.heldByTrashedChats.files), bytes: Math.max(0, s.trash.bytes - s.heldByTrashedChats.bytes) });
+export { deletedTotals };
 
 /** The totals as plain lines: what chats show, the deleted images, what no chat shows any more, previews and the disk. */
 export function summaryLines(s: StorageSummary): string[] {
