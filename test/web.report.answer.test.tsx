@@ -98,8 +98,17 @@ describe("when the foot is there", () => {
     expect(button("Not right yet")).toBeDefined();
   });
 
+  test("Not right yet is in sight at every width, and not a second time under the ⋯", async () => {
+    await show();
+    const found = find("BUTTON").filter((b) => b.textContent === "Not right yet");
+    expect(found).toHaveLength(1);
+    const { role, className } = props<{ role?: string; className: string }>(found[0]!);
+    expect(role).toBeUndefined();
+    expect(className.split(" ")).not.toContain("hidden");
+  });
+
   test.each([
-    ["closed", { cards: [card(row("done"))] }],
+    ["closed",{ cards: [card(row("done"))] }],
     ["working", { cards: [card(row("in_progress"))] }],
     ["without a live card", { cards: [] }],
     ["read only", { readOnly: true }],
@@ -113,6 +122,35 @@ describe("when the foot is there", () => {
   test("disabled while the cards are out of date", async () => {
     await show({ unreadSince: Date.now() });
     expect(disabled()).toBe(true);
+  });
+});
+
+describe("a result a turn runs on again", () => {
+  const working = card({ ...row("review"), state: "working" });
+  const strip = () => find("DIV").filter((d) => props<{ className?: string }>(d).className?.includes("@container"));
+
+  test("has no strip at all", async () => {
+    await show({ cards: [working] });
+    expect(strip()).toHaveLength(0);
+    expect(find("BUTTON")).toHaveLength(0);
+  });
+
+  test("keeps the notice, without buttons", async () => {
+    await show();
+    await click("Done");
+    await click("Undo");
+    await show({ cards: [working] });
+    expect(box.textContent).toContain("Undone.");
+    expect(button("Done")).toBeUndefined();
+    expect(find("BUTTON")).toHaveLength(0);
+  });
+
+  test.each([["working", working], ["no longer in review", card(row("in_progress", 5))]])("keeps the form he is typing in when it turns %s", async (_, next) => {
+    await show();
+    await click("Not right yet");
+    type("half a sentence");
+    await show({ cards: [next] });
+    expect(props<{ value: string }>(find("TEXTAREA")[0]!).value).toBe("half a sentence");
   });
 });
 

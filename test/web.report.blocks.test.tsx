@@ -100,9 +100,11 @@ describe("files named in a report", () => {
     flushSync(() => root.render(<VoicedText voice="report" text="x" parts={[part("See /s/b.png here.\n\nTechnical detail: /s/c.png written.", login)]} />));
     await Bun.sleep(60);
     const page = markupOf(box);
-    expect(page).toContain("Preview of b.png");
+    // The head names a picture by what it is, never by its file name (picture.words.ts).
+    expect(page).toContain('aria-label="Preview of Picture"');
+    expect(page).toContain('data-preview="/s/b.png"');
     expect(page).toContain('aria-label="Enlarge c.png"');
-    expect(page).not.toContain("Preview of c.png");
+    expect(page).not.toContain('data-preview="/s/c.png"');
     flushSync(() => root.unmount());
   });
 });
