@@ -1,15 +1,19 @@
 import { useEffect, useSyncExternalStore, type ComponentType, type JSX } from "react";
 import { Button } from "@/components/ui/button.tsx";
-import { pageMissing, retryMissingPage } from "@/lib/build.watch.ts";
+import { pageArrived, pageMissing, retryMissingPage } from "@/lib/build.watch.ts";
 import { words } from "../../lang/lang.ts";
 
 // Pages whose code is downloaded when needed (docs/plans/fast-dashboard.md F8): the first load carries only the landing page.
 // The rest follows quietly after first paint, and at once for a link under the pointer or the focus, so a click rarely waits.
+// Code that did not arrive (a dropped line) is loaded again in place while its page is on screen; lib/build.watch.ts says
+// when that is no use any more.
 
 /** The first quiet download starts this long after the page runs, so the landing page's own reads go first. */
 export const PRELOAD_DELAY_MS = 1500;
 /** Between two quiet downloads where the browser cannot say it is idle (Safari). */
 const PRELOAD_GAP_MS = 200;
+/** The waits before a failed download is tried again; the last one repeats. */
+export const RETRY_WAITS_MS: readonly number[] = [1_000, 2_000, 4_000, 8_000, 15_000];
 
 const SAY = words(
   { loading: "Loading…", failed: "This page did not load.", retry: "Try again" },
@@ -24,26 +28,42 @@ const pages: { preload(): Promise<void> }[] = [];
  * A component that loads its page on first use, and renders it in the same pass once loaded. `name` stays the element's type name.
  * `quiet`: for a panel or dialog, which draws nothing until loaded, so the layout around it never moves.
  * `fallback`: drawn instead until loaded; `problem` is the failed load's line with Try again.
+ * `waits`: between tries after a failed download (tests pass short ones).
  */
-export function lazyPage<P extends object>(name: string, load: () => Promise<ComponentType<P>>, { quiet = false, fallback }: { quiet?: boolean; fallback?: (props: P, problem: JSX.Element | null) => JSX.Element } = {}): LazyPage<P> {
+export function lazyPage<P extends object>(name: string, load: () => Promise<ComponentType<P>>, { quiet = false, fallback, waits = RETRY_WAITS_MS }: { quiet?: boolean; fallback?: (props: P, problem: JSX.Element | null) => JSX.Element; waits?: readonly number[] } = {}): LazyPage<P> {
   let state: { Page?: ComponentType<P>; failed: boolean } = { failed: false };
   let pending: Promise<void> | undefined;
+  const id = {}; // this page, for the watcher's count of failures
+  let trying = false;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let tries = 0;
   const listeners = new Set<() => void>();
   const set = (next: typeof state) => { state = next; listeners.forEach((l) => l()); };
-  const subscribe = (l: () => void) => { listeners.add(l); return () => void listeners.delete(l); };
+  const rest = () => { clearTimeout(timer); timer = undefined; tries = 0; };
+  const subscribe = (l: () => void) => {
+    listeners.add(l);
+    return () => { listeners.delete(l); if (!listeners.size) rest(); }; // off screen: the next use starts again
+  };
   const snapshot = () => state;
   const preload = () => (pending ??= load().then(
-    (Page) => set({ Page, failed: false }),
+    (Page) => { rest(); pageArrived(id); set({ Page, failed: false }); },
     (err: Error) => {
       pending = undefined; // the next use asks again
       throw new Error(`load page ${name}: ${err.message}`, { cause: err });
     },
   ));
-  const show = () => void preload().catch((err: Error) => {
-    console.warn(err.message);
-    set({ failed: true });
-    void pageMissing();
-  });
+  // One download and one timer per page, however many of it are on screen.
+  const show = () => {
+    if (trying || timer !== undefined) return;
+    trying = true;
+    void preload().catch(async (err: Error) => {
+      console.warn(err.message);
+      const next = await pageMissing(id);
+      if (state.Page) return;
+      if (next === "stuck") set({ failed: true });
+      else if (listeners.size) timer = setTimeout(() => { timer = undefined; show(); }, waits[Math.min(tries++, waits.length - 1)]);
+    }).finally(() => { trying = false; });
+  };
   function Lazy(props: P) {
     const { Page, failed } = useSyncExternalStore(subscribe, snapshot, snapshot);
     useEffect(() => { if (!Page) show(); }, [Page]);

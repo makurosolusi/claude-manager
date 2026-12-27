@@ -211,28 +211,72 @@ describe("BuildWatch: a page's code did not load", () => {
     return watch;
   }
 
-  test("server up at a safe moment: one reload, no new-version claim, and none again for the same build", async () => {
+  const page = {};
+  /** The same page failing three times in a row: what each try answered. */
+  const fails = async (watch: BuildWatch, of: object = page) => [await watch.missing(of), await watch.missing(of), await watch.missing(of)];
+
+  test("server up, same build: two more tries, then one reload, no new-version claim, and none again for that build", async () => {
     const { box, env, watch } = fake();
     await watch.check();
     box.hidden = true;
-    await watch.missing();
+    expect(await watch.missing(page)).toBe("again");
+    expect(await watch.missing(page)).toBe("again");
+    expect(watch.trySafe()).toBe(false);
+    expect(box.reloads).toBe(0);
+    expect(await watch.missing(page)).toBe("stuck");
     expect(box.reloads).toBe(1);
     expect(watch.state).toEqual({ loaded: "3.28.1+a", next: null, banner: false });
     const after = await reloaded(env);
-    await after.missing();
+    expect(await fails(after)).toEqual(["again", "again", "stuck"]);
     expect(after.trySafe()).toBe(false);
     expect(box.reloads).toBe(1);
   });
 
-  test("server down: no reload and no banner", async () => {
+  test("server down for many tries: always again, none of them counts, no reload and no banner", async () => {
     const { box, watch } = fake();
     await watch.check();
     box.hidden = true;
     box.fail = true;
-    await watch.missing();
+    for (let i = 0; i < 10; i++) expect(await watch.missing(page)).toBe("again");
     expect(watch.trySafe()).toBe(false);
+    box.fail = false;
+    expect(await watch.missing(page)).toBe("again");
     expect(watch.state.banner).toBe(false);
     expect(box.reloads).toBe(0);
+  });
+
+  test("failures are counted per page", async () => {
+    const { box, watch } = fake();
+    await watch.check();
+    box.hidden = true;
+    for (const of of [{}, {}, {}, {}]) expect(await watch.missing(of)).toBe("again");
+    expect(box.reloads).toBe(0);
+  });
+
+  test("code that arrives after all leaves no reload pending and starts a new count", async () => {
+    const { box, watch } = fake();
+    const other = {};
+    await watch.check();
+    await fails(watch);
+    await fails(watch, other);
+    watch.arrived(page);
+    expect(await watch.missing(page)).toBe("again");
+    watch.arrived(other);
+    box.hidden = true;
+    expect(watch.trySafe()).toBe(false);
+    expect(box.reloads).toBe(0);
+  });
+
+  test("a running upload holds the reload for a stuck page", async () => {
+    let uploading = true;
+    const { box, watch } = fake({ uploadsBusy: () => uploading });
+    await watch.check();
+    box.hidden = true;
+    await fails(watch);
+    expect(box.reloads).toBe(0);
+    uploading = false;
+    expect(watch.trySafe()).toBe(true);
+    expect(box.reloads).toBe(1);
   });
 
   test("typing or a busy voice makes the reload wait", async () => {
@@ -241,7 +285,7 @@ describe("BuildWatch: a page's code did not load", () => {
     box.editing = true;
     watch.activity(true);
     box.now += IDLE_MS;
-    await watch.missing();
+    await fails(watch);
     expect(box.reloads).toBe(0);
     box.editing = false;
     box.voice = true;
@@ -257,13 +301,13 @@ describe("BuildWatch: a page's code did not load", () => {
     await watch.check();
     box.build = "3.28.1+b";
     await watch.check();
-    await watch.missing();
+    expect(await watch.missing(page)).toBe("stuck");
     expect(watch.state).toEqual({ loaded: "3.28.1+a", next: "3.28.1+b", banner: true });
     box.now += IDLE_MS;
     expect(watch.trySafe()).toBe(true);
     const after = await reloaded(env);
     box.hidden = true;
-    await after.missing(); // the same build's page fails again: its one missing-page reload was the one above
+    await fails(after); // the same build's page fails again: its one missing-page reload was the one above
     await after.check();
     expect(box.reloads).toBe(1);
   });
@@ -272,7 +316,7 @@ describe("BuildWatch: a page's code did not load", () => {
     const { box, mem, watch } = fake();
     await watch.check();
     box.build = "3.28.1+b";
-    await watch.missing();
+    expect(await watch.missing(page)).toBe("stuck");
     expect(watch.state.banner).toBe(true);
     box.hidden = true;
     expect(watch.trySafe()).toBe(true);
@@ -302,7 +346,7 @@ describe("BuildWatch: a page's code did not load", () => {
       box.hidden = true;
       expect(takeScroll(storage, "#/a")).toBeNull();
       await watch.check();
-      await watch.missing();
+      for (let i = 0; i < 3; i++) await watch.missing(watch);
       box.build = "3.28.1+b";
       await watch.check();
       expect(watch.trySafe()).toBe(false);

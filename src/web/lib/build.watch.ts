@@ -11,6 +11,8 @@ import { WHATSNEW_IO } from "./whatsnew.client.ts";
 // from GET /api/whatsnew); when the server later reports another one (a restart with a new web bundle), the tab reloads
 // itself at a safe moment: hidden, or no input for IDLE_MS and nobody typing (TYPING_MS). Until then a banner offers Reload.
 // At most one automatic reload per build (sessionStorage), so a flapping server can never loop the page.
+// A page whose code did not load is loaded again in place (lazy.page.tsx): under the same build a reload is wanted only
+// after MISSING_TRIES failures in a row with the server answering.
 
 /** How often a visible tab asks for the server's build; focus and coming back to the tab ask at once too. */
 export const BUILD_POLL_MS = 3 * 60_000;
@@ -20,6 +22,8 @@ export const IDLE_MS = 30_000;
 export const TYPING_MS = 2 * 60_000;
 /** How often a pending reload looks for its safe moment. */
 export const SAFE_CHECK_MS = 5_000;
+/** Failed downloads in a row of one page, the server answering, before the browser is taken to remember the failure. */
+export const MISSING_TRIES = 3;
 /** sessionStorage: the build this tab already reloaded for by itself. */
 export const RELOADED_KEY = "cm.build.reloadedFor";
 /** sessionStorage: the server's build this tab already reloaded on because a page's code did not load. */
@@ -46,6 +50,9 @@ export interface BuildEnv {
   reload(): void;
 }
 
+/** What a page does after its code did not load: load it again after a wait, or say so (a reload is then pending). */
+export type MissingNext = "again" | "stuck";
+
 export interface BuildState { loaded: string | null; next: string | null; banner: boolean }
 
 /** The tab's build, the newer one the server reports, and whether the Reload banner shows. */
@@ -53,8 +60,12 @@ export class BuildWatch {
   state: BuildState = { loaded: null, next: null, banner: false };
   private lastActivity: number;
   private lastKey = -Infinity;
-  /** The server's build when a page's code did not load: a reload is wanted, whether or not that build is new. */
+  /** The server's build when a page stayed without its code: a reload is wanted, whether or not that build is new. */
   private missingFor: string | null = null;
+  /** Per page, its failed downloads in a row. */
+  private readonly failures = new Map<object, number>();
+  /** The pages that reload is wanted for. */
+  private readonly stuck = new Set<object>();
   private readonly listeners = new Set<() => void>();
 
   constructor(readonly env: BuildEnv) { this.lastActivity = env.now(); }
@@ -95,16 +106,28 @@ export class BuildWatch {
   }
 
   /**
-   * A page's code did not load. With the server there, the dashboard was updated under this tab (or the line blinked): reload at
-   * a safe moment, once per build. Without it a reload would only show the browser's own error page, so nothing happens.
+   * The code of `page` did not load. Without the server it is the line: load again. With it, the same build gets MISSING_TRIES
+   * tries; then, or at once under another build, a reload is wanted at a safe moment, once per build.
    */
-  async missing(): Promise<void> {
+  async missing(page: object): Promise<MissingNext> {
     const key = await this.serverBuild();
-    if (key === null) return;
+    if (key === null) return "again";
     const { loaded, next } = this.state;
-    if (loaded !== null && key !== loaded && key !== next) this.set({ next: key, banner: true }); // the banner claims a new version only then
+    const updated = loaded !== null && key !== loaded;
+    if (updated && key !== next) this.set({ next: key, banner: true }); // the banner claims a new version only then
+    const failed = (this.failures.get(page) ?? 0) + 1;
+    this.failures.set(page, failed);
+    if (!updated && failed < MISSING_TRIES) return "again";
+    this.stuck.add(page);
     this.missingFor = key;
     this.trySafe();
+    return "stuck";
+  }
+
+  /** The code of `page` is there: its failures are over, and no reload stays pending for it. */
+  arrived(page: object): void {
+    this.failures.delete(page);
+    if (this.stuck.delete(page) && this.stuck.size === 0) this.missingFor = null;
   }
 
   /** The Try again button: reloads when the server answers, else says it did not. */
@@ -217,7 +240,8 @@ let stopAll: (() => void) | null = null;
 
 const shared = (): BuildWatch => (watch ??= new BuildWatch(browserEnv()));
 
-export const pageMissing = (): Promise<void> => shared().missing();
+export const pageMissing = (page: object): Promise<MissingNext> => shared().missing(page);
+export const pageArrived = (page: object): void => watch?.arrived(page);
 export const retryMissingPage = (): Promise<boolean> => shared().retry();
 
 /** The same safe moment for code outside React (the card that holds back the dashboard's own restart). */

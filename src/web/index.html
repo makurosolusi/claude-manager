@@ -38,6 +38,93 @@
       touchIcon.href = "/app-icon-192.png";
       document.head.appendChild(touchIcon);
     </script>
+    <!-- The first load: the page's own script or style sheet did not arrive, so the page is blank and nothing can be lost.
+         Says so, asks for "/" until it answers, then reloads; MAX reloads in a row and it offers the button instead. -->
+    <script>
+      (function () {
+        var KEY = "cm.first.reloads", MAX = 5, failed = false;
+        function root() { return document.getElementById("root"); }
+        function drawn() { return !!root() && root().childNodes.length > 0; }
+        function pick(en, id) {
+          try {
+            return (localStorage.getItem("cm-lang-preview") || localStorage.getItem("cm-lang")) === "id" ? id : en;
+          } catch (e) {
+            return en; // storage blocked
+          }
+        }
+        function count() {
+          try {
+            return Number(sessionStorage.getItem(KEY)) || 0;
+          } catch (e) {
+            return MAX; // storage blocked: nothing could stop a reload from repeating, so none
+          }
+        }
+        // No style sheet may be there: system colors, in the chosen or the system's scheme.
+        function say(text, button) {
+          var box = document.createElement("div");
+          box.setAttribute("role", button ? "alert" : "status");
+          box.style.cssText = "color-scheme:" + (document.documentElement.dataset.theme || "light dark") + ";background:Canvas;color:CanvasText;position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px;text-align:center;font:14px system-ui,sans-serif";
+          box.textContent = text;
+          if (button) box.appendChild(button);
+          root().textContent = "";
+          root().appendChild(box);
+        }
+        function giveUp() {
+          var button = document.createElement("button");
+          button.textContent = pick("Reload", "Muat ulang");
+          button.onclick = function () {
+            try {
+              sessionStorage.removeItem(KEY);
+            } catch (e) {
+              // Storage blocked: there is no count to forget.
+            }
+            location.reload();
+          };
+          say(pick("This page did not load.", "Halaman ini tidak termuat."), button);
+        }
+        function ask() {
+          setTimeout(function () {
+            fetch("/", { cache: "no-store", signal: AbortSignal.timeout(10000) }).then(function (res) {
+              if (!res.ok) return ask();
+              try {
+                sessionStorage.setItem(KEY, String(count() + 1));
+              } catch (e) {
+                return giveUp(); // the reload cannot be counted
+              }
+              location.reload();
+            }, ask);
+          }, 2000);
+        }
+        function start() {
+          if (!root() || drawn()) return;
+          if (count() >= MAX) return giveUp();
+          say(pick("Reconnecting…", "Menyambung lagi…"));
+          ask();
+        }
+        window.addEventListener("error", function (e) {
+          var t = e.target;
+          var own = t && ((t.tagName === "SCRIPT" && t.type === "module") || (t.tagName === "LINK" && t.rel === "stylesheet"));
+          if (!own || failed || drawn()) return;
+          failed = true;
+          if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
+          else start();
+        }, true);
+        // The app has drawn: the next failure starts a new count.
+        window.addEventListener("load", function () {
+          var left = 20;
+          (function check() {
+            if (failed) return;
+            if (drawn()) {
+              try {
+                sessionStorage.removeItem(KEY);
+              } catch (e) {
+                // Storage blocked: nothing was counted.
+              }
+            } else if (--left) setTimeout(check, 500);
+          })();
+        });
+      })();
+    </script>
     <link rel="stylesheet" href="./index.css" />
   </head>
   <body>

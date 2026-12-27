@@ -1,5 +1,5 @@
 // Review fixes (T-1662): what only shows on a second render, on the tiny DOM.
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { emptySections, type BrainSections } from "../src/brain/brain.types.ts";
@@ -7,6 +7,7 @@ import { BrainSectionsList } from "../src/web/components/brain.sections.tsx";
 import { waiting } from "../src/web/components/command.palette.tsx";
 import { resetSession } from "../src/web/lib/api.write.ts";
 import { lazyPage } from "../src/web/lib/lazy.page.tsx";
+import { WHATSNEW_IO } from "../src/web/lib/whatsnew.client.ts";
 import { NotesPage } from "../src/web/pages/notes.page.tsx";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -109,14 +110,28 @@ describe("search while its body loads", () => {
   test("a lazy part draws its fallback until loaded, and the failed load's line inside it", async () => {
     const warn = console.warn;
     console.warn = () => {};
-    const Body = lazyPage<{ q: string }>("T1662Fails", () => Promise.reject(new Error("offline")), { fallback: ({ q }, problem) => <div>{q}{problem}</div> });
+    // The server answers with one build, so the failure is said after the third try (lib/build.watch.ts).
+    const server = spyOn(WHATSNEW_IO, "get").mockResolvedValue({ version: "1.0.0", builtAt: "a" } as Awaited<ReturnType<typeof WHATSNEW_IO.get>>);
+    let fail = () => {};
+    let asked = 0;
+    const load = () => new Promise<never>((_, reject) => { asked++; fail = () => reject(new Error("offline")); });
+    const Body = lazyPage<{ q: string }>("T1662Fails", load, { waits: [1], fallback: ({ q }, problem) => <div>{q}{problem}</div> });
     const page = mount();
     page.draw(<Body q="inv" />);
     expect(page.box.textContent).toBe("inv");
+    fail();
     await settle();
+    expect(page.box.textContent).toBe("inv");
+    fail();
+    await settle();
+    expect(page.box.textContent).toBe("inv");
+    fail();
+    await settle();
+    expect(asked).toBe(3);
     expect(page.box.textContent).toContain("Try again");
     expect(page.box.textContent).toStartWith("inv");
     page.drop();
+    server.mockRestore();
     console.warn = warn;
   });
 });
