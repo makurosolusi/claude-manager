@@ -39,8 +39,19 @@ test("no xterm.js code in the bundle: the terminal view loads it at runtime from
   expect(css).toContain(".xterm-helper-textarea");
 }, 60_000);
 
+/** The only raw markup allowed, with how many times each file uses it. */
+const RAW_HTML: Record<string, number> = {
+  // `Drawn` writes the face drawings: constants of person.*.ts, picked by a known id and a number. A typed name stays React text.
+  "src/web/bots/person.face.tsx": 1,
+  // `ManagerPortrait` writes manager.drawing.ts: constant tables only, with a look from the fixed list in manager.looks.ts (a name is just its key).
+  "src/web/managers/manager.face.tsx": 1,
+};
+
 test("UI source never renders raw HTML (prompt text must stay plain text)", async () => {
+  const found: Record<string, number> = {};
   for await (const f of new Bun.Glob("src/web/**/*.tsx").scan()) {
-    expect({ f, raw: (await Bun.file(f).text()).includes("dangerouslySetInnerHTML=") }).toEqual({ f, raw: false });
+    const uses = (await Bun.file(f).text()).split("dangerouslySetInnerHTML=").length - 1;
+    if (uses) found[f.replaceAll("\\", "/")] = uses;
   }
+  expect(found).toEqual(RAW_HTML);
 });
