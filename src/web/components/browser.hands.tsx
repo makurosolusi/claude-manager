@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { BrowserCursor } from "../../browser/browser.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { answerNote, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, postPoint, refusalSay, type AnswerNote, type CursorSpot } from "@/lib/browser.hands.ts";
+import { answerNote, CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, postPoint, refusalSay, type AnswerNote, type CursorSpot } from "@/lib/browser.hands.ts";
 import { scalePoint } from "@/lib/browser.view.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { words } from "../../lang/lang.ts";
@@ -12,11 +12,11 @@ import { words } from "../../lang/lang.ts";
 const SAY = words(
   {
     looking: "Looking at what you pointed at…", unknown: (why: string) => `Could not tell what is there: ${why}`,
-    asks: "The manager asks before this step", yes: "Yes", no: "No",
+    asks: "The manager asks before this step", yes: "Yes", no: "No", checking: "Checking the other agent browsers first…",
   },
   {
     looking: "Melihat yang Anda tunjuk…", unknown: (why) => `Tidak bisa mengenali yang ada di sana: ${why}`,
-    asks: "Manager bertanya dulu sebelum langkah ini", yes: "Ya", no: "Tidak",
+    asks: "Manager bertanya dulu sebelum langkah ini", yes: "Ya", no: "Tidak", checking: "Memeriksa browser agent lain dulu…",
   },
 );
 
@@ -89,10 +89,19 @@ export function usePointClicks(o: { on: boolean; pointing: boolean; wrap: RefObj
 /** The stage's side of pointing and the gate: sends them and keeps the last result or error to show. `gateAt`: the waiting question's time. */
 export function useHands(id: string, gateAt: number | null) {
   const [note, setNote] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState<{ id: string; at: number } | null>(null);
+  const [slow, setSlow] = useState<object | null>(null);
   const [refused, setRefused] = useState<AnswerNote | null>(null);
-  const gateNote = keptNote(refused, id, gateAt);
-  if (refused !== gateNote) setRefused(gateNote); // dropped for good, so it does not come back with a later question
+  const kept = keptNote(refused, id, gateAt);
+  if (refused !== kept) setRefused(kept); // dropped for good, so it does not come back with a later question
+  useEffect(() => {
+    if (!sent) return;
+    const t = setTimeout(() => setSlow(sent), CHECKING_AFTER_MS);
+    return () => clearTimeout(t);
+  }, [sent]);
+  const checking: AnswerNote | null = sent && slow === sent && sent.id === id && sent.at === gateAt ? { ...sent, text: SAY().checking, calm: true } : null;
+  // "This is the new one" waits until the new one is on screen.
+  const gateNote = checking ?? (kept?.calm && kept.at === gateAt ? null : kept);
   const point = (p: { x: number; y: number }) => {
     setNote(SAY().looking);
     postPoint(id, p.x, p.y).then(
@@ -101,14 +110,14 @@ export function useHands(id: string, gateAt: number | null) {
     );
   };
   const answer = (allow: boolean, at: number) => {
-    setBusy(true);
+    setSent({ id, at });
     setRefused(null);
     postGate(id, allow, at).then(
-      () => setBusy(false),
-      (err: unknown) => (setBusy(false), setRefused(answerNote(id, at, err))),
+      () => setSent(null),
+      (err: unknown) => (setSent(null), setRefused(answerNote(id, at, err))),
     );
   };
-  return { note, point, busy, gateNote, answer };
+  return { note, point, busy: sent !== null, gateNote, answer };
 }
 
 /** "Boleh saya klik <name>?" with Yes and No, over the live view. */

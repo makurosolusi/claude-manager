@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { GatePromptView, ManagerCursorView, useHands } from "../src/web/components/browser.hands.tsx";
-import { cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, refusalSay } from "../src/web/lib/browser.hands.ts";
+import { CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS,gateQuestion, isPointClick, keptNote, pointedLine, postGate, refusalSay } from "../src/web/lib/browser.hands.ts";
 import { ManagersApiError, whyOf } from "../src/web/lib/managers.client.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -82,11 +82,15 @@ describe("pointing and the gate", () => {
     expect(html).not.toContain('disabled=""');
   });
 
-  test("a note stays with its question; a changed-question note also outlives the next change; none survives no question", () => {
+  test("a red note stays with its question; a changed-question note binds to the next one; none survives no question", () => {
     const calm = { id: "b-x-1", at: 1, text: "changed", calm: true };
     const danger = { ...calm, calm: false };
     expect([keptNote(danger, "b-x-1", 1), keptNote(danger, "b-x-1", 2), keptNote(danger, "b-x-1", null)]).toEqual([danger, null, null]);
-    expect([keptNote(calm, "b-x-1", 2), keptNote(calm, "b-x-1", 3), keptNote(calm, "b-x-1", null)]).toEqual([calm, calm, null]);
+    expect(keptNote(calm, "b-x-1", 1)).toBe(calm);
+    const bound = keptNote(calm, "b-x-1", 2)!;
+    expect(bound).toEqual({ ...calm, shownAt: 2 });
+    expect(keptNote(bound, "b-x-1", 2)).toBe(bound);
+    expect([keptNote(bound, "b-x-1", 3), keptNote(bound, "b-x-1", null)]).toEqual([null, null]);
     expect(keptNote(calm, "b-other-1", 1)).toBeNull();
   });
 
@@ -131,45 +135,141 @@ describe("a refused answer on an Indonesian page", () => {
     return at === null ? null : <GatePromptView name="Pay" at={at} busy={hands.busy} note={hands.gateNote} onAnswer={hands.answer} />;
   }
 
-  test("plain words by code; the changed note is calm and stays, the others leave with their question", async () => {
+  const CHECKING = "Memeriksa browser agent lain dulu…";
+  const settle = async () => {
+    for (let i = 0; i < 6; i++) await Bun.sleep(2);
+    flushSync(() => {});
+  };
+
+  /** A mounted stage in Indonesian; `reply` answers each POST. */
+  async function onStage(reply: () => Response | Promise<Response>, run: (s: { draw: (at: number | null) => void; yes: () => void; html: () => string; close: () => void }) => Promise<void>) {
     const restore = installTinyDom();
     const real = globalThis.fetch;
-    let code = "question-changed";
-    globalThis.fetch = (async (_url: unknown, init?: RequestInit) =>
-      init?.method === "POST" ? Response.json({ error: "english", code }, { status: 409 }) : Response.json({ token: "t" })) as unknown as typeof fetch;
+    globalThis.fetch = (async (_url: unknown, init?: RequestInit) => (init?.method === "POST" ? reply() : Response.json({ token: "t" }))) as unknown as typeof fetch;
     setCurrentLang("id");
     const box = tinyBox();
     const root = createRoot(box);
-    const draw = (at: number | null) => flushSync(() => root.render(<Stage at={at} />));
-    const answer = async () => {
-      flushSync(() => press(box, "Ya"));
-      for (let i = 0; i < 6; i++) await Bun.sleep(2);
-      flushSync(() => {});
+    let open = true;
+    const close = () => {
+      if (open) flushSync(() => root.unmount());
+      open = false;
     };
     try {
-      draw(1);
-      await answer();
-      for (const at of [2, 3]) {
-        draw(at);
-        expect(markupOf(box)).toContain(`role="status">${CHANGED}`);
-      }
-      expect(markupOf(box)).toContain("text-muted-foreground");
-      expect(markupOf(box)).not.toMatch(/POST|409|\/api|english|role="alert"|disabled=/);
-      draw(null);
-      draw(4);
-      expect(markupOf(box)).not.toContain(CHANGED);
-      code = "agent-unseen";
-      await answer();
-      expect(markupOf(box)).toContain(`role="alert">${UNSEEN}`);
-      expect(markupOf(box)).toContain("text-tone-danger-fg");
-      draw(5);
-      expect(markupOf(box)).not.toContain(UNSEEN);
+      await run({ draw: (at) => flushSync(() => root.render(<Stage at={at} />)), yes: () => flushSync(() => press(box, "Ya")), html: () => markupOf(box), close });
     } finally {
-      flushSync(() => root.unmount());
+      close();
       await Bun.sleep(5); // React's scheduled work still reads `window`
       setCurrentLang("en");
       globalThis.fetch = real;
       restore();
     }
+  }
+  const refusal = (code: string) => Response.json({ error: "english", code }, { status: 409 });
+  const held = () => {
+    let release!: (r: Response) => void;
+    const reply = new Promise<Response>((r) => (release = r));
+    return { reply: () => reply, release };
+  };
+
+  test("the changed note waits for the new question, stands under it alone, and never comes back", () =>
+    onStage(() => refusal("question-changed"), async (s) => {
+      s.draw(1);
+      s.yes();
+      await settle();
+      expect(s.html()).not.toContain(CHANGED);
+      s.draw(2);
+      s.draw(2);
+      expect(s.html()).toContain(`role="status">${CHANGED}`);
+      expect(s.html()).toContain("text-muted-foreground");
+      expect(s.html()).not.toMatch(/POST|409|\/api|english|role="alert"|disabled=/);
+      s.draw(3);
+      expect(s.html()).not.toContain(CHANGED);
+      s.draw(null);
+      s.draw(4);
+      expect(s.html()).not.toContain(CHANGED);
+    }));
+
+  test("the changed note stands under the new question already on screen, and leaves when the question goes", () => {
+    const h = held();
+    return onStage(h.reply, async (s) => {
+      s.draw(1);
+      s.yes();
+      s.draw(2);
+      h.release(refusal("question-changed"));
+      await settle();
+      expect(s.html()).toContain(CHANGED);
+      s.draw(null);
+      s.draw(4);
+      expect(s.html()).not.toContain(CHANGED);
+    });
+  });
+
+  test("a red note leaves with its question", () =>
+    onStage(() => refusal("agent-unseen"), async (s) => {
+      s.draw(1);
+      s.yes();
+      await settle();
+      expect(s.html()).toContain(`role="alert">${UNSEEN}`);
+      expect(s.html()).toContain("text-tone-danger-fg");
+      s.draw(2);
+      expect(s.html()).not.toContain(UNSEEN);
+    }));
+
+  test("a quick answer never shows the checking line", () =>
+    onStage(() => Response.json({ gate: null }), async (s) => {
+      s.draw(1);
+      s.yes();
+      expect(s.html()).not.toContain(CHECKING);
+      await Bun.sleep(1100);
+      flushSync(() => {});
+      expect(s.html()).not.toContain(CHECKING);
+    }));
+
+  test("a slow answer shows one calm checking line after 1 s, under its own question only, until it is decided", () => {
+    const h = held();
+    return onStage(h.reply, async (s) => {
+      s.draw(1);
+      s.yes();
+      await Bun.sleep(700);
+      flushSync(() => {});
+      expect(s.html()).not.toContain(CHECKING);
+      await Bun.sleep(500);
+      flushSync(() => {});
+      expect(s.html()).toContain(`role="status">${CHECKING}`);
+      expect(s.html()).not.toContain('role="alert"');
+      s.draw(2);
+      expect(s.html()).not.toContain(CHECKING);
+      s.draw(1);
+      h.release(refusal("agent-unseen"));
+      await settle();
+      expect(s.html()).not.toContain(CHECKING);
+      expect(s.html()).toContain(UNSEEN);
+    });
+  }, 10_000);
+
+  test("closing while an answer waits leaves no timer behind", () => {
+    const h = held();
+    return onStage(h.reply, async (s) => {
+      const real = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+      const waiting = new Set<unknown>();
+      globalThis.setTimeout = ((fn: () => void, ms?: number) => {
+        const t = real.set(fn, ms);
+        if (ms === CHECKING_AFTER_MS) waiting.add(t);
+        return t;
+      }) as typeof setTimeout;
+      globalThis.clearTimeout = ((t: ReturnType<typeof setTimeout>) => (waiting.delete(t), real.clear(t))) as typeof clearTimeout;
+      try {
+        s.draw(1);
+        s.yes();
+        await settle();
+        expect(waiting.size).toBe(1);
+        s.close();
+        expect(waiting.size).toBe(0);
+      } finally {
+        globalThis.setTimeout = real.set;
+        globalThis.clearTimeout = real.clear;
+        h.release(Response.json({ gate: null }));
+      }
+    });
   });
 });

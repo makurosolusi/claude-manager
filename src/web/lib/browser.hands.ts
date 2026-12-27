@@ -38,13 +38,25 @@ export interface AnswerNote {
   at: number;
   text: string;
   calm: boolean;
+  /** The new question a calm note came to stand under. */
+  shownAt?: number;
 }
+
+/** An answer still out after this long gets a line saying why. */
+export const CHECKING_AFTER_MS = 1000;
 
 export const answerNote = (id: string, at: number, e: unknown): AnswerNote => ({ id, at, text: refusalSay(e), calm: codeOf(e) === "question-changed" });
 
-/** The note while it still belongs: never without a waiting question (`at` null); only a calm one outlives its question. */
-export const keptNote = (note: AnswerNote | null, id: string, at: number | null): AnswerNote | null =>
-  note && note.id === id && at !== null && (note.calm || note.at === at) ? note : null;
+/**
+ * The note while it still belongs, the same object unless it changes; never without a waiting question (`at` null).
+ * A red note belongs to the question answered, a calm one also to the first question that replaces it.
+ */
+export function keptNote(note: AnswerNote | null, id: string, at: number | null): AnswerNote | null {
+  if (!note || note.id !== id || at === null) return null;
+  if (note.shownAt !== undefined) return note.shownAt === at ? note : null;
+  if (note.at === at) return note;
+  return note.calm ? { ...note, shownAt: at } : null;
+}
 
 // T-857: the manager's hands on the live view: where its cursor sits on the canvas, the owner pointing at an element
 // (Alt-click or the Point toggle), and the owner's Yes/No to an action the agent's command held.
