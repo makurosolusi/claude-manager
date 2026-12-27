@@ -73,8 +73,8 @@ so no count can be trusted.
 - A manager's `later` needs a date. A decision of the owner still wins.
 
 **R6. Documents belong to work, answers are kept** (cures 5, 8)
-- `task: T-n` in the header, or `-t<n>` at the end of the file name, links a document to its task; it closes with it. Editing it does
-  not open it again.
+- `task: T-n` in the header, `-t<n>` at the end of the file name, or `T-n` in the title links a document to its task; it closes with
+  it. Editing it does not open it again.
 - Existing cards keep their status and are shown as "N documents and notes, not counted".
 - Filing as "question" needs the answer in one sentence; it shows on the talk row. When `isPlainQuestion` says no, the filing is refused
   with "file it as a task".
@@ -434,7 +434,9 @@ counts of `listTasks` only), `board/journey.host.ts` (`requestReader` only). `ta
 - **Which task a document belongs to.** The header `task: T-12` (or `task: 12`) first; else the numbers at the end of the file name,
   `/(?:-t\d+)+\.md$/`, left to right, the first usable one. Usable: it exists, it is of the same project, it is not a document or a note
   (`isMaterial`), and it is not the card itself or below it (`stepsOf`). A header that names no usable task counts as no header.
-  `nav-simplify-t592-phase3.md` has its number in the middle and stays without a task.
+  `nav-simplify-t592-phase3.md` has its number in the middle, which does not count.
+  Added 2026-12-28: last, every whole `T-12` in the title, left to right. On the real board 46 of 62 open documents of finished
+  requests had their number only there. The title is read from the card, so old cards find their task without a file being read.
 - **The parent.** A task beats the `research:` header. `research:` works as now when no task is named. A link stays until the file names
   another usable task; taking the header away does not cut it.
 - **When.** The header is read when the file changed, in `indexOne`. The file name is looked at in every pass for each card whose parent is

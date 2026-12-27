@@ -1,4 +1,4 @@
-# Realtime voice: OpenAI speaks, the manager thinks
+# Realtime voice: OpenAI speaks, the manager thinks (T-975)
 
 **Goal.** With one switch (off by default), OpenAI hears the owner and reads the manager's replies aloud. The manager does all thinking and work.
 **Constraints.** Key, meter and cap stay on the host. Voice never approves. Every failure falls back to today's chain.
