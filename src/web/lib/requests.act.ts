@@ -105,6 +105,8 @@ export function decide(project: string, row: RequestRow, act: DecisionAct, until
 /** The request lists shown on this page: an act on a step elsewhere reads them again. */
 const lists = new Set<string>();
 export const seeStepList = (project: string): void => void lists.add(project);
+/** For tests: forgets the lists shown, as on a fresh page. */
+export const forgetStepLists = (): void => lists.clear();
 export const readStepLists = (): Promise<unknown> =>
   Promise.all([...lists].map((project) => readPageOne(project).catch((err: unknown) => console.warn(`requests: reading the list again after a step failed: ${err instanceof Error ? err.message : String(err)}`))));
 

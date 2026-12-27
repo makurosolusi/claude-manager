@@ -10,6 +10,7 @@ import { runStep, type Notice } from "../src/web/components/requests.actions.tsx
 import { SendBackForm } from "../src/web/components/tasks.sendback.tsx";
 import { RequestsView } from "../src/web/components/workspace.dock.requests.tsx";
 import { loadSession, resetSession } from "../src/web/lib/api.write.ts";
+import { forgetStepLists } from "../src/web/lib/requests.act.ts";
 import { needRow } from "../src/web/lib/overview.suggest.ts";
 import { dayOf, requestsState, resetRequests, setRequestsMode, takePage } from "../src/web/lib/requests.store.ts";
 
@@ -41,6 +42,7 @@ const realFetch = globalThis.fetch;
 beforeEach(async () => {
   sent = [];
   reads = 0;
+  forgetStepLists(); // only what this file shows is read again, not what an earlier test file showed
   setRequestsMode("date");
   globalThis.fetch = (async (url: string, init?: RequestInit) => {
     const path = String(url).split("?")[0]!;
