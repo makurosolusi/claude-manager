@@ -5,7 +5,7 @@ import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { setCurrentLang } from "../src/lang/lang.ts";
 import { GatePromptView, ManagerCursorView, useHands } from "../src/web/components/browser.hands.tsx";
-import { CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS,gateQuestion, isPointClick, keptNote, pointedLine, postGate, refusalSay } from "../src/web/lib/browser.hands.ts";
+import { CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, REOPEN_AFTER_MS, refusalSay } from "../src/web/lib/browser.hands.ts";
 import { ManagersApiError, whyOf } from "../src/web/lib/managers.client.ts";
 import { installTinyDom, markupOf, press, tinyBox } from "./tiny.dom.helpers.ts";
 
@@ -237,6 +237,7 @@ describe("a refused answer on an Indonesian page", () => {
       flushSync(() => {});
       expect(s.html()).toContain(`role="status">${CHECKING}`);
       expect(s.html()).not.toContain('role="alert"');
+      expect(s.html().indexOf(CHECKING)).toBeGreaterThan(s.html().indexOf(">Tidak<"));
       s.draw(2);
       expect(s.html()).not.toContain(CHECKING);
       s.draw(1);
@@ -246,6 +247,57 @@ describe("a refused answer on an Indonesian page", () => {
       expect(s.html()).toContain(UNSEEN);
     });
   }, 10_000);
+
+  const accepted = () => Response.json({ gate: null });
+  const off = (html: string) => html.match(/disabled=/g)?.length ?? 0;
+
+  test("after an accepted yes the buttons stay off, without a note, until another question or none", () => {
+    let posts = 0;
+    return onStage(() => (posts++, accepted()), async (s) => {
+      s.draw(1);
+      s.yes();
+      await settle();
+      expect(off(s.html())).toBe(2);
+      expect(s.html()).not.toMatch(/role="(status|alert)"/);
+      s.yes();
+      await settle();
+      expect(posts).toBe(1);
+      s.draw(2);
+      expect(off(s.html())).toBe(0);
+      s.yes();
+      await settle();
+      s.draw(null);
+      s.draw(2);
+      expect(off(s.html())).toBe(0);
+    });
+  });
+
+  test("a refused yes gives the buttons back at once", () =>
+    onStage(() => refusal("not-waiting"), async (s) => {
+      s.draw(1);
+      s.yes();
+      await settle();
+      expect(off(s.html())).toBe(0);
+      expect(s.html()).toContain('role="alert"');
+    }));
+
+  test("the same question still there long after the accepted yes opens its buttons again", () =>
+    onStage(accepted, async (s) => {
+      const real = globalThis.setTimeout;
+      let reopen: (() => void) | undefined;
+      globalThis.setTimeout = ((fn: () => void, ms?: number) => (ms === REOPEN_AFTER_MS ? ((reopen = fn), real(() => {}, 0)) : real(fn, ms))) as typeof setTimeout;
+      try {
+        s.draw(1);
+        s.yes();
+        await settle();
+        expect(REOPEN_AFTER_MS).toBe(5000);
+        expect(off(s.html())).toBe(2);
+        flushSync(() => reopen!());
+        expect(off(s.html())).toBe(0);
+      } finally {
+        globalThis.setTimeout = real;
+      }
+    }));
 
   test("closing while an answer waits leaves no timer behind", () => {
     const h = held();

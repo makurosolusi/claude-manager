@@ -44,6 +44,8 @@ export interface AnswerNote {
 
 /** An answer still out after this long gets a line saying why. */
 export const CHECKING_AFTER_MS = 1000;
+/** A question still shown this long after its accepted answer gets its buttons back. */
+export const REOPEN_AFTER_MS = 5000;
 
 export const answerNote = (id: string, at: number, e: unknown): AnswerNote => ({ id, at, text: refusalSay(e), calm: codeOf(e) === "question-changed" });
 

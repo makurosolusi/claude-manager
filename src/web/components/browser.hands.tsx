@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { BrowserCursor } from "../../browser/browser.types.ts";
 import { Button } from "@/components/ui/button.tsx";
-import { answerNote, CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, postPoint, refusalSay, type AnswerNote, type CursorSpot } from "@/lib/browser.hands.ts";
+import { answerNote, CHECKING_AFTER_MS, cursorFresh, cursorSpot, CURSOR_SHOW_MS, gateQuestion, isPointClick, keptNote, pointedLine, postGate, postPoint, REOPEN_AFTER_MS, refusalSay, type AnswerNote, type CursorSpot } from "@/lib/browser.hands.ts";
 import { scalePoint } from "@/lib/browser.view.ts";
 import { SELECTED } from "@/lib/selected.style.ts";
 import { words } from "../../lang/lang.ts";
@@ -89,14 +89,16 @@ export function usePointClicks(o: { on: boolean; pointing: boolean; wrap: RefObj
 /** The stage's side of pointing and the gate: sends them and keeps the last result or error to show. `gateAt`: the waiting question's time. */
 export function useHands(id: string, gateAt: number | null) {
   const [note, setNote] = useState<string | null>(null);
-  const [sent, setSent] = useState<{ id: string; at: number } | null>(null);
+  // The answer under way; once accepted it keeps its question's buttons off until that question is gone.
+  const [sent, setSent] = useState<{ id: string; at: number; accepted?: boolean } | null>(null);
   const [slow, setSlow] = useState<object | null>(null);
   const [refused, setRefused] = useState<AnswerNote | null>(null);
   const kept = keptNote(refused, id, gateAt);
   if (refused !== kept) setRefused(kept); // dropped for good, so it does not come back with a later question
+  if (sent?.accepted && (sent.id !== id || sent.at !== gateAt)) setSent(null);
   useEffect(() => {
     if (!sent) return;
-    const t = setTimeout(() => setSlow(sent), CHECKING_AFTER_MS);
+    const t = sent.accepted ? setTimeout(() => setSent(null), REOPEN_AFTER_MS) : setTimeout(() => setSlow(sent), CHECKING_AFTER_MS);
     return () => clearTimeout(t);
   }, [sent]);
   const checking: AnswerNote | null = sent && slow === sent && sent.id === id && sent.at === gateAt ? { ...sent, text: SAY().checking, calm: true } : null;
@@ -110,10 +112,11 @@ export function useHands(id: string, gateAt: number | null) {
     );
   };
   const answer = (allow: boolean, at: number) => {
+    if (sent) return;
     setSent({ id, at });
     setRefused(null);
     postGate(id, allow, at).then(
-      () => setSent(null),
+      () => setSent({ id, at, accepted: true }),
       (err: unknown) => (setSent(null), setRefused(answerNote(id, at, err))),
     );
   };
@@ -124,13 +127,13 @@ export function useHands(id: string, gateAt: number | null) {
 export function GatePromptView({ name, at, busy, note, onAnswer }: { name: string; at: number; busy: boolean; note: AnswerNote | null; onAnswer: (allow: boolean, at: number) => void }) {
   const t = SAY();
   return (
-    <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-fit max-w-[min(28rem,90%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
+    <div role="alertdialog" aria-label={t.asks} className="absolute inset-x-0 top-2 z-10 mx-auto flex w-[min(22rem,90%)] flex-col gap-2 rounded-md border bg-background p-3 text-sm shadow-lg">
       <p className="font-medium break-words">{gateQuestion(name)}</p>
-      {note && <p role={note.calm ? "status" : "alert"} className={`text-xs ${note.calm ? "text-muted-foreground" : "text-tone-danger-fg"}`}>{note.text}</p>}
       <div className="flex gap-2">
         <Button size="sm" disabled={busy} onClick={() => onAnswer(true, at)}>{t.yes}</Button>
         <Button size="sm" variant="outline" disabled={busy} onClick={() => onAnswer(false, at)}>{t.no}</Button>
       </div>
+      {note && <p role={note.calm ? "status" : "alert"} className={`text-xs ${note.calm ? "text-muted-foreground" : "text-tone-danger-fg"}`}>{note.text}</p>}
     </div>
   );
 }
