@@ -61,6 +61,8 @@ On a CAPTCHA, a "verify you are human" page or a login wall, the agent runs `bro
 
 For each such state you get one dashboard notice, linking to the session on the Browser page, and one Telegram message. Telegram treats it like a permission question: it is sent only when Telegram is on and the "questions" kind is selected, it is urgent so quiet hours do not hold it back, and it is not sent while you have the agent's manager open in the dashboard unless AFK is on. At most 5 Telegram alerts per agent go out in an hour; past that, only the dashboard notice shows them. The tile shows **Needs you: <reason>** and a **Take over** button. When you hand back, the mark clears, its notice goes away and the agent's `browser wait` returns. If the host is not running, the tile still shows it and the next `needs-you` tells you.
 
+A click that could log in, pay, send or delete, or typing into a password field, also waits. The big view asks **May I click …?** Press **Yes** (**Yes, delete** for a deletion) or **No**. Only you can answer: an agent cannot, from the dashboard, with a command or by editing a file. Your yes works once, within 2 minutes, for that action on the site you were shown. While a question waits, the browser's card shows **Answer** instead of **Take over**.
+
 ```bash
 claude-manager browser needs-you "a CAPTCHA on the login page"
 claude-manager browser wait
@@ -68,7 +70,7 @@ claude-manager browser wait
 
 ## Camera, microphone and other site permissions
 
-A browser without a window has no permission question of its own: Chrome would refuse the page and tell nobody. So claude-manager asks you. When a page wants the camera, the microphone, the location, notifications or to read the clipboard, the page waits and a question shows over the live view: which site, what it wants, and
+A browser without a window has no permission question of its own: Chrome would refuse the page and tell nobody. So claude-manager asks you, and only you can answer. When a page wants the camera, the microphone, the location, notifications or to read the clipboard, the page waits and a question shows over the live view: which site, what it wants, and
 
 - **Allow**: remembered for this site and this profile;
 - **Allow once**: until that page is left, reloaded or closed; never kept;
@@ -143,7 +145,7 @@ The dashboard reads them through owner-only routes (agents are refused, the dash
 - Every action writes one audit line (verb, session, profile, page host and path). Typed text is never logged.
 - Only the dashboard talks to the live-view port, and only while someone is watching. Input from the page is accepted only while you hold control, and not from a paired device unless `terminalInput` allows it.
 - Chrome's debugging port: each browser also listens on a random port on 127.0.0.1 that gives full control of it without a password, to any program on this machine, under any user account. agent-browser offers no other way to talk to Chrome yet. Programs under your own account can already read the profile folders, so on a machine only you use this adds nothing. Agents are refused the commands that hand out or use that port (`get cdp-url`, `connect`, `--cdp`, `inspect`, and agent-browser's own `dashboard`). If other people log in to this machine with their own accounts, do not use the browser there.
-- Site permissions are a file too, `browser/permissions.json`. An "allow" written into it gives a site the camera or microphone the next time a browser of that profile opens, without asking you. With protection **on** it is guarded like the other files that hold your settings: an agent's file edit, or a shell command that names it (or the `browser` folder itself) to write, move or delete, waits for your yes; reading is free. Not covered: with protection **off** nothing stops such a write, and even with it on the check reads the command, so a script file or a path built while it runs is not seen. **Site permissions** in the big view shows what is in the file.
+- Site permissions are a file too, `browser/permissions.json`. An "allow" written into it gives a site the camera or microphone the next time a browser of that profile opens, without asking you. So no agent writes it, with protection on or off: a file edit, or a shell command that names the file to write, move or delete it, is refused; reading is free. Not covered: the check reads the command, so a script file or a path built while it runs is not seen. **Site permissions** in the big view shows what is in the file.
 
 ## Limits
 
