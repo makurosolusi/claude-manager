@@ -5,6 +5,7 @@ Approved by the owner on 2026-12-27: every agent is a small coloured person whos
 ## What the owner sees
 
 - 14 people: the 13 preset roles and one for agents he made himself (a badge with the agent's first letter).
+- An agent he made himself gets a face by its name, always the same one: a word of a trade in the name ("internet-data-researcher", "penulis-blog") → that trade's person on another background colour; no such word → the person with the letter badge, with hair, skin, shirt and background picked from the name, so two agents never look like twins. A face he chose always wins.
 - 40 px and up: head, hat, body, the tool in the hands, and an emblem in the top right corner.
 - 24 to 39 px: head and hat, and one bold job sign on a white disc in the lower right corner.
 - Under 24 px: head and hat only (his own agents keep the letter).
